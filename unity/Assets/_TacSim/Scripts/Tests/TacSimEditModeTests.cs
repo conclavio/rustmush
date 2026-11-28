@@ -14200,8 +14200,17 @@ namespace TacSim.Tests
                 "QUEST OBJECTIVE: EXCHANGE HALL",
                 TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Exchange Hall", isTurnIn: false));
             Assert.AreEqual(
+                "QUEST OBJECTIVE [STEP 3/7]: EXCHANGE HALL",
+                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Exchange Hall", isTurnIn: false, guidedStep: 3));
+            Assert.AreEqual(
                 "QUEST TURN-IN: REGISTRY & CO-OP DESK",
                 TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Registry & Co-op Desk", isTurnIn: true));
+            Assert.AreEqual(
+                "QUEST TURN-IN [STEP 5/7]: EXCHANGE HALL",
+                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Exchange Hall", isTurnIn: true, guidedStep: 5));
+            Assert.AreEqual(
+                "RECOVER RIG HERE [STEP 6/7]: VEHICLE BAY (+tv/1 recover go)",
+                TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Vehicle Bay", isTurnIn: false, guidedStep: 6, isRecoverRig: true));
             Assert.AreEqual(
                 "NEXT GUIDED (2/7) [!]: ILSE ODUYA-BRANDT — REGISTRY & CO-OP DESK",
                 TacSim.UI.TacSimFloatingCallouts.FormatQuestRoomArrivalCallout("Registry & Co-op Desk", isTurnIn: false, 2, "Ilse Oduya-Brandt"));
@@ -14320,7 +14329,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Wayfinder.HasActiveRoute);
                 Assert.AreEqual("room.c07_exchange", coord.Wayfinder.TargetId);
 
-                // Walking into Exchange Hall fires objective arrival callout
+                // Walking into Exchange Hall fires objective arrival callout with [STEP 3/7]
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14329,7 +14338,7 @@ namespace TacSim.Tests
                         ""ambient"": { ""atlas"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c07_exchange"" } }
                     }"))
                 });
-                Assert.AreEqual("QUEST OBJECTIVE: EXCHANGE HALL", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual("QUEST OBJECTIVE [STEP 3/7]: EXCHANGE HALL", coord.Hud.FloatingCallouts.LastShownText);
 
                 // 2. Load 5/5t metals -> Minimap beacon immediately pivots to Berth Gallery
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -14346,7 +14355,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.AreEqual("room.c01_berth_gallery", coord.Hud.Minimap.QuestObjectiveRoomEntry);
 
-                // Walking into Visiting Berth Gallery fires Board Ship arrival callout
+                // Walking into Visiting Berth Gallery fires Board Ship arrival callout with [STEP 3/7]
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14356,7 +14365,46 @@ namespace TacSim.Tests
                     }"))
                 });
                 Assert.AreEqual(
-                    "BOARD SHIP FOR QUEST: VISITING BERTH GALLERY (+ship/board)",
+                    "BOARD SHIP FOR QUEST [STEP 3/7]: VISITING BERTH GALLERY (+ship/board)",
+                    coord.Hud.FloatingCallouts.LastShownText);
+
+                // 3. Step 6 post-mine with 0t ore stowed -> entering Vehicle Bay emits Recover Rig arrival callout with [STEP 6/7]
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"",
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""ready_to_finish"": true,
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }]
+                }")));
+                onRoom.Invoke(coord, new object[]
+                {
+                    MushProtocol.ParseRoomView(JsonNode.Parse(@"{
+                        ""id"": ""#41"",
+                        ""name"": ""Vehicle Bay"",
+                        ""ambient"": { ""tacsim"": { ""mode"": ""interior"", ""room"": ""bay"", ""hull_name"": ""SS Prospector"", ""unit"": ""dray_p"", ""settled_pad"": true } }
+                    }"))
+                });
+                Assert.AreEqual(
+                    "RECOVER RIG HERE [STEP 6/7]: VEHICLE BAY (+tv/1 recover go)",
                     coord.Hud.FloatingCallouts.LastShownText);
             }
             finally

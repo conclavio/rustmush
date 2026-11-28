@@ -3335,6 +3335,28 @@ namespace TacSim.Core
                     }
                     string activeUiComp = correlatedShipWalkAhead && !string.IsNullOrEmpty(physComp) ? physComp : resolvedComp;
                     Hud.RefreshContextualQuickActions($"interior:{activeUiComp}", Player.IsSeatedAtHelm);
+                    if (!firstSync && !alreadyInComp && Hud.QuestJournal != null)
+                    {
+                        bool inBay = string.Equals(resolvedComp, "bay", StringComparison.OrdinalIgnoreCase) ||
+                                     (!string.IsNullOrEmpty(rv.Name) && rv.Name.IndexOf("vehicle bay", StringComparison.OrdinalIgnoreCase) >= 0);
+                        var trackedShipQ = Hud.QuestJournal.GetTrackedActiveQuest();
+                        if (inBay &&
+                            trackedShipQ != null &&
+                            Hud.QuestJournal.TryGetQuestHoldReadinessSummary(trackedShipQ, out string shipHoldSum, out _) &&
+                            shipHoldSum.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            int shipStep = TacSimQuestJournal.GuidedStepNumber(trackedShipQ.Key);
+                            Hud.FloatingCallouts?.ShowCallout(
+                                TacSimFloatingCallouts.FormatQuestRoomArrivalCallout(
+                                    rv.Name ?? "Vehicle Bay",
+                                    isTurnIn: false,
+                                    guidedStep: shipStep,
+                                    isRecoverRig: true),
+                                new Color(1f, 0.47f, 0.40f, 1f),
+                                2.8f);
+                            Audio?.PlayUiClick();
+                        }
+                    }
                 }
 
                 bool wsReadyShip = (_ws != null && _ws.IsConnected) || _simulateConnectedForTests;
@@ -3458,11 +3480,19 @@ namespace TacSim.Core
                             if (!string.IsNullOrEmpty(resolvedRoom) &&
                                 string.Equals(resolvedRoom, matchedStationEntry, StringComparison.OrdinalIgnoreCase))
                             {
+                                var trackedStationQ = Hud.QuestJournal.GetTrackedActiveQuest();
+                                int stationStep = trackedStationQ != null
+                                    ? TacSimQuestJournal.GuidedStepNumber(trackedStationQ.Key)
+                                    : 0;
+                                bool stationNeedsRig = trackedStationQ != null &&
+                                    Hud.QuestJournal.TryGetQuestHoldReadinessSummary(trackedStationQ, out string stationHoldSum, out _) &&
+                                    stationHoldSum.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0;
                                 Hud.FloatingCallouts?.ShowCallout(
                                     TacSimFloatingCallouts.FormatQuestRoomArrivalCallout(
                                         rv.Name ?? matchedStationEntry,
-                                        resolvedTurnIn,
-                                        isBoarding: isBoarding),
+                                        resolvedTurnIn && !stationNeedsRig,
+                                        isBoarding: isBoarding,
+                                        guidedStep: stationStep),
                                     new Color(1f, 0.86f, 0.32f, 1f),
                                     isBoarding ? 2.6f : 2.4f);
                                 Audio?.PlayUiClick();
