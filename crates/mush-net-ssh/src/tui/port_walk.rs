@@ -3532,6 +3532,9 @@ impl PortWalkState {
             Key::Char('o' | 'O') => {
                 self.open_drawer(PortDrawerKind::Coop, manifest_panels, &mut out.queries, now);
             }
+            Key::Char('f' | 'F') => {
+                self.trigger_walk_quest_quick_action(manifest_panels, now, &mut out);
+            }
             // Held releases under Kitty keyboard protocol (`CSI > 15 u`)
             Key::Release(Arrow::Up) | Key::CharRelease('w' | 'W') => {
                 if self.held_fwd > 0 {
@@ -4047,6 +4050,80 @@ impl PortWalkState {
         has_north_door && !has_south_door
     }
 
+    /// Contextual one-key (`f`) quest quick-action hint surfaced in the
+    /// `StationWalk` bottom legend while walking (matching Web & Unity
+    /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
+    #[must_use]
+    pub fn walk_quest_quick_action_label(&self) -> Option<&'static str> {
+        if self.quest_mining_ore_stowed() == Some(false) {
+            return Some("[!] f:Recover Rig (+tv/1 recover go)");
+        }
+        if self.aboard_ship
+            && self.active_location_key == "bay"
+            && self.quest_mining_ore_stowed() == Some(true)
+        {
+            return Some("[Q] f:Back to Hold (+tv/bay out)");
+        }
+        if let Some(ref act) = self.quest_coop_action
+            && act.command.starts_with("+coop/refit")
+            && let Some(refit) = self.quest_refit_hold_readiness()
+        {
+            if refit.ready {
+                return Some("[Q] f:Refit Dray-P (+coop/refit prospector)");
+            }
+            return Some("[!] f:Clear Hold (Exchange)");
+        }
+        if self
+            .quest_ready_turn_in
+            .as_ref()
+            .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty())
+        {
+            return Some("[?] f:Turn In Quest");
+        }
+        None
+    }
+
+    fn trigger_walk_quest_quick_action(
+        &mut self,
+        manifest_panels: &[String],
+        now: Instant,
+        out: &mut WalkKeyOutcome,
+    ) {
+        if self.quest_mining_ore_stowed() == Some(false) {
+            out.commands.push("+tv/1 recover go".to_string());
+            return;
+        }
+        if self.aboard_ship
+            && self.active_location_key == "bay"
+            && self.quest_mining_ore_stowed() == Some(true)
+        {
+            out.commands.push("+tv/bay out".to_string());
+            return;
+        }
+        if let Some(act) = self.quest_coop_action.clone()
+            && act.command.starts_with("+coop/refit")
+            && let Some(refit) = self.quest_refit_hold_readiness()
+        {
+            if refit.ready {
+                out.commands.push(act.command);
+            } else {
+                self.open_drawer(
+                    PortDrawerKind::Trade,
+                    manifest_panels,
+                    &mut out.queries,
+                    now,
+                );
+            }
+            return;
+        }
+        if let Some(ref ready) = self.quest_ready_turn_in
+            && ready.can_finish_now
+            && !ready.finish_cmd.is_empty()
+        {
+            out.commands.push(ready.finish_cmd.clone());
+        }
+    }
+
     /// HUD top status line and bottom legend when `PictureKind::StationWalk` is active.
     #[must_use]
     pub fn hud_lines(&self, encoder_name: &str) -> (String, String) {
@@ -4124,7 +4201,9 @@ impl PortWalkState {
             } else {
                 "[QUEST]"
             };
-            let rig_cmd = if qm.mine_done {
+            let rig_cmd = if qm.mine_done && ore_hold_ready {
+                "+tv/bay out"
+            } else if qm.mine_done {
                 "+tv/1 recover go"
             } else {
                 "+tv/1 launch go"
@@ -4142,7 +4221,7 @@ impl PortWalkState {
                     qm.target_ore_slug.replace('_', " ")
                 ));
             }
-            if qm.mine_done {
+            if qm.mine_done && !needs_rig_recovery {
                 if let Some(dest) = &self.quest_dest_port {
                     top.push_str(&format!(
                         "  |  Return: {} (+ship/plan {})",
@@ -4191,8 +4270,12 @@ impl PortWalkState {
         let bottom = if self.drawer.is_some() {
             "Tab: tab  Up/Dn: row  [/]: qty  PgUp/PgDn: log  Enter: run  Esc: close".to_string()
         } else {
-            "WASD/Arr: walk  v: 2.5D/1P  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  Enter:chat  Esc:close"
-                .to_string()
+            let base = "WASD/Arr: walk  v: 2.5D/1P  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  Enter:chat  Esc:close";
+            if let Some(quick) = self.walk_quest_quick_action_label() {
+                format!("{quick}  |  {base}")
+            } else {
+                base.to_string()
+            }
         };
         (top, bottom)
     }
@@ -13368,5 +13451,89 @@ mod tests {
             line_fg(&ready_buf, "Rosalind Qureshi-Mbeki"),
             Some(Color::Green)
         );
+    }
+
+    #[test]
+    fn walk_quick_action_f_hotkey_and_bay_hud_guard_step5_and_step6() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.aboard_ship = true;
+        st.active_location_key = "bay".into();
+        st.stowage_loaded = true;
+        st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: true,
+            sound_done: true,
+            mine_done: true,
+        }));
+
+        // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
+        //    bottom legend shows [!] f:Recover Rig (+tv/1 recover go), and pressing 'f' runs +tv/1 recover go.
+        let (top_rec, bot_rec) = st.hud_lines("kitty");
+        assert!(top_rec.contains("[RECOVER RIG FIRST]"), "{top_rec}");
+        assert!(top_rec.contains("(+tv/1 recover go)"), "{top_rec}");
+        assert!(
+            !top_rec.contains("Return:"),
+            "must not show premature Return before rig recovery:\n{top_rec}"
+        );
+        assert!(
+            bot_rec.starts_with("[!] f:Recover Rig (+tv/1 recover go)  |  "),
+            "expected recover quick legend:\n{bot_rec}"
+        );
+        let out_rec = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_rec.commands, vec!["+tv/1 recover go"]);
+
+        // 2. Rig recovered (1t carbon_ore stowed) -> Vehicle Bay HUD flips to (+tv/bay out) + Return: Ceres Freeport,
+        //    bottom legend flips to [Q] f:Back to Hold (+tv/bay out), and 'f' runs +tv/bay out.
+        st.cargo_lots.push(CargoLotRow {
+            good_id: "tacsim:carbon_ore".into(),
+            good_name: "Carbon Ore".into(),
+            quantity: 1,
+        });
+        let (top_ore, bot_ore) = st.hud_lines("kitty");
+        assert!(top_ore.contains("[ORE HOLD READY]"), "{top_ore}");
+        assert!(top_ore.contains("(+tv/bay out)"), "{top_ore}");
+        assert!(
+            top_ore.contains("Return: Ceres Freeport (+ship/plan ceres)"),
+            "{top_ore}"
+        );
+        assert!(
+            bot_ore.starts_with("[Q] f:Back to Hold (+tv/bay out)  |  "),
+            "expected back-to-hold quick legend:\n{bot_ore}"
+        );
+        let out_bay_out = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_bay_out.commands, vec!["+tv/bay out"]);
+
+        // 3. Step 5 refit with non-empty hold -> [!] f:Clear Hold (Exchange) opens Trade drawer;
+        //    once cargo & stores are empty -> [Q] f:Refit Dray-P runs +coop/refit prospector.
+        st.observe_quest_mining_status(None);
+        st.aboard_ship = false;
+        st.stowage.cargo_kg = 2000;
+        st.stowage.stores_days = 5;
+        st.observe_quest_coop_action(Some(QuestSuggestedAction {
+            label: "Refit Dray-P".into(),
+            command: "+coop/refit prospector".into(),
+        }));
+        let (_, bot_clear) = st.hud_lines("kitty");
+        assert!(
+            bot_clear.starts_with("[!] f:Clear Hold (Exchange)  |  "),
+            "expected clear-hold legend:\n{bot_clear}"
+        );
+        let _ = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
+
+        st.drawer = None;
+        st.cargo_lots.clear();
+        st.stowage.cargo_kg = 0;
+        st.stowage.stores_days = 0;
+        let (_, bot_refit) = st.hud_lines("kitty");
+        assert!(
+            bot_refit.starts_with("[Q] f:Refit Dray-P (+coop/refit prospector)  |  "),
+            "expected refit-ready legend:\n{bot_refit}"
+        );
+        let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_refit.commands, vec!["+coop/refit prospector"]);
     }
 }

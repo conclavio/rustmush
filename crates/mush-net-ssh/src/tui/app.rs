@@ -7211,10 +7211,35 @@ impl TuiApp {
         } else {
             bottom
         };
-        frame.render_widget(
-            Paragraph::new(Line::from(dim_span_owned(&legend))),
-            areas.legend,
-        );
+        let legend_line = if !chatting
+            && self.pixel.kind() == PictureKind::StationWalk
+            && let Some(sep) = legend.find("  |  ")
+        {
+            let head = &legend[..sep];
+            let head_col = if head.starts_with("[!] f:Recover Rig") {
+                Some(Color::LightRed)
+            } else if head.starts_with("[!] f:Clear Hold") {
+                Some(Color::Yellow)
+            } else if head.starts_with("[Q] f:") || head.starts_with("[?] f:") {
+                Some(Color::Green)
+            } else {
+                None
+            };
+            if let Some(col) = head_col {
+                Line::from(vec![
+                    Span::styled(
+                        head.to_string(),
+                        Style::default().fg(col).add_modifier(Modifier::BOLD),
+                    ),
+                    dim_span_owned(&legend[sep..]),
+                ])
+            } else {
+                Line::from(dim_span_owned(&legend))
+            }
+        } else {
+            Line::from(dim_span_owned(&legend))
+        };
+        frame.render_widget(Paragraph::new(legend_line), areas.legend);
     }
 
     // ---- the pixel cockpit view (spike, 2026-10-21) ----------------------
