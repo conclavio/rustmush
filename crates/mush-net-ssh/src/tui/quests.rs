@@ -475,6 +475,7 @@ pub struct QuestMilestone {
     pub kind: QuestMilestoneKind,
     pub title: String,
     pub detail: Option<String>,
+    pub step: Option<usize>,
     pub tour_all_done: bool,
     pub restartable: bool,
 }
@@ -482,17 +483,24 @@ pub struct QuestMilestone {
 impl QuestMilestone {
     #[must_use]
     pub fn notice_text(&self) -> String {
+        let step_tag = self
+            .step
+            .map(|n| format!(" [Step {n}/{}]", GUIDED_TOUR_KEYS.len()))
+            .unwrap_or_default();
         match self.kind {
-            QuestMilestoneKind::Accepted => format!("[QUEST] Accepted: {}", self.title),
+            QuestMilestoneKind::Accepted => format!("[QUEST]{step_tag} Accepted: {}", self.title),
             QuestMilestoneKind::Checkpoint => {
                 let step = self.detail.as_deref().unwrap_or(&self.title);
-                format!("[QUEST] Objective Complete: {step}")
+                format!("[QUEST]{step_tag} Objective Complete: {step}")
             }
             QuestMilestoneKind::Ready => match self.detail.as_deref() {
                 Some(who) if !who.is_empty() => {
-                    format!("[QUEST] Ready to turn in: {} -> {who}", self.title)
+                    format!(
+                        "[QUEST]{step_tag} Ready to turn in: {} -> {who}",
+                        self.title
+                    )
                 }
-                _ => format!("[QUEST] Ready to turn in: {}", self.title),
+                _ => format!("[QUEST]{step_tag} Ready to turn in: {}", self.title),
             },
             QuestMilestoneKind::Completed => {
                 if self.tour_all_done {
@@ -501,21 +509,24 @@ impl QuestMilestone {
                         self.title
                     )
                 } else if let Some(next_hint) = self.detail.as_deref().filter(|s| !s.is_empty()) {
-                    format!("[QUEST] Completed: {} · {next_hint}", self.title)
+                    format!("[QUEST]{step_tag} Completed: {} · {next_hint}", self.title)
                 } else {
-                    format!("[QUEST] Completed: {}", self.title)
+                    format!("[QUEST]{step_tag} Completed: {}", self.title)
                 }
             }
             QuestMilestoneKind::Abandoned => {
                 if let Some(where_hint) = self.detail.as_deref().filter(|s| !s.is_empty()) {
                     format!(
-                        "[QUEST] Abandoned (restart with {where_hint}): {}",
+                        "[QUEST]{step_tag} Abandoned (restart with {where_hint}): {}",
                         self.title
                     )
                 } else if self.restartable {
-                    format!("[QUEST] Abandoned (restartable anytime): {}", self.title)
+                    format!(
+                        "[QUEST]{step_tag} Abandoned (restartable anytime): {}",
+                        self.title
+                    )
                 } else {
-                    format!("[QUEST] Abandoned: {}", self.title)
+                    format!("[QUEST]{step_tag} Abandoned: {}", self.title)
                 }
             }
         }
@@ -555,17 +566,25 @@ impl QuestMilestoneTracker {
             snap.completed.iter().map(|c| c.key.as_str()).collect();
         let tour_all_done = snap.guided_tour_progress().is_some_and(|p| p.all_done);
         let newly_mastered = tour_all_done && !self.seen_tour_all_done;
+        let step_of = |key: &str| {
+            GUIDED_TOUR_KEYS
+                .iter()
+                .position(|&k| k == key)
+                .map(|idx| idx + 1)
+        };
 
         if self.hydrated {
             for q in &snap.active {
                 let was_active = self.seen_active.contains(&q.key);
                 let is_ready = q.ready_to_finish || q.can_finish_now;
                 let became_ready = is_ready && !self.seen_ready.contains(&q.key);
+                let step = step_of(&q.key);
                 if !was_active {
                     out.push(QuestMilestone {
                         kind: QuestMilestoneKind::Accepted,
                         title: q.title.clone(),
                         detail: None,
+                        step,
                         tour_all_done: false,
                         restartable: false,
                     });
@@ -581,6 +600,7 @@ impl QuestMilestoneTracker {
                                 kind: QuestMilestoneKind::Checkpoint,
                                 title: q.title.clone(),
                                 detail: Some(cp.title.clone()),
+                                step,
                                 tour_all_done: false,
                                 restartable: false,
                             });
@@ -599,6 +619,7 @@ impl QuestMilestoneTracker {
                         kind: QuestMilestoneKind::Ready,
                         title: q.title.clone(),
                         detail: turn_in_detail,
+                        step,
                         tour_all_done: false,
                         restartable: false,
                     });
@@ -625,6 +646,7 @@ impl QuestMilestoneTracker {
                         kind: QuestMilestoneKind::Abandoned,
                         title: prev_title.clone(),
                         detail: restart_detail,
+                        step: step_of(prev_key),
                         tour_all_done: false,
                         restartable,
                     });
@@ -669,6 +691,7 @@ impl QuestMilestoneTracker {
                         kind: QuestMilestoneKind::Completed,
                         title: c.title.clone(),
                         detail: next_detail,
+                        step: step_of(&c.key),
                         tour_all_done: is_mastery,
                         restartable: false,
                     });
@@ -4261,6 +4284,7 @@ mod tests {
                     kind: QuestMilestoneKind::Ready,
                     title: "First Papers".into(),
                     detail: None,
+                    step: None,
                     tour_all_done: false,
                     restartable: false,
                 },
@@ -4268,6 +4292,7 @@ mod tests {
                     kind: QuestMilestoneKind::Accepted,
                     title: "Stock the Locker".into(),
                     detail: None,
+                    step: None,
                     tour_all_done: false,
                     restartable: false,
                 },
@@ -4294,6 +4319,7 @@ mod tests {
                 kind: QuestMilestoneKind::Completed,
                 title: "First Papers".into(),
                 detail: None,
+                step: None,
                 tour_all_done: false,
                 restartable: false,
             }]
@@ -4342,9 +4368,10 @@ mod tests {
         let m_cp = tracker.observe(&step_one_done);
         assert_eq!(m_cp.len(), 1);
         assert_eq!(m_cp[0].kind, QuestMilestoneKind::Checkpoint);
+        assert_eq!(m_cp[0].step, Some(2));
         assert_eq!(
             m_cp[0].notice_text(),
-            "[QUEST] Objective Complete: Buy 10 provisions"
+            "[QUEST] [Step 2/7] Objective Complete: Buy 10 provisions"
         );
 
         // Final checkpoint turning quest ready emits Ready only (no duplicate Checkpoint)
@@ -4365,6 +4392,7 @@ mod tests {
         let m_ready = tracker.observe(&now_ready);
         assert_eq!(m_ready.len(), 1);
         assert_eq!(m_ready[0].kind, QuestMilestoneKind::Ready);
+        assert_eq!(m_ready[0].step, Some(2));
 
         // Abandoning a guided quest names the exact giver & room to re-accept it
         let abandoned = parse_frame(&json!({
@@ -4375,10 +4403,31 @@ mod tests {
         let m_ab = tracker.observe(&abandoned);
         assert_eq!(m_ab.len(), 1);
         assert_eq!(m_ab[0].kind, QuestMilestoneKind::Abandoned);
+        assert_eq!(m_ab[0].step, Some(2));
         assert!(m_ab[0].restartable);
         assert_eq!(
             m_ab[0].notice_text(),
-            "[QUEST] Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker and Fuel the Tank"
+            "[QUEST] [Step 2/7] Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker and Fuel the Tank"
+        );
+
+        // Re-accepting Step 2 emits [Step 2/7] Accepted notice
+        let reaccepted = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[1],
+                "title": "Stock the Locker and Fuel the Tank",
+                "allow_restart": true,
+                "ready_to_finish": false
+            }],
+            "completed": [{ "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" }]
+        }));
+        let m_acc = tracker.observe(&reaccepted);
+        assert_eq!(m_acc.len(), 1);
+        assert_eq!(m_acc[0].kind, QuestMilestoneKind::Accepted);
+        assert_eq!(m_acc[0].step, Some(2));
+        assert_eq!(
+            m_acc[0].notice_text(),
+            "[QUEST] [Step 2/7] Accepted: Stock the Locker and Fuel the Tank"
         );
 
         // Ready with turn-in NPC & room names the destination; Step 5 completion announces Next (6/7)
@@ -4417,9 +4466,10 @@ mod tests {
             ]
         }));
         let m_s5_ready = tracker.observe(&s5_ready);
+        assert_eq!(m_s5_ready[0].step, Some(5));
         assert_eq!(
             m_s5_ready[0].notice_text(),
-            "[QUEST] Ready to turn in: Refit the Dray for Surface Mining -> Rosalind Qureshi-Mbeki (Exchange Hall)"
+            "[QUEST] [Step 5/7] Ready to turn in: Refit the Dray for Surface Mining -> Rosalind Qureshi-Mbeki (Exchange Hall)"
         );
         let s5_done = parse_frame(&json!({
             "schema": 1,
@@ -4438,9 +4488,10 @@ mod tests {
             ]
         }));
         let m_s5_done = tracker.observe(&s5_done);
+        assert_eq!(m_s5_done[0].step, Some(5));
         assert_eq!(
             m_s5_done[0].notice_text(),
-            "[QUEST] Completed: Refit the Dray for Surface Mining · Next (6/7): Speak with Rosalind Qureshi-Mbeki here"
+            "[QUEST] [Step 5/7] Completed: Refit the Dray for Surface Mining · Next (6/7): Speak with Rosalind Qureshi-Mbeki here"
         );
 
         // Completing the 7th guided quest emits Corridor Captain mastery celebration + Jobs Board hint
@@ -4479,8 +4530,10 @@ mod tests {
         let m_master = tracker.observe(&all_7_done);
         assert_eq!(m_master.len(), 1);
         assert_eq!(m_master[0].kind, QuestMilestoneKind::Completed);
+        assert_eq!(m_master[0].step, Some(7));
         assert!(m_master[0].tour_all_done);
         assert!(m_master[0].notice_text().contains("Corridor Captain (7/7)"));
+        assert!(!m_master[0].notice_text().contains("[Step 7/7]"));
         assert!(m_master[0].notice_text().contains("+market/jobs"));
     }
 
