@@ -60,7 +60,7 @@ use super::render::{
     QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED, dim_span_owned, floor_line,
     legend_line, render_backlog_rows, render_channels_rows, render_chart_table_rows,
     render_chart_table_rows_with_quest_context, render_cockpit_notices_rows, render_event,
-    render_event_with_quest_exit, render_quarry_side_rows_with_quest_context, render_rolls_rows,
+    render_event_with_quest_context, render_quarry_side_rows_with_quest_context, render_rolls_rows,
     render_sheet_rows, render_vitals_rows, render_who_rail, status_line, tab_strip, vitals_line,
     wrap_spans, wrap_spans_count,
 };
@@ -3072,9 +3072,15 @@ impl TuiApp {
         } else {
             None
         };
-        for entry in
-            render_event_with_quest_exit(event, &self.caps, &self.theme, now, quest_exit.as_ref())
-        {
+        let step6_rig_recovery_blocked = self.port_walk.quest_mining_ore_stowed() == Some(false);
+        for entry in render_event_with_quest_context(
+            event,
+            &self.caps,
+            &self.theme,
+            now,
+            quest_exit.as_ref(),
+            step6_rig_recovery_blocked,
+        ) {
             self.push_entry(entry);
         }
         if following {

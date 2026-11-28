@@ -1629,6 +1629,21 @@ impl QuestsSnapshot {
         q: &ActiveQuest,
         stowage: Option<&QuestStowageTelemetry>,
     ) -> Option<QuestSuggestedAction> {
+        if let Some(st) = stowage {
+            let single = QuestsSnapshot {
+                active: vec![q.clone()],
+                ..Default::default()
+            };
+            if let Some(mining) = single.surface_mining_status(Some(&q.key))
+                && mining.mine_done
+                && st.commodity_qty(&mining.target_ore_slug) < 1
+            {
+                return Some(QuestSuggestedAction {
+                    label: "Recover Rig".into(),
+                    command: "+tv/1 recover go".into(),
+                });
+            }
+        }
         if q.can_finish_now || q.can_check_now || q.ready_to_finish {
             return None;
         }
@@ -2257,6 +2272,17 @@ pub fn marker_badge_for_npc(view: &RoomView, npc_id: &str) -> Option<(&'static s
 /// `turn_in` -> `available` -> `in_progress` and appending ` xN` when multiple quests apply.
 #[must_use]
 pub fn marker_badge_with_count_for_npc(view: &RoomView, npc_id: &str) -> Option<(String, Style)> {
+    marker_badge_with_count_for_npc_guarded(view, npc_id, false)
+}
+
+/// Variant of [`marker_badge_with_count_for_npc`] that suppresses premature Step 6 `turn_in`
+/// badges while mined ore has not yet been recovered into the ship's hold (`0t` stowed).
+#[must_use]
+pub fn marker_badge_with_count_for_npc_guarded(
+    view: &RoomView,
+    npc_id: &str,
+    step6_rig_recovery_blocked: bool,
+) -> Option<(String, Style)> {
     let markers = parse_room_markers(view);
     let mut best: Option<&QuestMarker> = None;
     let mut keys: Vec<String> = Vec::new();
@@ -2283,7 +2309,18 @@ pub fn marker_badge_with_count_for_npc(view: &RoomView, npc_id: &str) -> Option<
     } else {
         String::new()
     };
+    let is_recover_rig = step6_rig_recovery_blocked
+        && found.marker == "turn_in"
+        && (found.quest_key.is_empty()
+            || found.quest_key.contains("surface_mining")
+            || guided_step_badge(&found.quest_key).contains("6/7"));
     match found.marker.as_str() {
+        "turn_in" if is_recover_rig => Some((
+            format!(" [! Recover Rig{count_suffix}]"),
+            Style::default()
+                .fg(Color::LightRed)
+                .add_modifier(Modifier::BOLD),
+        )),
         "turn_in" => Some((
             format!(" [?{count_suffix}]"),
             Style::default()
@@ -3246,10 +3283,21 @@ pub fn render_quest_sheet_lines_full(
     if let Some(q) = snap.ordered_active(tracked_key).into_iter().next() {
         let done = q.checkpoints.iter().filter(|c| c.checked).count();
         let step_badge = guided_step_badge(&q.key);
-        let ready = if q.ready_to_finish || q.can_finish_now {
+        let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
+        let recover_rig_first = hold_info
+            .as_ref()
+            .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
+        let ready = if recover_rig_first {
+            " [RECOVER RIG FIRST]"
+        } else if q.ready_to_finish || q.can_finish_now {
             " [READY]"
         } else {
             ""
+        };
+        let title_col = if recover_rig_first {
+            Color::LightRed
+        } else {
+            Color::Yellow
         };
         lines.push(Line::from(vec![
             Span::styled("  Active: ", Style::default().fg(Color::Cyan)),
@@ -3259,9 +3307,7 @@ pub fn render_quest_sheet_lines_full(
                     q.title,
                     q.checkpoints.len()
                 ),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(title_col).add_modifier(Modifier::BOLD),
             ),
         ]));
         if !q.next_step.is_empty() {
@@ -3270,13 +3316,12 @@ pub fn render_quest_sheet_lines_full(
                 Span::raw(q.next_step.clone()),
             ]));
         }
-        if let Some(st) = stowage
-            && let Some((hold_txt, hold_ready)) = QuestsSnapshot::hold_readiness_line_for(q, st)
-        {
+        if let Some((hold_txt, hold_ready)) = hold_info {
             let style = hold_readiness_style(&hold_txt, hold_ready);
             lines.push(Line::from(Span::styled(format!("  {hold_txt}"), style)));
         }
-        if let Some(st) = stowage
+        if !recover_rig_first
+            && let Some(st) = stowage
             && let Some((pf_txt, pf_ready)) = QuestsSnapshot::preflight_readiness_line_for(q, st)
         {
             let style = if pf_ready {
@@ -3301,7 +3346,22 @@ pub fn render_quest_sheet_lines_full(
                 Style::default().fg(Color::DarkGray),
             )));
         }
-        if q.can_finish_now {
+        if recover_rig_first {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    "  Next Cmd: ",
+                    Style::default()
+                        .fg(Color::LightRed)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    "Recover Rig (+tv/1 recover go) [F11 -> p]",
+                    Style::default()
+                        .fg(Color::LightRed)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]));
+        } else if q.can_finish_now {
             lines.push(Line::from(Span::styled(
                 "  [?] Ready to turn in here (F11 -> Enter)",
                 Style::default()
@@ -3328,7 +3388,13 @@ pub fn render_quest_sheet_lines_full(
         let other_ready_here: Vec<&ActiveQuest> = snap
             .active
             .iter()
-            .filter(|item| item.key != q.key && item.can_finish_now)
+            .filter(|item| {
+                item.key != q.key
+                    && item.can_finish_now
+                    && !stowage
+                        .and_then(|st| QuestsSnapshot::hold_readiness_line_for(item, st))
+                        .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+            })
             .collect();
         if !other_ready_here.is_empty() {
             let ready_txt = if other_ready_here.len() == 1 {
@@ -7804,5 +7870,97 @@ mod tests {
             ),
             Some("bridge")
         );
+    }
+
+    #[test]
+    fn quest_sheet_guards_premature_step6_ready_turn_in_until_ore_stowed() {
+        let step6 = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[5],
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "turn_in_name": "Rosalind Qureshi-Mbeki",
+                "next_room_entry": "room.c07_exchange",
+                "next_step": "Recover rig and return to Ceres Exchange",
+                "ready_to_finish": true,
+                "can_finish_now": true,
+                "finish_cmd": "+quest/finish #31=tok6",
+                "checkpoints": [
+                    { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                    { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                    { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                ]
+            }],
+            "available": [],
+            "completed": []
+        }));
+        let empty_hold = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let ore_hold = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+
+        let blocked_lines =
+            render_quest_sheet_lines_full(&step6, None, Some(&empty_hold), Some("ceres"));
+        let blocked_txt = blocked_lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(blocked_txt.contains("[RECOVER RIG FIRST]"), "{blocked_txt}");
+        assert!(
+            blocked_txt.contains("Next Cmd: Recover Rig (+tv/1 recover go) [F11 -> p]"),
+            "{blocked_txt}"
+        );
+        assert!(
+            !blocked_txt.contains(" [READY]"),
+            "must suppress premature [READY]:\n{blocked_txt}"
+        );
+        assert!(
+            !blocked_txt.contains("[?] Ready to turn in here"),
+            "must suppress premature Ready to turn in here:\n{blocked_txt}"
+        );
+        assert!(
+            !blocked_txt.contains("[PRE-FLIGHT OK]"),
+            "must suppress premature [PRE-FLIGHT OK]:\n{blocked_txt}"
+        );
+        assert!(
+            blocked_lines
+                .iter()
+                .flat_map(|l| l.spans.iter())
+                .any(|s| s.content.contains("Recover Rig (+tv/1 recover go)")
+                    && s.style.fg == Some(Color::LightRed))
+        );
+
+        let ready_lines =
+            render_quest_sheet_lines_full(&step6, None, Some(&ore_hold), Some("ceres"));
+        let ready_txt = ready_lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(ready_txt.contains(" [READY]"), "{ready_txt}");
+        assert!(
+            ready_txt.contains("[?] Ready to turn in here (F11 -> Enter)"),
+            "{ready_txt}"
+        );
+        assert!(!ready_txt.contains("[RECOVER RIG FIRST]"), "{ready_txt}");
     }
 }

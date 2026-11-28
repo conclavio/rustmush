@@ -352,9 +352,23 @@ pub fn render_event_with_quest_exit(
     now: i64,
     quest_exit: Option<&QuestExitBreadcrumb>,
 ) -> Vec<Entry> {
+    render_event_with_quest_context(event, caps, theme, now, quest_exit, false)
+}
+
+/// Render one event to scrollback entries with both quest exit highlighting and Step 6
+/// rig-recovery guarding for room NPC markers & Vehicle Bay hatch hints.
+#[must_use]
+pub fn render_event_with_quest_context(
+    event: &OutputEvent,
+    caps: &ClientCaps,
+    theme: &AnsiTheme,
+    now: i64,
+    quest_exit: Option<&QuestExitBreadcrumb>,
+    step6_rig_recovery_blocked: bool,
+) -> Vec<Entry> {
     let mut w = EntryAcc::new(theme, caps.color, now);
     match event {
-        OutputEvent::Room(view) => render_room(&mut w, view, quest_exit),
+        OutputEvent::Room(view) => render_room(&mut w, view, quest_exit, step6_rig_recovery_blocked),
         OutputEvent::Narrative { kind, actor, text } => {
             render_narrative(&mut w, *kind, actor.as_ref(), text, caps.utf8);
         }
@@ -481,7 +495,12 @@ pub fn render_event_with_quest_exit(
 /// The room render (mirrors line mode's I3 form): `Name #id`, the
 /// description, then the facts in a label gutter — `Here`, `Exits`,
 /// `Weather` from `ambient.weather.line`.
-fn render_room(w: &mut EntryAcc<'_>, view: &RoomView, quest_exit: Option<&QuestExitBreadcrumb>) {
+fn render_room(
+    w: &mut EntryAcc<'_>,
+    view: &RoomView,
+    quest_exit: Option<&QuestExitBreadcrumb>,
+    step6_rig_recovery_blocked: bool,
+) {
     w.clock_gutter();
     w.tagged("room", &flat(&view.name));
     w.plain(" ");
@@ -498,21 +517,27 @@ fn render_room(w: &mut EntryAcc<'_>, view: &RoomView, quest_exit: Option<&QuestE
                 w.plain(", ");
             }
             w.plain(&flat(&obj.name));
-            if let Some((badge, style)) =
-                super::quests::marker_badge_with_count_for_npc(view, &obj.id)
-            {
+            if let Some((badge, style)) = super::quests::marker_badge_with_count_for_npc_guarded(
+                view,
+                &obj.id,
+                step6_rig_recovery_blocked,
+            ) {
                 w.write(&badge, style);
             }
         }
         w.end_line();
     }
-    let ship_action_hint = quest_exit.and_then(|c| {
+    let ship_action_hint: Option<(&'static str, bool)> = quest_exit.and_then(|c| {
         if c.next_exit_command == "+ship/board" {
-            Some("[Q] Board Ship (+ship/board)")
+            Some(("[Q] Board Ship (+ship/board)", false))
         } else if c.next_exit_command == "+ship/leave" {
-            Some("[Q] Cycle Ashore (+ship/leave)")
+            Some(("[Q] Cycle Ashore (+ship/leave)", false))
         } else if c.next_exit_command == "+tv/bay in" || c.next_exit_command == "+tv/bay" {
-            Some("[Q] Enter Vehicle Bay (+tv/bay in)")
+            if step6_rig_recovery_blocked {
+                Some(("[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)", true))
+            } else {
+                Some(("[Q] Enter Vehicle Bay (+tv/bay in)", false))
+            }
         } else {
             None
         }
@@ -527,6 +552,13 @@ fn render_room(w: &mut EntryAcc<'_>, view: &RoomView, quest_exit: Option<&QuestE
                 .fg(Color::Yellow)
                 .add_modifier(Modifier::BOLD)
         };
+        let recover_style = if matches!(w.depth, ColorDepth::None) {
+            Style::default()
+        } else {
+            Style::default()
+                .fg(Color::LightRed)
+                .add_modifier(Modifier::BOLD)
+        };
         for (i, exit) in view.exits.iter().enumerate() {
             if i > 0 {
                 w.plain("  ");
@@ -538,11 +570,11 @@ fn render_room(w: &mut EntryAcc<'_>, view: &RoomView, quest_exit: Option<&QuestE
                 w.tagged("exit", &flat(&exit.name));
             }
         }
-        if !matched_exit && let Some(hint) = ship_action_hint {
+        if !matched_exit && let Some((hint, is_recover)) = ship_action_hint {
             if !view.exits.is_empty() {
                 w.plain("  ");
             }
-            w.write(hint, q_style);
+            w.write(hint, if is_recover { recover_style } else { q_style });
         }
         w.end_line();
     }
@@ -9704,6 +9736,94 @@ mod tests {
         assert_eq!(
             g_rec[0],
             "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
+        );
+    }
+
+    #[test]
+    fn render_room_guards_step6_npc_badge_and_bay_exit_in_lightred() {
+        let mut ex_amb = std::collections::BTreeMap::new();
+        ex_amb.insert(
+            "quest_markers".into(),
+            serde_json::json!([{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "symbol": "?",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }]),
+        );
+        let ex_view = RoomView {
+            id: "#70".into(),
+            name: "Ceres Exchange".into(),
+            desc: RichText::plain("Commodities exchange."),
+            contents: vec![mush_proto::ObjRef {
+                id: "#31".into(),
+                name: "Rosalind Qureshi-Mbeki".into(),
+            }],
+            exits: vec![],
+            ambient: ex_amb,
+            zone: None,
+        };
+        let bay_crumb = QuestExitBreadcrumb {
+            next_room_entry: "bay".into(),
+            next_exit_command: "+tv/bay in".into(),
+            next_room_name: "Vehicle Bay".into(),
+            target_room_name: "Vehicle Bay".into(),
+            hops: 1,
+        };
+
+        // 1. Blocked (0t ore stowed) -> LightRed [! Recover Rig] & LightRed [!] Enter Vehicle Bay — Recover Rig
+        let blocked = render_event_with_quest_context(
+            &OutputEvent::Room(ex_view.clone()),
+            &caps(ColorDepth::Ansi16),
+            &AnsiTheme::classic(),
+            0,
+            Some(&bay_crumb),
+            true,
+        );
+        let blocked_txt = blocked.iter().map(body_text).collect::<Vec<_>>().join("\n");
+        assert!(
+            blocked_txt.contains("Rosalind Qureshi-Mbeki [! Recover Rig]"),
+            "expected guarded Rosalind badge:\n{blocked_txt}"
+        );
+        assert!(
+            blocked_txt.contains("[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)"),
+            "expected guarded Vehicle Bay exit:\n{blocked_txt}"
+        );
+        assert!(
+            blocked
+                .iter()
+                .flat_map(|e| e.body.iter())
+                .any(|s| s.content.contains("[! Recover Rig]")
+                    && s.style.fg == Some(Color::LightRed))
+        );
+        assert!(
+            blocked
+                .iter()
+                .flat_map(|e| e.body.iter())
+                .any(|s| s.content.contains("Enter Vehicle Bay — Recover Rig")
+                    && s.style.fg == Some(Color::LightRed))
+        );
+
+        // 2. Unblocked (1t ore stowed) -> normal [?] & [Q] Enter Vehicle Bay (+tv/bay in)
+        let ready = render_event_with_quest_context(
+            &OutputEvent::Room(ex_view),
+            &caps(ColorDepth::Ansi16),
+            &AnsiTheme::classic(),
+            0,
+            Some(&bay_crumb),
+            false,
+        );
+        let ready_txt = ready.iter().map(body_text).collect::<Vec<_>>().join("\n");
+        assert!(
+            ready_txt.contains("Rosalind Qureshi-Mbeki [?]"),
+            "{ready_txt}"
+        );
+        assert!(
+            ready_txt.contains("[Q] Enter Vehicle Bay (+tv/bay in)"),
+            "{ready_txt}"
         );
     }
 }
