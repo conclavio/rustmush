@@ -21733,5 +21733,110 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Step7MissingCarbonOre_SuggestsRigRecoveryAndShowsStowMineGuidanceAcrossUnityPanels()
+        {
+            var rootGo = new UnityEngine.GameObject("Step7MissingOreGuardRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. At Ceres with fuel & stores stocked, but 0t carbon_ore stowed for Step 7
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                            ""title"": ""Deliver Your Mined Ore to Market"",
+                            ""next_room_entry"": ""room.p11_service"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""sell_carbon_ore"",
+                                    ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                                    ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                                    ""room_entry"": ""room.p11_service"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(tradeState, out var pf));
+                Assert.IsTrue(pf.CargoRequired);
+                Assert.IsFalse(pf.CargoNeedsBuy);
+                Assert.IsFalse(pf.CargoOk);
+                Assert.IsFalse(pf.Ready);
+
+                var tracked = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out string sugLbl, out string sugCmd));
+                Assert.AreEqual("+tv/1 recover go", sugCmd);
+                StringAssert.Contains("Recover Rig", sugLbl);
+
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
+                Assert.AreEqual("RECOVER RIG", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Stow/mine carbon ore (+tv/1 recover go or +chart/ground)", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("buy carbon ore", hud.SailingQuestBannerText.ToLowerInvariant());
+                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                StringAssert.Contains("Stow or mine <b>carbon ore</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("Buy required quest cargo", hud.SolarMap.DossierSnapshot);
+
+                // 2. Once 1t carbon_ore is stowed -> pre-flight OK and suggested command flips to +ship/plan stickney
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(tradeState, out var pfReady));
+                Assert.IsTrue(pfReady.CargoOk);
+                Assert.IsTrue(pfReady.Ready);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out _, out string readyCmd));
+                Assert.AreEqual("+ship/plan stickney", readyCmd);
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SailingQuestBannerText);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

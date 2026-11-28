@@ -189,6 +189,7 @@ namespace TacSim.UI
         public readonly int ProvisionsDays;
         public readonly bool ProvisionsOk;
         public readonly bool CargoRequired;
+        public readonly bool CargoNeedsBuy;
         public readonly string CargoLabel;
         public readonly int CargoQty;
         public readonly int CargoTarget;
@@ -201,13 +202,15 @@ namespace TacSim.UI
             bool cargoRequired,
             string cargoLabel,
             int cargoQty,
-            int cargoTarget)
+            int cargoTarget,
+            bool cargoNeedsBuy = false)
         {
             PropellantTonnes = Mathf.Max(0, propellantTonnes);
             PropellantOk = PropellantTonnes > 0;
             ProvisionsDays = Mathf.Max(0, provisionsDays);
             ProvisionsOk = ProvisionsDays > 0;
             CargoRequired = cargoRequired;
+            CargoNeedsBuy = cargoRequired && cargoNeedsBuy;
             CargoLabel = cargoLabel ?? string.Empty;
             CargoQty = Mathf.Max(0, cargoQty);
             CargoTarget = Mathf.Max(0, cargoTarget);
@@ -836,6 +839,7 @@ namespace TacSim.UI
             }
 
             bool cargoRequired = false;
+            bool cargoNeedsBuy = false;
             string cargoLabel = string.Empty;
             int cargoQty = 0;
             int cargoTarget = 0;
@@ -845,6 +849,7 @@ namespace TacSim.UI
                 !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
                 cargoRequired = true;
+                cargoNeedsBuy = need.WantsBuy;
                 cargoLabel = need.CommoditySlug.Replace('_', ' ');
                 cargoTarget = Mathf.Max(1, need.TargetQuantity);
                 cargoQty = trade.GetHoldCommodityQuantity(need.CommoditySlug);
@@ -856,7 +861,8 @@ namespace TacSim.UI
                 cargoRequired,
                 cargoLabel,
                 cargoQty,
-                cargoTarget);
+                cargoTarget,
+                cargoNeedsBuy);
             return true;
         }
 
@@ -3894,21 +3900,38 @@ namespace TacSim.UI
 
             if (baseCmd.StartsWith("+ship/plan ", StringComparison.OrdinalIgnoreCase))
             {
+                string curPort = NormalizeOriginRestockPort(
+                    !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                        ? _boundTradeState.ActiveVenue
+                        : _boundTradeState.AboardDockedPortHint);
+                bool hasDestPort = TryGetDestinationPortForQuest(active, out var planDest);
+                bool atDestPort = hasDestPort &&
+                    !string.IsNullOrEmpty(curPort) &&
+                    string.Equals(curPort, planDest.PortId, StringComparison.OrdinalIgnoreCase);
                 for (int i = 0; i < active.Checkpoints.Count; i++)
                 {
                     var cp = active.Checkpoints[i];
                     if (cp == null || cp.Checked || cp.LiveReady) continue;
                     if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var need) &&
-                        need.WantsBuy &&
                         need.WantsSell &&
                         !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                     {
                         if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
                         {
-                            label = "Buy Cargo (+market/list)";
-                            command = "+market/list";
-                            return true;
+                            if (need.WantsBuy)
+                            {
+                                label = "Buy Cargo (+market/list)";
+                                command = "+market/list";
+                                return true;
+                            }
+                            if (!atDestPort &&
+                                string.Equals(need.CommoditySlug, "carbon_ore", StringComparison.OrdinalIgnoreCase))
+                            {
+                                label = "Recover Rig / Load Ore (+tv/1 recover go)";
+                                command = "+tv/1 recover go";
+                                return true;
+                            }
                         }
                         break;
                     }

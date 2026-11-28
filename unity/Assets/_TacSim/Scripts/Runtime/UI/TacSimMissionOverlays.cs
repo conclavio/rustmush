@@ -901,8 +901,10 @@ namespace TacSim.UI
                     _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
                     string pfTag = string.Empty;
                     bool pfWarn = false;
-                    if (hasLiveStowage && _questJournal != null &&
-                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out var pf))
+                    QuestSailingPreflightReadiness pf = default;
+                    bool hasPf = hasLiveStowage && _questJournal != null &&
+                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out pf);
+                    if (hasPf)
                     {
                         pfTag = pf.Ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]";
                         pfWarn = !pf.Ready;
@@ -912,15 +914,26 @@ namespace TacSim.UI
                         !string.IsNullOrEmpty(dockedPort) &&
                         _questJournal != null &&
                         _questJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, dockedPort);
+                    bool missingMinedOreOnly = pfWarn &&
+                        !hasOriginRestock &&
+                        hasPf &&
+                        !pf.CargoOk &&
+                        !pf.CargoNeedsBuy;
                     string restockSuffix = hasOriginRestock
                         ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
-                        : string.Empty;
+                        : (missingMinedOreOnly
+                            ? $" — Stow/mine {pf.CargoLabel} (+tv/1 recover go | +chart/ground)"
+                            : string.Empty);
                     if (hasOriginRestock)
                         _orbitalQuestCommand = "+ship/leave";
+                    else if (missingMinedOreOnly)
+                        _orbitalQuestCommand = "+tv/1 recover go";
                     if (_orbitalQuestText != null)
                         _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}{restockSuffix}";
                     if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = hasOriginRestock ? "STEP ASHORE" : $"PLAN: {hint.PortId.ToUpperInvariant()}";
+                        _orbitalQuestBtnLbl.text = hasOriginRestock
+                            ? "STEP ASHORE"
+                            : (missingMinedOreOnly ? "RECOVER RIG" : $"PLAN: {hint.PortId.ToUpperInvariant()}");
                     if (pfWarn)
                         SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
                     else

@@ -831,7 +831,15 @@ namespace TacSim.UI
                         bool isAboardDocked = _boundTradeState != null &&
                             !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
                         bool hasRestock = _questJournal.TryGetOriginPortRestockNeed(trackedQ, out var restockNeed, vantagePort);
-                        if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
+                        QuestSailingPreflightReadiness mapPf = default;
+                        bool hasMapPf = _boundTradeState != null &&
+                            _questJournal.TryGetSailingPreflightReadiness(_boundTradeState, out mapPf);
+                        bool missingMinedOre = hasMapPf && !mapPf.CargoOk && !mapPf.CargoNeedsBuy;
+                        if (missingMinedOre && !hasRestock)
+                        {
+                            questHeader += $"<color=#FFD166>Stow or mine <b>{MushProtocol.EscapeUnityRichText(mapPf.CargoLabel)}</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.</color>\n";
+                        }
+                        else if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
                         {
                             questHeader += $"<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b>.</color>\n";
                         }

@@ -338,6 +338,7 @@ namespace TacSim.UI
         private Button _sailingExchangeJumpBtn;
         private Text _sailingExchangeJumpBtnLbl;
         private bool _sailingExchangeJumpIsStepAshore;
+        private bool _sailingExchangeJumpIsRecoverRig;
         private Button _sailingQuestActionBtn;
         private Text _sailingQuestActionBtnLbl;
         private enum SailingQuestActionMode { SelectPort, StepAshore, OpenExchange, TurnInNow, Wayfinder, RecoverRig }
@@ -3220,6 +3221,12 @@ namespace TacSim.UI
 
         private void HandleSailingExchangeJumpClicked()
         {
+            if (_sailingExchangeJumpIsRecoverRig)
+            {
+                if (_tradePanel != null) _tradePanel.SetActive(false);
+                OnCommandSubmitted?.Invoke("+tv/1 recover go");
+                return;
+            }
             if (_sailingExchangeJumpIsStepAshore)
             {
                 if (_tradePanel != null) _tradePanel.SetActive(false);
@@ -3394,11 +3401,19 @@ namespace TacSim.UI
             SailingPreflightSummarySnapshot = hasPreflight ? preflight.FormatInlineSummary() : string.Empty;
 
             bool showExchangeJump = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Ready;
-            _sailingExchangeJumpIsStepAshore = showExchangeJump && isAboardDocked;
+            bool missingMinedOreOnly = showExchangeJump &&
+                !preflight.CargoOk &&
+                !preflight.CargoNeedsBuy &&
+                preflight.PropellantOk &&
+                preflight.ProvisionsOk;
+            _sailingExchangeJumpIsRecoverRig = missingMinedOreOnly;
+            _sailingExchangeJumpIsStepAshore = showExchangeJump && !missingMinedOreOnly && isAboardDocked;
             if (_sailingExchangeJumpBtn != null)
                 _sailingExchangeJumpBtn.gameObject.SetActive(showExchangeJump);
             if (_sailingExchangeJumpBtnLbl != null)
-                _sailingExchangeJumpBtnLbl.text = _sailingExchangeJumpIsStepAshore ? "STEP ASHORE" : "EXCHANGE";
+                _sailingExchangeJumpBtnLbl.text = _sailingExchangeJumpIsRecoverRig
+                    ? "RECOVER RIG"
+                    : (_sailingExchangeJumpIsStepAshore ? "STEP ASHORE" : "EXCHANGE");
 
             if (_sailingQuestBanner != null)
                 _sailingQuestBanner.SetActive(hasDest);
@@ -3499,7 +3514,11 @@ namespace TacSim.UI
                         QuestTradeNeed originRestock = default;
                         bool hasOriginRestock = QuestJournal != null &&
                             QuestJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, curPort);
-                        if (isAboardDocked)
+                        if (!preflight.CargoOk && !preflight.CargoNeedsBuy && !hasOriginRestock)
+                        {
+                            restockSuffix = $"  |  Stow/mine {preflight.CargoLabel} (+tv/1 recover go or +chart/ground)";
+                        }
+                        else if (isAboardDocked)
                         {
                             restockSuffix = hasOriginRestock && !string.IsNullOrEmpty(originRestock.RoomName)
                                 ? $"  |  Step ashore (+ship/leave) -> {originRestock.RoomName}"
