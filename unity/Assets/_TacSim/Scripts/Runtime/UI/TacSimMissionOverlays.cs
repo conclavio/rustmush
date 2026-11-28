@@ -51,6 +51,11 @@ namespace TacSim.UI
         public bool IsOrbitalQuestStripVisible => _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
         public string OrbitalQuestBannerSnapshot => _orbitalQuestText != null ? _orbitalQuestText.text : string.Empty;
         public string OrbitalQuestButtonLabel => _orbitalQuestBtnLbl != null ? _orbitalQuestBtnLbl.text : string.Empty;
+        public Color OrbitalQuestAccentColorSnapshot => _orbitalQuestAccentImg != null ? _orbitalQuestAccentImg.color : Color.clear;
+        public Color OrbitalQuestButtonColorSnapshot =>
+            _orbitalQuestBtn != null && _orbitalQuestBtn.GetComponent<Image>() != null
+                ? _orbitalQuestBtn.GetComponent<Image>().color
+                : Color.clear;
 
         public bool TriggerOrbitalQuestActionForTests()
         {
@@ -95,6 +100,8 @@ namespace TacSim.UI
         // Slice 2: Orbital Ops Bar (Mining + Space Tactical) & Doc 49 (`CC.9`) Fire-Control Card
         private GameObject _orbitalOpsBar;
         private GameObject _orbitalQuestStrip;
+        private Image _orbitalQuestStripImg;
+        private Image _orbitalQuestAccentImg;
         private Text _orbitalQuestText;
         private Button _orbitalQuestBtn;
         private Text _orbitalQuestBtnLbl;
@@ -717,14 +724,15 @@ namespace TacSim.UI
                 new Vector2(0f, 4f),
                 new Vector2(0f, 32f),
                 new Color(0.08f, 0.11f, 0.17f, 0.94f));
-            CreatePanel(
+            _orbitalQuestStripImg = _orbitalQuestStrip.GetComponent<Image>();
+            _orbitalQuestAccentImg = CreatePanel(
                 _orbitalQuestStrip.transform,
                 "QuestAccent",
                 new Vector2(0f, 0f),
                 new Vector2(0f, 1f),
                 Vector2.zero,
                 new Vector2(3f, 0f),
-                new Color(1.0f, 0.80f, 0.28f, 0.96f));
+                new Color(1.0f, 0.80f, 0.28f, 0.96f)).GetComponent<Image>();
             _orbitalQuestText = CreateTxt(
                 _orbitalQuestStrip.transform,
                 string.Empty,
@@ -783,11 +791,16 @@ namespace TacSim.UI
                    (!string.IsNullOrEmpty(plbl) && (low == plbl || low.Contains(plbl, StringComparison.Ordinal)));
         }
 
-        private void SetOrbitalQuestButtonColor(Color color)
+        private void SetOrbitalQuestTheme(Color panelBg, Color accentCol, Color textCol, Color buttonCol)
         {
-            if (_orbitalQuestBtn == null) return;
-            var img = _orbitalQuestBtn.GetComponent<Image>();
-            if (img != null) img.color = color;
+            if (_orbitalQuestStripImg != null) _orbitalQuestStripImg.color = panelBg;
+            if (_orbitalQuestAccentImg != null) _orbitalQuestAccentImg.color = accentCol;
+            if (_orbitalQuestText != null) _orbitalQuestText.color = textCol;
+            if (_orbitalQuestBtn != null)
+            {
+                var img = _orbitalQuestBtn.GetComponent<Image>();
+                if (img != null) img.color = buttonCol;
+            }
         }
 
         private void RefreshOrbitalQuestStrip()
@@ -825,9 +838,25 @@ namespace TacSim.UI
             bool recoverRigFirst = hasAnyMining && activeQm.MineDone && heldOre == 0;
             bool oreHoldReady = hasAnyMining && activeQm.MineDone && heldOre > 0;
 
+            Color goldPanel = new Color(0.08f, 0.11f, 0.17f, 0.94f);
+            Color goldAccent = new Color(1.0f, 0.80f, 0.28f, 0.96f);
+            Color goldText = new Color(1.0f, 0.88f, 0.52f);
             Color goldBtn = new Color(0.56f, 0.40f, 0.12f);
+
+            Color greenPanel = new Color(0.05f, 0.18f, 0.13f, 0.95f);
+            Color greenAccent = new Color(0.33f, 0.93f, 0.60f, 1.0f);
+            Color greenText = new Color(0.72f, 0.98f, 0.84f);
             Color greenBtn = new Color(0.14f, 0.52f, 0.34f);
+
+            Color warnPanel = new Color(0.16f, 0.11f, 0.06f, 0.95f);
+            Color warnAccent = new Color(1.0f, 0.68f, 0.24f, 1.0f);
+            Color warnText = new Color(1.0f, 0.86f, 0.52f);
             Color warnBtn = new Color(0.64f, 0.28f, 0.12f);
+
+            Color recoverPanel = new Color(0.24f, 0.08f, 0.09f, 0.96f);
+            Color recoverAccent = new Color(1.0f, 0.47f, 0.40f, 1.0f);
+            Color recoverText = new Color(1.0f, 0.72f, 0.68f);
+            Color recoverBtn = new Color(0.68f, 0.22f, 0.20f);
 
             if (recoverRigFirst)
             {
@@ -840,7 +869,7 @@ namespace TacSim.UI
                     _orbitalQuestText.text = $"[RECOVER RIG FIRST] Hold 0t {oreName} — {activeQm.QuestTitle}{stepSuffix}";
                 if (_orbitalQuestBtnLbl != null)
                     _orbitalQuestBtnLbl.text = "RECOVER RIG";
-                SetOrbitalQuestButtonColor(warnBtn);
+                SetOrbitalQuestTheme(recoverPanel, recoverAccent, recoverText, recoverBtn);
                 _orbitalQuestStrip.SetActive(true);
             }
             else if (hasDest)
@@ -856,7 +885,7 @@ namespace TacSim.UI
                         _orbitalQuestText.text = $"[QUEST ARRIVED] At {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = "LEAVE SHIP";
-                    SetOrbitalQuestButtonColor(greenBtn);
+                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
                 }
                 else if (oreHoldReady)
                 {
@@ -865,7 +894,7 @@ namespace TacSim.UI
                         _orbitalQuestText.text = $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
-                    SetOrbitalQuestButtonColor(greenBtn);
+                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
                 }
                 else
                 {
@@ -882,7 +911,10 @@ namespace TacSim.UI
                         _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
-                    SetOrbitalQuestButtonColor(pfWarn ? warnBtn : goldBtn);
+                    if (pfWarn)
+                        SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
+                    else
+                        SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
                 }
                 _orbitalQuestStrip.SetActive(true);
             }
@@ -894,7 +926,7 @@ namespace TacSim.UI
                     _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix}";
                 if (_orbitalQuestBtnLbl != null)
                     _orbitalQuestBtnLbl.text = $"GROUND [G]: {activeQm.RecommendedFamily.ToUpperInvariant()}";
-                SetOrbitalQuestButtonColor(goldBtn);
+                SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
                 _orbitalQuestStrip.SetActive(true);
             }
             else if (hasMiningStatus && TryResolvePostMineReturnPort(activeQm, out string retPortId, out string retPortLabel))
@@ -910,7 +942,7 @@ namespace TacSim.UI
                         _orbitalQuestText.text = $"[QUEST ARRIVED] At {retPortLabel.ToUpperInvariant()} — {activeQm.QuestTitle}{stepSuffix}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = "LEAVE SHIP";
-                    SetOrbitalQuestButtonColor(greenBtn);
+                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
                 }
                 else
                 {
@@ -920,7 +952,10 @@ namespace TacSim.UI
                         _orbitalQuestText.text = $"{tag} Return: {retPortLabel.ToUpperInvariant()} — {activeQm.QuestTitle}{stepSuffix}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = $"PLAN: {retPortId.ToUpperInvariant()}";
-                    SetOrbitalQuestButtonColor(oreHoldReady ? greenBtn : goldBtn);
+                    if (oreHoldReady)
+                        SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
+                    else
+                        SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
                 }
                 _orbitalQuestStrip.SetActive(true);
             }

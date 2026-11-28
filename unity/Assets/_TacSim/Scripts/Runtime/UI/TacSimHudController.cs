@@ -330,6 +330,8 @@ namespace TacSim.UI
         private string _exchangeWayfinderRoomEntry = string.Empty;
         private RectTransform _listingsViewportRect;
         private GameObject _sailingQuestBanner;
+        private Image _sailingQuestBannerImg;
+        private Image _sailingQuestAccentImg;
         private Text _sailingQuestBannerText;
         private Button _sailingExchangeJumpBtn;
         private Button _sailingQuestActionBtn;
@@ -354,6 +356,11 @@ namespace TacSim.UI
         public string SailingPreflightSummarySnapshot { get; private set; } = string.Empty;
         public bool IsSailingExchangeJumpVisible => _sailingExchangeJumpBtn != null && _sailingExchangeJumpBtn.gameObject.activeSelf;
         public string SailingQuestActionLabelSnapshot => _sailingQuestActionBtnLbl != null ? _sailingQuestActionBtnLbl.text : string.Empty;
+        public Color SailingQuestBannerAccentColorSnapshot => _sailingQuestAccentImg != null ? _sailingQuestAccentImg.color : Color.clear;
+        public Color SailingQuestActionColorSnapshot =>
+            _sailingQuestActionBtn != null && _sailingQuestActionBtn.GetComponent<Image>() != null
+                ? _sailingQuestActionBtn.GetComponent<Image>().color
+                : Color.clear;
         public int HighlightedQuestPortIndex { get; private set; } = -1;
         public int CurrentVenuePortIndex { get; private set; } = -1;
         public string QuestHighlightedPortLabelSnapshot =>
@@ -1165,7 +1172,8 @@ namespace TacSim.UI
 
             // Golden active quest corridor destination banner (shown only when a quest targets a corridor port)
             _sailingQuestBanner = CreatePanel(_sailingTabBody.transform, "SailingQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -72f), new Vector2(0f, -44f), new Color(0.24f, 0.18f, 0.05f, 0.96f));
-            CreatePanel(_sailingQuestBanner.transform, "QuestAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(1f, 0.84f, 0.24f, 1f));
+            _sailingQuestBannerImg = _sailingQuestBanner.GetComponent<Image>();
+            _sailingQuestAccentImg = CreatePanel(_sailingQuestBanner.transform, "QuestAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(1f, 0.84f, 0.24f, 1f)).GetComponent<Image>();
             _sailingQuestBannerText = CreateText(_sailingQuestBanner.transform, "[QUEST] Destination", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.90f, 0.45f));
             _sailingQuestBannerText.resizeTextForBestFit = true;
             _sailingQuestBannerText.resizeTextMinSize = 9;
@@ -3078,6 +3086,42 @@ namespace TacSim.UI
 
             if (_sailingQuestBanner != null)
                 _sailingQuestBanner.SetActive(hasDest);
+            if (hasDest)
+            {
+                Color panelBg;
+                Color accentCol;
+                Color textCol;
+                Color btnCol;
+                if (needsRigRecovery)
+                {
+                    panelBg = new Color(0.34f, 0.10f, 0.10f, 0.96f);
+                    accentCol = new Color(1.0f, 0.47f, 0.40f, 1f);
+                    textCol = new Color(1.0f, 0.72f, 0.68f);
+                    btnCol = new Color(0.68f, 0.22f, 0.20f);
+                }
+                else if (arrivedAtDest || oreHoldReady)
+                {
+                    panelBg = new Color(0.06f, 0.24f, 0.16f, 0.96f);
+                    accentCol = new Color(0.33f, 0.93f, 0.60f, 1f);
+                    textCol = new Color(0.72f, 0.98f, 0.84f);
+                    btnCol = new Color(0.14f, 0.52f, 0.34f);
+                }
+                else
+                {
+                    panelBg = new Color(0.24f, 0.18f, 0.05f, 0.96f);
+                    accentCol = new Color(1f, 0.84f, 0.24f, 1f);
+                    textCol = new Color(1f, 0.90f, 0.45f);
+                    btnCol = new Color(0.56f, 0.40f, 0.10f);
+                }
+                if (_sailingQuestBannerImg != null) _sailingQuestBannerImg.color = panelBg;
+                if (_sailingQuestAccentImg != null) _sailingQuestAccentImg.color = accentCol;
+                if (_sailingQuestBannerText != null) _sailingQuestBannerText.color = textCol;
+                if (_sailingQuestActionBtn != null)
+                {
+                    var actImg = _sailingQuestActionBtn.GetComponent<Image>();
+                    if (actImg != null) actImg.color = btnCol;
+                }
+            }
             if (hasDest && _sailingQuestBannerText != null)
             {
                 SetRect(_sailingQuestBannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f),

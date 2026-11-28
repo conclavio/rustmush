@@ -18258,6 +18258,9 @@ namespace TacSim.Tests
                 }")));
                 StringAssert.Contains("[RECOVER RIG FIRST]", hud.Overlays.OrbitalQuestBannerSnapshot);
                 Assert.AreEqual("RECOVER RIG", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.Greater(hud.Overlays.OrbitalQuestAccentColorSnapshot.r, 0.90f, "Recover Rig orbital strip accent should be coral/crimson");
+                Assert.Less(hud.Overlays.OrbitalQuestAccentColorSnapshot.g, 0.60f, "Recover Rig orbital strip accent should not be gold/green");
+                Assert.Greater(hud.Overlays.OrbitalQuestButtonColorSnapshot.r, 0.60f, "Recover Rig orbital button should be crimson");
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
 
@@ -18265,6 +18268,8 @@ namespace TacSim.Tests
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""commons"",""aboard_docked_port"":"""",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":1000,""tank_kg"":10000,""stores_days"":12,""items"":[{""good"":""tacsim:carbon_ore"",""label"":""Carbon Ore"",""qty"":1}]}}}"));
                 StringAssert.Contains("[ORE HOLD READY] Return: CERES FREEPORT", hud.Overlays.OrbitalQuestBannerSnapshot);
                 Assert.AreEqual("PLAN: CERES", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.Greater(hud.Overlays.OrbitalQuestAccentColorSnapshot.g, 0.80f, "Ore Hold Ready orbital strip accent should be emerald");
+                Assert.Greater(hud.Overlays.OrbitalQuestButtonColorSnapshot.g, 0.45f, "Ore Hold Ready orbital button should be emerald");
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
                 Assert.AreEqual("+ship/plan ceres", sentCmd);
             }
@@ -18719,6 +18724,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("[RECOVER RIG FIRST]", hud.SailingQuestBannerText);
                 StringAssert.Contains("[Step 6/7]", hud.SailingQuestBannerText);
                 Assert.AreEqual("RECOVER RIG", hud.SailingQuestActionLabelSnapshot);
+                Assert.Greater(hud.SailingQuestBannerAccentColorSnapshot.r, 0.90f, "Recover Rig sailing banner accent should be coral/crimson");
+                Assert.Less(hud.SailingQuestBannerAccentColorSnapshot.g, 0.60f, "Recover Rig sailing banner accent should not be gold/green");
+                Assert.Greater(hud.SailingQuestActionColorSnapshot.r, 0.60f, "Recover Rig sailing button should be crimson");
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
                 Assert.IsFalse(hud.IsModalOpen, "Triggering RECOVER RIG should close the Sailing modal");
@@ -18742,6 +18750,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("[ORE HOLD READY] Return: CERES FREEPORT", hud.SailingQuestBannerText);
                 StringAssert.Contains("[Step 6/7]", hud.SailingQuestBannerText);
                 Assert.AreEqual("SELECT QUEST PORT", hud.SailingQuestActionLabelSnapshot);
+                Assert.Greater(hud.SailingQuestBannerAccentColorSnapshot.g, 0.80f, "Ore Hold Ready sailing banner accent should be emerald");
+                Assert.Greater(hud.SailingQuestActionColorSnapshot.g, 0.45f, "Ore Hold Ready sailing button should be emerald");
                 Assert.IsTrue(hud.TriggerSailingQuestAction());
                 Assert.AreEqual("ceres", tradeState.SelectedDestinationPort);
             }
