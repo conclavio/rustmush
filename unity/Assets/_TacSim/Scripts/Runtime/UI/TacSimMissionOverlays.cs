@@ -1258,7 +1258,10 @@ namespace TacSim.UI
                 else
                 {
                     HighlightedSurfaceQuestStepForTests = "recover";
-                    if (_surfRecoverBtnBg != null) _surfRecoverBtnBg.color = questGold;
+                    if (_surfRecoverBtnBg != null)
+                        _surfRecoverBtnBg.color = needsRigRecovery
+                            ? new Color(0.76f, 0.22f, 0.18f)
+                            : questGold;
                 }
                 if (!qMine.MineDone)
                     recommendedFam = qMine.RecommendedFamily ?? string.Empty;
@@ -1273,7 +1276,7 @@ namespace TacSim.UI
                 string holdStatusBadge = qMine.MineDone
                     ? (oreStowedInHold
                         ? "   <color=#55EE99><b>[ORE HOLD READY]</b></color>"
-                        : "   <color=#FFCC44><b>[RECOVER RIG FIRST]</b></color>")
+                        : "   <color=#FF7766><b>[RECOVER RIG FIRST]</b></color>")
                     : string.Empty;
                 sb.AppendLine($"<color=#FFDD44><b>[QUEST]{stepTag} {MushProtocol.EscapeUnityRichText(qMine.QuestTitle)}</b></color>");
                 sb.AppendLine($"{scanMark} Scan Site   {soundMark} Sound Pocket   {mineMark} Mine {MushProtocol.EscapeUnityRichText(qMine.TargetOreSlug)}");
@@ -1293,6 +1296,15 @@ namespace TacSim.UI
                             retImg.color = oreStowedInHold ? questGold : new Color(0.18f, 0.56f, 0.34f);
                     }
                     sb.AppendLine($"<color=#66FFAA><b>Return:</b> {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>");
+                    if (oreStowedInHold && hasStowage)
+                    {
+                        int tankT = Mathf.Max(0, _tradeState.TankTonnes);
+                        int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
+                        bool pfOk = tankT > 0 && storesD > 0;
+                        string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                        string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+                        sb.AppendLine($"<color={pfCol}><b>{pfTag}</b></color> Fuel {tankT}t | Stores {storesD}d");
+                    }
                 }
             }
             for (int i = 0; i < _familyBtnLabels.Count && i < SurfaceFamilyNames.Length; i++)

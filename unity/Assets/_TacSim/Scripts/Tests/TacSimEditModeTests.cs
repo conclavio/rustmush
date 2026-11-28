@@ -17582,14 +17582,17 @@ namespace TacSim.Tests
                     ""completed"": []
                 }")));
 
-                // Mined ore still in rig hopper (hold 0t, hopper 1t) -> [RECOVER RIG FIRST] & recover highlighted, premature RETURN hidden
+                // Mined ore still in rig hopper (hold 0t, hopper 1t) -> coral #FF7766 [RECOVER RIG FIRST] & recover highlighted, premature RETURN & preflight hidden
                 StringAssert.Contains("[RECOVER RIG FIRST]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("#FF7766", hud.Overlays.SurfaceReadingsTextForTests);
                 StringAssert.Contains("Recover: +tv/1 recover go", hud.Overlays.SurfaceReadingsTextForTests);
                 StringAssert.DoesNotContain("<b>Return:</b> Ceres Freeport", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.DoesNotContain("[PRE-FLIGHT OK]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.DoesNotContain("[CHECK BEFORE UNDOCK]", hud.Overlays.SurfaceReadingsTextForTests);
                 Assert.IsFalse(hud.Overlays.IsSurfaceReturnPortButtonVisible);
                 Assert.AreEqual("recover", hud.Overlays.HighlightedSurfaceQuestStepForTests);
 
-                // Rig recovered -> hopper 0t, ship hold 1t carbon_ore -> [ORE HOLD READY], return visible, redundant Recover hint hidden
+                // Rig recovered -> hopper 0t, ship hold 1t carbon_ore, depleted stores -> [ORE HOLD READY] + [CHECK BEFORE UNDOCK]
                 surface.ApplySiteMapFrame(JsonNode.Parse(@"{
                     ""site"": {
                         ""title"": ""Freeport Commons"",
@@ -17601,18 +17604,42 @@ namespace TacSim.Tests
                         ""hold"": { ""unreserved_t"": 89 }
                     }
                 }"));
-                tradeState.CargoLots.Add(new TacSim.World.HoldCargoLot
-                {
-                    GoodId = "tacsim:carbon_ore",
-                    Label = "Carbon Ore",
-                    Quantity = 1
-                });
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
                 hud.Overlays.RefreshSurfaceHud();
                 StringAssert.Contains("[ORE HOLD READY]", hud.Overlays.SurfaceReadingsTextForTests);
                 StringAssert.Contains("<b>Return:</b> Ceres Freeport", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.Overlays.SurfaceReadingsTextForTests);
                 StringAssert.DoesNotContain("Recover: +tv/1 recover go", hud.Overlays.SurfaceReadingsTextForTests);
                 Assert.IsTrue(hud.Overlays.IsSurfaceReturnPortButtonVisible);
                 Assert.AreEqual("return", hud.Overlays.HighlightedSurfaceQuestStepForTests);
+
+                // Fuel + stores stocked -> flips to [PRE-FLIGHT OK] Fuel 10t | Stores 10d
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("Fuel 10t | Stores 10d", hud.Overlays.SurfaceReadingsTextForTests);
             }
             finally
             {
