@@ -1770,6 +1770,30 @@ impl QuestsSnapshot {
     /// once cargo is loaded) is ready to depart from an origin port with empty stores or tanks.
     /// Returns `None` once docked at the destination port so cargo sales are never interrupted.
     #[must_use]
+    fn normalize_origin_restock_port(current_port: &str) -> Option<&'static str> {
+        let low = current_port.trim().to_ascii_lowercase();
+        if low.is_empty()
+            || low.contains("commons")
+            || low.contains("ahuna")
+            || low.contains("occator")
+            || low.contains("kerwan")
+            || low.contains("juling")
+            || low.contains("urvara")
+            || low.contains("rheasilvia")
+            || low.contains("flank")
+            || low.contains("rim")
+        {
+            return None;
+        }
+        if low.contains("stickney") || low == "phobos" {
+            Some("stickney")
+        } else if low.contains("ceres") || low.contains("freeport") {
+            Some("ceres")
+        } else {
+            None
+        }
+    }
+
     pub fn origin_port_restock_need(
         q: &ActiveQuest,
         stowage: &QuestStowageTelemetry,
@@ -1778,14 +1802,7 @@ impl QuestsSnapshot {
         if q.can_finish_now || q.ready_to_finish {
             return None;
         }
-        let low_port = current_port.trim().to_ascii_lowercase();
-        let port_slug = if low_port.contains("stickney") || low_port == "phobos" {
-            "stickney"
-        } else if low_port.contains("ceres") || low_port.contains("freeport") {
-            "ceres"
-        } else {
-            return None;
-        };
+        let port_slug = Self::normalize_origin_restock_port(current_port)?;
         let single = QuestsSnapshot {
             active: vec![q.clone()],
             ..Default::default()
@@ -1856,14 +1873,7 @@ impl QuestsSnapshot {
         if !self.active.is_empty() {
             return None;
         }
-        let low_port = current_port.trim().to_ascii_lowercase();
-        let port_slug = if low_port.contains("stickney") || low_port == "phobos" {
-            "stickney"
-        } else if low_port.contains("ceres") || low_port.contains("freeport") {
-            "ceres"
-        } else {
-            return None;
-        };
+        let port_slug = Self::normalize_origin_restock_port(current_port)?;
         let dest = self.next_guided_offer_destination(Some(port_slug))?;
         if stowage.provisions_days <= 0 {
             let (room_entry, room_name) = if port_slug == "stickney" {
@@ -2315,13 +2325,7 @@ impl QuestsSnapshot {
             && single
                 .surface_mining_status(Some(&q.key))
                 .is_some_and(|m| !m.mine_done)
-            && current_port.is_some_and(|p| {
-                let low = p.trim().to_ascii_lowercase();
-                low.contains("ceres")
-                    || low.contains("freeport")
-                    || low.contains("stickney")
-                    || low == "phobos"
-            })
+            && current_port.is_some_and(|p| Self::normalize_origin_restock_port(p).is_some())
         {
             "Ceres Landing Site".to_string()
         } else {
@@ -9284,5 +9288,41 @@ mod tests {
         )
         .expect("stowed ore suggestion");
         assert_eq!(sug_stowed.command, "+ship/plan stickney");
+    }
+
+    #[test]
+    fn freeport_commons_surface_site_never_resolves_ceres_restock_desk() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[5],
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "next_room_entry": "room.c07_exchange",
+                "checkpoints": [{
+                    "id": "scan_landing_site",
+                    "title": "Complete a surface scan at a Ceres landing site",
+                    "instructions": "Run +tv/1 scan go.",
+                    "room_entry": "room.c07_exchange",
+                    "checked": false,
+                    "live_ready": false
+                }]
+            }]
+        }));
+        let dry = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 10_000,
+            provisions_days: 0,
+            cargo_lots: vec![],
+        };
+        assert!(
+            QuestsSnapshot::origin_port_restock_need(&snap.active[0], &dry, "Freeport Commons")
+                .is_none(),
+            "Freeport Commons surface site must not match Ceres Freeport station restock desk"
+        );
+        assert!(
+            QuestsSnapshot::origin_port_restock_need(&snap.active[0], &dry, "Ceres Freeport")
+                .is_some(),
+            "Ceres Freeport station must still resolve Co-op Chandlery restock desk"
+        );
     }
 }

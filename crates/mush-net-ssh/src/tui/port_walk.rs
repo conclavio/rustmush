@@ -7006,9 +7006,15 @@ impl PortWalkState {
                             } else {
                                 "0d!".to_string()
                             };
+                            let show_ex_hint = !self.settled_pad
+                                && (pf.cargo_ok
+                                    || pf.cargo_needs_buy
+                                    || !pf.propellant_ok
+                                    || !pf.provisions_ok);
+                            let ex_suffix = if show_ex_hint { " (b:Exchange)" } else { "" };
                             (
                                 format!(
-                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part} (b:Exchange)"
+                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part}{ex_suffix}"
                                 ),
                                 Color::LightYellow,
                             )
@@ -7023,7 +7029,12 @@ impl PortWalkState {
                                     "[ORE] Stow/mine {} (+tv/1 recover go | +chart/ground)",
                                     pf.cargo_label
                                 ))
-                            } else if self.aboard_ship && self.docked && !self.settled_pad {
+                            } else if self.settled_pad {
+                                Some(
+                                    "[SURFACE PAD] No market here — return to station port to restock"
+                                        .into(),
+                                )
+                            } else if self.aboard_ship && self.docked {
                                 if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
                                 {
                                     Some(format!(
@@ -14427,6 +14438,65 @@ mod tests {
         assert!(
             !sail_txt.contains("Buy carbon ore"),
             "must not mislead player to Buy carbon ore:\n{sail_txt}"
+        );
+        assert!(
+            !sail_txt.contains("(b:Exchange)"),
+            "must not suggest b:Exchange when only mined ore is missing:\n{sail_txt}"
+        );
+    }
+
+    #[test]
+    fn surface_pad_sailing_drawer_shows_no_market_note_instead_of_exchange_hint() {
+        let mut st = PortWalkState::new();
+        st.aboard_ship = true;
+        st.docked = false;
+        st.settled_pad = true;
+        st.observe_quest_guidance(
+            None,
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+                port_id: "ceres".into(),
+                port_label: "Ceres Freeport".into(),
+            }),
+        );
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        st.drawer = Some(PortDrawerKind::Sailing);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw sailing");
+        let buf = term.backend().buffer();
+        let sail_txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            sail_txt.contains("[SURFACE PAD] No market here — return to station port to restock"),
+            "expected surface pad no-market note in Sailing Drawer:\n{sail_txt}"
+        );
+        assert!(
+            !sail_txt.contains("(b:Exchange)"),
+            "must not show (b:Exchange) on an uninhabited surface landing pad:\n{sail_txt}"
         );
     }
 }

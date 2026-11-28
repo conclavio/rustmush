@@ -6977,32 +6977,41 @@ impl TuiApp {
                                     .add_modifier(Modifier::BOLD),
                             ));
                             if !pf_ok {
-                                let sell_only_missing = tracked_quest.and_then(|q| {
-                                    let st = self.port_walk.quest_stowage_telemetry()?;
-                                    let single = super::quests::QuestsSnapshot {
-                                        active: vec![q.clone()],
-                                        ..Default::default()
-                                    };
-                                    let need = single.active_trade_need(Some(&q.key))?;
-                                    if need.wants_sell
-                                        && !need.wants_buy
-                                        && need.commodity_slug != "provisions"
-                                        && need.commodity_slug != "propellant"
-                                        && st.commodity_qty(&need.commodity_slug)
-                                            < need.target_quantity.max(1)
-                                    {
-                                        Some(need.commodity_slug.replace('_', " "))
-                                    } else {
-                                        None
-                                    }
-                                });
+                                let (sell_only_missing, buy_cargo_missing) = tracked_quest
+                                    .and_then(|q| {
+                                        let st = self.port_walk.quest_stowage_telemetry()?;
+                                        let single = super::quests::QuestsSnapshot {
+                                            active: vec![q.clone()],
+                                            ..Default::default()
+                                        };
+                                        let need = single.active_trade_need(Some(&q.key))?;
+                                        if need.commodity_slug != "provisions"
+                                            && need.commodity_slug != "propellant"
+                                            && st.commodity_qty(&need.commodity_slug)
+                                                < need.target_quantity.max(1)
+                                        {
+                                            if need.wants_sell && !need.wants_buy {
+                                                Some((
+                                                    Some(need.commodity_slug.replace('_', " ")),
+                                                    false,
+                                                ))
+                                            } else if need.wants_buy {
+                                                Some((None, true))
+                                            } else {
+                                                None
+                                            }
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                    .unwrap_or((None, false));
                                 let restock_cue = if let Some(ore_lbl) = sell_only_missing {
                                     format!(
                                         "  |  Stow/mine {ore_lbl} (+tv/1 recover go | +chart/ground)"
                                     )
-                                } else if self.port_walk.is_aboard_ship()
-                                    && !self.port_walk.settled_pad()
-                                {
+                                } else if self.port_walk.settled_pad() {
+                                    "  |  Surface pad (no market) — restock at station".to_string()
+                                } else if self.port_walk.is_aboard_ship() {
                                     if let Some(ref r) = restock_opt {
                                         format!("  |  Step ashore (+ship/leave) -> {}", r.room_name)
                                     } else {
@@ -7013,8 +7022,10 @@ impl TuiApp {
                                         "  |  Restock {} at {} (+market/list)",
                                         r.commodity_slug, r.room_name
                                     )
-                                } else {
+                                } else if buy_cargo_missing {
                                     "  |  Buy cargo (+market/list)".to_string()
+                                } else {
+                                    "  |  Restock at station Exchange (+market/list)".to_string()
                                 };
                                 spans.push(Span::styled(
                                     restock_cue,
@@ -18388,6 +18399,104 @@ mod tests {
         assert!(
             !ok_txt.contains("f:Restock provisions"),
             "expected restock quick action cleared once stocked:\n{ok_txt}"
+        );
+    }
+
+    #[test]
+    fn surface_pad_chart_screen_shows_no_market_note_instead_of_buy_cargo() {
+        let mut app = app();
+        let dump = |b: &ratatui::buffer::Buffer| -> String {
+            (0..b.area.height)
+                .map(|y| {
+                    (0..b.area.width)
+                        .map(|x| b[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let mut pad_ambient = std::collections::BTreeMap::new();
+        pad_ambient.insert(
+            SmolStr::new_static("tacsim"),
+            serde_json::json!({
+                "mode": "interior",
+                "room": "bridge",
+                "hull_name": "Pioneer",
+                "unit": "dray_p",
+                "docked": false,
+                "settled_pad": true,
+                "port": "commons"
+            }),
+        );
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#99".into(),
+            name: "Bridge — Pioneer".into(),
+            desc: RichText::plain("Settled on pad."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: pad_ambient,
+        }));
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10_000,
+                        "stores_days": 0,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "next_room_entry": "room.c07_exchange",
+                    "checkpoints": [{
+                        "id": "mine_carbon_ore",
+                        "title": "Mine 1t carbon_ore at a Ceres landing site",
+                        "instructions": "Run +tv/1 mine go and return to Ceres Freeport.",
+                        "room_entry": "room.c07_exchange",
+                        "checked": true,
+                        "live_ready": true
+                    }]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(CHART_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "chart": {
+                    "vantage": { "port": "Freeport Commons", "body": "commons" },
+                    "bodies": [],
+                    "routes": []
+                }
+            }),
+        });
+        app.active = CHART_SCREEN;
+        let buf = painted(&mut app, 240, 28);
+        let txt = dump(&buf);
+        assert!(
+            txt.contains("Surface pad (no market) — restock at station"),
+            "expected surface pad no-market cue on CHART_SCREEN:\n{txt}"
+        );
+        assert!(
+            !txt.contains("Buy cargo (+market/list)"),
+            "must not fall through to Buy cargo on a surface pad:\n{txt}"
         );
     }
 }
