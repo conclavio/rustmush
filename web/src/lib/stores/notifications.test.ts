@@ -157,5 +157,27 @@ describe("NotificationStore", () => {
     expect(abGuided.text[0]?.text).toBe(
       "Quest Abandoned (restart with Ilse Oduya-Brandt in Registry & Co-op Desk): Stock the Locker",
     );
+
+    const accStep3 = s.fromQuestMilestone("accepted", "Metals Down the Corridor", 700, { step: 3 })!;
+    expect(accStep3.text[0]?.text).toBe("Quest Accepted [Step 3/7]: Metals Down the Corridor");
+    const readyStep3 = s.fromQuestMilestone("ready", "Metals Down the Corridor", 800, {
+      step: 3,
+      turnInHint: "Jonas Achterberg-Nkemelu (Receiving Counter)",
+    })!;
+    expect(readyStep3.text[0]?.text).toBe(
+      "Ready to Turn In [?] [Step 3/7]: Metals Down the Corridor → Jonas Achterberg-Nkemelu (Receiving Counter)",
+    );
+    const cpStep6 = s.fromQuestMilestone("checkpoint", "Prospect the Surface", 900, {
+      step: 6,
+      detail: "Mine 1t carbon_ore",
+    })!;
+    expect(cpStep6.text[0]?.text).toBe("Objective Complete [Step 6/7]: Mine 1t carbon_ore");
+    const doneStep3 = s.fromQuestMilestone("completed", "Metals Down the Corridor", 1000, {
+      step: 3,
+      nextStepHint: "Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
+    })!;
+    expect(doneStep3.text[0]?.text).toBe(
+      "Quest Completed [Step 3/7]: Metals Down the Corridor · Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
+    );
   });
 });
