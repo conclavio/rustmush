@@ -18028,8 +18028,8 @@ namespace TacSim.Tests
             {
                 var journal = rootGo.AddComponent<TacSim.UI.TacSimQuestJournal>();
                 journal.BuildUi(rootGo.transform, null);
-                var events = new System.Collections.Generic.List<(string kind, string label)>();
-                journal.OnQuestMilestoneReached += (k, l) => events.Add((k, l));
+                var events = new System.Collections.Generic.List<(string kind, string label, int step)>();
+                journal.OnQuestMilestoneReached += (k, l) => events.Add((k, l, journal.LastMilestoneStep));
 
                 // 1. Hydrate Step 5 (not ready yet) -> 0 milestones
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -18051,7 +18051,7 @@ namespace TacSim.Tests
                 }")));
                 Assert.AreEqual(0, events.Count);
 
-                // 2. Step 5 becomes ready -> names turn-in NPC & room
+                // 2. Step 5 becomes ready -> names turn-in NPC & room and carries Step 5/7
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -18071,9 +18071,13 @@ namespace TacSim.Tests
                 }")));
                 Assert.AreEqual(1, events.Count);
                 Assert.AreEqual("ready", events[0].kind);
+                Assert.AreEqual(5, events[0].step);
                 Assert.AreEqual("Refit the Dray for Surface Mining -> Rosalind Qureshi-Mbeki (Exchange Hall)", events[0].label);
+                Assert.AreEqual(
+                    "READY TO TURN IN [?] [STEP 5/7]: REFIT THE DRAY FOR SURFACE MINING -> ROSALIND QURESHI-MBEKI (EXCHANGE HALL)",
+                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout(events[0].kind, events[0].label, events[0].step));
 
-                // 3. Completing Step 5 with Step 6 offered here populates LastCompletedNextStepHint and enriches completion banner
+                // 3. Completing Step 5 with Step 6 offered here populates LastCompletedNextStepHint + LastMilestoneStep and enriches completion banner
                 events.Clear();
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -18091,13 +18095,18 @@ namespace TacSim.Tests
                         { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"", ""title"": ""Refit the Dray for Surface Mining"" }
                     ]
                 }")));
+                Assert.AreEqual(1, events.Count);
+                Assert.AreEqual("completed", events[0].kind);
+                Assert.AreEqual(5, events[0].step);
                 Assert.AreEqual("Next (6/7): Speak with Rosalind Qureshi-Mbeki here", journal.LastCompletedNextStepHint);
                 string s5Banner = TacSim.UI.TacSimFloatingCallouts.FormatQuestCompletionBanner(
-                    "Refit the Dray for Surface Mining", 5, 7, false, journal.LastCompletedNextStepHint, includeJobsHint: true);
+                    "Refit the Dray for Surface Mining", 5, 7, false, journal.LastCompletedNextStepHint, includeJobsHint: true, guidedStep: events[0].step);
+                StringAssert.Contains("QUEST COMPLETED [STEP 5/7]: REFIT THE DRAY FOR SURFACE MINING", s5Banner);
                 StringAssert.Contains("NEXT (6/7): SPEAK WITH ROSALIND QURESHI-MBEKI HERE", s5Banner);
 
-                // 4. Abandoning Step 2 emits restartable giver & room cue
+                // 4. Abandoning Step 2 emits restartable giver & room cue with Step 2/7; side quests stay badge-free
                 journal.ResetSessionState();
+                Assert.AreEqual(0, journal.LastMilestoneStep);
                 events.Clear();
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
@@ -18110,13 +18119,20 @@ namespace TacSim.Tests
                 journal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{ ""schema"": 1, ""active"": [], ""completed"": [] }")));
                 Assert.AreEqual(1, events.Count);
                 Assert.AreEqual("abandoned", events[0].kind);
+                Assert.AreEqual(2, events[0].step);
                 Assert.AreEqual(
                     "Stock the Locker and Fuel the Tank (restartable — Ilse Oduya-Brandt in Registry & Co-op Desk)",
                     events[0].label);
+                Assert.AreEqual(
+                    "QUEST ABANDONED [STEP 2/7]: STOCK THE LOCKER AND FUEL THE TANK (RESTARTABLE — ILSE ODUYA-BRANDT IN REGISTRY & CO-OP DESK)",
+                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout(events[0].kind, events[0].label, events[0].step));
+                Assert.AreEqual(
+                    "QUEST ACCEPTED: SIDE HAUL",
+                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout("accepted", "Side Haul", 0));
 
-                // 5. 7/7 mastery completion banner with includeJobsHint appends +market/jobs
+                // 5. 7/7 mastery completion banner with includeJobsHint appends +market/jobs without duplicating [STEP 7/7]
                 string masteryBanner = TacSim.UI.TacSimFloatingCallouts.FormatQuestCompletionBanner(
-                    "Deliver Your Mined Ore to Market", 7, 7, true, null, includeJobsHint: true);
+                    "Deliver Your Mined Ore to Market", 7, 7, true, null, includeJobsHint: true, guidedStep: 7);
                 Assert.AreEqual("CORRIDOR CAPTAIN — GUIDED TOUR COMPLETE (7/7) · TRY +market/jobs", masteryBanner);
             }
             finally
