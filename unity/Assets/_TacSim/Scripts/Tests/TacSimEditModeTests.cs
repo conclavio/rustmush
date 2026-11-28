@@ -19810,5 +19810,118 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void ExchangeJobsAndIndustryBanners_GuardStep6RigRecoveryAndThemeReadyStates()
+        {
+            var rootGo = new UnityEngine.GameObject("ExchangeJobsIndustryRigRecoveryTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.ShowLoginOverlay(false);
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                string sentCmd = null;
+                hud.OnCommandSubmitted += c => sentCmd = c;
+
+                // 1. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+                //    -> crimson [RECOVER RIG FIRST] across Exchange, Jobs & Industry; suppresses premature [QUEST READY]
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_name"": ""Ceres Exchange"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""finish_cmd"": ""+quest/finish #31=tok6"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.RefreshTradeTerminal();
+
+                Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
+                StringAssert.Contains("[RECOVER RIG FIRST]", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("[QUEST READY]", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("RECOVER RIG", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.Greater(hud.ExchangeQuestBannerColorSnapshot.r, 0.28f, "Exchange recover banner should be crimson");
+                Assert.Less(hud.ExchangeQuestBannerColorSnapshot.g, 0.16f, "Exchange recover banner should not be emerald/gold");
+                Assert.IsTrue(hud.TriggerExchangeQuestRecoverRig());
+                Assert.AreEqual("+tv/1 recover go", sentCmd);
+                Assert.IsFalse(hud.IsModalOpen);
+
+                // Jobs & Industry tabs also suppress premature [QUEST READY] with crimson [RECOVER RIG FIRST]
+                sentCmd = null;
+                hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
+                Assert.IsTrue(hud.EconomyPanels.IsJobsQuestBannerVisible);
+                StringAssert.Contains("[RECOVER RIG FIRST]", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                StringAssert.DoesNotContain("[QUEST READY]", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                Assert.AreEqual("RECOVER RIG", hud.EconomyPanels.JobsQuestButtonLabelForTests);
+                Assert.Greater(hud.EconomyPanels.JobsQuestBannerColorSnapshot.r, 0.28f);
+                Assert.Less(hud.EconomyPanels.JobsQuestBannerColorSnapshot.g, 0.16f);
+                Assert.IsTrue(hud.EconomyPanels.TriggerJobsQuestFilterForTests());
+                Assert.AreEqual("+tv/1 recover go", sentCmd);
+
+                sentCmd = null;
+                hud.OpenTradeAndSailingModal("COMMONS", openSailingTab: false);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
+                Assert.IsTrue(hud.EconomyPanels.IsIndustryQuestBannerVisible);
+                StringAssert.Contains("[RECOVER RIG FIRST]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                StringAssert.DoesNotContain("[QUEST READY]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                Assert.AreEqual("RECOVER RIG", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
+                Assert.Greater(hud.EconomyPanels.IndustryQuestBannerColorSnapshot.r, 0.28f);
+                Assert.Less(hud.EconomyPanels.IndustryQuestBannerColorSnapshot.g, 0.16f);
+                Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
+                Assert.AreEqual("+tv/1 recover go", sentCmd);
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> emerald [QUEST READY] resumes on Exchange, Jobs & Industry
+                sentCmd = null;
+                hud.OpenTradeAndSailingModal("CERES", openSailingTab: false);
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.RefreshTradeTerminal();
+                StringAssert.Contains("[QUEST READY]", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("TURN IN (?)", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.Greater(hud.ExchangeQuestBannerColorSnapshot.g, 0.20f, "Exchange ready banner should be emerald");
+                Assert.IsTrue(hud.TriggerExchangeQuestTurnIn());
+                Assert.AreEqual("+quest/finish #31=tok6", sentCmd);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
