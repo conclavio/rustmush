@@ -1355,6 +1355,7 @@ namespace TacSim.Core
         private void HandleQuestMilestoneReached(string kind, string title)
         {
             string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
+            int guidedStep = Hud?.QuestJournal?.LastMilestoneStep ?? 0;
             switch (kind)
             {
                 case "completed":
@@ -1366,7 +1367,8 @@ namespace TacSim.Core
                     if (Hud?.QuestJournal != null)
                         Hud.QuestJournal.TryGetGuidedTourProgress(out tourDone, out tourTotal, out _, out tourAllDone);
                     string nextStepHint = tourAllDone ? null : Hud?.QuestJournal?.LastCompletedNextStepHint;
-                    string banner = TacSimFloatingCallouts.FormatQuestCompletionBanner(label, tourDone, tourTotal, tourAllDone, nextStepHint, includeJobsHint: true);
+                    string banner = TacSimFloatingCallouts.FormatQuestCompletionBanner(
+                        label, tourDone, tourTotal, tourAllDone, nextStepHint, includeJobsHint: true, guidedStep: guidedStep);
                     Color bannerCol = tourAllDone
                         ? new Color(0.35f, 1f, 0.68f, 1f)
                         : new Color(1f, 0.84f, 0.28f, 1f);
@@ -1375,19 +1377,27 @@ namespace TacSim.Core
                 }
                 case "ready":
                     Audio?.PlayMarketChime();
-                    Hud?.FloatingCallouts?.ShowCallout($"READY TO TURN IN [?]: {label}", new Color(1f, 0.84f, 0.28f, 1f), 2.8f);
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
+                        new Color(1f, 0.84f, 0.28f, 1f), 2.8f);
                     break;
                 case "checkpoint":
                     Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout($"OBJECTIVE COMPLETE [✓]: {label}", new Color(0.38f, 0.96f, 0.66f, 1f), 2.5f);
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
+                        new Color(0.38f, 0.96f, 0.66f, 1f), 2.5f);
                     break;
                 case "accepted":
                     Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout($"QUEST ACCEPTED: {label}", new Color(1f, 0.88f, 0.42f, 1f), 2.4f);
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
+                        new Color(1f, 0.88f, 0.42f, 1f), 2.4f);
                     break;
                 case "abandoned":
                     Audio?.PlayUiClick();
-                    Hud?.FloatingCallouts?.ShowCallout($"QUEST ABANDONED: {label}", new Color(0.86f, 0.72f, 0.44f, 1f), 2.6f);
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
+                        new Color(0.86f, 0.72f, 0.44f, 1f), 2.6f);
                     break;
             }
         }

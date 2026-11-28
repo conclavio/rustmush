@@ -73,7 +73,8 @@ namespace TacSim.UI
             int tourTotal,
             bool tourAllDone,
             string nextStepHint = null,
-            bool includeJobsHint = false)
+            bool includeJobsHint = false,
+            int guidedStep = 0)
         {
             if (tourAllDone && tourTotal > 0)
             {
@@ -81,9 +82,29 @@ namespace TacSim.UI
                 return includeJobsHint ? $"{core} · TRY +market/jobs" : core;
             }
             string title = string.IsNullOrWhiteSpace(questTitle) ? "QUEST" : questTitle.Trim().ToUpperInvariant();
+            string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
             if (!string.IsNullOrWhiteSpace(nextStepHint))
-                return $"QUEST COMPLETED: {title} · {nextStepHint.Trim().ToUpperInvariant()}";
-            return $"QUEST COMPLETED: {title}";
+                return $"QUEST COMPLETED{stepTag}: {title} · {nextStepHint.Trim().ToUpperInvariant()}";
+            return $"QUEST COMPLETED{stepTag}: {title}";
+        }
+
+        public static string FormatQuestMilestoneCallout(string kind, string title, int guidedStep = 0)
+        {
+            string label = string.IsNullOrWhiteSpace(title) ? "QUEST" : title.Trim().ToUpperInvariant();
+            string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
+            switch (kind)
+            {
+                case "ready":
+                    return $"READY TO TURN IN [?]{stepTag}: {label}";
+                case "checkpoint":
+                    return $"OBJECTIVE COMPLETE [✓]{stepTag}: {label}";
+                case "accepted":
+                    return $"QUEST ACCEPTED{stepTag}: {label}";
+                case "abandoned":
+                    return $"QUEST ABANDONED{stepTag}: {label}";
+                default:
+                    return $"{label}{stepTag}";
+            }
         }
 
         public static string FormatQuestRoomArrivalCallout(

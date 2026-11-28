@@ -405,6 +405,7 @@ namespace TacSim.UI
         private readonly HashSet<string> _seenCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
 
         public string LastCompletedNextStepHint { get; private set; } = string.Empty;
+        public int LastMilestoneStep { get; private set; }
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
@@ -1458,7 +1459,7 @@ namespace TacSim.UI
                     currentCompletedKeys.Add(panel.Completed[i].Key);
             }
 
-            List<(string kind, string title)> milestones = null;
+            List<(string kind, string title, int step, string nextHint)> milestones = null;
             if (_hasHydratedPanel)
             {
                 for (int i = 0; i < panel.Completed.Count; i++)
@@ -1466,11 +1467,12 @@ namespace TacSim.UI
                     var c = panel.Completed[i];
                     if (!string.IsNullOrEmpty(c.Key) && !_seenCompletedKeys.Contains(c.Key))
                     {
-                        LastCompletedNextStepHint = TryGetFollowingGuidedStepHint(c.Key, out string nextHint)
+                        string nextHintStr = TryGetFollowingGuidedStepHint(c.Key, out string nextHint)
                             ? nextHint
                             : string.Empty;
-                        milestones ??= new List<(string, string)>(4);
-                        milestones.Add(("completed", c.Title));
+                        LastCompletedNextStepHint = nextHintStr;
+                        milestones ??= new List<(string, string, int, string)>(4);
+                        milestones.Add(("completed", c.Title, GuidedStepNumber(c.Key), nextHintStr));
                     }
                 }
                 for (int i = 0; i < panel.Active.Count; i++)
@@ -1480,10 +1482,11 @@ namespace TacSim.UI
                     bool wasActive = _seenActiveKeys.Contains(a.Key);
                     bool isReady = a.ReadyToFinish || a.CanFinishNow;
                     bool becameReady = isReady && !_seenReadyKeys.Contains(a.Key);
+                    int activeStep = GuidedStepNumber(a.Key);
                     if (!wasActive)
                     {
-                        milestones ??= new List<(string, string)>(4);
-                        milestones.Add(("accepted", a.Title));
+                        milestones ??= new List<(string, string, int, string)>(4);
+                        milestones.Add(("accepted", a.Title, activeStep, string.Empty));
                     }
                     else if (!becameReady && a.Checkpoints != null)
                     {
@@ -1495,27 +1498,27 @@ namespace TacSim.UI
                             string cpKey = $"{a.Key}:{cpId}";
                             if (!_seenCheckpointKeys.Contains(cpKey))
                             {
-                                milestones ??= new List<(string, string)>(4);
-                                milestones.Add(("checkpoint", cp.Title));
+                                milestones ??= new List<(string, string, int, string)>(4);
+                                milestones.Add(("checkpoint", cp.Title, activeStep, string.Empty));
                             }
                         }
                     }
                     if (becameReady)
                     {
-                        milestones ??= new List<(string, string)>(4);
+                        milestones ??= new List<(string, string, int, string)>(4);
                         string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
                             ? (!string.IsNullOrEmpty(a.NextRoomName)
                                 ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
                                 : $"{a.Title} -> {a.TurnInName}")
                             : a.Title;
-                        milestones.Add(("ready", readyLabel));
+                        milestones.Add(("ready", readyLabel, activeStep, string.Empty));
                     }
                 }
                 foreach (var prev in _seenActiveMeta)
                 {
                     if (!currentActiveKeys.Contains(prev.Key) && !currentCompletedKeys.Contains(prev.Key))
                     {
-                        milestones ??= new List<(string, string)>(4);
+                        milestones ??= new List<(string, string, int, string)>(4);
                         int guidedStep = GuidedStepNumber(prev.Key);
                         string abandonedLabel;
                         if (guidedStep > 0 && guidedStep <= GuidedTourRoadmapMeta.Length)
@@ -1535,7 +1538,7 @@ namespace TacSim.UI
                         {
                             abandonedLabel = prev.Value.title;
                         }
-                        milestones.Add(("abandoned", abandonedLabel));
+                        milestones.Add(("abandoned", abandonedLabel, guidedStep, string.Empty));
                     }
                 }
             }
@@ -1599,7 +1602,12 @@ namespace TacSim.UI
             if (milestones != null)
             {
                 for (int i = 0; i < milestones.Count; i++)
+                {
+                    LastMilestoneStep = milestones[i].step;
+                    if (milestones[i].kind == "completed")
+                        LastCompletedNextStepHint = milestones[i].nextHint;
                     OnQuestMilestoneReached?.Invoke(milestones[i].kind, milestones[i].title);
+                }
             }
         }
 
@@ -2407,6 +2415,7 @@ namespace TacSim.UI
             _seenCheckpointKeys.Clear();
             _seenCompletedKeys.Clear();
             LastCompletedNextStepHint = string.Empty;
+            LastMilestoneStep = 0;
             _manualPinActive = false;
             _capturingTab = null;
             _captureExpiresAt = 0f;
