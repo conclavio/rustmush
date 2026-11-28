@@ -21434,5 +21434,105 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void DockedShipCompartmentQuickActions_GuardOriginRestockAndPreLandingSurfaceLaunch()
+        {
+            var rootGo = new UnityEngine.GameObject("DockedShipQuickActionGuardRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var emitted = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += c => emitted.Add(c);
+
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Docked at Ceres Freeport with 0d provisions -> bay, hold, bridge, airlock, and seated helm all surface [!] Step Ashore (Restock)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                foreach (string comp in new[] { "interior:bay", "interior:hold", "interior:bridge", "interior:airlock" })
+                {
+                    hud.RefreshContextualQuickActions(comp, isSeatedAtHelm: false);
+                    Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(0), $"Expected Step Ashore lead in {comp}");
+                }
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(1));
+
+                // 2. Provisions stocked while still docked at Ceres -> bay flips reactively to [Q] Plan: Freeport Commons, hold to [Q] Sailing Plan
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.RefreshTradeTerminal();
+                Assert.AreEqual("[Q] Plan: Freeport Commons", hud.GetQuickActionLabelForTests(0));
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Sailing Plan", hud.GetQuickActionLabelForTests(0));
+
+                // 3. Settled on surface pad (aboard_docked_port cleared, venue commons) -> restores [Q] Launch Rig 1 in bay & [Q] Vehicle Bay in hold
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 8, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Launch Rig 1", hud.GetQuickActionLabelForTests(0));
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                bool foundQBay = false;
+                for (int i = 0; i < hud.QuickActionSlotCount; i++)
+                {
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Vehicle Bay")
+                        foundQBay = true;
+                }
+                Assert.IsTrue(foundQBay, "Expected [Q] Vehicle Bay once settled on surface pad");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
