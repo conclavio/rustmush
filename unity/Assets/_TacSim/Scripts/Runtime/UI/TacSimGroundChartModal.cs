@@ -245,6 +245,7 @@ namespace TacSim.UI
         private TacSimTradeAndShipState _tradeState;
         private string _questRecommendedFamily = string.Empty;
         private string _questReturnPortId = string.Empty;
+        private string _questRestockCmd = string.Empty;
         private bool _questNeedsRigRecovery;
         private RawImage _mapImage;
         private RectTransform _mapRect;
@@ -479,6 +480,13 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+tv/1 recover go");
                 return true;
             }
+            if (!string.IsNullOrEmpty(_questRestockCmd))
+            {
+                string cmd = _questRestockCmd;
+                SetOpen(false);
+                OnCommandRequested?.Invoke(cmd);
+                return true;
+            }
             if (!string.IsNullOrEmpty(_questReturnPortId))
             {
                 OnCommandRequested?.Invoke($"+ship/plan {_questReturnPortId}");
@@ -559,6 +567,7 @@ namespace TacSim.UI
         {
             if (_questBanner == null) return;
             _questReturnPortId = string.Empty;
+            _questRestockCmd = string.Empty;
             _questNeedsRigRecovery = false;
             if (_questJournal != null && _questJournal.TryGetActiveSurfaceMiningStatus(out var qMine))
             {
@@ -574,6 +583,7 @@ namespace TacSim.UI
                 string holdTxt = _tradeState != null ? $"  ·  Hold: {oreQty}t" : string.Empty;
                 string leadTag = "[QUEST]";
                 string extra = string.Empty;
+                string restockBtnLabel = string.Empty;
                 if (qMine.MineDone)
                 {
                     if (hasStowage && oreQty < 1)
@@ -620,9 +630,35 @@ namespace TacSim.UI
                         extra = $"  ·  <color=#55EE99>Return: {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>{pfPart}";
                     }
                 }
-                else if (TryGetRecommendedQuestSite(out var recSite))
+                else
                 {
-                    extra = $"  ·  <color=#FFDD44>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} (+ship/plan {MushProtocol.EscapeUnityRichText(recSite.Venue)})</color>";
+                    if (hasStowage && tracked != null)
+                    {
+                        int tankT = Mathf.Max(0, _tradeState.TankTonnes);
+                        int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
+                        QuestTradeNeed preRestock = default;
+                        if (_questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock))
+                        {
+                            bool isAboardDocked = !string.IsNullOrEmpty(_tradeState.AboardDockedPortHint);
+                            _questRestockCmd = isAboardDocked ? "+ship/leave" : "+market/list";
+                            restockBtnLabel = isAboardDocked
+                                ? "STEP ASHORE"
+                                : $"RESTOCK {preRestock.CommoditySlug.ToUpperInvariant()}";
+                            leadTag = "<color=#FFD166><b>[CHECK BEFORE UNDOCK]</b></color>";
+                            string safeDesk = MushProtocol.EscapeUnityRichText(preRestock.RoomName);
+                            extra = isAboardDocked
+                                ? $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Step ashore (+ship/leave) -> {safeDesk}</color>"
+                                : $"  ·  <color=#FFD166>Fuel {tankT}t | Stores {storesD}d — Restock {MushProtocol.EscapeUnityRichText(preRestock.CommoditySlug)} at {safeDesk} (+market/list)</color>";
+                        }
+                        else if (tankT > 0 && storesD > 0)
+                        {
+                            extra = $"  ·  <color=#55EE99><b>[PRE-FLIGHT OK]</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                        }
+                    }
+                    if (TryGetRecommendedQuestSite(out var recSite))
+                    {
+                        extra += $"  ·  <color=#FFDD44>Site: [!]{MushProtocol.EscapeUnityRichText(recSite.Site)} (+ship/plan {MushProtocol.EscapeUnityRichText(recSite.Venue)})</color>";
+                    }
                 }
                 if (_questBannerText != null)
                     _questBannerText.text = $"{leadTag}{stepTag} {scanMark} Scan  {soundMark} Sound  {mineMark} Mine {MushProtocol.EscapeUnityRichText(qMine.TargetOreSlug)}{holdTxt}{extra}";
@@ -633,18 +669,22 @@ namespace TacSim.UI
                     {
                         wImg.color = _questNeedsRigRecovery
                             ? new Color(0.68f, 0.22f, 0.20f, 1f)
-                            : (!string.IsNullOrEmpty(_questReturnPortId)
-                                ? new Color(0.14f, 0.52f, 0.34f, 1f)
-                                : new Color(0.62f, 0.44f, 0.12f, 1f));
+                            : (!string.IsNullOrEmpty(_questRestockCmd)
+                                ? new Color(0.64f, 0.32f, 0.12f, 1f)
+                                : (!string.IsNullOrEmpty(_questReturnPortId)
+                                    ? new Color(0.14f, 0.52f, 0.34f, 1f)
+                                    : new Color(0.62f, 0.44f, 0.12f, 1f)));
                     }
                 }
                 if (_questWashBtnLbl != null)
                 {
                     _questWashBtnLbl.text = _questNeedsRigRecovery
                         ? "RECOVER RIG"
-                        : (!string.IsNullOrEmpty(_questReturnPortId)
-                            ? $"RETURN: {_questReturnPortId.ToUpperInvariant()}"
-                            : $"{qMine.RecommendedFamily.ToUpperInvariant()} WASH");
+                        : (!string.IsNullOrEmpty(restockBtnLabel)
+                            ? restockBtnLabel
+                            : (!string.IsNullOrEmpty(_questReturnPortId)
+                                ? $"RETURN: {_questReturnPortId.ToUpperInvariant()}"
+                                : $"{qMine.RecommendedFamily.ToUpperInvariant()} WASH"));
                 }
                 _questBanner.SetActive(true);
                 if (_sitesListBoxRect != null)
@@ -667,6 +707,7 @@ namespace TacSim.UI
             ActiveFamily = "volatiles";
             _questNeedsRigRecovery = false;
             _questReturnPortId = string.Empty;
+            _questRestockCmd = string.Empty;
             SetOpen(false);
             RefreshUi();
         }

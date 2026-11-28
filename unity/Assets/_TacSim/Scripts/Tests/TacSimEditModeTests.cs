@@ -21104,5 +21104,128 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Step6PreExpeditionRestock_GuidesStationExchangeGroundChartAirlockAndOrbitalHud()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6PreExpeditionRestockRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.GroundChart.OnCommandRequested += cmd => sent.Add(cmd);
+                hud.Overlays.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Ashore at Ceres right after Step 5 refit (0d stores, 12t propellant)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""item"": ""Metals"", ""vendor"": ""Freeport"", ""qty"": 20, ""unit_price_minor"": 2000, ""unit_price"": ""20 cr"", ""funded"": true },
+                        { ""id"": 202, ""side"": ""ask"", ""good"": ""tacsim:provisions"", ""item"": ""Voyage Provisions"", ""vendor"": ""Co-op Chandlery"", ""qty"": 40, ""unit_price_minor"": 1000, ""unit_price"": ""10 cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Complete a surface scan at a Ceres landing site"", ""instructions"": ""Run +tv/1 scan go."", ""room_entry"": ""room.c07_exchange"", ""checked"": false, ""live_ready"": false },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""instructions"": ""Run +tv/1 mine go."", ""room_entry"": ""room.c07_exchange"", ""checked"": false, ""live_ready"": false }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var active = hud.QuestJournal.GetTrackedActiveQuest();
+
+                // Defers boarding, routes to Co-op Chandlery, suggests Stock Provisions (+market/list)
+                Assert.IsFalse(hud.QuestJournal.NeedsSurfaceExpeditionBoarding());
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(active, out string restockRoom));
+                Assert.AreEqual("room.c08_chandlery", restockRoom);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd));
+                Assert.AreEqual("Stock Provisions (+market/list)", sugLbl);
+                Assert.AreEqual("+market/list", sugCmd);
+
+                // Exchange modal shows [RESTOCK] banner, sorts Provisions ask first, ApplyQuestTradeQuantity sets 10
+                hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
+                hud.RefreshTradeTerminal();
+                Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
+                StringAssert.Contains("[RESTOCK]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("BUY <b>PROVISIONS</b>", hud.ExchangeQuestBannerText);
+                Assert.AreEqual(202UL, hud.FirstExchangeListingIdSnapshot);
+                StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
+                Assert.IsTrue(hud.ApplyQuestTradeQuantity());
+                Assert.AreEqual(10, tradeState.SelectedTradeQuantity);
+
+                // Ground Chart shows [CHECK BEFORE UNDOCK] + RESTOCK PROVISIONS (+market/list)
+                Assert.IsTrue(hud.GroundChart.HasQuestMiningBanner);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.GroundChart.QuestMiningBannerText);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery (+market/list)", hud.GroundChart.QuestMiningBannerText);
+                Assert.AreEqual("RESTOCK PROVISIONS", hud.GroundChart.QuestBannerButtonLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
+                Assert.AreEqual("+market/list", sent[sent.Count - 1]);
+
+                // 2. Aboard Dray-P docked at Ceres with 0d provisions -> Airlock, Ground Chart & Orbital HUD flip to STEP ASHORE (+ship/leave)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string airlockComp, settledPad: false));
+                Assert.AreEqual("airlock", airlockComp);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string padComp, settledPad: true));
+                Assert.AreEqual("bay", padComp);
+                Assert.AreEqual("STEP ASHORE", hud.GroundChart.QuestBannerButtonLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                StringAssert.Contains("[CHECK HOLD]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery (+ship/leave)", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
+
+                // 3. Provisions stocked -> flips cleanly back to Berth Gallery boarding, Bridge, [PRE-FLIGHT OK] & CARBON WASH
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.NeedsSurfaceExpeditionBoarding());
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string bridgeComp, settledPad: false));
+                Assert.AreEqual("bridge", bridgeComp);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.GroundChart.QuestMiningBannerText);
+                Assert.AreEqual("CARBON WASH", hud.GroundChart.QuestBannerButtonLabelSnapshot);
+                Assert.AreEqual("GROUND [G]: CARBON", hud.Overlays.OrbitalQuestButtonLabel);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

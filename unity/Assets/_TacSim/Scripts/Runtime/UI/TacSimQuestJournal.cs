@@ -1177,7 +1177,11 @@ namespace TacSim.UI
         {
             var active = GetTrackedActiveQuest();
             if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
-            return TryGetSurfaceMiningStatusForQuest(active, out var mining) && !mining.MineDone;
+            if (!TryGetSurfaceMiningStatusForQuest(active, out var mining) || mining.MineDone)
+                return false;
+            if (TryGetOriginPortRestockNeed(active, out _))
+                return false;
+            return true;
         }
 
         public bool TryGetActiveShipTargetCompartment(out string targetCompartment)
@@ -1278,6 +1282,14 @@ namespace TacSim.UI
             {
                 if (!mining.MineDone)
                 {
+                    if (!string.IsNullOrWhiteSpace(dockedStation) &&
+                        _boundTradeState != null &&
+                        !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
+                        TryGetOriginPortRestockNeed(active, out _, dockedStation.Trim()))
+                    {
+                        targetCompartment = "airlock";
+                        return true;
+                    }
                     targetCompartment = !string.IsNullOrWhiteSpace(dockedStation) ? "bridge" : "bay";
                     return true;
                 }
@@ -2265,7 +2277,8 @@ namespace TacSim.UI
             restockNeed = default;
             if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
             if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
-            if (TryGetSurfaceMiningStatusForQuest(active, out _)) return false;
+            bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
+            if (isPreMineExpedition && miningStatus.MineDone) return false;
 
             string rawPort = !string.IsNullOrWhiteSpace(currentPortOverride)
                 ? currentPortOverride
@@ -2275,11 +2288,14 @@ namespace TacSim.UI
             string portSlug = NormalizeOriginRestockPort(rawPort);
             if (string.IsNullOrEmpty(portSlug)) return false;
 
-            if (!TryGetDestinationPortForQuest(active, out var dest) ||
-                string.IsNullOrEmpty(dest.PortId) ||
-                string.Equals(dest.PortId, portSlug, StringComparison.OrdinalIgnoreCase))
+            if (!isPreMineExpedition)
             {
-                return false;
+                if (!TryGetDestinationPortForQuest(active, out var dest) ||
+                    string.IsNullOrEmpty(dest.PortId) ||
+                    string.Equals(dest.PortId, portSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
             }
 
             // Require any non-consumable trade cargo (metals, industrial_parts, carbon_ore) to be loaded first.
@@ -3706,6 +3722,17 @@ namespace TacSim.UI
                     command = $"+ship/plan {portId}";
                     return true;
                 }
+            }
+
+            if (TryGetSurfaceMiningStatusForQuest(active, out var preQm) &&
+                !preQm.MineDone &&
+                TryGetOriginPortRestockNeed(active, out var preRestock))
+            {
+                label = string.Equals(preRestock.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase)
+                    ? "Stock Provisions (+market/list)"
+                    : "Stock Propellant (+market/list)";
+                command = "+market/list";
+                return true;
             }
 
             if (baseCmd.StartsWith("+ship/plan ", StringComparison.OrdinalIgnoreCase))

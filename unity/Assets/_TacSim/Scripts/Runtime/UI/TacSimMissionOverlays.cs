@@ -931,13 +931,32 @@ namespace TacSim.UI
             }
             else if (hasMiningStatus && !activeQm.MineDone)
             {
-                _orbitalQuestCommand = string.Empty;
-                _orbitalQuestOpenGround = true;
-                if (_orbitalQuestText != null)
-                    _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix}";
-                if (_orbitalQuestBtnLbl != null)
-                    _orbitalQuestBtnLbl.text = $"GROUND [G]: {activeQm.RecommendedFamily.ToUpperInvariant()}";
-                SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
+                QuestTradeNeed preRestock = default;
+                bool hasPreRestock = hasLiveStowage &&
+                    !string.IsNullOrEmpty(dockedPort) &&
+                    _questJournal != null &&
+                    tracked != null &&
+                    _questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock, dockedPort);
+                if (hasPreRestock)
+                {
+                    _orbitalQuestCommand = "+ship/leave";
+                    _orbitalQuestOpenGround = false;
+                    if (_orbitalQuestText != null)
+                        _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix} · [CHECK HOLD] — Restock {preRestock.CommoditySlug} at {preRestock.RoomName} (+ship/leave)";
+                    if (_orbitalQuestBtnLbl != null)
+                        _orbitalQuestBtnLbl.text = "STEP ASHORE";
+                    SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
+                }
+                else
+                {
+                    _orbitalQuestCommand = string.Empty;
+                    _orbitalQuestOpenGround = true;
+                    if (_orbitalQuestText != null)
+                        _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix}";
+                    if (_orbitalQuestBtnLbl != null)
+                        _orbitalQuestBtnLbl.text = $"GROUND [G]: {activeQm.RecommendedFamily.ToUpperInvariant()}";
+                    SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
+                }
                 _orbitalQuestStrip.SetActive(true);
             }
             else if (hasMiningStatus && TryResolvePostMineReturnPort(activeQm, out string retPortId, out string retPortLabel))

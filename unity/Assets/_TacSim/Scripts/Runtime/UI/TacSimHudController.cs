@@ -3591,7 +3591,16 @@ namespace TacSim.UI
 
         public bool ApplyQuestTradeQuantity()
         {
-            if (_boundTradeState == null || QuestJournal == null || !QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var need, out _))
+            if (_boundTradeState == null || QuestJournal == null)
+                return false;
+            QuestTradeNeed need = default;
+            bool hasNeed = QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out need, out _);
+            if (!hasNeed)
+            {
+                var tracked = QuestJournal.GetTrackedActiveQuest();
+                hasNeed = tracked != null && QuestJournal.TryGetOriginPortRestockNeed(tracked, out need);
+            }
+            if (!hasNeed)
                 return false;
             _boundTradeState.SelectedSellAll = false;
             _boundTradeState.SelectedTradeQuantity = Mathf.Max(1, need.TargetQuantity);
@@ -3752,8 +3761,17 @@ namespace TacSim.UI
             bool hasQuestNeed = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out questNeed, out allQuestNeeds);
             QuestDestinationHint haulDest = default;
             bool showSailJump = hasQuestNeed && TryResolveExchangeHaulDestination(questNeed, out haulDest);
+            QuestRefitHoldReadiness refitReadiness = default;
+            bool hasRefitPrep = !hasQuestNeed && QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out refitReadiness);
+            MushActiveQuest trackedExchangeQuest = (!hasQuestNeed && !hasRefitPrep && QuestJournal != null) ? QuestJournal.GetTrackedActiveQuest() : null;
+            QuestTradeNeed preExpRestock = default;
+            bool hasPreExpRestock = trackedExchangeQuest != null &&
+                TacSimQuestJournal.TryGetSurfaceMiningStatusForQuest(trackedExchangeQuest, out var exPreQm) &&
+                !exPreQm.MineDone &&
+                QuestJournal.TryGetOriginPortRestockNeed(trackedExchangeQuest, out preExpRestock);
+            bool allowRestockAsks = showSailJump || hasPreExpRestock;
             bool hasRestockAskHere = false;
-            if (showSailJump)
+            if (allowRestockAsks)
             {
                 for (int rIdx = 0; rIdx < _boundTradeState.Listings.Count; rIdx++)
                 {
@@ -3764,15 +3782,13 @@ namespace TacSim.UI
                     }
                 }
             }
-            QuestRefitHoldReadiness refitReadiness = default;
-            bool hasRefitPrep = !hasQuestNeed && QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out refitReadiness);
-            MushActiveQuest trackedExchangeQuest = (!hasQuestNeed && !hasRefitPrep && QuestJournal != null) ? QuestJournal.GetTrackedActiveQuest() : null;
-            bool hasRigRecovery = trackedExchangeQuest != null &&
+            bool hasRigRecovery = !hasPreExpRestock &&
+                trackedExchangeQuest != null &&
                 QuestJournal.TryGetQuestHoldReadinessSummary(trackedExchangeQuest, out string exHoldSummary, out _) &&
                 exHoldSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
-            MushActiveQuest readyQuest = !hasRigRecovery ? trackedExchangeQuest : null;
+            MushActiveQuest readyQuest = (!hasRigRecovery && !hasPreExpRestock) ? trackedExchangeQuest : null;
             bool hasReadyTurnIn = readyQuest != null && (readyQuest.CanFinishNow || readyQuest.ReadyToFinish);
-            bool showBanner = hasQuestNeed || hasRefitPrep || hasRigRecovery || hasReadyTurnIn;
+            bool showBanner = hasQuestNeed || hasRefitPrep || hasPreExpRestock || hasRigRecovery || hasReadyTurnIn;
             _exchangeJumpMode = ExchangeQuestJumpMode.Sail;
             _exchangeTurnInCmd = string.Empty;
             _exchangeWayfinderRoomEntry = string.Empty;
@@ -3913,6 +3929,27 @@ namespace TacSim.UI
                         }
                     }
                 }
+                else if (hasPreExpRestock)
+                {
+                    if (_exchangeQuestQtyBtn != null)
+                        _exchangeQuestQtyBtn.gameObject.SetActive(true);
+                    if (_exchangeQuestQtyBtnLbl != null)
+                        _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({preExpRestock.TargetQuantity})";
+                    if (_exchangeSailJumpBtn != null)
+                        _exchangeSailJumpBtn.gameObject.SetActive(false);
+                    if (_exchangeQuestBannerText != null)
+                    {
+                        SetRect(_exchangeQuestBannerText.rectTransform, Vector2.zero, Vector2.one,
+                            new Vector2(12f, 0f), new Vector2(-176f, 0f));
+                        string itemLabel = preExpRestock.CommoditySlug.Replace('_', ' ').ToUpperInvariant();
+                        string deskSuffix = !hasRestockAskHere && !string.IsNullOrEmpty(preExpRestock.RoomName)
+                            ? $" at {MushProtocol.EscapeUnityRichText(preExpRestock.RoomName)}"
+                            : string.Empty;
+                        string stepTag = ResolveActiveQuestStepTag();
+                        string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
+                        _exchangeQuestBannerText.text = $"<color=#FFDD44><b>[RESTOCK]</b></color> BUY <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(preExpRestock.QuestTitle)} · Top up before surface expedition{deskSuffix}</color>{stepSuffix}";
+                    }
+                }
                 else if (hasRigRecovery)
                 {
                     if (_exchangeQuestQtyBtn != null)
@@ -4037,6 +4074,18 @@ namespace TacSim.UI
                 }
                 orderedListings.AddRange(restListings);
             }
+            else if (hasPreExpRestock)
+            {
+                orderedListings = new List<MarketListingRow>(count);
+                var restListings = new List<MarketListingRow>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    var candidate = _boundTradeState.Listings[i];
+                    if (IsRestockAsk(candidate, true)) orderedListings.Add(candidate);
+                    else restListings.Add(candidate);
+                }
+                orderedListings.AddRange(restListings);
+            }
             else
             {
                 orderedListings = _boundTradeState.Listings;
@@ -4048,7 +4097,7 @@ namespace TacSim.UI
                 var good = _boundTradeState.FindGoodByNameOrCode(row.GoodCode);
                 var slot = GetOrCreatePooledListingCard(i);
                 bool isTradeMatch = hasQuestNeed && questNeed.MatchesListing(row);
-                bool isRestockAsk = !isTradeMatch && IsRestockAsk(row, showSailJump);
+                bool isRestockAsk = !isTradeMatch && IsRestockAsk(row, allowRestockAsks);
                 bool isRefitClear = hasRefitPrep && IsRefitClearBid(row, refitReadiness);
                 bool isQuestMatch = isTradeMatch || isRestockAsk || isRefitClear;
                 if (isQuestMatch) HighlightedQuestListingCount++;
