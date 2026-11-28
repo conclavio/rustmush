@@ -336,6 +336,8 @@ namespace TacSim.UI
         private Image _sailingQuestAccentImg;
         private Text _sailingQuestBannerText;
         private Button _sailingExchangeJumpBtn;
+        private Text _sailingExchangeJumpBtnLbl;
+        private bool _sailingExchangeJumpIsStepAshore;
         private Button _sailingQuestActionBtn;
         private Text _sailingQuestActionBtnLbl;
         private enum SailingQuestActionMode { SelectPort, StepAshore, OpenExchange, TurnInNow, Wayfinder, RecoverRig }
@@ -359,6 +361,7 @@ namespace TacSim.UI
         public string SailingQuestBannerText => _sailingQuestBannerText != null ? _sailingQuestBannerText.text : string.Empty;
         public string SailingPreflightSummarySnapshot { get; private set; } = string.Empty;
         public bool IsSailingExchangeJumpVisible => _sailingExchangeJumpBtn != null && _sailingExchangeJumpBtn.gameObject.activeSelf;
+        public string SailingExchangeJumpLabelForTests => _sailingExchangeJumpBtnLbl != null ? _sailingExchangeJumpBtnLbl.text : string.Empty;
         public string SailingQuestActionLabelSnapshot => _sailingQuestActionBtnLbl != null ? _sailingQuestActionBtnLbl.text : string.Empty;
         public Color SailingQuestBannerAccentColorSnapshot => _sailingQuestAccentImg != null ? _sailingQuestAccentImg.color : Color.clear;
         public Color SailingQuestActionColorSnapshot =>
@@ -1187,8 +1190,9 @@ namespace TacSim.UI
             _sailingQuestBannerText.resizeTextMinSize = 9;
             _sailingQuestBannerText.resizeTextMaxSize = 12;
             SetRect(_sailingQuestBannerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(-180f, 0f));
-            _sailingExchangeJumpBtn = CreateButton(_sailingQuestBanner.transform, "EXCHANGE", new Color(0.20f, 0.44f, 0.56f), () => JumpFromSailingToExchange());
+            _sailingExchangeJumpBtn = CreateButton(_sailingQuestBanner.transform, "EXCHANGE", new Color(0.20f, 0.44f, 0.56f), () => HandleSailingExchangeJumpClicked());
             SetRect(_sailingExchangeJumpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-264f, 3f), new Vector2(-178f, -3f));
+            _sailingExchangeJumpBtnLbl = _sailingExchangeJumpBtn.GetComponentInChildren<Text>();
             _sailingExchangeJumpBtn.gameObject.SetActive(false);
             _sailingQuestActionBtn = CreateButton(_sailingQuestBanner.transform, "SELECT QUEST PORT", new Color(0.56f, 0.40f, 0.10f), () => TriggerSailingQuestAction());
             SetRect(_sailingQuestActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-172f, 3f), new Vector2(-6f, -3f));
@@ -3133,6 +3137,24 @@ namespace TacSim.UI
             SwitchTradeTerminalTab(TradeTerminalTab.Exchange, autoQuery: false);
         }
 
+        public bool TriggerSailingExchangeJumpForTests()
+        {
+            if (!IsSailingExchangeJumpVisible) return false;
+            HandleSailingExchangeJumpClicked();
+            return true;
+        }
+
+        private void HandleSailingExchangeJumpClicked()
+        {
+            if (_sailingExchangeJumpIsStepAshore)
+            {
+                if (_tradePanel != null) _tradePanel.SetActive(false);
+                OnCommandSubmitted?.Invoke("+ship/leave");
+                return;
+            }
+            JumpFromSailingToExchange();
+        }
+
         public bool TriggerSailingQuestAction()
         {
             switch (_sailingActionMode)
@@ -3298,8 +3320,11 @@ namespace TacSim.UI
             SailingPreflightSummarySnapshot = hasPreflight ? preflight.FormatInlineSummary() : string.Empty;
 
             bool showExchangeJump = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Ready;
+            _sailingExchangeJumpIsStepAshore = showExchangeJump && isAboardDocked;
             if (_sailingExchangeJumpBtn != null)
                 _sailingExchangeJumpBtn.gameObject.SetActive(showExchangeJump);
+            if (_sailingExchangeJumpBtnLbl != null)
+                _sailingExchangeJumpBtnLbl.text = _sailingExchangeJumpIsStepAshore ? "STEP ASHORE" : "EXCHANGE";
 
             if (_sailingQuestBanner != null)
                 _sailingQuestBanner.SetActive(hasDest);
@@ -3394,8 +3419,31 @@ namespace TacSim.UI
                 {
                     if (_sailingQuestActionBtnLbl != null) _sailingQuestActionBtnLbl.text = "SELECT QUEST PORT";
                     string leadTag = oreHoldReady ? "[ORE HOLD READY] Return" : "[QUEST] Dest";
+                    string restockSuffix = string.Empty;
+                    if (showExchangeJump)
+                    {
+                        QuestTradeNeed originRestock = default;
+                        bool hasOriginRestock = QuestJournal != null &&
+                            QuestJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, curPort);
+                        if (isAboardDocked)
+                        {
+                            restockSuffix = hasOriginRestock && !string.IsNullOrEmpty(originRestock.RoomName)
+                                ? $"  |  Step ashore (+ship/leave) -> {originRestock.RoomName}"
+                                : (!preflight.CargoOk
+                                    ? $"  |  Step ashore (+ship/leave) -> buy {preflight.CargoLabel}"
+                                    : "  |  Step ashore (+ship/leave) to restock");
+                        }
+                        else if (hasOriginRestock && !string.IsNullOrEmpty(originRestock.RoomName))
+                        {
+                            restockSuffix = $"  |  Restock {originRestock.CommoditySlug} at {originRestock.RoomName}";
+                        }
+                        else if (!preflight.CargoOk)
+                        {
+                            restockSuffix = $"  |  Buy {preflight.CargoLabel} before undocking";
+                        }
+                    }
                     _sailingQuestBannerText.text = hasPreflight
-                        ? $"{leadTag}: {hint.PortLabel.ToUpperInvariant()}  |  {SailingPreflightSummarySnapshot}{stepSuffix}"
+                        ? $"{leadTag}: {hint.PortLabel.ToUpperInvariant()}  |  {SailingPreflightSummarySnapshot}{restockSuffix}{stepSuffix}"
                         : (oreHoldReady
                             ? $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}"
                             : $"[QUEST] Destination: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}");

@@ -20915,5 +20915,91 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void SailingPlanAndSolarMap_ShowRestockDeskAndStepAshoreHandoffsWhenPreflightBlocked()
+        {
+            var rootGo = new UnityEngine.GameObject("SailingSolarRestockHandoffRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. Ashore at Ceres with Step 7 carbon_ore stowed & 0d stores -> Sailing & Solar Map both name Co-op Chandlery
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                            ""title"": ""Deliver Your Mined Ore to Market"",
+                            ""next_room_entry"": ""room.p11_service"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""sell_carbon_ore"",
+                                    ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                                    ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                                    ""room_entry"": ""room.p11_service"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
+                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                StringAssert.Contains("Restock provisions at <b>Co-op Chandlery</b> (<b>+market/list</b>)", hud.SolarMap.DossierSnapshot);
+
+                // 2. Aboard ship docked at Ceres -> Sailing jump flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
+                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

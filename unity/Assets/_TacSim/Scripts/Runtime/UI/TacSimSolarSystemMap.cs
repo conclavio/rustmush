@@ -820,6 +820,31 @@ namespace TacSim.UI
                 {
                     string pfCol = pfReady ? "#55EE99" : "#FFD166";
                     questHeader += $"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n";
+                    if (!pfReady)
+                    {
+                        string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
+                            ? CurrentFrame.Vantage.Port
+                            : CurrentFrame?.Vantage?.Body;
+                        bool isAboardDocked = _boundTradeState != null &&
+                            !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
+                        bool hasRestock = _questJournal.TryGetOriginPortRestockNeed(trackedQ, out var restockNeed, vantagePort);
+                        if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
+                        {
+                            questHeader += $"<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b>.</color>\n";
+                        }
+                        else if (isAboardDocked)
+                        {
+                            questHeader += "<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock before undocking.</color>\n";
+                        }
+                        else if (hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
+                        {
+                            questHeader += $"<color=#FFD166>Restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b> (<b>+market/list</b>).</color>\n";
+                        }
+                        else
+                        {
+                            questHeader += "<color=#FFD166>Buy required quest cargo (<b>+market/list</b>) before undocking.</color>\n";
+                        }
+                    }
                 }
             }
             _dossierText.text = questHeader + CurrentFrame.BuildBodyAndRouteDossier(body, route);
