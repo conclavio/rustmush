@@ -442,7 +442,7 @@
         type="button"
         class="quest-dest-chip"
         class:arrived={questOreHoldReady}
-        class:warn={questRecoverRigFirst}
+        class:recover={questRecoverRigFirst}
         onclick={() => handleAction("ui:open_rig")}
         title="Open Dray-P Prospector Rig Cradle for {questMining.questTitle}"
       >
@@ -453,7 +453,8 @@
         type="button"
         class="quest-dest-chip"
         class:arrived={arrivedAtQuestDest || questOreHoldReady}
-        class:warn={questRecoverRigFirst || (helmPreflight !== null && !helmPreflight.ready)}
+        class:recover={questRecoverRigFirst}
+        class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.ready}
         onclick={handleQuestDestChipClick}
         title={questRecoverRigFirst
           ? `Recover mining rig so mined ${questMining?.targetOreSlug ?? "ore"} transfers into ship hold (+tv/1 recover go)`
@@ -506,7 +507,8 @@
               type="button"
               class="quest-dest-chip"
               class:arrived={arrivedAtQuestDest || questOreHoldReady}
-              class:warn={questRecoverRigFirst || (helmPreflight !== null && !helmPreflight.ready)}
+              class:recover={questRecoverRigFirst}
+              class:warn={!questRecoverRigFirst && helmPreflight !== null && !helmPreflight.ready}
               onclick={handleQuestDestChipClick}
               title={questRecoverRigFirst
                 ? `Recover mining rig so mined ${questMining?.targetOreSlug ?? "ore"} transfers into ship hold (+tv/1 recover go)`
@@ -553,13 +555,23 @@
           </div>
         </div>
         {#if dockingActive && questDest}
-          <div class="quest-dock-banner" role="status" aria-label="quest docking approach">
+          <div
+            class="quest-dock-banner"
+            class:recover={questRecoverRigFirst}
+            class:ready={!questRecoverRigFirst && (questOreHoldReady || Boolean(dockHoldReadiness?.ready))}
+            role="status"
+            aria-label="quest docking approach"
+          >
             <span class="qdest-tag">[QUEST DOCK]</span>
             <strong>{questDest.portLabel}</strong>
             <span class="qd-sep">—</span>
             <span>{questDest.questTitle}{questStepTag}</span>
             {#if dockHoldReadiness}
-              <span class="qd-hold" class:ready={dockHoldReadiness.ready}>
+              <span
+                class="qd-hold"
+                class:ready={dockHoldReadiness.ready}
+                class:recover={dockHoldReadiness.tag === "[RECOVER RIG FIRST]"}
+              >
                 {dockHoldReadiness.tag} {dockHoldReadiness.text}
               </span>
             {/if}
@@ -832,6 +844,17 @@
     color: #fdba74;
   }
 
+  .quest-dest-chip.recover {
+    border-color: #f87171;
+    background: rgba(220, 38, 38, 0.24);
+    color: #fee2e2;
+    box-shadow: 0 0 10px rgba(248, 113, 113, 0.34);
+  }
+
+  .quest-dest-chip.recover .qdest-tag {
+    color: #fca5a5;
+  }
+
   .quick-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1029,6 +1052,26 @@
     font-size: 0.74rem;
   }
 
+  .quest-dock-banner.recover {
+    background: #2a0d11;
+    border-bottom-color: #f87171;
+    color: #fee2e2;
+  }
+
+  .quest-dock-banner.recover .qdest-tag {
+    color: #fca5a5;
+  }
+
+  .quest-dock-banner.ready {
+    background: #08241a;
+    border-bottom-color: #34d399;
+    color: #d1fae5;
+  }
+
+  .quest-dock-banner.ready .qdest-tag {
+    color: #6ee7b7;
+  }
+
   .quest-dock-banner .qd-sep,
   .quest-dock-banner .qd-step {
     color: #d6c38d;
@@ -1047,6 +1090,12 @@
     border-color: #34d399;
     background: rgb(16 185 129 / 20%);
     color: #6ee7b7;
+  }
+
+  .quest-dock-banner .qd-hold.recover {
+    border-color: #f87171;
+    background: rgb(220 38 38 / 24%);
+    color: #fecaca;
   }
 
   .visor-tac-strip {
