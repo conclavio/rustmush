@@ -741,6 +741,11 @@ impl PortWalkState {
         self.aboard_ship
     }
 
+    #[must_use]
+    pub fn active_location_key(&self) -> &str {
+        &self.active_location_key
+    }
+
     pub fn has_stowage_loaded(&self) -> bool {
         self.stowage_loaded
     }
@@ -1720,6 +1725,8 @@ impl PortWalkState {
                 || docked_at_objective_port
             {
                 "airlock"
+            } else if self.quest_ship_target.as_deref() == Some("bay") {
+                "bay"
             } else if self.quest_mining_status.is_some() {
                 "bridge"
             } else {
@@ -3638,6 +3645,8 @@ impl PortWalkState {
                 || docked_at_objective_port
             {
                 "airlock"
+            } else if self.quest_ship_target.as_deref() == Some("bay") {
+                "bay"
             } else if self.quest_mining_status.is_some() {
                 "bridge"
             } else {
