@@ -20142,5 +20142,155 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Step5AndStep6QuickActionsAndWayfinderBanner_ReflectHoldAndRigRecoveryLive()
+        {
+            var rootGo = new UnityEngine.GameObject("Step5AndStep6QuickActionsLiveTest");
+            try
+            {
+                var stGo = new UnityEngine.GameObject("StationWorld");
+                stGo.transform.SetParent(rootGo.transform, false);
+                var station = stGo.AddComponent<TacSim.World.StationWorldController>();
+                station.BuildStation(null, "neighborhood.ceres_freeport");
+
+                var wfGo = new UnityEngine.GameObject("Wayfinder3D");
+                wfGo.transform.SetParent(rootGo.transform, false);
+                var wf = wfGo.AddComponent<TacSim.World.TacSimWayfinder3D>();
+                wf.EnsureVisuals();
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var sentCmds = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += sentCmds.Add;
+
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                hud.OpsDirectory.BindSources(station, null, wf, tradeState, null, null, null);
+
+                // Plot a quest wayfinder trail in StationWalk
+                string startRoom = station.ActiveRoomEntryId;
+                string targetRoom = null;
+                foreach (var r in station.Pack.Rooms.Values)
+                {
+                    if (!string.Equals(r.EntryId, startRoom, System.StringComparison.OrdinalIgnoreCase) &&
+                        station.FindExitPath(startRoom, r.EntryId).Count > 0)
+                    {
+                        targetRoom = r.EntryId;
+                        break;
+                    }
+                }
+                Assert.IsNotNull(targetRoom);
+                Assert.IsTrue(wf.PlotStationRoute(station, startRoom, targetRoom, station.GetRoomSpawnPosition(startRoom), isQuestObjective: true));
+
+                // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay slot 0 is crimson [!] Recover Rig 1 (+tv/1 recover go)
+                //    and Wayfinder Banner shows coral [RECOVER RIG FIRST] -> ...
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_step"": ""Recover rig and report back"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": false,
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Recover Rig 1", hud.GetQuickActionLabelForTests(0));
+                var recBtnCol = hud.GetQuickActionColorForTests(0);
+                Assert.Greater(recBtnCol.r, 0.40f);
+                Assert.Less(recBtnCol.g, 0.20f);
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+tv/1 recover go", sentCmds[sentCmds.Count - 1]);
+
+                hud.OpsDirectory.SyncWayfinderBanner(TacSimActiveStage.StationWalk);
+                StringAssert.StartsWith("[RECOVER RIG FIRST] → ", hud.OpsDirectory.WayfinderBannerText);
+                Assert.Greater(hud.OpsDirectory.WayfinderBannerColor.r, 0.9f);
+                Assert.Less(hud.OpsDirectory.WayfinderBannerColor.g, 0.6f);
+
+                // 2. Live stowage update (1t carbon_ore stowed) -> Bay slot 0 flips LIVE to emerald [Q] Back to Hold (+tv/bay out)
+                //    and Wayfinder Banner flips LIVE to emerald [ORE HOLD READY] -> ...
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual("[Q] Back to Hold", hud.GetQuickActionLabelForTests(0));
+                var readyBtnCol = hud.GetQuickActionColorForTests(0);
+                Assert.Greater(readyBtnCol.g, 0.30f);
+                Assert.Less(readyBtnCol.r, 0.15f);
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+tv/bay out", sentCmds[sentCmds.Count - 1]);
+
+                StringAssert.StartsWith("[ORE HOLD READY] → ", hud.OpsDirectory.WayfinderBannerText);
+                Assert.Greater(hud.OpsDirectory.WayfinderBannerColor.g, 0.9f);
+
+                // 3. Step 5 Registry: non-empty hold -> amber [Q] Clear Hold (Exchange), empty hold -> LIVE emerald [Q] Refit Dray-P
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector"",
+                        ""next_step"": ""Run +coop/refit prospector at Ceres Registry"",
+                        ""suggested_action"": { ""label"": ""Refit Dray-P"", ""command"": ""+coop/refit prospector"" },
+                        ""checkpoints"": []
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Clear Hold (Exchange)", hud.GetQuickActionLabelForTests(2));
+                var warnCol = hud.GetQuickActionColorForTests(2);
+                Assert.Greater(warnCol.r, 0.40f);
+
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.AreEqual("[Q] Refit Dray-P", hud.GetQuickActionLabelForTests(2));
+                var refitReadyCol = hud.GetQuickActionColorForTests(2);
+                Assert.Greater(refitReadyCol.g, 0.30f);
+                Assert.Less(refitReadyCol.r, 0.15f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
