@@ -9,12 +9,13 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
-    extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
     approvalKind,
@@ -62,8 +63,21 @@
   const holdReadiness = $derived(
     trackedQuest ? formatQuestHoldReadinessSummary(trackedQuest, liveStowage) : null,
   );
+  const currentPort = $derived(
+    app.tacsim?.ambient?.port ??
+      app.tacsim?.trade?.hullPort ??
+      app.tacsim?.trade?.venueId ??
+      inferStationPortFromRoomEntry(
+        (app.tacsim?.view3dOpen ? app.tacsim?.physicalLocationKey : null) ??
+          app.tacsim?.serverStationRoomEntry,
+      ),
+  );
   const trackedDest = $derived(
-    trackedQuest ? extractActiveDestinationPort([trackedQuest], trackedQuest.key) : null,
+    resolveQuestPreflightDestination(
+      trackedQuest,
+      currentPort,
+      Boolean(app.tacsim?.ambient?.settledPad),
+    ),
   );
   const trackedPreflight = $derived(
     trackedQuest && trackedDest && holdReadiness?.tag !== "[RECOVER RIG FIRST]"
@@ -74,14 +88,10 @@
         )
       : null,
   );
-  const currentPort = $derived(
-    app.tacsim?.ambient?.port ??
-      app.tacsim?.trade?.hullPort ??
-      app.tacsim?.trade?.venueId ??
-      inferStationPortFromRoomEntry(
-        (app.tacsim?.view3dOpen ? app.tacsim?.physicalLocationKey : null) ??
-          app.tacsim?.serverStationRoomEntry,
-      ),
+  const trackedRestockNeed = $derived(
+    trackedQuest && trackedPreflight && !trackedPreflight.ready
+      ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort)
+      : null,
   );
   const nextOfferDest = $derived(
     !trackedQuest && nextGuidedOffer && currentPort
@@ -300,7 +310,7 @@
               <div class="qsum-readiness" class:ready={trackedPreflight.ready} aria-label="sheet quest sailing preflight">
                 <strong>{trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
                 {trackedPreflight.propellantOk ? " ✓" : " ✗"} Propellant {trackedPreflight.propellantTonnes}t ·
-                {trackedPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}
+                {trackedPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
               </div>
             {/if}
             {#if liveStowage}

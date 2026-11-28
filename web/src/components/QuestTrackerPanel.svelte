@@ -8,7 +8,6 @@
     GUIDED_TOUR_KEYS,
     evaluateCheckpointLiveBadge,
     evaluateSailingPreflightReadiness,
-    extractActiveDestinationPort,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -18,6 +17,8 @@
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
   } from "$lib/stores/quests.svelte";
@@ -91,7 +92,11 @@
   );
   const needsRigRecovery = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const trackedDest = $derived(
-    tracked ? extractActiveDestinationPort([tracked], tracked.key) : null,
+    resolveQuestPreflightDestination(
+      tracked,
+      currentPort,
+      Boolean(app.tacsim?.ambient?.settledPad),
+    ),
   );
   const trackedPreflight = $derived(
     tracked && trackedDest && holdReadiness?.tag !== "[RECOVER RIG FIRST]"
@@ -100,6 +105,11 @@
           extractActiveTradeNeed([tracked], tracked.key),
           liveStowage,
         )
+      : null,
+  );
+  const trackedRestockNeed = $derived(
+    tracked && trackedPreflight && !trackedPreflight.ready
+      ? resolveOriginPortRestockNeed([tracked], tracked.key, liveStowage, currentPort)
       : null,
   );
   const trackedMining = $derived(
@@ -283,7 +293,7 @@
             class:ready={trackedPreflight.ready}
             aria-label="Tracked quest sailing preflight"
           >
-            {trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {trackedPreflight.propellantTonnes}t · Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}
+            {trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {trackedPreflight.propellantTonnes}t · Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
           </span>
         {/if}
       {/if}
@@ -371,7 +381,7 @@
               {trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
             </span>
             <span>
-              {trackedPreflight.propellantOk ? "✓" : "✗"} Propellant {trackedPreflight.propellantTonnes}t · {trackedPreflight.provisionsOk ? "✓" : "✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}
+              {trackedPreflight.propellantOk ? "✓" : "✗"} Propellant {trackedPreflight.propellantTonnes}t · {trackedPreflight.provisionsOk ? "✓" : "✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
             </span>
           </div>
         {/if}

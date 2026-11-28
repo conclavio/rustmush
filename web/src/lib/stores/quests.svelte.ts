@@ -493,6 +493,34 @@ export function evaluateSailingPreflightReadiness(
 }
 
 /**
+ * Resolve the effective departure destination for pre-flight readiness pills across
+ * Quest Tracker, Quest Dialog / Log, Character Sheet, and Command Palette:
+ * - Returns the active cross-port destination (Steps 3, 4, 7 or post-mine Step 6 return).
+ * - For pre-mine Step 6 (`!mineDone`) when at a station port (`ceres`/`stickney`, never
+ *   while settled on a surface pad), returns a Ceres landing site destination so pilots
+ *   coming straight out of Step 5's empty-stores refit see live `[CHECK BEFORE UNDOCK]`
+ *   fuel/provisions status and restock desk guidance everywhere.
+ */
+export function resolveQuestPreflightDestination(
+  quest: ActiveQuestView | null | undefined,
+  currentPort?: string | null,
+  settledPad = false,
+): QuestDestinationHint | null {
+  if (!quest) return null;
+  const dest = extractActiveDestinationPort([quest], quest.key);
+  if (dest) return dest;
+  if (settledPad || quest.readyToFinish || quest.canFinishNow) return null;
+  const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
+  if (!mining || mining.mineDone) return null;
+  if (!normalizeOriginRestockPort(currentPort)) return null;
+  return {
+    questTitle: quest.title,
+    portId: "commons",
+    portLabel: "Ceres Landing Site",
+  };
+}
+
+/**
  * True when the tracked quest is a cross-port buy+deliver trade run (e.g. Step 3 metals
  * or Step 4 industrial_parts) whose required cargo is not yet loaded in the ship's hold,
  * so station wayfinding should direct the player to the local Exchange before Berth Gallery.

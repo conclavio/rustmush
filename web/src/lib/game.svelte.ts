@@ -121,6 +121,7 @@ import {
   needsOriginPortProcurement,
   needsSurfaceExpeditionBoarding,
   resolveNextGuidedOfferDestination,
+  resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
   resolveStowageObjectiveRoom,
 } from "./stores/quests.svelte";
@@ -2213,6 +2214,17 @@ export class GameApp {
       return formatQuestHoldReadinessSummary(aq, liveStowage)?.tag === "[RECOVER RIG FIRST]";
     };
 
+    const paletteCurrentPort =
+      inferStationPortFromRoomEntry(
+        (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
+          this.tacsim.serverStationRoomEntry,
+      ) ??
+      this.tacsim.ambient?.port ??
+      this.tacsim.trade?.hullPort ??
+      this.tacsim.trade?.venueId ??
+      null;
+    const paletteSettledPad = Boolean(this.tacsim.ambient?.settledPad);
+
     const questReadinessTag = (aq: typeof tracked): string => {
       if (!aq || !liveStowage) return "";
       const hold = formatQuestHoldReadinessSummary(aq, liveStowage);
@@ -2223,7 +2235,7 @@ export class GameApp {
       if (hold && hold.tag === "[ORE HOLD READY]") {
         return hold.tag;
       }
-      const dest = extractActiveDestinationPort([aq], aq.key);
+      const dest = resolveQuestPreflightDestination(aq, paletteCurrentPort, paletteSettledPad);
       if (dest) {
         const pf = evaluateSailingPreflightReadiness(
           dest,

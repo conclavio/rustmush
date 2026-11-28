@@ -7,13 +7,15 @@
     buildGuidedTourRoadmap,
     evaluateCheckpointLiveBadge,
     evaluateSailingPreflightReadiness,
-    extractActiveDestinationPort,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
     formatQuestHoldReadinessSummary,
+    inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
     type ActiveQuestView,
     type AvailableQuestView,
   } from "$lib/stores/quests.svelte";
@@ -38,18 +40,20 @@
   const roadmap = $derived(
     tour ? buildGuidedTourRoadmap(q.active, q.available, q.completed, liveStowage) : [],
   );
-  const nextOffer = $derived(q.nextGuidedOffer);
-  const nextOfferDest = $derived(
-    resolveNextGuidedOfferDestination(
-      nextOffer,
-      app.chart?.frame?.chart?.vantage?.port ||
-        app.chart?.frame?.chart?.vantage?.body ||
-        app.tacsim?.ambient?.port ||
-        app.tacsim?.trade?.hullPort ||
-        app.tacsim?.trade?.venueId ||
-        null,
-    ),
+  const currentPort = $derived(
+    app.chart?.frame?.chart?.vantage?.port ||
+      app.chart?.frame?.chart?.vantage?.body ||
+      app.tacsim?.ambient?.port ||
+      app.tacsim?.trade?.hullPort ||
+      app.tacsim?.trade?.venueId ||
+      inferStationPortFromRoomEntry(
+        (app.tacsim?.view3dOpen ? app.tacsim?.physicalLocationKey : null) ??
+          app.tacsim?.serverStationRoomEntry,
+      ) ||
+      null,
   );
+  const nextOffer = $derived(q.nextGuidedOffer);
+  const nextOfferDest = $derived(resolveNextGuidedOfferDestination(nextOffer, currentPort));
 
   function questNeedsRigRecovery(item: ActiveQuestView | null | undefined): boolean {
     if (!item || !liveStowage) return false;
@@ -320,7 +324,11 @@
           activeMining?.mineDone && activeHoldSummary?.tag === "[ORE HOLD READY]"
             ? []
             : extractSurfaceMiningPrepActions(activeMining)}
-        {@const activeDest = extractActiveDestinationPort([selectedActive], selectedActive.key)}
+        {@const activeDest = resolveQuestPreflightDestination(
+          selectedActive,
+          currentPort,
+          Boolean(app.tacsim?.ambient?.settledPad),
+        )}
         {@const activePreflight =
           activeRecoverRig
             ? null
@@ -329,6 +337,10 @@
                 extractActiveTradeNeed([selectedActive], selectedActive.key),
                 liveStowage,
               )}
+        {@const activeRestock =
+          activePreflight && !activePreflight.ready
+            ? resolveOriginPortRestockNeed([selectedActive], selectedActive.key, liveStowage, currentPort)
+            : null}
         <div class="qbody">
           <div class="row-tags">
             {#if selectedActive.category === "guided"}
@@ -438,7 +450,9 @@
                     : `✗ ${activePreflight.cargoLabel} ${activePreflight.cargoQty}/${activePreflight.cargoTarget}`}
                 </span>
               {/if}
-              <span class="muted">→ {activeDest.portLabel}</span>
+              <span class="muted">
+                → {activeDest.portLabel}{#if activeRestock}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${activeRestock.roomName}` : `Restock ${activeRestock.commoditySlug} at ${activeRestock.roomName}`}{/if}
+              </span>
             </div>
           {/if}
           {#if miningPrep.length > 0}
@@ -753,10 +767,14 @@
           {:else}
             {#each orderedActiveLog as item (item.key)}
               {@const activeLogStepNo = guidedStepNum(item.key)}
-              {@const itemSuggested = extractQuestSuggestedAction(item, liveStowage)}
+              {@const itemSuggested = extractQuestSuggestedAction(item, liveStowage, currentPort)}
               {@const itemHoldSummary = formatQuestHoldReadinessSummary(item, liveStowage)}
               {@const itemRecoverRig = itemHoldSummary?.tag === "[RECOVER RIG FIRST]"}
-              {@const itemDest = extractActiveDestinationPort([item], item.key)}
+              {@const itemDest = resolveQuestPreflightDestination(
+                item,
+                currentPort,
+                Boolean(app.tacsim?.ambient?.settledPad),
+              )}
               {@const itemPreflight =
                 itemRecoverRig
                   ? null
@@ -765,6 +783,10 @@
                       extractActiveTradeNeed([item], item.key),
                       liveStowage,
                     )}
+              {@const itemRestock =
+                itemPreflight && !itemPreflight.ready
+                  ? resolveOriginPortRestockNeed([item], item.key, liveStowage, currentPort)
+                  : null}
               <article class="qcard" class:tracked={q.trackedQuest?.key === item.key}>
                 <div class="qcard-top">
                   <strong>
@@ -860,7 +882,9 @@
                           : `✗ ${itemPreflight.cargoLabel} ${itemPreflight.cargoQty}/${itemPreflight.cargoTarget}`}
                       </span>
                     {/if}
-                    <span class="muted">→ {itemDest.portLabel}</span>
+                    <span class="muted">
+                      → {itemDest.portLabel}{#if itemRestock}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${itemRestock.roomName}` : `Restock ${itemRestock.commoditySlug} at ${itemRestock.roomName}`}{/if}
+                    </span>
                   </div>
                 {/if}
                 <div class="qcard-actions">

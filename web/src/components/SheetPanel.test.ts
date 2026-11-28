@@ -383,4 +383,41 @@ describe("SheetPanel guided corridor tour summary", () => {
     await fireEvent.click(offPortSail);
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
   });
+
+  it("shows Step 6 pre-expedition preflight warning & Co-op Chandlery restock cue on SheetPanel after Step 5 refit", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan site", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+          ],
+        },
+      ],
+    });
+    const app = {
+      sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: {
+          port: "ceres",
+          settledPad: false,
+          ownStowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] },
+        },
+      },
+      refreshSheet: vi.fn(),
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    render(SheetPanel, { props: { app } });
+    const pf = screen.getByLabelText("sheet quest sailing preflight");
+    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("→ Ceres Landing Site");
+    expect(pf.textContent).toContain("Restock provisions at Co-op Chandlery");
+  });
 });
