@@ -1121,6 +1121,13 @@ impl PortWalkState {
             && !m.quest_title.is_empty()
         {
             return match m.marker.as_str() {
+                "turn_in" if self.is_step6_turn_in_blocked(m, name) => Some((
+                    format!(
+                        "[RECOVER RIG FIRST] Stow mined ore before turn-in: {}",
+                        m.quest_title
+                    ),
+                    Color::LightRed,
+                )),
                 "turn_in" => Some((format!("Complete: {}", m.quest_title), Color::Green)),
                 "available" => Some((format!("Offer: {}", m.quest_title), Color::Yellow)),
                 _ => Some((format!("Active: {}", m.quest_title), Color::Cyan)),
@@ -2011,6 +2018,21 @@ impl PortWalkState {
         keys.len()
     }
 
+    fn is_step6_turn_in_blocked(&self, m: &QuestMarker, npc_name: &str) -> bool {
+        self.quest_mining_ore_stowed() == Some(false)
+            && m.marker == "turn_in"
+            && (m.quest_key.is_empty()
+                || m.quest_key.contains("surface_mining")
+                || self
+                    .quest_mining_status
+                    .as_ref()
+                    .is_some_and(|qm| qm.quest_title == m.quest_title)
+                || self.npc_quest_briefs.iter().any(|b| {
+                    b.npc_name.trim().eq_ignore_ascii_case(npc_name.trim())
+                        && b.status_line.contains("[RECOVER RIG FIRST]")
+                }))
+    }
+
     fn format_npc_interact_label(&self, id: &str, name: &str, npc: bool) -> String {
         if npc && let Some(m) = self.find_quest_marker(id, name) {
             let extra = self.count_npc_quest_markers(id, name).saturating_sub(1);
@@ -2020,7 +2042,9 @@ impl PortWalkState {
                 String::new()
             };
             let step = super::quests::guided_step_badge(&m.quest_key);
+            let recover_rig = self.is_step6_turn_in_blocked(m, name);
             return match m.marker.as_str() {
+                "turn_in" if recover_rig => format!("[!] {name} — Recover Rig First{step}{more}"),
                 "turn_in" => format!("[?] {name} — Turn In Quest{step}{more}"),
                 "available" => format!("[!] {name} — Quest Available{step}{more}"),
                 _ => format!("[?] Talk to {name}{step}{more}"),
@@ -2040,10 +2064,11 @@ impl PortWalkState {
                 .map_or(3, Self::quest_marker_priority),
             InteractAction::Command(cmd) => {
                 let is_bay_quest = *cmd == "+tv/bay in"
-                    && (self
-                        .quest_mining_status
-                        .as_ref()
-                        .is_some_and(|m| !m.mine_done)
+                    && (self.quest_mining_ore_stowed() == Some(false)
+                        || self
+                            .quest_mining_status
+                            .as_ref()
+                            .is_some_and(|m| !m.mine_done)
                         || self.quest_ship_target.as_deref() == Some("bay"));
                 let is_hop_cmd = (*cmd == "+ship/board" || *cmd == "+ship/leave")
                     && self
@@ -2089,6 +2114,7 @@ impl PortWalkState {
     }
 
     fn refresh_npc_quest_labels(&mut self) {
+        let bay_recover = self.quest_mining_ore_stowed() == Some(false);
         let bay_quest = self
             .quest_mining_status
             .as_ref()
@@ -2111,7 +2137,9 @@ impl PortWalkState {
                     }
                 }
                 InteractAction::Command("+tv/bay in") => {
-                    let next_label = if bay_quest {
+                    let next_label = if bay_recover {
+                        "[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)".to_string()
+                    } else if bay_quest {
                         "[Q] Enter Vehicle Bay (+tv/bay in)".to_string()
                     } else {
                         "Enter Vehicle Bay (+tv/bay in)".to_string()
@@ -3008,7 +3036,9 @@ impl PortWalkState {
         }
 
         self.sort_trade_listings_for_quest();
-        if self.aboard_ship && self.active_location_key == "bay" {
+        if (self.aboard_ship && self.active_location_key == "bay")
+            || self.quest_mining_status.is_some()
+        {
             self.rebuild_last_room_interactions();
         }
         if visual_changed {
@@ -4214,10 +4244,19 @@ impl PortWalkState {
                 if let Some(it) = self.interactables.get(idx) {
                     let focused = idx == self.focus_idx;
                     let prefix = if focused { "[E] > " } else { "      " };
-                    let is_turn_in = it.label.starts_with("[?]") && it.label.contains("Turn In");
-                    let is_offer_or_q = it.label.starts_with("[!]") || it.label.starts_with("[Q]");
-                    let is_in_progress = it.label.starts_with("[?]") && !is_turn_in;
-                    let style = if is_turn_in {
+                    let is_recover_rig = it.label.contains("Recover Rig");
+                    let is_turn_in = !is_recover_rig
+                        && it.label.starts_with("[?]")
+                        && it.label.contains("Turn In");
+                    let is_offer_or_q = !is_recover_rig
+                        && (it.label.starts_with("[!]") || it.label.starts_with("[Q]"));
+                    let is_in_progress =
+                        !is_recover_rig && it.label.starts_with("[?]") && !is_turn_in;
+                    let style = if is_recover_rig {
+                        Style::default()
+                            .fg(Color::LightRed)
+                            .add_modifier(Modifier::BOLD)
+                    } else if is_turn_in {
                         Style::default()
                             .fg(Color::Green)
                             .add_modifier(Modifier::BOLD)
@@ -5476,13 +5515,16 @@ impl PortWalkState {
                         },
                     );
                     if self.ship_rooms.iter().any(|r| r.entry_id == "bay") {
+                        let bay_recover = self.quest_mining_ore_stowed() == Some(false);
                         let bay_quest = self
                             .quest_mining_status
                             .as_ref()
                             .is_some_and(|m| !m.mine_done)
                             || self.quest_ship_target.as_deref() == Some("bay");
                         self.interactables.push(InteractableTarget {
-                            label: if bay_quest {
+                            label: if bay_recover {
+                                "[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)".to_string()
+                            } else if bay_quest {
                                 "[Q] Enter Vehicle Bay (+tv/bay in)".to_string()
                             } else {
                                 "Enter Vehicle Bay (+tv/bay in)".to_string()
@@ -13111,5 +13153,220 @@ mod tests {
         assert_eq!(line_fg(&ready_buf, "[QUEST READY]"), Some(Color::Green));
         let out_fin = st.handle_drawer_key(Key::Char('f'), &[], now);
         assert_eq!(out_fin.commands, vec!["+quest/finish #31=tok6"]);
+    }
+
+    #[test]
+    fn nearby_interactables_guard_step6_npc_turn_in_and_color_recover_rig_lightred() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let render_bottom = |st: &PortWalkState| -> ratatui::buffer::Buffer {
+            let backend = TestBackend::new(140, 12);
+            let mut terminal = Terminal::new(backend).expect("terminal");
+            terminal
+                .draw(|f| st.draw_bottom_panel(f, f.area(), true, &|_| Vec::new()))
+                .expect("render bottom panel");
+            terminal.backend().buffer().clone()
+        };
+        let line_fg = |buf: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
+            for y in 0..buf.area.height {
+                let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+                if let Some(col) = row.find(needle) {
+                    return Some(buf[(col as u16, y)].fg);
+                }
+            }
+            None
+        };
+
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: true,
+            sound_done: true,
+            mine_done: true,
+        }));
+        st.observe_port_trade(
+            &json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+            now,
+        );
+
+        // 1. Ceres Exchange with Rosalind turn_in marker while 0t carbon_ore stowed -> LightRed Recover Rig First
+        let mut ex_amb = std::collections::BTreeMap::new();
+        ex_amb.insert("tacsim".into(), json!({ "npc_ids": ["#31"] }));
+        ex_amb.insert(
+            "quest_markers".into(),
+            json!([{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "symbol": "?",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }]),
+        );
+        let ex_view = RoomView {
+            id: "#70".into(),
+            name: "Ceres Exchange".into(),
+            desc: mush_proto::RichText::plain("Commodities exchange."),
+            exits: Vec::new(),
+            contents: vec![mush_proto::ObjRef {
+                id: "#31".into(),
+                name: "Rosalind Qureshi-Mbeki".into(),
+            }],
+            zone: None,
+            ambient: ex_amb,
+        };
+        st.observe_room(&ex_view, Some("Pilot"));
+        assert!(
+            st.interactables
+                .iter()
+                .any(|it| it.label == "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 6/7]"),
+            "expected guarded Rosalind label, got: {:?}",
+            st.interactables
+                .iter()
+                .map(|i| &i.label)
+                .collect::<Vec<_>>()
+        );
+        let sub = st
+            .focused_interactable_quest_subtitle()
+            .expect("focused subtitle");
+        assert!(sub.0.contains("[RECOVER RIG FIRST]"), "sub: {}", sub.0);
+        assert_eq!(sub.1, Color::LightRed);
+        let ex_buf = render_bottom(&st);
+        assert_eq!(
+            line_fg(&ex_buf, "Rosalind Qureshi-Mbeki"),
+            Some(Color::LightRed)
+        );
+
+        // 2. Cargo Hold aboard Dray-P while 0t carbon_ore stowed -> LightRed Enter Vehicle Bay — Recover Rig
+        let mut hold_amb = std::collections::BTreeMap::new();
+        hold_amb.insert(
+            "tacsim".into(),
+            json!({
+                "mode": "interior",
+                "room": "hold",
+                "hull_name": "Starling",
+                "unit_type": "tacsim.unit.dray_p"
+            }),
+        );
+        let hold_view = RoomView {
+            id: "#54".into(),
+            name: "M/V Starling - Cargo Hold".into(),
+            desc: mush_proto::RichText::plain("Main cargo deck."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: hold_amb,
+        };
+        st.observe_room(&hold_view, Some("Pilot"));
+        if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
+            st.ship_rooms.push(RoomGeom {
+                entry_id: "bay".into(),
+                name: "Vehicle Bay".into(),
+                kind: "bay",
+                floor: 0,
+                min_x: -4.0,
+                max_x: 4.0,
+                min_y: -4.0,
+                max_y: 4.0,
+            });
+            st.observe_room(&hold_view, Some("Pilot"));
+        }
+        assert!(
+            st.interactables
+                .iter()
+                .any(|it| it.label == "[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)"),
+            "expected guarded bay hatch label, got: {:?}",
+            st.interactables
+                .iter()
+                .map(|i| &i.label)
+                .collect::<Vec<_>>()
+        );
+        let hold_buf = render_bottom(&st);
+        assert_eq!(
+            line_fg(&hold_buf, "Enter Vehicle Bay"),
+            Some(Color::LightRed)
+        );
+
+        // 3. Vehicle Bay while 0t carbon_ore stowed -> LightRed Recover Rig (+tv/1 recover go)
+        let mut bay_amb = std::collections::BTreeMap::new();
+        bay_amb.insert(
+            "tacsim".into(),
+            json!({
+                "mode": "interior",
+                "room": "bay",
+                "hull_name": "Starling",
+                "unit_type": "tacsim.unit.dray_p"
+            }),
+        );
+        let bay_view = RoomView {
+            id: "#55".into(),
+            name: "M/V Starling - Vehicle Bay".into(),
+            desc: mush_proto::RichText::plain("Surface rover bay."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: bay_amb,
+        };
+        st.observe_room(&bay_view, Some("Pilot"));
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Recover Rig (+tv/1 recover go)"
+        );
+        let bay_buf = render_bottom(&st);
+        assert_eq!(line_fg(&bay_buf, "Recover Rig"), Some(Color::LightRed));
+
+        // 4. Return to Ceres Exchange & stow 1t carbon_ore via live observe_port_trade -> Rosalind flips live to Green Turn In Quest
+        st.observe_room(&ex_view, Some("Pilot"));
+        st.observe_port_trade(
+            &json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+            now,
+        );
+        assert!(
+            st.interactables
+                .iter()
+                .any(|it| it.label == "[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 6/7]"),
+            "expected Rosalind to flip live to Turn In Quest, got: {:?}",
+            st.interactables
+                .iter()
+                .map(|i| &i.label)
+                .collect::<Vec<_>>()
+        );
+        let ready_sub = st
+            .focused_interactable_quest_subtitle()
+            .expect("focused subtitle after recovery");
+        assert_eq!(
+            ready_sub.0,
+            "Complete: Scan, Sound, and Mine a Landing Site"
+        );
+        assert_eq!(ready_sub.1, Color::Green);
+        let ready_buf = render_bottom(&st);
+        assert_eq!(
+            line_fg(&ready_buf, "Rosalind Qureshi-Mbeki"),
+            Some(Color::Green)
+        );
     }
 }
