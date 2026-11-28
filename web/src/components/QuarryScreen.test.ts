@@ -422,14 +422,16 @@ describe("QuarryScreen's side pane", () => {
     });
     const c1 = screen.getByRole("status", { name: "quest mining checklist" });
     expect(c1.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(c1.classList.contains("recover")).toBe(true);
+    expect(screen.queryByLabelText("quarry return preflight")).toBeNull();
     expect(screen.queryByRole("button", { name: /Return: Ceres Freeport/i })).toBeNull();
     screen.getByRole("button", { name: /Next: Recover Rig First/i }).click();
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     r1.unmount();
 
-    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed)
+    // 2. Mined ore recovered into ship hold (1t carbon_ore stowed) with fuel + stores OK -> emerald .stowed + [PRE-FLIGHT OK]
     focusComposer.mockClear();
-    render(QuarryScreen, {
+    const r2 = render(QuarryScreen, {
       props: {
         app: {
           quarry,
@@ -451,8 +453,38 @@ describe("QuarryScreen's side pane", () => {
     });
     const c2 = screen.getByRole("status", { name: "quest mining checklist" });
     expect(c2.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(c2.classList.contains("stowed")).toBe(true);
+    const pfOk = screen.getByLabelText("quarry return preflight");
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("Fuel 5t");
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
     screen.getByRole("button", { name: /Return: Ceres Freeport/i }).click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
+    r2.unmount();
+
+    // 3. Mined ore stowed but 0d provisions -> [CHECK BEFORE UNDOCK] warns pilot before liftoff
+    render(QuarryScreen, {
+      props: {
+        app: {
+          quarry,
+          quests,
+          tacsim: {
+            trade: {
+              stowage: {
+                cargoKg: 1000,
+                propellantKg: 5000,
+                provisionsCrewDays: 0,
+                cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+              },
+            },
+          },
+          focusComposer,
+          refreshQuarry: vi.fn(),
+        } as unknown as GameApp,
+      },
+    });
+    const pfWarn = screen.getByLabelText("quarry return preflight");
+    expect(pfWarn.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfWarn.textContent).toContain("Stores 0d");
   });
 });
