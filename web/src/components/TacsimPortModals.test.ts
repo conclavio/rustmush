@@ -361,7 +361,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     (step2App.tacsim.trade as unknown as { asks: unknown[] }).asks = [
       {
         listingId: 11,
-        goodCode: "tacsim:provisions",
+        goodId: "tacsim:provisions",
         itemName: "Provisions",
         vendorName: "Chandlery",
         quantity: 20,
@@ -370,7 +370,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
       {
         listingId: 12,
-        goodCode: "tacsim:propellant",
+        goodId: "tacsim:propellant",
         itemName: "Propellant",
         vendorName: "Exchange",
         quantity: 40,
@@ -420,7 +420,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     (step3App.tacsim.trade as unknown as { asks: unknown[]; bids: unknown[] }).asks = [
       {
         listingId: 21,
-        goodCode: "tacsim:metals",
+        goodId: "tacsim:metals",
         itemName: "Metals",
         vendorName: "Ask Desk",
         quantity: 10,
@@ -431,7 +431,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     (step3App.tacsim.trade as unknown as { bids: unknown[] }).bids = [
       {
         listingId: 22,
-        goodCode: "tacsim:metals",
+        goodId: "tacsim:metals",
         itemName: "Metals",
         vendorName: "Kasei Receiving",
         quantity: 20,
@@ -681,7 +681,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     app.tacsim.trade.asks = [
       {
         listingId: 10,
-        goodCode: "tacsim:silicates",
+        goodId: "tacsim:silicates",
         itemName: "Silicates",
         vendorName: "Ceres Depot",
         quantity: 20,
@@ -691,7 +691,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
       {
         listingId: 11,
-        goodCode: "tacsim:metals",
+        goodId: "tacsim:metals",
         itemName: "Metals",
         vendorName: "Ceres Exchange",
         quantity: 15,
@@ -703,7 +703,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     app.tacsim.trade.bids = [
       {
         listingId: 20,
-        goodCode: "tacsim:water_ice",
+        goodId: "tacsim:water_ice",
         itemName: "Water Ice",
         vendorName: "Stickney Yards",
         quantity: 30,
@@ -713,7 +713,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
       {
         listingId: 21,
-        goodCode: "tacsim:metals",
+        goodId: "tacsim:metals",
         itemName: "Metals",
         vendorName: "Kasei Receiving",
         quantity: 12,

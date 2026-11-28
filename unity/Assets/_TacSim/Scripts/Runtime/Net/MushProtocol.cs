@@ -1202,8 +1202,11 @@ namespace TacSim.Net
         public static List<MushWhoEntry> ParseWhoEntries(JsonNode d)
         {
             var result = new List<MushWhoEntry>();
-            if (d == null || !d.IsObject) return result;
-            var entries = d["entries"].AsArray() ?? d["players"].AsArray();
+            if (d == null) return result;
+            // The server sends `OutputEvent::Who(Vec<WhoEntry>)`: `d` is the array itself.
+            var entries = d.IsArray
+                ? d.AsArray()
+                : (d.IsObject ? (d["entries"].AsArray() ?? d["players"].AsArray()) : null);
             if (entries == null) return result;
             for (int i = 0; i < entries.Count; i++)
             {

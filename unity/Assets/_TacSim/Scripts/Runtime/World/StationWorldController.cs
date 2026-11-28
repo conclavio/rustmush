@@ -2115,7 +2115,9 @@ namespace TacSim.World
                     distinctKeys.UnionWith(idKeys);
                 if (!string.IsNullOrEmpty(dispName) && keysByName.TryGetValue(dispName, out var nameKeys))
                     distinctKeys.UnionWith(nameKeys);
-                int extraQuests = Math.Max(0, distinctKeys.Count - 1);
+                // The server sends one marker per NPC and carries the total in `quest_count`.
+                int reportedQuests = marker != null ? marker.QuestCount : 0;
+                int extraQuests = Math.Max(0, Math.Max(distinctKeys.Count, reportedQuests) - 1);
 
                 var wi = actorGo.GetComponent<WorldInteractable>();
                 string rawActorName = dispName;

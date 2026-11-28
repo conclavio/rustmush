@@ -473,6 +473,7 @@ namespace TacSim.UI
             int bestRank = int.MaxValue;
             int bestGuided = int.MaxValue;
             var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int maxReportedCount = 0;
 
             for (int i = 0; i < panel.RoomMarkers.Count; i++)
             {
@@ -488,6 +489,7 @@ namespace TacSim.UI
                     ? m.QuestKey
                     : $"{m.Marker}:{m.QuestTitle}";
                 distinctKeys.Add(distinctKey);
+                if (m.QuestCount > maxReportedCount) maxReportedCount = m.QuestCount;
 
                 int rank = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)
                     ? 0
@@ -505,7 +507,8 @@ namespace TacSim.UI
             }
 
             if (bestMarker == null) return false;
-            extraCount = Math.Max(0, distinctKeys.Count - 1);
+            // The server sends one marker per NPC and carries the total in `quest_count`.
+            extraCount = Math.Max(0, Math.Max(distinctKeys.Count, maxReportedCount) - 1);
             return true;
         }
 

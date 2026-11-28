@@ -58,6 +58,10 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         WorldEventKind::ActionStateChanged,
         Arc::new(QuestPushObserver),
     );
+    // The observer's `Moved` arm runs only for a callback subscribed to `Moved`
+    // (`observers_matching` filters by kind): without this a room change reached
+    // the panel only at the next port tick, and never for a player with no rows.
+    reg.subscribe_moved("quest_panel_push", 1, Arc::new(QuestPushObserver))?;
     Ok(())
 }
 
@@ -593,6 +597,14 @@ fn build_quests_payload_with(
         }));
     }
 
+    // An offer's accept and decline commands carry a token good for
+    // `OFFER_SECONDS`. Fold a half-life bucket into the fingerprint so the port
+    // tick pushes fresh tokens before the ones on the client's panel expire.
+    if !offers.is_empty() {
+        w.now()
+            .div_euclid(commands::OFFER_SECONDS / 2)
+            .hash(&mut fp_hasher);
+    }
     let mut available_json = Vec::with_capacity(offers.len());
     for offer in offers {
         let def = &offer.definition;

@@ -18,7 +18,7 @@ use super::{
 use crate::port::passenger::store as passengers;
 
 const UNAVAILABLE: &str = "No optional quest is available for you here right now.";
-const OFFER_SECONDS: i64 = 600;
+pub(super) const OFFER_SECONDS: i64 = 600;
 const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>=<token> -- explicitly accept one offered favor/path.\n+quest/decline <giver>=<token> -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
 
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
