@@ -21328,5 +21328,111 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Step6PreExpeditionPreflightSummary_SurfacesOnTrackerSheetJournalPaletteAndOps()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6PreflightSummaryAllPanelsRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // 1. Ashore at Ceres with Step 6 pre-mine & 0d stores -> Restock provisions at Co-op Chandlery
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var active = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out string drySummary, out bool dryReady));
+                Assert.IsFalse(dryReady);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", drySummary);
+                StringAssert.Contains("→ Ceres Landing Site", drySummary);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", drySummary);
+
+                hud.CharacterSheet.SetOpen(true);
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.CharacterSheet.PilotSummarySnapshot);
+
+                // 2. Aboard ship docked at Ceres -> Step ashore (+ship/leave) → Co-op Chandlery
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out string aboardSummary, out bool aboardReady));
+                Assert.IsFalse(aboardReady);
+                StringAssert.Contains("Step ashore (+ship/leave) → Co-op Chandlery", aboardSummary);
+
+                // 3. Settled on surface site (commons) -> suppresses pre-mine preflight warning
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out _, out _));
+
+                // 4. Stocked at Ceres -> [PRE-FLIGHT OK] → Ceres Landing Site
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out string okSummary, out bool okReady));
+                Assert.IsTrue(okReady);
+                StringAssert.Contains("[PRE-FLIGHT OK] Fuel 12t | Provisions 10d → Ceres Landing Site", okSummary);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

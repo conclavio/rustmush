@@ -1018,7 +1018,25 @@ namespace TacSim.UI
             if (TryGetSurfaceMiningStatusForQuest(q, out var pm) && pm.MineDone &&
                 _boundTradeState.GetHoldCommodityQuantity(pm.TargetOreSlug) < 1)
                 return false;
-            if (!TryGetDestinationPortForQuest(q, out var dest) || string.IsNullOrEmpty(dest.PortLabel))
+            string destLabel = string.Empty;
+            if (TryGetDestinationPortForQuest(q, out var dest) && !string.IsNullOrEmpty(dest.PortLabel))
+            {
+                destLabel = dest.PortLabel;
+            }
+            else if (!q.ReadyToFinish &&
+                !q.CanFinishNow &&
+                TryGetSurfaceMiningStatusForQuest(q, out var preMine) &&
+                !preMine.MineDone)
+            {
+                string curVenue = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                    ? _boundTradeState.ActiveVenue
+                    : _boundTradeState.AboardDockedPortHint;
+                if (!string.IsNullOrEmpty(NormalizeOriginRestockPort(curVenue)))
+                {
+                    destLabel = "Ceres Landing Site";
+                }
+            }
+            if (string.IsNullOrEmpty(destLabel))
                 return false;
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
@@ -1043,13 +1061,21 @@ namespace TacSim.UI
             ready = fuelOk && provOk && cargoOk;
             if (ready)
             {
-                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {dest.PortLabel}";
+                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {destLabel}";
             }
             else
             {
                 string fuelTxt = fuelOk ? $"{fuelT}t OK" : "0t!";
                 string provTxt = provOk ? $"{provD}d OK" : "0d!";
-                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt}{cargoSeg} → {dest.PortLabel}";
+                string restockSeg = string.Empty;
+                QuestTradeNeed restockNeed = default;
+                if (TryGetOriginPortRestockNeed(q, out restockNeed) && !string.IsNullOrEmpty(restockNeed.RoomName))
+                {
+                    restockSeg = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
+                        ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
+                        : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
+                }
+                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt}{cargoSeg} → {destLabel}{restockSeg}";
             }
             return true;
         }
