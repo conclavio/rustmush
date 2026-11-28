@@ -2922,6 +2922,32 @@ namespace TacSim.UI
                    IsRecoverRigFirst(holdSummary);
         }
 
+        public bool IsQuestRigRecoveryRequired(MushActiveQuest active) => QuestNeedsRigRecovery(active);
+
+        public MushActiveQuest FindActiveQuestForNpc(string npcId, string npcName)
+        {
+            if (LatestPanel == null || LatestPanel.Active == null || LatestPanel.Active.Count == 0)
+                return null;
+            string trimId = (npcId ?? string.Empty).Trim();
+            string trimName = (npcName ?? string.Empty).Trim();
+            MushActiveQuest fallback = null;
+            for (int i = 0; i < LatestPanel.Active.Count; i++)
+            {
+                var a = LatestPanel.Active[i];
+                if (a == null) continue;
+                bool idMatch = !string.IsNullOrEmpty(trimId) &&
+                               (string.Equals(a.TurnInId, trimId, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(a.GiverId, trimId, StringComparison.OrdinalIgnoreCase));
+                bool nameMatch = !string.IsNullOrEmpty(trimName) &&
+                                 (string.Equals((a.TurnInName ?? string.Empty).Trim(), trimName, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals((a.GiverName ?? string.Empty).Trim(), trimName, StringComparison.OrdinalIgnoreCase));
+                if (!idMatch && !nameMatch) continue;
+                if (a.CanFinishNow || a.ReadyToFinish) return a;
+                if (fallback == null) fallback = a;
+            }
+            return fallback;
+        }
+
         public bool TriggerPrimaryDialogAction()
         {
             if (LatestPanel == null) return false;

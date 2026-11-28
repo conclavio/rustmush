@@ -21632,5 +21632,106 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void TargetFrameAndNpcConversationModal_SurfaceStep6PreFlightRestockAndExchangeAction()
+        {
+            var rootGo = new UnityEngine.GameObject("NpcTalkPreflightRestockTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                var rv = new MushRoomView
+                {
+                    Id = "#19",
+                    Name = "Exchange Hall",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c07_exchange" }
+                };
+                rv.Contents.Add(new MushObjRef { Id = "#31", Name = "Rosalind Qureshi-Mbeki" });
+                rv.NpcIds.Add("#31");
+                coord.StationWorld.ApplyRoomView(rv, "#999");
+
+                var targets = coord.StationWorld.GetActiveRoomTargetables();
+                WorldInteractable rosalindWi = null;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (targets[i].actorId == "#31") { rosalindWi = targets[i]; break; }
+                }
+                Assert.IsNotNull(rosalindWi);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#31"", ""npc_name"": ""Rosalind Qureshi-Mbeki"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""quest_title"": ""Scan, Sound, and Mine a Landing Site""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""giver_id"": ""#31"", ""giver_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""turn_in_id"": ""#31"", ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Select Rosalind with 0d provisions -> Target Frame shows [!] + EXCHANGE action + Restock status
+                coord.Player.SelectTarget(rosalindWi);
+                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+
+                // 2. Click TALK on Target Frame -> NPC Conversation Modal body surfaces [CHECK BEFORE UNDOCK] + Co-op Chandlery
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("→ Ceres Landing Site", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", coord.Hud.DetailModalBodySnapshot);
+                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+
+                // 3. Provisions stocked (10d) -> Target Frame returns to [?] + QUEST action & NPC Modal shows [PRE-FLIGHT OK]
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Player.SelectTarget(rosalindWi);
+                Assert.AreEqual("[?]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("QUEST", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[PRE-FLIGHT OK]", coord.Hud.DetailModalBodySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
