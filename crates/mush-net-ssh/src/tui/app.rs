@@ -5362,11 +5362,18 @@ impl TuiApp {
                 quest_action: None,
             });
         }
+        let stowage = self.port_walk.quest_stowage_telemetry();
+        let quest_needs_rig_recovery = |q: &super::quests::ActiveQuest| -> bool {
+            stowage
+                .as_ref()
+                .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
+                .is_some_and(|(line, _)| line.starts_with("[RECOVER RIG FIRST]"))
+        };
         let tracked_key = self.quests_overlay.tracked_key.as_deref();
         let mut active_indices: Vec<usize> = (0..self.quests_snap.active.len()).collect();
         active_indices.sort_by_key(|&idx| {
             let q = &self.quests_snap.active[idx];
-            let urgency = if q.can_finish_now {
+            let urgency = if quest_needs_rig_recovery(q) || q.can_finish_now {
                 0u8
             } else if q.ready_to_finish {
                 1u8
@@ -5379,11 +5386,38 @@ impl TuiApp {
             (urgency, tracked_rank, idx)
         });
 
-        // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first).
+        // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
+        // guarding Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
+        let mut pushed_recover_rig_cmd = false;
         for &idx in &active_indices {
             let q = &self.quests_snap.active[idx];
             let step_badge = guided_step_badge(&q.key);
-            if q.can_finish_now && !q.finish_cmd.is_empty() {
+            if quest_needs_rig_recovery(q) {
+                if !pushed_recover_rig_cmd {
+                    pushed_recover_rig_cmd = true;
+                    let ore_label = self
+                        .quests_snap
+                        .surface_mining_status(Some(q.key.as_str()))
+                        .map_or_else(
+                            || "carbon ore".to_string(),
+                            |m| m.target_ore_slug.replace('_', " "),
+                        );
+                    let label = format!("[!] Recover Rig First [RECOVER RIG FIRST]{step_badge}");
+                    let detail = format!(
+                        "+tv/1 recover go — Stow mined {ore_label} in ship hold before turning in"
+                    );
+                    let search = format!(
+                        "recover rig first {ore_label} +tv/1 recover go mined ore {} quest",
+                        q.title
+                    );
+                    consider(&search, &|| PaletteEntry {
+                        insert: "+tv/1 recover go".to_string(),
+                        label: label.clone(),
+                        detail: detail.clone(),
+                        quest_action: Some(PaletteQuestAction::PrefillCommand),
+                    });
+                }
+            } else if q.can_finish_now && !q.finish_cmd.is_empty() {
                 let search = format!("complete finish {} {} quest", q.title, q.finish_cmd);
                 consider(&search, &|| PaletteEntry {
                     insert: q.finish_cmd.clone(),
@@ -5402,19 +5436,21 @@ impl TuiApp {
             }
         }
 
-        let stowage = self.port_walk.quest_stowage_telemetry();
         let quest_readiness_tag = |q: &super::quests::ActiveQuest| -> Option<&'static str> {
             let st = stowage.as_ref()?;
-            if q.can_finish_now {
-                return None;
-            }
             if let Some((hold_line, _)) = QuestsSnapshot::hold_readiness_line_for(q, st) {
                 if hold_line.starts_with("[RECOVER RIG FIRST]") {
                     return Some("[RECOVER RIG FIRST]");
                 }
+                if q.can_finish_now {
+                    return None;
+                }
                 if hold_line.starts_with("[ORE HOLD READY]") {
                     return Some("[ORE HOLD READY]");
                 }
+            }
+            if q.can_finish_now {
+                return None;
             }
             if let Some((_, pf_ready)) = QuestsSnapshot::preflight_readiness_line_for(q, st) {
                 return Some(if pf_ready {
@@ -5494,11 +5530,13 @@ impl TuiApp {
             {
                 let sug_lower = suggested.command.trim().to_ascii_lowercase();
                 let dup_route = !route_cmd_lower.is_empty() && sug_lower == route_cmd_lower;
-                let dup_finish =
-                    tq.can_finish_now && tq.finish_cmd.trim().eq_ignore_ascii_case(&sug_lower);
+                let dup_finish = tq.can_finish_now
+                    && !quest_needs_rig_recovery(tq)
+                    && tq.finish_cmd.trim().eq_ignore_ascii_case(&sug_lower);
                 let dup_check =
                     tq.can_check_now && tq.check_cmd.trim().eq_ignore_ascii_case(&sug_lower);
-                if !dup_route && !dup_finish && !dup_check {
+                let dup_recover = pushed_recover_rig_cmd && sug_lower == "+tv/1 recover go";
+                if !dup_route && !dup_finish && !dup_check && !dup_recover {
                     pushed_suggested_cmd = sug_lower;
                     let detail = if tq.next_step.is_empty() {
                         format!("{tag_prefix}{}", suggested.command)
@@ -5544,7 +5582,7 @@ impl TuiApp {
                             quest_action: Some(PaletteQuestAction::PrefillCommand),
                         });
                     }
-                } else if !tq.can_finish_now && !tq.turn_in_here {
+                } else {
                     let mining_hold = stowage
                         .as_ref()
                         .and_then(|st| QuestsSnapshot::hold_readiness_line_for(tq, st));
@@ -5552,9 +5590,11 @@ impl TuiApp {
                         .as_ref()
                         .is_some_and(|(line, _)| line.starts_with("[RECOVER RIG FIRST]"))
                     {
-                        if pushed_suggested_cmd != "+tv/1 recover go" {
+                        if !pushed_recover_rig_cmd && pushed_suggested_cmd != "+tv/1 recover go" {
                             let ore_label = mining.target_ore_slug.replace('_', " ");
-                            let label = "[>] Recover Rig First [RECOVER RIG FIRST]".to_string();
+                            let label = format!(
+                                "[!] Recover Rig First [RECOVER RIG FIRST]{tracked_step_badge}"
+                            );
                             let detail = format!(
                                 "+tv/1 recover go — Stow mined {ore_label} in ship hold before returning to port"
                             );
@@ -5568,7 +5608,7 @@ impl TuiApp {
                                 quest_action: Some(PaletteQuestAction::PrefillCommand),
                             });
                         }
-                    } else {
+                    } else if !tq.can_finish_now && !tq.turn_in_here {
                         let return_dest = tracked_snap
                             .as_ref()
                             .and_then(|s| s.active_destination_port(Some(tq.key.as_str())))
@@ -5750,7 +5790,10 @@ impl TuiApp {
             let q = &self.quests_snap.active[idx];
             let step_badge = guided_step_badge(&q.key);
             let search = format!("{} {} {} quest", q.title, q.next_step, q.turn_in_name);
-            let badge = if q.can_finish_now || q.ready_to_finish {
+            let needs_rec = quest_needs_rig_recovery(q);
+            let badge = if needs_rec {
+                "[!]"
+            } else if q.can_finish_now || q.ready_to_finish {
                 "[?]"
             } else {
                 "[*]"
@@ -8135,9 +8178,22 @@ impl TuiApp {
                 .map(|(i, e)| {
                     let text = format!("{:<20} {}", sanitize(&e.label), sanitize(&e.detail));
                     let mut style = if e.quest_action.is_some() {
-                        Style::default()
-                            .fg(Color::Yellow)
-                            .add_modifier(Modifier::BOLD)
+                        let col = if e.label.contains("[RECOVER RIG FIRST]")
+                            || e.detail.contains("[RECOVER RIG FIRST]")
+                        {
+                            Color::LightRed
+                        } else if e.label.starts_with("[?]")
+                            || e.label.contains("[ORE HOLD READY]")
+                            || e.detail.contains("[ORE HOLD READY]")
+                            || e.detail.contains("[PRE-FLIGHT OK]")
+                            || e.detail.contains("[READY]")
+                            || e.detail.contains("[HOLD READY]")
+                        {
+                            Color::Green
+                        } else {
+                            Color::Yellow
+                        };
+                        Style::default().fg(col).add_modifier(Modifier::BOLD)
                     } else {
                         Style::default()
                     };
@@ -17249,5 +17305,128 @@ mod tests {
             .port_walk
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(ok_out.commands, vec!["+quest/finish #18=tok6"]);
+    }
+
+    #[test]
+    fn palette_guards_step6_premature_finish_and_colors_recover_rig_lightred() {
+        let mut app = app();
+        let draw_palette_buf = |app: &TuiApp| -> ratatui::buffer::Buffer {
+            let backend = ratatui::backend::TestBackend::new(100, 20);
+            let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+            terminal
+                .draw(|f| app.draw_palette(f, f.area()))
+                .expect("draw palette");
+            terminal.backend().buffer().clone()
+        };
+        let find_fg = |buf: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
+            for y in 0..buf.area.height {
+                let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+                if let Some(col) = row.find(needle) {
+                    return Some(buf[(col as u16, y)].fg);
+                }
+            }
+            None
+        };
+
+        // 1. Step 6 with can_finish_now=true & turn_in_here=true but 0t carbon_ore stowed ->
+        //    suppresses premature +quest/finish, promotes LightRed [!] Recover Rig First (+tv/1 recover go),
+        //    and replaces [?] on the active quest row with [!].
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "turn_in_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.c07_exchange",
+                    "next_step": "Recover rig and report back",
+                    "ready_to_finish": true,
+                    "can_finish_now": true,
+                    "turn_in_here": true,
+                    "finish_cmd": "+quest/finish #31=tok6",
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                    ]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+
+        app.feed_input(b"\x0bquest");
+        let entries = &app.palette.as_ref().expect("palette open").entries;
+        assert!(
+            !entries.iter().any(|e| e.insert == "+quest/finish #31=tok6"),
+            "must not offer premature +quest/finish while 0t ore stowed: {entries:?}"
+        );
+        let rec = entries
+            .iter()
+            .find(|e| e.insert == "+tv/1 recover go")
+            .unwrap_or_else(|| panic!("expected +tv/1 recover go entry: {entries:?}"));
+        assert!(
+            rec.label
+                .contains("[!] Recover Rig First [RECOVER RIG FIRST] [Step 6/7]"),
+            "{rec:?}"
+        );
+        let active_row = entries
+            .iter()
+            .find(|e| matches!(e.quest_action, Some(PaletteQuestAction::OpenDialog(_, _))))
+            .expect("active quest row");
+        assert!(
+            active_row.label.starts_with("[!]"),
+            "expected [!] badge, got {active_row:?}"
+        );
+        let rec_buf = draw_palette_buf(&app);
+        assert_eq!(find_fg(&rec_buf, "[!] Recover Rig"), Some(Color::LightRed));
+
+        // 2. Rig recovered (1t carbon_ore stowed) -> Green [?] Complete (+quest/finish #31=tok6) resumes
+        app.feed_input(b"\x1b");
+        app.line.clear();
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        app.feed_input(b"\x0bquest");
+        let ready_entries = &app.palette.as_ref().expect("palette open").entries;
+        let fin = ready_entries
+            .iter()
+            .find(|e| e.insert == "+quest/finish #31=tok6")
+            .unwrap_or_else(|| panic!("expected +quest/finish entry: {ready_entries:?}"));
+        assert!(fin.label.starts_with("[?] Complete:"), "{fin:?}");
+        assert!(
+            !ready_entries.iter().any(|e| e.insert == "+tv/1 recover go"),
+            "must not offer recover rig after ore stowed: {ready_entries:?}"
+        );
+        let ready_buf = draw_palette_buf(&app);
+        assert_eq!(find_fg(&ready_buf, "[?] Complete:"), Some(Color::Green));
     }
 }
