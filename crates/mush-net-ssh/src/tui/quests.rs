@@ -1543,6 +1543,12 @@ impl QuestsSnapshot {
             {
                 return Some("airlock");
             }
+            if let Some(docked) = docked_station
+                && let Some(st) = stowage
+                && self.next_guided_offer_restock_need(st, docked).is_some()
+            {
+                return Some("airlock");
+            }
             return Some("bridge");
         }
         None
@@ -1837,6 +1843,111 @@ impl QuestsSnapshot {
             });
         }
         None
+    }
+
+    /// Origin-port consumable restock need (`provisions` first, then `propellant`) between guided
+    /// steps (`active.is_empty()`) when the next guided step's giver is at a different corridor port.
+    #[must_use]
+    pub fn next_guided_offer_restock_need(
+        &self,
+        stowage: &QuestStowageTelemetry,
+        current_port: &str,
+    ) -> Option<QuestTradeNeed> {
+        if !self.active.is_empty() {
+            return None;
+        }
+        let low_port = current_port.trim().to_ascii_lowercase();
+        let port_slug = if low_port.contains("stickney") || low_port == "phobos" {
+            "stickney"
+        } else if low_port.contains("ceres") || low_port.contains("freeport") {
+            "ceres"
+        } else {
+            return None;
+        };
+        let dest = self.next_guided_offer_destination(Some(port_slug))?;
+        if stowage.provisions_days <= 0 {
+            let (room_entry, room_name) = if port_slug == "stickney" {
+                ("room.p09_commissary", "Yard Commissary")
+            } else {
+                ("room.c08_chandlery", "Co-op Chandlery")
+            };
+            return Some(QuestTradeNeed {
+                quest_title: dest.quest_title,
+                checkpoint_title: "Stock provisions before undocking".into(),
+                commodity_slug: "provisions".into(),
+                target_quantity: 10,
+                wants_buy: true,
+                wants_sell: false,
+                room_entry: room_entry.into(),
+                room_name: room_name.into(),
+            });
+        }
+        if stowage.propellant_kg <= 0 {
+            let (room_entry, room_name) = if port_slug == "stickney" {
+                ("room.p08_exchange", "Materials Exchange")
+            } else {
+                ("room.c07_exchange", "Exchange Hall")
+            };
+            return Some(QuestTradeNeed {
+                quest_title: dest.quest_title,
+                checkpoint_title: "Stock propellant before undocking".into(),
+                commodity_slug: "propellant".into(),
+                target_quantity: 5,
+                wants_buy: true,
+                wants_sell: false,
+                room_entry: room_entry.into(),
+                room_name: room_name.into(),
+            });
+        }
+        None
+    }
+
+    /// Pre-flight readiness summary for a between-steps off-port `next_guided_offer` transit.
+    #[must_use]
+    pub fn next_guided_offer_preflight_line(
+        &self,
+        stowage: &QuestStowageTelemetry,
+        current_port: Option<&str>,
+    ) -> Option<(String, bool)> {
+        if !self.active.is_empty() {
+            return None;
+        }
+        let dest = self.next_guided_offer_destination(current_port)?;
+        let fuel_t = stowage.propellant_kg.max(0) / 1000;
+        let prov_d = stowage.provisions_days.max(0);
+        let fuel_ok = fuel_t > 0;
+        let prov_ok = prov_d > 0;
+        if fuel_ok && prov_ok {
+            Some((
+                format!(
+                    "[PRE-FLIGHT OK] Fuel {fuel_t}t | Provisions {prov_d}d -> {}",
+                    dest.port_label
+                ),
+                true,
+            ))
+        } else {
+            let fuel_txt = if fuel_ok {
+                format!("{fuel_t}t OK")
+            } else {
+                "0t!".to_string()
+            };
+            let prov_txt = if prov_ok {
+                format!("{prov_d}d OK")
+            } else {
+                "0d!".to_string()
+            };
+            let restock_suffix = current_port
+                .and_then(|p| self.next_guided_offer_restock_need(stowage, p))
+                .map(|r| format!(" | Restock {} at {}", r.commodity_slug, r.room_name))
+                .unwrap_or_default();
+            Some((
+                format!(
+                    "[CHECK BEFORE UNDOCK] Fuel {fuel_txt} | Provisions {prov_txt} -> {}{restock_suffix}",
+                    dest.port_label
+                ),
+                false,
+            ))
+        }
     }
 
     /// Live-stowage and current-port aware variant of [`Self::suggested_action_for`]:
@@ -3525,6 +3636,21 @@ pub fn render_quest_tracker_lines_full(
         if current_port.is_some()
             && let Some(dest) = snap.next_guided_offer_destination(current_port)
         {
+            if let Some(st) = stowage
+                && let Some((pf_line, pf_ok)) =
+                    snap.next_guided_offer_preflight_line(st, current_port)
+            {
+                lines.push(Line::from(Span::styled(
+                    pf_line,
+                    Style::default()
+                        .fg(if pf_ok {
+                            Color::Green
+                        } else {
+                            Color::LightYellow
+                        })
+                        .add_modifier(Modifier::BOLD),
+                )));
+            }
             lines.push(Line::from(vec![
                 Span::styled(
                     "Sail: ",
@@ -3817,6 +3943,21 @@ pub fn render_quest_sheet_lines_full(
             )),
         ]));
         if let Some(dest) = snap.next_guided_offer_destination(current_port) {
+            if let Some(st) = stowage
+                && let Some((pf_line, pf_ok)) =
+                    snap.next_guided_offer_preflight_line(st, current_port)
+            {
+                lines.push(Line::from(Span::styled(
+                    format!("  {pf_line}"),
+                    Style::default()
+                        .fg(if pf_ok {
+                            Color::Green
+                        } else {
+                            Color::LightYellow
+                        })
+                        .add_modifier(Modifier::BOLD),
+                )));
+            }
             lines.push(Line::from(vec![
                 Span::styled("  Sail: ", Style::default().fg(Color::Cyan)),
                 Span::styled(
@@ -4345,6 +4486,21 @@ pub fn render_quest_overlay_full(
                 if current_port.is_some()
                     && let Some(dest) = snap.next_guided_offer_destination(current_port)
                 {
+                    if let Some(st) = stowage
+                        && let Some((pf_line, pf_ok)) =
+                            snap.next_guided_offer_preflight_line(st, current_port)
+                    {
+                        detail_lines.push(Line::from(Span::styled(
+                            pf_line,
+                            Style::default()
+                                .fg(if pf_ok {
+                                    Color::Green
+                                } else {
+                                    Color::LightYellow
+                                })
+                                .add_modifier(Modifier::BOLD),
+                        )));
+                    }
                     detail_lines.push(Line::from(vec![
                         Span::styled(
                             "Sail [p]: ",
@@ -8932,6 +9088,134 @@ mod tests {
         assert!(
             sheet_txt.contains("Restock provisions at Co-op Chandlery"),
             "expected Step 6 restock cue on Sheet:\n{sheet_txt}"
+        );
+    }
+
+    #[test]
+    fn between_steps_next_guided_offer_guards_origin_restock_and_airlock_routing() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [],
+            "available": [],
+            "completed": [
+                { "key": GUIDED_TOUR_KEYS[0], "title": "Step 1" },
+                { "key": GUIDED_TOUR_KEYS[1], "title": "Step 2" },
+                { "key": GUIDED_TOUR_KEYS[2], "title": "Step 3" }
+            ]
+        }));
+        let dry_stores = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 12_000,
+            provisions_days: 0,
+            cargo_lots: vec![],
+        };
+        let dry_fuel = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 0,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let stocked = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 12_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+
+        // 1. At Ceres needing to sail to Stickney for Step 4 with 0d stores -> Co-op Chandlery & airlock
+        let r_stores = snap
+            .next_guided_offer_restock_need(&dry_stores, "ceres")
+            .expect("between-steps provisions restock");
+        assert_eq!(r_stores.commodity_slug, "provisions");
+        assert_eq!(r_stores.room_entry, "room.c08_chandlery");
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&dry_stores),
+            ),
+            Some("airlock")
+        );
+
+        let (pf_dry, ok_dry) = snap
+            .next_guided_offer_preflight_line(&dry_stores, Some("ceres"))
+            .expect("between-steps dry preflight");
+        assert!(!ok_dry);
+        assert!(
+            pf_dry.contains("[CHECK BEFORE UNDOCK]")
+                && pf_dry.contains("-> Stickney Yards")
+                && pf_dry.contains("Restock provisions at Co-op Chandlery"),
+            "unexpected dry between-steps preflight: {pf_dry}"
+        );
+
+        let tracker_txt: String =
+            render_quest_tracker_lines_full(&snap, None, None, Some(&dry_stores), Some("ceres"))
+                .into_iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+        assert!(
+            tracker_txt.contains("Restock provisions at Co-op Chandlery"),
+            "expected between-steps restock line on tracker:\n{tracker_txt}"
+        );
+
+        let sheet_txt: String =
+            render_quest_sheet_lines_full(&snap, None, Some(&dry_stores), Some("ceres"))
+                .into_iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+        assert!(
+            sheet_txt.contains("Restock provisions at Co-op Chandlery"),
+            "expected between-steps restock line on sheet:\n{sheet_txt}"
+        );
+
+        // 2. Dry fuel at Ceres -> Exchange Hall & airlock
+        let r_fuel = snap
+            .next_guided_offer_restock_need(&dry_fuel, "ceres")
+            .expect("between-steps fuel restock");
+        assert_eq!(r_fuel.commodity_slug, "propellant");
+        assert_eq!(r_fuel.room_entry, "room.c07_exchange");
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&dry_fuel),
+            ),
+            Some("airlock")
+        );
+
+        // 3. Already at Stickney (giver's port) -> no restock needed; aboard routes to airlock to meet Jonas
+        assert!(
+            snap.next_guided_offer_restock_need(&dry_stores, "stickney")
+                .is_none()
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("stickney"),
+                false,
+                Some(&dry_stores),
+            ),
+            Some("airlock")
+        );
+
+        // 4. Stocked at Ceres -> [PRE-FLIGHT OK] & routes cleanly to bridge
+        let (pf_ok, ok_stocked) = snap
+            .next_guided_offer_preflight_line(&stocked, Some("ceres"))
+            .expect("between-steps stocked preflight");
+        assert!(ok_stocked);
+        assert!(pf_ok.contains("[PRE-FLIGHT OK]") && pf_ok.contains("-> Stickney Yards"));
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&stocked),
+            ),
+            Some("bridge")
         );
     }
 }

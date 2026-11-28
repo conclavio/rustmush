@@ -1707,8 +1707,7 @@ impl PortWalkState {
                 return false;
             };
             (pf.provisions_ok, pf.propellant_ok)
-        } else if self.is_pre_mine_surface_expedition() && self.origin_port_restock_desk().is_some()
-        {
+        } else if self.origin_port_restock_desk().is_some() {
             (self.stowage.stores_days > 0, self.stowage.reaction_kg > 0)
         } else {
             return false;
@@ -4731,7 +4730,7 @@ impl PortWalkState {
                     }
                     Key::Char('g' | 'G') => {
                         if (self.quest_trade_ready_to_sail_dest().is_some()
-                            || self.is_pre_mine_surface_expedition())
+                            || self.origin_port_restock_desk().is_some())
                             && let Some(idx) = self.asks.iter().position(|a| self.is_restock_ask(a))
                         {
                             self.trade_subtab = 0;
@@ -6607,13 +6606,14 @@ impl PortWalkState {
                         truncate_str(&banner, inner_w),
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
-                } else if self.is_pre_mine_surface_expedition()
-                    && let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
-                {
+                } else if let Some((slug, _, desk_name)) = self.origin_port_restock_desk() {
+                    let context = if self.is_pre_mine_surface_expedition() {
+                        "before surface expedition"
+                    } else {
+                        "before departure"
+                    };
                     let banner = if self.asks.iter().any(|a| self.is_restock_ask(a)) {
-                        format!(
-                            "[RESTOCK] Buy {slug} before surface expedition (g:Ask | {desk_name}){step_suffix}"
-                        )
+                        format!("[RESTOCK] Buy {slug} {context} (g:Ask | {desk_name}){step_suffix}")
                     } else {
                         format!("[RESTOCK] Buy {slug} at {desk_name} (Esc:walk){step_suffix}")
                     };

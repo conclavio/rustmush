@@ -5768,7 +5768,8 @@ impl TuiApp {
                                 .filter(|s| !s.is_empty())
                         })
                 })
-                .or_else(|| self.port_walk.docked_port_slug());
+                .or_else(|| self.port_walk.docked_port_slug())
+                .or_else(|| self.port_walk.current_port_slug());
             if let Some(dest) = self.quests_snap.next_guided_offer_destination(cur_port) {
                 let cmd = format!("+ship/plan {}", dest.port_id);
                 let search = format!(
@@ -5776,7 +5777,37 @@ impl TuiApp {
                     dest.port_id, dest.port_label
                 );
                 let label = format!("[>] Sail -> {}{next_step_badge}", dest.port_label);
-                let detail = format!("{cmd} — {}", dest.quest_title);
+                let pf_prefix = self
+                    .port_walk
+                    .quest_stowage_telemetry()
+                    .filter(|_| !self.port_walk.settled_pad())
+                    .and_then(|st| {
+                        self.quests_snap
+                            .next_guided_offer_preflight_line(&st, cur_port)
+                            .map(|(_, ok)| {
+                                if ok {
+                                    "[PRE-FLIGHT OK] ".to_string()
+                                } else if let Some(r) = cur_port.and_then(|p| {
+                                    self.quests_snap.next_guided_offer_restock_need(&st, p)
+                                }) {
+                                    if self.port_walk.is_aboard_ship() {
+                                        format!(
+                                            "[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) -> {}] ",
+                                            r.room_name
+                                        )
+                                    } else {
+                                        format!(
+                                            "[CHECK BEFORE UNDOCK — Restock {} at {}] ",
+                                            r.commodity_slug, r.room_name
+                                        )
+                                    }
+                                } else {
+                                    "[CHECK BEFORE UNDOCK] ".to_string()
+                                }
+                            })
+                    })
+                    .unwrap_or_default();
+                let detail = format!("{pf_prefix}{cmd} — {}", dest.quest_title);
                 consider(&search, &|| PaletteEntry {
                     insert: cmd.clone(),
                     label: label.clone(),
@@ -6858,11 +6889,39 @@ impl TuiApp {
                             format!("(+ship/plan {})", dest.port_id),
                             Style::default().fg(Color::Cyan),
                         ));
-                        if let Some(q) = tracked_quest
-                            && let Some(st) = self.port_walk.quest_stowage_telemetry()
-                            && let Some((pf_line, pf_ok)) =
-                                super::quests::QuestsSnapshot::preflight_readiness_line_for(q, &st)
-                        {
+                        let port_hint = vantage_port.or_else(|| self.port_walk.current_port_slug());
+                        let pf_and_restock =
+                            self.port_walk.quest_stowage_telemetry().and_then(|st| {
+                                if let Some(q) = tracked_quest {
+                                    let (pf_line, pf_ok) =
+                                    super::quests::QuestsSnapshot::preflight_readiness_line_for(
+                                        q, &st,
+                                    )?;
+                                    let restock_opt = if !pf_ok {
+                                        port_hint.and_then(|p| {
+                                            super::quests::QuestsSnapshot::origin_port_restock_need(
+                                                q, &st, p,
+                                            )
+                                        })
+                                    } else {
+                                        None
+                                    };
+                                    Some((pf_line, pf_ok, restock_opt))
+                                } else {
+                                    let (pf_line, pf_ok) = self
+                                        .quests_snap
+                                        .next_guided_offer_preflight_line(&st, port_hint)?;
+                                    let restock_opt = if !pf_ok {
+                                        port_hint.and_then(|p| {
+                                            self.quests_snap.next_guided_offer_restock_need(&st, p)
+                                        })
+                                    } else {
+                                        None
+                                    };
+                                    Some((pf_line, pf_ok, restock_opt))
+                                }
+                            });
+                        if let Some((pf_line, pf_ok, restock_opt)) = pf_and_restock {
                             spans.push(Span::styled(
                                 format!("  |  {pf_line}"),
                                 Style::default()
@@ -6874,13 +6933,6 @@ impl TuiApp {
                                     .add_modifier(Modifier::BOLD),
                             ));
                             if !pf_ok {
-                                let port_hint =
-                                    vantage_port.or_else(|| self.port_walk.current_port_slug());
-                                let restock_opt = port_hint.and_then(|p| {
-                                    super::quests::QuestsSnapshot::origin_port_restock_need(
-                                        q, &st, p,
-                                    )
-                                });
                                 let restock_cue = if self.port_walk.is_aboard_ship()
                                     && !self.port_walk.settled_pad()
                                 {
@@ -7190,10 +7242,18 @@ impl TuiApp {
                         Color::Green,
                     )
                 } else {
-                    let pf_tag = tracked_q
-                        .zip(stowage.as_ref())
-                        .and_then(|(q, st)| {
-                            super::quests::QuestsSnapshot::preflight_readiness_line_for(q, st)
+                    let pf_tag = stowage
+                        .as_ref()
+                        .and_then(|st| {
+                            if let Some(q) = tracked_q {
+                                super::quests::QuestsSnapshot::preflight_readiness_line_for(q, st)
+                            } else {
+                                let ph = self
+                                    .port_walk
+                                    .docked_port_slug()
+                                    .or_else(|| self.port_walk.current_port_slug());
+                                self.quests_snap.next_guided_offer_preflight_line(st, ph)
+                            }
                         })
                         .map(|(_, ok)| {
                             if ok {
