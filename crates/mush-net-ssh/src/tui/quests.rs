@@ -2193,8 +2193,44 @@ impl QuestsSnapshot {
     /// right here in the player's current room (`[?] Turn-In [Step n/7] (F11)` / `[!] Offer [Step n/7] (F11)`).
     #[must_use]
     pub fn status_bar_quest_badge(&self) -> Option<(String, Color)> {
+        self.status_bar_quest_badge_with_stowage(None)
+    }
+
+    /// Live-stowage-aware variant of [`Self::status_bar_quest_badge`] that suppresses premature
+    /// green `[?] Turn-In` badges for Step 6 (`[RECOVER RIG FIRST]`) until mined ore is stowed,
+    /// rendering a bold `LightRed` `[!] Recover Rig (+tv/1 recover go) [Step 6/7] (F11)` alert instead.
+    #[must_use]
+    pub fn status_bar_quest_badge_with_stowage(
+        &self,
+        stowage: Option<&QuestStowageTelemetry>,
+    ) -> Option<(String, Color)> {
+        let step6_blocked_quest = stowage.and_then(|st| {
+            self.active.iter().find(|q| {
+                Self::hold_readiness_line_for(q, st)
+                    .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+            })
+        });
+        let is_blocked_step6_marker = |m: &QuestMarker| -> bool {
+            let Some(q) = step6_blocked_quest else {
+                return false;
+            };
+            m.quest_key.eq_ignore_ascii_case(&q.key)
+                || m.quest_key.to_ascii_lowercase().contains("surface_mining")
+                || (m.quest_key.is_empty()
+                    && (q.turn_in_name.is_empty()
+                        || m.npc_name.eq_ignore_ascii_case(&q.turn_in_name)))
+        };
+        let is_blocked_active = |q: &ActiveQuest| -> bool {
+            stowage
+                .and_then(|st| Self::hold_readiness_line_for(q, st))
+                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+        };
+
         let prioritized = self.prioritized_room_markers();
-        if let Some(m) = prioritized.iter().find(|m| m.marker == "turn_in") {
+        if let Some(m) = prioritized
+            .iter()
+            .find(|m| m.marker == "turn_in" && !is_blocked_step6_marker(m))
+        {
             let step = guided_step_badge(&m.quest_key);
             let text = if m.npc_name.is_empty() {
                 format!("[?] Turn-In{step} (F11)")
@@ -2206,8 +2242,14 @@ impl QuestsSnapshot {
         if let Some(q) = self
             .active
             .iter()
-            .find(|q| q.can_finish_now && is_guided_quest(&q.key, &q.category))
-            .or_else(|| self.active.iter().find(|q| q.can_finish_now))
+            .find(|q| {
+                q.can_finish_now && !is_blocked_active(q) && is_guided_quest(&q.key, &q.category)
+            })
+            .or_else(|| {
+                self.active
+                    .iter()
+                    .find(|q| q.can_finish_now && !is_blocked_active(q))
+            })
         {
             let step = guided_step_badge(&q.key);
             let text = if q.turn_in_name.is_empty() {
@@ -2216,6 +2258,13 @@ impl QuestsSnapshot {
                 format!("[?] {}: Turn-In{step} (F11)", q.turn_in_name)
             };
             return Some((text, Color::Green));
+        }
+        if let Some(q) = step6_blocked_quest {
+            let step = guided_step_badge(&q.key);
+            return Some((
+                format!("[!] Recover Rig (+tv/1 recover go){step} (F11)"),
+                Color::LightRed,
+            ));
         }
         if self.available.len() > 1 {
             let step = self
@@ -8339,5 +8388,71 @@ mod tests {
             act_ready,
             QuestOverlayAction::Submit("+quest/finish #31=tok6".into())
         );
+    }
+
+    #[test]
+    fn status_bar_quest_badge_guards_step6_rig_recovery_until_ore_stowed() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "room_id": "#19",
+            "room_name": "Exchange Hall",
+            "room_markers": [{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "quest_key": GUIDED_TOUR_KEYS[5],
+                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }],
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[5],
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided",
+                "turn_in_id": "#31",
+                "turn_in_name": "Rosalind Qureshi-Mbeki",
+                "next_room_entry": "room.c07_exchange",
+                "ready_to_finish": true,
+                "can_finish_now": true,
+                "finish_cmd": "+quest/finish #31=tok6",
+                "checkpoints": [
+                    { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                    { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                    { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                ]
+            }],
+            "available": [],
+            "completed": []
+        }));
+
+        let empty_hold = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let ore_hold = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+
+        let (blocked_badge, blocked_col) = snap
+            .status_bar_quest_badge_with_stowage(Some(&empty_hold))
+            .expect("recover rig status bar badge");
+        assert_eq!(
+            blocked_badge,
+            "[!] Recover Rig (+tv/1 recover go) [Step 6/7] (F11)"
+        );
+        assert_eq!(blocked_col, Color::LightRed);
+
+        let (ready_badge, ready_col) = snap
+            .status_bar_quest_badge_with_stowage(Some(&ore_hold))
+            .expect("ready turn-in status bar badge");
+        assert_eq!(
+            ready_badge,
+            "[?] Rosalind Qureshi-Mbeki: Turn-In [Step 6/7] (F11)"
+        );
+        assert_eq!(ready_col, Color::Green);
     }
 }

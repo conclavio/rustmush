@@ -7682,7 +7682,11 @@ impl TuiApp {
                 Style::default().add_modifier(Modifier::BOLD),
             ));
         }
-        if let Some((badge, color)) = self.quests_snap.status_bar_quest_badge() {
+        let status_stowage = self.port_walk.quest_stowage_telemetry();
+        if let Some((badge, color)) = self
+            .quests_snap
+            .status_bar_quest_badge_with_stowage(status_stowage.as_ref())
+        {
             line.spans.push(dim_span_owned(sep));
             let style = if matches!(self.caps.color, mush_proto::ColorDepth::None) {
                 Style::default().add_modifier(Modifier::BOLD)
