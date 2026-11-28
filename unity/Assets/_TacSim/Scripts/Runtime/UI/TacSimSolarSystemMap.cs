@@ -847,6 +847,42 @@ namespace TacSim.UI
                     }
                 }
             }
+            else if (_questJournal != null &&
+                _questJournal.TryGetActiveSurfaceMiningStatus(out var solarMine) &&
+                !solarMine.MineDone)
+            {
+                var trackedQ = _questJournal.GetTrackedActiveQuest();
+                string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
+                    ? CurrentFrame.Vantage.Port
+                    : CurrentFrame?.Vantage?.Body;
+                if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                {
+                    int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
+                    int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+                    bool pfOk = fuelT > 0 && provD > 0;
+                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                    string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+                    questHeader += $"<color={pfCol}><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
+                    if (!pfOk && trackedQ != null)
+                    {
+                        bool isAboardDocked = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
+                        QuestTradeNeed restockNeed = default;
+                        bool hasRestock = _questJournal.TryGetOriginPortRestockNeed(trackedQ, out restockNeed, vantagePort);
+                        if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
+                        {
+                            questHeader += $"<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b>.</color>\n";
+                        }
+                        else if (isAboardDocked)
+                        {
+                            questHeader += "<color=#FFD166>Step ashore (<b>+ship/leave</b>) to restock before undocking.</color>\n";
+                        }
+                        else if (hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
+                        {
+                            questHeader += $"<color=#FFD166>Restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b> (<b>+market/list</b>).</color>\n";
+                        }
+                    }
+                }
+            }
             _dossierText.text = questHeader + CurrentFrame.BuildBodyAndRouteDossier(body, route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);

@@ -21227,5 +21227,106 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Step6SailingPlanAndSolarMap_ShowPreExpeditionRestockAndStepAshoreHandoffs()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6SailingSolarRestockRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. Ashore at Ceres with Step 6 pre-mine & 0d provisions
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
+                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("Restock provisions at <b>Co-op Chandlery</b> (<b>+market/list</b>)", hud.SolarMap.DossierSnapshot);
+
+                // 2. Aboard Dray-P docked at Ceres -> Sailing Plan flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
+                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
+
+                // 3. Provisions stocked -> [PRE-FLIGHT OK] & hides restock jump button
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SailingQuestBannerText);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
