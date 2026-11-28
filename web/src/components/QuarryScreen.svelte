@@ -22,6 +22,7 @@
   import { expandRows } from "$lib/stores/map.svelte";
   import {
     GUIDED_TOUR_KEYS,
+    evaluateSailingPreflightReadiness,
     extractSurfaceMiningPrepActions,
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
@@ -89,13 +90,16 @@
     return idx >= 0 ? idx + 1 : null;
   });
 
-  const questMiningHoldQty = $derived.by((): number | null => {
-    if (!questMining) return null;
-    const st =
-      app.tacsim?.ambient?.ownStowage ??
+  const liveStowage = $derived(
+    app.tacsim?.ambient?.ownStowage ??
       app.tacsim?.ambient?.stowage ??
       app.tacsim?.trade?.stowage ??
-      null;
+      null,
+  );
+
+  const questMiningHoldQty = $derived.by((): number | null => {
+    if (!questMining) return null;
+    const st = liveStowage;
     if (!st || !Array.isArray(st.cargoLines)) return null;
     const want = normalizeGoodSlug(questMining.targetOreSlug);
     let total = 0;
@@ -122,6 +126,12 @@
     if (!questMining?.mineDone || questMiningHoldQty === null) return null;
     return questMiningHoldQty > 0 ? "stowed" : "recover";
   });
+
+  const questReturnPreflight = $derived(
+    questMiningHoldState === "stowed" && questReturnDest
+      ? evaluateSailingPreflightReadiness(questReturnDest, null, liveStowage)
+      : null,
+  );
 
   function isQuestReadingMatch(
     r: { target: string; line: string },
@@ -268,7 +278,13 @@
 
   <div class="map">
     {#if questMining}
-      <div class="quest-mining-pill" role="status" aria-label="quest mining checklist">
+      <div
+        class="quest-mining-pill"
+        class:recover={questMiningHoldState === "recover"}
+        class:stowed={questMiningHoldState === "stowed"}
+        role="status"
+        aria-label="quest mining checklist"
+      >
         <div class="qm-head">
           <span class="qm-tag">{#if questMiningHoldState === "recover"}[RECOVER RIG FIRST]{:else if questMiningHoldState === "stowed"}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questMiningStep !== null}{" "}Step {questMiningStep}/7{/if}</span>
           <strong>{questMining.questTitle}</strong>
@@ -345,6 +361,15 @@
               {:else if questMiningHoldState === "recover"}
                 [RECOVER RIG FIRST]
               {/if}
+            </span>
+          {/if}
+          {#if questReturnPreflight}
+            <span
+              class="qm-preflight"
+              class:ok={questReturnPreflight.ready}
+              aria-label="quarry return preflight"
+            >
+              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d
             </span>
           {/if}
         </div>
@@ -633,6 +658,34 @@
     background: rgba(58, 44, 12, 0.88);
     color: #fff2c4;
     font-size: 0.82rem;
+  }
+  .quest-mining-pill.recover {
+    border-color: #f87171;
+    background: rgba(58, 16, 20, 0.92);
+    color: #fee2e2;
+  }
+  .quest-mining-pill.recover .qm-tag {
+    color: #fca5a5;
+  }
+  .quest-mining-pill.recover .qm-action {
+    border-color: #f87171;
+    background: #b91c1c;
+    color: #fff;
+  }
+  .quest-mining-pill.stowed {
+    border-color: #34d399;
+    background: rgba(12, 46, 32, 0.9);
+    color: #e6fff5;
+  }
+  .quest-mining-pill.stowed .qm-tag {
+    color: #6ee7b7;
+  }
+  .qm-preflight {
+    color: #fde68a;
+    font-weight: 700;
+  }
+  .qm-preflight.ok {
+    color: #6ee7b7;
   }
   .qm-head {
     display: flex;
