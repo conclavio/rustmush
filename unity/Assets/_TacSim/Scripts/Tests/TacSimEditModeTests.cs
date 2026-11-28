@@ -18869,12 +18869,13 @@ namespace TacSim.Tests
                 }")));
                 Assert.IsFalse(hud.SolarMap.IsArrivedAtQuestDestination);
                 Assert.AreEqual("RECOVER RIG [6/7]", hud.SolarMap.QuestFocusButtonLabelSnapshot);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("[Step 6/7]</b></color>", hud.SolarMap.DossierSnapshot);
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("+tv/1 recover go", sentCmd);
                 Assert.IsFalse(hud.SolarMap.IsOpen, "RECOVER RIG should close Solar Map");
 
-                // 3. Rig recovered (1t carbon_ore stowed) -> [ORE HOLD READY] Return to Ceres Freeport + RETURN [6/7]: CERES
+                // 3. Rig recovered (1t carbon_ore stowed) -> emerald [ORE HOLD READY] Return to Ceres Freeport [Step 6/7] + RETURN [6/7]: CERES
                 sentCmd = string.Empty;
                 hud.SolarMap.SetOpen(true);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -18890,7 +18891,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 Assert.AreEqual("RETURN [6/7]: CERES", hud.SolarMap.QuestFocusButtonLabelSnapshot);
-                StringAssert.Contains("[ORE HOLD READY] Return to Ceres Freeport", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY] Return to Ceres Freeport [Step 6/7]</b></color>", hud.SolarMap.DossierSnapshot);
                 Assert.IsTrue(hud.SolarMap.FocusQuestDestinationPort());
                 Assert.AreEqual("ceres", hud.SolarMap.SelectedPortId);
             }
@@ -18916,7 +18917,7 @@ namespace TacSim.Tests
 
                 hud.GroundChart.SetOpen(true);
 
-                // 1. Step 6 post-mine with 0t ore stowed -> [RECOVER RIG FIRST] + RECOVER RIG -> +tv/1 recover go & close
+                // 1. Step 6 post-mine with 0t ore stowed -> coral [RECOVER RIG FIRST] + RECOVER RIG -> +tv/1 recover go & close
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
                     ""ship"": {
@@ -18944,14 +18945,14 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
                 Assert.IsTrue(hud.GroundChart.HasQuestMiningBanner);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.GroundChart.QuestMiningBannerText);
+                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]</b></color>", hud.GroundChart.QuestMiningBannerText);
                 StringAssert.Contains("[Step 6/7]", hud.GroundChart.QuestMiningBannerText);
                 Assert.AreEqual("RECOVER RIG", hud.GroundChart.QuestBannerButtonLabelSnapshot);
                 Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
                 Assert.AreEqual("+tv/1 recover go", emitted);
                 Assert.IsFalse(hud.GroundChart.IsOpen, "RECOVER RIG should close Ground Chart modal");
 
-                // 2. Rig recovered (1t carbon_ore stowed) -> [ORE HOLD READY] + RETURN: CERES -> +ship/plan ceres
+                // 2. Rig recovered (1t carbon_ore stowed) -> emerald [ORE HOLD READY] + [PRE-FLIGHT OK] + RETURN: CERES -> +ship/plan ceres
                 emitted = string.Empty;
                 hud.GroundChart.SetOpen(true);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -18966,8 +18967,9 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[ORE HOLD READY]", hud.GroundChart.QuestMiningBannerText);
+                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY]</b></color>", hud.GroundChart.QuestMiningBannerText);
                 StringAssert.Contains("Return: Ceres Freeport (+ship/plan ceres)", hud.GroundChart.QuestMiningBannerText);
+                StringAssert.Contains("[PRE-FLIGHT OK]</b> Fuel 10t | Stores 10d", hud.GroundChart.QuestMiningBannerText);
                 Assert.AreEqual("RETURN: CERES", hud.GroundChart.QuestBannerButtonLabelSnapshot);
                 Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
                 Assert.AreEqual("+ship/plan ceres", emitted);

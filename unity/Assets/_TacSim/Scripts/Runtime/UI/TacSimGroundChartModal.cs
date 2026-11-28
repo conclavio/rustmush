@@ -579,13 +579,13 @@ namespace TacSim.UI
                     if (hasStowage && oreQty < 1)
                     {
                         _questNeedsRigRecovery = true;
-                        leadTag = "[RECOVER RIG FIRST]";
-                        extra = "  ·  <color=#FFDD44>Recover rig (+tv/1 recover go) before returning to port</color>";
+                        leadTag = "<color=#FF7766><b>[RECOVER RIG FIRST]</b></color>";
+                        extra = "  ·  <color=#FF7766>Recover rig (+tv/1 recover go) before returning to port</color>";
                     }
                     else
                     {
                         if (hasStowage && oreQty >= 1)
-                            leadTag = "[ORE HOLD READY]";
+                            leadTag = "<color=#55EE99><b>[ORE HOLD READY]</b></color>";
                         string retPortId;
                         string retPortLabel;
                         if (_questJournal.TryGetActiveDestinationPort(out var returnDest))
@@ -607,7 +607,17 @@ namespace TacSim.UI
                             };
                         }
                         _questReturnPortId = retPortId;
-                        extra = $"  ·  <color=#55EE99>Return: {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>";
+                        string pfPart = string.Empty;
+                        if (hasStowage && oreQty >= 1)
+                        {
+                            int tankT = Mathf.Max(0, _tradeState.TankTonnes);
+                            int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
+                            bool pfOk = tankT > 0 && storesD > 0;
+                            string pfHex = pfOk ? "#55EE99" : "#FFD166";
+                            string pfBadge = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
+                            pfPart = $"  ·  <color={pfHex}><b>{pfBadge}</b> Fuel {tankT}t | Stores {storesD}d</color>";
+                        }
+                        extra = $"  ·  <color=#55EE99>Return: {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>{pfPart}";
                     }
                 }
                 else if (TryGetRecommendedQuestSite(out var recSite))
@@ -616,6 +626,18 @@ namespace TacSim.UI
                 }
                 if (_questBannerText != null)
                     _questBannerText.text = $"{leadTag}{stepTag} {scanMark} Scan  {soundMark} Sound  {mineMark} Mine {MushProtocol.EscapeUnityRichText(qMine.TargetOreSlug)}{holdTxt}{extra}";
+                if (_questWashBtn != null)
+                {
+                    var wImg = _questWashBtn.GetComponent<Image>();
+                    if (wImg != null)
+                    {
+                        wImg.color = _questNeedsRigRecovery
+                            ? new Color(0.68f, 0.22f, 0.20f, 1f)
+                            : (!string.IsNullOrEmpty(_questReturnPortId)
+                                ? new Color(0.14f, 0.52f, 0.34f, 1f)
+                                : new Color(0.62f, 0.44f, 0.12f, 1f));
+                    }
+                }
                 if (_questWashBtnLbl != null)
                 {
                     _questWashBtnLbl.text = _questNeedsRigRecovery
