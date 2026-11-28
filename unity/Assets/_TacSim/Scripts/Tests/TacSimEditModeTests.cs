@@ -21838,5 +21838,81 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void SurfaceLandingPadReturnPreflight_HidesPhantomExchangeAndShowsNoMarketGuidanceAcrossUnityPanels()
+        {
+            var rootGo = new UnityEngine.GameObject("SurfacePadReturnPreflightRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // Settled on Freeport Commons surface pad with mined carbon_ore stowed & 0d provisions
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""mine_carbon_ore"",
+                                    ""title"": ""Mine 1t carbon_ore at a Ceres landing site"",
+                                    ""instructions"": ""Run +tv/1 mine go and return to Ceres Freeport."",
+                                    ""room_entry"": ""room.c07_exchange"",
+                                    ""checked"": true, ""live_ready"": true
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Freeport Commons"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                // 1. Freeport Commons must be classified as a surface pad and never resolve Ceres station restock desks
+                Assert.IsTrue(TacSim.UI.TacSimQuestJournal.IsSurfaceLandingPadPort("Freeport Commons"));
+                Assert.IsTrue(TacSim.UI.TacSimQuestJournal.IsSurfaceLandingPadPort("commons"));
+                Assert.IsFalse(TacSim.UI.TacSimQuestJournal.IsSurfaceLandingPadPort("Ceres Freeport"));
+                var tracked = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(tracked, out _, "Freeport Commons"));
+
+                // 2. Sailing Plan hides phantom EXCHANGE button and shows surface pad no-market note
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "must hide phantom EXCHANGE button on surface pad");
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.SailingQuestBannerText);
+                StringAssert.Contains("Surface pad (no market) — return to Ceres Freeport to restock", hud.SailingQuestBannerText);
+
+                // 3. Solar Sky Chart shows surface pad no-market note instead of Buy required quest cargo
+                StringAssert.Contains("Surface pad has no market — return to <b>Ceres Freeport</b> to restock.", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("Buy required quest cargo", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("Co-op Chandlery", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -835,9 +835,16 @@ namespace TacSim.UI
                         bool hasMapPf = _boundTradeState != null &&
                             _questJournal.TryGetSailingPreflightReadiness(_boundTradeState, out mapPf);
                         bool missingMinedOre = hasMapPf && !mapPf.CargoOk && !mapPf.CargoNeedsBuy;
+                        bool buyCargoMissing = hasMapPf && !mapPf.CargoOk && mapPf.CargoNeedsBuy;
+                        bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
+                            TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState?.ActiveVenue);
                         if (missingMinedOre && !hasRestock)
                         {
                             questHeader += $"<color=#FFD166>Stow or mine <b>{MushProtocol.EscapeUnityRichText(mapPf.CargoLabel)}</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.</color>\n";
+                        }
+                        else if (isSurfacePad)
+                        {
+                            questHeader += $"<color=#FFD166>Surface pad has no market — return to <b>{MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}</b> to restock.</color>\n";
                         }
                         else if (isAboardDocked && hasRestock && !string.IsNullOrEmpty(restockNeed.RoomName))
                         {
@@ -851,9 +858,13 @@ namespace TacSim.UI
                         {
                             questHeader += $"<color=#FFD166>Restock {MushProtocol.EscapeUnityRichText(restockNeed.CommoditySlug)} at <b>{MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</b> (<b>+market/list</b>).</color>\n";
                         }
-                        else
+                        else if (buyCargoMissing)
                         {
                             questHeader += "<color=#FFD166>Buy required quest cargo (<b>+market/list</b>) before undocking.</color>\n";
+                        }
+                        else
+                        {
+                            questHeader += "<color=#FFD166>Restock at a station Exchange (<b>+market/list</b>) before undocking.</color>\n";
                         }
                     }
                 }

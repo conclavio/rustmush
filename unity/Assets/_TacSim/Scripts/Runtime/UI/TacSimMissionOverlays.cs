@@ -890,15 +890,28 @@ namespace TacSim.UI
                 else if (oreHoldReady)
                 {
                     _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
+                    bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
+                    QuestSailingPreflightReadiness orePf = default;
+                    bool orePfBlocked = hasLiveStowage &&
+                        _questJournal != null &&
+                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out orePf) &&
+                        !orePf.Ready;
+                    string padWarn = orePfBlocked && isSurfacePad
+                        ? $" · [CHECK HOLD] — Surface pad (no market); restock at {hint.PortLabel}"
+                        : string.Empty;
                     if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}";
+                        _orbitalQuestText.text = $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{padWarn}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
-                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
+                    SetOrbitalQuestTheme(orePfBlocked && isSurfacePad ? warnPanel : greenPanel,
+                        orePfBlocked && isSurfacePad ? warnAccent : greenAccent,
+                        orePfBlocked && isSurfacePad ? warnText : greenText,
+                        orePfBlocked && isSurfacePad ? warnBtn : greenBtn);
                 }
                 else
                 {
                     _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
+                    bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
                     string pfTag = string.Empty;
                     bool pfWarn = false;
                     QuestSailingPreflightReadiness pf = default;
@@ -923,7 +936,9 @@ namespace TacSim.UI
                         ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
                         : (missingMinedOreOnly
                             ? $" — Stow/mine {pf.CargoLabel} (+tv/1 recover go | +chart/ground)"
-                            : string.Empty);
+                            : (pfWarn && isSurfacePad
+                                ? $" — Surface pad (no market); return to {hint.PortLabel} to restock"
+                                : string.Empty));
                     if (hasOriginRestock)
                         _orbitalQuestCommand = "+ship/leave";
                     else if (missingMinedOreOnly)

@@ -2301,9 +2301,24 @@ namespace TacSim.UI
             return false;
         }
 
+        public static bool IsSurfaceLandingPadPort(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string low = raw.Trim().ToLowerInvariant();
+            return low.IndexOf("commons", StringComparison.Ordinal) >= 0
+                || low.IndexOf("ahuna", StringComparison.Ordinal) >= 0
+                || low.IndexOf("occator", StringComparison.Ordinal) >= 0
+                || low.IndexOf("kerwan", StringComparison.Ordinal) >= 0
+                || low.IndexOf("juling", StringComparison.Ordinal) >= 0
+                || low.IndexOf("urvara", StringComparison.Ordinal) >= 0
+                || low.IndexOf("rheasilvia", StringComparison.Ordinal) >= 0
+                || low.IndexOf("flank", StringComparison.Ordinal) >= 0
+                || low.IndexOf("rim", StringComparison.Ordinal) >= 0;
+        }
+
         private static string NormalizeOriginRestockPort(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            if (string.IsNullOrWhiteSpace(raw) || IsSurfaceLandingPadPort(raw)) return string.Empty;
             string low = raw.Trim().ToLowerInvariant();
             if (low.IndexOf("stickney", StringComparison.Ordinal) >= 0 || string.Equals(low, "phobos", StringComparison.Ordinal))
                 return "stickney";

@@ -3400,13 +3400,15 @@ namespace TacSim.UI
                 QuestJournal.TryGetSailingPreflightReadiness(_boundTradeState, out preflight);
             SailingPreflightSummarySnapshot = hasPreflight ? preflight.FormatInlineSummary() : string.Empty;
 
-            bool showExchangeJump = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Ready;
-            bool missingMinedOreOnly = showExchangeJump &&
+            bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
+            bool preflightBlocked = !arrivedAtDest && !needsRigRecovery && hasPreflight && !preflight.Ready;
+            bool missingMinedOreOnly = preflightBlocked &&
                 !preflight.CargoOk &&
                 !preflight.CargoNeedsBuy &&
                 preflight.PropellantOk &&
                 preflight.ProvisionsOk;
-            _sailingExchangeJumpIsRecoverRig = missingMinedOreOnly;
+            bool showExchangeJump = preflightBlocked && (!isSurfacePad || (!preflight.CargoOk && !preflight.CargoNeedsBuy));
+            _sailingExchangeJumpIsRecoverRig = showExchangeJump && missingMinedOreOnly;
             _sailingExchangeJumpIsStepAshore = showExchangeJump && !missingMinedOreOnly && isAboardDocked;
             if (_sailingExchangeJumpBtn != null)
                 _sailingExchangeJumpBtn.gameObject.SetActive(showExchangeJump);
@@ -3509,7 +3511,7 @@ namespace TacSim.UI
                     if (_sailingQuestActionBtnLbl != null) _sailingQuestActionBtnLbl.text = "SELECT QUEST PORT";
                     string leadTag = oreHoldReady ? "[ORE HOLD READY] Return" : "[QUEST] Dest";
                     string restockSuffix = string.Empty;
-                    if (showExchangeJump)
+                    if (preflightBlocked)
                     {
                         QuestTradeNeed originRestock = default;
                         bool hasOriginRestock = QuestJournal != null &&
@@ -3517,6 +3519,10 @@ namespace TacSim.UI
                         if (!preflight.CargoOk && !preflight.CargoNeedsBuy && !hasOriginRestock)
                         {
                             restockSuffix = $"  |  Stow/mine {preflight.CargoLabel} (+tv/1 recover go or +chart/ground)";
+                        }
+                        else if (isSurfacePad)
+                        {
+                            restockSuffix = $"  |  Surface pad (no market) — return to {hint.PortLabel} to restock";
                         }
                         else if (isAboardDocked)
                         {
