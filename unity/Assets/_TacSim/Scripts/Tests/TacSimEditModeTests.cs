@@ -20292,5 +20292,89 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void CommandPalette_GuardsPrematureStep6FinishAndColorsSemanticQuestRows()
+        {
+            var rootGo = new UnityEngine.GameObject("CommandPaletteStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                hud.CommandPalette.BindTradeState(tradeState);
+                hud.CommandPalette.BindQuestJournal(hud.QuestJournal);
+
+                // 1. Step 6 with CanFinishNow=true & TurnInHere=true but 0t carbon_ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_step"": ""Recover rig and report back"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""turn_in_here"": true,
+                        ""finish_cmd"": ""+quest/finish #31=tok6"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("quest");
+                var blockedTitles = hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(blockedTitles.Exists(t => t.StartsWith("Finish Now:")), "Must not offer premature Finish Now while 0t ore stowed");
+                Assert.IsFalse(blockedTitles.Exists(t => t.StartsWith("Complete Quest [?]:")), "Must not label dialog Complete Quest [?] while 0t ore stowed");
+                Assert.IsTrue(blockedTitles.Exists(t => t.Contains("Recover Rig First [RECOVER RIG FIRST] [Step 6/7]")));
+                StringAssert.Contains("#FF7766", hud.CommandPalette.GetRenderedRowMarkupForTests(0));
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> emerald Finish Now & Complete Quest [?] resume
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.CommandPalette.SetOpen(false);
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("quest");
+                var readyTitles = hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Finish Now: Scan, Sound, and Mine a Landing Site [Step 6/7]")));
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Complete Quest [?]: Scan, Sound, and Mine a Landing Site [Step 6/7]")));
+                Assert.IsFalse(readyTitles.Exists(t => t.Contains("[RECOVER RIG FIRST]")));
+                StringAssert.Contains("#66FFAA", hud.CommandPalette.GetRenderedRowMarkupForTests(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

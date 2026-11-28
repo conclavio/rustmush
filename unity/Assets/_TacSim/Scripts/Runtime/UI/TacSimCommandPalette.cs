@@ -118,18 +118,31 @@ namespace TacSim.UI
             return list;
         }
 
+        public string GetRenderedRowMarkupForTests(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _rowPool.Count || !_rowPool[slotIndex].Root.activeSelf)
+                return string.Empty;
+            return _rowPool[slotIndex].Label != null ? (_rowPool[slotIndex].Label.text ?? string.Empty) : string.Empty;
+        }
+
+        private bool QuestNeedsRigRecovery(MushActiveQuest q)
+        {
+            return q != null &&
+                   _quests != null &&
+                   _quests.TryGetQuestHoldReadinessSummary(q, out string holdSummary, out _) &&
+                   holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+        }
+
         private string FormatQuestReadinessTag(MushActiveQuest q)
         {
-            if (q == null || _quests == null || q.CanFinishNow) return string.Empty;
+            if (q == null || _quests == null) return string.Empty;
             string holdSummary = string.Empty;
             bool hasHold = _quests.TryGetQuestHoldReadinessSummary(q, out holdSummary, out _);
-            if (hasHold)
-            {
-                if (holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal))
-                    return "[RECOVER RIG FIRST]";
-                if (holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal))
-                    return "[ORE HOLD READY]";
-            }
+            if (hasHold && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal))
+                return "[RECOVER RIG FIRST]";
+            if (q.CanFinishNow) return string.Empty;
+            if (hasHold && holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal))
+                return "[ORE HOLD READY]";
             if (_quests.TryGetQuestPreflightReadinessSummary(q, out _, out bool pfReady))
                 return pfReady ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
             if (hasHold && !string.IsNullOrEmpty(holdSummary))
@@ -562,12 +575,12 @@ namespace TacSim.UI
                 var qp = _quests.LatestPanel;
                 var tracked = _quests.GetTrackedActiveQuest();
 
-                // Order active quests by urgency (can finish -> ready -> can verify -> in-progress; tracked first among equals)
+                // Order active quests by urgency (recover rig / can finish -> ready -> can verify -> in-progress; tracked first among equals)
                 var orderedActive = new List<MushActiveQuest>(qp.Active);
                 orderedActive.Sort((a, b) =>
                 {
-                    int ua = a.CanFinishNow ? 0 : (a.ReadyToFinish ? 1 : (a.CanCheckNow ? 2 : 3));
-                    int ub = b.CanFinishNow ? 0 : (b.ReadyToFinish ? 1 : (b.CanCheckNow ? 2 : 3));
+                    int ua = (QuestNeedsRigRecovery(a) || a.CanFinishNow) ? 0 : (a.ReadyToFinish ? 1 : (a.CanCheckNow ? 2 : 3));
+                    int ub = (QuestNeedsRigRecovery(b) || b.CanFinishNow) ? 0 : (b.ReadyToFinish ? 1 : (b.CanCheckNow ? 2 : 3));
                     if (ua != ub) return ua.CompareTo(ub);
                     int ta = (tracked != null && a.Key == tracked.Key) ? 0 : 1;
                     int tb = (tracked != null && b.Key == tracked.Key) ? 0 : 1;
@@ -575,11 +588,29 @@ namespace TacSim.UI
                 });
 
                 // 1. Surface immediate 1-click Finish / Verify actions across ALL active quests
+                //    (guarding Step 6 when 0t mined ore is stowed -> surface +tv/1 recover go instead)
+                bool pushedRecoverRigCmd = false;
                 for (int i = 0; i < orderedActive.Count; i++)
                 {
                     var q = orderedActive[i];
                     string stepSfx = FormatQuestStepSuffix(q.Key);
-                    if (q.CanFinishNow && !string.IsNullOrEmpty(q.FinishCmd))
+                    if (QuestNeedsRigRecovery(q))
+                    {
+                        if (!pushedRecoverRigCmd)
+                        {
+                            pushedRecoverRigCmd = true;
+                            string oreLabel = TacSimQuestJournal.TryGetSurfaceMiningStatusForQuest(q, out var qm)
+                                ? (qm.TargetOreSlug ?? "carbon_ore").Replace('_', ' ')
+                                : "carbon ore";
+                            _allEntries.Add(new PaletteEntry(
+                                "QUEST STEP",
+                                $"Recover Rig First [RECOVER RIG FIRST]{stepSfx}",
+                                $"+tv/1 recover go — Stow mined {oreLabel} in ship hold before turning in",
+                                () => OnPrefillCommandRequested?.Invoke("+tv/1 recover go"),
+                                $"quest recover rig first {oreLabel} +tv/1 recover go mined ore {q.Title}"));
+                        }
+                    }
+                    else if (q.CanFinishNow && !string.IsNullOrEmpty(q.FinishCmd))
                     {
                         string finishCmd = q.FinishCmd;
                         _allEntries.Add(new PaletteEntry(
@@ -607,8 +638,11 @@ namespace TacSim.UI
                     var q = orderedActive[i];
                     string qKey = q.Key;
                     string stepSfx = FormatQuestStepSuffix(qKey);
-                    bool ready = q.CanFinishNow || q.ReadyToFinish;
-                    string dlgTitle = ready ? $"Complete Quest [?]: {q.Title}{stepSfx}" : $"Quest Dialog: {q.Title}{stepSfx}";
+                    bool needsRec = QuestNeedsRigRecovery(q);
+                    bool ready = (q.CanFinishNow || q.ReadyToFinish) && !needsRec;
+                    string dlgTitle = needsRec
+                        ? $"Quest Dialog [!]: {q.Title}{stepSfx}"
+                        : (ready ? $"Complete Quest [?]: {q.Title}{stepSfx}" : $"Quest Dialog: {q.Title}{stepSfx}");
                     string rTag = FormatQuestReadinessTag(q);
                     string baseSub = !string.IsNullOrEmpty(q.NextStep) ? q.NextStep : $"Turn in to {q.TurnInName}";
                     string dlgSub = !string.IsNullOrEmpty(rTag) ? $"{rTag} {baseSub}" : baseSub;
@@ -721,10 +755,13 @@ namespace TacSim.UI
                         bool dupRoute = !string.IsNullOrEmpty(routeCmdTrimmed) &&
                                         string.Equals(sugTrimmed, routeCmdTrimmed, StringComparison.OrdinalIgnoreCase);
                         bool dupFinish = tracked.CanFinishNow &&
+                                         !QuestNeedsRigRecovery(tracked) &&
                                          string.Equals(sugTrimmed, (tracked.FinishCmd ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
                         bool dupCheck = tracked.CanCheckNow &&
                                         string.Equals(sugTrimmed, (tracked.CheckCmd ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
-                        if (!dupRoute && !dupFinish && !dupCheck)
+                        bool dupRecover = pushedRecoverRigCmd &&
+                                          string.Equals(sugTrimmed, "+tv/1 recover go", StringComparison.OrdinalIgnoreCase);
+                        if (!dupRoute && !dupFinish && !dupCheck && !dupRecover)
                         {
                             pushedSuggestedCmd = sugTrimmed;
                             string sub = !string.IsNullOrEmpty(tracked.NextStep)
@@ -754,24 +791,24 @@ namespace TacSim.UI
                                     $"quest ground chart mining {oreLabel} {mining.RecommendedFamily} +chart/ground"));
                             }
                         }
-                        else if (!tracked.CanFinishNow && !tracked.TurnInHere)
+                        else
                         {
                             string miningHold = string.Empty;
                             bool hasMiningHold = _quests.TryGetQuestHoldReadinessSummary(tracked, out miningHold, out _);
                             if (hasMiningHold && miningHold.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal))
                             {
-                                if (!string.Equals(pushedSuggestedCmd, "+tv/1 recover go", StringComparison.OrdinalIgnoreCase))
+                                if (!pushedRecoverRigCmd && !string.Equals(pushedSuggestedCmd, "+tv/1 recover go", StringComparison.OrdinalIgnoreCase))
                                 {
                                     string oreLabel = (mining.TargetOreSlug ?? "carbon_ore").Replace('_', ' ');
                                     _allEntries.Add(new PaletteEntry(
                                         "QUEST STEP",
-                                        "Recover Rig First [RECOVER RIG FIRST]",
+                                        $"Recover Rig First [RECOVER RIG FIRST]{trackedStepSfx}",
                                         $"+tv/1 recover go — Stow mined {oreLabel} in ship hold before returning to port",
                                         () => OnPrefillCommandRequested?.Invoke("+tv/1 recover go"),
                                         $"quest recover rig first {oreLabel} +tv/1 recover go mined ore"));
                                 }
                             }
-                            else
+                            else if (!tracked.CanFinishNow && !tracked.TurnInHere)
                             {
                                 string retPortId = string.Empty;
                                 string retLabel = string.Empty;
@@ -1114,12 +1151,30 @@ namespace TacSim.UI
                     row.Background.color = selected
                         ? new Color(0.16f, 0.44f, 0.62f, 0.98f)
                         : new Color(0.06f, 0.11f, 0.17f, 0.90f);
-                    string catColor = e.Category.StartsWith("QUEST", StringComparison.Ordinal) ? "#FFDD55"
-                                    : (e.Category == "3D TRAIL" || e.Category == "SHIP TRAIL" ? "#66FFAA"
-                                    : (e.Category == "SOLAR PORT" ? "#FFCC66"
-                                    : (e.Category == "SPACE" ? "#FF8866"
-                                    : (e.Category == "SRV FILL" ? "#DDBBFF"
-                                    : (e.Category == "SRV CMD" ? "#77EEBB" : "#66CCFF")))));
+                    string catColor;
+                    if (e.Category.StartsWith("QUEST", StringComparison.Ordinal))
+                    {
+                        bool isRecover = (e.Title != null && e.Title.IndexOf("[RECOVER RIG FIRST]", StringComparison.Ordinal) >= 0) ||
+                                         (e.Subtitle != null && e.Subtitle.IndexOf("[RECOVER RIG FIRST]", StringComparison.Ordinal) >= 0);
+                        bool isReady = !isRecover && (
+                            (e.Title != null && (e.Title.StartsWith("Finish Now:", StringComparison.Ordinal) ||
+                                                 e.Title.StartsWith("Verify Now:", StringComparison.Ordinal) ||
+                                                 e.Title.StartsWith("Complete Quest [?]:", StringComparison.Ordinal) ||
+                                                 e.Title.IndexOf("[ORE HOLD READY]", StringComparison.Ordinal) >= 0)) ||
+                            (e.Subtitle != null && (e.Subtitle.IndexOf("[ORE HOLD READY]", StringComparison.Ordinal) >= 0 ||
+                                                    e.Subtitle.IndexOf("[PRE-FLIGHT OK]", StringComparison.Ordinal) >= 0 ||
+                                                    e.Subtitle.IndexOf("[READY]", StringComparison.Ordinal) >= 0 ||
+                                                    e.Subtitle.IndexOf("[HOLD READY]", StringComparison.Ordinal) >= 0)));
+                        catColor = isRecover ? "#FF7766" : (isReady ? "#66FFAA" : "#FFDD55");
+                    }
+                    else
+                    {
+                        catColor = (e.Category == "3D TRAIL" || e.Category == "SHIP TRAIL" ? "#66FFAA"
+                                  : (e.Category == "SOLAR PORT" ? "#FFCC66"
+                                  : (e.Category == "SPACE" ? "#FF8866"
+                                  : (e.Category == "SRV FILL" ? "#DDBBFF"
+                                  : (e.Category == "SRV CMD" ? "#77EEBB" : "#66CCFF")))));
+                    }
                     row.Label.text = $"<color={catColor}>[{e.Category}]</color> <b>{MushProtocol.EscapeUnityRichText(e.Title)}</b>  <color=#88AAC8>— {MushProtocol.EscapeUnityRichText(e.Subtitle)}</color>";
                     row.Root.SetActive(true);
                 }
