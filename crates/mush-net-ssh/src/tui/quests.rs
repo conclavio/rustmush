@@ -2872,6 +2872,13 @@ impl QuestOverlayState {
                 self.confirm_abandon = false;
                 self.confirm_decline = false;
                 if let Some(item) = snap.active.get(self.selected) {
+                    let needs_rig_recovery = stowage
+                        .and_then(|st| QuestsSnapshot::hold_readiness_line_for(item, st))
+                        .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
+                    if needs_rig_recovery {
+                        self.close();
+                        return QuestOverlayAction::Prefill("+tv/1 recover go".into());
+                    }
                     if item.can_finish_now && !item.finish_cmd.is_empty() {
                         return QuestOverlayAction::Submit(item.finish_cmd.clone());
                     }
@@ -3099,8 +3106,7 @@ pub fn render_quest_tracker_lines_full(
             };
             lines.push(Line::from(Span::styled(pf_txt, style)));
         }
-        if !q.can_finish_now
-            && (!q.ready_to_finish || needs_rig_recovery)
+        if ((!q.can_finish_now && !q.ready_to_finish) || needs_rig_recovery)
             && let Some(mine) = snap
                 .tracked_only(tracked_key)
                 .and_then(|s| s.surface_mining_status(Some(q.key.as_str())))
@@ -3112,8 +3118,7 @@ pub fn render_quest_tracker_lines_full(
                 Style::default().fg(Color::Cyan),
             )));
         }
-        if !q.can_finish_now
-            && !q.can_check_now
+        if ((!q.can_finish_now && !q.can_check_now) || needs_rig_recovery)
             && let Some(hop) = route_hop
         {
             let route_text = if hop.next_exit_command == "+ship/board" {
@@ -3147,7 +3152,13 @@ pub fn render_quest_tracker_lines_full(
         let other_ready_here: Vec<&ActiveQuest> = snap
             .active
             .iter()
-            .filter(|item| item.key != q.key && item.can_finish_now)
+            .filter(|item| {
+                item.key != q.key
+                    && item.can_finish_now
+                    && !stowage
+                        .and_then(|st| QuestsSnapshot::hold_readiness_line_for(item, st))
+                        .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+            })
             .collect();
         if !other_ready_here.is_empty() {
             let ready_txt = if other_ready_here.len() == 1 {
@@ -3175,7 +3186,14 @@ pub fn render_quest_tracker_lines_full(
                     .add_modifier(Modifier::BOLD),
             )));
         }
-        let hint_line = if q.can_finish_now {
+        let hint_line = if needs_rig_recovery {
+            Line::from(Span::styled(
+                "F11 -> p: +tv/1 recover go [RECOVER RIG FIRST]",
+                Style::default()
+                    .fg(Color::LightRed)
+                    .add_modifier(Modifier::BOLD),
+            ))
+        } else if q.can_finish_now {
             Line::from(Span::styled(
                 "F11 -> Enter: Complete [?]",
                 Style::default()
@@ -3908,13 +3926,29 @@ pub fn render_quest_overlay_full(
         QuestTab::Active => {
             if let Some(q) = snap.active.get(state.selected) {
                 let step_tag = guided_step_badge(&q.key);
+                let hold_info =
+                    stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
+                let needs_rig_recovery = hold_info
+                    .as_ref()
+                    .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
                 detail_lines.push(Line::from(Span::styled(
                     format!("{}{step_tag}", q.title),
                     Style::default()
-                        .fg(Color::Yellow)
+                        .fg(if needs_rig_recovery {
+                            Color::LightRed
+                        } else {
+                            Color::Yellow
+                        })
                         .add_modifier(Modifier::BOLD),
                 )));
-                if q.can_finish_now {
+                if needs_rig_recovery {
+                    detail_lines.push(Line::from(Span::styled(
+                        "[!] Recover Rig First — run +tv/1 recover go before turning in [Enter/p]",
+                        Style::default()
+                            .fg(Color::LightRed)
+                            .add_modifier(Modifier::BOLD),
+                    )));
+                } else if q.can_finish_now {
                     detail_lines.push(Line::from(Span::styled(
                         "[?] Ready to complete here (Enter/c/f)",
                         Style::default()
@@ -4001,17 +4035,13 @@ pub fn render_quest_overlay_full(
                         ),
                     ]));
                 }
-                let hold_info =
-                    stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
-                let needs_rig_recovery = hold_info
-                    .as_ref()
-                    .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
                 if let Some((hold_line, ready)) = hold_info {
                     let style =
                         hold_readiness_style(&hold_line, ready).add_modifier(Modifier::BOLD);
                     detail_lines.push(Line::from(Span::styled(hold_line, style)));
                 }
-                if let Some(st) = stowage
+                if !needs_rig_recovery
+                    && let Some(st) = stowage
                     && let Some((pf_line, pf_ready)) =
                         QuestsSnapshot::preflight_readiness_line_for(q, st)
                 {
@@ -4041,8 +4071,7 @@ pub fn render_quest_overlay_full(
                     active: vec![q.clone()],
                     ..Default::default()
                 };
-                if !q.can_finish_now
-                    && (!q.ready_to_finish || needs_rig_recovery)
+                if ((!q.can_finish_now && !q.ready_to_finish) || needs_rig_recovery)
                     && let Some(mine) = single_for_mine.surface_mining_status(Some(&q.key))
                     && !(mine.mine_done
                         && stowage.is_some_and(|st| st.commodity_qty(&mine.target_ore_slug) >= 1))
@@ -4294,7 +4323,16 @@ pub fn render_quest_overlay_full(
             .available
             .get(state.selected)
             .is_some_and(|q| !q.allow_restart && !q.decline_cmd.is_empty());
+    let selected_recover_rig = state.tab == QuestTab::Active
+        && snap.active.get(state.selected).is_some_and(|q| {
+            stowage
+                .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
+                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+        });
     let footer = match state.tab {
+        QuestTab::Active if selected_recover_rig => {
+            "Enter/p: recover rig (+tv/1 recover go)  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close"
+        }
         QuestTab::Active => {
             "Enter/c/f: verify/complete  |  p: prefill cmd  |  t: track  |  x: abandon  |  Tab: tab  |  Esc: close"
         }
@@ -4313,11 +4351,15 @@ pub fn render_quest_overlay_full(
         }
         QuestTab::Completed => "Up/Down: browse history  |  Tab: switch tab  |  Esc: close",
     };
+    let footer_style = if selected_recover_rig {
+        Style::default()
+            .fg(Color::LightRed)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().add_modifier(Modifier::DIM)
+    };
     f.render_widget(
-        Paragraph::new(Span::styled(
-            footer,
-            Style::default().add_modifier(Modifier::DIM),
-        )),
+        Paragraph::new(Span::styled(footer, footer_style)),
         chunks[2],
     );
 }
@@ -8170,6 +8212,132 @@ mod tests {
                 s.content.contains("[?] 6. Surface Mining") && s.style.fg == Some(Color::Green)
             }),
             "{roadmap_ready:?}"
+        );
+    }
+
+    #[test]
+    fn quest_tracker_and_overlay_guard_premature_step6_can_finish_now_and_enter_key() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [
+                {
+                    "key": GUIDED_TOUR_KEYS[5],
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "giver_name": "Rosalind Qureshi-Mbeki",
+                    "turn_in_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.c07_exchange",
+                    "next_step": "Recover rig and report back",
+                    "ready_to_finish": true,
+                    "can_finish_now": true,
+                    "finish_cmd": "+quest/finish #31=tok6",
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                    ]
+                },
+                {
+                    "key": "quest.side_patrol",
+                    "title": "Dockside Patrol",
+                    "next_room_entry": "room.c03_arrivals",
+                    "next_step": "Walk Arrivals",
+                    "ready_to_finish": false,
+                    "can_finish_now": false,
+                    "checkpoints": [
+                        { "id": "walk", "title": "Walk", "checked": false, "live_ready": false }
+                    ]
+                }
+            ],
+            "available": [],
+            "completed": []
+        }));
+        let empty_hold = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let ore_hold = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+        let join = |lines: Vec<Line<'static>>| -> String {
+            lines
+                .iter()
+                .map(|l| {
+                    l.spans
+                        .iter()
+                        .map(|s| s.content.as_ref())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 1. Tracker with Step 6 tracked & 0t ore stowed -> LightRed Recover Rig cue (NO Complete [?])
+        let trk_blocked = render_quest_tracker_lines_full(
+            &snap,
+            Some(GUIDED_TOUR_KEYS[5]),
+            None,
+            Some(&empty_hold),
+            Some("ceres"),
+        );
+        let trk_txt = join(trk_blocked);
+        assert!(
+            trk_txt.contains("F11 -> p: +tv/1 recover go [RECOVER RIG FIRST]"),
+            "{trk_txt}"
+        );
+        assert!(!trk_txt.contains("F11 -> Enter: Complete [?]"), "{trk_txt}");
+
+        // 2. When another quest is tracked, Step 6 with 0t ore stowed must NOT leak into secondary Ready here
+        let trk_other = join(render_quest_tracker_lines_full(
+            &snap,
+            Some("quest.side_patrol"),
+            None,
+            Some(&empty_hold),
+            Some("ceres"),
+        ));
+        assert!(!trk_other.contains("[?] Ready here:"), "{trk_other}");
+
+        // 3. F11 Overlay detail + footer with 0t ore stowed -> LightRed Recover Rig First, NOT Ready to complete here
+        let mut st = QuestOverlayState::default();
+        st.open_for(&snap);
+        let backend = ratatui::backend::TestBackend::new(100, 28);
+        let mut terminal = ratatui::Terminal::new(backend).expect("term");
+        terminal
+            .draw(|f| {
+                render_quest_overlay_full(f, f.area(), &st, &snap, Some(&empty_hold), Some("ceres"))
+            })
+            .expect("draw overlay");
+        let ov_txt: String = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(ov_txt.contains("[!] Recover Rig First"), "{ov_txt}");
+        assert!(
+            ov_txt.contains("Enter/p: recover rig (+tv/1 recover go)"),
+            "{ov_txt}"
+        );
+        assert!(!ov_txt.contains("[?] Ready to complete here"), "{ov_txt}");
+
+        // 4. Pressing Enter in F11 Overlay with 0t ore stowed prefills +tv/1 recover go instead of submitting +quest/finish
+        let act_blocked = st.handle_key_full(Key::Enter, &snap, Some("ceres"), Some(&empty_hold));
+        assert_eq!(
+            act_blocked,
+            QuestOverlayAction::Prefill("+tv/1 recover go".into())
+        );
+
+        // 5. Once 1t carbon_ore is stowed -> Enter submits +quest/finish #31=tok6
+        st.open_for(&snap);
+        let act_ready = st.handle_key_full(Key::Enter, &snap, Some("ceres"), Some(&ore_hold));
+        assert_eq!(
+            act_ready,
+            QuestOverlayAction::Submit("+quest/finish #31=tok6".into())
         );
     }
 }
