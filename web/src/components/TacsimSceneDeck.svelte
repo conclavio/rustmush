@@ -173,7 +173,7 @@
       visibleActors: app.tacsim.visibleActors,
       actorSpeech: app.tacsim.actorSpeech,
       actorComposing: app.tacsim.actorComposing,
-      roomMarkers: app.quests.roomMarkers,
+      roomMarkers: effectiveRoomMarkers,
       questRoomEntry: resolvedQuestStationTarget,
       questShipCompartment: resolvedQuestShipTarget,
       stowageCargoKg: app.tacsim.trade.stowage.cargoKg,
@@ -350,6 +350,16 @@
   });
   const questRecoverRigFirst = $derived(step6OreHeldQty !== null && step6OreHeldQty < 1);
   const questOreHoldReady = $derived(step6OreHeldQty !== null && step6OreHeldQty >= 1);
+  const effectiveRoomMarkers = $derived.by(() => {
+    const raw = app.quests?.roomMarkers ?? [];
+    if (!questRecoverRigFirst) return raw;
+    const activeKey = trackedQuest?.key ?? "";
+    return raw.map((m) =>
+      m.marker === "turn_in" && (!m.questKey || !activeKey || m.questKey === activeKey)
+        ? { ...m, marker: "recover" as const, symbol: "!" as const }
+        : m,
+    );
+  });
   const arrivedAtQuestDest = $derived.by(() => {
     if (!questDest || dockingActive || questRecoverRigFirst) return false;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return false;
@@ -714,13 +724,15 @@
         {#if app.tacsim.focusedPrompt}
           {@const fpTitle = app.tacsim.focusedPrompt.title}
           {@const fpKind =
-            fpTitle.startsWith("[?]") && fpTitle.includes("Turn In")
-              ? "turn_in"
-              : fpTitle.startsWith("[!]")
-                ? "available"
-                : fpTitle.startsWith("[?]")
-                  ? "in_progress"
-                  : "default"}
+            fpTitle.startsWith("[!]") && fpTitle.includes("Recover Rig First")
+              ? "recover"
+              : fpTitle.startsWith("[?]") && fpTitle.includes("Turn In")
+                ? "turn_in"
+                : fpTitle.startsWith("[!]")
+                  ? "available"
+                  : fpTitle.startsWith("[?]")
+                    ? "in_progress"
+                    : "default"}
           <button
             type="button"
             class="interact-banner"
@@ -947,6 +959,16 @@
 
   .interact-banner[data-quest-prompt="turn_in"] .ititle {
     color: #6ee7b7;
+  }
+
+  .interact-banner[data-quest-prompt="recover"] {
+    background: rgb(48 14 16 / 94%);
+    border-color: #f87171;
+    box-shadow: 0 4px 18px rgb(248 113 113 / 36%);
+  }
+
+  .interact-banner[data-quest-prompt="recover"] .ititle {
+    color: #fca5a5;
   }
 
   .interact-banner[data-quest-prompt="in_progress"] {

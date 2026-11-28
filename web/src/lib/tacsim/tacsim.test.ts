@@ -2308,6 +2308,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       title: "[?] Talk to Ilse Oduya-Brandt [Step 2/7]",
       subtitle: "Active quest: Stock the Locker and Tanks",
     });
+    expect(
+      formatActorInteractPrompt("Rosalind Qureshi-Mbeki", true, "Prospecting factor", {
+        npcId: "#31",
+        marker: "recover",
+        symbol: "!",
+        questKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+        questTitle: "Scan, Sound, and Mine a Landing Site",
+      }),
+    ).toEqual({
+      title: "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 6/7]",
+      subtitle: "Recover rig (+tv/1 recover go) before turning in: Scan, Sound, and Mine a Landing Site",
+    });
 
     // 2. Stage3D syncs live roomMarkers onto spawned NPCs and updates [E] prompt live
     const ceres = parseNeighborhoodPack(
@@ -3734,6 +3746,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const pillNext = deck.container.querySelector(".quest-hud-pill") as HTMLButtonElement;
     expect(pillNext.textContent).toContain("Next Guided (4/7)");
     expect(pillNext.textContent).toContain("Deck: Go to Airlock");
+
+    // 4. Focused 3D interact-banner sets data-quest-prompt="recover" for Recover Rig First prompts
+    app.tacsim.focusedPrompt = {
+      title: "[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 6/7]",
+      subtitle: "Recover rig (+tv/1 recover go) before turning in: Scan, Sound, and Mine a Landing Site",
+    };
+    await tick();
+    const recBanner = deck.container.querySelector(".interact-banner") as HTMLButtonElement;
+    expect(recBanner).toBeTruthy();
+    expect(recBanner.getAttribute("data-quest-prompt")).toBe("recover");
     deck.unmount();
   });
 });
