@@ -267,6 +267,7 @@
   const questReadyTurnIn = $derived.by(() => {
     const q = app.quests?.trackedQuest;
     if (!q || (!q.canFinishNow && !q.readyToFinish)) return null;
+    if (questMiningHoldState === "recover") return null;
     return {
       key: q.key,
       title: q.title,
@@ -523,7 +524,12 @@
 
         {#if modal === "trade" && tradeSubView === "book"}
           {#if questTradeNeed}
-            <div class="quest-banner" role="status" aria-label="active quest trade guidance">
+            <div
+              class="quest-banner"
+              class:ready={Boolean(stowageReadiness?.ready || questTradeReadyToSail)}
+              role="status"
+              aria-label="active quest trade guidance"
+            >
               <div class="qb-text">
                 <span class="qtag">[QUEST]{questStepTag}</span>
                 <strong>
@@ -587,7 +593,12 @@
               </div>
             </div>
           {:else if refitHoldReadiness && questCoopAction?.kind === "refit"}
-            <div class="quest-banner" role="status" aria-label="active quest refit hold clearing">
+            <div
+              class="quest-banner"
+              class:ready={refitHoldReadiness.ready}
+              role="status"
+              aria-label="active quest refit hold clearing"
+            >
               <div class="qb-text">
                 <span class="qtag">[QUEST]{questStepTag}</span>
                 {#if refitHoldReadiness.ready}
@@ -618,8 +629,26 @@
                 </button>
               {/if}
             </div>
+          {:else if questMiningHoldState === "recover" && questMining}
+            <div class="quest-banner recover" role="status" aria-label="active quest rig recovery required">
+              <div class="qb-text">
+                <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
+                <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
+                <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+              </div>
+              <button
+                type="button"
+                class="qbtn-gold recover"
+                onclick={() => {
+                  onCmd("+tv/1 recover go");
+                  app.tacsim.closeModal();
+                }}
+              >
+                Recover Rig (+tv/1 recover go)
+              </button>
+            </div>
           {:else if questReadyTurnIn}
-            <div class="quest-banner" role="status" aria-label="active quest ready to turn in">
+            <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
               <div class="qb-text">
                 <span class="qtag">[QUEST READY]{questStepTag}</span>
                 <strong>{questReadyTurnIn.title}</strong>
@@ -875,8 +904,26 @@
 
         {:else if modal === "trade" && tradeSubView === "jobs"}
           <div class="econ-pane">
-            {#if questReadyTurnIn && questReadyTurnIn.canFinishNow}
-              <div class="quest-banner" role="status" aria-label="active quest ready to turn in">
+            {#if questMiningHoldState === "recover" && questMining}
+              <div class="quest-banner recover" role="status" aria-label="active quest rig recovery required">
+                <div class="qb-text">
+                  <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
+                  <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
+                  <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                </div>
+                <button
+                  type="button"
+                  class="qbtn-gold recover"
+                  onclick={() => {
+                    onCmd("+tv/1 recover go");
+                    app.tacsim.closeModal();
+                  }}
+                >
+                  Recover Rig (+tv/1 recover go)
+                </button>
+              </div>
+            {:else if questReadyTurnIn && questReadyTurnIn.canFinishNow}
+              <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
                 <div class="qb-text">
                   <span class="qtag">[QUEST READY]{questStepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
@@ -934,7 +981,7 @@
                 </button>
               </div>
             {:else if questReadyTurnIn}
-              <div class="quest-banner" role="status" aria-label="active quest ready to turn in">
+              <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
                 <div class="qb-text">
                   <span class="qtag">[QUEST READY]{questStepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
@@ -956,7 +1003,7 @@
                 </button>
               </div>
             {:else if app.quests?.guidedTourProgress?.allDone}
-              <div class="quest-banner" role="status" aria-label="corridor captain jobs board">
+              <div class="quest-banner ready" role="status" aria-label="corridor captain jobs board">
                 <div class="qb-text">
                   <span class="qtag">[★ CORRIDOR CAPTAIN 7/7]</span>
                   <strong>GUIDED TOUR COMPLETE</strong>
@@ -1130,7 +1177,12 @@
         {:else if modal === "trade" && tradeSubView === "industry"}
           <div class="econ-pane">
             {#if questCoopAction?.kind === "refit"}
-              <div class="quest-banner" role="status" aria-label="active quest refit guidance">
+              <div
+                class="quest-banner"
+                class:ready={Boolean(refitHoldReadiness?.ready)}
+                role="status"
+                aria-label="active quest refit guidance"
+              >
                 <div class="qb-text">
                   <span class="qtag">
                     {#if refitHoldReadiness && !refitHoldReadiness.ready}
@@ -1181,8 +1233,26 @@
                   <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t OK</span>
                 </div>
               {/if}
+            {:else if questMiningHoldState === "recover" && questMining}
+              <div class="quest-banner recover" role="status" aria-label="active quest rig recovery required">
+                <div class="qb-text">
+                  <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
+                  <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
+                  <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+                </div>
+                <button
+                  type="button"
+                  class="qbtn-gold recover"
+                  onclick={() => {
+                    onCmd("+tv/1 recover go");
+                    app.tacsim.closeModal();
+                  }}
+                >
+                  Recover Rig (+tv/1 recover go)
+                </button>
+              </div>
             {:else if questReadyTurnIn}
-              <div class="quest-banner" role="status" aria-label="active quest industry ready to turn in">
+              <div class="quest-banner ready" role="status" aria-label="active quest industry ready to turn in">
                 <div class="qb-text">
                   <span class="qtag">[QUEST READY]{questStepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
@@ -1618,7 +1688,12 @@
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
         {#if questCoopAction}
-          <div class="quest-banner" role="status" aria-label="active quest coop guidance">
+          <div
+            class="quest-banner"
+            class:ready={Boolean(questCoopAction.kind === "refit" && refitHoldReadiness?.ready)}
+            role="status"
+            aria-label="active quest coop guidance"
+          >
             <div class="qb-text">
               <span class="qtag">
                 {#if questCoopAction.kind === "refit" && refitHoldReadiness && !refitHoldReadiness.ready}
@@ -1679,8 +1754,26 @@
               <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t OK</span>
             </div>
           {/if}
+        {:else if questMiningHoldState === "recover" && questMining}
+          <div class="quest-banner recover" role="status" aria-label="active quest rig recovery required">
+            <div class="qb-text">
+              <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
+              <strong>STOW MINED {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()}</strong>
+              <span class="muted">— Recover surface rig (+tv/1 recover go) before returning to turn in</span>
+            </div>
+            <button
+              type="button"
+              class="qbtn-gold recover"
+              onclick={() => {
+                onCmd("+tv/1 recover go");
+                app.tacsim.closeModal();
+              }}
+            >
+              Recover Rig (+tv/1 recover go)
+            </button>
+          </div>
         {:else if questReadyTurnIn}
-          <div class="quest-banner" role="status" aria-label="active quest coop ready to turn in">
+          <div class="quest-banner ready" role="status" aria-label="active quest coop ready to turn in">
             <div class="qb-text">
               <span class="qtag">[QUEST READY]{questStepTag}</span>
               <strong>{questReadyTurnIn.title}</strong>
