@@ -1487,6 +1487,13 @@ impl QuestsSnapshot {
                         }
                     }
                 }
+                if !q.ready_to_finish
+                    && !q.can_finish_now
+                    && let Some(st) = stowage
+                    && Self::origin_port_restock_need(q, st, docked).is_some()
+                {
+                    return Some("airlock");
+                }
             }
         }
         if let Some(m) = mining {
@@ -8644,5 +8651,53 @@ mod tests {
 
         // At destination port Stickney -> never interrupts selling even with 0d stores
         assert!(QuestsSnapshot::origin_port_restock_need(q, &no_stores, "stickney").is_none());
+
+        // Aboard ship docked at origin port Ceres with empty stores or fuel -> airlock (+ship/leave);
+        // flips cleanly to bridge once stocked (and stays bridge on surface pad or unrelated port Deimos).
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&no_stores),
+            ),
+            Some("airlock")
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&no_fuel),
+            ),
+            Some("airlock")
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                true,
+                Some(&no_stores),
+            ),
+            Some("bridge")
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("deimos"),
+                false,
+                Some(&no_stores),
+            ),
+            Some("bridge")
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&stocked),
+            ),
+            Some("bridge")
+        );
     }
 }

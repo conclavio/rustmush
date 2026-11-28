@@ -1827,6 +1827,7 @@ impl PortWalkState {
                 }
             } else if self.quest_ship_target.as_deref() == Some("airlock")
                 || docked_at_objective_port
+                || (docked_at_station && self.origin_port_restock_desk().is_some())
             {
                 "airlock"
             } else if self.quest_ship_target.as_deref() == Some("bay") {
@@ -3787,6 +3788,7 @@ impl PortWalkState {
                 }
             } else if self.quest_ship_target.as_deref() == Some("airlock")
                 || docked_at_objective_port
+                || (docked_at_station && self.origin_port_restock_desk().is_some())
             {
                 "airlock"
             } else if self.quest_ship_target.as_deref() == Some("bay") {
@@ -13892,5 +13894,20 @@ mod tests {
         let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
         assert_eq!(out.commands, vec!["+ship/leave"]);
         assert!(st.drawer.is_none());
+
+        // Aboard ship interior wayfinding routes to airlock (Cycle Ashore) while stores are empty,
+        // flipping cleanly to bridge once provisions are stocked.
+        st.active_location_key = "bridge".into();
+        let hop_restock = st.next_quest_hop().expect("airlock restock hop");
+        assert!(
+            hop_restock.target_room_name.contains("Cycle Ashore"),
+            "expected airlock Cycle Ashore hop: {hop_restock:?}"
+        );
+        st.stowage.stores_days = 10;
+        let hop_ready = st.next_quest_hop();
+        assert!(
+            hop_ready.is_none(),
+            "already on bridge once stocked -> no airlock detour: {hop_ready:?}"
+        );
     }
 }
