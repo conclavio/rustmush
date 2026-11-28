@@ -1263,6 +1263,15 @@ namespace TacSim.UI
                             return true;
                         }
                     }
+                    if (!active.ReadyToFinish &&
+                        !active.CanFinishNow &&
+                        _boundTradeState != null &&
+                        !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
+                        TryGetOriginPortRestockNeed(active, out _, dockedTrim))
+                    {
+                        targetCompartment = "airlock";
+                        return true;
+                    }
                 }
             }
             if (hasMining)

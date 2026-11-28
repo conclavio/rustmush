@@ -21001,5 +21001,108 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void AboardShipOriginRestock_RoutesToAirlockAndShowsOrbitalHudRestockHint()
+        {
+            var rootGo = new UnityEngine.GameObject("AboardOriginRestockRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Aboard ship docked at Ceres (ActiveVenue empty) with Step 7 ore stowed & 0d stores
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                        ""title"": ""Deliver Your Mined Ore to Market"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""sell_carbon_ore"",
+                            ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                            ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                            ""room_entry"": ""room.p11_service"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // Docked at Ceres -> airlock; settled pad or unrelated Deimos port -> bridge
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string ceresComp, settledPad: false));
+                Assert.AreEqual("airlock", ceresComp);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string padComp, settledPad: true));
+                Assert.AreEqual("bridge", padComp);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("deimos", out string deimosComp, settledPad: false));
+                Assert.AreEqual("bridge", deimosComp);
+
+                // Orbital Quest Strip shows [CHECK HOLD] + Co-op Chandlery + STEP ASHORE (+ship/leave)
+                Assert.IsTrue(hud.Overlays.IsOrbitalQuestStripVisible);
+                StringAssert.Contains("[CHECK HOLD]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery (+ship/leave)", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+
+                // 2. Dry propellant (stores stocked) -> airlock & Exchange Hall
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 0, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string fuelComp, settledPad: false));
+                Assert.AreEqual("airlock", fuelComp);
+                StringAssert.Contains("Restock propellant at Exchange Hall (+ship/leave)", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
+
+                // 3. Provisions & propellant both stocked -> flips cleanly to bridge & PLAN: STICKNEY (+ship/plan stickney)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string readyComp, settledPad: false));
+                Assert.AreEqual("bridge", readyComp);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("PLAN: STICKNEY", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.AreEqual("+ship/plan stickney", sent[sent.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

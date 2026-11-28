@@ -907,10 +907,21 @@ namespace TacSim.UI
                         pfTag = pf.Ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]";
                         pfWarn = !pf.Ready;
                     }
+                    QuestTradeNeed originRestock = default;
+                    bool hasOriginRestock = pfWarn &&
+                        !string.IsNullOrEmpty(dockedPort) &&
+                        _questJournal != null &&
+                        tracked != null &&
+                        _questJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, dockedPort);
+                    string restockSuffix = hasOriginRestock
+                        ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
+                        : string.Empty;
+                    if (hasOriginRestock)
+                        _orbitalQuestCommand = "+ship/leave";
                     if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}";
+                        _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}{restockSuffix}";
                     if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
+                        _orbitalQuestBtnLbl.text = hasOriginRestock ? "STEP ASHORE" : $"PLAN: {hint.PortId.ToUpperInvariant()}";
                     if (pfWarn)
                         SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
                     else
