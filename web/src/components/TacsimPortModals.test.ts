@@ -1703,15 +1703,96 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmdIndBlocked).toHaveBeenCalledWith("+market/list");
     r3.unmount();
 
-    // 4. Industry tab with empty hold & stores -> [READY TO REFIT] Step 5/7 + Run +coop/refit prospector
+    // 4. Industry tab with empty hold & stores -> emerald [READY TO REFIT] Step 5/7 + Run +coop/refit prospector
     const onCmdIndReady = vi.fn();
     const indReadyApp = makeApp(quests, "trade");
     render(TacsimPortModals, { props: { app: indReadyApp, onCmd: onCmdIndReady } });
     await fireEvent.click(screen.getByRole("button", { name: /^Works & Yard$/i }));
     const indBannerReady = screen.getByRole("status", { name: "active quest refit guidance" });
     expect(indBannerReady.textContent).toContain("[READY TO REFIT] Step 5/7");
+    expect(indBannerReady.classList.contains("ready")).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Run +coop/refit prospector" }));
     expect(onCmdIndReady).toHaveBeenCalledWith("+coop/refit prospector");
+  });
+
+  it("suppresses premature [QUEST READY] and shows crimson [RECOVER RIG FIRST] across Exchange, Jobs, Works, and Co-op modals until mined ore is stowed", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_room_name: "Ceres Exchange",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const emptyOreStowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    const stowedOreStowage = {
+      ...emptyOreStowage,
+      cargoKg: 1000,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    };
+
+    // 1. Exchange Book, Jobs & Crew, and Works & Yard with 0t ore -> crimson [RECOVER RIG FIRST], no premature [QUEST READY]
+    const onCmd = vi.fn();
+    const tradeApp = makeApp(quests, "trade", emptyOreStowage);
+    const rTrade = render(TacsimPortModals, { props: { app: tradeApp, onCmd } });
+    const bookRec = screen.getByRole("status", { name: "active quest rig recovery required" });
+    expect(bookRec.classList.contains("recover")).toBe(true);
+    expect(bookRec.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(screen.queryByRole("status", { name: "active quest ready to turn in" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Jobs & Crew$/i }));
+    const jobsRec = screen.getByRole("status", { name: "active quest rig recovery required" });
+    expect(jobsRec.classList.contains("recover")).toBe(true);
+    expect(screen.queryByRole("status", { name: "active quest ready to turn in" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Works & Yard$/i }));
+    const indRec = screen.getByRole("status", { name: "active quest rig recovery required" });
+    expect(indRec.classList.contains("recover")).toBe(true);
+    expect(screen.queryByRole("status", { name: "active quest industry ready to turn in" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i }));
+    expect(onCmd).toHaveBeenCalledWith("+tv/1 recover go");
+    rTrade.unmount();
+
+    // 2. Co-op Desk with 0t ore -> crimson [RECOVER RIG FIRST]; once 1t carbon_ore is stowed -> emerald [QUEST READY]
+    const onCmdCoop = vi.fn();
+    const coopBlocked = makeApp(quests, "coop", emptyOreStowage);
+    const rCoop1 = render(TacsimPortModals, { props: { app: coopBlocked, onCmd: onCmdCoop } });
+    const coopRec = screen.getByRole("status", { name: "active quest rig recovery required" });
+    expect(coopRec.classList.contains("recover")).toBe(true);
+    expect(screen.queryByRole("status", { name: "active quest coop ready to turn in" })).toBeNull();
+    rCoop1.unmount();
+
+    const coopReady = makeApp(quests, "coop", stowedOreStowage);
+    render(TacsimPortModals, { props: { app: coopReady, onCmd: onCmdCoop } });
+    const coopTurnIn = screen.getByRole("status", { name: "active quest coop ready to turn in" });
+    expect(coopTurnIn.classList.contains("ready")).toBe(true);
+    expect(coopTurnIn.textContent).toContain("[QUEST READY] Step 6/7");
   });
 
   it("renders live quest offer preview and active hold/refit readiness inside NPC Talk modal", () => {
