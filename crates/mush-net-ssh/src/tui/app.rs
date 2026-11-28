@@ -6588,8 +6588,17 @@ impl TuiApp {
                     })
                 })
                 .or_else(|| self.quests_snap.next_guided_offer_destination(cur_port));
+            let step6_ore_stowed = qm_raw.as_ref().filter(|m| m.mine_done).and_then(|m| {
+                self.port_walk
+                    .quest_stowage_telemetry()
+                    .map(|st| st.commodity_qty(&m.target_ore_slug) >= 1)
+            });
             let arrived_at_dest = dest.as_ref().is_some_and(|d| {
+                if step6_ore_stowed == Some(false) {
+                    return false;
+                }
                 if qm_raw.is_some()
+                    && step6_ore_stowed != Some(true)
                     && !tracked_quest.is_some_and(|q| q.can_finish_now || q.ready_to_finish)
                 {
                     return false;
@@ -6602,15 +6611,24 @@ impl TuiApp {
                         && (low == pid || low == plbl || low.contains(&pid) || low.contains(&plbl))
                 })
             });
-            let qm = qm_raw.filter(|m| !m.mine_done);
-            if dest.is_some() || qm.is_some() {
+            let qm = qm_raw.as_ref().filter(|m| !m.mine_done).cloned();
+            if dest.is_some() || qm.is_some() || step6_ore_stowed == Some(false) {
                 let [quest_bar, rest] =
                     Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(body_area);
                 let docking_live = self.pixel.docking_active();
                 let (tag_str, tag_col) = if docking_live && dest.is_some() {
-                    (" [QUEST DOCK] ", Color::Yellow)
+                    let dcol = match step6_ore_stowed {
+                        Some(false) => Color::LightRed,
+                        Some(true) => Color::Green,
+                        None => Color::Yellow,
+                    };
+                    (" [QUEST DOCK] ", dcol)
+                } else if step6_ore_stowed == Some(false) {
+                    (" [RECOVER RIG FIRST] ", Color::LightRed)
                 } else if arrived_at_dest {
                     (" [QUEST ARRIVED] ", Color::Green)
+                } else if step6_ore_stowed == Some(true) {
+                    (" [ORE HOLD READY] ", Color::Green)
                 } else {
                     (" [QUEST] ", Color::Yellow)
                 };
@@ -6618,7 +6636,28 @@ impl TuiApp {
                     tag_str,
                     Style::default().fg(tag_col).add_modifier(Modifier::BOLD),
                 )];
-                if let Some(dest) = dest {
+                if !docking_live
+                    && step6_ore_stowed == Some(false)
+                    && let Some(ref m) = qm_raw
+                {
+                    let ore = m.target_ore_slug.replace('_', " ");
+                    spans.push(Span::styled(
+                        format!("Stow mined {ore} before return "),
+                        Style::default()
+                            .fg(Color::LightRed)
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                    spans.push(Span::styled(
+                        format!("— {}{step_badge}  ", m.quest_title),
+                        Style::default().fg(Color::Gray),
+                    ));
+                    spans.push(Span::styled(
+                        "(+tv/1 recover go)",
+                        Style::default()
+                            .fg(Color::LightRed)
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                } else if let Some(dest) = dest {
                     if docking_live {
                         let dock_hold = tracked_quest.and_then(|q| {
                             self.port_walk.quest_stowage_telemetry().and_then(|st| {
@@ -6677,8 +6716,13 @@ impl TuiApp {
                                 .add_modifier(Modifier::BOLD),
                         ));
                     } else {
+                        let dest_prefix = if step6_ore_stowed == Some(true) {
+                            "Return"
+                        } else {
+                            "Destination"
+                        };
                         spans.push(Span::styled(
-                            format!("Destination: {} ", dest.port_label),
+                            format!("{dest_prefix}: {} ", dest.port_label),
                             Style::default()
                                 .fg(Color::White)
                                 .add_modifier(Modifier::BOLD),
@@ -6808,10 +6852,38 @@ impl TuiApp {
         let chatting = self.mode == Mode::Input;
         let areas = cockpit_text::areas(area);
         frame.render_widget(Clear, area);
-        let mut status_spans = vec![Span::styled(
-            top,
-            Style::default().add_modifier(Modifier::BOLD),
-        )];
+        let mut status_spans = if self.pixel.kind() == PictureKind::StationWalk {
+            let split_col = top
+                .find("  |  [RECOVER RIG FIRST")
+                .map(|idx| (idx, Color::LightRed))
+                .or_else(|| {
+                    top.find("  |  [ORE HOLD READY]")
+                        .or_else(|| top.find("  |  [QUEST ARRIVED]"))
+                        .map(|idx| (idx, Color::Green))
+                });
+            if let Some((idx, col)) = split_col {
+                vec![
+                    Span::styled(
+                        top[..idx].to_string(),
+                        Style::default().add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        top[idx..].to_string(),
+                        Style::default().fg(col).add_modifier(Modifier::BOLD),
+                    ),
+                ]
+            } else {
+                vec![Span::styled(
+                    top,
+                    Style::default().add_modifier(Modifier::BOLD),
+                )]
+            }
+        } else {
+            vec![Span::styled(
+                top,
+                Style::default().add_modifier(Modifier::BOLD),
+            )]
+        };
         if matches!(
             self.pixel.kind(),
             PictureKind::SpaceCockpit | PictureKind::Holotank | PictureKind::Docking
@@ -16387,6 +16459,109 @@ mod tests {
         assert!(txt2.contains("[QUEST ARRIVED]"), "{txt2}");
         assert!(txt2.contains("At Stickney Yards"), "{txt2}");
         assert!(!txt2.contains("[CHECK BEFORE UNDOCK]"), "{txt2}");
+
+        let find_fg = |b: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
+            for y in 0..b.area.height {
+                let row: String = (0..b.area.width).map(|x| b[(x, y)].symbol()).collect();
+                if let Some(col) = row.find(needle) {
+                    return Some(b[(col as u16, y)].fg);
+                }
+            }
+            None
+        };
+
+        // 3. Step 6 post-mine with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] (+tv/1 recover go),
+        //    suppressing premature [QUEST ARRIVED] even when vantage port is Ceres Freeport and ready_to_finish is true
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "next_room_entry": "room.c07_exchange",
+                    "ready_to_finish": true,
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                    ]
+                }]
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(CHART_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "chart": {
+                    "vantage": { "port": "Ceres Freeport", "body": "ceres" },
+                    "bodies": [],
+                    "routes": []
+                }
+            }),
+        });
+        let buf3 = painted(&mut app, 240, 28);
+        let txt3 = dump(&buf3);
+        assert!(txt3.contains("[RECOVER RIG FIRST]"), "{txt3}");
+        assert!(txt3.contains("(+tv/1 recover go)"), "{txt3}");
+        assert!(txt3.contains("[Step 6/7]"), "{txt3}");
+        assert!(!txt3.contains("[QUEST ARRIVED]"), "{txt3}");
+        assert!(!txt3.contains("(+ship/plan ceres)"), "{txt3}");
+        assert_eq!(
+            find_fg(&buf3, "[RECOVER RIG FIRST]"),
+            Some(Color::LightRed),
+            "chart top bar [RECOVER RIG FIRST] should render in LightRed"
+        );
+
+        // 4. Rig recovered (1t carbon_ore stowed) while away at Freeport Commons -> Green [ORE HOLD READY] Return: Ceres Freeport
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(CHART_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "chart": {
+                    "vantage": { "port": "Freeport Commons", "body": "commons" },
+                    "bodies": [],
+                    "routes": []
+                }
+            }),
+        });
+        let buf4 = painted(&mut app, 240, 28);
+        let txt4 = dump(&buf4);
+        assert!(txt4.contains("[ORE HOLD READY]"), "{txt4}");
+        assert!(txt4.contains("Return: Ceres Freeport"), "{txt4}");
+        assert!(txt4.contains("(+ship/plan ceres)"), "{txt4}");
+        assert!(txt4.contains("[PRE-FLIGHT OK]"), "{txt4}");
+        assert_eq!(
+            find_fg(&buf4, "[ORE HOLD READY]"),
+            Some(Color::Green),
+            "chart top bar [ORE HOLD READY] should render in Green"
+        );
     }
 
     #[test]
