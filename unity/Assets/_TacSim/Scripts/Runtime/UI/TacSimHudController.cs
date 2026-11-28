@@ -349,6 +349,7 @@ namespace TacSim.UI
 
         public int HighlightedQuestListingCount { get; private set; }
         public ulong FirstExchangeListingIdSnapshot { get; private set; }
+        public string FirstExchangeListingTextSnapshot { get; private set; } = string.Empty;
         public bool IsExchangeQuestBannerVisible => _exchangeQuestBanner != null && _exchangeQuestBanner.activeSelf;
         public string ExchangeQuestBannerText => _exchangeQuestBannerText != null ? _exchangeQuestBannerText.text : string.Empty;
         public Color ExchangeQuestBannerColorSnapshot => _exchangeQuestBannerImg != null ? _exchangeQuestBannerImg.color : Color.clear;
@@ -3219,6 +3220,31 @@ namespace TacSim.UI
             return true;
         }
 
+        private bool IsRestockAsk(MarketListingRow row, bool showSailJump)
+        {
+            if (!showSailJump || row == null || row.IsWantedBid || _boundTradeState == null)
+                return false;
+            bool fuelMissing = _boundTradeState.TankTonnes <= 0;
+            bool storesMissing = _boundTradeState.StoresCrewDays <= 0;
+            if (!fuelMissing && !storesMissing) return false;
+            string gCode = row.GoodCode ?? string.Empty;
+            string iName = row.ItemName ?? string.Empty;
+            if (storesMissing &&
+                (gCode.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 iName.IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return true;
+            }
+            if (fuelMissing &&
+                (gCode.IndexOf("propellant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 iName.IndexOf("propellant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 iName.IndexOf("reaction mass", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return true;
+            }
+            return false;
+        }
+
         private bool IsRefitClearBid(MarketListingRow row, QuestRefitHoldReadiness refit)
         {
             if (row == null || !row.IsWantedBid || refit.Ready || _boundTradeState == null)
@@ -3676,6 +3702,20 @@ namespace TacSim.UI
             QuestTradeNeed questNeed = default;
             List<QuestTradeNeed> allQuestNeeds = null;
             bool hasQuestNeed = QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out questNeed, out allQuestNeeds);
+            QuestDestinationHint haulDest = default;
+            bool showSailJump = hasQuestNeed && TryResolveExchangeHaulDestination(questNeed, out haulDest);
+            bool hasRestockAskHere = false;
+            if (showSailJump)
+            {
+                for (int rIdx = 0; rIdx < _boundTradeState.Listings.Count; rIdx++)
+                {
+                    if (IsRestockAsk(_boundTradeState.Listings[rIdx], true))
+                    {
+                        hasRestockAskHere = true;
+                        break;
+                    }
+                }
+            }
             QuestRefitHoldReadiness refitReadiness = default;
             bool hasRefitPrep = !hasQuestNeed && QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out refitReadiness);
             MushActiveQuest trackedExchangeQuest = (!hasQuestNeed && !hasRefitPrep && QuestJournal != null) ? QuestJournal.GetTrackedActiveQuest() : null;
@@ -3726,7 +3766,6 @@ namespace TacSim.UI
                                 extraPart = esb.ToString();
                             }
                         }
-                        bool showSailJump = TryResolveExchangeHaulDestination(questNeed, out var haulDest);
                         if (showSailJump || TradeStowageQuestSummarySnapshot.StartsWith("[READY]", StringComparison.Ordinal))
                             exchangeBannerBg = new Color(0.06f, 0.24f, 0.16f, 0.96f);
                         bool hasListingMatch = false;
@@ -3768,7 +3807,16 @@ namespace TacSim.UI
                             string topupSuffix = fuelMissing && storesMissing
                                 ? " | Top up Fuel & Stores first"
                                 : (fuelMissing ? " | Top up Fuel first" : (storesMissing ? " | Top up Stores first" : string.Empty));
-                            haulPart = $"  |  <color=#55EE99>Haul → {MushProtocol.EscapeUnityRichText(haulDest.PortLabel)} (do not sell here{topupSuffix})</color>";
+                            string restockDeskSuffix = string.Empty;
+                            if (!hasRestockAskHere &&
+                                (fuelMissing || storesMissing) &&
+                                QuestJournal != null &&
+                                QuestJournal.TryGetOriginPortRestockNeed(QuestJournal.GetTrackedActiveQuest(), out var restockNeed) &&
+                                !string.IsNullOrEmpty(restockNeed.RoomName))
+                            {
+                                restockDeskSuffix = $"  |  <color=#FFCC66>Restock at {MushProtocol.EscapeUnityRichText(restockNeed.RoomName)}</color>";
+                            }
+                            haulPart = $"  |  <color=#55EE99>Haul → {MushProtocol.EscapeUnityRichText(haulDest.PortLabel)} (do not sell here{topupSuffix})</color>{restockDeskSuffix}";
                         }
                         else if (showMissingDeskWayfinder)
                         {
@@ -3897,6 +3945,7 @@ namespace TacSim.UI
 
             HighlightedQuestListingCount = 0;
             FirstExchangeListingIdSnapshot = 0;
+            FirstExchangeListingTextSnapshot = string.Empty;
 
             if (_boundTradeState.Listings.Count == 0)
             {
@@ -3923,7 +3972,7 @@ namespace TacSim.UI
                 for (int i = 0; i < count; i++)
                 {
                     var candidate = _boundTradeState.Listings[i];
-                    if (questNeed.MatchesListing(candidate)) orderedListings.Add(candidate);
+                    if (questNeed.MatchesListing(candidate) || IsRestockAsk(candidate, showSailJump)) orderedListings.Add(candidate);
                     else restListings.Add(candidate);
                 }
                 orderedListings.AddRange(restListings);
@@ -3951,8 +4000,9 @@ namespace TacSim.UI
                 var good = _boundTradeState.FindGoodByNameOrCode(row.GoodCode);
                 var slot = GetOrCreatePooledListingCard(i);
                 bool isTradeMatch = hasQuestNeed && questNeed.MatchesListing(row);
+                bool isRestockAsk = !isTradeMatch && IsRestockAsk(row, showSailJump);
                 bool isRefitClear = hasRefitPrep && IsRefitClearBid(row, refitReadiness);
-                bool isQuestMatch = isTradeMatch || isRefitClear;
+                bool isQuestMatch = isTradeMatch || isRestockAsk || isRefitClear;
                 if (isQuestMatch) HighlightedQuestListingCount++;
 
                 slot.Root.name = $"Listing_{row.ListingId}";
@@ -3964,7 +4014,9 @@ namespace TacSim.UI
 
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
-                    : (isTradeMatch ? "<color=#FFDD44><b>[QUEST]</b></color> " : string.Empty);
+                    : (isRestockAsk
+                        ? "<color=#FFDD44><b>[RESTOCK]</b></color> "
+                        : (isTradeMatch ? "<color=#FFDD44><b>[QUEST]</b></color> " : string.Empty));
                 string badge = row.IsWantedBid ? $"<color=#FFBB55>[BID #{row.ListingId}]</color>" : $"<color=#55DDFF>[ASK #{row.ListingId}]</color>";
                 string measureInfo = string.Empty;
                 if (good != null && good.Stowage == "stow.bulk")
@@ -3979,6 +4031,7 @@ namespace TacSim.UI
                 string safeItem = MushProtocol.EscapeUnityRichText((row.ItemName ?? string.Empty).ToUpperInvariant());
                 string safePrice = MushProtocol.EscapeUnityRichText(row.UnitPriceText);
                 slot.Description.text = $"{questPrefix}{badge}  <b>{safeItem}</b>{measureInfo}   —   <b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color>   <color=#99B8CC>[{vendorClause}]</color>";
+                if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
                 if (!row.IsWantedBid)
                 {

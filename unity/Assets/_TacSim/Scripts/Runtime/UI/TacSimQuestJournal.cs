@@ -63,6 +63,10 @@ namespace TacSim.UI
                     return "Registry & Co-op Desk";
                 case "room.p07_receiving":
                     return "Receiving Counter";
+                case "room.p08_exchange":
+                    return "Materials Exchange";
+                case "room.p09_commissary":
+                    return "Yard Commissary";
                 case "room.p11_service":
                     return "Service Counter";
             }
@@ -2227,6 +2231,93 @@ namespace TacSim.UI
             return false;
         }
 
+        private static string NormalizeOriginRestockPort(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string low = raw.Trim().ToLowerInvariant();
+            if (low.IndexOf("stickney", StringComparison.Ordinal) >= 0 || string.Equals(low, "phobos", StringComparison.Ordinal))
+                return "stickney";
+            if (low.IndexOf("ceres", StringComparison.Ordinal) >= 0 || low.IndexOf("freeport", StringComparison.Ordinal) >= 0)
+                return "ceres";
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// When the tracked cross-port quest (e.g. Step 7 carbon ore after Step 5 refit cleared stores,
+        /// or Steps 3/4 once required cargo is stowed) is at an origin port with empty provisions or
+        /// propellant, resolves the canonical local restock desk (`room.c08_chandlery` / `room.c07_exchange`
+        /// at Ceres, `room.p09_commissary` / `room.p08_exchange` at Stickney). Never fires at the destination port.
+        /// </summary>
+        public bool TryGetOriginPortRestockNeed(
+            MushActiveQuest active,
+            out QuestTradeNeed restockNeed,
+            string currentPortOverride = null)
+        {
+            restockNeed = default;
+            if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
+            if (TryGetSurfaceMiningStatusForQuest(active, out _)) return false;
+
+            string rawPort = !string.IsNullOrWhiteSpace(currentPortOverride)
+                ? currentPortOverride
+                : (!string.IsNullOrWhiteSpace(_boundTradeState.ActiveVenue)
+                    ? _boundTradeState.ActiveVenue
+                    : _boundTradeState.AboardDockedPortHint);
+            string portSlug = NormalizeOriginRestockPort(rawPort);
+            if (string.IsNullOrEmpty(portSlug)) return false;
+
+            if (!TryGetDestinationPortForQuest(active, out var dest) ||
+                string.IsNullOrEmpty(dest.PortId) ||
+                string.Equals(dest.PortId, portSlug, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // Require any non-consumable trade cargo (metals, industrial_parts, carbon_ore) to be loaded first.
+            for (int i = 0; i < active.Checkpoints.Count; i++)
+            {
+                var cp = active.Checkpoints[i];
+                if (cp == null || cp.Checked || cp.LiveReady) continue;
+                if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var need) &&
+                    !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
+                        return false;
+                    break;
+                }
+            }
+
+            bool isStickney = string.Equals(portSlug, "stickney", StringComparison.Ordinal);
+            if (_boundTradeState.StoresCrewDays <= 0)
+            {
+                restockNeed = new QuestTradeNeed(
+                    active.Title,
+                    "Stock provisions before undocking",
+                    "provisions",
+                    10,
+                    wantsBuy: true,
+                    wantsSell: false,
+                    roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
+                    roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
+                return true;
+            }
+            if (_boundTradeState.TankTonnes <= 0)
+            {
+                restockNeed = new QuestTradeNeed(
+                    active.Title,
+                    "Stock propellant before undocking",
+                    "propellant",
+                    5,
+                    wantsBuy: true,
+                    wantsSell: false,
+                    roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
+                    roomName: isStickney ? "Materials Exchange" : "Exchange Hall");
+                return true;
+            }
+            return false;
+        }
+
         public bool TryGetStowageObjectiveRoom(MushActiveQuest active, out string roomEntry)
         {
             if (TryGetRefitHoldClearingRoom(active, out roomEntry))
@@ -2243,29 +2334,43 @@ namespace TacSim.UI
                 if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var extracted))
                     needs.Add(extracted);
             }
-            if (needs.Count == 0) return false;
+            bool allBuyOnly = needs.Count > 0;
             for (int i = 0; i < needs.Count; i++)
             {
                 if (!needs[i].WantsBuy || needs[i].WantsSell)
-                    return false;
-            }
-            for (int i = 0; i < needs.Count; i++)
-            {
-                int have = _boundTradeState.GetHoldCommodityQuantity(needs[i].CommoditySlug);
-                if (have < Mathf.Max(1, needs[i].TargetQuantity))
                 {
-                    string target = needs[i].ResolveVenueRoomEntry();
-                    if (!string.IsNullOrEmpty(target))
-                    {
-                        roomEntry = target;
-                        return true;
-                    }
-                    return false;
+                    allBuyOnly = false;
+                    break;
                 }
             }
-            if (GuidedStepNumber(active.Key) == 2)
+            if (allBuyOnly)
             {
-                roomEntry = "room.c05_registry";
+                for (int i = 0; i < needs.Count; i++)
+                {
+                    int have = _boundTradeState.GetHoldCommodityQuantity(needs[i].CommoditySlug);
+                    if (have < Mathf.Max(1, needs[i].TargetQuantity))
+                    {
+                        string target = needs[i].ResolveVenueRoomEntry();
+                        if (!string.IsNullOrEmpty(target))
+                        {
+                            roomEntry = target;
+                            return true;
+                        }
+                        return false;
+                    }
+                }
+                if (GuidedStepNumber(active.Key) == 2)
+                {
+                    roomEntry = "room.c05_registry";
+                    return true;
+                }
+                return false;
+            }
+
+            if (TryGetOriginPortRestockNeed(active, out var restockNeed) &&
+                !string.IsNullOrEmpty(restockNeed.RoomEntry))
+            {
+                roomEntry = restockNeed.RoomEntry;
                 return true;
             }
             return false;
@@ -3614,6 +3719,14 @@ namespace TacSim.UI
                         }
                         break;
                     }
+                }
+                if (TryGetOriginPortRestockNeed(active, out var restockNeed))
+                {
+                    label = string.Equals(restockNeed.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase)
+                        ? "Stock Provisions (+market/list)"
+                        : "Stock Propellant (+market/list)";
+                    command = "+market/list";
+                    return true;
                 }
             }
 

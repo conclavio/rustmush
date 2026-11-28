@@ -20776,5 +20776,144 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void OriginPortRestock_RoutesToChandleryHighlightsProvisionsAskAndClearsAtDestination()
+        {
+            var rootGo = new UnityEngine.GameObject("OriginPortRestockTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // 1. Step 7 at Ceres with 1t carbon_ore stowed & 0d stores -> routes to Co-op Chandlery & suggests Stock Provisions
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 101, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""vendor"": ""Freeport"", ""qty"": 20, ""price_minor"": 2000, ""price_text"": ""20 cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                            ""title"": ""Deliver Your Mined Ore to Market"",
+                            ""next_room_entry"": ""room.p11_service"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""sell_carbon_ore"",
+                                    ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                                    ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                                    ""room_entry"": ""room.p11_service"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                var active = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(active, out string restockRoom));
+                Assert.AreEqual("room.c08_chandlery", restockRoom);
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string mmRoom, out bool mmTurnIn, out _));
+                Assert.AreEqual("room.c08_chandlery", mmRoom);
+                Assert.IsFalse(mmTurnIn);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd));
+                Assert.AreEqual("Stock Provisions (+market/list)", sugLbl);
+                Assert.AreEqual("+market/list", sugCmd);
+
+                hud.OpenTradeAndSailingModal("Ceres Exchange", false);
+                StringAssert.Contains("Top up Stores first", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Restock at Co-op Chandlery", hud.ExchangeQuestBannerText);
+
+                // 2. At Chandlery with Voyage Provisions ask -> sorts Provisions to top & tags [RESTOCK]
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 101, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""vendor"": ""Freeport"", ""qty"": 20, ""price_minor"": 2000, ""price_text"": ""20 cr"" },
+                        { ""id"": 102, ""side"": ""ask"", ""good"": ""tacsim:provisions"", ""label"": ""Voyage Provisions"", ""vendor"": ""Ceres Co-op"", ""qty"": 50, ""price_minor"": 1000, ""price_text"": ""10 cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual(102UL, hud.FirstExchangeListingIdSnapshot);
+                Assert.AreEqual(1, hud.HighlightedQuestListingCount);
+                StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
+
+                // 3. Provisions stocked, propellant 0 -> routes to Exchange Hall & suggests Stock Propellant
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 0, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(active, out string fuelRoom));
+                Assert.AreEqual("room.c07_exchange", fuelRoom);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out string fuelLbl, out _));
+                Assert.AreEqual("Stock Propellant (+market/list)", fuelLbl);
+
+                // 4. Both stocked -> flips cleanly to +ship/plan stickney & no restock override
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(active, out _));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out _, out string sailCmd));
+                Assert.AreEqual("+ship/plan stickney", sailCmd);
+
+                // 5. At destination Stickney with 0d stores -> never interrupts selling
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(active, out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
