@@ -39,6 +39,7 @@ namespace TacSim.UI
         public TacSimActiveStage ActiveStage { get; private set; } = TacSimActiveStage.StationWalk;
         public int InspectedStationFloor { get; private set; }
         public string HeaderText => _headerText != null ? _headerText.text : string.Empty;
+        public Color HeaderColor => _headerText != null ? _headerText.color : Color.clear;
         public int LastArenaMinimapContactBlipCount => _arenaContactHits.Count;
         public int LastReplayMinimapUnitCount => _replayUnitHits.Count;
         public bool LastArenaMinimapHasSensorRing { get; private set; }
@@ -469,6 +470,10 @@ namespace TacSim.UI
             }
         }
 
+        private static readonly Color DefaultHeaderColor = new Color(0.52f, 0.90f, 1f);
+        private static readonly Color RecoverHeaderColor = new Color(1.0f, 0.56f, 0.48f);
+        private static readonly Color ReadyHeaderColor = new Color(0.45f, 0.96f, 0.66f);
+
         private void DrawStationMinimap(Vector3 playerWorldPos, float playerYawDeg)
         {
             ClearPixels(new Color32(8, 13, 22, 255));
@@ -479,7 +484,11 @@ namespace TacSim.UI
             var pack = _station?.Pack;
             if (pack == null || pack.Rooms.Count == 0)
             {
-                if (_headerText != null) _headerText.text = "STATION RADAR";
+                if (_headerText != null)
+                {
+                    _headerText.color = DefaultHeaderColor;
+                    _headerText.text = "STATION RADAR";
+                }
                 return;
             }
 
@@ -509,6 +518,7 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
+                _headerText.color = DefaultHeaderColor;
                 string deckTag = InspectedStationFloor == activeFloor ? $"DECK {InspectedStationFloor + 1}" : $"DECK {InspectedStationFloor + 1} (VIEW)";
                 string portName = !string.IsNullOrEmpty(pack.Name) ? pack.Name.ToUpperInvariant() : "STATION";
                 string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
@@ -602,10 +612,16 @@ namespace TacSim.UI
             }
         }
 
-        private void DrawQuestBeaconPx(Vector2 center, bool isTurnIn)
+        private void DrawQuestBeaconPx(Vector2 center, bool isTurnIn, bool isRecoverRig = false, bool isOreReady = false)
         {
-            Color32 gold = isTurnIn ? new Color32(255, 226, 72, 255) : new Color32(255, 212, 42, 255);
-            Color32 ring = new Color32(255, 240, 140, 255);
+            Color32 core = isRecoverRig
+                ? new Color32(255, 118, 98, 255)
+                : (isOreReady
+                    ? new Color32(84, 238, 152, 255)
+                    : (isTurnIn ? new Color32(255, 226, 72, 255) : new Color32(255, 212, 42, 255)));
+            Color32 ring = isRecoverRig
+                ? new Color32(255, 182, 168, 255)
+                : (isOreReady ? new Color32(162, 255, 204, 255) : new Color32(255, 240, 140, 255));
             int cx = Mathf.RoundToInt(center.x);
             int cy = Mathf.RoundToInt(center.y);
             const int r = 5;
@@ -614,7 +630,7 @@ namespace TacSim.UI
                 for (int dx = -r; dx <= r; dx++)
                 {
                     if (Mathf.Abs(dx) + Mathf.Abs(dy) <= r)
-                        Plot(cx + dx, cy + dy, gold);
+                        Plot(cx + dx, cy + dy, core);
                 }
             }
             DrawCircleOutline(center, 8.5f, ring);
@@ -639,6 +655,9 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
+                _headerText.color = _questRecoverRigFirst
+                    ? RecoverHeaderColor
+                    : (_questOreHoldReady ? ReadyHeaderColor : DefaultHeaderColor);
                 string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
                 string questTag = string.Empty;
                 if (!string.IsNullOrEmpty(effectiveTarget) &&
@@ -669,6 +688,8 @@ namespace TacSim.UI
                 ("engineering", new Rect(0.74f, 0.16f, 0.18f, 0.24f)),
             };
 
+            bool recoverBayTarget = _questRecoverRigFirst &&
+                string.Equals(QuestShipCompartment, "bay", StringComparison.OrdinalIgnoreCase);
             Vector2 activeCenter = new Vector2(0.5f, 0.5f);
             Vector2? beaconCenter = null;
             for (int i = 0; i < layout.Length; i++)
@@ -678,11 +699,17 @@ namespace TacSim.UI
                 bool isCur = string.Equals(item.id, activeId, StringComparison.OrdinalIgnoreCase);
                 bool isQuest = !string.IsNullOrEmpty(effectiveTarget) &&
                                string.Equals(item.id, effectiveTarget, StringComparison.OrdinalIgnoreCase);
+                Color32 questFill = recoverBayTarget
+                    ? new Color32(82, 26, 28, 255)
+                    : (_questOreHoldReady ? new Color32(18, 66, 46, 255) : new Color32(62, 52, 22, 255));
+                Color32 questBorder = recoverBayTarget
+                    ? new Color32(255, 118, 98, 255)
+                    : (_questOreHoldReady ? new Color32(84, 238, 152, 255) : new Color32(255, 214, 48, 255));
                 Color32 fill = isCur
                     ? new Color32(28, 92, 118, 255)
-                    : (isQuest ? new Color32(62, 52, 22, 255) : new Color32(18, 34, 52, 255));
+                    : (isQuest ? questFill : new Color32(18, 34, 52, 255));
                 Color32 border = isQuest
-                    ? new Color32(255, 214, 48, 255)
+                    ? questBorder
                     : (isCur ? new Color32(102, 234, 255, 255) : new Color32(66, 98, 128, 255));
                 FillRectUv(item.r.min, item.r.max, fill);
                 DrawRectOutlineUv(item.r.min, item.r.max, border);
@@ -692,8 +719,8 @@ namespace TacSim.UI
             if (beaconCenter.HasValue)
             {
                 Vector2 bPx = UvToPx(beaconCenter.Value);
-                DrawQuestBeaconPx(bPx, isTurnIn: false);
-                if (_questRecoverRigFirst && string.Equals(QuestShipCompartment, "bay", StringComparison.OrdinalIgnoreCase))
+                DrawQuestBeaconPx(bPx, isTurnIn: false, isRecoverRig: recoverBayTarget, isOreReady: !recoverBayTarget && _questOreHoldReady);
+                if (recoverBayTarget)
                     DrawCircleOutline(bPx, 11f, new Color32(255, 118, 98, 255));
                 LastShipMinimapHasQuestBeacon = true;
             }
@@ -707,7 +734,10 @@ namespace TacSim.UI
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             if (_headerText != null)
+            {
+                _headerText.color = DefaultHeaderColor;
                 _headerText.text = $"ORBITAL RADAR ({rangeKm:0} KM)";
+            }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
             Color32 ringCol = new Color32(34, 62, 86, 255);
@@ -752,6 +782,9 @@ namespace TacSim.UI
             ClearPixels(new Color32(14, 16, 20, 255));
             if (_headerText != null)
             {
+                _headerText.color = _questRecoverRigFirst
+                    ? RecoverHeaderColor
+                    : (_questOreHoldReady ? ReadyHeaderColor : DefaultHeaderColor);
                 string fam = (_surface?.ActiveOreFamily ?? "VOLATILES").ToUpperInvariant();
                 string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
                 string qTag = _questRecoverRigFirst
@@ -875,6 +908,7 @@ namespace TacSim.UI
                     : new Color32(255, 214, 66, 255));
             if (_headerText != null)
             {
+                _headerText.color = DefaultHeaderColor;
                 if (isSpectator)
                     _headerText.text = _arena.IsLiveObserverActive
                         ? $"OBSERVER — MATCH #{_arena.ActiveSpectatorMatchId}"

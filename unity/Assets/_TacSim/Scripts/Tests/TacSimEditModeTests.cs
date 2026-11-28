@@ -19771,30 +19771,39 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 hud.Minimap.BindWorldSources(station, ship, null, surface, null);
 
-                // 1. Station same-deck quest objective displays [! 3/7] in header
+                // 1. Station same-deck quest objective displays [! 3/7] in header with default cyan tint
                 station.HighlightActiveRoom("room.c03_arrivals");
                 hud.Minimap.SetQuestObjectiveRoom("room.c07_exchange", isTurnIn: false, currentRoomHasOffer: false, stepTag: "3/7");
                 hud.Minimap.SyncMinimap(TacSimActiveStage.StationWalk, station.GetRoomSpawnPosition("room.c03_arrivals"), 0f, false, forceRedraw: true);
                 StringAssert.Contains("3/7", hud.Minimap.HeaderText);
+                Assert.Greater(hud.Minimap.HeaderColor.b, 0.90f, "Station minimap header should use default cyan tint");
 
-                // 2. Ship Interior Step 6 rig recovery -> [RECOVER RIG -> BAY! 6/7] from airlock, then [→ BRIDGE! 6/7] once ore is stowed
+                // 2. Ship Interior Step 6 rig recovery -> coral [RECOVER RIG -> BAY! 6/7] from airlock, then emerald [→ BRIDGE! 6/7] once ore is stowed
                 hud.Minimap.SetQuestShipCompartment("bay", stepTag: "6/7", recoverRigFirst: true, oreHoldReady: false);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 Assert.IsTrue(hud.Minimap.LastShipMinimapHasQuestBeacon);
                 StringAssert.Contains("[RECOVER RIG -> BAY! 6/7]", hud.Minimap.HeaderText);
+                Assert.Greater(hud.Minimap.HeaderColor.r, 0.90f, "Ship minimap header should tint coral on Recover Rig First");
+                Assert.Less(hud.Minimap.HeaderColor.g, 0.65f, "Ship minimap Recover Rig header should not be green/cyan");
 
                 hud.Minimap.SetQuestShipCompartment("bridge", stepTag: "6/7", recoverRigFirst: false, oreHoldReady: true);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.ShipInteriorWalk, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("[→ BRIDGE! 6/7]", hud.Minimap.HeaderText);
+                Assert.Greater(hud.Minimap.HeaderColor.g, 0.85f, "Ship minimap header should tint emerald on Ore Hold Ready");
+                Assert.Less(hud.Minimap.HeaderColor.r, 0.60f, "Ship minimap Ore Hold Ready header should not be coral");
 
-                // 3. Surface Quarry minimap header reflects [RECOVER RIG 6/7] -> [ORE READY 6/7]
+                // 3. Surface Quarry minimap header reflects coral [RECOVER RIG 6/7] -> emerald [ORE READY 6/7]
                 hud.Minimap.SetQuestShipCompartment("bay", stepTag: "6/7", recoverRigFirst: true, oreHoldReady: false);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("[RECOVER RIG 6/7]", hud.Minimap.HeaderText);
+                Assert.Greater(hud.Minimap.HeaderColor.r, 0.90f, "Surface minimap header should tint coral on Recover Rig First");
+                Assert.Less(hud.Minimap.HeaderColor.g, 0.65f, "Surface minimap Recover Rig header should not be green/cyan");
 
                 hud.Minimap.SetQuestShipCompartment("bridge", stepTag: "6/7", recoverRigFirst: false, oreHoldReady: true);
                 hud.Minimap.SyncMinimap(TacSimActiveStage.PlanetarySurface, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("[ORE READY 6/7]", hud.Minimap.HeaderText);
+                Assert.Greater(hud.Minimap.HeaderColor.g, 0.85f, "Surface minimap header should tint emerald on Ore Hold Ready");
+                Assert.Less(hud.Minimap.HeaderColor.r, 0.60f, "Surface minimap Ore Hold Ready header should not be coral");
             }
             finally
             {
