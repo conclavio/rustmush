@@ -549,6 +549,36 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool HasActiveStep6RigRecovery(out MushActiveQuest activeQuest)
+        {
+            activeQuest = null;
+            var panel = LatestPanel;
+            if (panel == null) return false;
+            for (int i = 0; i < panel.Active.Count; i++)
+            {
+                var q = panel.Active[i];
+                if (QuestNeedsRigRecovery(q))
+                {
+                    activeQuest = q;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsBlockedStep6TurnInMarker(MushNpcQuestMarker m)
+        {
+            if (m == null || !HasActiveStep6RigRecovery(out var q)) return false;
+            if (!string.IsNullOrEmpty(m.QuestKey))
+            {
+                return string.Equals(m.QuestKey, q.Key, StringComparison.OrdinalIgnoreCase) ||
+                       m.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            return (string.IsNullOrEmpty(q.TurnInId) && string.IsNullOrEmpty(q.TurnInName))
+                || (!string.IsNullOrEmpty(q.TurnInId) && string.Equals(m.NpcId, q.TurnInId, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(q.TurnInName) && string.Equals(m.NpcName, q.TurnInName, StringComparison.OrdinalIgnoreCase));
+        }
+
         public bool TryGetTopRoomQuestAction(
             out string symbol,
             out string npcName,
@@ -570,7 +600,8 @@ namespace TacSim.UI
             for (int i = 0; i < panel.RoomMarkers.Count; i++)
             {
                 var m = panel.RoomMarkers[i];
-                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
+                    !IsBlockedStep6TurnInMarker(m))
                 {
                     symbol = "?";
                     npcName = m.NpcName ?? string.Empty;
@@ -585,7 +616,7 @@ namespace TacSim.UI
             for (int i = 0; i < panel.Active.Count; i++)
             {
                 var q = panel.Active[i];
-                if (q.CanFinishNow)
+                if (q.CanFinishNow && !QuestNeedsRigRecovery(q))
                 {
                     symbol = "?";
                     npcName = q.TurnInName ?? string.Empty;
@@ -661,7 +692,9 @@ namespace TacSim.UI
             {
                 var m = panel.RoomMarkers[i];
                 if (m == null) continue;
-                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
+                bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
+                if (isTurnIn && IsBlockedStep6TurnInMarker(m)) continue;
+                if (isTurnIn ||
                     string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
                 {
                     keys.Add(!string.IsNullOrEmpty(m.QuestKey) ? m.QuestKey : $"{m.Marker}:{m.NpcId}:{m.QuestTitle}");
@@ -670,7 +703,7 @@ namespace TacSim.UI
             for (int i = 0; i < panel.Active.Count; i++)
             {
                 var q = panel.Active[i];
-                if (q != null && q.CanFinishNow && !string.IsNullOrEmpty(q.Key))
+                if (q != null && q.CanFinishNow && !QuestNeedsRigRecovery(q) && !string.IsNullOrEmpty(q.Key))
                     keys.Add(q.Key);
             }
             for (int i = 0; i < panel.Available.Count; i++)
@@ -2249,7 +2282,7 @@ namespace TacSim.UI
             var active = GetTrackedActiveQuest();
             if (active != null)
             {
-                isTurnIn = active.ReadyToFinish || active.CanFinishNow;
+                isTurnIn = !QuestNeedsRigRecovery(active) && (active.ReadyToFinish || active.CanFinishNow);
                 if (!isTurnIn && TryGetStowageObjectiveRoom(active, out string clearRoom))
                 {
                     roomEntry = clearRoom;

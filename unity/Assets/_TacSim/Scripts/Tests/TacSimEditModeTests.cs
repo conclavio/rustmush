@@ -20670,5 +20670,111 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void TopRoomActionAndMinimap_GuardPrematureStep6TurnInUntilOreStowed()
+        {
+            var rootGo = new UnityEngine.GameObject("TopRoomActionAndMinimapGuardRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // 1. Mined on surface, 0t carbon_ore stowed in ship hold -> top badge, room banner, count, and minimap all guard premature turn-in
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_id"": ""#19"",
+                    ""room_name"": ""Exchange Hall"",
+                    ""room_markers"": [
+                        {
+                            ""npc_id"": ""#31"",
+                            ""npc_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""marker"": ""turn_in"",
+                            ""symbol"": ""?"",
+                            ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""quest_title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""category"": ""guided""
+                        }
+                    ],
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""turn_in_id"": ""#31"",
+                            ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""next_step"": ""Recover rig and report back"",
+                            ""ready_to_finish"": true,
+                            ""can_finish_now"": true,
+                            ""finish_cmd"": ""+quest/finish #31=tok6"",
+                            ""checkpoints"": [
+                                { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                Assert.IsFalse(hud.QuestJournal.TryGetTopRoomQuestAction(out _, out _, out _, out _, out _, out _));
+                Assert.AreEqual(0, hud.QuestJournal.CountActionableRoomQuests());
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string blockedRoom, out bool blockedTurnIn, out _));
+                Assert.AreEqual("room.c07_exchange", blockedRoom);
+                Assert.IsFalse(blockedTurnIn);
+                Assert.AreEqual("[J] ! 6/7", hud.QuestTopButtonLabelForTests);
+                Assert.Greater(hud.QuestTopButtonColorForTests.r, hud.QuestTopButtonColorForTests.g);
+                Assert.IsTrue(hud.IsRoomQuestBannerVisible);
+                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.RoomQuestBannerLabelForTests);
+                StringAssert.Contains("+tv/1 recover go", hud.RoomQuestBannerLabelForTests);
+                Assert.IsTrue(hud.TriggerRoomQuestBannerForTests());
+                Assert.AreEqual("+tv/1 recover go", hud.RoomQuestBannerPrefillForTests);
+
+                // 2. Rig recovered (1t carbon_ore stowed via live port.trade) -> top badge, room banner, count, and minimap flip to emerald Turn-In
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+
+                Assert.IsTrue(hud.QuestJournal.TryGetTopRoomQuestAction(out string sym, out string npc, out _, out _, out _, out bool isTurnIn));
+                Assert.AreEqual("?", sym);
+                Assert.AreEqual("Rosalind Qureshi-Mbeki", npc);
+                Assert.IsTrue(isTurnIn);
+                Assert.AreEqual(1, hud.QuestJournal.CountActionableRoomQuests());
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string readyRoom, out bool readyTurnIn, out _));
+                Assert.AreEqual("room.c07_exchange", readyRoom);
+                Assert.IsTrue(readyTurnIn);
+                Assert.AreEqual("[J] ?", hud.QuestTopButtonLabelForTests);
+                Assert.Greater(hud.QuestTopButtonColorForTests.g, hud.QuestTopButtonColorForTests.r);
+                StringAssert.Contains("TURN IN", hud.RoomQuestBannerLabelForTests);
+                StringAssert.Contains("Rosalind Qureshi-Mbeki", hud.RoomQuestBannerLabelForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

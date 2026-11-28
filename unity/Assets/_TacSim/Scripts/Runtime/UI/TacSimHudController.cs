@@ -209,6 +209,7 @@ namespace TacSim.UI
         private Image _roomQuestBannerBg;
         private string _roomQuestBannerNpcId = string.Empty;
         private string _roomQuestBannerKey = string.Empty;
+        private bool _roomQuestBannerIsRecoverRig;
 
         // Composing typing indicator debounce
         private bool _composingActive;
@@ -1526,8 +1527,10 @@ namespace TacSim.UI
         }
 
         public string QuestTopButtonLabelForTests => _logTopBtnLabel != null ? _logTopBtnLabel.text : string.Empty;
+        public Color QuestTopButtonColorForTests => _logTopBtnImage != null ? _logTopBtnImage.color : Color.clear;
         public bool IsRoomQuestBannerVisible => _roomQuestBannerBtn != null && _roomQuestBannerBtn.gameObject.activeSelf;
         public string RoomQuestBannerLabelForTests => _roomQuestBannerLabel != null ? _roomQuestBannerLabel.text : string.Empty;
+        public string RoomQuestBannerPrefillForTests => _chatInput != null ? _chatInput.text : string.Empty;
 
         public bool TriggerRoomQuestBannerForTests()
         {
@@ -1539,6 +1542,11 @@ namespace TacSim.UI
         private void HandleRoomQuestBannerClicked()
         {
             if (QuestJournal == null) return;
+            if (_roomQuestBannerIsRecoverRig)
+            {
+                PrefillChatInput("+tv/1 recover go");
+                return;
+            }
             if (!string.IsNullOrEmpty(_roomQuestBannerNpcId) && QuestJournal.OpenNpcQuestDialog(_roomQuestBannerNpcId))
                 return;
             if (!string.IsNullOrEmpty(_roomQuestBannerKey))
@@ -1563,21 +1571,20 @@ namespace TacSim.UI
                 out string npcId,
                 out string questKey,
                 out bool isTurnIn);
+            bool hasStep6Recover = QuestJournal.HasActiveStep6RigRecovery(out var recoverQuest);
 
-            if (hasRoomAction)
+            if (hasRoomAction && isTurnIn)
             {
+                _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = npcId;
                 _roomQuestBannerKey = questKey;
                 if (_logTopBtnLabel != null)
-                    _logTopBtnLabel.text = isTurnIn ? "[J] ?" : "[J] !";
+                    _logTopBtnLabel.text = "[J] ?";
                 if (_logTopBtnImage != null)
-                    _logTopBtnImage.color = isTurnIn
-                        ? new Color(0.16f, 0.56f, 0.36f, 1f)
-                        : new Color(0.76f, 0.52f, 0.12f, 1f);
+                    _logTopBtnImage.color = new Color(0.16f, 0.56f, 0.36f, 1f);
 
                 if (_roomQuestBannerBtn != null)
                 {
-                    string actionVerb = isTurnIn ? "TURN IN" : "OFFER";
                     string titleSuffix = string.IsNullOrEmpty(questTitle) ? string.Empty : $": {questTitle}";
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(questKey);
                     string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
@@ -1585,16 +1592,60 @@ namespace TacSim.UI
                     string moreSuffix = extraRoomQuests > 0 ? $" (+{extraRoomQuests} more)" : string.Empty;
                     string who = string.IsNullOrEmpty(npcName) ? "Quest Contact" : npcName;
                     if (_roomQuestBannerLabel != null)
-                        _roomQuestBannerLabel.text = $"[{sym}] {who} — {actionVerb}{titleSuffix}{stepSuffix}{moreSuffix}";
+                        _roomQuestBannerLabel.text = $"[{sym}] {who} — TURN IN{titleSuffix}{stepSuffix}{moreSuffix}";
                     if (_roomQuestBannerBg != null)
-                        _roomQuestBannerBg.color = isTurnIn
-                            ? new Color(0.12f, 0.44f, 0.28f, 0.94f)
-                            : new Color(0.56f, 0.39f, 0.10f, 0.94f);
+                        _roomQuestBannerBg.color = new Color(0.12f, 0.44f, 0.28f, 0.94f);
+                    _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
+                }
+            }
+            else if (hasStep6Recover)
+            {
+                _roomQuestBannerIsRecoverRig = true;
+                _roomQuestBannerNpcId = string.Empty;
+                _roomQuestBannerKey = recoverQuest?.Key ?? string.Empty;
+                int stepNo = TacSimQuestJournal.GuidedStepNumber(_roomQuestBannerKey);
+                string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                if (_logTopBtnLabel != null)
+                    _logTopBtnLabel.text = stepNo > 0 ? $"[J] ! {stepNo}/7" : "[J] !";
+                if (_logTopBtnImage != null)
+                    _logTopBtnImage.color = new Color(0.76f, 0.28f, 0.22f, 1f);
+                if (_roomQuestBannerBtn != null)
+                {
+                    if (_roomQuestBannerLabel != null)
+                        _roomQuestBannerLabel.text = $"[!] RECOVER RIG FIRST — +tv/1 recover go{stepSuffix}";
+                    if (_roomQuestBannerBg != null)
+                        _roomQuestBannerBg.color = new Color(0.56f, 0.20f, 0.16f, 0.94f);
+                    _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
+                }
+            }
+            else if (hasRoomAction)
+            {
+                _roomQuestBannerIsRecoverRig = false;
+                _roomQuestBannerNpcId = npcId;
+                _roomQuestBannerKey = questKey;
+                if (_logTopBtnLabel != null)
+                    _logTopBtnLabel.text = "[J] !";
+                if (_logTopBtnImage != null)
+                    _logTopBtnImage.color = new Color(0.76f, 0.52f, 0.12f, 1f);
+
+                if (_roomQuestBannerBtn != null)
+                {
+                    string titleSuffix = string.IsNullOrEmpty(questTitle) ? string.Empty : $": {questTitle}";
+                    int stepNo = TacSimQuestJournal.GuidedStepNumber(questKey);
+                    string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
+                    int extraRoomQuests = Math.Max(0, QuestJournal.CountActionableRoomQuests() - 1);
+                    string moreSuffix = extraRoomQuests > 0 ? $" (+{extraRoomQuests} more)" : string.Empty;
+                    string who = string.IsNullOrEmpty(npcName) ? "Quest Contact" : npcName;
+                    if (_roomQuestBannerLabel != null)
+                        _roomQuestBannerLabel.text = $"[{sym}] {who} — OFFER{titleSuffix}{stepSuffix}{moreSuffix}";
+                    if (_roomQuestBannerBg != null)
+                        _roomQuestBannerBg.color = new Color(0.56f, 0.39f, 0.10f, 0.94f);
                     _roomQuestBannerBtn.gameObject.SetActive(!_isCinematicHudActive);
                 }
             }
             else if (activeCount == 0 && QuestJournal.TryGetNextGuidedOffer(out var nextOffer))
             {
+                _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
                 if (_logTopBtnLabel != null)
@@ -1614,6 +1665,7 @@ namespace TacSim.UI
                      QuestJournal.TryGetGuidedTourProgress(out _, out _, out _, out bool allTourDone) &&
                      allTourDone)
             {
+                _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
                 if (_logTopBtnLabel != null)
@@ -1625,6 +1677,7 @@ namespace TacSim.UI
             }
             else
             {
+                _roomQuestBannerIsRecoverRig = false;
                 _roomQuestBannerNpcId = string.Empty;
                 _roomQuestBannerKey = string.Empty;
                 if (_logTopBtnLabel != null)
@@ -2766,6 +2819,7 @@ namespace TacSim.UI
         private void HandleBoundTradeStateChanged()
         {
             RefreshTradeTerminal();
+            RefreshQuestTopBadgeAndRoomBanner();
             if (_quickActionsContainer != null && _lastQuickActionKey != null && _lastQuickActionSeated.HasValue)
             {
                 RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);

@@ -241,22 +241,25 @@ namespace TacSim.UI
 
         /// <summary>
         /// Highlights the active quest objective room (or current-room quest offer) on the Station Minimap
-        /// with a golden beacon and cross-deck elevation tag (`▲ D2!` / `▼ D1?`).
+        /// with a golden beacon (or coral alert when Step 6 rig recovery is pending) and cross-deck elevation tag.
         /// </summary>
-        public void SetQuestObjectiveRoom(string roomEntry, bool isTurnIn = false, bool currentRoomHasOffer = false, string stepTag = null)
+        public void SetQuestObjectiveRoom(string roomEntry, bool isTurnIn = false, bool currentRoomHasOffer = false, string stepTag = null, bool recoverRigFirst = false)
         {
             string normalized = roomEntry ?? string.Empty;
             string normStep = stepTag ?? string.Empty;
+            bool effectiveTurnIn = isTurnIn && !recoverRigFirst;
             if (string.Equals(QuestObjectiveRoomEntry, normalized, StringComparison.OrdinalIgnoreCase) &&
-                _questObjectiveIsTurnIn == isTurnIn &&
+                _questObjectiveIsTurnIn == effectiveTurnIn &&
                 _questCurrentRoomHasOffer == currentRoomHasOffer &&
+                _questRecoverRigFirst == recoverRigFirst &&
                 (stepTag == null || string.Equals(_questStepTag, normStep, StringComparison.Ordinal)))
             {
                 return;
             }
             QuestObjectiveRoomEntry = normalized;
-            _questObjectiveIsTurnIn = isTurnIn;
+            _questObjectiveIsTurnIn = effectiveTurnIn;
             _questCurrentRoomHasOffer = currentRoomHasOffer;
+            _questRecoverRigFirst = recoverRigFirst;
             if (stepTag != null) _questStepTag = normStep;
             _nextRedrawAt = 0f;
         }
@@ -518,7 +521,7 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
-                _headerText.color = DefaultHeaderColor;
+                _headerText.color = _questRecoverRigFirst ? new Color(1f, 0.48f, 0.42f, 1f) : DefaultHeaderColor;
                 string deckTag = InspectedStationFloor == activeFloor ? $"DECK {InspectedStationFloor + 1}" : $"DECK {InspectedStationFloor + 1} (VIEW)";
                 string portName = !string.IsNullOrEmpty(pack.Name) ? pack.Name.ToUpperInvariant() : "STATION";
                 string stepPart = string.IsNullOrEmpty(_questStepTag) ? string.Empty : $" {_questStepTag}";
@@ -526,13 +529,15 @@ namespace TacSim.UI
                 if (questRoom != null && LastStationMinimapQuestFloorDelta != 0)
                 {
                     string arrow = LastStationMinimapQuestFloorDelta > 0 ? "▲" : "▼";
-                    string sym = _questObjectiveIsTurnIn ? "?" : "!";
-                    questTag = $" [{arrow} D{questRoom.FloorIndex + 1}{sym}{stepPart}]";
+                    string sym = (!_questRecoverRigFirst && _questObjectiveIsTurnIn) ? "?" : "!";
+                    string recPart = _questRecoverRigFirst ? " RECOVER RIG" : string.Empty;
+                    questTag = $" [{arrow} D{questRoom.FloorIndex + 1}{sym}{recPart}{stepPart}]";
                 }
-                else if (questRoom != null && !string.IsNullOrEmpty(_questStepTag))
+                else if (questRoom != null && (_questRecoverRigFirst || !string.IsNullOrEmpty(_questStepTag)))
                 {
-                    string sym = _questObjectiveIsTurnIn ? "?" : "!";
-                    questTag = $" [{sym}{stepPart}]";
+                    string sym = (!_questRecoverRigFirst && _questObjectiveIsTurnIn) ? "?" : "!";
+                    string recPart = _questRecoverRigFirst ? " RECOVER RIG" : string.Empty;
+                    questTag = $" [{sym}{recPart}{stepPart}]";
                 }
                 _headerText.text = $"{deckTag} — {portName}{questTag}";
             }
@@ -574,10 +579,10 @@ namespace TacSim.UI
                 Color32 fill = isCur
                     ? new Color32(28, 84, 112, 255)
                     : (isQuestRoom
-                        ? new Color32(62, 52, 22, 255)
+                        ? (_questRecoverRigFirst ? new Color32(78, 30, 28, 255) : new Color32(62, 52, 22, 255))
                         : (r.Restricted ? new Color32(48, 28, 34, 255) : new Color32(20, 34, 52, 255)));
                 Color32 border = isQuestRoom
-                    ? new Color32(255, 214, 48, 255)
+                    ? (_questRecoverRigFirst ? new Color32(255, 118, 98, 255) : new Color32(255, 214, 48, 255))
                     : (isCur ? new Color32(92, 226, 255, 255) : new Color32(68, 102, 134, 255));
                 FillRectUv(u0, u1, fill);
                 DrawRectOutlineUv(u0, u1, border);
@@ -595,7 +600,7 @@ namespace TacSim.UI
                 Vector2 qUv = AtlasToUv(beaconRoom.Center2D.x, beaconRoom.Center2D.y);
                 if (qUv.x >= 0f && qUv.x <= 1f && qUv.y >= 0f && qUv.y <= 1f)
                 {
-                    DrawQuestBeaconPx(UvToPx(qUv), _questObjectiveIsTurnIn);
+                    DrawQuestBeaconPx(UvToPx(qUv), _questObjectiveIsTurnIn, isRecoverRig: _questRecoverRigFirst);
                     LastStationMinimapHasQuestBeacon = true;
                 }
             }

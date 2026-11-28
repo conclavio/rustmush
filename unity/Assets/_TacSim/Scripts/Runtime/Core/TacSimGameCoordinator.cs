@@ -1453,7 +1453,8 @@ namespace TacSim.Core
                 Hud.QuestJournal.TryGetMinimapObjective(out string roomEntry, out bool isTurnIn, out bool hasOffer))
             {
                 string minimapRoom = roomEntry;
-                bool minimapTurnIn = isTurnIn;
+                bool recoverRigFirst = Hud.QuestJournal.HasActiveStep6RigRecovery(out _);
+                bool minimapTurnIn = isTurnIn && !recoverRigFirst;
                 if (!_isAboardShip && StationWorld != null)
                 {
                     bool needsOrigin = Hud.QuestJournal.NeedsOriginPortProcurement(TradeState);
@@ -1465,12 +1466,12 @@ namespace TacSim.Core
                         minimapRoom = localRoom;
                     }
                 }
-                Hud.Minimap.SetQuestObjectiveRoom(minimapRoom, minimapTurnIn, hasOffer, stepTag);
+                Hud.Minimap.SetQuestObjectiveRoom(minimapRoom, minimapTurnIn, hasOffer, stepTag, recoverRigFirst: recoverRigFirst);
                 SyncStationQuestBreadcrumb(roomEntry);
             }
             else
             {
-                Hud.Minimap.SetQuestObjectiveRoom(string.Empty, isTurnIn: false, currentRoomHasOffer: false, stepTag: stepTag);
+                Hud.Minimap.SetQuestObjectiveRoom(string.Empty, isTurnIn: false, currentRoomHasOffer: false, stepTag: stepTag, recoverRigFirst: false);
                 SyncStationQuestBreadcrumb(string.Empty);
             }
         }
