@@ -2480,50 +2480,94 @@ impl TuiApp {
                 if prev_room_id
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
-                    && let Some(atlas_entry) = view
+                {
+                    let tracked_q = self
+                        .quests_snap
+                        .ordered_active(self.quests_overlay.tracked_key.as_deref())
+                        .into_iter()
+                        .next();
+                    let step_tag = tracked_q
+                        .map(|q| guided_step_badge(&q.key))
+                        .unwrap_or_default();
+                    let stowage = self.port_walk.quest_stowage_telemetry();
+                    let needs_rig_recovery = tracked_q
+                        .zip(stowage.as_ref())
+                        .and_then(|(q, st)| QuestsSnapshot::hold_readiness_line_for(q, st))
+                        .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
+
+                    if let Some(atlas_entry) = view
                         .ambient
                         .get("atlas")
                         .and_then(|a| a.get("entry"))
                         .and_then(Value::as_str)
-                {
-                    if self.quests_snap.active.is_empty()
-                        && let Some(next_offer) = self.quests_snap.next_guided_offer()
-                        && atlas_entry.eq_ignore_ascii_case(next_offer.giver_room_entry)
+                    {
+                        if self.quests_snap.active.is_empty()
+                            && let Some(next_offer) = self.quests_snap.next_guided_offer()
+                            && atlas_entry.eq_ignore_ascii_case(next_offer.giver_room_entry)
+                        {
+                            let notice = format!(
+                                "[QUEST] Next Guided Step ({}/7) [!]: Speak with {} in {} (F11)",
+                                next_offer.step,
+                                next_offer.giver_label,
+                                sanitize(&view.name)
+                            );
+                            self.push_local_line(&notice);
+                            self.sounds.play("power_online", Instant::now());
+                        } else if let Some((obj_room, is_turn_in)) =
+                            self.quests_snap.active_objective_room_with_stowage(
+                                self.quests_overlay.tracked_key.as_deref(),
+                                stowage.as_ref(),
+                            )
+                            && atlas_entry.eq_ignore_ascii_case(&obj_room)
+                        {
+                            let notice = if is_turn_in && !needs_rig_recovery {
+                                format!(
+                                    "[QUEST]{step_tag} Turn-in ready here: {}",
+                                    sanitize(&view.name)
+                                )
+                            } else {
+                                format!(
+                                    "[QUEST]{step_tag} Arrived at objective: {}",
+                                    sanitize(&view.name)
+                                )
+                            };
+                            self.push_local_line(&notice);
+                            self.sounds.play("power_online", Instant::now());
+                        } else if let Some((local_room, is_boarding)) =
+                            self.port_walk.resolved_station_quest_target()
+                            && atlas_entry.eq_ignore_ascii_case(&local_room)
+                        {
+                            let notice = if is_boarding {
+                                format!(
+                                    "[QUEST]{step_tag} Board Ship here: {} (+ship/board)",
+                                    sanitize(&view.name)
+                                )
+                            } else {
+                                format!(
+                                    "[QUEST]{step_tag} Arrived at objective: {}",
+                                    sanitize(&view.name)
+                                )
+                            };
+                            self.push_local_line(&notice);
+                            self.sounds.play("power_online", Instant::now());
+                        }
+                    } else if self.port_walk.is_aboard_ship()
+                        && needs_rig_recovery
+                        && (self.port_walk.active_location_key() == "bay"
+                            || view
+                                .ambient
+                                .get("tacsim")
+                                .and_then(|t| t.get("room"))
+                                .and_then(Value::as_str)
+                                .is_some_and(|r| {
+                                    r.eq_ignore_ascii_case("bay")
+                                        || r.to_ascii_lowercase().contains("vehicle")
+                                }))
                     {
                         let notice = format!(
-                            "[QUEST] Next Guided Step ({}/7) [!]: Speak with {} in {} (F11)",
-                            next_offer.step,
-                            next_offer.giver_label,
+                            "[QUEST]{step_tag} Recover Rig here: {} (+tv/1 recover go)",
                             sanitize(&view.name)
                         );
-                        self.push_local_line(&notice);
-                        self.sounds.play("power_online", Instant::now());
-                    } else if let Some((obj_room, is_turn_in)) =
-                        self.quests_snap.active_objective_room_with_stowage(
-                            self.quests_overlay.tracked_key.as_deref(),
-                            self.port_walk.quest_stowage_telemetry().as_ref(),
-                        )
-                        && atlas_entry.eq_ignore_ascii_case(&obj_room)
-                    {
-                        let notice = if is_turn_in {
-                            format!("[QUEST] Turn-in ready here: {}", sanitize(&view.name))
-                        } else {
-                            format!("[QUEST] Arrived at objective: {}", sanitize(&view.name))
-                        };
-                        self.push_local_line(&notice);
-                        self.sounds.play("power_online", Instant::now());
-                    } else if let Some((local_room, is_boarding)) =
-                        self.port_walk.resolved_station_quest_target()
-                        && atlas_entry.eq_ignore_ascii_case(&local_room)
-                    {
-                        let notice = if is_boarding {
-                            format!(
-                                "[QUEST] Board Ship here: {} (+ship/board)",
-                                sanitize(&view.name)
-                            )
-                        } else {
-                            format!("[QUEST] Arrived at objective: {}", sanitize(&view.name))
-                        };
                         self.push_local_line(&notice);
                         self.sounds.play("power_online", Instant::now());
                     }
@@ -15557,9 +15601,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] Arrived at objective: Exchange Hall")
+                s.contains("[QUEST] [Step 3/7] Arrived at objective: Exchange Hall")
             }),
-            "entering Exchange Hall while procuring Step 3 metals must emit arrival notice"
+            "entering Exchange Hall while procuring Step 3 metals must emit [Step 3/7] arrival notice"
         );
 
         app.apply_event(&OutputEvent::Panel {
@@ -15587,9 +15631,77 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] Board Ship here: Visiting Berth Gallery (+ship/board)")
+                s.contains(
+                    "[QUEST] [Step 3/7] Board Ship here: Visiting Berth Gallery (+ship/board)",
+                )
             }),
-            "entering Berth Gallery once cargo is loaded must emit Board Ship notice"
+            "entering Berth Gallery once cargo is loaded must emit [Step 3/7] Board Ship notice"
+        );
+
+        // 5. Step 6 post-mine with 0t ore stowed: stepping into Vehicle Bay aboard a Dray-P emits Recover Rig arrival notice
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "ready_to_finish": true,
+                    "next_room_entry": "room.c07_exchange",
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "instructions": "+tv/1 scan go", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "instructions": "+tv/1 sound go", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "instructions": "+tv/1 mine go", "checked": true, "live_ready": true }
+                    ]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100000,
+                        "tank_kg": 10000, "tank_limit_kg": 80000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        let mut bay_ambient = std::collections::BTreeMap::new();
+        bay_ambient.insert(
+            SmolStr::new_static("tacsim"),
+            serde_json::json!({
+                "mode": "interior",
+                "room": "bay",
+                "hull_name": "SS Prospector",
+                "unit": "dray_p",
+                "settled_pad": true
+            }),
+        );
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#41".into(),
+            name: "Vehicle Bay".into(),
+            desc: RichText::plain("Prospector vehicle bay."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: bay_ambient,
+        }));
+        assert!(
+            app.scrollback.iter().any(|e| {
+                let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
+                s.contains("[QUEST] [Step 6/7] Recover Rig here: Vehicle Bay (+tv/1 recover go)")
+            }),
+            "entering Vehicle Bay during Step 6 rig recovery must emit Recover Rig arrival notice"
         );
     }
 
