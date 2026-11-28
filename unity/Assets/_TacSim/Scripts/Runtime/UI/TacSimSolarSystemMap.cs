@@ -339,7 +339,7 @@ namespace TacSim.UI
                     if (qImg != null)
                     {
                         qImg.color = _needsRigRecovery
-                            ? new Color(0.68f, 0.44f, 0.08f)
+                            ? new Color(0.68f, 0.22f, 0.20f)
                             : ((IsArrivedAtQuestDestination || _oreHoldReady)
                                 ? new Color(0.14f, 0.52f, 0.34f)
                                 : new Color(0.56f, 0.40f, 0.10f));
@@ -799,19 +799,21 @@ namespace TacSim.UI
                 ? CurrentFrame.FindRouteForBodyOrPort(SelectedPortId)
                 : CurrentFrame.FindRouteForBodyOrPort(body?.Id);
             string questHeader = string.Empty;
+            int stepNo = TacSimQuestJournal.GuidedStepNumber(_questJournal?.GetTrackedActiveQuest()?.Key);
+            string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
             if (_needsRigRecovery && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
-                questHeader = $"<color=#FFDD44><b>[RECOVER RIG FIRST] Stow mined ore (+tv/1 recover go) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}</b></color>\n";
+                questHeader = $"<color=#FF7766><b>[RECOVER RIG FIRST] Stow mined ore (+tv/1 recover go) before returning to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
             }
             else if (IsArrivedAtQuestDestination && !string.IsNullOrEmpty(QuestDestinationPortLabel))
             {
-                questHeader = $"<color=#55EE99><b>[QUEST ARRIVED] At {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}</b></color> — Step ashore (+ship/leave) or turn in.\n";
+                questHeader = $"<color=#55EE99><b>[QUEST ARRIVED] At {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color> — Step ashore (+ship/leave) or turn in.\n";
             }
             else if (!string.IsNullOrEmpty(QuestDestinationPortId) && _questJournal != null)
             {
                 if (_oreHoldReady && !string.IsNullOrEmpty(QuestDestinationPortLabel))
                 {
-                    questHeader = $"<color=#55EE99><b>[ORE HOLD READY] Return to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}</b></color>\n";
+                    questHeader = $"<color=#55EE99><b>[ORE HOLD READY] Return to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
                 }
                 var trackedQ = _questJournal.GetTrackedActiveQuest();
                 if (trackedQ != null && _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfReady))
