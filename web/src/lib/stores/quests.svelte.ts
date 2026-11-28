@@ -621,7 +621,7 @@ export interface QuestSurfaceMiningStatus {
 }
 
 export interface QuestMilestone {
-  kind: "accepted" | "checkpoint" | "ready" | "completed" | "abandoned";
+  kind: "accepted" | "checkpoint" | "recover_rig" | "ready" | "completed" | "abandoned";
   key: string;
   title: string;
   step?: number;
@@ -732,10 +732,20 @@ export function buildGuidedTourRoadmap(
   active: readonly ActiveQuestView[],
   available: readonly AvailableQuestView[],
   completed: readonly CompletedQuestView[],
+  stowage?: {
+    cargoKg: number;
+    propellantKg: number;
+    provisionsCrewDays: number;
+    cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+  } | null,
 ): GuidedTourRoadmapStep[] {
   const doneSet = new Set(completed.map((c) => c.key));
   const activeByKey = new Map(active.map((a) => [a.key, a]));
   const availSet = new Set(available.map((av) => av.key));
+
+  const normalizedStowage = stowage
+    ? { ...stowage, cargoLines: stowage.cargoLines ?? [] }
+    : null;
 
   return GUIDED_TOUR_ROADMAP_META.map((meta, idx) => {
     const activeMatch = activeByKey.get(meta.key);
@@ -749,6 +759,11 @@ export function buildGuidedTourRoadmap(
     } else {
       status = "upcoming";
     }
+    const needsRecovery = Boolean(
+      activeMatch &&
+        normalizedStowage &&
+        formatQuestHoldReadinessSummary(activeMatch, normalizedStowage)?.tag === "[RECOVER RIG FIRST]",
+    );
     return {
       step: idx + 1,
       key: meta.key,
@@ -758,7 +773,9 @@ export function buildGuidedTourRoadmap(
       giverRoomName: meta.giverRoomName,
       locationLabel: meta.locationLabel,
       status,
-      readyToTurnIn: Boolean(activeMatch && (activeMatch.canFinishNow || activeMatch.readyToFinish)),
+      readyToTurnIn: Boolean(
+        activeMatch && !needsRecovery && (activeMatch.canFinishNow || activeMatch.readyToFinish),
+      ),
     };
   });
 }
@@ -846,7 +863,26 @@ export function extractQuestSuggestedAction(
     cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
   } | null,
 ): QuestSuggestedAction | null {
-  if (!quest || quest.canFinishNow || quest.canCheckNow || quest.readyToFinish) {
+  if (!quest) {
+    return null;
+  }
+  if (stowage) {
+    const miningGuard = extractActiveSurfaceMiningStatus([quest], quest.key);
+    if (miningGuard?.mineDone) {
+      const wantOre = normalizeGoodSlug(miningGuard.targetOreSlug);
+      const haveOre = (stowage.cargoLines ?? []).reduce(
+        (sum, l) =>
+          normalizeGoodSlug(l.good) === wantOre || normalizeGoodSlug(l.label) === wantOre
+            ? sum + Math.max(0, l.qty)
+            : sum,
+        0,
+      );
+      if (haveOre < 1) {
+        return { label: "Recover Rig", command: "+tv/1 recover go" };
+      }
+    }
+  }
+  if (quest.canFinishNow || quest.canCheckNow || quest.readyToFinish) {
     return null;
   }
   const pending = quest.checkpoints.find((cp) => !cp.checked && !cp.liveReady) ?? null;
@@ -1625,6 +1661,7 @@ export class QuestsStore {
   #seenActive = new Set<string>();
   #seenActiveMeta = new Map<string, { title: string; allowRestart: boolean; giverName: string }>();
   #seenCheckpoints = new Set<string>();
+  #seenRecoverRig = new Set<string>();
   #seenReady = new Set<string>();
   #seenCompleted = new Set<string>();
   #seenTourAllDone = false;
@@ -1697,7 +1734,15 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
-  applyFrame(data: unknown): QuestMilestone[] {
+  applyFrame(
+    data: unknown,
+    stowage?: {
+      cargoKg: number;
+      propellantKg: number;
+      provisionsCrewDays: number;
+      cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+    } | null,
+  ): QuestMilestone[] {
     const o = asObj(data);
     if (!o) return [];
     const nextActive = parseActive(o["active"]);
@@ -1707,6 +1752,14 @@ export class QuestsStore {
     const nextActiveKeys = new Set(nextActive.map((a) => a.key).filter(Boolean));
     const nextCompletedKeys = new Set(nextCompleted.map((c) => c.key).filter(Boolean));
     const nextTourAllDone = GUIDED_TOUR_KEYS.every((k) => nextCompletedKeys.has(k));
+    const normalizedStowage = stowage
+      ? { ...stowage, cargoLines: stowage.cargoLines ?? [] }
+      : null;
+    const needsRecoveryFor = (a: ActiveQuestView): boolean =>
+      Boolean(
+        normalizedStowage &&
+          formatQuestHoldReadinessSummary(a, normalizedStowage)?.tag === "[RECOVER RIG FIRST]",
+      );
 
     const milestones: QuestMilestone[] = [];
     if (this.#hydrated) {
@@ -1764,9 +1817,18 @@ export class QuestsStore {
         if (!a.key) continue;
         const activeIdx = GUIDED_TOUR_KEYS.indexOf(a.key);
         const stepField = activeIdx >= 0 ? { step: activeIdx + 1 } : {};
-        const isReady = a.readyToFinish || a.canFinishNow;
+        const needsRecovery = needsRecoveryFor(a);
+        const isReady = (a.readyToFinish || a.canFinishNow) && !needsRecovery;
         if (!this.#seenActive.has(a.key)) {
           milestones.push({ kind: "accepted", key: a.key, title: a.title, ...stepField });
+        } else if (needsRecovery && !this.#seenRecoverRig.has(a.key)) {
+          milestones.push({
+            kind: "recover_rig",
+            key: a.key,
+            title: a.title,
+            ...stepField,
+            detail: "+tv/1 recover go",
+          });
         } else if (isReady && !this.#seenReady.has(a.key)) {
           const turnInHint = a.turnInName
             ? a.nextRoomName
@@ -1818,8 +1880,14 @@ export class QuestsStore {
       }
     }
     this.#seenCheckpoints = nextCheckpoints;
+    this.#seenRecoverRig = new Set(
+      nextActive.filter((a) => needsRecoveryFor(a)).map((a) => a.key).filter(Boolean),
+    );
     this.#seenReady = new Set(
-      nextActive.filter((a) => a.readyToFinish || a.canFinishNow).map((a) => a.key).filter(Boolean),
+      nextActive
+        .filter((a) => (a.readyToFinish || a.canFinishNow) && !needsRecoveryFor(a))
+        .map((a) => a.key)
+        .filter(Boolean),
     );
     for (const c of nextCompleted) {
       if (c.key) this.#seenCompleted.add(c.key);
@@ -1838,6 +1906,52 @@ export class QuestsStore {
       this.trackedKey = pickDefaultTrackedKey(this.active);
     } else if (this.trackedKey === null && this.active.length > 0) {
       this.trackedKey = pickDefaultTrackedKey(this.active);
+    }
+    return milestones;
+  }
+
+  /**
+   * Re-evaluates Step 6 rig-recovery readiness when live ship stowage updates (e.g. after
+   * `+tv/1 recover go` moves `carbon_ore` into the ship's hold), firing the deferred
+   * `"ready"` milestone once mined ore is stowed.
+   */
+  observeStowage(
+    stowage?: {
+      cargoKg: number;
+      propellantKg: number;
+      provisionsCrewDays: number;
+      cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+    } | null,
+  ): QuestMilestone[] {
+    if (!this.#hydrated || !stowage || this.active.length === 0) return [];
+    const normalizedStowage = { ...stowage, cargoLines: stowage.cargoLines ?? [] };
+    const milestones: QuestMilestone[] = [];
+    for (const a of this.active) {
+      if (!a.key) continue;
+      const activeIdx = GUIDED_TOUR_KEYS.indexOf(a.key);
+      const stepField = activeIdx >= 0 ? { step: activeIdx + 1 } : {};
+      const needsRecovery =
+        formatQuestHoldReadinessSummary(a, normalizedStowage)?.tag === "[RECOVER RIG FIRST]";
+      if (needsRecovery) {
+        this.#seenRecoverRig.add(a.key);
+      } else {
+        this.#seenRecoverRig.delete(a.key);
+        if ((a.readyToFinish || a.canFinishNow) && !this.#seenReady.has(a.key)) {
+          this.#seenReady.add(a.key);
+          const turnInHint = a.turnInName
+            ? a.nextRoomName
+              ? `${a.turnInName} (${a.nextRoomName})`
+              : a.turnInName
+            : undefined;
+          milestones.push({
+            kind: "ready",
+            key: a.key,
+            title: a.title,
+            ...stepField,
+            ...(turnInHint ? { turnInHint } : {}),
+          });
+        }
+      }
     }
     return milestones;
   }
@@ -1919,6 +2033,7 @@ export class QuestsStore {
     this.#seenActive.clear();
     this.#seenActiveMeta.clear();
     this.#seenCheckpoints.clear();
+    this.#seenRecoverRig.clear();
     this.#seenReady.clear();
     this.#seenCompleted.clear();
     this.#seenTourAllDone = false;

@@ -110,6 +110,7 @@ import {
   GUIDED_TOUR_KEYS,
   QUESTS_FEED,
   QuestsStore,
+  type QuestMilestone,
   evaluateSailingPreflightReadiness,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
@@ -930,6 +931,7 @@ export class GameApp {
     this.scrollback.push("ev-room", roomLines(view), ts);
     this.tacsim.observeRoom(view);
     this.quests.observeRoom(view);
+    this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
     if (prevRoomId && prevRoomId !== view.id) {
       const amb =
         typeof view.ambient === "object" && view.ambient !== null && !Array.isArray(view.ambient)
@@ -965,13 +967,14 @@ export class GameApp {
         : null;
       const resolvedRoom = localTarget?.roomEntry || objRoom;
       if (atlasEntry && resolvedRoom && atlasEntry.toLowerCase() === resolvedRoom.toLowerCase()) {
+        const isBoarding = Boolean(localTarget?.isBoardingTarget);
         this.notifications.fromQuestArrival(
           view.name,
-          Boolean(tracked?.canFinishNow || (tracked?.readyToFinish && !needsRigRecovery)),
+          Boolean((tracked?.canFinishNow || tracked?.readyToFinish) && !needsRigRecovery),
           ts,
           undefined,
-          Boolean(localTarget?.isBoardingTarget),
-          { step: trackedStep },
+          isBoarding,
+          { step: trackedStep, recoverRig: needsRigRecovery && !isBoarding },
         );
         tacsimAudio.play("ui_chime");
       } else if (
@@ -1323,6 +1326,7 @@ export class GameApp {
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);
+        this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
       }
     } else if (d.feed === TACSIM_CONTENT_FEED) {
       if (d.kind === "keyframe") {
@@ -1330,22 +1334,8 @@ export class GameApp {
       }
     } else if (d.feed === QUESTS_FEED) {
       if (d.kind === "keyframe") {
-        const milestones = this.quests.applyFrame(d.data);
-        const ts = Date.now();
-        for (const m of milestones) {
-          this.notifications.fromQuestMilestone(m.kind, m.title, ts, {
-            step: m.step,
-            detail: m.detail,
-            tourAllDone: m.tourAllDone,
-            restartable: m.restartable,
-            nextStepHint: m.nextStepHint,
-            turnInHint: m.turnInHint,
-            restartHint: m.restartHint,
-          });
-          tacsimAudio.play(
-            m.kind === "completed" || m.kind === "ready" ? "market_fill" : "ui_chime",
-          );
-        }
+        const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
+        this.#emitQuestMilestones(milestones);
       }
     } else if (isViewFeed(d.feed)) {
       // A `<name>.view` generic view (I9): hold it and make sure a screen
@@ -1356,6 +1346,33 @@ export class GameApp {
       }
     }
     // Unknown feeds (future modules): ignored — additive evolution.
+  }
+
+  #liveQuestStowage() {
+    return (
+      this.tacsim.ambient?.ownStowage ??
+      this.tacsim.ambient?.stowage ??
+      (this.tacsim.trade?.hullId ? this.tacsim.trade.stowage : null)
+    );
+  }
+
+  #emitQuestMilestones(milestones: readonly QuestMilestone[]): void {
+    if (milestones.length === 0) return;
+    const ts = Date.now();
+    for (const m of milestones) {
+      this.notifications.fromQuestMilestone(m.kind, m.title, ts, {
+        step: m.step,
+        detail: m.detail,
+        tourAllDone: m.tourAllDone,
+        restartable: m.restartable,
+        nextStepHint: m.nextStepHint,
+        turnInHint: m.turnInHint,
+        restartHint: m.restartHint,
+      });
+      tacsimAudio.play(
+        m.kind === "completed" || m.kind === "ready" ? "market_fill" : "ui_chime",
+      );
+    }
   }
 
   /**

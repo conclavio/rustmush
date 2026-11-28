@@ -190,5 +190,15 @@ describe("NotificationStore", () => {
     expect(doneStep3.text[0]?.text).toBe(
       "Quest Completed [Step 3/7]: Metals Down the Corridor · Next (4/7): Speak with Jonas Achterberg-Nkemelu here",
     );
+
+    const recStep6 = s.fromQuestMilestone("recover_rig", "Scan, Sound, and Mine a Landing Site", 1100, {
+      step: 6,
+      detail: "+tv/1 recover go",
+    })!;
+    expect(recStep6.severity).toBe("warn");
+    expect(recStep6.text[0]?.text).toBe(
+      "Recover Rig First [!] [Step 6/7]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+    );
+    expect(recStep6.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 });
