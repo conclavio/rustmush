@@ -19923,5 +19923,121 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void NpcTalkModalAndOpsDirectory_GuardStep6RigRecoveryWithCoralAlerts()
+        {
+            var rootGo = new UnityEngine.GameObject("NpcTalkAndOpsDirRigRecoveryTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.ShowLoginOverlay(false);
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                string sentCmd = null;
+                hud.OnCommandSubmitted += c => sentCmd = c;
+
+                var room = new MushRoomView
+                {
+                    Id = "#70",
+                    Name = "Ceres Exchange",
+                    Contents = new System.Collections.Generic.List<MushObjRef>
+                    {
+                        new MushObjRef { Id = "#31", Name = "Rosalind Qureshi-Mbeki" }
+                    },
+                    NpcIds = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "#31" }
+                };
+                hud.OpsDirectory.UpdateLiveRoom(room, TacSimActiveStage.StationWalk);
+
+                // 1. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#31"",
+                        ""npc_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""marker"": ""turn_in"",
+                        ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""quest_title"": ""Scan, Sound, and Mine a Landing Site""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""giver_id"": ""#31"",
+                        ""giver_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""turn_in_id"": ""#31"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_step"": ""Recover rig and report back"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""finish_cmd"": ""+quest/finish #31=tok6"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // NPC Talk modal suppresses [?] COMPLETE NOW & [?] TURN IN QUEST, offering RECOVER RIG (+tv/1 recover go)
+                hud.ShowDetailModal("ROSALIND QURESHI-MBEKI", "Prospecting factor", npcName: "Rosalind Qureshi-Mbeki");
+                Assert.IsFalse(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
+                Assert.IsFalse(hud.TriggerDetailModalButtonContaining("[?] TURN IN QUEST"));
+                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("RECOVER RIG (+tv/1 recover go)"));
+                Assert.AreEqual("+tv/1 recover go", sentCmd);
+
+                // Ops Directory Room Presence & Active Ops show coral [! RECOVER RIG] / [RECOVER RIG FIRST] (no premature TURN IN / READY TO TURN IN)
+                hud.OpsDirectory.SetOpen(true);
+                hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.RoomPresence);
+                StringAssert.Contains("[! RECOVER RIG]", hud.OpsDirectory.FirstPresenceRowLabel);
+                StringAssert.Contains("#FF7766", hud.OpsDirectory.FirstPresenceRowLabel);
+                Assert.AreEqual("RECOVER RIG", hud.OpsDirectory.FirstPresenceRowButtonLabel);
+                hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("#FF7766", hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("[RECOVER RIG FIRST]", hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.DoesNotContain("[READY TO TURN IN]", hud.OpsDirectory.OpsSummarySnapshot);
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> TURN IN / [READY TO TURN IN] / [?] COMPLETE NOW resume
+                sentCmd = null;
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.RoomPresence);
+                Assert.AreEqual("TURN IN", hud.OpsDirectory.FirstPresenceRowButtonLabel);
+                hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("[READY TO TURN IN]", hud.OpsDirectory.OpsSummarySnapshot);
+
+                hud.ShowDetailModal("ROSALIND QURESHI-MBEKI", "Prospecting factor", npcName: "Rosalind Qureshi-Mbeki");
+                Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
+                Assert.AreEqual("+quest/finish #31=tok6", sentCmd);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
