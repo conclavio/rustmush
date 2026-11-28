@@ -2691,6 +2691,27 @@ namespace TacSim.UI
             return $"WALK ({hops}h)";
         }
 
+        private static bool IsRecoverRigFirst(string holdSummary)
+            => !string.IsNullOrEmpty(holdSummary) &&
+               holdSummary.IndexOf("[RECOVER RIG FIRST]", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        private static string HoldReadinessColorHex(string holdSummary, bool holdReady)
+        {
+            if (holdReady) return "#55EE99";
+            if (IsRecoverRigFirst(holdSummary)) return "#FF7766";
+            return "#FFDD44";
+        }
+
+        private string FormatLiveShipHoldTelemetryLine()
+        {
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                return string.Empty;
+            int cargoT = Mathf.Max(0, _boundTradeState.HoldMassTonnes);
+            int tankT = Mathf.Max(0, _boundTradeState.TankTonnes);
+            int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+            return $"Ship Hold: {cargoT}t cargo | {tankT}t propellant | {provD}d provisions";
+        }
+
         private void SyncStructuredTrackerCard()
         {
             if (_manualPinActive || LatestPanel == null) return;
@@ -2711,9 +2732,11 @@ namespace TacSim.UI
                         sb.Append(" <color=").Append(liveCol).Append("><b>").Append(MushProtocol.EscapeUnityRichText(liveBadge)).Append("</b></color>");
                     sb.Append('\n');
                 }
+                bool needsRigRecovery = false;
                 if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady))
                 {
-                    string holdHex = holdReady ? "#55EE99" : "#FFDD44";
+                    needsRigRecovery = IsRecoverRigFirst(holdSummary);
+                    string holdHex = HoldReadinessColorHex(holdSummary, holdReady);
                     sb.Append("<color=").Append(holdHex).Append('>')
                       .Append(MushProtocol.EscapeUnityRichText(holdSummary))
                       .Append("</color>\n");
@@ -2725,7 +2748,7 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(pfSummary))
                       .Append("</color>\n");
                 }
-                if (!active.CanFinishNow && !active.ReadyToFinish &&
+                if (!active.CanFinishNow && (!active.ReadyToFinish || needsRigRecovery) &&
                     TryGetSurfaceMiningStatusForQuest(active, out var trkMining) &&
                     !IsMiningOreStowed(trkMining))
                 {
@@ -2735,7 +2758,8 @@ namespace TacSim.UI
                 }
                 if (!active.CanFinishNow && !active.CanCheckNow && !string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
                 {
-                    sb.Append("<color=#FFDD44>Route:</color> ")
+                    string routeCol = needsRigRecovery ? "#FF7766" : "#FFDD44";
+                    sb.Append("<color=").Append(routeCol).Append(">Route:</color> ")
                       .Append(MushProtocol.EscapeUnityRichText(FormatTrackerRouteText(_trackerRouteRoomName, _trackerRouteCommand, _trackerRouteHops)))
                       .Append('\n');
                 }
@@ -3574,9 +3598,16 @@ namespace TacSim.UI
 
             if (active != null)
             {
-                bool goldenQ = active.CanFinishNow || active.ReadyToFinish || active.CanCheckNow;
-                if (_dlgCrestText != null) _dlgCrestText.text = "?";
-                if (_dlgCrestBg != null) _dlgCrestBg.color = goldenQ ? new Color(0.98f, 0.78f, 0.18f, 1f) : new Color(0.45f, 0.52f, 0.62f, 1f);
+                bool hasHoldSummary = TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady);
+                bool needsRigRecovery = hasHoldSummary && IsRecoverRigFirst(holdSummary);
+                bool goldenQ = active.CanFinishNow || (active.ReadyToFinish && !needsRigRecovery) || active.CanCheckNow;
+                if (_dlgCrestText != null) _dlgCrestText.text = needsRigRecovery ? "!" : "?";
+                if (_dlgCrestBg != null)
+                {
+                    _dlgCrestBg.color = needsRigRecovery
+                        ? new Color(0.92f, 0.34f, 0.30f, 1f)
+                        : (goldenQ ? new Color(0.98f, 0.78f, 0.18f, 1f) : new Color(0.45f, 0.52f, 0.62f, 1f));
+                }
                 if (_dlgTitleText != null) _dlgTitleText.text = active.Title.ToUpperInvariant();
                 if (_dlgSubtitleText != null)
                 {
@@ -3613,9 +3644,9 @@ namespace TacSim.UI
                         else
                             sb.Append("<color=#99B8CC>  ").Append(MushProtocol.EscapeUnityRichText(cp.Instructions)).Append("</color>\n");
                     }
-                    if (TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady))
+                    if (hasHoldSummary)
                     {
-                        string holdCol = holdReady ? "#55EE99" : "#FFDD44";
+                        string holdCol = HoldReadinessColorHex(holdSummary, holdReady);
                         sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>\n");
                     }
                     if (TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
@@ -3623,11 +3654,16 @@ namespace TacSim.UI
                         string pfCol = pfReady ? "#55EE99" : "#FFD166";
                         sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n");
                     }
+                    string shipHoldLine = FormatLiveShipHoldTelemetryLine();
+                    if (!string.IsNullOrEmpty(shipHoldLine))
+                    {
+                        sb.Append($"<color=#88AAC8>{MushProtocol.EscapeUnityRichText(shipHoldLine)}</color>\n");
+                    }
                     if (TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd))
                     {
                         sb.Append($"\n<color=#FFDD44><b>SUGGESTED CMD:</b></color> <color=#66EEAA>{MushProtocol.EscapeUnityRichText(sugCmd.Trim())}</color> ({MushProtocol.EscapeUnityRichText(sugLbl)})\n");
                     }
-                    if (!active.CanFinishNow && !active.ReadyToFinish &&
+                    if (!active.CanFinishNow && (!active.ReadyToFinish || needsRigRecovery) &&
                         TryGetSurfaceMiningStatusForQuest(active, out var dlgMining) &&
                         !IsMiningOreStowed(dlgMining))
                     {
@@ -3930,9 +3966,11 @@ namespace TacSim.UI
                             else
                                 sb.Append($"<color=#99B8CC>  {MushProtocol.EscapeUnityRichText(cp.Instructions)}</color>\n");
                         }
+                        bool jNeedsRigRecovery = false;
                         if (TryGetQuestHoldReadinessSummary(q, out string jHoldSummary, out bool jHoldReady))
                         {
-                            string holdCol = jHoldReady ? "#55EE99" : "#FFDD44";
+                            jNeedsRigRecovery = IsRecoverRigFirst(jHoldSummary);
+                            string holdCol = HoldReadinessColorHex(jHoldSummary, jHoldReady);
                             sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(jHoldSummary)}</b></color>");
                         }
                         if (TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out bool jPfReady))
@@ -3940,7 +3978,12 @@ namespace TacSim.UI
                             string pfCol = jPfReady ? "#55EE99" : "#FFD166";
                             sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(jPfSummary)}</b></color>");
                         }
-                        if (!q.CanFinishNow && !q.ReadyToFinish &&
+                        string jShipHoldLine = FormatLiveShipHoldTelemetryLine();
+                        if (!string.IsNullOrEmpty(jShipHoldLine))
+                        {
+                            sb.Append($"\n<color=#88AAC8>{MushProtocol.EscapeUnityRichText(jShipHoldLine)}</color>");
+                        }
+                        if (!q.CanFinishNow && (!q.ReadyToFinish || jNeedsRigRecovery) &&
                             TryGetSurfaceMiningStatusForQuest(q, out var jMining) &&
                             !IsMiningOreStowed(jMining))
                         {
