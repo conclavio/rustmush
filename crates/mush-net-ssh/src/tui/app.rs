@@ -6829,6 +6829,37 @@ impl TuiApp {
                                     })
                                     .add_modifier(Modifier::BOLD),
                             ));
+                            if !pf_ok {
+                                let port_hint =
+                                    vantage_port.or_else(|| self.port_walk.current_port_slug());
+                                let restock_opt = port_hint.and_then(|p| {
+                                    super::quests::QuestsSnapshot::origin_port_restock_need(
+                                        q, &st, p,
+                                    )
+                                });
+                                let restock_cue = if self.port_walk.is_aboard_ship()
+                                    && !self.port_walk.settled_pad()
+                                {
+                                    if let Some(ref r) = restock_opt {
+                                        format!("  |  Step ashore (+ship/leave) -> {}", r.room_name)
+                                    } else {
+                                        "  |  Step ashore (+ship/leave) to restock".to_string()
+                                    }
+                                } else if let Some(ref r) = restock_opt {
+                                    format!(
+                                        "  |  Restock {} at {} (+market/list)",
+                                        r.commodity_slug, r.room_name
+                                    )
+                                } else {
+                                    "  |  Buy cargo (+market/list)".to_string()
+                                };
+                                spans.push(Span::styled(
+                                    restock_cue,
+                                    Style::default()
+                                        .fg(Color::LightYellow)
+                                        .add_modifier(Modifier::BOLD),
+                                ));
+                            }
                         }
                     }
                 } else if let Some(ref m) = qm {
@@ -17618,6 +17649,101 @@ mod tests {
                 )
             }),
             "expected deferred Ready to turn in after ore stowed: {after_recover:?}"
+        );
+    }
+
+    #[test]
+    fn sky_chart_bar_shows_restock_desk_and_step_ashore_cue_when_preflight_blocked() {
+        let mut app = app();
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 12000,
+                        "stores_days": 0,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+                    "title": "Deliver Your Mined Ore to Market",
+                    "next_room_entry": "room.p11_service",
+                    "checkpoints": [{
+                        "id": "sell_carbon_ore",
+                        "title": "Sell 1t carbon_ore at Stickney Yards",
+                        "instructions": "Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore.",
+                        "room_entry": "room.p11_service",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }]
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(CHART_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "chart": {
+                    "vantage": { "port": "Ceres Freeport", "body": "ceres" },
+                    "bodies": [],
+                    "routes": []
+                }
+            }),
+        });
+        app.active = CHART_SCREEN;
+
+        let dump = |b: &ratatui::buffer::Buffer| -> String {
+            (0..b.area.height)
+                .map(|y| {
+                    (0..b.area.width)
+                        .map(|x| b[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let ashore_txt = dump(&painted(&mut app, 260, 28));
+        assert!(
+            ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
+            "expected Sky Chart restock desk cue:\n{ashore_txt}"
+        );
+
+        // Simulate aboard ship docked at Ceres -> flips to Step ashore (+ship/leave) -> Co-op Chandlery
+        app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
+            id: "#99".into(),
+            name: "Bridge".into(),
+            desc: mush_proto::RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "tacsim".into(),
+                serde_json::json!({
+                    "mode": "interior",
+                    "room": "bridge",
+                    "docked": true,
+                    "port": "ceres"
+                }),
+            )]),
+        }));
+        let aboard_txt = dump(&painted(&mut app, 260, 28));
+        assert!(
+            aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
+            "expected Sky Chart aboard-ship restock handoff:\n{aboard_txt}"
         );
     }
 }

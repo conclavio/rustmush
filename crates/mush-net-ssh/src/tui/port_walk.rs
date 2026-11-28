@@ -4799,7 +4799,14 @@ impl PortWalkState {
                     self.drawer = Some(PortDrawerKind::Trade);
                 }
                 Key::Char('l' | 'L') => {
-                    if self.aboard_ship && self.quest_arrived_at_destination() {
+                    let preflight_blocked = self.docked
+                        && !self.settled_pad
+                        && self
+                            .quest_sailing_preflight_readiness()
+                            .is_some_and(|pf| !pf.ready);
+                    if self.aboard_ship
+                        && (self.quest_arrived_at_destination() || preflight_blocked)
+                    {
                         out.commands.push("+ship/leave".to_string());
                         self.push_drawer_log("> +ship/leave".to_string());
                         self.drawer = None;
@@ -6829,6 +6836,45 @@ impl PortWalkState {
                             truncate_str(&msg, inner_w),
                             Style::default().fg(col).add_modifier(Modifier::BOLD),
                         )));
+                        if !pf.ready {
+                            let restock_line = if self.aboard_ship
+                                && self.docked
+                                && !self.settled_pad
+                            {
+                                if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
+                                {
+                                    Some(format!(
+                                        "[RESTOCK] Step ashore (l:+ship/leave) -> {slug} at {desk_name}"
+                                    ))
+                                } else if !pf.cargo_ok {
+                                    Some(format!(
+                                        "[RESTOCK] Step ashore (l:+ship/leave) -> buy {}",
+                                        pf.cargo_label
+                                    ))
+                                } else {
+                                    Some("[RESTOCK] Step ashore (l:+ship/leave) to restock".into())
+                                }
+                            } else if let Some((slug, _, desk_name)) =
+                                self.origin_port_restock_desk()
+                            {
+                                Some(format!("[RESTOCK] Buy {slug} at {desk_name} (b:Exchange)"))
+                            } else if !pf.cargo_ok {
+                                Some(format!(
+                                    "[RESTOCK] Buy {} before undocking (b:Exchange)",
+                                    pf.cargo_label
+                                ))
+                            } else {
+                                None
+                            };
+                            if let Some(rl) = restock_line {
+                                lines.push(Line::from(Span::styled(
+                                    truncate_str(&rl, inner_w),
+                                    Style::default()
+                                        .fg(Color::LightYellow)
+                                        .add_modifier(Modifier::BOLD),
+                                )));
+                            }
+                        }
                     }
                 };
                 if ore_stowed == Some(false)
@@ -13783,5 +13829,68 @@ mod tests {
             berth_hop.target_room_name.contains("Board Ship"),
             "expected Berth Gallery boarding route once stocked: {berth_hop:?}"
         );
+    }
+
+    #[test]
+    fn sailing_drawer_shows_restock_desk_and_step_ashore_hotkey_when_aboard_with_empty_stores() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut st = PortWalkState::new();
+        st.current_venue = Some("ceres".into());
+        st.aboard_ship = true;
+        st.docked = true;
+        st.settled_pad = false;
+        st.docked_port = Some("ceres".into());
+        st.stowage_loaded = true;
+        st.stowage.cargo_kg = 1000;
+        st.stowage.reaction_kg = 12_000;
+        st.stowage.max_reaction_kg = 80_000;
+        st.stowage.stores_days = 0;
+        st.stowage.max_stores_days = 120;
+        st.cargo_lots.push(CargoLotRow {
+            good_id: "tacsim:carbon_ore".into(),
+            good_name: "Carbon Ore".into(),
+            quantity: 1,
+        });
+        st.observe_quest_guidance(
+            Some(QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                ..QuestTradeNeed::default()
+            }),
+            Some(QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.drawer = Some(PortDrawerKind::Sailing);
+
+        let backend = TestBackend::new(120, 24);
+        let mut term = Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw");
+        let buf = term.backend().buffer();
+        let txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            txt.contains("[RESTOCK] Step ashore (l:+ship/leave) -> provisions at Co-op Chandlery"),
+            "expected Sailing drawer aboard-ship restock handoff:\n{txt}"
+        );
+
+        let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
+        assert_eq!(out.commands, vec!["+ship/leave"]);
+        assert!(st.drawer.is_none());
     }
 }
