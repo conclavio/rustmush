@@ -54,6 +54,16 @@
   );
   const nextOffer = $derived(q.nextGuidedOffer);
   const nextOfferDest = $derived(resolveNextGuidedOfferDestination(nextOffer, currentPort));
+  const nextOfferPreflight = $derived(
+    nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
+      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      : null,
+  );
+  const nextOfferRestockNeed = $derived(
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
+      : null,
+  );
 
   function questNeedsRigRecovery(item: ActiveQuestView | null | undefined): boolean {
     if (!item || !liveStowage) return false;
@@ -684,8 +694,28 @@
                 <p class="next-line">
                   No active quests. Speak with <strong>{nextOffer.giverLabel}</strong> in <em>{nextOffer.giverRoomName}</em> ({nextOffer.locationLabel}).
                 </p>
+                {#if nextOfferPreflight && nextOfferDest}
+                  <div
+                    class="hold-box"
+                    class:ready={nextOfferPreflight.ready}
+                    aria-label="next guided sailing preflight"
+                  >
+                    <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
+                    {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                    {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                  </div>
+                {/if}
                 {#if nextOfferDest || q.available.length > 0}
                   <div class="qcard-actions">
+                    {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                      <button
+                        type="button"
+                        class="btn sm primary"
+                        onclick={() => prefillAndClose("+ship/leave")}
+                      >
+                        Step Ashore (+ship/leave)
+                      </button>
+                    {/if}
                     {#if nextOfferDest}
                       <button
                         type="button"
@@ -990,8 +1020,28 @@
               <p class="next-line">
                 Speak with <strong>{nextOffer.giverLabel}</strong> in <em>{nextOffer.giverRoomName}</em> ({nextOffer.locationLabel}).
               </p>
+              {#if nextOfferPreflight && nextOfferDest}
+                <div
+                  class="hold-box"
+                  class:ready={nextOfferPreflight.ready}
+                  aria-label="next guided sailing preflight"
+                >
+                  <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
+                  {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                  {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+                </div>
+              {/if}
               {#if nextOfferDest || q.available.length > 0}
                 <div class="qcard-actions">
+                  {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                    <button
+                      type="button"
+                      class="btn sm primary"
+                      onclick={() => prefillAndClose("+ship/leave")}
+                    >
+                      Step Ashore (+ship/leave)
+                    </button>
+                  {/if}
                   {#if nextOfferDest}
                     <button
                       type="button"

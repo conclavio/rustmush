@@ -2364,4 +2364,86 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmdPad).toHaveBeenCalledWith("+tv/1 scan go");
     v3.unmount();
   });
+
+  it("shows live pre-flight readiness, restock desk cue, and 1-click Open Exchange in NPC Talk modal during Step 6 pre-mine", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Restock and scan a Ceres landing site",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan site", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    // 1. Talking to Rosalind right after Step 5 refit (0d provisions) -> [CHECK BEFORE UNDOCK] + Co-op Chandlery + Open Exchange button
+    const dryApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (dryApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (dryApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Belt surveyor",
+      isNpc: true,
+    };
+    (dryApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v1 = render(TacsimPortModals, { props: { app: dryApp, onCmd: vi.fn() } });
+    const status1 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status1.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(status1.textContent).toContain("→ Ceres Landing Site");
+    expect(status1.textContent).toContain("Restock provisions at Co-op Chandlery");
+    await fireEvent.click(screen.getByRole("button", { name: "Open Exchange" }));
+    expect(dryApp.tacsim.activeModal).toBe("trade");
+    v1.unmount();
+
+    // 2. Provisions stocked (10d) -> [PRE-FLIGHT OK] & Open Exchange button hidden
+    const okApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (okApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (okApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Belt surveyor",
+      isNpc: true,
+    };
+    (okApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v2 = render(TacsimPortModals, { props: { app: okApp, onCmd: vi.fn() } });
+    const status2 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status2.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(status2.textContent).not.toContain("Restock provisions");
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+    v2.unmount();
+  });
 });

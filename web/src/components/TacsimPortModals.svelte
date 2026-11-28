@@ -10,6 +10,7 @@
     evaluateQuestStowageReadiness,
     evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
+    extractActiveTradeNeed,
     extractSurfaceMiningPrepActions,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
@@ -19,6 +20,7 @@
     resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
     formatEscortPostCommand,
@@ -2068,6 +2070,26 @@
           !npcRecoverRig &&
           (npcQuestMarker?.marker === "turn_in" ||
             Boolean(npcActive?.canFinishNow || npcActive?.readyToFinish))}
+        {@const npcActiveDest =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? resolveQuestPreflightDestination(
+                npcActive,
+                currentVenueId,
+                Boolean(app.tacsim.ambient?.settledPad),
+              )
+            : null}
+        {@const npcActivePreflight =
+          npcActive && npcActiveDest
+            ? evaluateSailingPreflightReadiness(
+                npcActiveDest,
+                extractActiveTradeNeed([npcActive], npcActive.key),
+                npcStowage,
+              )
+            : null}
+        {@const npcActiveRestock =
+          npcActive && npcActivePreflight && !npcActivePreflight.ready
+            ? resolveOriginPortRestockNeed([npcActive], npcActive.key, npcStowage, currentVenueId)
+            : null}
         {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcOfferFirstStep = npcOffer?.checkpoints?.[0]?.title ?? ""}
         <header class="mhead">
@@ -2170,13 +2192,24 @@
               >
                 [!] Accept Now
               </button>
+            {:else if npcActiveRestock}
+              <button
+                type="button"
+                class="qbtn-gold"
+                onclick={() => (app.tacsim.activeModal = "trade")}
+              >
+                Open Exchange
+              </button>
             {/if}
           </div>
-          {#if npcActive && (npcActive.nextStep || npcActiveHold)}
+          {#if npcActive && (npcActive.nextStep || npcActiveHold || npcActivePreflight)}
             <div
               class="refit-check-strip"
               class:recover={npcRecoverRig}
-              class:ready={!npcRecoverRig && (npcTurnInUrgent || Boolean(npcActiveHold?.ready))}
+              class:ready={!npcRecoverRig &&
+                (npcTurnInUrgent ||
+                  Boolean(npcActiveHold?.ready) ||
+                  Boolean(npcActivePreflight?.ready && !npcActiveHold))}
               role="status"
               aria-label="npc quest status"
             >
@@ -2186,6 +2219,14 @@
               {#if npcActiveHold}
                 <span class="qtag">{npcActiveHold.tag}</span>
                 <span>{npcActiveHold.text}</span>
+              {/if}
+              {#if npcActivePreflight && npcActiveDest}
+                <span class="qtag">
+                  {#if npcActivePreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if}
+                </span>
+                <span>
+                  Fuel {npcActivePreflight.propellantTonnes}t · Provisions {npcActivePreflight.provisionsDays}d → {npcActiveDest.portLabel}{#if npcActiveRestock}{" "}· Restock {npcActiveRestock.commoditySlug} at {npcActiveRestock.roomName}{/if}
+                </span>
               {/if}
             </div>
           {:else if npcOffer && (npcOfferFirstStep || npcOffer.rewardSummary)}

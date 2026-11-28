@@ -1161,4 +1161,53 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(onCmd).toHaveBeenCalledWith("+quest/finish #31=tok6");
     dlgReady.unmount();
   });
+
+  it("shows between-steps off-port preflight readiness and Step Ashore CTA on Quest Log Active and Completed tabs", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [],
+      available: [],
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+    });
+    const focusComposer = vi.fn();
+    const makeApp = (storesDays: number, aboard: boolean) =>
+      ({
+        quests,
+        tacsim: {
+          isAboardShip: aboard,
+          ambient: {
+            port: "ceres",
+            docked: aboard,
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 0,
+              propellantKg: 12_000,
+              provisionsCrewDays: storesDays,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer,
+      }) as unknown as GameApp;
+
+    // 1. Active tab while aboard docked at Ceres with 0d provisions -> [CHECK BEFORE UNDOCK] + Step Ashore CTA
+    quests.openLog("active");
+    const vActive = render(QuestDialogModal, { app: makeApp(0, true), onCmd: vi.fn() });
+    const pfActive = screen.getByLabelText("next guided sailing preflight");
+    expect(pfActive.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfActive.textContent).toContain("→ Stickney Yards");
+    expect(pfActive.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+    vActive.unmount();
+
+    // 2. Completed tab while ashore at Ceres with 0d provisions -> Restock provisions at Co-op Chandlery
+    quests.openLog("completed");
+    const vDone = render(QuestDialogModal, { app: makeApp(0, false), onCmd: vi.fn() });
+    const pfDone = screen.getByLabelText("next guided sailing preflight");
+    expect(pfDone.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfDone.textContent).toContain("Restock provisions at Co-op Chandlery");
+    vDone.unmount();
+  });
 });
