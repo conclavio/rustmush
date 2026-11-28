@@ -3,7 +3,7 @@
     "id": "tacsim.quests.guided_onboarding",
     "version": 1,
     "kind": "campaign_seed",
-    "digest": "12d9bd4653ee9defad6aeca917e3dcc8f4e55f5283fa1a41819aa50328572be9",
+    "digest": "ef76b1fe2ccf40a4fe5e3c70d823b045ebb2feee0a1bd801249fa7f6f8385c85",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 4 }
@@ -154,7 +154,7 @@
             "title": "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
             "room_pack": "neighborhood.stickney_yards",
             "room_entry": "room.p07_receiving",
-            "instructions": "At Ceres Exchange Hall, buy at least 5 tonnes of metals (+market/list, +market/quote, +market/accept). Check +ship/plan stickney to confirm fuel and provisions, board your ship at the Berth Gallery, and launch with +ship/depart stickney. After docking at Stickney Yards, go to the Receiving Counter (room.p07_receiving), sell at least 5 tonnes of metals (+market/sell), verify with +quest/check Jonas, and turn in with +quest/finish Jonas.",
+            "instructions": "At Ceres Exchange Hall, buy at least 5 tonnes of metals (+market/list, +market/quote, +market/accept). Check +ship/plan stickney to confirm fuel and provisions, board your ship at the Berth Gallery, and launch with +ship/undock stickney. After docking at Stickney Yards, go to the Receiving Counter (room.p07_receiving), sell at least 5 tonnes of metals (+market/sell), verify with +quest/check Jonas, and turn in with +quest/finish Jonas.",
             "objective": {
               "kind": "trade",
               "origin": "ceres",
@@ -192,7 +192,7 @@
             "title": "Haul 2 tonnes of industrial parts from Stickney back to Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Service Counter or Materials Exchange, buy at least 2 tonnes of industrial_parts (+market/list, +market/quote, +market/accept). Check +ship/plan ceres and top up provisions or propellant if needed, then depart with +ship/depart ceres. Back at Ceres Freeport, sell at least 2 tonnes of industrial_parts at the Co-op Chandlery (room.c08_chandlery), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, buy at least 2 tonnes of industrial_parts (+market/list, +market/quote, +market/accept). Check +ship/plan ceres and top up provisions or propellant if needed, then depart with +ship/undock ceres. Back at Ceres Freeport, sell at least 2 tonnes of industrial_parts at the Co-op Chandlery (room.c08_chandlery), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
             "objective": {
               "kind": "trade",
               "origin": "stickney",
@@ -262,7 +262,7 @@
             "title": "Complete a surface scan at a Ceres landing site",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "Ensure you hold a prospecting license and a leased rig (+help mining). Use +chart/ground to pick a landing site, fly there (+ship/plan and +ship/depart), and run +tv/1 scan then +tv/1 scan go to map nearby mineral readings. Return to Ceres Exchange Hall (or check at Qureshi's desk) with +quest/check Rosalind.",
+            "instructions": "Ensure you hold a prospecting license and a leased rig (+help mining). Use +chart/ground to pick a landing site, fly there (+ship/plan and +ship/undock), and run +tv/1 scan then +tv/1 scan go to map nearby mineral readings. Return to Ceres Exchange Hall (or check at Qureshi's desk) with +quest/check Rosalind.",
             "objective": {
               "kind": "survey",
               "mode": "scan"

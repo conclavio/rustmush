@@ -863,7 +863,7 @@ namespace TacSim.Net
                 {
                     var whoList = MushProtocol.ParseWhoEntries(d);
                     OnWhoReceived?.Invoke(whoList);
-                    if (whoList.Count > 0 || (d != null && d.IsObject && (d["entries"].IsArray || d["players"].IsArray)))
+                    if (whoList.Count > 0 || (d != null && (d.IsArray || (d.IsObject && (d["entries"].IsArray || d["players"].IsArray)))))
                     {
                         var names = new List<string>(whoList.Count);
                         for (int i = 0; i < whoList.Count; i++)

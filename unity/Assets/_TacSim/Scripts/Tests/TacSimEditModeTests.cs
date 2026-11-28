@@ -5523,10 +5523,10 @@ namespace TacSim.Tests
 
                     ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{
                         ""seq"": 1, ""t"": ""who"",
-                        ""d"": { ""entries"": [
+                        ""d"": [
                             { ""name"": ""Kira"", ""alias"": ""KR"", ""idle_s"": 12, ""conn_s"": 720, ""doing"": ""Hauling volatiles"" },
                             { ""name"": ""Soren"", ""idle_s"": 90, ""conn_s"": 3600 }
-                        ] }
+                        ]
                     }"));
                     ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{
                         ""seq"": 2, ""t"": ""mail_notice"", ""d"": { ""unread"": 3 }
@@ -14540,7 +14540,8 @@ namespace TacSim.Tests
                 var onRoom = typeof(TacSimGameCoordinator).GetMethod("HandleServerRoomView", flags);
                 Assert.IsNotNull(onRoom);
 
-                // Ilse has 3 distinct quest markers -> 3D [E] subtitle must carry (+2 more)
+                // The server sends one marker per NPC with the total in `quest_count`
+                // (crates/tacsim/src/quest/panel.rs): 3 turn-ins -> 3D [E] subtitle carries (+2 more)
                 onRoom.Invoke(coord, new object[]
                 {
                     MushProtocol.ParseRoomView(JsonNode.Parse(@"{
@@ -14550,9 +14551,7 @@ namespace TacSim.Tests
                             ""atlas"": { ""pack"": ""neighborhood.ceres_freeport"", ""entry"": ""room.c05_registry"" },
                             ""npcs"": [""#50""],
                             ""quest_markers"": [
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"", ""quest_key"": ""q.active"", ""quest_title"": ""Active Check"" },
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""available"", ""symbol"": ""!"", ""quest_key"": ""q.next"", ""quest_title"": ""Locker & Tanks"" },
-                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"" }
+                                { ""npc_id"": ""#50"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""turn_in"", ""symbol"": ""?"", ""quest_key"": ""q.turnin"", ""quest_title"": ""First Papers at the Registry"", ""quest_count"": 3 }
                             ]
                         }
                     }"))

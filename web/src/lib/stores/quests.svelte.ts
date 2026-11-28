@@ -953,12 +953,14 @@ export function normalizeGoodSlug(raw: string): string {
 
 export function matchesQuestTradeRow(
   need: QuestTradeNeed | null,
-  row: { goodCode?: string; itemName?: string },
+  row: { goodId?: string; itemName?: string },
   isBid: boolean,
 ): boolean {
   if (!need) return false;
   if (isBid ? !need.wantsSell : !need.wantsBuy) return false;
-  const code = row.goodCode ? normalizeGoodSlug(row.goodCode) : "";
+  // Real `PortListingRow`s carry `goodId` (lib/tacsim/trade.ts); `itemName` is the server's
+  // display label ("reaction mass" for propellant) and only a fallback.
+  const code = row.goodId ? normalizeGoodSlug(row.goodId) : "";
   if (code && code === need.commoditySlug) return true;
   const item = row.itemName ? normalizeGoodSlug(row.itemName) : "";
   return Boolean(item && item === need.commoditySlug);
@@ -1111,8 +1113,8 @@ export function resolveContextualTradeNeed(
       }
     | null
     | undefined,
-  asks: ReadonlyArray<{ goodCode?: string; itemName?: string }> = [],
-  bids: ReadonlyArray<{ goodCode?: string; itemName?: string }> = [],
+  asks: ReadonlyArray<{ goodId?: string; itemName?: string }> = [],
+  bids: ReadonlyArray<{ goodId?: string; itemName?: string }> = [],
 ): QuestTradeNeed | null {
   if (needs.length === 0) return null;
 

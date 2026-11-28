@@ -204,14 +204,14 @@ describe("QuestsStore", () => {
     expect(
       matchesQuestTradeRow(
         store.activeTradeNeed,
-        { goodCode: "tacsim:provisions", itemName: "Provisions" },
+        { goodId: "tacsim:provisions", itemName: "Provisions" },
         false,
       ),
     ).toBe(true);
     expect(
       matchesQuestTradeRow(
         store.activeTradeNeed,
-        { goodCode: "tacsim:provisions", itemName: "Provisions" },
+        { goodId: "tacsim:provisions", itemName: "Provisions" },
         true,
       ),
     ).toBe(false);
@@ -963,7 +963,7 @@ describe("QuestsStore", () => {
     const atExchange = resolveContextualTradeNeed(
       needs,
       { propellantKg: 0, provisionsCrewDays: 0, cargoLines: [] },
-      [{ goodCode: "tacsim:propellant", itemName: "Propellant" }],
+      [{ goodId: "tacsim:propellant", itemName: "reaction mass" }],
       [],
     );
     expect(atExchange?.commoditySlug).toBe("propellant");
