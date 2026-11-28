@@ -2525,6 +2525,11 @@ impl TuiApp {
                                     "[QUEST]{step_tag} Turn-in ready here: {}",
                                     sanitize(&view.name)
                                 )
+                            } else if needs_rig_recovery {
+                                format!(
+                                    "[QUEST]{step_tag} Recover Rig here: {} (+tv/1 recover go)",
+                                    sanitize(&view.name)
+                                )
                             } else {
                                 format!(
                                     "[QUEST]{step_tag} Arrived at objective: {}",
@@ -2590,7 +2595,10 @@ impl TuiApp {
                         self.quests_overlay.clamp_selection(&self.quests_snap);
                         self.quests_overlay.sync_tracked_for(&self.quests_snap);
                         self.sync_port_walk_quest_state();
-                        let milestones = self.quest_milestones.observe(&self.quests_snap);
+                        let stowage = self.port_walk.quest_stowage_telemetry();
+                        let milestones = self
+                            .quest_milestones
+                            .observe_with_stowage(&self.quests_snap, stowage.as_ref());
                         for m in &milestones {
                             self.push_local_line(&m.notice_text());
                         }
@@ -2599,6 +2607,7 @@ impl TuiApp {
                                 QuestMilestoneKind::Completed => "drive_arrived",
                                 QuestMilestoneKind::Accepted
                                 | QuestMilestoneKind::Checkpoint
+                                | QuestMilestoneKind::RecoverRig
                                 | QuestMilestoneKind::Ready
                                 | QuestMilestoneKind::Abandoned => "power_online",
                             };
@@ -2620,6 +2629,16 @@ impl TuiApp {
                     if *kind == PanelFrameKind::Keyframe {
                         let q = self.port_walk.observe_port_trade(data, Instant::now());
                         self.sync_port_walk_quest_state();
+                        let stowage = self.port_walk.quest_stowage_telemetry();
+                        let milestones = self
+                            .quest_milestones
+                            .observe_stowage(&self.quests_snap, stowage.as_ref());
+                        for m in &milestones {
+                            self.push_local_line(&m.notice_text());
+                        }
+                        if !milestones.is_empty() {
+                            self.sounds.play("power_online", Instant::now());
+                        }
                         queries.extend(q);
                         queries.extend(self.port_walk.drain_pack_queries(&self.manifest.panels));
                         if self.pixel.kind() == PictureKind::StationWalk {
@@ -17434,5 +17453,165 @@ mod tests {
         );
         let ready_buf = draw_palette_buf(&app);
         assert_eq!(find_fg(&ready_buf, "[?] Complete:"), Some(Color::Green));
+    }
+
+    #[test]
+    fn step6_milestones_and_exchange_arrival_guard_until_port_trade_stows_ore() {
+        let mut app = app();
+        let quest_lines = |app: &TuiApp| -> Vec<String> {
+            app.scrollback
+                .iter()
+                .map(|e| {
+                    e.body
+                        .iter()
+                        .map(|sp| sp.content.as_ref())
+                        .collect::<String>()
+                })
+                .filter(|l| l.contains("[QUEST]"))
+                .collect()
+        };
+        // 1. Hydrate with empty ship hold & Step 6 active (not yet mined)
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "turn_in_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.c07_exchange",
+                    "next_room_name": "Exchange Hall",
+                    "next_step": "Mine 1t carbon_ore",
+                    "ready_to_finish": false,
+                    "can_finish_now": false,
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": false, "live_ready": false }
+                    ]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        let initial_quest_lines = quest_lines(&app);
+        assert!(initial_quest_lines.is_empty(), "{initial_quest_lines:?}");
+
+        // 2. Step 6 mine_carbon_ore + ready_to_finish flips while 0t ore stowed -> Recover Rig First, NOT Ready to turn in
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "turn_in_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.c07_exchange",
+                    "next_room_name": "Exchange Hall",
+                    "next_step": "Recover rig and report back",
+                    "ready_to_finish": true,
+                    "can_finish_now": true,
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                    ]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        let after_mine = quest_lines(&app);
+        assert!(
+            after_mine.iter().any(|l| {
+                l.contains(
+                    "[QUEST] [Step 6/7] Recover Rig First [!]: Scan, Sound, and Mine a Landing Site (+tv/1 recover go)",
+                )
+            }),
+            "expected Recover Rig First milestone: {after_mine:?}"
+        );
+        assert!(
+            !after_mine.iter().any(|l| l.contains("Ready to turn in:")),
+            "must suppress premature Ready to turn in: {after_mine:?}"
+        );
+
+        // 3. Walking into Exchange Hall while 0t ore stowed emits Recover Rig here, NOT Turn-in ready here
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#10".into(),
+            name: "Registry & Co-op Desk".into(),
+            desc: RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                SmolStr::new_static("atlas"),
+                serde_json::json!({ "pack": "neighborhood.ceres_freeport", "entry": "room.c05_registry" }),
+            )]),
+        }));
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#12".into(),
+            name: "Exchange Hall".into(),
+            desc: RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                SmolStr::new_static("atlas"),
+                serde_json::json!({ "pack": "neighborhood.ceres_freeport", "entry": "room.c07_exchange" }),
+            )]),
+        }));
+        let after_walk = quest_lines(&app);
+        assert!(
+            after_walk.iter().any(|l| {
+                l.contains("[QUEST] [Step 6/7] Recover Rig here: Exchange Hall (+tv/1 recover go)")
+            }),
+            "expected Recover Rig here on Exchange arrival: {after_walk:?}"
+        );
+        assert!(
+            !after_walk.iter().any(|l| l.contains("Turn-in ready here:")),
+            "must not announce premature Turn-in ready here: {after_walk:?}"
+        );
+
+        // 4. Live port.trade stows 1t carbon_ore -> deferred Ready to turn in milestone fires immediately
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        let after_recover = quest_lines(&app);
+        assert!(
+            after_recover.iter().any(|l| {
+                l.contains(
+                    "[QUEST] [Step 6/7] Ready to turn in: Scan, Sound, and Mine a Landing Site -> Rosalind Qureshi-Mbeki (Exchange Hall)",
+                )
+            }),
+            "expected deferred Ready to turn in after ore stowed: {after_recover:?}"
+        );
     }
 }

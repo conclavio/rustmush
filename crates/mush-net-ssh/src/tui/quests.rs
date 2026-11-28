@@ -465,6 +465,7 @@ pub const GUIDED_TOUR_KEYS: [&str; 7] = [
 pub enum QuestMilestoneKind {
     Accepted,
     Checkpoint,
+    RecoverRig,
     Ready,
     Completed,
     Abandoned,
@@ -492,6 +493,13 @@ impl QuestMilestone {
             QuestMilestoneKind::Checkpoint => {
                 let step = self.detail.as_deref().unwrap_or(&self.title);
                 format!("[QUEST]{step_tag} Objective Complete: {step}")
+            }
+            QuestMilestoneKind::RecoverRig => {
+                let cmd = self.detail.as_deref().unwrap_or("+tv/1 recover go");
+                format!(
+                    "[QUEST]{step_tag} Recover Rig First [!]: {} ({cmd})",
+                    self.title
+                )
             }
             QuestMilestoneKind::Ready => match self.detail.as_deref() {
                 Some(who) if !who.is_empty() => {
@@ -541,6 +549,7 @@ pub struct QuestMilestoneTracker {
     hydrated: bool,
     seen_active: HashSet<String>,
     seen_active_meta: BTreeMap<String, (String, bool, String)>,
+    seen_recover_rig: HashSet<String>,
     seen_ready: HashSet<String>,
     seen_checkpoints: HashSet<String>,
     seen_completed: HashSet<String>,
@@ -552,6 +561,7 @@ impl QuestMilestoneTracker {
         self.hydrated = false;
         self.seen_active.clear();
         self.seen_active_meta.clear();
+        self.seen_recover_rig.clear();
         self.seen_ready.clear();
         self.seen_checkpoints.clear();
         self.seen_completed.clear();
@@ -559,6 +569,14 @@ impl QuestMilestoneTracker {
     }
 
     pub fn observe(&mut self, snap: &QuestsSnapshot) -> Vec<QuestMilestone> {
+        self.observe_with_stowage(snap, None)
+    }
+
+    pub fn observe_with_stowage(
+        &mut self,
+        snap: &QuestsSnapshot,
+        stowage: Option<&QuestStowageTelemetry>,
+    ) -> Vec<QuestMilestone> {
         let mut out = Vec::new();
         let current_active_keys: HashSet<&str> =
             snap.active.iter().map(|q| q.key.as_str()).collect();
@@ -572,18 +590,34 @@ impl QuestMilestoneTracker {
                 .position(|&k| k == key)
                 .map(|idx| idx + 1)
         };
+        let needs_recovery = |q: &ActiveQuest| -> bool {
+            stowage
+                .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
+                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+        };
 
         if self.hydrated {
             for q in &snap.active {
                 let was_active = self.seen_active.contains(&q.key);
-                let is_ready = q.ready_to_finish || q.can_finish_now;
+                let needs_rec = needs_recovery(q);
+                let is_ready = (q.ready_to_finish || q.can_finish_now) && !needs_rec;
                 let became_ready = is_ready && !self.seen_ready.contains(&q.key);
+                let became_recover = needs_rec && !self.seen_recover_rig.contains(&q.key);
                 let step = step_of(&q.key);
                 if !was_active {
                     out.push(QuestMilestone {
                         kind: QuestMilestoneKind::Accepted,
                         title: q.title.clone(),
                         detail: None,
+                        step,
+                        tour_all_done: false,
+                        restartable: false,
+                    });
+                } else if became_recover {
+                    out.push(QuestMilestone {
+                        kind: QuestMilestoneKind::RecoverRig,
+                        title: q.title.clone(),
+                        detail: Some("+tv/1 recover go".to_string()),
                         step,
                         tour_all_done: false,
                         restartable: false,
@@ -701,6 +735,7 @@ impl QuestMilestoneTracker {
         self.hydrated = true;
         self.seen_active.clear();
         self.seen_active_meta.clear();
+        self.seen_recover_rig.clear();
         self.seen_ready.clear();
         self.seen_checkpoints.clear();
         for q in &snap.active {
@@ -709,7 +744,10 @@ impl QuestMilestoneTracker {
                 q.key.clone(),
                 (q.title.clone(), q.allow_restart, q.giver_name.clone()),
             );
-            if q.ready_to_finish || q.can_finish_now {
+            let needs_rec = needs_recovery(q);
+            if needs_rec {
+                self.seen_recover_rig.insert(q.key.clone());
+            } else if q.ready_to_finish || q.can_finish_now {
                 self.seen_ready.insert(q.key.clone());
             }
             for cp in &q.checkpoints {
@@ -724,6 +762,57 @@ impl QuestMilestoneTracker {
             self.seen_completed.insert(c.key.clone());
         }
         self.seen_tour_all_done = tour_all_done;
+        out
+    }
+
+    /// Re-evaluates deferred Step 6 readiness when live ship stowage updates (e.g. after
+    /// `+tv/1 recover go` puts `1t carbon_ore` into the hold), firing the deferred `Ready`
+    /// milestone immediately without waiting for another quest keyframe.
+    pub fn observe_stowage(
+        &mut self,
+        snap: &QuestsSnapshot,
+        stowage: Option<&QuestStowageTelemetry>,
+    ) -> Vec<QuestMilestone> {
+        let mut out = Vec::new();
+        let Some(st) = stowage else {
+            return out;
+        };
+        if !self.hydrated || snap.active.is_empty() {
+            return out;
+        }
+        let step_of = |key: &str| {
+            GUIDED_TOUR_KEYS
+                .iter()
+                .position(|&k| k == key)
+                .map(|idx| idx + 1)
+        };
+        for q in &snap.active {
+            let needs_rec = QuestsSnapshot::hold_readiness_line_for(q, st)
+                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
+            if needs_rec {
+                self.seen_recover_rig.insert(q.key.clone());
+            } else {
+                self.seen_recover_rig.remove(&q.key);
+                if (q.ready_to_finish || q.can_finish_now) && !self.seen_ready.contains(&q.key) {
+                    self.seen_ready.insert(q.key.clone());
+                    let turn_in_detail = if q.turn_in_name.is_empty() {
+                        None
+                    } else if q.next_room_name.is_empty() {
+                        Some(q.turn_in_name.clone())
+                    } else {
+                        Some(format!("{} ({})", q.turn_in_name, q.next_room_name))
+                    };
+                    out.push(QuestMilestone {
+                        kind: QuestMilestoneKind::Ready,
+                        title: q.title.clone(),
+                        detail: turn_in_detail,
+                        step: step_of(&q.key),
+                        tour_all_done: false,
+                        restartable: false,
+                    });
+                }
+            }
+        }
         out
     }
 }
@@ -1575,6 +1664,16 @@ impl QuestsSnapshot {
     /// Render a compact, color-coded 7-step Guided Corridor Tour roadmap line for the F11 overlay.
     #[must_use]
     pub fn render_guided_tour_roadmap_line(&self) -> Option<Line<'static>> {
+        self.render_guided_tour_roadmap_line_with_stowage(None)
+    }
+
+    /// Live-stowage-aware variant of [`Self::render_guided_tour_roadmap_line`] that guards
+    /// Step 6 (`[RECOVER RIG FIRST]`) with bold `LightRed` `[!]` instead of premature green `[?]`.
+    #[must_use]
+    pub fn render_guided_tour_roadmap_line_with_stowage(
+        &self,
+        stowage: Option<&QuestStowageTelemetry>,
+    ) -> Option<Line<'static>> {
         self.guided_tour_progress()?;
         let steps = self.guided_tour_roadmap();
         let mut spans: Vec<Span<'static>> = Vec::with_capacity(steps.len() * 2);
@@ -1582,8 +1681,22 @@ impl QuestsSnapshot {
             if idx > 0 {
                 spans.push(Span::raw("  "));
             }
+            let recover_rig_first = s.status == GuidedTourStepStatus::Active
+                && stowage.is_some_and(|st| {
+                    self.active.iter().any(|q| {
+                        q.key == s.key
+                            && Self::hold_readiness_line_for(q, st)
+                                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"))
+                    })
+                });
             let (badge, style) = match s.status {
                 GuidedTourStepStatus::Completed => ("[x]", Style::default().fg(Color::Green)),
+                GuidedTourStepStatus::Active if recover_rig_first => (
+                    "[!]",
+                    Style::default()
+                        .fg(Color::LightRed)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 GuidedTourStepStatus::Active => {
                     let mark = if s.ready_to_turn_in { "[?]" } else { "[>]" };
                     let color = if s.ready_to_turn_in {
@@ -3276,7 +3389,7 @@ pub fn render_quest_sheet_lines_full(
                 .add_modifier(Modifier::BOLD),
         )),
     ];
-    if let Some(mut roadmap_line) = snap.render_guided_tour_roadmap_line() {
+    if let Some(mut roadmap_line) = snap.render_guided_tour_roadmap_line_with_stowage(stowage) {
         roadmap_line.spans.insert(0, Span::raw("  "));
         lines.push(roadmap_line);
     }
@@ -3655,7 +3768,8 @@ pub fn render_quest_overlay_full(
     }
     f.render_widget(Paragraph::new(Line::from(tab_spans)), chunks[0]);
 
-    let body_area = if let Some(roadmap_line) = snap.render_guided_tour_roadmap_line()
+    let body_area = if let Some(roadmap_line) =
+        snap.render_guided_tour_roadmap_line_with_stowage(stowage)
         && chunks[1].height >= 9
     {
         let body_chunks = Layout::default()
@@ -7962,5 +8076,100 @@ mod tests {
             "{ready_txt}"
         );
         assert!(!ready_txt.contains("[RECOVER RIG FIRST]"), "{ready_txt}");
+    }
+
+    #[test]
+    fn milestone_tracker_defers_step6_ready_until_ore_stowed_and_roadmap_guards_badge() {
+        let mut tracker = QuestMilestoneTracker::default();
+        let empty_hold = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let ore_hold = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+        let pre_mine = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[5],
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "turn_in_name": "Rosalind Qureshi-Mbeki",
+                "next_room_name": "Exchange Hall",
+                "ready_to_finish": false,
+                "can_finish_now": false,
+                "checkpoints": [
+                    { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": false, "live_ready": false }
+                ]
+            }],
+            "available": [],
+            "completed": []
+        }));
+        assert!(
+            tracker
+                .observe_with_stowage(&pre_mine, Some(&empty_hold))
+                .is_empty()
+        );
+
+        let mined_unrecovered = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[5],
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "turn_in_name": "Rosalind Qureshi-Mbeki",
+                "next_room_name": "Exchange Hall",
+                "ready_to_finish": true,
+                "can_finish_now": true,
+                "checkpoints": [
+                    { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                ]
+            }],
+            "available": [],
+            "completed": []
+        }));
+        let m1 = tracker.observe_with_stowage(&mined_unrecovered, Some(&empty_hold));
+        assert_eq!(m1.len(), 1);
+        assert_eq!(m1[0].kind, QuestMilestoneKind::RecoverRig);
+        assert!(
+            m1[0]
+                .notice_text()
+                .contains("[QUEST] [Step 6/7] Recover Rig First [!]:"),
+            "{}",
+            m1[0].notice_text()
+        );
+
+        // Roadmap renders bold LightRed [!] 6. Surface Mining instead of premature green [?]
+        let roadmap_blocked = mined_unrecovered
+            .render_guided_tour_roadmap_line_with_stowage(Some(&empty_hold))
+            .expect("roadmap");
+        assert!(
+            roadmap_blocked.spans.iter().any(|s| {
+                s.content.contains("[!] 6. Surface Mining") && s.style.fg == Some(Color::LightRed)
+            }),
+            "{roadmap_blocked:?}"
+        );
+
+        // Once 1t carbon_ore enters hold -> observe_stowage fires deferred Ready & roadmap flips to green [?]
+        let m2 = tracker.observe_stowage(&mined_unrecovered, Some(&ore_hold));
+        assert_eq!(m2.len(), 1);
+        assert_eq!(m2[0].kind, QuestMilestoneKind::Ready);
+        assert!(
+            m2[0].notice_text().contains("Ready to turn in:"),
+            "{}",
+            m2[0].notice_text()
+        );
+        let roadmap_ready = mined_unrecovered
+            .render_guided_tour_roadmap_line_with_stowage(Some(&ore_hold))
+            .expect("roadmap");
+        assert!(
+            roadmap_ready.spans.iter().any(|s| {
+                s.content.contains("[?] 6. Surface Mining") && s.style.fg == Some(Color::Green)
+            }),
+            "{roadmap_ready:?}"
+        );
     }
 }
