@@ -605,10 +605,14 @@ export function resolveOriginPortRestockNeed(
 
   const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return null;
-  if (extractActiveSurfaceMiningStatus([tracked], tracked.key)) return null;
-
-  const dest = extractActiveDestinationPort([tracked], tracked.key);
-  if (!dest || dest.portId === portSlug) return null;
+  const mining = extractActiveSurfaceMiningStatus([tracked], tracked.key);
+  if (mining) {
+    // Post-mine surface expeditions never interrupt return/turn-in at Ceres.
+    if (mining.mineDone) return null;
+  } else {
+    const dest = extractActiveDestinationPort([tracked], tracked.key);
+    if (!dest || dest.portId === portSlug) return null;
+  }
 
   const normalizedStowage = {
     propellantKg: stowage.propellantKg,
@@ -1073,6 +1077,19 @@ export function extractQuestSuggestedAction(
   if (textLow.includes("+coop/enroll") || idLow.includes("enroll_coop")) {
     return { label: "Enroll Co-op", command: "+coop/enroll " };
   }
+  const preMining = extractActiveSurfaceMiningStatus([quest], quest.key);
+  if (preMining && !preMining.mineDone && stowage && currentPort) {
+    const restock = resolveOriginPortRestockNeed([quest], quest.key, stowage, currentPort);
+    if (restock) {
+      return {
+        label:
+          restock.commoditySlug === "provisions"
+            ? "Stock Provisions (+market/list)"
+            : "Stock Propellant (+market/list)",
+        command: "+market/list",
+      };
+    }
+  }
   if (idLow.includes("scan") || textLow.includes("scan go")) {
     return { label: "Scan Site", command: "+tv/1 scan go" };
   }
@@ -1427,11 +1444,23 @@ export function inferStationPortFromRoomEntry(
 export function needsSurfaceExpeditionBoarding(
   active: readonly ActiveQuestView[],
   trackedKey: string | null,
+  stowage?:
+    | {
+        propellantKg: number;
+        provisionsCrewDays: number;
+        cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+      }
+    | null,
+  currentPort?: string | null,
 ): boolean {
   const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return false;
   const mining = extractActiveSurfaceMiningStatus([tracked], tracked.key);
-  return mining !== null && !mining.mineDone;
+  if (mining === null || mining.mineDone) return false;
+  if (stowage && currentPort && resolveOriginPortRestockNeed([tracked], tracked.key, stowage, currentPort)) {
+    return false;
+  }
+  return true;
 }
 
 const CORRIDOR_STATION_PORTS = ["ceres", "stickney", "luna", "deimos", "titan"] as const;
@@ -1499,6 +1528,17 @@ export function resolveQuestShipTargetCompartment(
   }
   if (mining) {
     if (!mining.mineDone) {
+      // Docked at a station with empty provisions or propellant after Step 5 refit ->
+      // cycle ashore first to restock before undocking for a Ceres landing site.
+      if (
+        tracked &&
+        dockedNorm &&
+        !settledPad &&
+        stowage &&
+        resolveOriginPortRestockNeed(trackedOnly, tracked.key, stowage, dockedNorm)
+      ) {
+        return "airlock";
+      }
       // Docked inside an orbital station berth -> head to Bridge to undock and land at a surface site;
       // once settled on a surface landing pad (or when station-docked is unset) -> head to Vehicle Bay.
       return dockedNorm && !settledPad ? "bridge" : "bay";

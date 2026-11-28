@@ -106,7 +106,12 @@
       quests.trackedKey,
       liveStowage,
     );
-    const needsShipExpedition = needsSurfaceExpeditionBoarding(quests.active, quests.trackedKey);
+    const needsShipExpedition = needsSurfaceExpeditionBoarding(
+      quests.active,
+      quests.trackedKey,
+      liveStowage,
+      currentPort,
+    );
     return computeNextQuestExitBreadcrumb(
       tacsim.stationPack,
       currentEntry,

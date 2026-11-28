@@ -214,7 +214,7 @@
       pack,
       rawTarget,
       needsOriginPortProcurement(quests.active, quests.trackedKey, liveStowage),
-      needsSurfaceExpeditionBoarding(quests.active, quests.trackedKey),
+      needsSurfaceExpeditionBoarding(quests.active, quests.trackedKey, liveStowage, currentPort),
     );
     return resolved?.roomEntry ?? null;
   });

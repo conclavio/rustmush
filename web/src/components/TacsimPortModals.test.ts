@@ -2129,4 +2129,75 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(leaveBtn);
     expect(onCmd).toHaveBeenCalledWith("+ship/leave");
   });
+
+  it("highlights Step 6 pre-expedition [RESTOCK] banner, gauges, and asks when stores are empty at Ceres", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.asks = [
+      {
+        listingId: 201,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Metals",
+        vendorName: "Freeport",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 2000,
+        unitPriceText: "20 cr",
+        funded: true,
+      },
+      {
+        listingId: 202,
+        side: "ask",
+        goodId: "tacsim:provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Co-op Chandlery",
+        venue: "ceres",
+        quantity: 40,
+        unit: "d",
+        unitPriceMinor: 1000,
+        unitPriceText: "10 cr",
+        funded: true,
+      },
+    ];
+    const { container } = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const banner = screen.getByRole("status", { name: "active quest expedition restock" });
+    expect(banner.textContent).toContain("[RESTOCK] Step 6/7");
+    expect(banner.textContent).toContain("BUY PROVISIONS");
+    expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
+    const firstAskRow = container.querySelector(".tcol .rows .lrow");
+    expect(firstAskRow?.classList.contains("quest-match")).toBe(true);
+    expect(firstAskRow?.textContent).toContain("[RESTOCK]");
+    expect(firstAskRow?.textContent).toContain("Voyage Provisions");
+  });
 });

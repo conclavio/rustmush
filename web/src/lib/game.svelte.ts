@@ -972,7 +972,12 @@ export class GameApp {
             this.tacsim.stationPack,
             objRoom || null,
             needsOriginPortProcurement(this.quests.active, this.quests.trackedKey, liveStowage),
-            needsSurfaceExpeditionBoarding(this.quests.active, this.quests.trackedKey),
+            needsSurfaceExpeditionBoarding(
+              this.quests.active,
+              this.quests.trackedKey,
+              liveStowage,
+              currentPort,
+            ),
           )
         : null;
       const resolvedRoom = localTarget?.roomEntry || objRoom;
@@ -2351,6 +2356,8 @@ export class GameApp {
         const needsShipExpedition = needsSurfaceExpeditionBoarding(
           this.quests.active,
           this.quests.trackedKey,
+          liveStowage,
+          palettePort,
         );
         routeCrumb = computeNextQuestExitBreadcrumb(
           this.tacsim.stationPack,

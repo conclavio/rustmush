@@ -166,7 +166,12 @@
     const currentEntry =
       (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
     const needsOriginExchange = needsOriginPortProcurement(q.active, q.trackedKey, liveStowage);
-    const needsShipExpedition = needsSurfaceExpeditionBoarding(q.active, q.trackedKey);
+    const needsShipExpedition = needsSurfaceExpeditionBoarding(
+      q.active,
+      q.trackedKey,
+      liveStowage,
+      currentPort,
+    );
     return computeNextQuestExitBreadcrumb(
       tacsim.stationPack,
       currentEntry,

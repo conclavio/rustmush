@@ -231,8 +231,9 @@
         currentVenueId !== questDestPort.portId,
     ),
   );
+  const isPreExpeditionMining = $derived(Boolean(questMining && !questMining.mineDone));
   const originRestockNeed = $derived(
-    questTradeReadyToSail
+    questTradeReadyToSail || isPreExpeditionMining
       ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
       : null,
   );
@@ -241,15 +242,27 @@
       ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
       : null,
   );
+  const needsRestockPropellant = $derived(
+    Boolean(
+      (questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk) ||
+        (originRestockNeed && st && st.propellantKg <= 0),
+    ),
+  );
+  const needsRestockProvisions = $derived(
+    Boolean(
+      (questTradeReadyToSail && sailingPreflight && !sailingPreflight.provisionsOk) ||
+        (originRestockNeed && st && st.provisionsCrewDays <= 0),
+    ),
+  );
   function isRestockAsk(row: PortListingRow): boolean {
-    if (!questTradeReadyToSail || !sailingPreflight) return false;
+    if (!needsRestockProvisions && !needsRestockPropellant) return false;
     const g = normalizeGoodSlug(row.goodId ?? "");
     const n = normalizeGoodSlug(row.itemName ?? "");
-    if (!sailingPreflight.provisionsOk && (g === "provisions" || n.includes("provisions"))) {
+    if (needsRestockProvisions && (g === "provisions" || n.includes("provisions"))) {
       return true;
     }
     if (
-      !sailingPreflight.propellantOk &&
+      needsRestockPropellant &&
       (g === "propellant" || n.includes("propellant") || n.includes("reaction_mass"))
     ) {
       return true;
@@ -503,13 +516,12 @@
           </div>
           <div
             class="gauge"
-            class:quest-target={stowageReadiness?.gaugeKind === "propellant" ||
-              Boolean(questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk)}
+            class:quest-target={stowageReadiness?.gaugeKind === "propellant" || needsRestockPropellant}
             class:quest-ready={stowageReadiness?.gaugeKind === "propellant" && stowageReadiness.ready}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
+                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockPropellant}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
               </span>
               <span>{(st.propellantKg / 1000).toFixed(1)} / {(st.propellantMaxKg / 1000).toFixed(0)} t</span>
             </div>
@@ -517,13 +529,12 @@
           </div>
           <div
             class="gauge"
-            class:quest-target={stowageReadiness?.gaugeKind === "provisions" ||
-              Boolean(questTradeReadyToSail && sailingPreflight && !sailingPreflight.provisionsOk)}
+            class:quest-target={stowageReadiness?.gaugeKind === "provisions" || needsRestockProvisions}
             class:quest-ready={stowageReadiness?.gaugeKind === "provisions" && stowageReadiness.ready}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if questTradeReadyToSail && sailingPreflight && !sailingPreflight.provisionsOk}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
+                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockProvisions}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
               </span>
               <span>{st.provisionsCrewDays} / {st.provisionsMaxCrewDays} d</span>
             </div>
@@ -661,6 +672,40 @@
                   Co-op Desk (+coop/refit)
                 </button>
               {/if}
+            </div>
+          {:else if originRestockNeed && isPreExpeditionMining}
+            <div class="quest-banner" role="status" aria-label="active quest expedition restock">
+              <div class="qb-text">
+                <span class="qtag">[RESTOCK]{questStepTag}</span>
+                <strong>
+                  {#if originRestockNeed.commoditySlug === "provisions"}
+                    BUY PROVISIONS
+                  {:else}
+                    BUY PROPELLANT
+                  {/if}
+                </strong>
+                <span class="muted">
+                  — {originRestockNeed.questTitle} · Top up before surface expedition{#if !hasRestockAskHere && originRestockNeed.roomName}{" "}at {originRestockNeed.roomName}{/if}
+                </span>
+              </div>
+              <div class="qb-text">
+                {#if !hasRestockAskHere && originRestockNeed.roomName}
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => app.tacsim.closeModal()}
+                  >
+                    Walk → {originRestockNeed.roomName}
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => (app.tacsim.selectedQtyPreset = originRestockNeed.targetQuantity)}
+                >
+                  Set Quest Qty ({originRestockNeed.targetQuantity})
+                </button>
+              </div>
             </div>
           {:else if questMiningHoldState === "recover" && questMining}
             <div class="quest-banner recover" role="status" aria-label="active quest rig recovery required">

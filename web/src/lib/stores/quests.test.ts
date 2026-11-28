@@ -1663,4 +1663,87 @@ describe("QuestsStore", () => {
       resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsReady),
     ).toBe("bridge");
   });
+
+  it("guides Step 6 pre-expedition restock at Ceres after Step 5 refit (wayfinding, boarding, airlock & suggested CTA)", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              room_entry: "room.c07_exchange",
+              checked: false,
+              live_ready: false,
+            },
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore",
+              instructions: "Run +tv/1 mine go.",
+              room_entry: "room.c07_exchange",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const dryStores = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] };
+    const dryFuel = { cargoKg: 0, propellantKg: 0, provisionsCrewDays: 10, cargoLines: [] };
+    const stocked = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+
+    // 1. Just refitted in Step 5 (0d stores at Ceres) -> routes to Co-op Chandlery, defers boarding, airlock if aboard
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, dryStores, "ceres")).toMatchObject({
+      commoditySlug: "provisions",
+      roomEntry: "room.c08_chandlery",
+      roomName: "Co-op Chandlery",
+    });
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, dryStores, "ceres")).toBe(
+      "room.c08_chandlery",
+    );
+    expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey, dryStores, "ceres")).toBe(false);
+    expect(extractQuestSuggestedAction(store.trackedQuest, dryStores, "ceres")).toEqual({
+      label: "Stock Provisions (+market/list)",
+      command: "+market/list",
+    });
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, dryStores),
+    ).toBe("airlock");
+
+    // 2. Dry propellant at Ceres -> routes to Exchange Hall & suggests Stock Propellant
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, dryFuel, "ceres")).toBe(
+      "room.c07_exchange",
+    );
+    expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey, dryFuel, "ceres")).toBe(false);
+    expect(extractQuestSuggestedAction(store.trackedQuest, dryFuel, "ceres")).toEqual({
+      label: "Stock Propellant (+market/list)",
+      command: "+market/list",
+    });
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, dryFuel),
+    ).toBe("airlock");
+
+    // 3. On a surface landing site (commons / settledPad) -> never interrupts mining even if stores hit 0
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, dryStores, "commons")).toBeNull();
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", true, null, dryStores),
+    ).toBe("bay");
+
+    // 4. Stocked at Ceres -> flips cleanly back to Berth Gallery boarding, Bridge & Scan Site
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, stocked, "ceres")).toBeNull();
+    expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey, stocked, "ceres")).toBe(true);
+    expect(extractQuestSuggestedAction(store.trackedQuest, stocked, "ceres")).toEqual({
+      label: "Scan Site",
+      command: "+tv/1 scan go",
+    });
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, stocked),
+    ).toBe("bridge");
+  });
 });
