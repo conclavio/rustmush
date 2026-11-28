@@ -1621,6 +1621,15 @@ impl PortWalkState {
                 .is_some_and(|m| !m.mine_done)
     }
 
+    fn is_docked_at_station_port(&self) -> bool {
+        self.aboard_ship
+            && self.docked
+            && !self.settled_pad
+            && self.current_port_slug().is_some_and(|p| {
+                p.eq_ignore_ascii_case("ceres") || p.eq_ignore_ascii_case("stickney")
+            })
+    }
+
     /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
     /// or a Step 6 surface expedition is docked at a station before launch, fuel/stores telemetry
     /// is populated, and either provisions or propellant is still empty.
@@ -2197,13 +2206,16 @@ impl PortWalkState {
                 .find_quest_marker(id, name)
                 .map_or(3, Self::quest_marker_priority),
             InteractAction::Command(cmd) => {
+                let docked_before_surface =
+                    self.is_docked_at_station_port() && self.is_pre_mine_surface_expedition();
                 let is_bay_quest = *cmd == "+tv/bay in"
                     && (self.quest_mining_ore_stowed() == Some(false)
-                        || self
-                            .quest_mining_status
-                            .as_ref()
-                            .is_some_and(|m| !m.mine_done)
-                        || self.quest_ship_target.as_deref() == Some("bay"));
+                        || (!docked_before_surface
+                            && (self
+                                .quest_mining_status
+                                .as_ref()
+                                .is_some_and(|m| !m.mine_done)
+                                || self.quest_ship_target.as_deref() == Some("bay"))));
                 let is_hop_cmd = (*cmd == "+ship/board" || *cmd == "+ship/leave")
                     && self
                         .next_quest_hop()
@@ -2249,11 +2261,16 @@ impl PortWalkState {
 
     fn refresh_npc_quest_labels(&mut self) {
         let bay_recover = self.quest_mining_ore_stowed() == Some(false);
-        let bay_quest = self
-            .quest_mining_status
-            .as_ref()
-            .is_some_and(|m| !m.mine_done)
-            || self.quest_ship_target.as_deref() == Some("bay");
+        let docked_before_surface =
+            self.is_docked_at_station_port() && self.is_pre_mine_surface_expedition();
+        let bay_quest = !docked_before_surface
+            && (self
+                .quest_mining_status
+                .as_ref()
+                .is_some_and(|m| !m.mine_done)
+                || self.quest_ship_target.as_deref() == Some("bay"));
+        let restock_ashore =
+            self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some();
         let mut updates: Vec<(usize, String)> = Vec::new();
         for (idx, target) in self.interactables.iter().enumerate() {
             match &target.action {
@@ -2277,6 +2294,16 @@ impl PortWalkState {
                         "[Q] Enter Vehicle Bay (+tv/bay in)".to_string()
                     } else {
                         "Enter Vehicle Bay (+tv/bay in)".to_string()
+                    };
+                    if target.label != next_label {
+                        updates.push((idx, next_label));
+                    }
+                }
+                InteractAction::Command("+ship/leave") if self.active_location_key == "airlock" => {
+                    let next_label = if restock_ashore {
+                        "[!] Step Ashore to Restock (+ship/leave)".to_string()
+                    } else {
+                        "Disembark to Berth (+ship/leave)".to_string()
                     };
                     if target.label != next_label {
                         updates.push((idx, next_label));
@@ -4222,6 +4249,16 @@ impl PortWalkState {
         {
             return Some("[Q] f:Back to Hold (+tv/bay out)");
         }
+        if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
+            return Some("[!] f:Step Ashore to Restock (+ship/leave)");
+        }
+        if self.is_docked_at_station_port()
+            && self.active_location_key == "bay"
+            && self.is_pre_mine_surface_expedition()
+            && self.stowage_loaded
+        {
+            return Some("[Q] f:Plan Freeport Commons (+ship/plan commons)");
+        }
         if let Some(ref act) = self.quest_coop_action
             && act.command.starts_with("+coop/refit")
             && let Some(refit) = self.quest_refit_hold_readiness()
@@ -4256,6 +4293,18 @@ impl PortWalkState {
             && self.quest_mining_ore_stowed() == Some(true)
         {
             out.commands.push("+tv/bay out".to_string());
+            return;
+        }
+        if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
+            out.commands.push("+ship/leave".to_string());
+            return;
+        }
+        if self.is_docked_at_station_port()
+            && self.active_location_key == "bay"
+            && self.is_pre_mine_surface_expedition()
+            && self.stowage_loaded
+        {
+            out.commands.push("+ship/plan commons".to_string());
             return;
         }
         if let Some(act) = self.quest_coop_action.clone()
@@ -4350,12 +4399,22 @@ impl PortWalkState {
             } else {
                 None
             };
+            let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
+            let docked_restock = if docked_pre_mine {
+                self.origin_port_restock_desk()
+            } else {
+                None
+            };
             let hold_state_tag = if qm.mine_done {
                 match ore_qty {
                     Some(q) if q > 0 => "[ORE HOLD READY]",
                     Some(_) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
+            } else if docked_restock.is_some() {
+                "[CHECK BEFORE UNDOCK]"
+            } else if docked_pre_mine && self.stowage_loaded {
+                "[PRE-FLIGHT OK]"
             } else {
                 "[QUEST]"
             };
@@ -4363,6 +4422,10 @@ impl PortWalkState {
                 "+tv/bay out"
             } else if qm.mine_done {
                 "+tv/1 recover go"
+            } else if docked_restock.is_some() {
+                "+ship/leave"
+            } else if docked_pre_mine && self.stowage_loaded {
+                "+ship/plan commons"
             } else {
                 "+tv/1 launch go"
             };
@@ -4373,6 +4436,19 @@ impl PortWalkState {
                 chk(qm.mine_done),
                 qm.target_ore_slug
             ));
+            if let Some((slug, _, desk_name)) = docked_restock {
+                let fuel_t = self.stowage.reaction_kg.max(0) / 1000;
+                let prov_d = self.stowage.stores_days.max(0);
+                top.push_str(&format!(
+                    "  |  Restock {slug} at {desk_name} (Fuel {fuel_t}t | Stores {prov_d}d)"
+                ));
+            } else if docked_pre_mine && self.stowage_loaded {
+                let fuel_t = self.stowage.reaction_kg.max(0) / 1000;
+                let prov_d = self.stowage.stores_days.max(0);
+                top.push_str(&format!(
+                    "  |  Sail to Ceres landing site (Fuel {fuel_t}t | Stores {prov_d}d)"
+                ));
+            }
             if let Some(qty) = ore_qty {
                 top.push_str(&format!(
                     "  |  Hold: {qty}t {}",
@@ -5751,10 +5827,16 @@ impl PortWalkState {
                     });
                 }
                 "airlock" => {
+                    let restock_ashore = self.is_docked_at_station_port()
+                        && self.origin_port_restock_desk().is_some();
                     self.interactables.insert(
                         0,
                         InteractableTarget {
-                            label: "Disembark to Berth (+ship/leave)".to_string(),
+                            label: if restock_ashore {
+                                "[!] Step Ashore to Restock (+ship/leave)".to_string()
+                            } else {
+                                "Disembark to Berth (+ship/leave)".to_string()
+                            },
                             x_m: rcx,
                             y_m: rmax_y - 1.0,
                             floor: rfloor,
@@ -5775,11 +5857,14 @@ impl PortWalkState {
                     );
                     if self.ship_rooms.iter().any(|r| r.entry_id == "bay") {
                         let bay_recover = self.quest_mining_ore_stowed() == Some(false);
-                        let bay_quest = self
-                            .quest_mining_status
-                            .as_ref()
-                            .is_some_and(|m| !m.mine_done)
-                            || self.quest_ship_target.as_deref() == Some("bay");
+                        let docked_before_surface = self.is_docked_at_station_port()
+                            && self.is_pre_mine_surface_expedition();
+                        let bay_quest = !docked_before_surface
+                            && (self
+                                .quest_mining_status
+                                .as_ref()
+                                .is_some_and(|m| !m.mine_done)
+                                || self.quest_ship_target.as_deref() == Some("bay"));
                         self.interactables.push(InteractableTarget {
                             label: if bay_recover {
                                 "[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)".to_string()
@@ -5799,6 +5884,7 @@ impl PortWalkState {
                     let ore_stowed = self.quest_mining_ore_stowed() == Some(true);
                     let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
+                        let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
                         let (lbl, cmd, y_m) = if qm.mine_done && ore_stowed {
                             bay_exit_promoted = true;
                             (
@@ -5811,6 +5897,18 @@ impl PortWalkState {
                                 "[Q] Recover Rig (+tv/1 recover go)",
                                 "+tv/1 recover go",
                                 rmax_y - 1.0,
+                            )
+                        } else if docked_pre_mine && self.origin_port_restock_desk().is_some() {
+                            (
+                                "[!] Step Ashore to Restock (+ship/leave)",
+                                "+ship/leave",
+                                rmin_y + 1.2,
+                            )
+                        } else if docked_pre_mine && self.stowage_loaded {
+                            (
+                                "[Q] Plan Freeport Commons (+ship/plan commons)",
+                                "+ship/plan commons",
+                                rmin_y + 1.2,
                             )
                         } else {
                             (
@@ -14126,5 +14224,142 @@ mod tests {
         assert!(st.origin_port_restock_desk().is_none());
         assert!(st.needs_surface_expedition_boarding());
         assert!(st.next_quest_hop().is_none());
+    }
+
+    #[test]
+    fn step6_docked_vehicle_bay_and_hold_guard_restock_and_pre_landing_launch() {
+        let mut st = PortWalkState::new();
+        st.observe_quest_objective_room(Some(("room.c07_exchange".into(), false)));
+        st.observe_quest_mining_status(Some(super::super::quests::QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: false,
+            sound_done: false,
+            mine_done: false,
+        }));
+        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        let make_ship_room = |comp: &str, docked: bool, settled_pad: bool, port: &str| RoomView {
+            id: "#99".into(),
+            name: format!("M/V Starling - {comp}"),
+            desc: mush_proto::RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "tacsim".into(),
+                serde_json::json!({
+                    "mode": "interior",
+                    "room": comp,
+                    "docked": docked,
+                    "settled_pad": settled_pad,
+                    "port": port,
+                    "unit_type": "tacsim.unit.dray_p"
+                }),
+            )]),
+        };
+
+        // 1. Docked at Ceres Freeport inside Vehicle Bay with 0d provisions
+        if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
+            st.ship_rooms.push(RoomGeom {
+                entry_id: "bay".into(),
+                name: "Vehicle Bay".into(),
+                kind: "bay",
+                floor: 0,
+                min_x: -4.0,
+                max_x: 4.0,
+                min_y: -4.0,
+                max_y: 4.0,
+            });
+        }
+        st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Step Ashore to Restock (+ship/leave)")
+        );
+        let mut out_restock = WalkKeyOutcome::default();
+        st.trigger_walk_quest_quick_action(&[], Instant::now(), &mut out_restock);
+        assert_eq!(out_restock.commands, vec!["+ship/leave"]);
+        let (bay_blocked_top, _) = st.hud_lines("kitty");
+        assert!(
+            bay_blocked_top.contains("[CHECK BEFORE UNDOCK] Rig Bay:")
+                && bay_blocked_top.contains("(+ship/leave)")
+                && bay_blocked_top.contains("Restock provisions at Co-op Chandlery"),
+            "expected docked bay restock HUD cue: {bay_blocked_top}"
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[!] Step Ashore to Restock (+ship/leave)"
+        );
+
+        // 2. Cargo Hold while docked at Ceres pre-mine -> Enter Vehicle Bay is NOT highlighted with [Q]
+        st.observe_room(&make_ship_room("hold", true, false, "ceres"), Some("Pilot"));
+        assert!(
+            st.interactables
+                .iter()
+                .any(|it| it.label == "Enter Vehicle Bay (+tv/bay in)"),
+            "expected unhighlighted Enter Vehicle Bay while docked at Ceres before landing: {:?}",
+            st.interactables
+        );
+
+        // 3. Provisions stocked while still docked at Ceres -> bay promotes Plan Freeport Commons
+        st.stowage.stores_days = 10;
+        st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[Q] f:Plan Freeport Commons (+ship/plan commons)")
+        );
+        let mut out_plan = WalkKeyOutcome::default();
+        st.trigger_walk_quest_quick_action(&[], Instant::now(), &mut out_plan);
+        assert_eq!(out_plan.commands, vec!["+ship/plan commons"]);
+        let (bay_ready_top, _) = st.hud_lines("kitty");
+        assert!(
+            bay_ready_top.contains("[PRE-FLIGHT OK] Rig Bay:")
+                && bay_ready_top.contains("(+ship/plan commons)")
+                && bay_ready_top.contains("Sail to Ceres landing site"),
+            "expected docked stocked bay flight cue: {bay_ready_top}"
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Plan Freeport Commons (+ship/plan commons)"
+        );
+
+        // 4. Settled on Freeport Commons surface pad -> restores normal Launch Surface Rig & [Q] Enter Vehicle Bay
+        st.observe_room(&make_ship_room("bay", true, true, "commons"), Some("Pilot"));
+        assert_eq!(st.walk_quest_quick_action_label(), None);
+        let (pad_top, _) = st.hud_lines("kitty");
+        assert!(
+            pad_top.contains("[QUEST] Rig Bay:") && pad_top.contains("(+tv/1 launch go)"),
+            "expected surface pad launch cue: {pad_top}"
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Launch Surface Rig (+tv/1 launch go)"
+        );
+        st.observe_room(
+            &make_ship_room("hold", true, true, "commons"),
+            Some("Pilot"),
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Enter Vehicle Bay (+tv/bay in)"
+        );
     }
 }
