@@ -1742,6 +1742,94 @@ impl QuestsSnapshot {
         q: &ActiveQuest,
         stowage: Option<&QuestStowageTelemetry>,
     ) -> Option<QuestSuggestedAction> {
+        Self::suggested_action_for_with_stowage_and_port(q, stowage, None)
+    }
+
+    /// Canonical origin-port consumable restock need (`provisions` first, then `propellant`) when
+    /// a cross-port quest (e.g. Step 7 `carbon_ore` after Step 5 refit cleared stores, or Steps 3/4
+    /// once cargo is loaded) is ready to depart from an origin port with empty stores or tanks.
+    /// Returns `None` once docked at the destination port so cargo sales are never interrupted.
+    #[must_use]
+    pub fn origin_port_restock_need(
+        q: &ActiveQuest,
+        stowage: &QuestStowageTelemetry,
+        current_port: &str,
+    ) -> Option<QuestTradeNeed> {
+        if q.can_finish_now || q.ready_to_finish {
+            return None;
+        }
+        let low_port = current_port.trim().to_ascii_lowercase();
+        let port_slug = if low_port.contains("stickney") || low_port == "phobos" {
+            "stickney"
+        } else if low_port.contains("ceres") || low_port.contains("freeport") {
+            "ceres"
+        } else {
+            return None;
+        };
+        let single = QuestsSnapshot {
+            active: vec![q.clone()],
+            ..Default::default()
+        };
+        if single.surface_mining_status(Some(&q.key)).is_some() {
+            return None;
+        }
+        let dest = single.active_destination_port(Some(&q.key))?;
+        if dest.port_id.eq_ignore_ascii_case(port_slug) {
+            return None;
+        }
+        if let Some(need) = single.active_trade_need(Some(&q.key))
+            && need.commodity_slug != "propellant"
+            && need.commodity_slug != "provisions"
+            && stowage.commodity_qty(&need.commodity_slug) < need.target_quantity.max(1)
+        {
+            return None;
+        }
+        if stowage.provisions_days <= 0 {
+            let (room_entry, room_name) = if port_slug == "stickney" {
+                ("room.p09_commissary", "Yard Commissary")
+            } else {
+                ("room.c08_chandlery", "Co-op Chandlery")
+            };
+            return Some(QuestTradeNeed {
+                quest_title: q.title.clone(),
+                checkpoint_title: "Stock provisions before undocking".into(),
+                commodity_slug: "provisions".into(),
+                target_quantity: 10,
+                wants_buy: true,
+                wants_sell: false,
+                room_entry: room_entry.into(),
+                room_name: room_name.into(),
+            });
+        }
+        if stowage.propellant_kg <= 0 {
+            let (room_entry, room_name) = if port_slug == "stickney" {
+                ("room.p08_exchange", "Materials Exchange")
+            } else {
+                ("room.c07_exchange", "Exchange Hall")
+            };
+            return Some(QuestTradeNeed {
+                quest_title: q.title.clone(),
+                checkpoint_title: "Stock propellant before undocking".into(),
+                commodity_slug: "propellant".into(),
+                target_quantity: 5,
+                wants_buy: true,
+                wants_sell: false,
+                room_entry: room_entry.into(),
+                room_name: room_name.into(),
+            });
+        }
+        None
+    }
+
+    /// Live-stowage and current-port aware variant of [`Self::suggested_action_for`]:
+    /// additionally suggests `Stock Provisions (+market/list)` / `Stock Propellant (+market/list)`
+    /// at the origin port before `+ship/plan <dest>` when cargo is stowed but stores/tanks are empty.
+    #[must_use]
+    pub fn suggested_action_for_with_stowage_and_port(
+        q: &ActiveQuest,
+        stowage: Option<&QuestStowageTelemetry>,
+        current_port: Option<&str>,
+    ) -> Option<QuestSuggestedAction> {
         if let Some(st) = stowage {
             let single = QuestsSnapshot {
                 active: vec![q.clone()],
@@ -1878,6 +1966,19 @@ impl QuestsSnapshot {
                     command: "+market/list".into(),
                 });
             }
+        }
+        if let (Some(st), Some(port)) = (stowage, current_port)
+            && let Some(restock) = Self::origin_port_restock_need(q, st, port)
+        {
+            let label = if restock.commodity_slug == "provisions" {
+                "Stock Provisions (+market/list)"
+            } else {
+                "Stock Propellant (+market/list)"
+            };
+            return Some(QuestSuggestedAction {
+                label: label.into(),
+                command: "+market/list".into(),
+            });
         }
         if let Some(dest) = single.active_destination_port(Some(&q.key)) {
             return Some(QuestSuggestedAction {
@@ -2949,8 +3050,11 @@ impl QuestOverlayState {
                 self.confirm_abandon = false;
                 self.confirm_decline = false;
                 if let Some(item) = snap.active.get(self.selected)
-                    && let Some(act) =
-                        QuestsSnapshot::suggested_action_for_with_stowage(item, stowage)
+                    && let Some(act) = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                        item,
+                        stowage,
+                        current_port,
+                    )
                 {
                     self.close();
                     return QuestOverlayAction::Prefill(act.command);
@@ -3256,7 +3360,9 @@ pub fn render_quest_tracker_lines_full(
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD),
             ))
-        } else if let Some(sug) = QuestsSnapshot::suggested_action_for_with_stowage(q, stowage) {
+        } else if let Some(sug) =
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(q, stowage, current_port)
+        {
             Line::from(Span::styled(
                 format!("F11 -> p: {}", sug.command),
                 Style::default().fg(Color::Cyan),
@@ -3549,7 +3655,7 @@ pub fn render_quest_sheet_lines_full(
                     .add_modifier(Modifier::BOLD),
             )));
         } else if let Some(suggested) =
-            QuestsSnapshot::suggested_action_for_with_stowage(q, stowage)
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(q, stowage, current_port)
         {
             let cmd = suggested.command.trim();
             let action_label = if suggested.label.contains(cmd) {
@@ -4069,7 +4175,11 @@ pub fn render_quest_overlay_full(
                         Style::default().add_modifier(Modifier::DIM),
                     )));
                 }
-                if let Some(act) = QuestsSnapshot::suggested_action_for_with_stowage(q, stowage) {
+                if let Some(act) = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                    q,
+                    stowage,
+                    current_port,
+                ) {
                     detail_lines.push(Line::from(vec![
                         Span::styled(
                             "Suggested [p]: ",
@@ -8454,5 +8564,85 @@ mod tests {
             "[?] Rosalind Qureshi-Mbeki: Turn-In [Step 6/7] (F11)"
         );
         assert_eq!(ready_col, Color::Green);
+    }
+
+    #[test]
+    fn origin_port_restock_need_and_suggested_action_guide_provisions_and_propellant() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[6],
+                "title": "Deliver Your Mined Ore to Market",
+                "next_room_entry": "room.p11_service",
+                "checkpoints": [{
+                    "id": "sell_carbon_ore",
+                    "title": "Sell 1t carbon_ore at Stickney Yards",
+                    "instructions": "Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore.",
+                    "room_entry": "room.p11_service",
+                    "checked": false,
+                    "live_ready": false
+                }]
+            }],
+            "available": [],
+            "completed": []
+        }));
+        let q = &snap.active[0];
+        let no_stores = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 0,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+        let no_fuel = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 0,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+        let stocked = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+
+        let r_stores = QuestsSnapshot::origin_port_restock_need(q, &no_stores, "ceres")
+            .expect("stores restock");
+        assert_eq!(r_stores.commodity_slug, "provisions");
+        assert_eq!(r_stores.room_entry, "room.c08_chandlery");
+        assert_eq!(r_stores.room_name, "Co-op Chandlery");
+        let act_stores = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q,
+            Some(&no_stores),
+            Some("ceres"),
+        )
+        .expect("stock provisions action");
+        assert_eq!(act_stores.label, "Stock Provisions (+market/list)");
+        assert_eq!(act_stores.command, "+market/list");
+
+        let r_fuel =
+            QuestsSnapshot::origin_port_restock_need(q, &no_fuel, "ceres").expect("fuel restock");
+        assert_eq!(r_fuel.commodity_slug, "propellant");
+        assert_eq!(r_fuel.room_entry, "room.c07_exchange");
+        let act_fuel = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q,
+            Some(&no_fuel),
+            Some("ceres"),
+        )
+        .expect("stock propellant action");
+        assert_eq!(act_fuel.label, "Stock Propellant (+market/list)");
+
+        // Once stocked -> Plan Stickney Yards
+        assert!(QuestsSnapshot::origin_port_restock_need(q, &stocked, "ceres").is_none());
+        let act_sail = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q,
+            Some(&stocked),
+            Some("ceres"),
+        )
+        .expect("plan stickney");
+        assert_eq!(act_sail.command, "+ship/plan stickney");
+
+        // At destination port Stickney -> never interrupts selling even with 0d stores
+        assert!(QuestsSnapshot::origin_port_restock_need(q, &no_stores, "stickney").is_none());
     }
 }

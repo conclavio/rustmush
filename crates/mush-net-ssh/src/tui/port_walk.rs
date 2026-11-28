@@ -1609,6 +1609,82 @@ impl PortWalkState {
         })
     }
 
+    /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
+    /// fuel/stores telemetry is populated, and either provisions or propellant is still empty.
+    /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
+    #[must_use]
+    pub fn origin_port_restock_desk(&self) -> Option<(&'static str, &'static str, &'static str)> {
+        if !self.stowage_loaded
+            || self.quest_room_turn_in
+            || self.needs_origin_port_procurement()
+            || self.needs_surface_expedition_boarding()
+        {
+            return None;
+        }
+        // Guard unhydrated test fixtures that only set cargo lots and leave all tank/store fields 0.
+        if self.stowage.reaction_kg <= 0
+            && self.stowage.max_reaction_kg <= 0
+            && self.stowage.stores_days <= 0
+            && self.stowage.max_stores_days <= 0
+        {
+            return None;
+        }
+        let dest = self.quest_dest_port.as_ref()?;
+        let cur = self.current_port_slug()?;
+        if cur.eq_ignore_ascii_case(&dest.port_id) {
+            return None;
+        }
+        let pf = self.quest_sailing_preflight_readiness()?;
+        if !pf.cargo_ok {
+            return None;
+        }
+        let is_stickney = cur.eq_ignore_ascii_case("stickney");
+        let is_ceres = cur.eq_ignore_ascii_case("ceres");
+        if !is_ceres && !is_stickney {
+            return None;
+        }
+        if !pf.provisions_ok {
+            return Some(if is_stickney {
+                ("provisions", "room.p09_commissary", "Yard Commissary")
+            } else {
+                ("provisions", "room.c08_chandlery", "Co-op Chandlery")
+            });
+        }
+        if !pf.propellant_ok {
+            return Some(if is_stickney {
+                ("propellant", "room.p08_exchange", "Materials Exchange")
+            } else {
+                ("propellant", "room.c07_exchange", "Exchange Hall")
+            });
+        }
+        None
+    }
+
+    /// True when an Ask listing supplies empty pre-flight `provisions` or `propellant` while
+    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`).
+    #[must_use]
+    pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
+        if self.quest_trade_ready_to_sail_dest().is_none() {
+            return false;
+        }
+        let Some(pf) = self.quest_sailing_preflight_readiness() else {
+            return false;
+        };
+        let gid = super::quests::normalize_good_slug(&ask.good_id);
+        let gname = super::quests::normalize_good_slug(&ask.good_name);
+        if !pf.provisions_ok && (gid == "provisions" || gname.contains("provisions")) {
+            return true;
+        }
+        if !pf.propellant_ok
+            && (gid == "propellant"
+                || gname.contains("propellant")
+                || gname.contains("reaction_mass"))
+        {
+            return true;
+        }
+        false
+    }
+
     /// True when the tracked quest is a cross-port buy+deliver trade run whose required cargo
     /// is not yet loaded in live ship stowage, so wayfinding should route to the local Exchange
     /// before heading to Berth Gallery.
@@ -1821,6 +1897,17 @@ impl PortWalkState {
                         return None;
                     }
                     (exchange.entry_id.clone(), &self.portals)
+                } else if let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+                    && let Some(desk_room) = self
+                        .rooms
+                        .iter()
+                        .find(|r| r.entry_id == restock_entry)
+                        .or_else(|| self.find_same_station_role_room(restock_entry))
+                {
+                    if self.active_location_key == desk_room.entry_id {
+                        return None;
+                    }
+                    (desk_room.entry_id.clone(), &self.portals)
                 } else {
                     let berth = self
                         .rooms
@@ -3794,6 +3881,15 @@ impl PortWalkState {
             {
                 return Some((exchange.entry_id.clone(), false));
             }
+            if let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+                && let Some(desk_room) = self
+                    .rooms
+                    .iter()
+                    .find(|r| r.entry_id == restock_entry)
+                    .or_else(|| self.find_same_station_role_room(restock_entry))
+            {
+                return Some((desk_room.entry_id.clone(), false));
+            }
             return self
                 .rooms
                 .iter()
@@ -4496,7 +4592,17 @@ impl PortWalkState {
                         self.qty_preset_idx = (self.qty_preset_idx + 1).min(QTY_PRESETS.len() - 1);
                     }
                     Key::Char('g' | 'G') => {
-                        if !self.apply_quest_trade_jump()
+                        if self.quest_trade_ready_to_sail_dest().is_some()
+                            && let Some(idx) = self.asks.iter().position(|a| self.is_restock_ask(a))
+                        {
+                            self.trade_subtab = 0;
+                            self.cursor_row = idx;
+                            let target_qty =
+                                self.origin_port_restock_desk().map_or(10, |(slug, _, _)| {
+                                    if slug == "propellant" { 5 } else { 10 }
+                                });
+                            self.custom_trade_qty = Some(target_qty);
+                        } else if !self.apply_quest_trade_jump()
                             && self.quest_refit_hold_readiness().is_some_and(|r| !r.ready)
                             && let Some(idx) =
                                 self.bids.iter().position(|b| self.is_refit_clear_bid(b))
@@ -6284,6 +6390,18 @@ impl PortWalkState {
                             truncate_str(&haul_msg, inner_w),
                             Style::default().fg(haul_col).add_modifier(Modifier::BOLD),
                         )));
+                        if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
+                            && !self.asks.iter().any(|a| self.is_restock_ask(a))
+                        {
+                            let restock_msg =
+                                format!("[RESTOCK] Buy {slug} at {desk_name} (Esc:walk)");
+                            lines.push(Line::from(Span::styled(
+                                truncate_str(&restock_msg, inner_w),
+                                Style::default()
+                                    .fg(Color::LightYellow)
+                                    .add_modifier(Modifier::BOLD),
+                            )));
+                        }
                     } else if let Some(desk) = self.missing_listing_desk_hint(need) {
                         let desk_msg = format!("[DESK] Not listed here -> Try {desk} (Esc:walk)");
                         lines.push(Line::from(Span::styled(
@@ -6342,14 +6460,22 @@ impl PortWalkState {
                                 let q_match = effective_need.as_ref().is_some_and(|n| {
                                     n.matches_listing(&ask.good_id, &ask.good_name, false)
                                 });
+                                let restock_ask = !q_match && self.is_restock_ask(ask);
+                                let highlighted = q_match || restock_ask;
                                 let fit_text = if self.stowage_loaded {
                                     self.max_fit_for_ask(ask).to_string()
                                 } else {
                                     "--".to_string()
                                 };
                                 let mark = if sel { "> " } else { "  " };
-                                let qtag = if q_match { "[Q] " } else { "" };
-                                let st = if sel && q_match {
+                                let qtag = if restock_ask {
+                                    "[RESTOCK] "
+                                } else if q_match {
+                                    "[Q] "
+                                } else {
+                                    ""
+                                };
+                                let st = if sel && highlighted {
                                     Style::default()
                                         .fg(Color::Yellow)
                                         .add_modifier(Modifier::BOLD)
@@ -6357,7 +6483,7 @@ impl PortWalkState {
                                     Style::default()
                                         .fg(Color::White)
                                         .add_modifier(Modifier::BOLD)
-                                } else if q_match {
+                                } else if highlighted {
                                     Style::default().fg(Color::Yellow)
                                 } else {
                                     Style::default().fg(Color::Gray)
@@ -13535,5 +13661,127 @@ mod tests {
         );
         let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_refit.commands, vec!["+coop/refit prospector"]);
+    }
+
+    #[test]
+    fn origin_port_restock_routes_to_chandlery_and_highlights_provisions_ask() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut st = PortWalkState::new();
+        let make_room = |entry: &str, name: &str| {
+            let mut ambient = std::collections::BTreeMap::new();
+            ambient.insert(
+                "atlas".into(),
+                json!({ "pack": "neighborhood.ceres_freeport", "entry": entry }),
+            );
+            mush_proto::RoomView {
+                id: format!("#{entry}"),
+                name: name.into(),
+                desc: mush_proto::RichText::default(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient,
+            }
+        };
+        st.observe_room(
+            &make_room("room.c07_exchange", "Exchange Hall"),
+            Some("Pilot"),
+        );
+        st.observe_quest_objective_room(Some(("room.p11_service".into(), false)));
+        st.observe_quest_guidance(
+            Some(QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                ..QuestTradeNeed::default()
+            }),
+            Some(QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.stowage_loaded = true;
+        st.stowage.cargo_kg = 1000;
+        st.stowage.reaction_kg = 12_000;
+        st.stowage.max_reaction_kg = 80_000;
+        st.stowage.stores_days = 0;
+        st.stowage.max_stores_days = 120;
+        st.cargo_lots.push(CargoLotRow {
+            good_id: "tacsim:carbon_ore".into(),
+            good_name: "Carbon Ore".into(),
+            quantity: 1,
+        });
+
+        // 1. At Ceres Exchange with 1t carbon_ore stowed & 0d stores -> routes to Co-op Chandlery
+        let hop = st.next_quest_hop().expect("restock hop to Chandlery");
+        assert_eq!(hop.target_room_name, "Co-op Chandlery");
+
+        // 2. Trade Drawer at Exchange (no provisions ask) shows [RESTOCK] Buy provisions at Co-op Chandlery
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.asks = vec![AskRow {
+            listing_id: 101,
+            good_id: "tacsim:metals".into(),
+            good_name: "Metals".into(),
+            vendor_name: "Freeport".into(),
+            quantity: 20,
+            unit_price_minor: 2000,
+            unit_mass_kg: 1000,
+            unit_vol_dm3: 500,
+        }];
+        let render_drawer = |state: &mut PortWalkState| -> String {
+            let backend = TestBackend::new(120, 24);
+            let mut term = Terminal::new(backend).expect("term");
+            term.draw(|f| state.draw_drawer_box(f, f.area(), true))
+                .expect("draw");
+            let buf = term.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let exch_txt = render_drawer(&mut st);
+        assert!(
+            exch_txt.contains("[RESTOCK] Buy provisions at Co-op Chandlery"),
+            "expected restock desk hint:\n{exch_txt}"
+        );
+
+        // 3. At Chandlery with Voyage Provisions ask -> highlights [RESTOCK] and `g` jumps & sets qty=10
+        st.asks.push(AskRow {
+            listing_id: 102,
+            good_id: "tacsim:provisions".into(),
+            good_name: "Voyage Provisions".into(),
+            vendor_name: "Ceres Co-op".into(),
+            quantity: 50,
+            unit_price_minor: 1000,
+            unit_mass_kg: 4,
+            unit_vol_dm3: 4,
+        });
+        let chand_txt = render_drawer(&mut st);
+        assert!(
+            chand_txt.contains("[RESTOCK] #102"),
+            "expected [RESTOCK] ask badge:\n{chand_txt}"
+        );
+        let _ = st.handle_drawer_key(Key::Char('g'), &[], Instant::now());
+        assert_eq!(st.trade_subtab, 0);
+        assert_eq!(st.cursor_row, 1);
+        assert_eq!(st.custom_trade_qty, Some(10));
+
+        // 4. Once provisions are stocked -> routes cleanly to Berth Gallery (Board Ship)
+        st.stowage.stores_days = 10;
+        let berth_hop = st.next_quest_hop().expect("berth hop once stocked");
+        assert!(
+            berth_hop.target_room_name.contains("Board Ship"),
+            "expected Berth Gallery boarding route once stocked: {berth_hop:?}"
+        );
     }
 }

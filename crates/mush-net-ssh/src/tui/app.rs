@@ -5550,9 +5550,11 @@ impl TuiApp {
                     quest_action: Some(PaletteQuestAction::PrefillCommand),
                 });
             }
-            if let Some(suggested) =
-                QuestsSnapshot::suggested_action_for_with_stowage(tq, stowage.as_ref())
-            {
+            if let Some(suggested) = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                tq,
+                stowage.as_ref(),
+                self.port_walk.current_port_slug(),
+            ) {
                 let sug_lower = suggested.command.trim().to_ascii_lowercase();
                 let dup_route = !route_cmd_lower.is_empty() && sug_lower == route_cmd_lower;
                 let dup_finish = tq.can_finish_now
