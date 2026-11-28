@@ -6908,6 +6908,59 @@ impl TuiApp {
                         format!("— {}{step_badge}", m.quest_title),
                         Style::default().fg(Color::Gray),
                     ));
+                    if !self.port_walk.settled_pad()
+                        && let Some(q) = tracked_quest
+                        && let Some(st) = self.port_walk.quest_stowage_telemetry()
+                    {
+                        let fuel_t = st.propellant_kg.max(0) / 1000;
+                        let prov_d = st.provisions_days.max(0);
+                        let pf_ok = fuel_t > 0 && prov_d > 0;
+                        let pf_tag = if pf_ok {
+                            "[PRE-FLIGHT OK]"
+                        } else {
+                            "[CHECK BEFORE UNDOCK]"
+                        };
+                        spans.push(Span::styled(
+                            format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
+                            Style::default()
+                                .fg(if pf_ok {
+                                    Color::Green
+                                } else {
+                                    Color::LightYellow
+                                })
+                                .add_modifier(Modifier::BOLD),
+                        ));
+                        if !pf_ok {
+                            let port_hint = vantage_port.or(cur_port);
+                            let restock_opt = port_hint.and_then(|p| {
+                                super::quests::QuestsSnapshot::origin_port_restock_need(q, &st, p)
+                            });
+                            let restock_cue = if self.port_walk.is_aboard_ship()
+                                && !self.port_walk.settled_pad()
+                            {
+                                if let Some(ref r) = restock_opt {
+                                    format!("  |  Step ashore (+ship/leave) -> {}", r.room_name)
+                                } else {
+                                    "  |  Step ashore (+ship/leave) to restock".to_string()
+                                }
+                            } else if let Some(ref r) = restock_opt {
+                                format!(
+                                    "  |  Restock {} at {} (+market/list)",
+                                    r.commodity_slug, r.room_name
+                                )
+                            } else {
+                                String::new()
+                            };
+                            if !restock_cue.is_empty() {
+                                spans.push(Span::styled(
+                                    restock_cue,
+                                    Style::default()
+                                        .fg(Color::LightYellow)
+                                        .add_modifier(Modifier::BOLD),
+                                ));
+                            }
+                        }
+                    }
                 }
                 if let Some(m) = qm {
                     spans.push(Span::styled(
@@ -7155,13 +7208,42 @@ impl TuiApp {
                 ));
             } else if let Some(qm) = self.quests_snap.surface_mining_status(tracked_key) {
                 let (text, col) = if !qm.mine_done {
-                    (
-                        format!(
-                            "  |  [QUEST] Mine {} (Alt+q quarry, z: ground, l: {}){step_badge}",
-                            qm.target_ore_slug, qm.recommended_family
-                        ),
-                        Color::Yellow,
-                    )
+                    let pre_restock = if !self.port_walk.settled_pad() {
+                        tracked_q.zip(stowage.as_ref()).and_then(|(q, st)| {
+                            self.port_walk
+                                .docked_port_slug()
+                                .or_else(|| self.port_walk.current_port_slug())
+                                .and_then(|p| {
+                                    super::quests::QuestsSnapshot::origin_port_restock_need(
+                                        q, st, p,
+                                    )
+                                })
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some(r) = pre_restock {
+                        let cue = if self.port_walk.is_aboard_ship() {
+                            format!(
+                                "  |  [QUEST] Mine {} [CHECK HOLD] Step ashore (+ship/leave) -> {}{step_badge}",
+                                qm.target_ore_slug, r.room_name
+                            )
+                        } else {
+                            format!(
+                                "  |  [QUEST] Mine {} [CHECK HOLD] Restock {} at {} (+market/list){step_badge}",
+                                qm.target_ore_slug, r.commodity_slug, r.room_name
+                            )
+                        };
+                        (cue, Color::LightYellow)
+                    } else {
+                        (
+                            format!(
+                                "  |  [QUEST] Mine {} (Alt+q quarry, z: ground, l: {}){step_badge}",
+                                qm.target_ore_slug, qm.recommended_family
+                            ),
+                            Color::Yellow,
+                        )
+                    }
                 } else {
                     let slug = tracked_q
                         .and_then(|q| {
@@ -17930,6 +18012,107 @@ mod tests {
         assert!(
             ready_txt.contains("[PRE-FLIGHT OK] Fuel 12t | Stores 10d"),
             "expected [PRE-FLIGHT OK] once restocked:\n{ready_txt}"
+        );
+    }
+
+    #[test]
+    fn sky_chart_shows_step6_pre_expedition_restock_and_step_ashore_cues() {
+        let mut app = app();
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0,
+                        "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000,
+                        "tank_limit_kg": 80_000,
+                        "stores_days": 0,
+                        "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "next_room_entry": "room.c07_exchange",
+                    "checkpoints": [{
+                        "id": "scan_landing_site",
+                        "title": "Complete a surface scan at a Ceres landing site",
+                        "instructions": "Run +tv/1 scan go.",
+                        "room_entry": "room.c07_exchange",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }]
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(CHART_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "chart": {
+                    "vantage": { "port": "Ceres Freeport", "body": "ceres" },
+                    "bodies": [],
+                    "routes": []
+                }
+            }),
+        });
+        app.active = CHART_SCREEN;
+
+        let dump = |b: &ratatui::buffer::Buffer| -> String {
+            (0..b.area.height)
+                .map(|y| {
+                    (0..b.area.width)
+                        .map(|x| b[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let ashore_txt = dump(&painted(&mut app, 320, 28));
+        assert!(
+            ashore_txt.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Stores 0d"),
+            "expected Step 6 preflight on Sky Chart:\n{ashore_txt}"
+        );
+        assert!(
+            ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
+            "expected Step 6 restock desk cue on Sky Chart:\n{ashore_txt}"
+        );
+
+        app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
+            id: "#99".into(),
+            name: "Bridge".into(),
+            desc: mush_proto::RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "tacsim".into(),
+                serde_json::json!({
+                    "mode": "interior",
+                    "room": "bridge",
+                    "docked": true,
+                    "port": "ceres"
+                }),
+            )]),
+        }));
+        let aboard_txt = dump(&painted(&mut app, 320, 28));
+        assert!(
+            aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
+            "expected Step 6 aboard-ship restock cue on Sky Chart:\n{aboard_txt}"
         );
     }
 }

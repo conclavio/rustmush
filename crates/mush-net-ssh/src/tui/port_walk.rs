@@ -1556,8 +1556,12 @@ impl PortWalkState {
     /// (propellant tank, crew stores, and any required non-tank quest cargo in the hold).
     #[must_use]
     pub fn quest_sailing_preflight_readiness(&self) -> Option<QuestSailingPreflightReadiness> {
+        let is_pre_mine =
+            self.is_pre_mine_surface_expedition() && !(self.aboard_ship && self.settled_pad);
         if !self.stowage_loaded
-            || (self.quest_dest_port.is_none() && self.quest_mining_ore_stowed() != Some(true))
+            || (self.quest_dest_port.is_none()
+                && self.quest_mining_ore_stowed() != Some(true)
+                && !is_pre_mine)
         {
             return None;
         }
@@ -7058,6 +7062,7 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
+                    push_preflight(&mut lines);
                 }
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let ordered = self.ordered_sailing_corridor_indices();
@@ -14087,6 +14092,34 @@ mod tests {
             airlock_hop.target_room_name.contains("Cycle Ashore"),
             "expected Cycle Ashore hop when docked with empty stores: {airlock_hop:?}"
         );
+
+        // 2b. Sailing Drawer during Step 6 pre-mine shows [CHECK] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
+        st.drawer = Some(PortDrawerKind::Sailing);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw sailing");
+        let buf = term.backend().buffer();
+        let sail_txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            sail_txt.contains("[CHECK] Fuel 12t OK | Stores 0d!"),
+            "expected Step 6 Sailing Drawer pre-flight check:\n{sail_txt}"
+        );
+        assert!(
+            sail_txt
+                .contains("[RESTOCK] Step ashore (l:+ship/leave) -> provisions at Co-op Chandlery"),
+            "expected Step 6 Sailing Drawer Step Ashore cue:\n{sail_txt}"
+        );
+        let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
+        assert_eq!(out.commands, vec!["+ship/leave"]);
+        assert!(st.drawer.is_none());
 
         // 3. Provisions stocked -> flips cleanly to bridge (aboard) and Berth Gallery boarding (ashore)
         st.stowage.stores_days = 10;
