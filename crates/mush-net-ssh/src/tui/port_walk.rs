@@ -1530,7 +1530,9 @@ impl PortWalkState {
     /// (propellant tank, crew stores, and any required non-tank quest cargo in the hold).
     #[must_use]
     pub fn quest_sailing_preflight_readiness(&self) -> Option<QuestSailingPreflightReadiness> {
-        if !self.stowage_loaded || self.quest_dest_port.is_none() {
+        if !self.stowage_loaded
+            || (self.quest_dest_port.is_none() && self.quest_mining_ore_stowed() != Some(true))
+        {
             return None;
         }
         let propellant_tonnes = self.stowage.reaction_kg.max(0) / 1000;
@@ -2987,6 +2989,9 @@ impl PortWalkState {
         }
 
         self.sort_trade_listings_for_quest();
+        if self.aboard_ship && self.active_location_key == "bay" {
+            self.rebuild_last_room_interactions();
+        }
         if visual_changed {
             self.bump_scene();
         }
@@ -5470,13 +5475,27 @@ impl PortWalkState {
                     }
                 }
                 "bay" => {
+                    let ore_stowed = self.quest_mining_ore_stowed() == Some(true);
+                    let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
-                        let (lbl, cmd) = if qm.mine_done {
-                            ("[Q] Recover Rig (+tv/1 recover go)", "+tv/1 recover go")
+                        let (lbl, cmd, y_m) = if qm.mine_done && ore_stowed {
+                            bay_exit_promoted = true;
+                            (
+                                "[Q] Return to Cargo Hold (+tv/bay out)",
+                                "+tv/bay out",
+                                rmin_y + 1.2,
+                            )
+                        } else if qm.mine_done {
+                            (
+                                "[Q] Recover Rig (+tv/1 recover go)",
+                                "+tv/1 recover go",
+                                rmax_y - 1.0,
+                            )
                         } else {
                             (
                                 "[Q] Launch Surface Rig (+tv/1 launch go)",
                                 "+tv/1 launch go",
+                                rmax_y - 1.0,
                             )
                         };
                         self.interactables.insert(
@@ -5484,7 +5503,7 @@ impl PortWalkState {
                             InteractableTarget {
                                 label: lbl.to_string(),
                                 x_m: rcx,
-                                y_m: rmax_y - 1.0,
+                                y_m,
                                 floor: rfloor,
                                 action: InteractAction::Command(cmd),
                             },
@@ -5497,13 +5516,15 @@ impl PortWalkState {
                         floor: rfloor,
                         action: InteractAction::Command("+tv"),
                     });
-                    self.interactables.push(InteractableTarget {
-                        label: "Return to Cargo Hold (+tv/bay out)".to_string(),
-                        x_m: rcx,
-                        y_m: rmin_y + 1.2,
-                        floor: rfloor,
-                        action: InteractAction::Command("+tv/bay out"),
-                    });
+                    if !bay_exit_promoted {
+                        self.interactables.push(InteractableTarget {
+                            label: "Return to Cargo Hold (+tv/bay out)".to_string(),
+                            x_m: rcx,
+                            y_m: rmin_y + 1.2,
+                            floor: rfloor,
+                            action: InteractAction::Command("+tv/bay out"),
+                        });
+                    }
                 }
                 _ => {}
             }
@@ -6495,6 +6516,49 @@ impl PortWalkState {
                     Style::default().fg(Color::DarkGray),
                 )));
                 let ore_stowed = self.quest_mining_ore_stowed();
+                let push_preflight = |lines: &mut Vec<Line<'static>>| {
+                    if let Some(pf) = self.quest_sailing_preflight_readiness() {
+                        let cargo_part = if pf.cargo_required {
+                            let mark = if pf.cargo_ok { "OK" } else { "!" };
+                            format!(
+                                " | {} {}/{} {}",
+                                pf.cargo_label, pf.cargo_qty, pf.cargo_target, mark
+                            )
+                        } else {
+                            String::new()
+                        };
+                        let (msg, col) = if pf.ready {
+                            (
+                                format!(
+                                    "[PRE-FLIGHT OK] Fuel {}t | Stores {}d{cargo_part}",
+                                    pf.propellant_tonnes, pf.provisions_days
+                                ),
+                                Color::Green,
+                            )
+                        } else {
+                            let fuel_txt = if pf.propellant_ok {
+                                format!("{}t OK", pf.propellant_tonnes)
+                            } else {
+                                "0t!".to_string()
+                            };
+                            let stores_txt = if pf.provisions_ok {
+                                format!("{}d OK", pf.provisions_days)
+                            } else {
+                                "0d!".to_string()
+                            };
+                            (
+                                format!(
+                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part} (b:Exchange)"
+                                ),
+                                Color::LightYellow,
+                            )
+                        };
+                        lines.push(Line::from(Span::styled(
+                            truncate_str(&msg, inner_w),
+                            Style::default().fg(col).add_modifier(Modifier::BOLD),
+                        )));
+                    }
+                };
                 if ore_stowed == Some(false)
                     && let Some(ref qm) = self.quest_mining_status
                 {
@@ -6505,7 +6569,7 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(&qline, inner_w),
                         Style::default()
-                            .fg(Color::Yellow)
+                            .fg(Color::LightRed)
                             .add_modifier(Modifier::BOLD),
                     )));
                 } else if let Some(ref hint) = self.quest_dest_port {
@@ -6576,47 +6640,7 @@ impl PortWalkState {
                             truncate_str(&qline, inner_w),
                             Style::default().fg(qcol).add_modifier(Modifier::BOLD),
                         )));
-                        if let Some(pf) = self.quest_sailing_preflight_readiness() {
-                            let cargo_part = if pf.cargo_required {
-                                let mark = if pf.cargo_ok { "OK" } else { "!" };
-                                format!(
-                                    " | {} {}/{} {}",
-                                    pf.cargo_label, pf.cargo_qty, pf.cargo_target, mark
-                                )
-                            } else {
-                                String::new()
-                            };
-                            let (msg, col) = if pf.ready {
-                                (
-                                    format!(
-                                        "[PRE-FLIGHT OK] Fuel {}t | Stores {}d{cargo_part}",
-                                        pf.propellant_tonnes, pf.provisions_days
-                                    ),
-                                    Color::Green,
-                                )
-                            } else {
-                                let fuel_txt = if pf.propellant_ok {
-                                    format!("{}t OK", pf.propellant_tonnes)
-                                } else {
-                                    "0t!".to_string()
-                                };
-                                let stores_txt = if pf.provisions_ok {
-                                    format!("{}d OK", pf.provisions_days)
-                                } else {
-                                    "0d!".to_string()
-                                };
-                                (
-                                    format!(
-                                        "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part} (b:Exchange)"
-                                    ),
-                                    Color::LightYellow,
-                                )
-                            };
-                            lines.push(Line::from(Span::styled(
-                                truncate_str(&msg, inner_w),
-                                Style::default().fg(col).add_modifier(Modifier::BOLD),
-                            )));
-                        }
+                        push_preflight(&mut lines);
                     }
                 } else if ore_stowed == Some(true) {
                     let qline =
@@ -6627,6 +6651,7 @@ impl PortWalkState {
                             .fg(Color::Green)
                             .add_modifier(Modifier::BOLD),
                     )));
+                    push_preflight(&mut lines);
                 } else if let Some(ref qm) = self.quest_mining_status
                     && !qm.mine_done
                 {
@@ -11860,11 +11885,11 @@ mod tests {
         );
         assert_eq!(
             st.interactables[0].label,
-            "[Q] Recover Rig (+tv/1 recover go)"
+            "[Q] Return to Cargo Hold (+tv/bay out)"
         );
         assert_eq!(
             st.interactables[0].action,
-            InteractAction::Command("+tv/1 recover go")
+            InteractAction::Command("+tv/bay out")
         );
     }
 
@@ -12582,19 +12607,25 @@ mod tests {
 
     #[test]
     fn sailing_drawer_guards_step6_with_recover_rig_first_and_ore_hold_ready() {
-        let render_drawer = |st: &mut PortWalkState| -> String {
+        let render_drawer_buf = |st: &mut PortWalkState| -> ratatui::buffer::Buffer {
             let backend = ratatui::backend::TestBackend::new(120, 22);
             let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
             terminal
                 .draw(|f| st.draw_drawer_box(f, f.area(), true))
                 .expect("render sailing drawer");
-            terminal
-                .backend()
-                .buffer()
-                .content
-                .iter()
-                .map(|c| c.symbol())
-                .collect()
+            terminal.backend().buffer().clone()
+        };
+        let buf_text = |buf: &ratatui::buffer::Buffer| -> String {
+            buf.content.iter().map(|c| c.symbol()).collect()
+        };
+        let line_fg = |buf: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
+            for y in 0..buf.area.height {
+                let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+                if let Some(col) = row.find(needle) {
+                    return Some(buf[(col as u16, y)].fg);
+                }
+            }
+            None
         };
 
         let mut st = PortWalkState::new();
@@ -12617,7 +12648,7 @@ mod tests {
             mine_done: true,
         }));
 
-        // 1. Landed at Freeport Commons with 0t carbon_ore stowed -> [RECOVER RIG FIRST] + v emits +tv/1 recover go
+        // 1. Landed at Freeport Commons with 0t carbon_ore stowed -> LightRed [RECOVER RIG FIRST] + v emits +tv/1 recover go
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -12629,17 +12660,23 @@ mod tests {
             }),
             Instant::now(),
         );
-        let rec_txt = render_drawer(&mut st);
+        let rec_buf = render_drawer_buf(&mut st);
+        let rec_txt = buf_text(&rec_buf);
         assert!(
             rec_txt.contains(
                 "[RECOVER RIG FIRST] Stow mined carbon ore before return! (v:+tv/1 recover go) [Step 6/7]"
             ),
             "{rec_txt}"
         );
+        assert_eq!(
+            line_fg(&rec_buf, "[RECOVER RIG FIRST]"),
+            Some(Color::LightRed),
+            "recover rig first alert should render in LightRed"
+        );
         let out_rec = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
         assert_eq!(out_rec.commands, vec!["+tv/1 recover go"]);
 
-        // 2. Rig recovered (1t carbon_ore in hold) -> [ORE HOLD READY] Return: Ceres Freeport
+        // 2. Rig recovered (1t carbon_ore in hold) -> Green [ORE HOLD READY] Return: Ceres Freeport
         st.observe_port_trade(
             &serde_json::json!({
                 "enabled": true,
@@ -12656,13 +12693,137 @@ mod tests {
             }),
             Instant::now(),
         );
-        let ready_txt = render_drawer(&mut st);
+        let ready_buf = render_drawer_buf(&mut st);
+        let ready_txt = buf_text(&ready_buf);
         assert!(
             ready_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 6/7]"),
             "{ready_txt}"
         );
+        assert_eq!(
+            line_fg(&ready_buf, "[ORE HOLD READY]"),
+            Some(Color::Green),
+            "ore hold ready banner should render in Green"
+        );
+        assert!(
+            ready_txt.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            "{ready_txt}"
+        );
         let out_noop = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
         assert!(out_noop.commands.is_empty());
+
+        // 3. Fallback Step 6 (quest_dest_port = None) still renders Green [ORE HOLD READY] + pre-flight summary
+        st.observe_quest_guidance(None, None);
+        let fallback_buf = render_drawer_buf(&mut st);
+        let fallback_txt = buf_text(&fallback_buf);
+        assert!(
+            fallback_txt.contains("[ORE HOLD READY] Return: Ceres Freeport (g:select) [Step 6/7]"),
+            "{fallback_txt}"
+        );
+        assert!(
+            fallback_txt.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            "{fallback_txt}"
+        );
+    }
+
+    #[test]
+    fn vehicle_bay_interactable_transitions_live_from_recover_rig_to_bay_exit_on_ore_stowage() {
+        let mut st = PortWalkState::new();
+        st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: true,
+            sound_done: true,
+            mine_done: true,
+        }));
+        if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
+            st.ship_rooms.push(RoomGeom {
+                entry_id: "bay".into(),
+                name: "Vehicle Bay".into(),
+                kind: "bay",
+                floor: 0,
+                min_x: -4.0,
+                max_x: 4.0,
+                min_y: -4.0,
+                max_y: 4.0,
+            });
+        }
+        let mut ambient = std::collections::BTreeMap::new();
+        ambient.insert(
+            "tacsim".into(),
+            json!({
+                "mode": "interior",
+                "room": "bay",
+                "hull_name": "Starling",
+                "unit_type": "tacsim.unit.dray_p"
+            }),
+        );
+        let bay_view = RoomView {
+            id: "#91".into(),
+            name: "M/V Starling - Vehicle Bay".into(),
+            desc: mush_proto::RichText::plain("Surface rig bay."),
+            contents: vec![],
+            exits: vec![],
+            zone: None,
+            ambient,
+        };
+        st.observe_room(&bay_view, Some("Pilot"));
+        assert_eq!(st.active_location_key, "bay");
+
+        // 0t ore stowed -> slot 0 is [Q] Recover Rig (+tv/1 recover go)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+            Instant::now(),
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Recover Rig (+tv/1 recover go)"
+        );
+        assert_eq!(
+            st.interactables[0].action,
+            InteractAction::Command("+tv/1 recover go")
+        );
+
+        // 1t carbon_ore stowed -> slot 0 automatically flips to [Q] Return to Cargo Hold (+tv/bay out) without duplicates
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Return to Cargo Hold (+tv/bay out)"
+        );
+        assert_eq!(
+            st.interactables[0].action,
+            InteractAction::Command("+tv/bay out")
+        );
+        assert_eq!(
+            st.interactables
+                .iter()
+                .filter(|t| t.action == InteractAction::Command("+tv/bay out"))
+                .count(),
+            1,
+            "should not duplicate Return to Cargo Hold interactable"
+        );
     }
 
     #[test]
