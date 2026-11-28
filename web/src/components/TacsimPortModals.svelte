@@ -18,6 +18,7 @@
     normalizeGoodSlug,
     resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
   import {
     formatEscortPostCommand,
@@ -110,14 +111,6 @@
   );
   const questTradeNeed = $derived(
     resolveContextualTradeNeed(allQuestTradeNeeds, st, trade.asks, trade.bids),
-  );
-  const orderedAsks = $derived(
-    questTradeNeed
-      ? [
-          ...trade.asks.filter((r) => matchesQuestTradeRow(questTradeNeed, r, false)),
-          ...trade.asks.filter((r) => !matchesQuestTradeRow(questTradeNeed, r, false)),
-        ]
-      : trade.asks,
   );
   const secondaryTradeNeeds = $derived(
     allQuestTradeNeeds.filter(
@@ -237,6 +230,39 @@
         currentVenueId &&
         currentVenueId !== questDestPort.portId,
     ),
+  );
+  const originRestockNeed = $derived(
+    questTradeReadyToSail
+      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+      : null,
+  );
+  function isRestockAsk(row: PortListingRow): boolean {
+    if (!questTradeReadyToSail || !sailingPreflight) return false;
+    const g = normalizeGoodSlug(row.goodId ?? "");
+    const n = normalizeGoodSlug(row.itemName ?? "");
+    if (!sailingPreflight.provisionsOk && (g === "provisions" || n.includes("provisions"))) {
+      return true;
+    }
+    if (
+      !sailingPreflight.propellantOk &&
+      (g === "propellant" || n.includes("propellant") || n.includes("reaction_mass"))
+    ) {
+      return true;
+    }
+    return false;
+  }
+  const hasRestockAskHere = $derived(trade.asks.some((r) => isRestockAsk(r)));
+  const orderedAsks = $derived(
+    questTradeNeed || originRestockNeed
+      ? [
+          ...trade.asks.filter(
+            (r) => matchesQuestTradeRow(questTradeNeed, r, false) || isRestockAsk(r),
+          ),
+          ...trade.asks.filter(
+            (r) => !matchesQuestTradeRow(questTradeNeed, r, false) && !isRestockAsk(r),
+          ),
+        ]
+      : trade.asks,
   );
   const questTradeMissingDeskHint = $derived.by((): string | null => {
     if (!questTradeNeed || questTradeReadyToSail) return null;
@@ -472,12 +498,13 @@
           </div>
           <div
             class="gauge"
-            class:quest-target={stowageReadiness?.gaugeKind === "propellant"}
+            class:quest-target={stowageReadiness?.gaugeKind === "propellant" ||
+              Boolean(questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk)}
             class:quest-ready={stowageReadiness?.gaugeKind === "propellant" && stowageReadiness.ready}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Reaction Tank
+                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
               </span>
               <span>{(st.propellantKg / 1000).toFixed(1)} / {(st.propellantMaxKg / 1000).toFixed(0)} t</span>
             </div>
@@ -485,12 +512,13 @@
           </div>
           <div
             class="gauge"
-            class:quest-target={stowageReadiness?.gaugeKind === "provisions"}
+            class:quest-target={stowageReadiness?.gaugeKind === "provisions" ||
+              Boolean(questTradeReadyToSail && sailingPreflight && !sailingPreflight.provisionsOk)}
             class:quest-ready={stowageReadiness?.gaugeKind === "provisions" && stowageReadiness.ready}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Crew Stores
+                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if questTradeReadyToSail && sailingPreflight && !sailingPreflight.provisionsOk}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
               </span>
               <span>{st.provisionsCrewDays} / {st.provisionsMaxCrewDays} d</span>
             </div>
@@ -555,7 +583,7 @@
                         ? "Fuel & Stores"
                         : !sailingPreflight.propellantOk
                           ? "Fuel"
-                          : "Stores"} before undocking
+                          : "Stores"} before undocking{#if originRestockNeed?.roomName && !hasRestockAskHere}{" "}at {originRestockNeed.roomName}{/if}
                     </span>
                   {/if}
                 {:else if questTradeMissingDeskHint}
@@ -719,11 +747,13 @@
                 <div class="rows">
                   {#each orderedAsks as row (row.listingId)}
                     {@const qty = resolveLotQty(row)}
-                    {@const isQuestMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
+                    {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
+                    {@const isRestockMatch = !isTradeMatch && isRestockAsk(row)}
+                    {@const isQuestMatch = isTradeMatch || isRestockMatch}
                     <div class="lrow" class:quest-match={isQuestMatch}>
                       <div class="lmeta">
                         <strong>
-                          {#if isQuestMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
+                          {#if isRestockMatch}<span class="qtag">[RESTOCK]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
                         </strong>
                         <span class="muted">#{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail</span>
                       </div>

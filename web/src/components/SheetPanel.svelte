@@ -89,7 +89,7 @@
       : null,
   );
   const suggestedAction = $derived(
-    trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage) : null,
+    trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null,
   );
   const trackedRecoverRigFirst = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const otherReadyHere = $derived(

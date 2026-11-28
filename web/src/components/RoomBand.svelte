@@ -82,15 +82,25 @@
         (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
       return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
     }
-    const refitClearRoom = resolveStowageObjectiveRoom(quests.active, quests.trackedKey, liveStowage);
+    const currentEntry =
+      (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
+    const currentPort =
+      inferStationPortFromRoomEntry(currentEntry) ??
+      tacsim.ambient?.port ??
+      tacsim.trade?.hullPort ??
+      null;
+    const refitClearRoom = resolveStowageObjectiveRoom(
+      quests.active,
+      quests.trackedKey,
+      liveStowage,
+      currentPort,
+    );
     const targetEntry =
       refitClearRoom ||
       tracked?.nextRoomEntry ||
       tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
       nextOffer?.giverRoomEntry ||
       null;
-    const currentEntry =
-      (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
     const needsOriginExchange = needsOriginPortProcurement(
       quests.active,
       quests.trackedKey,

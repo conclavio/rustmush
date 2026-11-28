@@ -550,6 +550,110 @@ export function resolveRefitHoldClearRoom(
   return null;
 }
 
+const ORIGIN_PORT_RESTOCK_DESKS: Readonly<
+  Record<
+    string,
+    {
+      provisions: { roomEntry: string; roomName: string };
+      propellant: { roomEntry: string; roomName: string };
+    }
+  >
+> = {
+  ceres: {
+    provisions: { roomEntry: "room.c08_chandlery", roomName: "Co-op Chandlery" },
+    propellant: { roomEntry: "room.c07_exchange", roomName: "Exchange Hall" },
+  },
+  stickney: {
+    provisions: { roomEntry: "room.p09_commissary", roomName: "Yard Commissary" },
+    propellant: { roomEntry: "room.p08_exchange", roomName: "Materials Exchange" },
+  },
+};
+
+function normalizeOriginRestockPort(raw: string | null | undefined): string | null {
+  const low = (raw ?? "").trim().toLowerCase();
+  if (!low) return null;
+  if (low.includes("stickney") || low === "phobos") return "stickney";
+  if (low.includes("ceres")) return "ceres";
+  return ORIGIN_PORT_RESTOCK_DESKS[low] ? low : null;
+}
+
+/**
+ * When the tracked quest requires an interplanetary crossing away from the pilot's current origin
+ * port (e.g. Step 7 carbon ore Ceres -> Stickney after emptying stores in Step 5, or Steps 3/4
+ * once delivery cargo is stowed), returns the missing consumable restock need (`provisions` first,
+ * then `propellant`) with the canonical local station desk. Returns `null` once docked at the
+ * destination port so selling cargo is never interrupted on arrival.
+ */
+export function resolveOriginPortRestockNeed(
+  active: readonly ActiveQuestView[],
+  trackedKey: string | null,
+  stowage:
+    | {
+        propellantKg: number;
+        provisionsCrewDays: number;
+        cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+      }
+    | null
+    | undefined,
+  currentPort: string | null | undefined,
+): QuestTradeNeed | null {
+  if (!stowage) return null;
+  const portSlug = normalizeOriginRestockPort(currentPort);
+  if (!portSlug) return null;
+  const desks = ORIGIN_PORT_RESTOCK_DESKS[portSlug];
+  if (!desks) return null;
+
+  const tracked = orderedActiveQuests(active, trackedKey)[0] ?? null;
+  if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return null;
+  if (extractActiveSurfaceMiningStatus([tracked], tracked.key)) return null;
+
+  const dest = extractActiveDestinationPort([tracked], tracked.key);
+  if (!dest || dest.portId === portSlug) return null;
+
+  const normalizedStowage = {
+    propellantKg: stowage.propellantKg,
+    provisionsCrewDays: stowage.provisionsCrewDays,
+    cargoLines: stowage.cargoLines ?? [],
+  };
+  if (needsOriginPortProcurement([tracked], tracked.key, normalizedStowage)) return null;
+
+  const tradeNeed = extractActiveTradeNeed([tracked], tracked.key);
+  if (
+    tradeNeed &&
+    tradeNeed.commoditySlug !== "provisions" &&
+    tradeNeed.commoditySlug !== "propellant"
+  ) {
+    const cargoReady = evaluateQuestStowageReadiness(tradeNeed, normalizedStowage);
+    if (cargoReady && !cargoReady.ready) return null;
+  }
+
+  if (stowage.provisionsCrewDays <= 0) {
+    return {
+      questTitle: tracked.title,
+      checkpointTitle: "Stock provisions before undocking",
+      commoditySlug: "provisions",
+      targetQuantity: 10,
+      wantsBuy: true,
+      wantsSell: false,
+      roomEntry: desks.provisions.roomEntry,
+      roomName: desks.provisions.roomName,
+    };
+  }
+  if (stowage.propellantKg <= 0) {
+    return {
+      questTitle: tracked.title,
+      checkpointTitle: "Stock propellant before undocking",
+      commoditySlug: "propellant",
+      targetQuantity: 5,
+      wantsBuy: true,
+      wantsSell: false,
+      roomEntry: desks.propellant.roomEntry,
+      roomName: desks.propellant.roomName,
+    };
+  }
+  return null;
+}
+
 /**
  * Live-stowage-aware station room resolver for multi-desk quests:
  * - Step 5 (`+coop/refit`): routes through Exchange Hall (cargo) and Co-op Chandlery (provisions)
@@ -557,6 +661,8 @@ export function resolveRefitHoldClearRoom(
  * - Step 2 / multi-item buy quests: advances past buy-only checkpoints already satisfied in live
  *   ship stowage (e.g. Chandlery -> Exchange Hall once 10d provisions are stocked, then -> Co-op
  *   Registry once both provisions and 5t propellant are stowed).
+ * - Cross-port departures (Steps 3, 4 & 7): when docked at the origin port with cargo loaded but
+ *   empty provisions or propellant, routes to the local restock desk before Berth Gallery.
  */
 export function resolveStowageObjectiveRoom(
   active: readonly ActiveQuestView[],
@@ -570,6 +676,7 @@ export function resolveStowageObjectiveRoom(
       }
     | null
     | undefined,
+  currentPort?: string | null,
 ): string | null {
   if (!stowage) return null;
   const refitRoom = resolveRefitHoldClearRoom(active, trackedKey, stowage);
@@ -579,24 +686,29 @@ export function resolveStowageObjectiveRoom(
   if (!tracked || tracked.readyToFinish || tracked.canFinishNow) return null;
 
   const needs = extractActiveTradeNeeds([tracked], null);
-  if (needs.length === 0 || !needs.every((n) => n.wantsBuy && !n.wantsSell)) {
+  if (needs.length > 0 && needs.every((n) => n.wantsBuy && !n.wantsSell)) {
+    const normalizedStowage = {
+      propellantKg: stowage.propellantKg,
+      provisionsCrewDays: stowage.provisionsCrewDays,
+      cargoLines: stowage.cargoLines ?? [],
+    };
+    const firstUnsatisfied =
+      needs.find((n) => evaluateQuestStowageReadiness(n, normalizedStowage)?.ready !== true) ?? null;
+    if (firstUnsatisfied) {
+      if (firstUnsatisfied.roomEntry) return firstUnsatisfied.roomEntry;
+      if (firstUnsatisfied.commoditySlug === "provisions") return "room.c08_chandlery";
+      if (firstUnsatisfied.commoditySlug === "propellant") return "room.c07_exchange";
+      return null;
+    }
+    if (tracked.key === GUIDED_TOUR_KEYS[1]) {
+      return "room.c05_registry";
+    }
     return null;
   }
-  const normalizedStowage = {
-    propellantKg: stowage.propellantKg,
-    provisionsCrewDays: stowage.provisionsCrewDays,
-    cargoLines: stowage.cargoLines ?? [],
-  };
-  const firstUnsatisfied =
-    needs.find((n) => evaluateQuestStowageReadiness(n, normalizedStowage)?.ready !== true) ?? null;
-  if (firstUnsatisfied) {
-    if (firstUnsatisfied.roomEntry) return firstUnsatisfied.roomEntry;
-    if (firstUnsatisfied.commoditySlug === "provisions") return "room.c08_chandlery";
-    if (firstUnsatisfied.commoditySlug === "propellant") return "room.c07_exchange";
-    return null;
-  }
-  if (tracked.key === GUIDED_TOUR_KEYS[1]) {
-    return "room.c05_registry";
+
+  if (currentPort) {
+    const restock = resolveOriginPortRestockNeed(active, trackedKey, stowage, currentPort);
+    if (restock?.roomEntry) return restock.roomEntry;
   }
   return null;
 }
@@ -921,6 +1033,7 @@ export function extractQuestSuggestedAction(
     provisionsCrewDays: number;
     cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
   } | null,
+  currentPort?: string | null,
 ): QuestSuggestedAction | null {
   if (!quest) {
     return null;
@@ -999,6 +1112,18 @@ export function extractQuestSuggestedAction(
     })
   ) {
     return { label: "Buy Cargo (+market/list)", command: "+market/list" };
+  }
+  if (stowage && currentPort) {
+    const restock = resolveOriginPortRestockNeed([quest], quest.key, stowage, currentPort);
+    if (restock) {
+      return {
+        label:
+          restock.commoditySlug === "provisions"
+            ? "Stock Provisions (+market/list)"
+            : "Stock Propellant (+market/list)",
+        command: "+market/list",
+      };
+    }
   }
   const dest = extractActiveDestinationPort([quest], quest.key);
   if (dest) {
@@ -1165,6 +1290,8 @@ const CANONICAL_TRADE_ROOM_LABELS: Record<string, string> = {
   "room.c07_exchange": "Exchange Hall",
   "room.c05_registry": "Registry & Co-op Desk",
   "room.p07_receiving": "Receiving Counter",
+  "room.p08_exchange": "Materials Exchange",
+  "room.p09_commissary": "Yard Commissary",
   "room.p11_service": "Service Counter",
 };
 

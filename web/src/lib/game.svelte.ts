@@ -952,8 +952,18 @@ export class GameApp {
       const needsRigRecovery = tracked
         ? formatQuestHoldReadinessSummary(tracked, liveStowage)?.tag === "[RECOVER RIG FIRST]"
         : false;
+      const currentPort =
+        inferStationPortFromRoomEntry(atlasEntry) ??
+        this.tacsim.ambient?.port ??
+        this.tacsim.trade?.hullPort ??
+        null;
       const objRoom =
-        resolveStowageObjectiveRoom(this.quests.active, this.quests.trackedKey, liveStowage) ||
+        resolveStowageObjectiveRoom(
+          this.quests.active,
+          this.quests.trackedKey,
+          liveStowage,
+          currentPort,
+        ) ||
         tracked?.nextRoomEntry ||
         tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
         "";
@@ -2296,6 +2306,8 @@ export class GameApp {
 
     if (tracked) {
       let routeCrumb = null;
+      let palettePort: string | null =
+        this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort ?? null;
       if (this.tacsim.isAboardShip) {
         if (!this.tacsim.seatedAtBridgeHelm) {
           const settledPad = Boolean(this.tacsim.ambient?.settledPad);
@@ -2317,14 +2329,20 @@ export class GameApp {
           routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
         }
       } else {
-        const targetEntry =
-          resolveStowageObjectiveRoom(this.quests.active, this.quests.trackedKey, liveStowage) ||
-          tracked.nextRoomEntry ||
-          tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-          null;
         const currentEntry =
           (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
           this.tacsim.serverStationRoomEntry;
+        palettePort = inferStationPortFromRoomEntry(currentEntry) ?? palettePort;
+        const targetEntry =
+          resolveStowageObjectiveRoom(
+            this.quests.active,
+            this.quests.trackedKey,
+            liveStowage,
+            palettePort,
+          ) ||
+          tracked.nextRoomEntry ||
+          tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
+          null;
         const needsOriginExchange = needsOriginPortProcurement(
           this.quests.active,
           this.quests.trackedKey,
@@ -2367,7 +2385,7 @@ export class GameApp {
           tone: toneFromTag(trackedReadyTag),
         });
       }
-      const suggested = extractQuestSuggestedAction(tracked, liveStowage);
+      const suggested = extractQuestSuggestedAction(tracked, liveStowage, palettePort);
       if (suggested) {
         const sugLower = suggested.command.trim().toLowerCase();
         const dupFinish =

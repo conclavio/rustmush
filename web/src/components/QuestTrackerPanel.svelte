@@ -85,7 +85,7 @@
   const trackedIndex = $derived(
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
-  const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage));
+  const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
@@ -159,7 +159,7 @@
       return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
     }
     const targetEntry =
-      resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage) ||
+      resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage, currentPort) ||
       tracked.nextRoomEntry ||
       tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
       null;

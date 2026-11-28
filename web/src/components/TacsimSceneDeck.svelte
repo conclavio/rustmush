@@ -195,8 +195,16 @@
       app.tacsim.ambient?.ownStowage ??
       app.tacsim.ambient?.stowage ??
       (app.tacsim.trade?.hullId ? app.tacsim.trade.stowage : null);
+    const currentEntry =
+      (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
+      app.tacsim.serverStationRoomEntry;
+    const currentPort =
+      inferStationPortFromRoomEntry(currentEntry) ??
+      app.tacsim.ambient?.port ??
+      app.tacsim.trade?.hullPort ??
+      null;
     const rawTarget =
-      resolveStowageObjectiveRoom(quests.active, quests.trackedKey, liveStowage) ||
+      resolveStowageObjectiveRoom(quests.active, quests.trackedKey, liveStowage, currentPort) ||
       trackedQuest?.nextRoomEntry ||
       trackedQuest?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
       (!trackedQuest ? quests.nextGuidedOffer?.giverRoomEntry : null) ||
@@ -401,7 +409,17 @@
   });
 
   const quickActionQuestCtx = $derived.by((): QuickActionQuestContext => {
-    const sug = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage) : null;
+    const currentEntry =
+      (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
+      app.tacsim.serverStationRoomEntry;
+    const currentPort =
+      inferStationPortFromRoomEntry(currentEntry) ??
+      app.tacsim.ambient?.port ??
+      app.tacsim.trade?.hullPort ??
+      null;
+    const sug = trackedQuest
+      ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort)
+      : null;
     const cmdLow = (sug?.command ?? "").toLowerCase();
     const wantsEnroll = cmdLow.startsWith("+coop/enroll");
     const wantsRefit = cmdLow.startsWith("+coop/refit");

@@ -2005,4 +2005,83 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(completeBtn);
     expect(onCmdReady).toHaveBeenCalledWith("+quest/finish #31=tok6");
   });
+
+  it("highlights Provisions/Propellant asks with [RESTOCK] and names the local restock desk on Step 7 at Ceres", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Fly to Stickney Yards (+ship/plan stickney) and +market/sell carbon_ore.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    const ceresZeroStores = {
+      cargoKg: 1000,
+      cargoMaxKg: 100_000,
+      cargoL: 1000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    };
+
+    // 1. At Exchange Hall (only metals ask, no provisions ask) -> names Co-op Chandlery & flags Crew Stores gauge [RESTOCK]
+    const exchApp = makeApp(quests, "trade", ceresZeroStores);
+    const rExch = render(TacsimPortModals, { props: { app: exchApp, onCmd: vi.fn() } });
+    const banner = screen.getByRole("status", { name: "active quest trade guidance" });
+    expect(banner.textContent).toContain("Top up Stores before undocking at Co-op Chandlery");
+    expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
+    rExch.unmount();
+
+    // 2. At Co-op Chandlery (provisions ask present) -> sorts Provisions to top with [RESTOCK] highlight
+    const chandApp = makeApp(quests, "trade", ceresZeroStores);
+    chandApp.tacsim.trade.asks = [
+      {
+        listingId: 101,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Metals",
+        vendorName: "Freeport",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 2000,
+        unitPriceText: "20 cr",
+        funded: true,
+      },
+      {
+        listingId: 102,
+        side: "ask",
+        goodId: "tacsim:provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Ceres Co-op",
+        venue: "ceres",
+        quantity: 50,
+        unit: "d",
+        unitPriceMinor: 1000,
+        unitPriceText: "10 cr",
+        funded: true,
+      },
+    ];
+    const { container } = render(TacsimPortModals, { props: { app: chandApp, onCmd: vi.fn() } });
+    const firstAskRow = container.querySelector(".tcol .rows .lrow");
+    expect(firstAskRow?.classList.contains("quest-match")).toBe(true);
+    expect(firstAskRow?.textContent).toContain("[RESTOCK]");
+    expect(firstAskRow?.textContent).toContain("Voyage Provisions");
+  });
 });
