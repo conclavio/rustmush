@@ -3758,4 +3758,123 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(recBanner.getAttribute("data-quest-prompt")).toBe("recover");
     deck.unmount();
   });
+
+  it("contextualQuickActions and TacsimSceneDeck surface semantic Step 5 refit & Step 6 rig-recovery quick buttons", async () => {
+    // 1. Unit assertions on contextualQuickActions across bay, hold, bridge, registry, exchange
+    const bayRecover = contextualQuickActions("bay", true, false, "ceres", "neighborhood.ceres_freeport", {
+      needsRigRecovery: true,
+    });
+    expect(bayRecover[0]).toMatchObject({
+      label: "[!] Recover Rig 1",
+      action: "+tv/1 recover go",
+      tone: "recover",
+    });
+
+    const bayReady = contextualQuickActions("bay", true, false, "ceres", "neighborhood.ceres_freeport", {
+      oreHoldReady: true,
+    });
+    expect(bayReady[0]).toMatchObject({
+      label: "[Q] Back to Hold",
+      action: "+tv/bay out",
+      tone: "ready",
+    });
+
+    const holdRecover = contextualQuickActions("hold", true, false, "ceres", "neighborhood.ceres_freeport", {
+      needsRigRecovery: true,
+    });
+    expect(holdRecover[0]).toMatchObject({
+      label: "[!] Vehicle Bay (Recover)",
+      action: "+tv/bay in",
+      tone: "recover",
+    });
+
+    const regBlocked = contextualQuickActions("room.c05_registry", false, false, "ceres", "neighborhood.ceres_freeport", {
+      wantsRefit: true,
+      refitHoldBlocked: true,
+    });
+    expect(regBlocked[0]).toMatchObject({
+      label: "[!] Clear Hold (Exchange)",
+      action: "ui:open_trade",
+      tone: "warn",
+    });
+
+    const regReady = contextualQuickActions("room.c05_registry", false, false, "ceres", "neighborhood.ceres_freeport", {
+      wantsRefit: true,
+      refitHoldBlocked: false,
+    });
+    expect(regReady[0]).toMatchObject({
+      label: "[Q] Refit Dray-P",
+      action: "+coop/refit prospector",
+      tone: "ready",
+    });
+
+    // 2. Live component test in TacsimSceneDeck: Step 6 bay transitions live from recover -> ready
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bay";
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 10000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          summary: "Mine 1t carbon_ore",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_step: "Recover rig and return",
+          ready_to_finish: true,
+          can_finish_now: false,
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    const firstRecoverBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(firstRecoverBtn).toBeTruthy();
+    expect(firstRecoverBtn.textContent?.trim()).toBe("[!] Recover Rig 1");
+    expect(firstRecoverBtn.getAttribute("data-tone")).toBe("recover");
+    firstRecoverBtn.click();
+    expect(cmds).toContain("+tv/1 recover go");
+
+    // Stow 1t carbon_ore -> quick action flips live to emerald [Q] Back to Hold
+    app.tacsim.trade.stowage = {
+      ...app.tacsim.trade.stowage,
+      cargoKg: 1000,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "u", massKg: 1000 }],
+    };
+    await tick();
+    const firstReadyBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(firstReadyBtn.textContent?.trim()).toBe("[Q] Back to Hold");
+    expect(firstReadyBtn.getAttribute("data-tone")).toBe("ready");
+    deck.unmount();
+  });
 });

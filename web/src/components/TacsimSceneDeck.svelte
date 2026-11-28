@@ -10,9 +10,11 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import {
     GUIDED_TOUR_KEYS,
+    evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
     extractActiveDestinationPort,
     extractActiveTradeNeed,
+    extractQuestSuggestedAction,
     formatQuestHoldReadinessSummary,
     guidedStepNumber,
     inferStationPortFromRoomEntry,
@@ -22,7 +24,11 @@
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
   } from "$lib/stores/quests.svelte";
-  import { normalizePortVenueTarget, resolveLocalStationQuestTarget } from "$lib/tacsim/spatial";
+  import {
+    normalizePortVenueTarget,
+    resolveLocalStationQuestTarget,
+    type QuickActionQuestContext,
+  } from "$lib/tacsim/spatial";
   import {
     formatHeldLockSummary,
     formatMountAtLockEffect,
@@ -394,6 +400,29 @@
     return parts.join(" · ");
   });
 
+  const quickActionQuestCtx = $derived.by((): QuickActionQuestContext => {
+    const sug = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage) : null;
+    const cmdLow = (sug?.command ?? "").toLowerCase();
+    const wantsEnroll = cmdLow.startsWith("+coop/enroll");
+    const wantsRefit = cmdLow.startsWith("+coop/refit");
+    const refitCheck = wantsRefit && liveStowage ? evaluateRefitHoldReadiness(liveStowage) : null;
+    const activeTrade = app.quests
+      ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey)
+      : null;
+    return {
+      wantsEnroll,
+      wantsRefit,
+      refitHoldBlocked: Boolean(refitCheck && !refitCheck.ready),
+      wantsMiningLaunch: Boolean(questMining && !questMining.mineDone),
+      needsRigRecovery: questRecoverRigFirst,
+      oreHoldReady: questOreHoldReady,
+      wantsTrade: Boolean(activeTrade && !questRecoverRigFirst),
+      wantsSailing: Boolean(questDest && !arrivedAtQuestDest && !questRecoverRigFirst),
+      hasVehicleBay: app.tacsim.shipTemplate.compartments.has("bay"),
+    };
+  });
+  const effectiveQuickActions = $derived(app.tacsim.quickActionsWithQuest(quickActionQuestCtx));
+
   function planQuestDestination(): void {
     if (!questDest) return;
     app.tacsim.selectedDestination = questDest.portId;
@@ -494,11 +523,12 @@
     {/if}
 
     <div class="quick-actions">
-      {#each app.tacsim.quickActions as qa (qa.label)}
+      {#each effectiveQuickActions as qa (qa.label)}
         <button
           type="button"
           class="qbtn"
           class:accent={qa.accent}
+          data-tone={qa.tone ?? "default"}
           onclick={() => handleAction(qa.action)}
         >
           {qa.label}
@@ -894,6 +924,34 @@
     border-color: #3ca6e0;
     color: #effaff;
     font-weight: 600;
+  }
+
+  .qbtn[data-tone="quest"] {
+    background: rgba(217, 165, 32, 0.22);
+    border-color: #facc15;
+    color: #fef08a;
+    font-weight: 600;
+  }
+
+  .qbtn[data-tone="ready"] {
+    background: rgba(6, 78, 59, 0.45);
+    border-color: #34d399;
+    color: #a7f3d0;
+    font-weight: 600;
+  }
+
+  .qbtn[data-tone="warn"] {
+    background: rgba(120, 53, 15, 0.42);
+    border-color: #f59e0b;
+    color: #fde68a;
+    font-weight: 600;
+  }
+
+  .qbtn[data-tone="recover"] {
+    background: rgba(127, 29, 29, 0.48);
+    border-color: #f87171;
+    color: #fecaca;
+    font-weight: 700;
   }
 
   .stage-wrap {
