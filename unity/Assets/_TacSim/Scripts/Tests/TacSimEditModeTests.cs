@@ -21534,5 +21534,103 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void BetweenStepsNextGuidedOffer_GuardsOriginRestockAirlockAndPreflightAcrossUnityPanels()
+        {
+            var rootGo = new UnityEngine.GameObject("BetweenStepsRestockTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // Step 3 complete, no active quest -> Next Guided Step 4/7 giver is Jonas at Stickney Yards
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [],
+                    ""available"": [],
+                    ""completed"": [
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""Step 2"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""Step 3"" }
+                    ]
+                }")));
+
+                // 1. Ashore at Ceres with 0d provisions -> restock need at Co-op Chandlery, minimap objective routes there, Sheet & Ops show [CHECK BEFORE UNDOCK]
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetOriginPortRestockNeed(null, out var rAshore, "ceres"));
+                Assert.AreEqual("provisions", rAshore.CommoditySlug);
+                Assert.AreEqual("room.c08_chandlery", rAshore.RoomEntry);
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string mapObj, out _, out _));
+                Assert.AreEqual("room.c08_chandlery", mapObj);
+                Assert.IsTrue(hud.QuestJournal.TryGetNextGuidedOfferPreflightSummary("ceres", out string pfDry, out bool okDry));
+                Assert.IsFalse(okDry);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", pfDry);
+                StringAssert.Contains("→ Stickney Yards", pfDry);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", pfDry);
+
+                hud.CharacterSheet.SetOpen(true);
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.CharacterSheet.PilotSummarySnapshot);
+                hud.OpsDirectory.SetOpen(true);
+                hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.OpsDirectory.OpsSummarySnapshot);
+
+                // 2. Aboard docked at Ceres with 0d provisions -> routes to airlock, quick action surfaces [!] Step Ashore (Restock)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string compDry));
+                Assert.AreEqual("airlock", compDry);
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(0));
+
+                // 3. Stocked at Ceres -> [PRE-FLIGHT OK] & ship target flips cleanly to bridge
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
+                Assert.IsTrue(hud.QuestJournal.TryGetNextGuidedOfferPreflightSummary("ceres", out string pfOk, out bool okStocked));
+                Assert.IsTrue(okStocked);
+                StringAssert.Contains("[PRE-FLIGHT OK] Fuel 12t | Provisions 10d → Stickney Yards", pfOk);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string compOk));
+                Assert.AreEqual("bridge", compOk);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

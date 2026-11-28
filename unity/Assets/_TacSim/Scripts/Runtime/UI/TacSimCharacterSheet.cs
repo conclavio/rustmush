@@ -731,6 +731,11 @@ namespace TacSim.UI
                         sb.AppendFormat("<color=#77DDFF><b>SAIL TO NEXT GIVER:</b></color> +ship/plan {0} ({1})  <color=#88AAC8>[J]</color>\n",
                             MushProtocol.EscapeUnityRichText(nextDest.PortId),
                             MushProtocol.EscapeUnityRichText(nextDest.PortLabel));
+                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                        {
+                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfCol, MushProtocol.EscapeUnityRichText(pfSum));
+                        }
                     }
                 }
                 else if (_questJournal.TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool allTourDone) && allTourDone)

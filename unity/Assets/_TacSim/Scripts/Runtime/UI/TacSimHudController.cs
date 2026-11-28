@@ -2563,13 +2563,13 @@ namespace TacSim.UI
             if (!atStationPort) return;
 
             var activeQuest = QuestJournal.GetTrackedActiveQuest();
-            if (activeQuest == null) return;
             if (QuestJournal.TryGetOriginPortRestockNeed(activeQuest, out _, dockedPort))
             {
                 originRestockBlocked = true;
                 return;
             }
-            if (!activeQuest.ReadyToFinish &&
+            if (activeQuest != null &&
+                !activeQuest.ReadyToFinish &&
                 !activeQuest.CanFinishNow &&
                 QuestJournal.TryGetActiveSurfaceMiningStatus(out var qMine) &&
                 !qMine.MineDone)
@@ -3680,7 +3680,7 @@ namespace TacSim.UI
             if (!hasNeed)
             {
                 var tracked = QuestJournal.GetTrackedActiveQuest();
-                hasNeed = tracked != null && QuestJournal.TryGetOriginPortRestockNeed(tracked, out need);
+                hasNeed = QuestJournal.TryGetOriginPortRestockNeed(tracked, out need);
             }
             if (!hasNeed)
                 return false;

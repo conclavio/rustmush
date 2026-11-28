@@ -905,10 +905,13 @@ namespace TacSim.UI
                     if (_quests.TryGetNextGuidedOfferDestination(curPort, out var nextDest))
                     {
                         string planCmd = $"+ship/plan {nextDest.PortId}";
+                        string pfPrefix = _quests.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out _)
+                            ? $"{pfSum} · "
+                            : string.Empty;
                         _allEntries.Add(new PaletteEntry(
                             "QUEST SAIL",
                             $"Sail -> {nextDest.PortLabel}{nextStepSfx}",
-                            $"{planCmd} — {nextDest.QuestTitle}",
+                            $"{pfPrefix}{planCmd} — {nextDest.QuestTitle}",
                             () => OnPrefillCommandRequested?.Invoke(planCmd),
                             $"quest sail plan {nextDest.PortId} {nextDest.PortLabel} next guided"));
                     }

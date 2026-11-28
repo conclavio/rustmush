@@ -1353,6 +1353,14 @@ namespace TacSim.UI
                     targetCompartment = "airlock";
                     return true;
                 }
+                if (!string.IsNullOrWhiteSpace(dockedStation) &&
+                    _boundTradeState != null &&
+                    !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
+                    TryGetOriginPortRestockNeed(null, out _, dockedStation.Trim()))
+                {
+                    targetCompartment = "airlock";
+                    return true;
+                }
                 targetCompartment = "bridge";
                 return true;
             }
@@ -2304,16 +2312,60 @@ namespace TacSim.UI
         /// propellant, resolves the canonical local restock desk (`room.c08_chandlery` / `room.c07_exchange`
         /// at Ceres, `room.p09_commissary` / `room.p08_exchange` at Stickney). Never fires at the destination port.
         /// </summary>
+        public bool TryGetNextGuidedOfferPreflightSummary(
+            string currentPortOrBody,
+            out string summary,
+            out bool ready)
+        {
+            summary = string.Empty;
+            ready = false;
+            if (ActiveQuestCount > 0 ||
+                _boundTradeState == null ||
+                string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+            {
+                return false;
+            }
+            string curPort = !string.IsNullOrWhiteSpace(currentPortOrBody)
+                ? currentPortOrBody
+                : (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                    ? _boundTradeState.ActiveVenue
+                    : _boundTradeState.AboardDockedPortHint);
+            if (!TryGetNextGuidedOfferDestination(curPort, out var dest) || string.IsNullOrEmpty(dest.PortLabel))
+                return false;
+
+            int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
+            int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+            bool fuelOk = fuelT > 0;
+            bool provOk = provD > 0;
+            ready = fuelOk && provOk;
+            if (ready)
+            {
+                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {dest.PortLabel}";
+            }
+            else
+            {
+                string fuelTxt = fuelOk ? $"{fuelT}t OK" : "0t!";
+                string provTxt = provOk ? $"{provD}d OK" : "0d!";
+                string restockSeg = string.Empty;
+                if (TryGetOriginPortRestockNeed(null, out var restockNeed, curPort) &&
+                    !string.IsNullOrEmpty(restockNeed.RoomName))
+                {
+                    restockSeg = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
+                        ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
+                        : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
+                }
+                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt} → {dest.PortLabel}{restockSeg}";
+            }
+            return true;
+        }
+
         public bool TryGetOriginPortRestockNeed(
             MushActiveQuest active,
             out QuestTradeNeed restockNeed,
             string currentPortOverride = null)
         {
             restockNeed = default;
-            if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
             if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
-            bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
-            if (isPreMineExpedition && miningStatus.MineDone) return false;
 
             string rawPort = !string.IsNullOrWhiteSpace(currentPortOverride)
                 ? currentPortOverride
@@ -2322,6 +2374,45 @@ namespace TacSim.UI
                     : _boundTradeState.AboardDockedPortHint);
             string portSlug = NormalizeOriginRestockPort(rawPort);
             if (string.IsNullOrEmpty(portSlug)) return false;
+
+            bool isStickney = string.Equals(portSlug, "stickney", StringComparison.Ordinal);
+
+            if (active == null)
+            {
+                if (ActiveQuestCount > 0 || !TryGetNextGuidedOfferDestination(portSlug, out var nextDest))
+                    return false;
+                if (_boundTradeState.StoresCrewDays <= 0)
+                {
+                    restockNeed = new QuestTradeNeed(
+                        nextDest.QuestTitle,
+                        "Stock provisions before undocking",
+                        "provisions",
+                        10,
+                        wantsBuy: true,
+                        wantsSell: false,
+                        roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
+                        roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
+                    return true;
+                }
+                if (_boundTradeState.TankTonnes <= 0)
+                {
+                    restockNeed = new QuestTradeNeed(
+                        nextDest.QuestTitle,
+                        "Stock propellant before undocking",
+                        "propellant",
+                        5,
+                        wantsBuy: true,
+                        wantsSell: false,
+                        roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
+                        roomName: isStickney ? "Materials Exchange" : "Exchange Hall");
+                    return true;
+                }
+                return false;
+            }
+
+            if (active.ReadyToFinish || active.CanFinishNow) return false;
+            bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
+            if (isPreMineExpedition && miningStatus.MineDone) return false;
 
             if (!isPreMineExpedition)
             {
@@ -2348,7 +2439,6 @@ namespace TacSim.UI
                 }
             }
 
-            bool isStickney = string.Equals(portSlug, "stickney", StringComparison.Ordinal);
             if (_boundTradeState.StoresCrewDays <= 0)
             {
                 restockNeed = new QuestTradeNeed(
@@ -2469,6 +2559,12 @@ namespace TacSim.UI
             }
             if (!currentRoomHasOffer && TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
             {
+                if (TryGetOriginPortRestockNeed(null, out var nextRestock) && !string.IsNullOrEmpty(nextRestock.RoomEntry))
+                {
+                    roomEntry = nextRestock.RoomEntry;
+                    isTurnIn = false;
+                    return true;
+                }
                 roomEntry = nextOffer.GiverRoomEntry;
                 isTurnIn = false;
                 return true;
@@ -4226,6 +4322,11 @@ namespace TacSim.UI
                                 TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                             {
                                 sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
+                                if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                                {
+                                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                                    sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>");
+                                }
                                 showPrefill = true;
                                 if (_qPrefillLbl != null)
                                     _qPrefillLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
@@ -4404,6 +4505,11 @@ namespace TacSim.UI
                             TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                         {
                             sb.Append($"<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})\n");
+                            if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                            {
+                                string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                                sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
+                            }
                             showCompPrefill = true;
                             if (_qPrefillLbl != null) _qPrefillLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
                         }

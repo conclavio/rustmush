@@ -816,15 +816,18 @@ namespace TacSim.UI
                     questHeader = $"<color=#55EE99><b>[ORE HOLD READY] Return to {MushProtocol.EscapeUnityRichText(QuestDestinationPortLabel)}{stepTag}</b></color>\n";
                 }
                 var trackedQ = _questJournal.GetTrackedActiveQuest();
-                if (trackedQ != null && _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfReady))
+                string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
+                    ? CurrentFrame.Vantage.Port
+                    : CurrentFrame?.Vantage?.Body;
+                bool hasPf = trackedQ != null
+                    ? _questJournal.TryGetQuestPreflightReadinessSummary(trackedQ, out string pfSummary, out bool pfReady)
+                    : _questJournal.TryGetNextGuidedOfferPreflightSummary(vantagePort, out pfSummary, out pfReady);
+                if (hasPf)
                 {
                     string pfCol = pfReady ? "#55EE99" : "#FFD166";
                     questHeader += $"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n";
                     if (!pfReady)
                     {
-                        string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
-                            ? CurrentFrame.Vantage.Port
-                            : CurrentFrame?.Vantage?.Body;
                         bool isAboardDocked = _boundTradeState != null &&
                             !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
                         bool hasRestock = _questJournal.TryGetOriginPortRestockNeed(trackedQ, out var restockNeed, vantagePort);

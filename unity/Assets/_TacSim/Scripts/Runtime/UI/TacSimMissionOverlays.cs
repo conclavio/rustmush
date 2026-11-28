@@ -911,7 +911,6 @@ namespace TacSim.UI
                     bool hasOriginRestock = pfWarn &&
                         !string.IsNullOrEmpty(dockedPort) &&
                         _questJournal != null &&
-                        tracked != null &&
                         _questJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, dockedPort);
                     string restockSuffix = hasOriginRestock
                         ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
