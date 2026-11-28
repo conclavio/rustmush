@@ -1872,15 +1872,17 @@
           ...npcMatchingActives.map((q) => q.key),
         ])}
         {@const extraNpcQuests = Math.max(0, npcDistinctQuestKeys.size - 1)}
-        {@const npcTurnInUrgent =
-          npcQuestMarker?.marker === "turn_in" ||
-          Boolean(npcActive?.canFinishNow || npcActive?.readyToFinish)}
-        {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcStowage =
           app.tacsim.ambient?.ownStowage ?? app.tacsim.ambient?.stowage ?? st}
         {@const npcActiveHold = npcActive
           ? formatQuestHoldReadinessSummary(npcActive, npcStowage)
           : null}
+        {@const npcRecoverRig = npcActiveHold?.tag === "[RECOVER RIG FIRST]"}
+        {@const npcTurnInUrgent =
+          !npcRecoverRig &&
+          (npcQuestMarker?.marker === "turn_in" ||
+            Boolean(npcActive?.canFinishNow || npcActive?.readyToFinish))}
+        {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcOfferFirstStep = npcOffer?.checkpoints?.[0]?.title ?? ""}
         <header class="mhead">
           <div>
@@ -1938,7 +1940,18 @@
                 [?] Open Quest Dialog{npcActive?.title ? `: ${npcActive.title}` : ""}{extraNpcQuests > 0 ? ` (+${extraNpcQuests} more)` : ""}{activeStepTag}
               {/if}
             </button>
-            {#if npcActive?.canFinishNow && npcActive.finishCmd}
+            {#if npcRecoverRig}
+              <button
+                type="button"
+                class="qbtn-gold recover"
+                onclick={() => {
+                  onCmd("+tv/1 recover go");
+                  app.tacsim.closeModal();
+                }}
+              >
+                Recover Rig (+tv/1 recover go)
+              </button>
+            {:else if npcActive?.canFinishNow && npcActive.finishCmd}
               <button
                 type="button"
                 class="buybtn"
@@ -1976,7 +1989,8 @@
           {#if npcActive && (npcActive.nextStep || npcActiveHold)}
             <div
               class="refit-check-strip"
-              class:ready={npcTurnInUrgent || Boolean(npcActiveHold?.ready)}
+              class:recover={npcRecoverRig}
+              class:ready={!npcRecoverRig && (npcTurnInUrgent || Boolean(npcActiveHold?.ready))}
               role="status"
               aria-label="npc quest status"
             >
@@ -2776,5 +2790,15 @@
   .refit-check-strip.ready .qtag,
   .refit-check-strip .ok {
     color: #6ee7b7;
+  }
+
+  .refit-check-strip.recover {
+    border-color: rgba(248, 113, 113, 0.82);
+    background: rgba(127, 29, 29, 0.56);
+    color: #fecaca;
+  }
+
+  .refit-check-strip.recover .qtag {
+    color: #fca5a5;
   }
 </style>
