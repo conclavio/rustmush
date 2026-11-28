@@ -832,6 +832,65 @@ export function guidedStepNumber(key: string): number | null {
   return idx >= 0 ? idx + 1 : null;
 }
 
+/**
+ * Returns true when any active quest currently requires Step 6 surface rig recovery
+ * (`mine_done` with `0t` target ore stowed in live ship stowage).
+ */
+export function hasStep6RigRecovery(
+  active: readonly ActiveQuestView[],
+  stowage?: {
+    cargoKg: number;
+    propellantKg: number;
+    provisionsCrewDays: number;
+    cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+  } | null,
+): boolean {
+  if (!stowage || active.length === 0) return false;
+  const normalized = { ...stowage, cargoLines: stowage.cargoLines ?? [] };
+  return active.some(
+    (q) => formatQuestHoldReadinessSummary(q, normalized)?.tag === "[RECOVER RIG FIRST]",
+  );
+}
+
+/**
+ * Live-stowage-aware check for whether the current room has a genuine turn-in ready,
+ * filtering out Step 6 rig-recovery turn-in markers/flags while `0t` mined ore is stowed.
+ */
+export function hasActionableTurnInHere(
+  active: readonly ActiveQuestView[],
+  roomMarkers: readonly NpcQuestMarker[],
+  stowage?: {
+    cargoKg: number;
+    propellantKg: number;
+    provisionsCrewDays: number;
+    cargoLines?: ReadonlyArray<{ good: string; label: string; qty: number }>;
+  } | null,
+): boolean {
+  const normalized = stowage ? { ...stowage, cargoLines: stowage.cargoLines ?? [] } : null;
+  const step6Blocked = hasStep6RigRecovery(active, normalized);
+  if (
+    active.some(
+      (q) =>
+        q.canFinishNow &&
+        !(
+          normalized &&
+          formatQuestHoldReadinessSummary(q, normalized)?.tag === "[RECOVER RIG FIRST]"
+        ),
+    )
+  ) {
+    return true;
+  }
+  return roomMarkers.some((m) => {
+    if (m.marker !== "turn_in") return false;
+    if (!step6Blocked) return true;
+    const isStep6Marker =
+      !m.questKey ||
+      m.questKey.includes("surface_mining") ||
+      guidedStepNumber(m.questKey) === 6;
+    return !isStep6Marker;
+  });
+}
+
 export function computeGuidedTourProgress(
   active: readonly ActiveQuestView[],
   available: readonly AvailableQuestView[],

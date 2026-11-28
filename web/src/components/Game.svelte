@@ -10,6 +10,7 @@
   // screen, so a prefill never has to leave the screen it was typed on.
   import type { GameApp } from "$lib/game.svelte";
   import { exitCommand, isInteractiveControl, isTextField, navIntent } from "$lib/keys";
+  import { hasActionableTurnInHere, hasStep6RigRecovery } from "$lib/stores/quests.svelte";
   import { storageGet, storageSet } from "$lib/storage";
   import { systemPrefersLight, toggledTheme } from "$lib/theme";
   import { localCapable, pixelModule } from "$lib/pixel/local";
@@ -219,21 +220,34 @@
       {statusLabel}
     </span>
     {#if app.session.hasPanel("tacsim.quests") || app.quests.badgeCount > 0 || app.quests.completed.length > 0}
-      {@const turnInHere = app.quests.hasTurnInHere}
-      {@const offerHere = !turnInHere && app.quests.hasAvailableHere}
+      {@const liveQuestStowage =
+        app.tacsim?.ambient?.ownStowage ??
+        app.tacsim?.ambient?.stowage ??
+        (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null)}
+      {@const turnInHere = hasActionableTurnInHere(
+        app.quests.active,
+        app.quests.roomMarkers,
+        liveQuestStowage,
+      )}
+      {@const recoverRigHere =
+        !turnInHere && hasStep6RigRecovery(app.quests.active, liveQuestStowage)}
+      {@const offerHere = !turnInHere && !recoverRigHere && app.quests.hasAvailableHere}
       <button
         type="button"
         class="railbtn text"
         class:quest-turnin={turnInHere}
+        class:quest-recover={recoverRigHere}
         class:quest-offer={offerHere}
         title={turnInHere
           ? "Quest ready to turn in here (/quests)"
-          : offerHere
-            ? "Quest offer available here (/quests)"
-            : "Open quest log (/quests)"}
+          : recoverRigHere
+            ? "Recover rig first (+tv/1 recover go) before turning in (/quests)"
+            : offerHere
+              ? "Quest offer available here (/quests)"
+              : "Open quest log (/quests)"}
         onclick={() => app.quests.openLog()}
       >
-        quests{#if turnInHere} (?){:else if offerHere} (!){:else if app.quests.active.length > 0} ({app.quests.active.length}){/if}
+        quests{#if turnInHere} (?){:else if recoverRigHere} (!){:else if offerHere} (!){:else if app.quests.active.length > 0} ({app.quests.active.length}){/if}
       </button>
     {/if}
     {#if app.session.hasPanel("arena.mind")}<button type="button" class="railbtn text" title="Mind workshop (F10)" onclick={() => void app.minds.show()}>minds</button>{/if}
@@ -564,6 +578,13 @@
     border-color: #34d399;
     background: rgba(16, 185, 129, 0.2);
     color: #a7f3d0;
+    font-weight: 700;
+  }
+
+  .railbtn.quest-recover {
+    border-color: #f87171;
+    background: rgba(185, 28, 28, 0.34);
+    color: #fecaca;
     font-weight: 700;
   }
 
