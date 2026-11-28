@@ -420,4 +420,39 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(pf.textContent).toContain("→ Ceres Landing Site");
     expect(pf.textContent).toContain("Restock provisions at Co-op Chandlery");
   });
+
+  it("shows between-steps off-port preflight readiness and Step Ashore button on SheetPanel when next guided giver is at another port", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      active: [],
+      available: [],
+    });
+    const focusComposer = vi.fn();
+    const app = {
+      sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+      quests,
+      tacsim: {
+        isAboardShip: true,
+        ambient: {
+          port: "ceres",
+          docked: true,
+          settledPad: false,
+          ownStowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] },
+        },
+      },
+      refreshSheet: vi.fn(),
+      focusComposer,
+    } as unknown as GameApp;
+
+    render(SheetPanel, { props: { app } });
+    const pf = screen.getByLabelText("sheet next guided sailing preflight");
+    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("→ Stickney Yards");
+    expect(pf.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+  });
 });

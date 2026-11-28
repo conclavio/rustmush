@@ -80,6 +80,16 @@
       ? resolveNextGuidedOfferDestination(nextOffer, currentPort)
       : null,
   );
+  const nextOfferPreflight = $derived(
+    nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
+      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      : null,
+  );
+  const nextOfferRestockNeed = $derived(
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
+      : null,
+  );
   const doneCount = $derived(
     tracked ? tracked.checkpoints.filter((cp) => cp.checked).length : 0,
   );
@@ -134,9 +144,14 @@
           tacsim.ambient?.docked && !settledPad
             ? normalizePortVenueTarget(tacsim.ambient?.port ?? tacsim.trade?.hullPort)
             : null;
-        const targetPort = inferStationPortFromRoomEntry(nextOffer.giverRoomEntry);
-        const targetComp =
-          dockedPortId && targetPort && dockedPortId === targetPort ? "airlock" : "bridge";
+        const targetComp = resolveQuestShipTargetCompartment(
+          q.active,
+          q.trackedKey,
+          dockedPortId,
+          settledPad,
+          nextOffer,
+          liveStowage,
+        );
         const currentComp =
           (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
         return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -146,7 +161,7 @@
       return computeNextQuestExitBreadcrumb(
         tacsim.stationPack,
         currentEntry,
-        nextOffer.giverRoomEntry,
+        nextOfferRestockNeed?.roomEntry ?? nextOffer.giverRoomEntry,
       );
     }
     if (tacsim.isAboardShip) {
@@ -459,6 +474,15 @@
       <span class="inline-next">
         <strong>Next Guided ({nextOffer.step}/7):</strong> {nextOffer.shortLabel} — speak with <strong>{nextOffer.giverLabel}</strong> ({nextOffer.giverRoomName})
       </span>
+      {#if nextOfferPreflight && nextOfferDest}
+        <span
+          class="hold-pill"
+          class:ready={nextOfferPreflight.ready}
+          aria-label="Next guided quest sailing preflight"
+        >
+          {nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {nextOfferPreflight.propellantTonnes}t · Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+        </span>
+      {/if}
       {#if tour}
         <button
           type="button"

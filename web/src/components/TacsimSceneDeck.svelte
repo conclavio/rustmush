@@ -205,7 +205,13 @@
       app.tacsim.trade?.hullPort ??
       null;
     const rawTarget =
-      resolveStowageObjectiveRoom(quests.active, quests.trackedKey, liveStowage, currentPort) ||
+      resolveStowageObjectiveRoom(
+        quests.active,
+        quests.trackedKey,
+        liveStowage,
+        currentPort,
+        !trackedQuest ? quests.nextGuidedOffer : null,
+      ) ||
       trackedQuest?.nextRoomEntry ||
       trackedQuest?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
       (!trackedQuest ? quests.nextGuidedOffer?.giverRoomEntry : null) ||
@@ -401,7 +407,13 @@
     if (!helmPreflight || helmPreflight.ready || !app.quests) return null;
     if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
-    return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
+    return resolveOriginPortRestockNeed(
+      app.quests.active,
+      app.quests.trackedKey,
+      liveStowage,
+      dockedPort,
+      app.quests.nextGuidedOffer,
+    );
   });
   const helmPreExpeditionRestock = $derived.by(() => {
     if (questDest || !questMining || questMining.mineDone || !app.quests) return null;

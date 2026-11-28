@@ -129,6 +129,7 @@
           app.quests.trackedKey,
           liveStowage,
           chartCurrentPort,
+          app.quests.nextGuidedOffer,
         )
       : null,
   );

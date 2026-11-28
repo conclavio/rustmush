@@ -232,14 +232,29 @@
     ),
   );
   const isPreExpeditionMining = $derived(Boolean(questMining && !questMining.mineDone));
+  const isBetweenStepsCrossPort = $derived(
+    Boolean(!app.quests.trackedQuest && app.quests.nextGuidedOffer && questDestPort),
+  );
   const originRestockNeed = $derived(
-    questTradeReadyToSail || isPreExpeditionMining
-      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+    questTradeReadyToSail || isPreExpeditionMining || isBetweenStepsCrossPort
+      ? resolveOriginPortRestockNeed(
+          app.quests.active,
+          app.quests.trackedKey,
+          st,
+          currentVenueId,
+          app.quests.nextGuidedOffer,
+        )
       : null,
   );
   const sailingRestockNeed = $derived(
     sailingPreflight && !sailingPreflight.ready && !questArrivedAtDest
-      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+      ? resolveOriginPortRestockNeed(
+          app.quests.active,
+          app.quests.trackedKey,
+          st,
+          currentVenueId,
+          app.quests.nextGuidedOffer,
+        )
       : null,
   );
   const preExpeditionSailingPreflight = $derived.by(() => {
@@ -700,7 +715,7 @@
                 </button>
               {/if}
             </div>
-          {:else if originRestockNeed && isPreExpeditionMining}
+          {:else if originRestockNeed && (isPreExpeditionMining || isBetweenStepsCrossPort)}
             <div class="quest-banner" role="status" aria-label="active quest expedition restock">
               <div class="qb-text">
                 <span class="qtag">[RESTOCK]{questStepTag}</span>
@@ -712,7 +727,7 @@
                   {/if}
                 </strong>
                 <span class="muted">
-                  — {originRestockNeed.questTitle} · Top up before surface expedition{#if !hasRestockAskHere && originRestockNeed.roomName}{" "}at {originRestockNeed.roomName}{/if}
+                  — {originRestockNeed.questTitle} · {#if isPreExpeditionMining}Top up before surface expedition{:else}Top up before departing for next guided step{/if}{#if !hasRestockAskHere && originRestockNeed.roomName}{" "}at {originRestockNeed.roomName}{/if}
                 </span>
               </div>
               <div class="qb-text">

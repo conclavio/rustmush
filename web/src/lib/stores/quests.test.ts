@@ -1746,4 +1746,43 @@ describe("QuestsStore", () => {
       resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, stocked),
     ).toBe("bridge");
   });
+
+  it("guards between-steps cross-port nextGuidedOffer transits with origin restock desks and airlock routing", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      active: [],
+      available: [],
+    });
+    const next = store.nextGuidedOffer;
+    expect(next?.step).toBe(4);
+    expect(next?.giverRoomEntry).toBe("room.p07_receiving");
+
+    const dryStores = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] };
+    const dryFuel = { cargoKg: 0, propellantKg: 0, provisionsCrewDays: 10, cargoLines: [] };
+    const stocked = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+
+    // 1. At Ceres needing to sail to Stickney for Step 4 with 0d stores -> Co-op Chandlery & airlock
+    expect(resolveOriginPortRestockNeed([], null, dryStores, "ceres", next)).toMatchObject({
+      commoditySlug: "provisions",
+      roomEntry: "room.c08_chandlery",
+      roomName: "Co-op Chandlery",
+    });
+    expect(resolveStowageObjectiveRoom([], null, dryStores, "ceres", next)).toBe("room.c08_chandlery");
+    expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, dryStores)).toBe("airlock");
+
+    // 2. Dry fuel at Ceres -> Exchange Hall & airlock
+    expect(resolveStowageObjectiveRoom([], null, dryFuel, "ceres", next)).toBe("room.c07_exchange");
+    expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, dryFuel)).toBe("airlock");
+
+    // 3. Already at Stickney (giver's port) -> no restock needed; aboard still routes to airlock to meet Jonas
+    expect(resolveOriginPortRestockNeed([], null, dryStores, "stickney", next)).toBeNull();
+    expect(resolveStowageObjectiveRoom([], null, dryStores, "stickney", next)).toBeNull();
+    expect(resolveQuestShipTargetCompartment([], null, "stickney", false, next, dryStores)).toBe("airlock");
+
+    // 4. Stocked at Ceres -> no restock needed; aboard routes cleanly to bridge
+    expect(resolveOriginPortRestockNeed([], null, stocked, "ceres", next)).toBeNull();
+    expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, stocked)).toBe("bridge");
+  });
 });

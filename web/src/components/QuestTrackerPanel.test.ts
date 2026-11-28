@@ -1331,4 +1331,70 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfOk.textContent).not.toContain("Restock");
     rOk.unmount();
   });
+
+  it("shows between-steps off-port preflight readiness and restock routing on Next Guided tracker bar", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      active: [],
+      available: [],
+    });
+    const makeApp = (storesDays: number, aboard = false) =>
+      ({
+        quests,
+        tacsim: {
+          isAboardShip: aboard,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverStationRoomEntry: "room.c05_registry",
+          serverShipCompartment: "bridge",
+          stationPack: buildFallbackFreeport(),
+          shipTemplate: {
+            compartments: new Map([
+              ["bridge", { id: "bridge", name: "Bridge" }],
+              ["passage", { id: "passage", name: "Passage" }],
+              ["airlock", { id: "airlock", name: "Airlock" }],
+            ]),
+            exits: [
+              { from: "bridge", to: "passage", forwardCommand: "aft", reverseCommand: "fore", forwardLabel: "Aft", reverseLabel: "Fore" },
+              { from: "passage", to: "airlock", forwardCommand: "aft", reverseCommand: "fore", forwardLabel: "Aft", reverseLabel: "Fore" },
+            ],
+          },
+          ambient: {
+            port: "ceres",
+            docked: aboard,
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 0,
+              propellantKg: 12_000,
+              provisionsCrewDays: storesDays,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. Ashore at Ceres needing to sail to Stickney (Step 4) with 0d provisions -> [CHECK BEFORE UNDOCK] + Co-op Chandlery
+    const rAshore = render(QuestTrackerPanel, { props: { app: makeApp(0, false), onCmd: vi.fn() } });
+    const pfAshore = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfAshore.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfAshore.textContent).toContain("→ Stickney Yards");
+    expect(pfAshore.textContent).toContain("Restock provisions at Co-op Chandlery");
+    rAshore.unmount();
+
+    // 2. Aboard ship docked at Ceres with 0d provisions -> Step ashore (+ship/leave) → Co-op Chandlery
+    const rAboard = render(QuestTrackerPanel, { props: { app: makeApp(0, true), onCmd: vi.fn() } });
+    const pfAboard = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfAboard.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+    rAboard.unmount();
+
+    // 3. Provisions stocked -> [PRE-FLIGHT OK] → Stickney Yards
+    const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
+    const pfOk = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).not.toContain("Restock");
+    rOk.unmount();
+  });
 });

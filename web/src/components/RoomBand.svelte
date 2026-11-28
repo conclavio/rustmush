@@ -94,6 +94,7 @@
       quests.trackedKey,
       liveStowage,
       currentPort,
+      nextOffer,
     );
     const targetEntry =
       refitClearRoom ||

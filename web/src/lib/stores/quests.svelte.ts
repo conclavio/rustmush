@@ -612,6 +612,52 @@ function normalizeOriginRestockPort(raw: string | null | undefined): string | nu
  * then `propellant`) with the canonical local station desk. Returns `null` once docked at the
  * destination port so selling cargo is never interrupted on arrival.
  */
+export function resolveNextGuidedOfferRestockNeed(
+  nextOffer: GuidedTourRoadmapStep | null | undefined,
+  stowage:
+    | {
+        propellantKg: number;
+        provisionsCrewDays: number;
+      }
+    | null
+    | undefined,
+  currentPort: string | null | undefined,
+): QuestTradeNeed | null {
+  if (!nextOffer || !stowage) return null;
+  const portSlug = normalizeOriginRestockPort(currentPort);
+  if (!portSlug) return null;
+  const desks = ORIGIN_PORT_RESTOCK_DESKS[portSlug];
+  if (!desks) return null;
+  const dest = resolveNextGuidedOfferDestination(nextOffer, portSlug);
+  if (!dest) return null;
+
+  if (stowage.provisionsCrewDays <= 0) {
+    return {
+      questTitle: dest.questTitle,
+      checkpointTitle: "Stock provisions before undocking",
+      commoditySlug: "provisions",
+      targetQuantity: 10,
+      wantsBuy: true,
+      wantsSell: false,
+      roomEntry: desks.provisions.roomEntry,
+      roomName: desks.provisions.roomName,
+    };
+  }
+  if (stowage.propellantKg <= 0) {
+    return {
+      questTitle: dest.questTitle,
+      checkpointTitle: "Stock propellant before undocking",
+      commoditySlug: "propellant",
+      targetQuantity: 5,
+      wantsBuy: true,
+      wantsSell: false,
+      roomEntry: desks.propellant.roomEntry,
+      roomName: desks.propellant.roomName,
+    };
+  }
+  return null;
+}
+
 export function resolveOriginPortRestockNeed(
   active: readonly ActiveQuestView[],
   trackedKey: string | null,
@@ -624,8 +670,12 @@ export function resolveOriginPortRestockNeed(
     | null
     | undefined,
   currentPort: string | null | undefined,
+  nextGuidedOffer: GuidedTourRoadmapStep | null = null,
 ): QuestTradeNeed | null {
   if (!stowage) return null;
+  if (active.length === 0 && nextGuidedOffer) {
+    return resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, currentPort);
+  }
   const portSlug = normalizeOriginRestockPort(currentPort);
   if (!portSlug) return null;
   const desks = ORIGIN_PORT_RESTOCK_DESKS[portSlug];
@@ -709,8 +759,12 @@ export function resolveStowageObjectiveRoom(
     | null
     | undefined,
   currentPort?: string | null,
+  nextGuidedOffer: GuidedTourRoadmapStep | null = null,
 ): string | null {
   if (!stowage) return null;
+  if (active.length === 0 && nextGuidedOffer && currentPort) {
+    return resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, currentPort)?.roomEntry ?? null;
+  }
   const refitRoom = resolveRefitHoldClearRoom(active, trackedKey, stowage);
   if (refitRoom) return refitRoom;
 
@@ -1596,6 +1650,14 @@ export function resolveQuestShipTargetCompartment(
   if (active.length === 0 && nextGuidedOffer) {
     const targetPort = inferStationPortFromRoomEntry(nextGuidedOffer.giverRoomEntry);
     if (dockedNorm && !settledPad && targetPort && targetPort === dockedNorm) {
+      return "airlock";
+    }
+    if (
+      dockedNorm &&
+      !settledPad &&
+      stowage &&
+      resolveNextGuidedOfferRestockNeed(nextGuidedOffer, stowage, dockedNorm)
+    ) {
       return "airlock";
     }
     return "bridge";

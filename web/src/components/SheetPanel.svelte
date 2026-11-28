@@ -98,6 +98,16 @@
       ? resolveNextGuidedOfferDestination(nextGuidedOffer, currentPort)
       : null,
   );
+  const nextOfferPreflight = $derived(
+    nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
+      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      : null,
+  );
+  const nextOfferRestockNeed = $derived(
+    nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.ready
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer)
+      : null,
+  );
   const suggestedAction = $derived(
     trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null,
   );
@@ -403,8 +413,28 @@
             <p class="qsum-next">
               <strong>Next Guided ({nextGuidedOffer.step}/7):</strong> {nextGuidedOffer.shortLabel} — speak with <strong>{nextGuidedOffer.giverLabel}</strong> ({nextGuidedOffer.giverRoomName})
             </p>
+            {#if nextOfferPreflight && nextOfferDest}
+              <div
+                class="qsum-readiness"
+                class:ready={nextOfferPreflight.ready}
+                aria-label="sheet next guided sailing preflight"
+              >
+                <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
+                {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+              </div>
+            {/if}
             {#if nextOfferDest}
               <div class="qsum-actions">
+                {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                  <button
+                    type="button"
+                    class="qsum-action-btn step"
+                    onclick={() => app.focusComposer?.("+ship/leave")}
+                  >
+                    Step Ashore (+ship/leave)
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="qsum-action-btn step"

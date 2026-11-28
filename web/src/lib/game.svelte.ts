@@ -121,6 +121,7 @@ import {
   needsOriginPortProcurement,
   needsSurfaceExpeditionBoarding,
   resolveNextGuidedOfferDestination,
+  resolveOriginPortRestockNeed,
   resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
   resolveStowageObjectiveRoom,
@@ -2513,6 +2514,25 @@ export class GameApp {
         this.tacsim.ambient?.docked && !settledPad
           ? normalizePortVenueTarget(this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort)
           : null;
+      const curPort =
+        this.chart.frame?.chart?.vantage.port ||
+        this.chart.frame?.chart?.vantage.body ||
+        this.tacsim.ambient?.port ||
+        this.tacsim.trade?.hullPort ||
+        inferStationPortFromRoomEntry(
+          (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
+            this.tacsim.serverStationRoomEntry,
+        ) ||
+        null;
+      const nextDest = resolveNextGuidedOfferDestination(nextGuided, curPort);
+      const nextPreflight =
+        nextDest && liveStowage && !settledPad
+          ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
+          : null;
+      const nextRestock =
+        nextPreflight && !nextPreflight.ready
+          ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
+          : null;
       if (this.tacsim.isAboardShip) {
         if (!this.tacsim.seatedAtBridgeHelm) {
           const targetComp = resolveQuestShipTargetCompartment(
@@ -2521,6 +2541,7 @@ export class GameApp {
             dockedPortId,
             settledPad,
             nextGuided,
+            liveStowage,
           );
           const currentComp =
             (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
@@ -2534,7 +2555,7 @@ export class GameApp {
         routeCrumb = computeNextQuestExitBreadcrumb(
           this.tacsim.stationPack,
           currentEntry,
-          nextGuided.giverRoomEntry,
+          nextRestock?.roomEntry ?? nextGuided.giverRoomEntry,
           false,
           false,
         );
@@ -2554,23 +2575,27 @@ export class GameApp {
           key: nextGuided.key,
           command: routeCrumb.nextExitCommand,
           title: `${routeTitle} [Step ${nextGuided.step}/7]`,
-          detail: `${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${nextGuided.giverRoomName} · ${routeCrumb.nextExitCommand}`,
+          detail: `${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${nextRestock ? nextRestock.roomName : nextGuided.giverRoomName} · ${routeCrumb.nextExitCommand}`,
+          tone: nextRestock ? "warn" : undefined,
         });
       }
-      const curPort =
-        this.chart.frame?.chart?.vantage.port ||
-        this.chart.frame?.chart?.vantage.body ||
-        this.tacsim.ambient?.port ||
-        this.tacsim.trade?.hullPort ||
-        null;
-      const nextDest = resolveNextGuidedOfferDestination(nextGuided, curPort);
       if (nextDest) {
+        const pfPrefix = nextPreflight
+          ? nextPreflight.ready
+            ? "[PRE-FLIGHT OK] "
+            : nextRestock
+              ? this.tacsim.isAboardShip && !settledPad
+                ? `[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) → ${nextRestock.roomName}] `
+                : `[CHECK BEFORE UNDOCK — Restock ${nextRestock.commoditySlug} at ${nextRestock.roomName}] `
+              : "[CHECK BEFORE UNDOCK] "
+          : "";
         questItems.push({
           kind: "step",
           key: nextGuided.key,
           command: `+ship/plan ${nextDest.portId}`,
           title: `Sail → ${nextDest.portLabel} [Step ${nextGuided.step}/7]`,
-          detail: `+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
+          detail: `${pfPrefix}+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
+          tone: nextPreflight ? (nextPreflight.ready ? "ready" : "warn") : undefined,
         });
       }
 
