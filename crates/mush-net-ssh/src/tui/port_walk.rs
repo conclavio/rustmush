@@ -1609,16 +1609,21 @@ impl PortWalkState {
         })
     }
 
+    fn is_pre_mine_surface_expedition(&self) -> bool {
+        !self.quest_room_turn_in
+            && self
+                .quest_mining_status
+                .as_ref()
+                .is_some_and(|m| !m.mine_done)
+    }
+
     /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
-    /// fuel/stores telemetry is populated, and either provisions or propellant is still empty.
+    /// or a Step 6 surface expedition is docked at a station before launch, fuel/stores telemetry
+    /// is populated, and either provisions or propellant is still empty.
     /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
     #[must_use]
     pub fn origin_port_restock_desk(&self) -> Option<(&'static str, &'static str, &'static str)> {
-        if !self.stowage_loaded
-            || self.quest_room_turn_in
-            || self.needs_origin_port_procurement()
-            || self.needs_surface_expedition_boarding()
-        {
+        if !self.stowage_loaded || self.quest_room_turn_in || self.needs_origin_port_procurement() {
             return None;
         }
         // Guard unhydrated test fixtures that only set cargo lots and leave all tank/store fields 0.
@@ -1629,18 +1634,38 @@ impl PortWalkState {
         {
             return None;
         }
-        let dest = self.quest_dest_port.as_ref()?;
         let cur = self.current_port_slug()?;
+        let is_stickney = cur.eq_ignore_ascii_case("stickney");
+        let is_ceres = cur.eq_ignore_ascii_case("ceres");
+        if !is_ceres && !is_stickney {
+            return None;
+        }
+        if self.is_pre_mine_surface_expedition() {
+            if self.aboard_ship && self.settled_pad {
+                return None;
+            }
+            if self.stowage.stores_days <= 0 {
+                return Some(if is_stickney {
+                    ("provisions", "room.p09_commissary", "Yard Commissary")
+                } else {
+                    ("provisions", "room.c08_chandlery", "Co-op Chandlery")
+                });
+            }
+            if self.stowage.reaction_kg <= 0 {
+                return Some(if is_stickney {
+                    ("propellant", "room.p08_exchange", "Materials Exchange")
+                } else {
+                    ("propellant", "room.c07_exchange", "Exchange Hall")
+                });
+            }
+            return None;
+        }
+        let dest = self.quest_dest_port.as_ref()?;
         if cur.eq_ignore_ascii_case(&dest.port_id) {
             return None;
         }
         let pf = self.quest_sailing_preflight_readiness()?;
         if !pf.cargo_ok {
-            return None;
-        }
-        let is_stickney = cur.eq_ignore_ascii_case("stickney");
-        let is_ceres = cur.eq_ignore_ascii_case("ceres");
-        if !is_ceres && !is_stickney {
             return None;
         }
         if !pf.provisions_ok {
@@ -1661,21 +1686,26 @@ impl PortWalkState {
     }
 
     /// True when an Ask listing supplies empty pre-flight `provisions` or `propellant` while
-    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`).
+    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 6 launch.
     #[must_use]
     pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
-        if self.quest_trade_ready_to_sail_dest().is_none() {
-            return false;
-        }
-        let Some(pf) = self.quest_sailing_preflight_readiness() else {
+        let (provisions_ok, propellant_ok) = if self.quest_trade_ready_to_sail_dest().is_some() {
+            let Some(pf) = self.quest_sailing_preflight_readiness() else {
+                return false;
+            };
+            (pf.provisions_ok, pf.propellant_ok)
+        } else if self.is_pre_mine_surface_expedition() && self.origin_port_restock_desk().is_some()
+        {
+            (self.stowage.stores_days > 0, self.stowage.reaction_kg > 0)
+        } else {
             return false;
         };
         let gid = super::quests::normalize_good_slug(&ask.good_id);
         let gname = super::quests::normalize_good_slug(&ask.good_name);
-        if !pf.provisions_ok && (gid == "provisions" || gname.contains("provisions")) {
+        if !provisions_ok && (gid == "provisions" || gname.contains("provisions")) {
             return true;
         }
-        if !pf.propellant_ok
+        if !propellant_ok
             && (gid == "propellant"
                 || gname.contains("propellant")
                 || gname.contains("reaction_mass"))
@@ -1755,11 +1785,7 @@ impl PortWalkState {
     /// so a player ashore in a station should head to Berth Gallery to board their Dray-P.
     #[must_use]
     pub fn needs_surface_expedition_boarding(&self) -> bool {
-        !self.quest_room_turn_in
-            && self
-                .quest_mining_status
-                .as_ref()
-                .is_some_and(|m| !m.mine_done)
+        self.is_pre_mine_surface_expedition() && self.origin_port_restock_desk().is_none()
     }
 
     fn normalize_port_slug(raw: &str) -> Option<String> {
@@ -1821,7 +1847,11 @@ impl PortWalkState {
                 .is_some_and(|m| !m.mine_done);
             let raw_target = if mining_blocking {
                 if docked_at_station && !self.settled_pad {
-                    "bridge"
+                    if self.origin_port_restock_desk().is_some() {
+                        "airlock"
+                    } else {
+                        "bridge"
+                    }
                 } else {
                     "bay"
                 }
@@ -1875,6 +1905,18 @@ impl PortWalkState {
             }
             extra_step_label = Some("Board Ship");
             (berth.entry_id.clone(), &self.portals)
+        } else if self.is_pre_mine_surface_expedition()
+            && let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+            && let Some(desk_room) = self
+                .rooms
+                .iter()
+                .find(|r| r.entry_id == restock_entry)
+                .or_else(|| self.find_same_station_role_room(restock_entry))
+        {
+            if self.active_location_key == desk_room.entry_id {
+                return None;
+            }
+            (desk_room.entry_id.clone(), &self.portals)
         } else {
             let raw_target = self.quest_room_entry.as_deref()?;
             if self.rooms.iter().any(|r| r.entry_id == raw_target) {
@@ -3782,7 +3824,11 @@ impl PortWalkState {
                 .is_some_and(|m| !m.mine_done);
             let raw_target = if mining_blocking {
                 if docked_at_station && !self.settled_pad {
-                    "bridge"
+                    if self.origin_port_restock_desk().is_some() {
+                        "airlock"
+                    } else {
+                        "bridge"
+                    }
                 } else {
                     "bay"
                 }
@@ -3860,6 +3906,16 @@ impl PortWalkState {
                 .iter()
                 .find(|r| r.entry_id.to_ascii_lowercase().contains("berth_gallery"))
                 .map(|r| (r.entry_id.clone(), true));
+        }
+        if self.is_pre_mine_surface_expedition()
+            && let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+            && let Some(desk_room) = self
+                .rooms
+                .iter()
+                .find(|r| r.entry_id == restock_entry)
+                .or_else(|| self.find_same_station_role_room(restock_entry))
+        {
+            return Some((desk_room.entry_id.clone(), false));
         }
         let raw_target = self.quest_room_entry.as_deref()?;
         if self.rooms.iter().any(|r| r.entry_id == raw_target) {
@@ -4594,7 +4650,8 @@ impl PortWalkState {
                         self.qty_preset_idx = (self.qty_preset_idx + 1).min(QTY_PRESETS.len() - 1);
                     }
                     Key::Char('g' | 'G') => {
-                        if self.quest_trade_ready_to_sail_dest().is_some()
+                        if (self.quest_trade_ready_to_sail_dest().is_some()
+                            || self.is_pre_mine_surface_expedition())
                             && let Some(idx) = self.asks.iter().position(|a| self.is_restock_ask(a))
                         {
                             self.trade_subtab = 0;
@@ -6447,6 +6504,22 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(&banner, inner_w),
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
+                    )));
+                } else if self.is_pre_mine_surface_expedition()
+                    && let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
+                {
+                    let banner = if self.asks.iter().any(|a| self.is_restock_ask(a)) {
+                        format!(
+                            "[RESTOCK] Buy {slug} before surface expedition (g:Ask | {desk_name}){step_suffix}"
+                        )
+                    } else {
+                        format!("[RESTOCK] Buy {slug} at {desk_name} (Esc:walk){step_suffix}")
+                    };
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(&banner, inner_w),
+                        Style::default()
+                            .fg(Color::LightYellow)
+                            .add_modifier(Modifier::BOLD),
                     )));
                 } else if let Some((banner, col)) = self.format_quest_ready_banner(step_suffix) {
                     lines.push(Line::from(Span::styled(
@@ -13909,5 +13982,116 @@ mod tests {
             hop_ready.is_none(),
             "already on bridge once stocked -> no airlock detour: {hop_ready:?}"
         );
+    }
+
+    #[test]
+    fn step6_pre_expedition_restock_routes_station_exchange_and_airlock_before_boarding() {
+        let mut st = PortWalkState::default();
+        st.observe_room(
+            &RoomView {
+                id: "#10".into(),
+                name: "Exchange Hall".into(),
+                desc: mush_proto::RichText::default(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient: std::collections::BTreeMap::from([(
+                    "atlas".into(),
+                    serde_json::json!({
+                        "entry": "room.c07_exchange",
+                        "pack": "neighborhood.ceres_freeport",
+                        "venue": "ceres"
+                    }),
+                )]),
+            },
+            Some("Pilot"),
+        );
+        st.observe_quest_objective_room(Some(("room.c07_exchange".into(), false)));
+        st.observe_quest_mining_status(Some(super::super::quests::QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: false,
+            sound_done: false,
+            mine_done: false,
+        }));
+        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [
+                    {
+                        "id": 201, "side": "ask", "good": "tacsim:metals", "item": "Metals",
+                        "vendor": "Freeport", "qty": 20, "unit": "t",
+                        "unit_price_minor": 2000, "unit_price": "20 cr", "funded": true
+                    },
+                    {
+                        "id": 202, "side": "ask", "good": "tacsim:provisions", "item": "Voyage Provisions",
+                        "vendor": "Co-op Chandlery", "qty": 40, "unit": "d",
+                        "unit_price_minor": 1000, "unit_price": "10 cr", "funded": true
+                    }
+                ],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+
+        // 1. Just refitted in Step 5 (0d provisions) -> defers boarding, routes to Co-op Chandlery, flags [RESTOCK] ask
+        assert!(!st.needs_surface_expedition_boarding());
+        assert_eq!(
+            st.origin_port_restock_desk(),
+            Some(("provisions", "room.c08_chandlery", "Co-op Chandlery"))
+        );
+        let target = st
+            .resolved_station_quest_target()
+            .expect("chandlery target");
+        assert_eq!(target, ("room.c08_chandlery".to_string(), false));
+        assert!(st.is_restock_ask(&st.asks[1]));
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.handle_drawer_key(Key::Char('g'), &[], Instant::now());
+        assert_eq!(st.cursor_row, 1);
+        assert_eq!(st.custom_trade_qty, Some(10));
+
+        // 2. Aboard Dray-P docked at Ceres with 0d provisions -> routes to airlock (Cycle Ashore)
+        st.observe_room(
+            &RoomView {
+                id: "#99".into(),
+                name: "Bridge".into(),
+                desc: mush_proto::RichText::default(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient: std::collections::BTreeMap::from([(
+                    "tacsim".into(),
+                    serde_json::json!({
+                        "mode": "interior",
+                        "room": "bridge",
+                        "docked": true,
+                        "port": "ceres"
+                    }),
+                )]),
+            },
+            Some("Pilot"),
+        );
+        let airlock_hop = st.next_quest_hop().expect("airlock restock hop");
+        assert!(
+            airlock_hop.target_room_name.contains("Cycle Ashore"),
+            "expected Cycle Ashore hop when docked with empty stores: {airlock_hop:?}"
+        );
+
+        // 3. Provisions stocked -> flips cleanly to bridge (aboard) and Berth Gallery boarding (ashore)
+        st.stowage.stores_days = 10;
+        assert!(st.origin_port_restock_desk().is_none());
+        assert!(st.needs_surface_expedition_boarding());
+        assert!(st.next_quest_hop().is_none());
     }
 }

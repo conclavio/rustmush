@@ -1498,6 +1498,13 @@ impl QuestsSnapshot {
         }
         if let Some(m) = mining {
             if !m.mine_done {
+                if let Some(docked) = docked_station
+                    && let Some(q) = tracked_snap.as_ref().and_then(|s| s.active.first())
+                    && let Some(st) = stowage
+                    && Self::origin_port_restock_need(q, st, docked).is_some()
+                {
+                    return Some("airlock");
+                }
                 return if docked_station.is_some() {
                     Some("bridge")
                 } else {
@@ -1777,12 +1784,16 @@ impl QuestsSnapshot {
             active: vec![q.clone()],
             ..Default::default()
         };
-        if single.surface_mining_status(Some(&q.key)).is_some() {
-            return None;
-        }
-        let dest = single.active_destination_port(Some(&q.key))?;
-        if dest.port_id.eq_ignore_ascii_case(port_slug) {
-            return None;
+        if let Some(mining) = single.surface_mining_status(Some(&q.key)) {
+            // Post-mine expeditions never interrupt return/turn-in at Ceres.
+            if mining.mine_done {
+                return None;
+            }
+        } else {
+            let dest = single.active_destination_port(Some(&q.key))?;
+            if dest.port_id.eq_ignore_ascii_case(port_slug) {
+                return None;
+            }
         }
         if let Some(need) = single.active_trade_need(Some(&q.key))
             && need.commodity_slug != "propellant"
@@ -1888,6 +1899,28 @@ impl QuestsSnapshot {
                 label: "Enroll Co-op".into(),
                 command: "+coop/enroll ".into(),
             });
+        }
+        if let Some(st) = stowage
+            && let Some(port) = current_port
+        {
+            let pre_single = QuestsSnapshot {
+                active: vec![q.clone()],
+                ..Default::default()
+            };
+            if let Some(mining) = pre_single.surface_mining_status(Some(&q.key))
+                && !mining.mine_done
+                && let Some(restock) = Self::origin_port_restock_need(q, st, port)
+            {
+                let label = if restock.commodity_slug == "provisions" {
+                    "Stock Provisions (+market/list)"
+                } else {
+                    "Stock Propellant (+market/list)"
+                };
+                return Some(QuestSuggestedAction {
+                    label: label.into(),
+                    command: "+market/list".into(),
+                });
+            }
         }
         if id_low.contains("scan") || text_low.contains("scan go") {
             return Some(QuestSuggestedAction {
@@ -8689,6 +8722,139 @@ mod tests {
                 Some(&no_stores),
             ),
             Some("bridge")
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&stocked),
+            ),
+            Some("bridge")
+        );
+    }
+
+    #[test]
+    fn step6_pre_expedition_restock_guides_provisions_propellant_and_airlock_after_refit() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "next_room_entry": "room.c07_exchange",
+                "checkpoints": [
+                    {
+                        "id": "scan_landing_site",
+                        "title": "Complete a surface scan at a Ceres landing site",
+                        "instructions": "Run +tv/1 scan go.",
+                        "room_entry": "room.c07_exchange",
+                        "checked": false,
+                        "live_ready": false
+                    },
+                    {
+                        "id": "mine_carbon_ore",
+                        "title": "Mine 1t carbon_ore",
+                        "instructions": "Run +tv/1 mine go.",
+                        "room_entry": "room.c07_exchange",
+                        "checked": false,
+                        "live_ready": false
+                    }
+                ]
+            }]
+        }));
+        let q = &snap.active[0];
+        let dry_stores = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 12_000,
+            provisions_days: 0,
+            cargo_lots: vec![],
+        };
+        let dry_fuel = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 0,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let stocked = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 12_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+
+        // 1. Just refitted in Step 5 (0d stores at Ceres) -> Co-op Chandlery, Stock Provisions, Airlock
+        let r_stores = QuestsSnapshot::origin_port_restock_need(q, &dry_stores, "ceres")
+            .expect("step 6 provisions restock");
+        assert_eq!(r_stores.commodity_slug, "provisions");
+        assert_eq!(r_stores.room_entry, "room.c08_chandlery");
+        assert_eq!(
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                q,
+                Some(&dry_stores),
+                Some("ceres")
+            )
+            .map(|a| (a.label, a.command)),
+            Some((
+                "Stock Provisions (+market/list)".into(),
+                "+market/list".into()
+            ))
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&dry_stores),
+            ),
+            Some("airlock")
+        );
+
+        // 2. Dry propellant at Ceres -> Exchange Hall, Stock Propellant, Airlock
+        let r_fuel = QuestsSnapshot::origin_port_restock_need(q, &dry_fuel, "ceres")
+            .expect("step 6 fuel restock");
+        assert_eq!(r_fuel.commodity_slug, "propellant");
+        assert_eq!(r_fuel.room_entry, "room.c07_exchange");
+        assert_eq!(
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                q,
+                Some(&dry_fuel),
+                Some("ceres")
+            )
+            .map(|a| a.label),
+            Some("Stock Propellant (+market/list)".into())
+        );
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                false,
+                Some(&dry_fuel),
+            ),
+            Some("airlock")
+        );
+
+        // 3. Settled on surface landing site -> never interrupts mining (bay)
+        assert!(QuestsSnapshot::origin_port_restock_need(q, &dry_stores, "commons").is_none());
+        assert_eq!(
+            snap.active_ship_target_compartment_for_location_with_stowage(
+                None,
+                Some("ceres"),
+                true,
+                Some(&dry_stores),
+            ),
+            Some("bay")
+        );
+
+        // 4. Stocked at Ceres -> flips cleanly back to bridge & Scan Site
+        assert!(QuestsSnapshot::origin_port_restock_need(q, &stocked, "ceres").is_none());
+        assert_eq!(
+            QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+                q,
+                Some(&stocked),
+                Some("ceres")
+            )
+            .map(|a| a.command),
+            Some("+tv/1 scan go".into())
         );
         assert_eq!(
             snap.active_ship_target_compartment_for_location_with_stowage(

@@ -6595,22 +6595,57 @@ impl TuiApp {
                             .add_modifier(Modifier::BOLD),
                     ));
                 }
-            } else if !qm.mine_done
-                && let Some(site_rec) = self
+            } else if !qm.mine_done {
+                if !self.port_walk.settled_pad()
+                    && let Some(st) = self.port_walk.quest_stowage_telemetry()
+                {
+                    let fuel_t = st.propellant_kg.max(0) / 1000;
+                    let prov_d = st.provisions_days.max(0);
+                    if let Some((slug, _, desk_name)) = self.port_walk.origin_port_restock_desk() {
+                        let cue = if self.port_walk.is_aboard_ship() {
+                            format!(
+                                "[CHECK BEFORE UNDOCK] Fuel {fuel_t}t | Stores {prov_d}d -> Step ashore (+ship/leave) -> {desk_name}  |  "
+                            )
+                        } else {
+                            format!(
+                                "[CHECK BEFORE UNDOCK] Fuel {fuel_t}t | Stores {prov_d}d -> Restock {slug} at {desk_name} (+market/list)  |  "
+                            )
+                        };
+                        spans.push(Span::styled(
+                            cue,
+                            Style::default()
+                                .fg(Color::LightYellow)
+                                .add_modifier(Modifier::BOLD),
+                        ));
+                    } else if self.panels.get(BODY_GROUND_FEED).is_some()
+                        && self.panels.get(SITE_MAP_FEED).is_none()
+                        && fuel_t > 0
+                        && prov_d > 0
+                    {
+                        spans.push(Span::styled(
+                            format!("[PRE-FLIGHT OK] Fuel {fuel_t}t | Stores {prov_d}d  |  "),
+                            Style::default()
+                                .fg(Color::Green)
+                                .add_modifier(Modifier::BOLD),
+                        ));
+                    }
+                }
+                if let Some(site_rec) = self
                     .panels
                     .get(BODY_GROUND_FEED)
                     .and_then(|f| qm.recommended_ground_site(f))
-                && !site_rec.here
-            {
-                spans.push(Span::styled(
-                    format!(
-                        "Site: [!] {} (+ship/plan {})  |  ",
-                        site_rec.site_name, site_rec.venue
-                    ),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ));
+                    && !site_rec.here
+                {
+                    spans.push(Span::styled(
+                        format!(
+                            "Site: [!] {} (+ship/plan {})  |  ",
+                            site_rec.site_name, site_rec.venue
+                        ),
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                }
             }
             if show_prep_hint {
                 spans.push(Span::styled(
@@ -17744,6 +17779,157 @@ mod tests {
         assert!(
             aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
             "expected Sky Chart aboard-ship restock handoff:\n{aboard_txt}"
+        );
+    }
+
+    #[test]
+    fn quarry_ground_chart_shows_step6_pre_expedition_restock_and_step_ashore_cues() {
+        let mut app = app();
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0,
+                        "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000,
+                        "tank_limit_kg": 80_000,
+                        "stores_days": 0,
+                        "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "next_room_entry": "room.c07_exchange",
+                    "checkpoints": [
+                        {
+                            "id": "scan_landing_site",
+                            "title": "Complete a surface scan at a Ceres landing site",
+                            "instructions": "Run +tv/1 scan go.",
+                            "room_entry": "room.c07_exchange",
+                            "checked": false,
+                            "live_ready": false
+                        },
+                        {
+                            "id": "mine_carbon_ore",
+                            "title": "Mine 1t carbon_ore",
+                            "instructions": "Run +tv/1 mine go.",
+                            "room_entry": "room.c07_exchange",
+                            "checked": false,
+                            "live_ready": false
+                        }
+                    ]
+                }]
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(BODY_GROUND_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "title": "Ceres Ground Chart",
+                "width": 10,
+                "height": 4,
+                "rows": [],
+                "ground": {
+                    "body": "ceres",
+                    "name": "Ceres",
+                    "family": "carbon",
+                    "families": ["volatiles", "metals", "strategic", "carbon"],
+                    "sites": [{
+                        "letter": "A",
+                        "site": "Freeport Commons",
+                        "venue": "commons",
+                        "tenure": "open",
+                        "here": false,
+                        "best": "carbon"
+                    }]
+                }
+            }),
+        });
+        app.active = QUARRY_SCREEN;
+
+        let dump = |b: &ratatui::buffer::Buffer| -> String {
+            (0..b.area.height)
+                .map(|y| {
+                    (0..b.area.width)
+                        .map(|x| b[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 1. Ashore at Ceres with 0d provisions -> Restock provisions at Co-op Chandlery (+market/list)
+        let ashore_txt = dump(&painted(&mut app, 340, 28));
+        assert!(
+            ashore_txt.contains(
+                "[CHECK BEFORE UNDOCK] Fuel 12t | Stores 0d -> Restock provisions at Co-op Chandlery (+market/list)"
+            ),
+            "expected Step 6 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
+        );
+
+        // 2. Aboard ship docked at Ceres -> Step ashore (+ship/leave) -> Co-op Chandlery
+        app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
+            id: "#99".into(),
+            name: "Bridge".into(),
+            desc: mush_proto::RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "tacsim".into(),
+                serde_json::json!({
+                    "mode": "interior",
+                    "room": "bridge",
+                    "docked": true,
+                    "port": "ceres"
+                }),
+            )]),
+        }));
+        let aboard_txt = dump(&painted(&mut app, 340, 28));
+        assert!(
+            aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
+            "expected Step 6 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
+        );
+
+        // 3. Provisions stocked -> flips cleanly to [PRE-FLIGHT OK]
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0,
+                        "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000,
+                        "tank_limit_kg": 80_000,
+                        "stores_days": 10,
+                        "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        let ready_txt = dump(&painted(&mut app, 340, 28));
+        assert!(
+            ready_txt.contains("[PRE-FLIGHT OK] Fuel 12t | Stores 10d"),
+            "expected [PRE-FLIGHT OK] once restocked:\n{ready_txt}"
         );
     }
 }
