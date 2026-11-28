@@ -20376,5 +20376,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void CharacterSheet_GuardsPrematureStep6ReadyTurnInUntilOreStowed()
+        {
+            var rootGo = new UnityEngine.GameObject("CharacterSheetStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                hud.CharacterSheet.BindQuestJournal(hud.QuestJournal);
+
+                // 1. Step 6 active with premature CanFinishNow=true & ReadyToFinish=true while 0t ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_step"": ""Recover rig and return to Ceres Exchange"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""finish_cmd"": ""+quest/finish #31=tok6"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.CharacterSheet.RefreshContents();
+
+                string blocked = hud.CharacterSheet.PilotSummarySnapshot;
+                StringAssert.Contains("<color=#FF7766>[RECOVER RIG FIRST]</color>", blocked);
+                StringAssert.Contains("<color=#FF7766><b>NEXT CMD:</b></color> Recover Rig (+tv/1 recover go)", blocked);
+                StringAssert.Contains("[▸] 6. Surface Mining", blocked);
+                Assert.IsFalse(blocked.Contains("[?] 6. Surface Mining"), "Roadmap must not show [?] before rig recovery:\n" + blocked);
+                Assert.IsFalse(blocked.Contains(" [READY]"), "Must suppress premature [READY]:\n" + blocked);
+                Assert.IsFalse(blocked.Contains("[?] READY TO TURN IN HERE"), "Must suppress premature turn-in banner:\n" + blocked);
+                Assert.IsFalse(blocked.Contains("[PRE-FLIGHT OK]"), "Must suppress premature [PRE-FLIGHT OK]:\n" + blocked);
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> [READY], [?] 6. Surface Mining, and [?] READY TO TURN IN HERE
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.CharacterSheet.RefreshContents();
+
+                string ready = hud.CharacterSheet.PilotSummarySnapshot;
+                StringAssert.Contains(" [READY]", ready);
+                StringAssert.Contains("[?] 6. Surface Mining", ready);
+                StringAssert.Contains("[?] READY TO TURN IN HERE", ready);
+                Assert.IsFalse(ready.Contains("[RECOVER RIG FIRST]"), "Must clear [RECOVER RIG FIRST] once ore stowed:\n" + ready);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

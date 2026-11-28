@@ -3175,7 +3175,10 @@ namespace TacSim.UI
                         : availSet.Contains(m.key)
                             ? GuidedTourStepStatus.Available
                             : GuidedTourStepStatus.Upcoming;
-                bool ready = activeMatch != null && (activeMatch.CanFinishNow || activeMatch.ReadyToFinish);
+                bool needsRigRecovery = activeMatch != null &&
+                    TryGetQuestHoldReadinessSummary(activeMatch, out string rmHold, out _) &&
+                    IsRecoverRigFirst(rmHold);
+                bool ready = activeMatch != null && !needsRigRecovery && (activeMatch.CanFinishNow || activeMatch.ReadyToFinish);
                 dest.Add(new GuidedTourRoadmapStep(i + 1, m.key, m.shortLabel, m.giverLabel, m.giverRoomEntry, m.giverRoomName, m.locationLabel, status, ready));
             }
             return true;
@@ -3406,10 +3409,22 @@ namespace TacSim.UI
         {
             label = string.Empty;
             command = string.Empty;
-            if (active == null || active.CanFinishNow || active.CanCheckNow || active.ReadyToFinish)
+            if (active == null)
                 return false;
 
             bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
+            if (hasHull &&
+                TryGetSurfaceMiningStatusForQuest(active, out var qmGuard) &&
+                qmGuard.MineDone &&
+                _boundTradeState.GetHoldCommodityQuantity(qmGuard.TargetOreSlug) < 1)
+            {
+                label = "Recover Rig";
+                command = "+tv/1 recover go";
+                return true;
+            }
+            if (active.CanFinishNow || active.CanCheckNow || active.ReadyToFinish)
+                return false;
+
             if (!TryGetSuggestedCommand(active, out string baseLbl, out string baseCmd))
                 return false;
             if (!hasHull)
