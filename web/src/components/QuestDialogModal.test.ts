@@ -1030,37 +1030,46 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pf3Empty.textContent).toContain("✗ metals 0/5");
     dlg3Empty.unmount();
 
-    // 2. Step 6 post-mine with 0t carbon_ore -> [RECOVER RIG FIRST] + recover rig hint, suppresses premature [PRE-FLIGHT OK], keeps Recover Rig prep chip
+    // 2. Step 6 post-mine with 0t carbon_ore -> crimson .recover alert + recover rig hint + live Ship Hold readout, suppresses premature [PRE-FLIGHT OK], keeps Recover Rig prep chip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg6Recover = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const hold6Recover = screen.getByLabelText("quest hold progress");
     expect(hold6Recover.textContent).toContain("[RECOVER RIG FIRST]");
     expect(hold6Recover.textContent).toContain("recover rig (+tv/1 recover go)");
+    expect(hold6Recover.classList.contains("recover")).toBe(true);
+    expect(screen.getByLabelText("ship hold telemetry").textContent).toContain("Ship Hold: 0.0t cargo · 10t propellant · 12d provisions");
     expect(screen.queryByLabelText("quest sailing preflight")).toBeNull();
     expect(screen.getByLabelText("surface prospecting quick commands")).toBeTruthy();
     dlg6Recover.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> [ORE HOLD READY], shows [PRE-FLIGHT OK] -> Ceres Freeport, hides redundant Recover Rig prep strip
+    // 3. Step 6 post-mine with 1t carbon_ore stowed -> emerald [ORE HOLD READY] + updated Ship Hold, shows [PRE-FLIGHT OK] -> Ceres Freeport, hides redundant Recover Rig prep strip
     quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
     const dlg6Stowed = render(QuestDialogModal, {
       app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
       onCmd: vi.fn(),
     });
-    expect(screen.getByLabelText("quest hold progress").textContent).toContain("[ORE HOLD READY]");
+    const hold6Ok = screen.getByLabelText("quest hold progress");
+    expect(hold6Ok.textContent).toContain("[ORE HOLD READY]");
+    expect(hold6Ok.classList.contains("ready")).toBe(true);
+    expect(hold6Ok.classList.contains("recover")).toBe(false);
+    expect(screen.getByLabelText("ship hold telemetry").textContent).toContain("Ship Hold: 1.0t cargo · 10t propellant · 12d provisions");
     const pf6Ready = screen.getByLabelText("quest sailing preflight");
     expect(pf6Ready.textContent).toContain("[PRE-FLIGHT OK]");
     expect(pf6Ready.textContent).toContain("→ Ceres Freeport");
     expect(screen.queryByLabelText("surface prospecting quick commands")).toBeNull();
     dlg6Stowed.unmount();
 
-    // 4. Active Log tab mirrors cargo shortfall on Step 3 and [RECOVER RIG FIRST] suppression on Step 6
+    // 4. Active Log tab mirrors cargo shortfall on Step 3, crimson [RECOVER RIG FIRST] on Step 6, and live Ship Hold telemetry
     quests.openLog("active");
     const logView = render(QuestDialogModal, { app: makeApp([]), onCmd: vi.fn() });
     const preflights = screen.getAllByLabelText("quest sailing preflight");
     expect(preflights).toHaveLength(1);
     expect(preflights[0]!.textContent).toContain("✗ metals 0/5");
-    expect(logView.container.textContent).toContain("[RECOVER RIG FIRST]");
+    const logHolds = screen.getAllByLabelText("quest hold progress");
+    const recoverLogHold = logHolds.find((el) => el.textContent?.includes("[RECOVER RIG FIRST]"));
+    expect(recoverLogHold?.classList.contains("recover")).toBe(true);
     expect(logView.container.textContent).toContain("recover rig (+tv/1 recover go)");
+    expect(logView.container.textContent).toContain("Ship Hold: 0.0t cargo · 10t propellant · 12d provisions");
     logView.unmount();
   });
 });

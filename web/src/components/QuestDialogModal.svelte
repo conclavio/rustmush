@@ -370,7 +370,12 @@
               <span class="muted">Tank {activeHoldSummary.refit.propellantTonnes}t OK</span>
             </div>
           {:else if activeHoldSummary?.kind === "trade" && activeHoldSummary.primary}
-            <div class="prep-strip" class:ready={activeHoldSummary.ready} aria-label="quest hold progress">
+            <div
+              class="prep-strip"
+              class:ready={activeHoldSummary.ready}
+              class:recover={activeHoldSummary.tag === "[RECOVER RIG FIRST]"}
+              aria-label="quest hold progress"
+            >
               <span class="prep-tag">{activeHoldSummary.tag}</span>
               <span class:ok={activeHoldSummary.primary.ready}>
                 {activeHoldSummary.primary.ready ? "✓" : "○"} {activeHoldSummary.primary.label}: {activeHoldSummary.primary.currentQty}/{activeHoldSummary.primary.targetQty} {activeHoldSummary.primary.unit}
@@ -383,6 +388,11 @@
                   | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                 </span>
               {/each}
+            </div>
+          {/if}
+          {#if liveStowage}
+            <div class="hold-telemetry" aria-label="ship hold telemetry">
+              Ship Hold: {(Math.max(0, liveStowage.cargoKg ?? 0) / 1000).toFixed(1)}t cargo · {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}t propellant · {Math.max(0, liveStowage.provisionsCrewDays ?? 0)}d provisions
             </div>
           {/if}
           {#if activePreflight && activeDest}
@@ -772,7 +782,12 @@
                     <span class="muted">Tank {itemHoldSummary.refit.propellantTonnes}t OK</span>
                   </div>
                 {:else if itemHoldSummary?.kind === "trade" && itemHoldSummary.primary}
-                  <div class="prep-strip" class:ready={itemHoldSummary.ready} aria-label="quest hold progress">
+                  <div
+                    class="prep-strip"
+                    class:ready={itemHoldSummary.ready}
+                    class:recover={itemHoldSummary.tag === "[RECOVER RIG FIRST]"}
+                    aria-label="quest hold progress"
+                  >
                     <span class="prep-tag">{itemHoldSummary.tag}</span>
                     <span class:ok={itemHoldSummary.primary.ready}>
                       {itemHoldSummary.primary.ready ? "✓" : "○"} {itemHoldSummary.primary.label}: {itemHoldSummary.primary.currentQty}/{itemHoldSummary.primary.targetQty} {itemHoldSummary.primary.unit}
@@ -785,6 +800,11 @@
                         | {extra.label} {extra.currentQty}/{extra.targetQty}{extra.unit}{extra.ready ? " OK" : ""}
                       </span>
                     {/each}
+                  </div>
+                {/if}
+                {#if liveStowage}
+                  <div class="hold-telemetry" aria-label="ship hold telemetry">
+                    Ship Hold: {(Math.max(0, liveStowage.cargoKg ?? 0) / 1000).toFixed(1)}t cargo · {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}t propellant · {Math.max(0, liveStowage.provisionsCrewDays ?? 0)}d provisions
                   </div>
                 {/if}
                 {#if itemPreflight && itemDest}
@@ -1396,6 +1416,11 @@
     background: rgba(16, 74, 52, 0.42);
     color: #a7f3d0;
   }
+  .prep-strip.recover {
+    border-color: rgba(248, 113, 113, 0.72);
+    background: rgba(127, 29, 29, 0.44);
+    color: #fecaca;
+  }
   .prep-tag {
     font-family: var(--mono, monospace);
     font-weight: 700;
@@ -1404,6 +1429,15 @@
   .prep-strip.ready .prep-tag,
   .prep-strip .ok {
     color: #6ee7b7;
+  }
+  .prep-strip.recover .prep-tag {
+    color: #f87171;
+  }
+  .hold-telemetry {
+    font-family: var(--mono, monospace);
+    font-size: 0.72rem;
+    color: var(--fg-muted, #94a3b8);
+    padding: 0.1rem 0.25rem;
   }
   .qcard-meta {
     display: inline-flex;
