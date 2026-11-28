@@ -84,6 +84,7 @@
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
+  const needsRigRecovery = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const trackedDest = $derived(
     tracked ? extractActiveDestinationPort([tracked], tracked.key) : null,
   );
@@ -102,7 +103,7 @@
   const trackedMiningPrep = $derived(
     tracked &&
       !tracked.canFinishNow &&
-      !tracked.readyToFinish &&
+      (!tracked.readyToFinish || needsRigRecovery) &&
       !(trackedMining?.mineDone && holdReadiness?.tag === "[ORE HOLD READY]")
       ? extractSurfaceMiningPrepActions(trackedMining)
       : [],
@@ -183,7 +184,7 @@
       >
         {q.trackerCollapsed ? "▸" : "▾"}
       </button>
-      <span class="qmark" data-marker={tracked.canFinishNow || tracked.readyToFinish ? "turn_in" : "in_progress"}>?</span>
+      <span class="qmark" data-marker={tracked.canFinishNow || (tracked.readyToFinish && !needsRigRecovery) ? "turn_in" : "in_progress"}>?</span>
       <button type="button" class="qtitle" onclick={() => q.openQuestDialog(tracked.key)}>
         {tracked.title}
       </button>
@@ -257,6 +258,7 @@
           <span
             class="hold-pill"
             class:ready={holdReadiness.ready}
+            class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
             {holdReadiness.tag} {holdReadiness.text}
@@ -285,6 +287,7 @@
         <button
           type="button"
           class="tbtn route"
+          class:recover={needsRigRecovery}
           title={`Quest route: ${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${routeCrumb.targetRoomName} (${routeCrumb.nextExitCommand})`}
           onclick={() => onCmd(routeCrumb.nextExitCommand)}
         >
@@ -337,6 +340,7 @@
           <div
             class="hold-strip"
             class:ready={holdReadiness.ready}
+            class:recover={needsRigRecovery}
             aria-label="Tracked quest hold readiness"
           >
             <span class="hold-tag">{holdReadiness.tag}</span>
@@ -375,8 +379,10 @@
         <div class="next-row">
           <span class="next-text">
             <strong>Next:</strong> {tracked.nextStep}
-            {#if tracked.readyToFinish}
-              — speak with {tracked.turnInName}
+            {#if needsRigRecovery}
+              {" "}— recover rig in Vehicle Bay (+tv/1 recover go)
+            {:else if tracked.readyToFinish}
+              {" "}— speak with {tracked.turnInName}
             {/if}
           </span>
           <button type="button" class="link-btn" onclick={() => q.openQuestDialog(tracked.key)}>
@@ -601,6 +607,11 @@
     border-color: #fbbf24;
     color: #fef3c7;
   }
+  .tbtn.route.recover {
+    background: rgba(185, 28, 28, 0.38);
+    border-color: #f87171;
+    color: #fecaca;
+  }
   .tbtn.route:hover {
     filter: brightness(1.14);
   }
@@ -758,6 +769,12 @@
     background: rgba(16, 74, 52, 0.38);
     color: #a7f3d0;
   }
+  .hold-strip.recover,
+  .hold-pill.recover {
+    border-color: rgba(248, 113, 113, 0.72);
+    background: rgba(127, 29, 29, 0.45);
+    color: #fecaca;
+  }
   .hold-tag {
     font-family: var(--mono, monospace);
     font-weight: 700;
@@ -765,6 +782,9 @@
   }
   .hold-strip.ready .hold-tag {
     color: #6ee7b7;
+  }
+  .hold-strip.recover .hold-tag {
+    color: #f87171;
   }
   .hold-pill {
     display: inline-flex;

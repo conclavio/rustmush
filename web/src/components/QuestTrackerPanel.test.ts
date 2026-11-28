@@ -1095,6 +1095,8 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
         {
           key: GUIDED_TOUR_KEYS[5],
           title: "Scan, Sound, and Mine a Landing Site",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          ready_to_finish: true,
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and return to Ceres Freeport.",
           checkpoints: [
@@ -1139,20 +1141,39 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(screen.getByLabelText("Tracked quest sailing preflight").textContent).toContain("✗ metals 0/5");
     r3Col.unmount();
 
-    // 2. Step 6 post-mine with 0t ore -> suppresses premature sailing preflight and keeps [PREP] Recover Rig
+    // 2. Step 6 post-mine with 0t ore -> crimson .recover alert, suppresses premature turn_in badge & preflight, keeps [PREP] Recover Rig
     quests.track(GUIDED_TOUR_KEYS[5]!);
     quests.trackerCollapsed = false;
     const r6Rec = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd: vi.fn() } });
-    expect(screen.getByLabelText("Tracked quest hold readiness").textContent).toContain("[RECOVER RIG FIRST]");
+    const holdRec = screen.getByLabelText("Tracked quest hold readiness");
+    expect(holdRec.textContent).toContain("[RECOVER RIG FIRST]");
+    expect(holdRec.classList.contains("recover")).toBe(true);
+    expect(r6Rec.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("in_progress");
+    expect(r6Rec.container.textContent).toContain("recover rig in Vehicle Bay (+tv/1 recover go)");
+    expect(r6Rec.container.textContent).not.toContain("speak with Rosalind Qureshi-Mbeki");
     expect(screen.queryByLabelText("Tracked quest sailing preflight")).toBeNull();
     expect(screen.getByLabelText("Tracked quest prospecting prep").textContent).toContain("Recover Rig");
     r6Rec.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> shows [PRE-FLIGHT OK] -> Ceres Freeport and hides [PREP]
+    // 2b. Collapsed Step 6 rig-recovery hold pill also carries .recover crimson class
+    quests.trackerCollapsed = true;
+    const r6RecCol = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd: vi.fn() } });
+    const pillRec = screen.getByLabelText("Tracked quest hold readiness");
+    expect(pillRec.textContent).toContain("[RECOVER RIG FIRST]");
+    expect(pillRec.classList.contains("recover")).toBe(true);
+    r6RecCol.unmount();
+
+    // 3. Step 6 post-mine with 1t carbon_ore stowed -> flips to emerald .ready & turn_in marker, shows [PRE-FLIGHT OK] -> Ceres Freeport and hides [PREP]
+    quests.trackerCollapsed = false;
     const r6Ready = render(QuestTrackerPanel, {
       props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd: vi.fn() },
     });
-    expect(screen.getByLabelText("Tracked quest hold readiness").textContent).toContain("[ORE HOLD READY]");
+    const holdOk = screen.getByLabelText("Tracked quest hold readiness");
+    expect(holdOk.textContent).toContain("[ORE HOLD READY]");
+    expect(holdOk.classList.contains("ready")).toBe(true);
+    expect(holdOk.classList.contains("recover")).toBe(false);
+    expect(r6Ready.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("turn_in");
+    expect(r6Ready.container.textContent).toContain("speak with Rosalind Qureshi-Mbeki");
     const pf6 = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pf6.textContent).toContain("[PRE-FLIGHT OK]");
     expect(pf6.textContent).toContain("→ Ceres Freeport");
