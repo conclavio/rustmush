@@ -18960,6 +18960,7 @@ namespace TacSim.Tests
                     ""active"": [{
                         ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
                         ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""ready_to_finish"": true,
                         ""next_room_entry"": ""room.c07_exchange"",
                         ""next_step"": ""Recover rig and return to Ceres Exchange"",
                         ""checkpoints"": [
@@ -18972,21 +18973,23 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("<color=#FF7766>[RECOVER RIG FIRST]", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.DoesNotContain("[PRE-FLIGHT OK]", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.Contains("Recover: +tv/1 recover go", hud.QuestJournal.TrackerDetailSnapshot);
 
                 hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("Ship Hold: 0t cargo | 10t propellant | 10d provisions", hud.QuestJournal.JournalBodySnapshot);
                 StringAssert.DoesNotContain("[PRE-FLIGHT OK]", hud.QuestJournal.JournalBodySnapshot);
                 StringAssert.Contains("PROSPECTING:", hud.QuestJournal.JournalBodySnapshot);
 
                 Assert.IsTrue(hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"));
-                StringAssert.Contains("[RECOVER RIG FIRST]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("<color=#FF7766><b>[RECOVER RIG FIRST]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Ship Hold: 0t cargo | 10t propellant | 10d provisions", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.DoesNotContain("[PRE-FLIGHT OK]", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("PROSPECTING:", hud.QuestJournal.DialogBodySnapshot);
 
-                // 2. Rig recovered (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] -> Ceres Freeport, hides redundant Prep/PROSPECTING
+                // 2. Rig recovered (1t carbon_ore stowed) -> emerald [ORE HOLD READY] + [PRE-FLIGHT OK] -> Ceres Freeport + updated Ship Hold, hides redundant Prep/PROSPECTING
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
                     ""ship"": {
@@ -18999,17 +19002,19 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("[ORE HOLD READY]", hud.QuestJournal.TrackerDetailSnapshot);
+                StringAssert.Contains("<color=#55EE99>[ORE HOLD READY]", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.Contains("[PRE-FLIGHT OK]", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.Contains("Ceres Freeport", hud.QuestJournal.TrackerDetailSnapshot);
                 StringAssert.DoesNotContain("Recover: +tv/1 recover go", hud.QuestJournal.TrackerDetailSnapshot);
 
-                StringAssert.Contains("[ORE HOLD READY]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY]", hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Ship Hold: 1t cargo | 10t propellant | 10d provisions", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("[PRE-FLIGHT OK]", hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.DoesNotContain("PROSPECTING:", hud.QuestJournal.DialogBodySnapshot);
 
                 hud.QuestJournal.SetOpen(true);
-                StringAssert.Contains("[ORE HOLD READY]", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("<color=#55EE99><b>[ORE HOLD READY]", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("Ship Hold: 1t cargo | 10t propellant | 10d provisions", hud.QuestJournal.JournalBodySnapshot);
                 StringAssert.Contains("[PRE-FLIGHT OK]", hud.QuestJournal.JournalBodySnapshot);
                 StringAssert.DoesNotContain("PROSPECTING:", hud.QuestJournal.JournalBodySnapshot);
             }
