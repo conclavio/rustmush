@@ -17580,14 +17580,19 @@ namespace TacSim.Tests
                 mineDone: true,
                 nextStepText: "Recover rig and return to Ceres");
             string recoverBanner = TacSimGameCoordinator.FormatVehicleBayQuestBannerMarkup(postMine, holdOreQty: 0, returnPortId: "ceres", returnPortLabel: "Ceres Freeport", guidedStep: 6);
+            StringAssert.Contains("#FF7766", recoverBanner);
             StringAssert.Contains("[RECOVER RIG FIRST]", recoverBanner);
             StringAssert.Contains("[Step 6/7]", recoverBanner);
+            StringAssert.Contains("#FF9988", recoverBanner);
             StringAssert.Contains("Hold: 0t carbon ore", recoverBanner);
-            StringAssert.Contains("<b>Return:</b> Ceres Freeport (+ship/plan ceres)", recoverBanner);
+            StringAssert.DoesNotContain("<b>Return:</b>", recoverBanner);
 
             string readyBanner = TacSimGameCoordinator.FormatVehicleBayQuestBannerMarkup(postMine, holdOreQty: 1, returnPortId: "ceres", returnPortLabel: "Ceres Freeport", guidedStep: 6);
+            StringAssert.Contains("#55EE99", readyBanner);
             StringAssert.Contains("[ORE HOLD READY]", readyBanner);
+            StringAssert.Contains("#66FFAA", readyBanner);
             StringAssert.Contains("Hold: 1t carbon ore", readyBanner);
+            StringAssert.Contains("<b>Return:</b> Ceres Freeport (+ship/plan ceres)", readyBanner);
 
             // 2. Surface Mining HUD: ore still in rig hopper vs transferred to ship hold
             var rootGo = new UnityEngine.GameObject("Step6SurfaceOreHoldReadyTest");
@@ -20033,6 +20038,104 @@ namespace TacSim.Tests
                 hud.ShowDetailModal("ROSALIND QURESHI-MBEKI", "Prospecting factor", npcName: "Rosalind Qureshi-Mbeki");
                 Assert.IsTrue(hud.TriggerDetailModalButtonContaining("[?] COMPLETE NOW"));
                 Assert.AreEqual("+quest/finish #31=tok6", sentCmd);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Step6WorldNpcCrestInteractBannerAndCoopDesk_GuardPrematureTurnIn()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6WorldMarkerAndBannerGuardTest");
+            try
+            {
+                var stGo = new UnityEngine.GameObject("StationWorld");
+                stGo.transform.SetParent(rootGo.transform, false);
+                var station = stGo.AddComponent<TacSim.World.StationWorldController>();
+                station.BuildStation(null, "neighborhood.ceres_freeport");
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+
+                var room = new MushRoomView
+                {
+                    Id = "#70",
+                    Name = "Ceres Exchange",
+                    Contents = new System.Collections.Generic.List<MushObjRef>
+                    {
+                        new MushObjRef { Id = "#31", Name = "Rosalind Qureshi-Mbeki" }
+                    },
+                    NpcIds = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "#31" },
+                    QuestMarkers = new System.Collections.Generic.List<MushNpcQuestMarker>
+                    {
+                        new MushNpcQuestMarker
+                        {
+                            NpcId = "#31",
+                            NpcName = "Rosalind Qureshi-Mbeki",
+                            Marker = "turn_in",
+                            Symbol = "?",
+                            QuestKey = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                            QuestTitle = "Scan, Sound, and Mine a Landing Site"
+                        }
+                    }
+                };
+                station.ApplyRoomView(room, selfActorId: "#1");
+
+                // 1. Guard active (0t ore stowed) -> coral '!' crest + Recover Rig First prompt + coral [E] banner
+                station.RefreshQuestMarkersForRecoveryState(true);
+                Assert.AreEqual("!", station.GetNpcQuestMarkerText("#31"));
+                var blockedCrestCol = station.GetNpcQuestMarkerColor("#31");
+                Assert.Greater(blockedCrestCol.r, 0.9f);
+                Assert.Less(blockedCrestCol.g, 0.6f);
+                StringAssert.Contains("[!] Rosalind Qureshi-Mbeki — Recover Rig First [Step 6/7]", station.GetNpcPromptTitle("#31"));
+
+                var rosalindWi = station.GetComponentInChildren<TacSim.World.WorldInteractable>();
+                foreach (var cand in station.GetComponentsInChildren<TacSim.World.WorldInteractable>())
+                {
+                    if (cand.actorId == "#31")
+                    {
+                        rosalindWi = cand;
+                        break;
+                    }
+                }
+                Assert.IsNotNull(rosalindWi);
+                hud.SetFocusedInteractable(rosalindWi);
+                StringAssert.Contains("Recover Rig First [Step 6/7]", hud.InteractBannerTitleText);
+                Assert.Greater(hud.InteractBannerTitleColor.r, 0.9f);
+                Assert.Less(hud.InteractBannerTitleColor.g, 0.6f);
+
+                // 2. Rig recovered (1t ore stowed) -> gold '?' crest + Turn In Quest prompt + emerald [E] banner
+                station.RefreshQuestMarkersForRecoveryState(false);
+                Assert.AreEqual("?", station.GetNpcQuestMarkerText("#31"));
+                var readyCrestCol = station.GetNpcQuestMarkerColor("#31");
+                Assert.Greater(readyCrestCol.r, 0.9f);
+                Assert.Greater(readyCrestCol.g, 0.75f);
+                StringAssert.Contains("[?] Rosalind Qureshi-Mbeki — Turn In Quest [Step 6/7]", station.GetNpcPromptTitle("#31"));
+                hud.SetFocusedInteractable(rosalindWi);
+                StringAssert.Contains("Turn In Quest [Step 6/7]", hud.InteractBannerTitleText);
+                Assert.Greater(hud.InteractBannerTitleColor.g, 0.85f);
+
+                // 3. Co-op Desk banner markup guards Step 6 when needsRigRecovery=true
+                var step6Active = new MushActiveQuest
+                {
+                    Key = "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    Title = "Scan, Sound, and Mine a Landing Site",
+                    TurnInName = "Rosalind Qureshi-Mbeki",
+                    CanFinishNow = true,
+                    ReadyToFinish = true,
+                    FinishCmd = "+quest/finish #31=tok6"
+                };
+                string blockedCoop = TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(step6Active, needsRigRecovery: true);
+                StringAssert.Contains("#FF7766", blockedCoop);
+                StringAssert.Contains("[RECOVER RIG FIRST]", blockedCoop);
+                StringAssert.Contains("+tv/1 recover go", blockedCoop);
+                StringAssert.DoesNotContain("[QUEST READY]", blockedCoop);
+
+                string readyCoop = TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(step6Active, needsRigRecovery: false);
+                StringAssert.Contains("#55EE99", readyCoop);
+                StringAssert.Contains("[QUEST READY]", readyCoop);
             }
             finally
             {

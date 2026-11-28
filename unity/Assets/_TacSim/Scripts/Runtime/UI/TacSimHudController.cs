@@ -2360,6 +2360,9 @@ namespace TacSim.UI
             if (_shipAndClockText != null) _shipAndClockText.text = clockAndHullLabel;
         }
 
+        public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
+        public Color InteractBannerTitleColor => _interactTitleText != null ? _interactTitleText.color : Color.clear;
+
         public void SetFocusedInteractable(WorldInteractable wi)
         {
             if (_interactBanner == null) return;
@@ -2369,8 +2372,36 @@ namespace TacSim.UI
                 return;
             }
             _interactBanner.SetActive(true);
-            _interactTitleText.text = $"[E]  {wi.promptTitle}";
+            string title = wi.promptTitle ?? string.Empty;
+            _interactTitleText.text = $"[E]  {title}";
             _interactSubText.text = wi.promptSubtitle ?? string.Empty;
+
+            var bg = _interactBanner.GetComponent<Image>();
+            if (title.IndexOf("Recover Rig", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                if (bg != null) bg.color = new Color(0.24f, 0.06f, 0.07f, 0.94f);
+                _interactTitleText.color = new Color(1.0f, 0.48f, 0.42f);
+                _interactSubText.color = new Color(1.0f, 0.80f, 0.76f);
+            }
+            else if (title.StartsWith("[?]", StringComparison.Ordinal) &&
+                     title.IndexOf("Turn In", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                if (bg != null) bg.color = new Color(0.05f, 0.16f, 0.12f, 0.94f);
+                _interactTitleText.color = new Color(0.35f, 0.95f, 0.72f);
+                _interactSubText.color = new Color(0.80f, 0.96f, 0.88f);
+            }
+            else if (title.StartsWith("[!]", StringComparison.Ordinal))
+            {
+                if (bg != null) bg.color = new Color(0.16f, 0.12f, 0.04f, 0.94f);
+                _interactTitleText.color = new Color(1.0f, 0.84f, 0.24f);
+                _interactSubText.color = new Color(0.96f, 0.90f, 0.72f);
+            }
+            else
+            {
+                if (bg != null) bg.color = new Color(0.05f, 0.12f, 0.18f, 0.92f);
+                _interactTitleText.color = new Color(0.35f, 0.95f, 0.72f);
+                _interactSubText.color = new Color(0.78f, 0.88f, 0.95f);
+            }
         }
 
         public void AppendLogLine(string richLine)
