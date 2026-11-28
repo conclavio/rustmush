@@ -14510,9 +14510,9 @@ mod tests {
         assert!(
             app.scrollback.iter().any(|e| {
                 let s: String = e.body.iter().map(|sp| sp.content.as_ref()).collect();
-                s.contains("[QUEST] Accepted: Metals Down the Corridor")
+                s.contains("[QUEST] [Step 3/7] Accepted: Metals Down the Corridor")
             }),
-            "post-hydration accepted quest must emit a [QUEST] scrollback notice"
+            "post-hydration accepted quest must emit a [QUEST] [Step 3/7] scrollback notice"
         );
         app.active = CHART_SCREEN;
         let cbuf = painted(&mut app, 130, 36);
