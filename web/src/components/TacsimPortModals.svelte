@@ -1421,7 +1421,7 @@
                   </div>
                 </div>
               {:else if questMining && questMiningHoldState === "recover"}
-              <div class="quest-banner" role="status" aria-label="active quest rig recovery guard">
+              <div class="quest-banner recover" role="status" aria-label="active quest rig recovery guard">
                 <div class="qb-text">
                   <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                   <strong>STOW {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()} BEFORE DEPARTURE</strong>
@@ -1430,7 +1430,7 @@
                 <div class="qb-text">
                   <button
                     type="button"
-                    class="qbtn-gold"
+                    class="qbtn-gold recover"
                     onclick={() => onCmd("+tv/1 recover go")}
                   >
                     Recover Rig (+tv/1 recover go)
@@ -1445,7 +1445,12 @@
                 </div>
               </div>
               {:else}
-              <div class="quest-banner" role="status" aria-label="active quest destination">
+              <div
+                class="quest-banner"
+                class:ready={questMiningHoldState === "stowed"}
+                role="status"
+                aria-label="active quest destination"
+              >
                 <div class="qb-text">
                   <span class="qtag">{#if questMiningHoldState === "stowed"}[ORE HOLD READY]{:else}[QUEST]{/if}{questStepTag}</span>
                   <strong>{#if questMiningHoldState === "stowed"}RETURN TO{:else}DESTINATION{/if}: {questDestPort.portLabel.toUpperCase()}</strong>
@@ -1523,7 +1528,7 @@
               </div>
             {:else if questMining && questMining.mineDone && questMiningReturnDest}
               {#if questMiningHoldState === "recover"}
-                <div class="quest-banner" role="status" aria-label="active quest rig recovery guard">
+                <div class="quest-banner recover" role="status" aria-label="active quest rig recovery guard">
                   <div class="qb-text">
                     <span class="qtag">[RECOVER RIG FIRST]{questStepTag}</span>
                     <strong>STOW {questMining.targetOreSlug.replaceAll("_", " ").toUpperCase()} BEFORE DEPARTURE</strong>
@@ -1532,7 +1537,7 @@
                   <div class="qb-text">
                     <button
                       type="button"
-                      class="qbtn-gold"
+                      class="qbtn-gold recover"
                       onclick={() => onCmd("+tv/1 recover go")}
                     >
                       Recover Rig (+tv/1 recover go)
@@ -1547,7 +1552,7 @@
                   </div>
                 </div>
               {:else}
-                <div class="quest-banner" role="status" aria-label="active quest destination">
+                <div class="quest-banner ready" role="status" aria-label="active quest destination">
                   <div class="qb-text">
                     <span class="qtag">[ORE HOLD READY]{questStepTag}</span>
                     <strong>RETURN TO: {questMiningReturnDest.portLabel.toUpperCase()}</strong>
@@ -1968,7 +1973,13 @@
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
         {#if questMining}
-          <div class="quest-banner" role="status" aria-label="active quest rig bay guidance">
+          <div
+            class="quest-banner"
+            class:recover={questMiningHoldState === "recover"}
+            class:ready={questMiningHoldState === "stowed"}
+            role="status"
+            aria-label="active quest rig bay guidance"
+          >
             <div class="qb-text">
               <span class="qtag">
                 {#if questMiningHoldState === "stowed"}
@@ -2034,7 +2045,7 @@
               {:else if questMiningHoldState === "recover"}
                 <button
                   type="button"
-                  class="qbtn-gold"
+                  class="qbtn-gold recover"
                   onclick={() => onCmd("+tv/1 recover go")}
                 >
                   Recover Rig First (+tv/1 recover go)
@@ -2525,6 +2536,18 @@
     font-size: 0.8rem;
   }
 
+  .quest-banner.recover {
+    border-color: rgba(248, 113, 113, 0.82);
+    background: rgba(127, 29, 29, 0.56);
+    color: #fecaca;
+  }
+
+  .quest-banner.ready {
+    border-color: rgba(52, 211, 153, 0.72);
+    background: rgba(16, 74, 52, 0.52);
+    color: #d1fae5;
+  }
+
   .qb-text {
     display: flex;
     align-items: center;
@@ -2536,6 +2559,14 @@
     color: #ffd84d;
     font-weight: 700;
     font-family: var(--font-mono);
+  }
+
+  .quest-banner.recover .qtag {
+    color: #f87171;
+  }
+
+  .quest-banner.ready .qtag {
+    color: #6ee7b7;
   }
 
   .htag {
@@ -2559,6 +2590,12 @@
     font-size: 0.76rem;
     font-weight: 700;
     cursor: pointer;
+  }
+
+  .qbtn-gold.recover {
+    border-color: #f87171;
+    background: #991b1b;
+    color: #fee2e2;
   }
 
   .lrow.quest-match {
