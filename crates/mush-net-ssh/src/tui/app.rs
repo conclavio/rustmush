@@ -5200,6 +5200,21 @@ impl TuiApp {
                 npc_briefs.push(brief);
             }
         };
+        let brief_port: Option<String> = self
+            .panels
+            .get(CHART_FEED)
+            .and_then(|v| {
+                v.pointer("/chart/vantage/port")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        v.pointer("/chart/vantage/body")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                    })
+            })
+            .or_else(|| self.port_walk.current_port_slug())
+            .map(str::to_string);
         for q in &self.quests_snap.active {
             let mut parts: Vec<String> = Vec::new();
             if !q.next_step.is_empty() {
@@ -5214,6 +5229,28 @@ impl TuiApp {
                 .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
             if let Some((hold_txt, _)) = hold_info {
                 parts.push(hold_txt);
+            }
+            let preflight_info = if !recover_rig && !q.can_finish_now && !q.ready_to_finish {
+                stowage.as_ref().and_then(|st| {
+                    QuestsSnapshot::preflight_readiness_line_for_port(q, st, brief_port.as_deref())
+                })
+            } else {
+                None
+            };
+            let restock_opt = if !recover_rig
+                && !q.can_finish_now
+                && !q.ready_to_finish
+                && preflight_info.as_ref().is_some_and(|(_, ok)| !*ok)
+            {
+                stowage
+                    .as_ref()
+                    .zip(brief_port.as_deref())
+                    .and_then(|(st, p)| QuestsSnapshot::origin_port_restock_need(q, st, p))
+            } else {
+                None
+            };
+            if let Some((pf_txt, _)) = preflight_info {
+                parts.push(pf_txt);
             }
             let (quick_key, quick_label, quick_cmd, rank) = if recover_rig {
                 (
@@ -5235,6 +5272,13 @@ impl TuiApp {
                     "f:Verify Step".to_string(),
                     q.check_cmd.clone(),
                     0,
+                )
+            } else if let Some(ref r) = restock_opt {
+                (
+                    Some('f'),
+                    format!("f:Restock {} (+market/list)", r.commodity_slug),
+                    "+market/list".to_string(),
+                    1,
                 )
             } else {
                 (None, String::new(), String::new(), 2)
@@ -18182,6 +18226,145 @@ mod tests {
         assert!(
             aboard_txt.contains("Step ashore (+ship/leave) -> Co-op Chandlery"),
             "expected Step 6 aboard-ship restock cue on Sky Chart:\n{aboard_txt}"
+        );
+    }
+
+    #[test]
+    fn npc_talk_drawer_surfaces_step6_preflight_restock_and_one_key_restock_action() {
+        use crate::tui::port_walk::{PortDrawerKind, PortWalkState};
+        let mut app = app();
+        let now = Instant::now();
+        app.apply_event(&OutputEvent::Room(mush_proto::RoomView {
+            id: "#19".into(),
+            name: "Exchange Hall".into(),
+            desc: mush_proto::RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "atlas".into(),
+                serde_json::json!({
+                    "entry": "room.c07_exchange",
+                    "pack": "neighborhood.ceres_freeport",
+                    "venue": "ceres"
+                }),
+            )]),
+        }));
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "room_markers": [{
+                    "npc_id": "#31",
+                    "npc_name": "Rosalind Qureshi-Mbeki",
+                    "marker": "in_progress",
+                    "symbol": "?",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "quest_title": "Scan, Sound, and Mine a Landing Site"
+                }],
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "giver_id": "#31",
+                    "giver_name": "Rosalind Qureshi-Mbeki",
+                    "turn_in_id": "#31",
+                    "turn_in_name": "Rosalind Qureshi-Mbeki",
+                    "next_room_entry": "room.c07_exchange",
+                    "next_step": "Scan and mine 1t carbon_ore",
+                    "checkpoints": [{
+                        "id": "scan_landing_site",
+                        "title": "Complete a surface scan at a Ceres landing site",
+                        "instructions": "Run +tv/1 scan go.",
+                        "room_entry": "room.c07_exchange",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+
+        let draw_npc = |pw: &mut PortWalkState| -> String {
+            let backend = ratatui::backend::TestBackend::new(220, 22);
+            let mut term = ratatui::Terminal::new(backend).expect("term");
+            term.draw(|f| pw.draw_drawer_box(f, f.area(), true))
+                .expect("draw npc");
+            let buf = term.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        let mut queries = Vec::new();
+        app.port_walk
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+        let dry_txt = draw_npc(&mut app.port_walk);
+        assert!(
+            dry_txt.contains("[CHECK BEFORE UNDOCK]")
+                && dry_txt.contains("Restock provisions at Co-op Chandlery"),
+            "expected Step 6 preflight restock line in NPC Talk drawer:\n{dry_txt}"
+        );
+        assert!(
+            dry_txt.contains("[f:Restock provisions (+market/list)]"),
+            "expected 1-key restock action in NPC Talk drawer:\n{dry_txt}"
+        );
+        let out = app
+            .port_walk
+            .handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out.commands, vec!["+market/list"]);
+
+        // Stock provisions -> flips cleanly to [PRE-FLIGHT OK] and drops restock quick action
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        app.port_walk
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+        let ok_txt = draw_npc(&mut app.port_walk);
+        assert!(
+            ok_txt.contains("[PRE-FLIGHT OK]"),
+            "expected [PRE-FLIGHT OK] in NPC Talk drawer once stocked:\n{ok_txt}"
+        );
+        assert!(
+            !ok_txt.contains("f:Restock provisions"),
+            "expected restock quick action cleared once stocked:\n{ok_txt}"
         );
     }
 }
