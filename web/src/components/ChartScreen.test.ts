@@ -568,4 +568,56 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Ground Chart (+chart/ground)" }));
     expect(focusComposer).toHaveBeenCalledWith("+chart/ground");
   });
+
+  it("shows surface pad no-market note instead of Restock/Step Ashore buttons on Sky Chart during Step 6 return with 0d stores", () => {
+    const chart = new ChartStore();
+    const baseChart = skyChartFixture() as Record<string, unknown>;
+    chart.applyKeyframe({
+      ...baseChart,
+      vantage: { body: "ceres", port: "Freeport Commons" },
+    });
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore at a Ceres landing site",
+              instructions: "Run +tv/1 mine go and return to Ceres Freeport.",
+              room_entry: "room.c07_exchange",
+              checked: true,
+              live_ready: true,
+            },
+          ],
+        },
+      ],
+    });
+    const holdWithOre = {
+      cargoKg: 1_000,
+      propellantKg: 12_000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: true,
+        ambient: { port: "commons", docked: false, settledPad: true, ownStowage: holdWithOre },
+        trade: { hullId: "#99", hullPort: "commons", stowage: holdWithOre },
+      },
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    render(ChartScreen, { props: { app } });
+    const note = screen.getByLabelText("surface pad no market note");
+    expect(note.textContent).toContain("Surface pad (no market) — restock at Ceres Freeport");
+    expect(screen.queryByRole("button", { name: /Step Ashore to Restock/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
+  });
 });

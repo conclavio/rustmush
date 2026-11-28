@@ -328,6 +328,10 @@
                 >
                   Ground Chart (+chart/ground)
                 </button>
+              {:else if app.tacsim?.ambient?.settledPad}
+                <span class="muted" aria-label="surface pad no market note">
+                  Surface pad (no market) — restock at {questDest?.portLabel ?? "station"}
+                </span>
               {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
                 <button
                   type="button"

@@ -2490,5 +2490,55 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+tv/1 recover go");
     await fireEvent.click(screen.getByRole("button", { name: "Ground Chart (+chart/ground)" }));
     expect(onCmd).toHaveBeenCalledWith("+chart/ground");
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+  });
+
+  it("hides phantom Open Exchange and Step Ashore buttons on a surface landing pad during Step 6 return with 0d stores", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore at a Ceres landing site",
+              instructions: "Run +tv/1 mine go and return to Ceres Freeport.",
+              room_entry: "room.c07_exchange",
+              checked: true,
+              live_ready: true,
+            },
+          ],
+        },
+      ],
+    });
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 1_000,
+      cargoMaxKg: 100_000,
+      cargoL: 1_000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    });
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (app.tacsim as unknown as { ambient: Record<string, unknown> }).ambient = {
+      docked: false,
+      settledPad: true,
+      port: "commons",
+    };
+    (app.tacsim.trade as unknown as { venueId: string }).venueId = "commons";
+
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Surface pad has no market — return to Ceres Freeport to restock");
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
   });
 });

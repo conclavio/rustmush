@@ -425,7 +425,7 @@
               class:ok={questReturnPreflight.ready}
               aria-label="quarry return preflight"
             >
-              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d
+              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.ready && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
             </span>
           {:else if questExpeditionPreflight}
             <span

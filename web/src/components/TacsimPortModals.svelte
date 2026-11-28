@@ -1703,6 +1703,10 @@
                       >
                         Ground Chart (+chart/ground)
                       </button>
+                    {:else if app.tacsim.ambient?.settledPad}
+                      <span class="muted">
+                        · Surface pad has no market — return to {questDestPort.portLabel} to restock
+                      </span>
                     {:else if !sailingPreflight.cargoOk}
                       <span class="muted">· Buy {sailingPreflight.cargoLabel} before undocking</span>
                     {:else if sailingRestockNeed}
@@ -1720,13 +1724,15 @@
                         Step Ashore (+ship/leave)
                       </button>
                     {/if}
-                    <button
-                      type="button"
-                      class="qbtn-gold"
-                      onclick={() => (app.tacsim.activeModal = "trade")}
-                    >
-                      Open Exchange
-                    </button>
+                    {#if !app.tacsim.ambient?.settledPad && (sailingPreflight.cargoOk || sailingPreflight.cargoNeedsBuy || !sailingPreflight.propellantOk || !sailingPreflight.provisionsOk)}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => (app.tacsim.activeModal = "trade")}
+                      >
+                        Open Exchange
+                      </button>
+                    {/if}
                   {/if}
                 </div>
               {/if}

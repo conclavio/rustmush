@@ -462,13 +462,14 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
     r2.unmount();
 
-    // 3. Mined ore stowed but 0d provisions -> [CHECK BEFORE UNDOCK] warns pilot before liftoff
+    // 3. Mined ore stowed on a surface landing pad with 0d provisions -> [CHECK BEFORE UNDOCK] + surface pad no-market note
     render(QuarryScreen, {
       props: {
         app: {
           quarry,
           quests,
           tacsim: {
+            ambient: { settledPad: true, port: "commons" },
             trade: {
               stowage: {
                 cargoKg: 1000,
@@ -486,6 +487,7 @@ describe("QuarryScreen's side pane", () => {
     const pfWarn = screen.getByLabelText("quarry return preflight");
     expect(pfWarn.textContent).toContain("[CHECK BEFORE UNDOCK]");
     expect(pfWarn.textContent).toContain("Stores 0d");
+    expect(pfWarn.textContent).toContain("Surface pad (no market) — restock at Ceres Freeport");
   });
 
   it("shows Step 6 pre-expedition restock warning and 1-click Restock / Step Ashore buttons on Ground Chart", () => {
