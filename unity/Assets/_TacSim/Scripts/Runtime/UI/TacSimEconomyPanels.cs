@@ -200,9 +200,11 @@ namespace TacSim.UI
         public bool IsIndustryQuestBannerVisible => _industryQuestBanner != null && _industryQuestBanner.activeSelf;
         public string IndustryQuestBannerTextForTests => _industryQuestLabel != null ? _industryQuestLabel.text : string.Empty;
         public string IndustryQuestButtonLabelForTests => _industryQuestBtnLabel != null ? _industryQuestBtnLabel.text : string.Empty;
+        public Color IndustryQuestBannerColorSnapshot => _industryQuestBannerBg != null ? _industryQuestBannerBg.color : Color.clear;
         public bool IsJobsQuestBannerVisible => _jobsQuestBanner != null && _jobsQuestBanner.activeSelf;
         public string JobsQuestBannerTextForTests => _jobsQuestLabel != null ? _jobsQuestLabel.text : string.Empty;
         public string JobsQuestButtonLabelForTests => _jobsQuestBtnLabel != null ? _jobsQuestBtnLabel.text : string.Empty;
+        public Color JobsQuestBannerColorSnapshot => _jobsQuestBannerBg != null ? _jobsQuestBannerBg.color : Color.clear;
 
         public bool TriggerJobsQuestFilterForTests()
         {
@@ -287,7 +289,8 @@ namespace TacSim.UI
             string readyTurnInSummary = null,
             string readyTurnInCommand = null,
             bool readyTurnInWayfinder = false,
-            bool guidedTourMastered = false)
+            bool guidedTourMastered = false,
+            string recoverRigSummary = null)
         {
             _questHistorySlug = (tradeCommoditySlug ?? string.Empty).Trim().ToLowerInvariant();
             _questHistoryTitle = (tradeQuestTitle ?? string.Empty).Trim();
@@ -310,8 +313,9 @@ namespace TacSim.UI
 
             bool showRefit = !string.IsNullOrEmpty(coopActionCommand) &&
                              coopActionCommand.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
-            bool showReadyTurnIn = !showRefit && !string.IsNullOrWhiteSpace(readyTurnInSummary);
-            bool showInd = showRefit || showReadyTurnIn;
+            bool showRecoverRig = !showRefit && !string.IsNullOrWhiteSpace(recoverRigSummary);
+            bool showReadyTurnIn = !showRefit && !showRecoverRig && !string.IsNullOrWhiteSpace(readyTurnInSummary);
+            bool showInd = showRefit || showRecoverRig || showReadyTurnIn;
             _industryQuestCommand = string.Empty;
             _industryQuestIsWayfinder = false;
             _industryQuestIsClearHold = false;
@@ -341,6 +345,17 @@ namespace TacSim.UI
                             ? new Color(0.08f, 0.34f, 0.22f, 0.94f)
                             : new Color(0.32f, 0.24f, 0.08f, 0.94f);
                 }
+                else if (showRecoverRig)
+                {
+                    _industryQuestCommand = "+tv/1 recover go";
+                    _industryQuestClosesTradeModal = true;
+                    if (_industryQuestLabel != null)
+                        _industryQuestLabel.text = $"{recoverRigSummary.Trim()}{stepSuffix}";
+                    if (_industryQuestBtnLabel != null)
+                        _industryQuestBtnLabel.text = "RECOVER RIG";
+                    if (_industryQuestBannerBg != null)
+                        _industryQuestBannerBg.color = new Color(0.34f, 0.10f, 0.10f, 0.96f);
+                }
                 else if (showReadyTurnIn)
                 {
                     bool canFinishHere = !string.IsNullOrWhiteSpace(readyTurnInCommand);
@@ -360,12 +375,14 @@ namespace TacSim.UI
             if (_industryViewportRect != null)
                 _industryViewportRect.offsetMax = new Vector2(0f, showInd ? -176f : -134f);
 
-            bool jobsCanFinishHere = !string.IsNullOrWhiteSpace(readyTurnInSummary) &&
+            bool jobsRecoverRig = !string.IsNullOrWhiteSpace(recoverRigSummary);
+            bool jobsCanFinishHere = !jobsRecoverRig &&
+                                     !string.IsNullOrWhiteSpace(readyTurnInSummary) &&
                                      !string.IsNullOrWhiteSpace(readyTurnInCommand);
-            bool jobsHasFilter = !jobsCanFinishHere && (hasSurfaceMiningQuest || !string.IsNullOrWhiteSpace(questDestPortLabel));
-            bool jobsRemoteReady = !jobsCanFinishHere && !jobsHasFilter && !string.IsNullOrWhiteSpace(readyTurnInSummary);
-            bool jobsMastery = !jobsCanFinishHere && !jobsHasFilter && !jobsRemoteReady && guidedTourMastered;
-            bool showJobs = jobsCanFinishHere || jobsHasFilter || jobsRemoteReady || jobsMastery;
+            bool jobsHasFilter = !jobsRecoverRig && !jobsCanFinishHere && (hasSurfaceMiningQuest || !string.IsNullOrWhiteSpace(questDestPortLabel));
+            bool jobsRemoteReady = !jobsRecoverRig && !jobsCanFinishHere && !jobsHasFilter && !string.IsNullOrWhiteSpace(readyTurnInSummary);
+            bool jobsMastery = !jobsRecoverRig && !jobsCanFinishHere && !jobsHasFilter && !jobsRemoteReady && guidedTourMastered;
+            bool showJobs = jobsRecoverRig || jobsCanFinishHere || jobsHasFilter || jobsRemoteReady || jobsMastery;
 
             _jobsQuestFilterKind = string.Empty;
             _jobsQuestReadyCommand = string.Empty;
@@ -374,7 +391,18 @@ namespace TacSim.UI
             if (_jobsQuestBanner != null)
             {
                 _jobsQuestBanner.SetActive(showJobs);
-                if (jobsCanFinishHere)
+                if (jobsRecoverRig)
+                {
+                    _jobsQuestReadyCommand = "+tv/1 recover go";
+                    _jobsQuestClosesTradeModal = true;
+                    if (_jobsQuestLabel != null)
+                        _jobsQuestLabel.text = $"{recoverRigSummary.Trim()}{stepSuffix}";
+                    if (_jobsQuestBtnLabel != null)
+                        _jobsQuestBtnLabel.text = "RECOVER RIG";
+                    if (_jobsQuestBannerBg != null)
+                        _jobsQuestBannerBg.color = new Color(0.34f, 0.10f, 0.10f, 0.96f);
+                }
+                else if (jobsCanFinishHere)
                 {
                     _jobsQuestReadyCommand = readyTurnInCommand.Trim();
                     _jobsQuestClosesTradeModal = true;
