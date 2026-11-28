@@ -6373,7 +6373,7 @@ impl TuiApp {
                         .fg(if ore_qty > 0 {
                             Color::Green
                         } else if qm.mine_done {
-                            Color::Yellow
+                            Color::LightRed
                         } else {
                             Color::Gray
                         })
@@ -6404,7 +6404,11 @@ impl TuiApp {
                 spans.push(Span::styled(
                     next_key_hint,
                     Style::default()
-                        .fg(Color::Yellow)
+                        .fg(if qm.mine_done && ore_qty_opt == Some(0) {
+                            Color::LightRed
+                        } else {
+                            Color::Yellow
+                        })
                         .add_modifier(Modifier::BOLD),
                 ));
             }
@@ -6448,6 +6452,26 @@ impl TuiApp {
                         .fg(Color::Green)
                         .add_modifier(Modifier::BOLD),
                 ));
+                if let Some(st) = self.port_walk.quest_stowage_telemetry() {
+                    let fuel_t = st.propellant_kg.max(0) / 1000;
+                    let prov_d = st.provisions_days.max(0);
+                    let pf_ok = fuel_t > 0 && prov_d > 0;
+                    let pf_tag = if pf_ok {
+                        "[PRE-FLIGHT OK]"
+                    } else {
+                        "[CHECK BEFORE UNDOCK]"
+                    };
+                    spans.push(Span::styled(
+                        format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
+                        Style::default()
+                            .fg(if pf_ok {
+                                Color::Green
+                            } else {
+                                Color::LightYellow
+                            })
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                }
             } else if !qm.mine_done
                 && let Some(site_rec) = self
                     .panels
@@ -16119,8 +16143,12 @@ mod tests {
             text1.contains("Next: Recover Rig (+tv/1 recover go)"),
             "{text1}"
         );
+        assert!(
+            !text1.contains("[PRE-FLIGHT OK]") && !text1.contains("[CHECK BEFORE UNDOCK]"),
+            "must not show return pre-flight before rig recovery:\n{text1}"
+        );
 
-        // 2. Rig recovered -> 1t carbon_ore in ship hold
+        // 2. Rig recovered -> 1t carbon_ore in ship hold, 0 fuel/stores -> [ORE HOLD READY] + [CHECK BEFORE UNDOCK]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -16128,6 +16156,8 @@ mod tests {
                 "ship": {
                     "stowage": {
                         "cargo_kg": 1000,
+                        "tank_kg": 0,
+                        "stores_days": 0,
                         "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
                     }
                 }
@@ -16136,6 +16166,32 @@ mod tests {
         let text2 = dump(&painted(&mut app, 260, 32));
         assert!(text2.contains("[ORE HOLD READY]"), "{text2}");
         assert!(!text2.contains("[RECOVER RIG FIRST]"), "{text2}");
+        assert!(
+            text2.contains("[CHECK BEFORE UNDOCK] Fuel 0t | Stores 0d"),
+            "expected [CHECK BEFORE UNDOCK] when fuel/stores empty:\n{text2}"
+        );
+
+        // 3. Fuel + provisions stocked -> [PRE-FLIGHT OK] Fuel 10t | Stores 10d
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "ship": {
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        let text3 = dump(&painted(&mut app, 260, 32));
+        assert!(text3.contains("[ORE HOLD READY]"), "{text3}");
+        assert!(
+            text3.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            "expected [PRE-FLIGHT OK] once fuel & stores ready:\n{text3}"
+        );
     }
 
     #[test]
