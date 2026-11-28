@@ -112,14 +112,19 @@ namespace TacSim.UI
             bool isTurnIn,
             int nextGuidedStep = 0,
             string nextGuidedGiver = null,
-            bool isBoarding = false)
+            bool isBoarding = false,
+            int guidedStep = 0,
+            bool isRecoverRig = false)
         {
             string roomUpper = string.IsNullOrWhiteSpace(roomName) ? "OBJECTIVE ROOM" : roomName.Trim().ToUpperInvariant();
             if (nextGuidedStep > 0 && !string.IsNullOrWhiteSpace(nextGuidedGiver))
                 return $"NEXT GUIDED ({nextGuidedStep}/7) [!]: {nextGuidedGiver.Trim().ToUpperInvariant()} — {roomUpper}";
+            string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
+            if (isRecoverRig)
+                return $"RECOVER RIG HERE{stepTag}: {roomUpper} (+tv/1 recover go)";
             if (isBoarding)
-                return $"BOARD SHIP FOR QUEST: {roomUpper} (+ship/board)";
-            return isTurnIn ? $"QUEST TURN-IN: {roomUpper}" : $"QUEST OBJECTIVE: {roomUpper}";
+                return $"BOARD SHIP FOR QUEST{stepTag}: {roomUpper} (+ship/board)";
+            return isTurnIn ? $"QUEST TURN-IN{stepTag}: {roomUpper}" : $"QUEST OBJECTIVE{stepTag}: {roomUpper}";
         }
 
         public void BuildLayer(Transform hudRoot, Font sharedFont)
