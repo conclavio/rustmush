@@ -1425,13 +1425,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const r1 = render(TacsimPortModals, { props: { app: hopperApp, onCmd: onCmd1 } });
     const b1 = screen.getByRole("status", { name: "active quest rig bay guidance" });
     expect(b1.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(b1.classList.contains("recover")).toBe(true);
+    expect(b1.classList.contains("ready")).toBe(false);
     expect(screen.queryByRole("button", { name: /Return → Ceres Freeport/i })).toBeNull();
     expect(screen.queryByLabelText("rig bay prospecting prep actions")).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: /Recover Rig First \(\+tv\/1 recover go\)/i }));
+    const rigRecBtn = screen.getByRole("button", { name: /Recover Rig First \(\+tv\/1 recover go\)/i });
+    expect(rigRecBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(rigRecBtn);
     expect(onCmd1).toHaveBeenCalledWith("+tv/1 recover go");
     r1.unmount();
 
-    // 2. Ore transferred to ship hold (before ready_to_finish) -> [ORE HOLD READY] + Return -> Ceres Freeport, hides redundant Recover Rig buttons & prep bar
+    // 2. Ore transferred to ship hold (before ready_to_finish) -> emerald .ready [ORE HOLD READY] + Return -> Ceres Freeport, hides redundant Recover Rig buttons & prep bar
     const onCmdMid = vi.fn();
     const stowedPreFinishApp = makeApp(quests, "rig", {
       cargoKg: 1000,
@@ -1447,6 +1451,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const rMid = render(TacsimPortModals, { props: { app: stowedPreFinishApp, onCmd: onCmdMid } });
     const bMid = screen.getByRole("status", { name: "active quest rig bay guidance" });
     expect(bMid.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(bMid.classList.contains("ready")).toBe(true);
+    expect(bMid.classList.contains("recover")).toBe(false);
     expect(screen.queryByRole("button", { name: /Recover Rig/i })).toBeNull();
     expect(screen.queryByLabelText("rig bay prospecting prep actions")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Return → Ceres Freeport \(\+ship\/plan ceres\)/i }));
@@ -1595,13 +1601,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const guardBanner = screen.getByRole("status", { name: "active quest rig recovery guard" });
     expect(guardBanner.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
     expect(guardBanner.textContent).toContain("STOW CARBON ORE BEFORE DEPARTURE");
-    await fireEvent.click(screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i }));
+    expect(guardBanner.classList.contains("recover")).toBe(true);
+    const sailRecBtn = screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i });
+    expect(sailRecBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(sailRecBtn);
     expect(onCmd1).toHaveBeenCalledWith("+tv/1 recover go");
     await fireEvent.click(screen.getByRole("button", { name: /Open Vehicle Bay/i }));
     expect(recApp.tacsim.activeModal).toBe("rig");
     r1.unmount();
 
-    // 2. Rig recovered (1t carbon_ore in ship hold) -> [ORE HOLD READY] RETURN TO: CERES FREEPORT + Select Quest Port
+    // 2. Rig recovered (1t carbon_ore in ship hold) -> emerald .ready [ORE HOLD READY] RETURN TO: CERES FREEPORT + Select Quest Port
     const stowedApp = makeApp(quests, "sailing", {
       cargoKg: 1000,
       cargoMaxKg: 100_000,
@@ -1620,6 +1629,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     render(TacsimPortModals, { props: { app: stowedApp, onCmd: vi.fn() } });
     const destBanner = screen.getByRole("status", { name: "active quest destination" });
     expect(destBanner.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(destBanner.classList.contains("ready")).toBe(true);
+    expect(destBanner.classList.contains("recover")).toBe(false);
     expect(destBanner.textContent).toContain("RETURN TO: CERES FREEPORT");
     await fireEvent.click(screen.getByRole("button", { name: /Select Quest Port \(ceres\)/i }));
     expect(stowedApp.tacsim.selectedDestination).toBe("ceres");
