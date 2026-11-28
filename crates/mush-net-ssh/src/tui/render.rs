@@ -4984,6 +4984,9 @@ pub fn render_chart_table_rows_with_quest_context(
     let warn_style = Style::default()
         .fg(Color::LightYellow)
         .add_modifier(Modifier::BOLD);
+    let recover_style = Style::default()
+        .fg(Color::LightRed)
+        .add_modifier(Modifier::BOLD);
     let step_badge = qc.step_badge;
     let mut rows = Vec::new();
     if qc.ore_stowed == Some(false) {
@@ -4996,12 +4999,12 @@ pub fn render_chart_table_rows_with_quest_context(
             .map(|d| d.port_label.as_str())
             .unwrap_or("Ceres Freeport");
         rows.push(PaneRow::plain(Line::from(vec![
-            Span::styled("[RECOVER RIG FIRST] ", quest_style),
+            Span::styled("[RECOVER RIG FIRST] ", recover_style),
             Span::styled(
                 clean(&format!(
                     "Stow mined {ore} (+tv/1 recover go) before returning to {port}{step_badge}"
                 )),
-                quest_style,
+                recover_style,
             ),
         ])));
     } else if let Some(dest) = qc.quest_dest {
@@ -5602,6 +5605,9 @@ pub fn render_quarry_side_rows_with_quest_context(
     let ready_style = Style::default()
         .fg(Color::Green)
         .add_modifier(Modifier::BOLD);
+    let recover_style = Style::default()
+        .fg(Color::LightRed)
+        .add_modifier(Modifier::BOLD);
     let active_mine = qc.quest_mining.filter(|m| !m.mine_done);
     let post_mine_banner = || -> Option<PaneRow> {
         let m = qc.quest_mining.filter(|m| m.mine_done)?;
@@ -5617,12 +5623,12 @@ pub fn render_quarry_side_rows_with_quest_context(
         let step_badge = qc.step_badge;
         let line = match qc.ore_stowed {
             Some(false) => Line::from(vec![
-                Span::styled("[RECOVER RIG FIRST] ", quest_style),
+                Span::styled("[RECOVER RIG FIRST] ", recover_style),
                 Span::styled(
                     clean(&format!(
                         "Stow mined {ore} (+tv/1 recover go) before returning to {port_label}{step_badge}"
                     )),
-                    quest_style,
+                    recover_style,
                 ),
             ]),
             Some(true) => Line::from(vec![
@@ -9526,7 +9532,7 @@ mod tests {
             sound_done: true,
             mine_done: true,
         };
-        let rec_rows = row_texts(render_chart_table_rows_with_quest_context(
+        let rec_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
             &ctx,
             &ChartQuestContext {
@@ -9536,14 +9542,19 @@ mod tests {
                 ore_stowed: Some(false),
                 ..Default::default()
             },
-        ));
+        );
+        assert_eq!(
+            rec_pane.rows[0].line.spans[0].style.fg,
+            Some(Color::LightRed)
+        );
+        let rec_rows = row_texts(rec_pane);
         assert_eq!(
             rec_rows[0],
             "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
         );
 
         // 4. Step 6 after rig recovery -> [ORE HOLD READY] Return: Ceres Freeport
-        let ready_rows = row_texts(render_chart_table_rows_with_quest_context(
+        let ready_pane = render_chart_table_rows_with_quest_context(
             &chart_data,
             &ctx,
             &ChartQuestContext {
@@ -9553,7 +9564,12 @@ mod tests {
                 ore_stowed: Some(true),
                 ..Default::default()
             },
-        ));
+        );
+        assert_eq!(
+            ready_pane.rows[0].line.spans[0].style.fg,
+            Some(Color::Green)
+        );
+        let ready_rows = row_texts(ready_pane);
         assert_eq!(
             ready_rows[0],
             "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) — Scan, Sound, and Mine [Step 6/7]"
@@ -9589,7 +9605,7 @@ mod tests {
             port_label: "Ceres Freeport".into(),
         };
 
-        // 1. Site view: post-mine 0t stowed -> [RECOVER RIG FIRST] (+tv/1 recover go); 1t stowed -> [ORE HOLD READY]
+        // 1. Site view: post-mine 0t stowed -> LightRed [RECOVER RIG FIRST] (+tv/1 recover go); 1t stowed -> Green [ORE HOLD READY]
         let site_data = serde_json::json!({
             "width": 16,
             "site": {
@@ -9608,7 +9624,7 @@ mod tests {
             pane: None,
             picture: None,
         };
-        let site_rec = row_texts(render_quarry_side_rows_with_quest_context(
+        let site_rec_pane = render_quarry_side_rows_with_quest_context(
             &site_data,
             &ctx,
             &QuarryQuestContext {
@@ -9617,13 +9633,18 @@ mod tests {
                 step_badge: " [Step 6/7]",
                 ore_stowed: Some(false),
             },
-        ));
+        );
+        assert_eq!(
+            site_rec_pane.rows[0].line.spans[0].style.fg,
+            Some(Color::LightRed)
+        );
+        let site_rec = row_texts(site_rec_pane);
         assert_eq!(
             site_rec[0],
             "[RECOVER RIG FIRST] Stow mined carbon ore (+tv/1 recover go) before returning to Ceres Freeport [Step 6/7]"
         );
 
-        let site_ready = row_texts(render_quarry_side_rows_with_quest_context(
+        let site_ready_pane = render_quarry_side_rows_with_quest_context(
             &site_data,
             &ctx,
             &QuarryQuestContext {
@@ -9632,7 +9653,12 @@ mod tests {
                 step_badge: " [Step 6/7]",
                 ore_stowed: Some(true),
             },
-        ));
+        );
+        assert_eq!(
+            site_ready_pane.rows[0].line.spans[0].style.fg,
+            Some(Color::Green)
+        );
+        let site_ready = row_texts(site_ready_pane);
         assert_eq!(
             site_ready[0],
             "[ORE HOLD READY] Return: Ceres Freeport (+ship/plan ceres) [Step 6/7]"
