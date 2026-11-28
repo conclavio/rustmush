@@ -161,6 +161,7 @@ pub struct QuestSailingPreflightReadiness {
     pub provisions_days: i64,
     pub provisions_ok: bool,
     pub cargo_required: bool,
+    pub cargo_needs_buy: bool,
     pub cargo_label: String,
     pub cargo_qty: i64,
     pub cargo_target: i64,
@@ -1571,6 +1572,7 @@ impl PortWalkState {
         let provisions_ok = provisions_days > 0;
 
         let mut cargo_required = false;
+        let mut cargo_needs_buy = false;
         let mut cargo_label = String::new();
         let mut cargo_qty = 0i64;
         let mut cargo_target = 0i64;
@@ -1580,6 +1582,7 @@ impl PortWalkState {
             && need.commodity_slug != "provisions"
         {
             cargo_required = true;
+            cargo_needs_buy = need.wants_buy;
             cargo_label = need.commodity_slug.replace('_', " ");
             cargo_target = need.target_quantity.max(1);
             let norm = |raw: &str| -> String {
@@ -1605,6 +1608,7 @@ impl PortWalkState {
             provisions_days,
             provisions_ok,
             cargo_required,
+            cargo_needs_buy,
             cargo_label,
             cargo_qty,
             cargo_target,
@@ -7014,10 +7018,12 @@ impl PortWalkState {
                             Style::default().fg(col).add_modifier(Modifier::BOLD),
                         )));
                         if !pf.ready {
-                            let restock_line = if self.aboard_ship
-                                && self.docked
-                                && !self.settled_pad
-                            {
+                            let restock_line = if !pf.cargo_ok && !pf.cargo_needs_buy {
+                                Some(format!(
+                                    "[ORE] Stow/mine {} (+tv/1 recover go | +chart/ground)",
+                                    pf.cargo_label
+                                ))
+                            } else if self.aboard_ship && self.docked && !self.settled_pad {
                                 if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
                                 {
                                     Some(format!(
@@ -14360,6 +14366,67 @@ mod tests {
         assert_eq!(
             st.interactables[0].label,
             "[Q] Enter Vehicle Bay (+tv/bay in)"
+        );
+    }
+
+    #[test]
+    fn step7_sailing_drawer_shows_ore_recovery_hint_instead_of_buy_carbon_ore_when_hold_empty() {
+        let mut st = PortWalkState::new();
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney Yards".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                room_entry: "room.p11_service".into(),
+                room_name: "Service Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        st.drawer = Some(PortDrawerKind::Sailing);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw sailing");
+        let buf = term.backend().buffer();
+        let sail_txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            sail_txt.contains("[ORE] Stow/mine carbon ore (+tv/1 recover go | +chart/ground)"),
+            "expected Step 7 ore recovery hint in Sailing Drawer:\n{sail_txt}"
+        );
+        assert!(
+            !sail_txt.contains("Buy carbon ore"),
+            "must not mislead player to Buy carbon ore:\n{sail_txt}"
         );
     }
 }

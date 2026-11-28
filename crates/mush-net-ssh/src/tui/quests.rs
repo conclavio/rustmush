@@ -2118,6 +2118,24 @@ impl QuestsSnapshot {
                 });
             }
         }
+        let active_dest = single.active_destination_port(Some(&q.key));
+        if let (Some(st), Some(dest)) = (stowage, active_dest.as_ref())
+            && let Some(need) = single.active_trade_need(Some(&q.key))
+            && need.wants_sell
+            && !need.wants_buy
+            && need.commodity_slug == "carbon_ore"
+        {
+            let at_dest = current_port.is_some_and(|p| {
+                let low = p.trim().to_ascii_lowercase();
+                low == dest.port_id || low.contains(&dest.port_id)
+            });
+            if !at_dest && st.commodity_qty(&need.commodity_slug) < need.target_quantity.max(1) {
+                return Some(QuestSuggestedAction {
+                    label: "Recover Rig / Load Ore (+tv/1 recover go)".into(),
+                    command: "+tv/1 recover go".into(),
+                });
+            }
+        }
         if let (Some(st), Some(port)) = (stowage, current_port)
             && let Some(restock) = Self::origin_port_restock_need(q, st, port)
         {
@@ -2131,7 +2149,7 @@ impl QuestsSnapshot {
                 command: "+market/list".into(),
             });
         }
-        if let Some(dest) = single.active_destination_port(Some(&q.key)) {
+        if let Some(dest) = active_dest {
             return Some(QuestSuggestedAction {
                 label: format!("Plan {}", dest.port_label),
                 command: format!("+ship/plan {}", dest.port_id),
@@ -9217,5 +9235,54 @@ mod tests {
             ),
             Some("bridge")
         );
+    }
+
+    #[test]
+    fn step7_missing_carbon_ore_suggests_rig_recovery_instead_of_premature_stickney_departure() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[6],
+                "title": "Deliver Your Mined Ore to Market",
+                "next_room_entry": "room.p11_service",
+                "checkpoints": [{
+                    "id": "sell_carbon_ore",
+                    "title": "Sell at least 1 tonne of carbon ore at Stickney Yards",
+                    "instructions": "Check +ship/plan stickney and +market/sell carbon_ore.",
+                    "room_entry": "room.p11_service",
+                    "checked": false,
+                    "live_ready": false
+                }]
+            }]
+        }));
+        let q = &snap.active[0];
+        let empty = QuestStowageTelemetry {
+            cargo_kg: 0,
+            propellant_kg: 12_000,
+            provisions_days: 10,
+            cargo_lots: vec![],
+        };
+        let stowed = QuestStowageTelemetry {
+            cargo_kg: 1000,
+            propellant_kg: 12_000,
+            provisions_days: 10,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+
+        let sug_empty = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q,
+            Some(&empty),
+            Some("ceres"),
+        )
+        .expect("empty ore suggestion");
+        assert_eq!(sug_empty.command, "+tv/1 recover go");
+
+        let sug_stowed = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q,
+            Some(&stowed),
+            Some("ceres"),
+        )
+        .expect("stowed ore suggestion");
+        assert_eq!(sug_stowed.command, "+ship/plan stickney");
     }
 }

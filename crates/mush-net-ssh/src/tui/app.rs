@@ -6977,7 +6977,30 @@ impl TuiApp {
                                     .add_modifier(Modifier::BOLD),
                             ));
                             if !pf_ok {
-                                let restock_cue = if self.port_walk.is_aboard_ship()
+                                let sell_only_missing = tracked_quest.and_then(|q| {
+                                    let st = self.port_walk.quest_stowage_telemetry()?;
+                                    let single = super::quests::QuestsSnapshot {
+                                        active: vec![q.clone()],
+                                        ..Default::default()
+                                    };
+                                    let need = single.active_trade_need(Some(&q.key))?;
+                                    if need.wants_sell
+                                        && !need.wants_buy
+                                        && need.commodity_slug != "provisions"
+                                        && need.commodity_slug != "propellant"
+                                        && st.commodity_qty(&need.commodity_slug)
+                                            < need.target_quantity.max(1)
+                                    {
+                                        Some(need.commodity_slug.replace('_', " "))
+                                    } else {
+                                        None
+                                    }
+                                });
+                                let restock_cue = if let Some(ore_lbl) = sell_only_missing {
+                                    format!(
+                                        "  |  Stow/mine {ore_lbl} (+tv/1 recover go | +chart/ground)"
+                                    )
+                                } else if self.port_walk.is_aboard_ship()
                                     && !self.port_walk.settled_pad()
                                 {
                                     if let Some(ref r) = restock_opt {
