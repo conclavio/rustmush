@@ -1128,6 +1128,17 @@ impl PortWalkState {
     }
 
     fn format_quest_ready_banner(&self, step_suffix: &str) -> Option<(String, Color)> {
+        if self.quest_mining_ore_stowed() == Some(false)
+            && let Some(ref qm) = self.quest_mining_status
+        {
+            let ore = qm.target_ore_slug.replace('_', " ");
+            return Some((
+                format!(
+                    "[RECOVER RIG FIRST] Stow mined {ore} before turn-in! (f:+tv/1 recover go){step_suffix}"
+                ),
+                Color::LightRed,
+            ));
+        }
         let ready = self.quest_ready_turn_in.as_ref()?;
         if ready.can_finish_now && !ready.finish_cmd.is_empty() {
             Some((
@@ -1154,6 +1165,12 @@ impl PortWalkState {
     }
 
     fn try_trigger_quest_ready_turn_in(&mut self, out: &mut WalkKeyOutcome) -> bool {
+        if self.quest_mining_ore_stowed() == Some(false) {
+            out.commands.push("+tv/1 recover go".to_string());
+            self.push_drawer_log("> +tv/1 recover go".to_string());
+            self.drawer = None;
+            return true;
+        }
         if let Some(ref ready) = self.quest_ready_turn_in
             && ready.can_finish_now
             && !ready.finish_cmd.is_empty()
@@ -4432,11 +4449,12 @@ impl PortWalkState {
                     self.push_drawer_log("> +locker/open".to_string());
                 }
                 Key::Char('f' | 'F') => {
+                    let recover_rig = self.quest_mining_ore_stowed() == Some(false);
                     let can_finish_here = self
                         .quest_ready_turn_in
                         .as_ref()
                         .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty());
-                    if can_finish_here {
+                    if recover_rig || can_finish_here {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     } else if self.quest_mining_status.is_some() {
                         out.commands.push("+market/jobs survey".to_string());
@@ -6289,11 +6307,12 @@ impl PortWalkState {
                 }
             }
             PortDrawerKind::Jobs => {
+                let recover_rig = self.quest_mining_ore_stowed() == Some(false);
                 let can_finish_here = self
                     .quest_ready_turn_in
                     .as_ref()
                     .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty());
-                let quest_job_cmd: Option<&str> = if can_finish_here
+                let quest_job_cmd: Option<&str> = if (recover_rig || can_finish_here)
                     && let Some((ready_txt, ready_col)) =
                         self.format_quest_ready_banner(step_suffix)
                 {
@@ -12962,5 +12981,119 @@ mod tests {
             top_ore.contains("[ORE HOLD READY] Dest: Ceres Freeport [Step 6/7]"),
             "expected [ORE HOLD READY] Dest cue with Step 6/7:\n{top_ore}"
         );
+    }
+
+    #[test]
+    fn port_drawers_suppress_premature_ready_turn_in_during_step6_rig_recovery() {
+        let render_drawer_buf = |st: &mut PortWalkState| -> ratatui::buffer::Buffer {
+            let backend = ratatui::backend::TestBackend::new(120, 20);
+            let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+            terminal
+                .draw(|f| st.draw_drawer_box(f, f.area(), true))
+                .expect("render port drawer");
+            terminal.backend().buffer().clone()
+        };
+        let buf_text = |buf: &ratatui::buffer::Buffer| -> String {
+            buf.content.iter().map(|c| c.symbol()).collect()
+        };
+        let line_fg = |buf: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
+            for y in 0..buf.area.height {
+                let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+                if let Some(col) = row.find(needle) {
+                    return Some(buf[(col as u16, y)].fg);
+                }
+            }
+            None
+        };
+
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_quest_step_badge(" [Step 6/7]".into());
+        st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: true,
+            sound_done: true,
+            mine_done: true,
+        }));
+        st.observe_quest_ready_turn_in(Some(QuestReadyTurnIn {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            turn_in_name: "Rosalind Qureshi-Mbeki".into(),
+            next_room_name: "Ceres Exchange".into(),
+            can_finish_now: true,
+            finish_cmd: "+quest/finish #31=tok6".into(),
+        }));
+
+        // 1. 0t carbon_ore stowed -> Trade, Jobs, Industry, and Co-op drawers all show LightRed [RECOVER RIG FIRST]
+        //    and pressing `f` dispatches +tv/1 recover go (never premature +quest/finish).
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+            now,
+        );
+        for kind in [
+            PortDrawerKind::Trade,
+            PortDrawerKind::Jobs,
+            PortDrawerKind::Industry,
+            PortDrawerKind::Coop,
+        ] {
+            st.drawer = Some(kind);
+            let buf = render_drawer_buf(&mut st);
+            let txt = buf_text(&buf);
+            assert!(
+                txt.contains(
+                    "[RECOVER RIG FIRST] Stow mined carbon ore before turn-in! (f:+tv/1 recover go) [Step 6/7]"
+                ),
+                "expected [RECOVER RIG FIRST] in drawer {kind:?}:\n{txt}"
+            );
+            assert!(
+                !txt.contains("[QUEST READY]"),
+                "premature [QUEST READY] leaked in drawer {kind:?}:\n{txt}"
+            );
+            assert_eq!(
+                line_fg(&buf, "[RECOVER RIG FIRST]"),
+                Some(Color::LightRed),
+                "expected LightRed in drawer {kind:?}"
+            );
+            let out = st.handle_drawer_key(Key::Char('f'), &[], now);
+            assert_eq!(
+                out.commands,
+                vec!["+tv/1 recover go"],
+                "expected f hotkey to recover rig in drawer {kind:?}"
+            );
+        }
+
+        // 2. Rig recovered (1t carbon_ore stowed) -> Green [QUEST READY] resumes & f dispatches +quest/finish
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+            now,
+        );
+        st.drawer = Some(PortDrawerKind::Jobs);
+        let ready_buf = render_drawer_buf(&mut st);
+        let ready_txt = buf_text(&ready_buf);
+        assert!(ready_txt.contains("[QUEST READY]"), "{ready_txt}");
+        assert!(!ready_txt.contains("[RECOVER RIG FIRST]"), "{ready_txt}");
+        assert_eq!(line_fg(&ready_buf, "[QUEST READY]"), Some(Color::Green));
+        let out_fin = st.handle_drawer_key(Key::Char('f'), &[], now);
+        assert_eq!(out_fin.commands, vec!["+quest/finish #31=tok6"]);
     }
 }
