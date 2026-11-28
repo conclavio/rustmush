@@ -462,4 +462,65 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(leaveBtn);
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
+
+  it("shows Step 6 pre-expedition preflight warning and Restock / Step Ashore buttons on Sky Chart", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const dryStowage = {
+      cargoKg: 0,
+      propellantKg: 12_000,
+      provisionsCrewDays: 0,
+      cargoLines: [],
+    };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: { port: "ceres", settledPad: false, ownStowage: dryStowage },
+        trade: { hullId: "#99", hullPort: "ceres", stowage: dryStowage },
+      },
+      focusComposer,
+    } as unknown as GameApp;
+
+    const r1 = render(ChartScreen, { props: { app } });
+    const pf = await screen.findByLabelText("chart sailing preflight");
+    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    const restockBtn = await screen.findByRole("button", {
+      name: "Restock Provisions (Co-op Chandlery)",
+    });
+    await fireEvent.click(restockBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+market/list");
+    r1.unmount();
+
+    focusComposer.mockClear();
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    render(ChartScreen, { props: { app } });
+    const leaveBtn = await screen.findByRole("button", {
+      name: "Step Ashore to Restock (+ship/leave)",
+    });
+    await fireEvent.click(leaveBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+  });
 });

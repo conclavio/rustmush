@@ -2200,4 +2200,48 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(firstAskRow?.textContent).toContain("[RESTOCK]");
     expect(firstAskRow?.textContent).toContain("Voyage Provisions");
   });
+
+  it("shows Step 6 pre-expedition Sailing Plan readiness strip with restock desk & Step Ashore handoff", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Restock provisions at Co-op Chandlery");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/leave");
+  });
 });

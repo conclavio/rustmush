@@ -93,11 +93,28 @@
     const plbl = questDest.portLabel.toLowerCase();
     return rawPort === pid || rawPort === plbl || rawPort.includes(pid) || rawPort.includes(plbl);
   });
-  const chartPreflight = $derived(
-    !arrivedAtDest && !needsRigRecovery && questDest
-      ? evaluateSailingPreflightReadiness(questDest, app.quests?.activeTradeNeed ?? null, liveStowage)
-      : null,
-  );
+  const chartPreflight = $derived.by(() => {
+    if (arrivedAtDest || needsRigRecovery) return null;
+    if (questDest) {
+      return evaluateSailingPreflightReadiness(
+        questDest,
+        app.quests?.activeTradeNeed ?? null,
+        liveStowage,
+      );
+    }
+    if (questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad && liveStowage) {
+      return evaluateSailingPreflightReadiness(
+        {
+          questTitle: questMining.questTitle,
+          portId: "commons",
+          portLabel: "Freeport Commons",
+        },
+        null,
+        liveStowage,
+      );
+    }
+    return null;
+  });
   const chartCurrentPort = $derived(
     chart?.vantage.port ||
       chart?.vantage.body ||

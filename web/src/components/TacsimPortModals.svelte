@@ -242,6 +242,27 @@
       ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
       : null,
   );
+  const preExpeditionSailingPreflight = $derived.by(() => {
+    if (questDestPort || !isPreExpeditionMining || !st || app.tacsim.ambient?.settledPad) {
+      return null;
+    }
+    const propellantTonnes = Math.floor(Math.max(0, st.propellantKg) / 1000);
+    const provisionsDays = Math.max(0, Math.floor(st.provisionsCrewDays));
+    const propellantOk = propellantTonnes > 0;
+    const provisionsOk = provisionsDays > 0;
+    const ready = propellantOk && provisionsOk;
+    const restockNeed = !ready
+      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+      : null;
+    return {
+      propellantTonnes,
+      provisionsDays,
+      propellantOk,
+      provisionsOk,
+      ready,
+      restockNeed,
+    };
+  });
   const needsRestockPropellant = $derived(
     Boolean(
       (questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk) ||
@@ -1693,6 +1714,53 @@
                   </button>
                 </div>
               </div>
+              {#if preExpeditionSailingPreflight}
+                <div
+                  class="refit-check-strip"
+                  class:ready={preExpeditionSailingPreflight.ready}
+                  aria-label="sailing pre-flight readiness"
+                >
+                  <span class="qtag">
+                    {preExpeditionSailingPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                  </span>
+                  <span class:ok={preExpeditionSailingPreflight.propellantOk}>
+                    {preExpeditionSailingPreflight.propellantOk
+                      ? `✓ Propellant ${preExpeditionSailingPreflight.propellantTonnes} t`
+                      : "✗ Propellant 0 t"}
+                  </span>
+                  <span class:ok={preExpeditionSailingPreflight.provisionsOk}>
+                    {preExpeditionSailingPreflight.provisionsOk
+                      ? `✓ Stores ${preExpeditionSailingPreflight.provisionsDays} d`
+                      : "✗ Stores 0 d"}
+                  </span>
+                  {#if !preExpeditionSailingPreflight.ready}
+                    {#if preExpeditionSailingPreflight.restockNeed}
+                      <span class="muted">
+                        · Restock {preExpeditionSailingPreflight.restockNeed.commoditySlug} at {preExpeditionSailingPreflight.restockNeed.roomName}
+                      </span>
+                    {/if}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => {
+                          onCmd("+ship/leave");
+                          app.tacsim.closeModal();
+                        }}
+                      >
+                        Step Ashore (+ship/leave)
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="qbtn-gold"
+                      onclick={() => (app.tacsim.activeModal = "trade")}
+                    >
+                      Open Exchange
+                    </button>
+                  {/if}
+                </div>
+              {/if}
             {:else if questMining && questMining.mineDone && questMiningReturnDest}
               {#if questMiningHoldState === "recover"}
                 <div class="quest-banner recover" role="status" aria-label="active quest rig recovery guard">

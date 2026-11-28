@@ -403,6 +403,12 @@
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
     return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
   });
+  const helmPreExpeditionRestock = $derived.by(() => {
+    if (questDest || !questMining || questMining.mineDone || !app.quests) return null;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
+  });
   const helmPreflightHint = $derived.by(() => {
     if (!helmPreflight) return "";
     const parts = [
@@ -543,10 +549,13 @@
       <button
         type="button"
         class="quest-dest-chip"
-        onclick={openQuestGroundChart}
-        title="Open Ground Chart ({questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site"
+        class:warn={Boolean(helmPreExpeditionRestock)}
+        onclick={() => (helmPreExpeditionRestock ? onCmd("+ship/leave") : openQuestGroundChart())}
+        title={helmPreExpeditionRestock
+          ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+          : `Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
       >
-        <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug} · Ground Chart{questStepTag}
+        <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
       </button>
     {/if}
 
@@ -598,10 +607,13 @@
             <button
               type="button"
               class="quest-dest-chip"
-              onclick={openQuestGroundChart}
-              title="Open Ground Chart ({questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site"
+              class:warn={Boolean(helmPreExpeditionRestock)}
+              onclick={() => (helmPreExpeditionRestock ? onCmd("+ship/leave") : openQuestGroundChart())}
+              title={helmPreExpeditionRestock
+                ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+                : `Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
             >
-              <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug} · Ground Chart{questStepTag}
+              <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
             </button>
           {/if}
           <div class="visor-btns">
