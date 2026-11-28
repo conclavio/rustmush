@@ -2244,4 +2244,124 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/leave");
   });
+
+  it("guards Step 6 Vehicle Bay modal when docked at Ceres with empty stores, flips to Plan Freeport Commons when stocked, and restores Scan on surface pads", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+            {
+              id: "sound_mineral_pocket",
+              title: "Sound pocket",
+              instructions: "Run +tv/1 sound go.",
+              checked: false,
+              live_ready: false,
+            },
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore",
+              instructions: "Run +tv/1 mine go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    // 1. Docked at Ceres Freeport with 0d provisions -> [CHECK BEFORE UNDOCK] + Step Ashore (+ship/leave)
+    const onCmdBlocked = vi.fn();
+    const blockedApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (blockedApp.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (blockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).docked = true;
+    (blockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).settledPad = false;
+    (blockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).port = "ceres";
+    (blockedApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd: onCmdBlocked } });
+    const b1 = screen.getByRole("status", { name: "active quest rig bay guidance" });
+    expect(b1.textContent).toContain("[CHECK BEFORE UNDOCK] Step 6/7");
+    expect(screen.queryByRole("button", { name: /Scan Site/i })).toBeNull();
+    const strip1 = screen.getByLabelText("rig bay pre-flight readiness");
+    expect(strip1.textContent).toContain("Restock provisions at Co-op Chandlery");
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(onCmdBlocked).toHaveBeenCalledWith("+ship/leave");
+    expect(blockedApp.tacsim.closeModal).toHaveBeenCalled();
+    v1.unmount();
+
+    // 2. Docked at Ceres Freeport with fuel & stores stocked -> [PRE-FLIGHT OK] + Plan: Freeport Commons
+    const onCmdStocked = vi.fn();
+    const stockedApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (stockedApp.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (stockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).docked = true;
+    (stockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).settledPad = false;
+    (stockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).port = "ceres";
+    (stockedApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v2 = render(TacsimPortModals, { props: { app: stockedApp, onCmd: onCmdStocked } });
+    const b2 = screen.getByRole("status", { name: "active quest rig bay guidance" });
+    expect(b2.textContent).toContain("[PRE-FLIGHT OK] Step 6/7");
+    const strip2 = screen.getByLabelText("rig bay pre-flight readiness");
+    expect(strip2.textContent).toContain("Sail to a Ceres landing site before launching rig");
+    await fireEvent.click(screen.getByRole("button", { name: /Plan: Freeport Commons/i }));
+    expect(onCmdStocked).toHaveBeenCalledWith("+ship/plan commons");
+    v2.unmount();
+
+    // 3. Settled on Freeport Commons surface pad -> normal Scan Site (+tv/1 scan go) CTA restored
+    const onCmdPad = vi.fn();
+    const padApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 8,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (padApp.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (padApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).docked = true;
+    (padApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).settledPad = true;
+    (padApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).port = "commons";
+    (padApp.tacsim.trade as unknown as { venueId: string }).venueId = "commons";
+
+    const v3 = render(TacsimPortModals, { props: { app: padApp, onCmd: onCmdPad } });
+    expect(screen.queryByLabelText("rig bay pre-flight readiness")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /Scan Site \(\+tv\/1 scan go\)/i }));
+    expect(onCmdPad).toHaveBeenCalledWith("+tv/1 scan go");
+    v3.unmount();
+  });
 });

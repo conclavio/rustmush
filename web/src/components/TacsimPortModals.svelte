@@ -263,6 +263,12 @@
       restockNeed,
     };
   });
+  const rigDockedPreflight = $derived.by(() => {
+    if (!preExpeditionSailingPreflight) return null;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    if (currentVenueId !== "ceres" && currentVenueId !== "stickney") return null;
+    return preExpeditionSailingPreflight;
+  });
   const needsRestockPropellant = $derived(
     Boolean(
       (questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk) ||
@@ -2248,7 +2254,8 @@
           <div
             class="quest-banner"
             class:recover={questMiningHoldState === "recover"}
-            class:ready={questMiningHoldState === "stowed"}
+            class:ready={questMiningHoldState === "stowed" ||
+              Boolean(questMiningHoldState === null && rigDockedPreflight?.ready)}
             role="status"
             aria-label="active quest rig bay guidance"
           >
@@ -2258,6 +2265,10 @@
                   [ORE HOLD READY]
                 {:else if questMiningHoldState === "recover"}
                   [RECOVER RIG FIRST]
+                {:else if rigDockedPreflight && !rigDockedPreflight.ready}
+                  [CHECK BEFORE UNDOCK]
+                {:else if rigDockedPreflight?.ready}
+                  [PRE-FLIGHT OK]
                 {:else}
                   [QUEST]
                 {/if}{questStepTag}
@@ -2322,6 +2333,41 @@
                 >
                   Recover Rig First (+tv/1 recover go)
                 </button>
+              {:else if rigDockedPreflight && !rigDockedPreflight.ready}
+                {#if app.tacsim.isAboardShip}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => {
+                      onCmd("+ship/leave");
+                      app.tacsim.closeModal();
+                    }}
+                  >
+                    Step Ashore (+ship/leave)
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => (app.tacsim.activeModal = "trade")}
+                >
+                  Open Exchange
+                </button>
+              {:else if rigDockedPreflight?.ready}
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => onCmd("+ship/plan commons")}
+                >
+                  Plan: Freeport Commons (+ship/plan commons)
+                </button>
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => onCmd("+chart/ground")}
+                >
+                  Ground Chart (+chart/ground)
+                </button>
               {:else}
                 {#if questRigNextCmd}
                   <button
@@ -2344,6 +2390,34 @@
               {/if}
             </div>
           </div>
+          {#if questMiningHoldState === null && rigDockedPreflight}
+            <div
+              class="refit-check-strip"
+              class:ready={rigDockedPreflight.ready}
+              aria-label="rig bay pre-flight readiness"
+            >
+              <span class="qtag">
+                {rigDockedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+              </span>
+              <span class:ok={rigDockedPreflight.propellantOk}>
+                {rigDockedPreflight.propellantOk
+                  ? `✓ Propellant ${rigDockedPreflight.propellantTonnes} t`
+                  : "✗ Propellant 0 t"}
+              </span>
+              <span class:ok={rigDockedPreflight.provisionsOk}>
+                {rigDockedPreflight.provisionsOk
+                  ? `✓ Stores ${rigDockedPreflight.provisionsDays} d`
+                  : "✗ Stores 0 d"}
+              </span>
+              {#if !rigDockedPreflight.ready && rigDockedPreflight.restockNeed}
+                <span class="muted">
+                  · Restock {rigDockedPreflight.restockNeed.commoditySlug} at {rigDockedPreflight.restockNeed.roomName}
+                </span>
+              {:else if rigDockedPreflight.ready}
+                <span class="muted">· Sail to a Ceres landing site before launching rig</span>
+              {/if}
+            </div>
+          {/if}
           {#if questMiningPrep.length > 0 && questMiningHoldState === null}
             <div class="act-row" aria-label="rig bay prospecting prep actions">
               {#each questMiningPrep as act (act.command)}

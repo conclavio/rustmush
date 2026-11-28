@@ -3877,4 +3877,150 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(firstReadyBtn.getAttribute("data-tone")).toBe("ready");
     deck.unmount();
   });
+
+  it("contextualQuickActions and TacsimSceneDeck guard docked ship compartments when origin restock or pre-landing flight is needed", async () => {
+    // 1. Unit checks across bay, hold, bridge, airlock, and seated helm when origin restock is needed
+    for (const comp of ["bay", "hold", "bridge", "airlock"]) {
+      const acts = contextualQuickActions(comp, true, false, "ceres", "neighborhood.ceres_freeport", {
+        wantsMiningLaunch: true,
+        needsOriginRestock: true,
+        dockedAtStationPort: true,
+      });
+      expect(acts[0]).toMatchObject({
+        label: "[!] Step Ashore (Restock)",
+        action: "+ship/leave",
+        tone: "warn",
+      });
+    }
+    const helmActs = contextualQuickActions("bridge", true, true, "ceres", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: true,
+      dockedAtStationPort: true,
+    });
+    expect(helmActs[1]).toMatchObject({
+      label: "[!] Step Ashore (Restock)",
+      action: "+ship/leave",
+      tone: "warn",
+    });
+
+    // 2. Stocked at station port before landing -> bay promotes Freeport Commons plan, hold promotes Sailing Plan
+    const bayDockedStocked = contextualQuickActions("bay", true, false, "ceres", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: false,
+      dockedAtStationPort: true,
+    });
+    expect(bayDockedStocked[0]).toMatchObject({
+      label: "[Q] Plan: Freeport Commons",
+      action: "+ship/plan commons",
+      tone: "ready",
+    });
+    const holdDockedStocked = contextualQuickActions("hold", true, false, "ceres", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: false,
+      dockedAtStationPort: true,
+    });
+    expect(holdDockedStocked[0]).toMatchObject({
+      label: "[Q] Sailing Plan",
+      action: "ui:open_sailing",
+      tone: "ready",
+    });
+
+    // 3. Settled on surface pad (dockedAtStationPort=false) -> restores [Q] Launch Rig 1 and [Q] Vehicle Bay
+    const baySurface = contextualQuickActions("bay", true, false, "commons", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: false,
+      dockedAtStationPort: false,
+    });
+    expect(baySurface[0]).toMatchObject({
+      label: "[Q] Launch Rig 1",
+      action: "+tv/1 launch go",
+      tone: "quest",
+    });
+
+    // 4. Live TacsimSceneDeck in docked Vehicle Bay at Ceres with 0d provisions -> [CHECK HOLD] chip + Step Ashore quick button
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bay";
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: true,
+      settledPad: false,
+      port: "ceres",
+      hullName: "Starling",
+    };
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 10000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          summary: "Mine 1t carbon_ore",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Scan and mine at a Ceres landing site",
+          ready_to_finish: false,
+          can_finish_now: false,
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", checked: false, live_ready: false },
+            { id: "sound_mineral_pocket", title: "Sound", checked: false, live_ready: false },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: false, live_ready: false },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    const chip = deck.container.querySelector(".quest-dest-chip") as HTMLButtonElement;
+    expect(chip).toBeTruthy();
+    expect(chip.classList.contains("warn")).toBe(true);
+    expect(chip.textContent).toContain("[CHECK HOLD]");
+    expect(chip.textContent).toContain("Restock provisions at Co-op Chandlery");
+
+    const firstBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(firstBtn.textContent?.trim()).toBe("[!] Step Ashore (Restock)");
+    expect(firstBtn.getAttribute("data-tone")).toBe("warn");
+    firstBtn.click();
+    expect(cmds).toContain("+ship/leave");
+
+    // Restock provisions while still docked at Ceres -> flips to [Q] Plan: Freeport Commons
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
+    await tick();
+    const stockedBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(stockedBtn.textContent?.trim()).toBe("[Q] Plan: Freeport Commons");
+    expect(stockedBtn.getAttribute("data-tone")).toBe("ready");
+
+    // Settle on Freeport Commons pad -> flips to [Q] Launch Rig 1
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true, port: "commons" };
+    await tick();
+    const padBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(padBtn.textContent?.trim()).toBe("[Q] Launch Rig 1");
+    expect(padBtn.getAttribute("data-tone")).toBe("quest");
+    deck.unmount();
+  });
 });

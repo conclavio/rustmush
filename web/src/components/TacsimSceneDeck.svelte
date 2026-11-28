@@ -424,6 +424,14 @@
     return parts.join(" · ");
   });
 
+  const dockedAtStationPort = $derived.by((): boolean => {
+    if (!app.tacsim.isAboardShip || !app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) {
+      return false;
+    }
+    const p = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    return p === "ceres" || p === "stickney";
+  });
+
   const quickActionQuestCtx = $derived.by((): QuickActionQuestContext => {
     const currentEntry =
       (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
@@ -450,6 +458,8 @@
       wantsMiningLaunch: Boolean(questMining && !questMining.mineDone),
       needsRigRecovery: questRecoverRigFirst,
       oreHoldReady: questOreHoldReady,
+      needsOriginRestock: Boolean(helmOriginRestock || helmPreExpeditionRestock),
+      dockedAtStationPort,
       wantsTrade: Boolean(activeTrade && !questRecoverRigFirst),
       wantsSailing: Boolean(questDest && !arrivedAtQuestDest && !questRecoverRigFirst),
       hasVehicleBay: app.tacsim.shipTemplate.compartments.has("bay"),
@@ -516,10 +526,21 @@
         class="quest-dest-chip"
         class:arrived={questOreHoldReady}
         class:recover={questRecoverRigFirst}
+        class:warn={!questRecoverRigFirst && !questOreHoldReady && Boolean(helmPreExpeditionRestock)}
         onclick={() => handleAction("ui:open_rig")}
-        title="Open Dray-P Prospector Rig Cradle for {questMining.questTitle}"
+        title={helmPreExpeditionRestock && !questRecoverRigFirst && !questOreHoldReady
+          ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+          : `Open Dray-P Prospector Rig Cradle for ${questMining.questTitle}`}
       >
-        <span class="qdest-tag">{questRecoverRigFirst ? "[RECOVER RIG FIRST]" : questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {#if questRecoverRigFirst}
+          <span class="qdest-tag">[RECOVER RIG FIRST]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {:else if questOreHoldReady}
+          <span class="qdest-tag">[ORE HOLD READY]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {:else if helmPreExpeditionRestock}
+          <span class="qdest-tag">[CHECK HOLD]</span>{" "}Rig: Restock {helmPreExpeditionRestock.commoditySlug} at {helmPreExpeditionRestock.roomName} · +ship/leave{questStepTag}
+        {:else}
+          <span class="qdest-tag">[QUEST]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {/if}
       </button>
     {:else if app.tacsim.isAboardShip && questDest}
       <button

@@ -2483,6 +2483,8 @@ export interface QuickActionQuestContext {
   wantsMiningLaunch?: boolean;
   needsRigRecovery?: boolean;
   oreHoldReady?: boolean;
+  needsOriginRestock?: boolean;
+  dockedAtStationPort?: boolean;
   wantsTrade?: boolean;
   wantsSailing?: boolean;
   hasVehicleBay?: boolean;
@@ -2562,6 +2564,13 @@ export function contextualQuickActions(
         accent: true,
         tone: "recover",
       });
+    } else if (questCtx?.needsOriginRestock) {
+      actions.push({
+        label: "[!] Step Ashore (Restock)",
+        action: "+ship/leave",
+        accent: true,
+        tone: "warn",
+      });
     } else if (questCtx?.oreHoldReady || questCtx?.wantsSailing) {
       actions.push({
         label: questCtx.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
@@ -2591,6 +2600,14 @@ export function contextualQuickActions(
           { label: "Hold Manifest", action: "+ship/hold" },
         ];
       }
+      if (questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Take Bridge Helm", action: "ui:sit_helm" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+        ];
+      }
       if (questCtx?.oreHoldReady) {
         return [
           { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
@@ -2612,6 +2629,13 @@ export function contextualQuickActions(
       ];
     }
     if (comp.includes("airlock")) {
+      if (!questCtx?.needsRigRecovery && questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Ship Status", action: "+ship" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+        ];
+      }
       return [
         { label: "Disembark Ashore", action: "+ship/leave", accent: true },
         { label: "Ship Status", action: "+ship" },
@@ -2633,6 +2657,26 @@ export function contextualQuickActions(
           { label: "Launch Rig 1", action: "+tv/1 launch go" },
         ];
       }
+      if (questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Back to Hold", action: "+tv/bay out" },
+          { label: "Lease Rig", action: "+tv/lease go" },
+          { label: "Launch Rig 1", action: "+tv/1 launch go" },
+        ];
+      }
+      if (questCtx?.wantsMiningLaunch && questCtx.dockedAtStationPort) {
+        return [
+          {
+            label: "[Q] Plan: Freeport Commons",
+            action: "+ship/plan commons",
+            accent: true,
+            tone: "ready",
+          },
+          { label: "Back to Hold", action: "+tv/bay out" },
+          { label: "Launch Rig 1", action: "+tv/1 launch go" },
+        ];
+      }
       return [
         {
           label: questCtx?.wantsMiningLaunch ? "[Q] Launch Rig 1" : "Launch Rig 1",
@@ -2648,6 +2692,20 @@ export function contextualQuickActions(
       if (questCtx?.needsRigRecovery) {
         return [
           { label: "[!] Vehicle Bay (Recover)", action: "+tv/bay in", accent: true, tone: "recover" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      if (!questCtx?.oreHoldReady && questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      if (!questCtx?.oreHoldReady && questCtx?.wantsMiningLaunch && questCtx.dockedAtStationPort) {
+        return [
+          { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
           { label: "Hold Manifest", action: "+ship/hold" },
           { label: "Ship Status", action: "+ship" },
         ];
