@@ -399,4 +399,67 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Plan +ship/plan ceres" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
   });
+
+  it("offers actionable Restock Provisions / Step Ashore prefill buttons on Sky Chart when pre-flight is blocked", async () => {
+    const raw = skyChartFixture();
+    const chart = new ChartStore();
+    chart.applyKeyframe(raw);
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const ownStowage = {
+      cargoKg: 1000,
+      propellantKg: 12_000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: { port: "ceres", settledPad: false, ownStowage },
+        trade: { hullId: "#99", hullPort: "ceres", stowage: ownStowage },
+      },
+      focusComposer,
+    } as unknown as GameApp;
+
+    // 1. Ashore at Ceres with 0d stores -> Restock Provisions (Co-op Chandlery) prefills +market/list
+    const r1 = render(ChartScreen, { props: { app } });
+    const restockBtn = await screen.findByRole("button", {
+      name: "Restock Provisions (Co-op Chandlery)",
+    });
+    await fireEvent.click(restockBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+market/list");
+    r1.unmount();
+
+    // 2. Aboard ship docked at Ceres with 0d stores -> Step Ashore to Restock (+ship/leave)
+    focusComposer.mockClear();
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    render(ChartScreen, { props: { app } });
+    const leaveBtn = await screen.findByRole("button", {
+      name: "Step Ashore to Restock (+ship/leave)",
+    });
+    await fireEvent.click(leaveBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+  });
 });

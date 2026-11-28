@@ -2084,4 +2084,49 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(firstAskRow?.textContent).toContain("[RESTOCK]");
     expect(firstAskRow?.textContent).toContain("Voyage Provisions");
   });
+
+  it("shows Sailing Plan restock desk cue and Step Ashore (+ship/leave) handoff when aboard ship with empty stores", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Fly to Stickney Yards (+ship/plan stickney) and +market/sell carbon_ore.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 1000,
+      cargoMaxKg: 100_000,
+      cargoL: 1000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    });
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Restock provisions at Co-op Chandlery");
+
+    const leaveBtn = screen.getByRole("button", { name: "Step Ashore (+ship/leave)" });
+    await fireEvent.click(leaveBtn);
+    expect(onCmd).toHaveBeenCalledWith("+ship/leave");
+  });
 });

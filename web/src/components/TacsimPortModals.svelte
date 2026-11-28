@@ -236,6 +236,11 @@
       ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
       : null,
   );
+  const sailingRestockNeed = $derived(
+    sailingPreflight && !sailingPreflight.ready && !questArrivedAtDest
+      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+      : null,
+  );
   function isRestockAsk(row: PortListingRow): boolean {
     if (!questTradeReadyToSail || !sailingPreflight) return false;
     const g = normalizeGoodSlug(row.goodId ?? "");
@@ -1591,6 +1596,23 @@
                     </span>
                   {/if}
                   {#if !sailingPreflight.ready}
+                    {#if !sailingPreflight.cargoOk}
+                      <span class="muted">· Buy {sailingPreflight.cargoLabel} before undocking</span>
+                    {:else if sailingRestockNeed}
+                      <span class="muted">· Restock {sailingRestockNeed.commoditySlug} at {sailingRestockNeed.roomName}</span>
+                    {/if}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => {
+                          onCmd("+ship/leave");
+                          app.tacsim.closeModal();
+                        }}
+                      >
+                        Step Ashore (+ship/leave)
+                      </button>
+                    {/if}
                     <button
                       type="button"
                       class="qbtn-gold"
