@@ -2871,11 +2871,17 @@ pub fn render_quest_tracker_lines_full(
                 Style::default().fg(col).add_modifier(Modifier::BOLD),
             )));
         }
+        let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
+        let needs_rig_recovery = hold_info
+            .as_ref()
+            .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
         let done = q.checkpoints.iter().filter(|c| c.checked).count();
-        let sym = if q.can_finish_now || q.ready_to_finish {
-            "[?]"
+        let (sym, sym_col) = if needs_rig_recovery {
+            ("[!]", Color::LightRed)
+        } else if q.can_finish_now || q.ready_to_finish {
+            ("[?]", Color::Yellow)
         } else {
-            "[*]"
+            ("[*]", Color::Yellow)
         };
         let multi_tag = if snap.active.len() > 1 {
             let pos = snap
@@ -2891,9 +2897,7 @@ pub fn render_quest_tracker_lines_full(
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{sym} "),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(sym_col).add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 q.title.clone(),
@@ -2927,9 +2931,7 @@ pub fn render_quest_tracker_lines_full(
             }
             lines.push(Line::from(spans));
         }
-        if let Some(st) = stowage
-            && let Some((hold_txt, hold_ready)) = QuestsSnapshot::hold_readiness_line_for(q, st)
-        {
+        if let Some((hold_txt, hold_ready)) = hold_info {
             let style = hold_readiness_style(&hold_txt, hold_ready);
             lines.push(Line::from(Span::styled(hold_txt, style)));
         }
@@ -2948,7 +2950,7 @@ pub fn render_quest_tracker_lines_full(
             lines.push(Line::from(Span::styled(pf_txt, style)));
         }
         if !q.can_finish_now
-            && !q.ready_to_finish
+            && (!q.ready_to_finish || needs_rig_recovery)
             && let Some(mine) = snap
                 .tracked_only(tracked_key)
                 .and_then(|s| s.surface_mining_status(Some(q.key.as_str())))
@@ -2973,14 +2975,17 @@ pub fn render_quest_tracker_lines_full(
             } else {
                 format!("-> {} ({}h)", hop.next_room_name, hop.hops)
             };
+            let route_col = if needs_rig_recovery {
+                Color::LightRed
+            } else {
+                Color::Yellow
+            };
             lines.push(Line::from(vec![
                 Span::styled(
                     "Route: ",
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(route_col).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(route_text, Style::default().fg(Color::Yellow)),
+                Span::styled(route_text, Style::default().fg(route_col)),
             ]));
         }
         if !q.next_step.is_empty() {
@@ -3617,7 +3622,12 @@ pub fn render_quest_overlay_full(
             }
             for (idx, q) in snap.active.iter().enumerate() {
                 let selected = idx == state.selected;
-                let badge = if q.can_finish_now || q.ready_to_finish {
+                let needs_rig_recovery = stowage
+                    .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st))
+                    .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
+                let badge = if needs_rig_recovery {
+                    "[!]"
+                } else if q.can_finish_now || q.ready_to_finish {
                     "[?]"
                 } else {
                     "[ ]"
@@ -3631,11 +3641,17 @@ pub fn render_quest_overlay_full(
                 let style = if selected {
                     Style::default()
                         .fg(Color::Black)
-                        .bg(if q.can_finish_now {
+                        .bg(if needs_rig_recovery {
+                            Color::LightRed
+                        } else if q.can_finish_now {
                             Color::Green
                         } else {
                             Color::Yellow
                         })
+                        .add_modifier(Modifier::BOLD)
+                } else if needs_rig_recovery {
+                    Style::default()
+                        .fg(Color::LightRed)
                         .add_modifier(Modifier::BOLD)
                 } else if q.can_finish_now {
                     Style::default()
@@ -3805,9 +3821,12 @@ pub fn render_quest_overlay_full(
                         ),
                     ]));
                 }
-                if let Some(st) = stowage
-                    && let Some((hold_line, ready)) = QuestsSnapshot::hold_readiness_line_for(q, st)
-                {
+                let hold_info =
+                    stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
+                let needs_rig_recovery = hold_info
+                    .as_ref()
+                    .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
+                if let Some((hold_line, ready)) = hold_info {
                     let style =
                         hold_readiness_style(&hold_line, ready).add_modifier(Modifier::BOLD);
                     detail_lines.push(Line::from(Span::styled(hold_line, style)));
@@ -3827,12 +3846,23 @@ pub fn render_quest_overlay_full(
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
+                if let Some(st) = stowage {
+                    let cargo_t = st.cargo_kg.max(0) as f64 / 1000.0;
+                    let tank_t = st.propellant_kg.max(0) / 1000;
+                    let prov_d = st.provisions_days.max(0);
+                    detail_lines.push(Line::from(Span::styled(
+                        format!(
+                            "Ship Hold: {cargo_t:.1}t cargo | {tank_t}t propellant | {prov_d}d provisions"
+                        ),
+                        Style::default().fg(Color::DarkGray),
+                    )));
+                }
                 let single_for_mine = QuestsSnapshot {
                     active: vec![q.clone()],
                     ..Default::default()
                 };
                 if !q.can_finish_now
-                    && !q.ready_to_finish
+                    && (!q.ready_to_finish || needs_rig_recovery)
                     && let Some(mine) = single_for_mine.surface_mining_status(Some(&q.key))
                     && !(mine.mine_done
                         && stowage.is_some_and(|st| st.commodity_qty(&mine.target_ore_slug) >= 1))
@@ -7552,6 +7582,7 @@ mod tests {
             "active": [{
                 "key": GUIDED_TOUR_KEYS[5],
                 "title": "Scan, Sound, and Mine a Landing Site",
+                "ready_to_finish": true,
                 "next_room_entry": "room.c07_exchange",
                 "next_step": "Recover rig and return carbon_ore to Ceres Exchange",
                 "checkpoints": [
@@ -7581,7 +7612,7 @@ mod tests {
         let render_overlay = |st: &QuestStowageTelemetry| -> String {
             let mut ov = QuestOverlayState::default();
             ov.open_for(&snap);
-            let backend = TestBackend::new(110, 32);
+            let backend = TestBackend::new(110, 36);
             let mut term = Terminal::new(backend).expect("terminal");
             term.draw(|f| render_quest_overlay_full(f, f.area(), &ov, &snap, Some(st), None))
                 .expect("draw");
@@ -7604,7 +7635,7 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Post-mine with 0t ore stowed -> suppresses premature [PRE-FLIGHT OK], keeps [RECOVER RIG FIRST] + Prep: +tv/1 recover go
+        // 1. Post-mine with 0t ore stowed -> suppresses premature [?] & [PRE-FLIGHT OK], keeps [!] + [RECOVER RIG FIRST] + Prep: +tv/1 recover go + live Ship Hold
         assert!(
             QuestsSnapshot::preflight_readiness_line_for(&snap.active[0], &stow_unrecovered)
                 .is_none()
@@ -7616,16 +7647,23 @@ mod tests {
             Some(&stow_unrecovered),
             None,
         ));
+        assert!(trk_rec.contains("[!] Scan, Sound, and Mine"), "{trk_rec}");
+        assert!(!trk_rec.contains("[?] Scan, Sound, and Mine"), "{trk_rec}");
         assert!(trk_rec.contains("[RECOVER RIG FIRST]"), "{trk_rec}");
         assert!(!trk_rec.contains("[PRE-FLIGHT OK]"), "{trk_rec}");
         assert!(trk_rec.contains("+tv/1 recover go"), "{trk_rec}");
 
         let ov_rec = render_overlay(&stow_unrecovered);
+        assert!(ov_rec.contains("[!] Scan, Sound"), "{ov_rec}");
         assert!(ov_rec.contains("[RECOVER RIG FIRST]"), "{ov_rec}");
+        assert!(
+            ov_rec.contains("Ship Hold: 0.0t cargo | 10t propellant | 10d provisions"),
+            "{ov_rec}"
+        );
         assert!(!ov_rec.contains("[PRE-FLIGHT OK]"), "{ov_rec}");
         assert!(ov_rec.contains("[PROSPECTING]"), "{ov_rec}");
 
-        // 2. Rig recovered (1t carbon_ore stowed) -> shows [ORE HOLD READY] + [PRE-FLIGHT OK] -> Ceres Freeport and hides redundant Recover Rig prep
+        // 2. Rig recovered (1t carbon_ore stowed) -> flips to [?] + [ORE HOLD READY] + [PRE-FLIGHT OK] -> Ceres Freeport + updated Ship Hold and hides redundant Recover Rig prep
         let trk_ready = join_lines(render_quest_tracker_lines_full(
             &snap,
             None,
@@ -7633,14 +7671,23 @@ mod tests {
             Some(&stow_stowed),
             None,
         ));
+        assert!(
+            trk_ready.contains("[?] Scan, Sound, and Mine"),
+            "{trk_ready}"
+        );
         assert!(trk_ready.contains("[ORE HOLD READY]"), "{trk_ready}");
         assert!(trk_ready.contains("[PRE-FLIGHT OK]"), "{trk_ready}");
         assert!(trk_ready.contains("Ceres Freeport"), "{trk_ready}");
         assert!(!trk_ready.contains("Prep:"), "{trk_ready}");
 
         let ov_ready = render_overlay(&stow_stowed);
+        assert!(ov_ready.contains("[?] Scan, Sound"), "{ov_ready}");
         assert!(ov_ready.contains("[ORE HOLD READY]"), "{ov_ready}");
         assert!(ov_ready.contains("[PRE-FLIGHT OK]"), "{ov_ready}");
+        assert!(
+            ov_ready.contains("Ship Hold: 1.0t cargo | 10t propellant | 10d provisions"),
+            "{ov_ready}"
+        );
         assert!(!ov_ready.contains("[PROSPECTING]"), "{ov_ready}");
     }
 
