@@ -2621,12 +2621,25 @@ namespace TacSim.UI
                 _trackerRoot.SetActive(show);
         }
 
+        private bool QuestNeedsRigRecovery(MushActiveQuest active)
+        {
+            return active != null &&
+                   TryGetQuestHoldReadinessSummary(active, out string holdSummary, out _) &&
+                   IsRecoverRigFirst(holdSummary);
+        }
+
         public bool TriggerPrimaryDialogAction()
         {
             if (LatestPanel == null) return false;
             var active = FindActiveByKey(DialogQuestKey);
             if (active != null)
             {
+                if (QuestNeedsRigRecovery(active))
+                {
+                    OnCommandRequested?.Invoke("+tv/1 recover go");
+                    CloseQuestDialog();
+                    return true;
+                }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
                     OnCommandRequested?.Invoke(active.FinishCmd);
@@ -2690,6 +2703,7 @@ namespace TacSim.UI
         }
 
         public string DialogCycleLabelSnapshot => _dlgCycleLbl != null ? _dlgCycleLbl.text : string.Empty;
+        public string DialogPrimaryLabelSnapshot => _dlgPrimaryLbl != null ? _dlgPrimaryLbl.text : string.Empty;
         public string DialogAbandonLabelSnapshot => _dlgAbandonLbl != null ? _dlgAbandonLbl.text : string.Empty;
         public bool IsDialogAbandonVisible => _dlgAbandonBtn != null && _dlgAbandonBtn.gameObject.activeSelf;
 
@@ -2795,14 +2809,14 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(holdSummary))
                       .Append("</color>\n");
                 }
-                if (TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
+                if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
                 {
                     string pfHex = pfReady ? "#55EE99" : "#FFD166";
                     sb.Append("<color=").Append(pfHex).Append('>')
                       .Append(MushProtocol.EscapeUnityRichText(pfSummary))
                       .Append("</color>\n");
                 }
-                if (!active.CanFinishNow && (!active.ReadyToFinish || needsRigRecovery) &&
+                if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
                     TryGetSurfaceMiningStatusForQuest(active, out var trkMining) &&
                     !IsMiningOreStowed(trkMining))
                 {
@@ -2810,7 +2824,7 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(trkMining.FormatPrepHintLine()))
                       .Append("</color>\n");
                 }
-                if (!active.CanFinishNow && !active.CanCheckNow && !string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
+                if (((!active.CanFinishNow && !active.CanCheckNow) || needsRigRecovery) && !string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
                 {
                     string routeCol = needsRigRecovery ? "#FF7766" : "#FFDD44";
                     sb.Append("<color=").Append(routeCol).Append(">Route:</color> ")
@@ -2826,7 +2840,8 @@ namespace TacSim.UI
                     var otherQ = LatestPanel.Active[i];
                     if (otherQ != null &&
                         !string.Equals(otherQ.Key, active.Key, StringComparison.Ordinal) &&
-                        otherQ.CanFinishNow)
+                        otherQ.CanFinishNow &&
+                        !QuestNeedsRigRecovery(otherQ))
                     {
                         if (firstOtherReady == null) firstOtherReady = otherQ;
                         otherReadyCount++;
@@ -2878,7 +2893,13 @@ namespace TacSim.UI
                     _trackerActionBtn.gameObject.SetActive(true);
                     if (_trackerActionLbl != null)
                     {
-                        if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
+                        if (needsRigRecovery)
+                        {
+                            _trackerActionLbl.text = !string.IsNullOrEmpty(_trackerRouteCommand)
+                                ? FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops)
+                                : "RECOVER RIG [!]";
+                        }
+                        else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
                         else if (active.CanCheckNow) _trackerActionLbl.text = "VERIFY STEP";
                         else if (!string.IsNullOrEmpty(_trackerRouteCommand))
                             _trackerActionLbl.text = FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops);
@@ -3039,6 +3060,14 @@ namespace TacSim.UI
             var active = FindActiveByKey(TrackedQuestKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
             if (active != null)
             {
+                if (QuestNeedsRigRecovery(active))
+                {
+                    if (!string.IsNullOrEmpty(_trackerRouteCommand))
+                        OnCommandRequested?.Invoke(_trackerRouteCommand);
+                    else
+                        OnCommandRequested?.Invoke("+tv/1 recover go");
+                    return;
+                }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
                     OnCommandRequested?.Invoke(active.FinishCmd);
@@ -3669,7 +3698,7 @@ namespace TacSim.UI
             {
                 bool hasHoldSummary = TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady);
                 bool needsRigRecovery = hasHoldSummary && IsRecoverRigFirst(holdSummary);
-                bool goldenQ = active.CanFinishNow || (active.ReadyToFinish && !needsRigRecovery) || active.CanCheckNow;
+                bool goldenQ = !needsRigRecovery && (active.CanFinishNow || active.ReadyToFinish || active.CanCheckNow);
                 if (_dlgCrestText != null) _dlgCrestText.text = needsRigRecovery ? "!" : "?";
                 if (_dlgCrestBg != null)
                 {
@@ -3689,12 +3718,17 @@ namespace TacSim.UI
                     int activeStep = GuidedStepNumber(active.Key);
                     if (activeStep > 0)
                         sb.Append($"<b><color=#66EEAA>[Step {activeStep}/7]</color></b>");
-                    if (active.CanFinishNow)
+                    if (needsRigRecovery)
+                    {
+                        if (activeStep > 0) sb.Append("  ");
+                        sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST</b></color>");
+                    }
+                    else if (active.CanFinishNow)
                     {
                         if (activeStep > 0) sb.Append("  ");
                         sb.Append("<color=#55EE99><b>[?] READY TO COMPLETE HERE</b></color>");
                     }
-                    if (activeStep > 0 || active.CanFinishNow) sb.Append('\n');
+                    if (activeStep > 0 || active.CanFinishNow || needsRigRecovery) sb.Append('\n');
                     sb.Append(MushProtocol.EscapeUnityRichText(active.Introduction)).Append("\n\n");
                     sb.Append("<b><color=#FFDF77>OBJECTIVES</color></b>\n");
                     for (int i = 0; i < active.Checkpoints.Count; i++)
@@ -3718,7 +3752,7 @@ namespace TacSim.UI
                         string holdCol = HoldReadinessColorHex(holdSummary, holdReady);
                         sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>\n");
                     }
-                    if (TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
+                    if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
                     {
                         string pfCol = pfReady ? "#55EE99" : "#FFD166";
                         sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n");
@@ -3732,7 +3766,7 @@ namespace TacSim.UI
                     {
                         sb.Append($"\n<color=#FFDD44><b>SUGGESTED CMD:</b></color> <color=#66EEAA>{MushProtocol.EscapeUnityRichText(sugCmd.Trim())}</color> ({MushProtocol.EscapeUnityRichText(sugLbl)})\n");
                     }
-                    if (!active.CanFinishNow && (!active.ReadyToFinish || needsRigRecovery) &&
+                    if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
                         TryGetSurfaceMiningStatusForQuest(active, out var dlgMining) &&
                         !IsMiningOreStowed(dlgMining))
                     {
@@ -3747,7 +3781,8 @@ namespace TacSim.UI
                 if (_dlgPrimaryBtn != null) _dlgPrimaryBtn.gameObject.SetActive(true);
                 if (_dlgPrimaryLbl != null)
                 {
-                    if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
+                    if (needsRigRecovery) _dlgPrimaryLbl.text = "RECOVER RIG [!]";
+                    else if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
                     else if (active.CanCheckNow) _dlgPrimaryLbl.text = "VERIFY OBJECTIVE";
                     else _dlgPrimaryLbl.text = "TRACK ON HUD";
                 }
@@ -3790,7 +3825,9 @@ namespace TacSim.UI
             if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count > 0)
             {
                 var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-                if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
+                if (QuestNeedsRigRecovery(active))
+                    OnCommandRequested?.Invoke("+tv/1 recover go");
+                else if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                     OnCommandRequested?.Invoke(active.FinishCmd);
                 else if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
                     OnCommandRequested?.Invoke(active.CheckCmd);
@@ -3932,8 +3969,9 @@ namespace TacSim.UI
                         }
                         else if (s.Status == GuidedTourStepStatus.Active)
                         {
-                            color = s.ReadyToTurnIn ? "#55EE99" : "#FFDF77";
-                            badge = s.ReadyToTurnIn ? "[?]" : "[▸]";
+                            bool stepRec = QuestNeedsRigRecovery(FindActiveByKey(s.Key));
+                            color = stepRec ? "#FF7766" : (s.ReadyToTurnIn ? "#55EE99" : "#FFDF77");
+                            badge = stepRec ? "[!]" : (s.ReadyToTurnIn ? "[?]" : "[▸]");
                         }
                         else if (s.Status == GuidedTourStepStatus.Available)
                         {
@@ -4012,10 +4050,16 @@ namespace TacSim.UI
                         int sel = _selectedQuestIndex % LatestPanel.Active.Count;
                         var q = LatestPanel.Active[sel];
                         int activeStep = GuidedStepNumber(q.Key);
+                        bool jHasHold = TryGetQuestHoldReadinessSummary(q, out string jHoldSummary, out bool jHoldReady);
+                        bool jNeedsRigRecovery = jHasHold && IsRecoverRigFirst(jHoldSummary);
                         string activeStepTag = activeStep > 0 ? $" <color=#66EEAA>[Step {activeStep}/7]</color>" : string.Empty;
-                        string readyLead = q.CanFinishNow ? "<color=#55EE99>[?]</color> " : string.Empty;
+                        string readyLead = jNeedsRigRecovery
+                            ? "<color=#FF7766>[!]</color> "
+                            : (q.CanFinishNow ? "<color=#55EE99>[?]</color> " : string.Empty);
                         sb.Append($"{readyLead}<b><color=#FFDF77>[{sel + 1}/{LatestPanel.Active.Count}] {MushProtocol.EscapeUnityRichText(q.Title)}</color></b>{activeStepTag}\n");
-                        if (q.CanFinishNow)
+                        if (jNeedsRigRecovery)
+                            sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST — RUN +tv/1 recover go BEFORE TURNING IN</b></color>\n");
+                        else if (q.CanFinishNow)
                             sb.Append("<color=#55EE99><b>READY TO COMPLETE HERE</b></color>\n");
                         sb.Append($"<color=#77DDFF>Giver: {MushProtocol.EscapeUnityRichText(q.GiverName)}  ·  Turn in: {MushProtocol.EscapeUnityRichText(q.TurnInName)}</color>\n");
                         sb.Append(MushProtocol.EscapeUnityRichText(q.Introduction)).Append("\n\n");
@@ -4035,14 +4079,12 @@ namespace TacSim.UI
                             else
                                 sb.Append($"<color=#99B8CC>  {MushProtocol.EscapeUnityRichText(cp.Instructions)}</color>\n");
                         }
-                        bool jNeedsRigRecovery = false;
-                        if (TryGetQuestHoldReadinessSummary(q, out string jHoldSummary, out bool jHoldReady))
+                        if (jHasHold)
                         {
-                            jNeedsRigRecovery = IsRecoverRigFirst(jHoldSummary);
                             string holdCol = HoldReadinessColorHex(jHoldSummary, jHoldReady);
                             sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(jHoldSummary)}</b></color>");
                         }
-                        if (TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out bool jPfReady))
+                        if (!jNeedsRigRecovery && TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out bool jPfReady))
                         {
                             string pfCol = jPfReady ? "#55EE99" : "#FFD166";
                             sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(jPfSummary)}</b></color>");
@@ -4052,7 +4094,7 @@ namespace TacSim.UI
                         {
                             sb.Append($"\n<color=#88AAC8>{MushProtocol.EscapeUnityRichText(jShipHoldLine)}</color>");
                         }
-                        if (!q.CanFinishNow && (!q.ReadyToFinish || jNeedsRigRecovery) &&
+                        if (((!q.CanFinishNow && !q.ReadyToFinish) || jNeedsRigRecovery) &&
                             TryGetSurfaceMiningStatusForQuest(q, out var jMining) &&
                             !IsMiningOreStowed(jMining))
                         {
@@ -4065,7 +4107,8 @@ namespace TacSim.UI
                         if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(true);
                         if (_qPrimaryLbl != null)
                         {
-                            if (q.CanFinishNow) _qPrimaryLbl.text = "COMPLETE QUEST";
+                            if (jNeedsRigRecovery) _qPrimaryLbl.text = "RECOVER RIG [!]";
+                            else if (q.CanFinishNow) _qPrimaryLbl.text = "COMPLETE QUEST";
                             else if (q.CanCheckNow) _qPrimaryLbl.text = "VERIFY OBJECTIVE";
                             else _qPrimaryLbl.text = "TRACK ON HUD";
                         }

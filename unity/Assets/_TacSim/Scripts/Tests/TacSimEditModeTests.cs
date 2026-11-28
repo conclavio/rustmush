@@ -20556,5 +20556,119 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void QuestTrackerJournalAndDialog_GuardPrematureStep6CompleteUntilOreStowed()
+        {
+            var rootGo = new UnityEngine.GameObject("QuestTrackerJournalDialogStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.QuestJournal.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Step 6 active with premature CanFinishNow=true & 0t carbon_ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""giver_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""next_step"": ""Recover rig and report back"",
+                            ""ready_to_finish"": true,
+                            ""can_finish_now"": true,
+                            ""finish_cmd"": ""+quest/finish #31=tok6"",
+                            ""checkpoints"": [
+                                { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                            ]
+                        },
+                        {
+                            ""key"": ""quest.side_patrol"",
+                            ""title"": ""Dockside Patrol"",
+                            ""next_room_entry"": ""room.c03_arrivals"",
+                            ""next_step"": ""Walk Arrivals"",
+                            ""ready_to_finish"": false,
+                            ""can_finish_now"": false,
+                            ""checkpoints"": [
+                                { ""id"": ""walk"", ""title"": ""Walk"", ""checked"": false, ""live_ready"": false }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // HUD Tracker: shows RECOVER RIG [!] (NOT COMPLETE [?]) and dispatches +tv/1 recover go
+                hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.TrackerActionLabelSnapshot);
+                hud.QuestJournal.TriggerTrackerQuickAction();
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                // Secondary ready-here alert suppressed when another quest is tracked
+                hud.QuestJournal.TrackQuest("quest.side_patrol");
+                Assert.IsFalse(hud.QuestJournal.TrackerDetailSnapshot.Contains("Ready here:"));
+                hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+
+                // Quest Dialog: coral [!] RECOVER RIG FIRST, RECOVER RIG [!] button, dispatches +tv/1 recover go
+                hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.QuestJournal.DialogBodySnapshot);
+                Assert.IsFalse(hud.QuestJournal.DialogBodySnapshot.Contains("READY TO COMPLETE HERE"));
+                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.DialogPrimaryLabelSnapshot);
+                hud.QuestJournal.TriggerPrimaryDialogAction();
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                // Quest Journal [J]: coral [!] 6. Surface Mining roadmap, RECOVER RIG [!] primary button
+                hud.QuestJournal.SetOpen(true);
+                StringAssert.Contains("<color=#FF7766>[!] 6. Surface Mining</color>", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.QuestJournal.JournalBodySnapshot);
+                Assert.IsFalse(hud.QuestJournal.JournalBodySnapshot.Contains("READY TO COMPLETE HERE"));
+                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.JournalPrimaryLabelSnapshot);
+                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> LIVE flip to COMPLETE [?] / COMPLETE QUEST & +quest/finish
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual("COMPLETE [?]", hud.QuestJournal.TrackerActionLabelSnapshot);
+                Assert.AreEqual("COMPLETE QUEST", hud.QuestJournal.JournalPrimaryLabelSnapshot);
+                StringAssert.Contains("<color=#55EE99>[?] 6. Surface Mining</color>", hud.QuestJournal.JournalBodySnapshot);
+                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
+                Assert.AreEqual("+quest/finish #31=tok6", sent[sent.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
