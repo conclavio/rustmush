@@ -14,6 +14,7 @@
   } from "$lib/tacsim/spatial";
   import {
     GUIDED_TOUR_KEYS,
+    formatQuestHoldReadinessSummary,
     guidedStepNumber,
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
@@ -34,17 +35,30 @@
 
   const band = $derived(roomBand(app.roomView, app.screens.exits));
 
+  const trackedQuest = $derived(
+    app.quests
+      ? (app.quests.active.find((q) => q.key === app.quests.trackedKey) ?? app.quests.active[0] ?? null)
+      : null,
+  );
+  const liveStowage = $derived(
+    app.tacsim?.ambient?.ownStowage ??
+      app.tacsim?.ambient?.stowage ??
+      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
+  );
+  const step6RecoverRigFirst = $derived(
+    Boolean(
+      trackedQuest &&
+        liveStowage &&
+        formatQuestHoldReadinessSummary(trackedQuest, liveStowage)?.tag === "[RECOVER RIG FIRST]",
+    ),
+  );
+
   const questBreadcrumb = $derived.by(() => {
     const quests = app.quests;
     const tacsim = app.tacsim;
     if (!quests || !tacsim) return null;
-    const tracked =
-      quests.active.find((q) => q.key === quests.trackedKey) ?? quests.active[0] ?? null;
+    const tracked = trackedQuest;
     const nextOffer = !tracked ? quests.nextGuidedOffer : null;
-    const liveStowage =
-      tacsim.ambient?.ownStowage ??
-      tacsim.ambient?.stowage ??
-      (tacsim.trade?.hullId ? tacsim.trade.stowage : null);
     if (tacsim.isAboardShip) {
       if (tacsim.seatedAtBridgeHelm) return null;
       const settledPad = Boolean(tacsim.ambient?.settledPad);
@@ -153,15 +167,23 @@
     {@const sortedRoomMarkers = sortRoomQuestMarkers(app.quests?.roomMarkers ?? [])}
     {#each sortedRoomMarkers as qm (qm.npcId)}
       {@const stepNo = guidedStepNumber(qm.questKey)}
+      {@const isRecover =
+        step6RecoverRigFirst &&
+        qm.marker === "turn_in" &&
+        (!qm.questKey || !trackedQuest?.key || qm.questKey === trackedQuest.key)}
       <button
         type="button"
         class="qmarker"
-        data-marker={qm.marker}
-        title="{qm.npcName} — {qm.questTitle}{stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ''}{qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ''}"
+        data-marker={isRecover ? "recover" : qm.marker}
+        title={isRecover
+          ? `${qm.npcName} — Recover Rig First (+tv/1 recover go) before turning in${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}`
+          : `${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
         onclick={() => app.quests?.openNpcDialog(qm.npcId)}
       >
-        <span class="qsym" aria-hidden="true">{qm.symbol}</span>{qm.npcName}
-        {#if qm.marker === "turn_in"}
+        <span class="qsym" aria-hidden="true">{isRecover ? "!" : qm.symbol}</span>{qm.npcName}
+        {#if isRecover}
+          <span class="qrole">Recover Rig</span>
+        {:else if qm.marker === "turn_in"}
           <span class="qrole">Turn In</span>
         {:else if qm.marker === "available"}
           <span class="qrole">Offer</span>
@@ -267,10 +289,15 @@
             type="button"
             class="exit quest-exit"
             data-quest-exit="true"
+            data-recover={step6RecoverRigFirst ? "true" : undefined}
             onclick={() => onCmd("+tv/bay in")}
-            title="Quest route · +tv/bay in"
+            title={step6RecoverRigFirst ? "Recover Rig First · +tv/bay in" : "Quest route · +tv/bay in"}
           >
-            <span class="qexit-badge" aria-hidden="true">★</span>Enter Vehicle Bay
+            {#if step6RecoverRigFirst}
+              <span class="qexit-badge" aria-hidden="true">!</span>Enter Vehicle Bay (Recover)
+            {:else}
+              <span class="qexit-badge" aria-hidden="true">★</span>Enter Vehicle Bay
+            {/if}
           </button>
         {/if}
       </span>
@@ -369,6 +396,18 @@
     background: rgba(251, 191, 36, 0.22);
     color: #fef3c7;
     box-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
+  }
+
+  .qmarker[data-marker="recover"] {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.36);
+    color: #fecaca;
+    box-shadow: 0 0 8px rgba(248, 113, 113, 0.35);
+  }
+
+  .qmarker[data-marker="recover"] .qsym {
+    background: #f87171;
+    color: #450a0a;
   }
 
   .qmarker[data-marker="in_progress"] {
@@ -472,6 +511,18 @@
   .exit.quest-exit:hover {
     border-color: #fde68a;
     filter: brightness(1.1);
+  }
+
+  .exit.quest-exit[data-recover="true"] {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.36);
+    color: #fecaca;
+    box-shadow: 0 0 8px rgba(248, 113, 113, 0.32);
+  }
+
+  .exit.quest-exit[data-recover="true"] .qexit-badge {
+    color: #fca5a5;
+    font-weight: 800;
   }
 
   .qexit-badge {

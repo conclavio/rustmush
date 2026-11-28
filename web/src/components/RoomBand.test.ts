@@ -687,3 +687,103 @@ describe("channel colorHex inline style sanitization", () => {
     expect(res.container.querySelector(".head strong")?.getAttribute("style")).toContain("color");
   });
 });
+
+describe("RoomBand Step 6 rig-recovery guard", () => {
+  it("flips premature Step 6 turn_in NPC pill and bay exit chip to crimson recover state until mined ore is stowed", () => {
+    const ownStowage = {
+      cargoKg: 0,
+      propellantKg: 10_000,
+      provisionsCrewDays: 10,
+      cargoLines: [] as Array<{ good: string; label: string; qty: number }>,
+    };
+    const app = {
+      roomView: HALL,
+      screens: { exits: new Map() },
+      presence: { prune: vi.fn(), thinking: [], composing: [] },
+      quests: {
+        trackedKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+        roomMarkers: [
+          {
+            npcId: "#31",
+            npcName: "Rosalind Qureshi-Mbeki",
+            marker: "turn_in" as const,
+            symbol: "?" as const,
+            questKey: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+            questTitle: "Scan, Sound, and Mine a Landing Site",
+            category: "guided",
+            questCount: 1,
+          },
+        ],
+        active: [
+          {
+            key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+            title: "Scan, Sound, and Mine a Landing Site",
+            readyToFinish: true,
+            canFinishNow: true,
+            checkpoints: [
+              { id: "scan_landing_site", title: "Scan", instructions: "", checked: true, liveReady: true },
+              { id: "sound_mineral_pocket", title: "Sound", instructions: "", checked: true, liveReady: true },
+              { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "", checked: true, liveReady: true },
+            ],
+          },
+        ],
+        openNpcDialog: vi.fn(),
+      },
+      tacsim: {
+        isAboardShip: false,
+        seatedAtBridgeHelm: false,
+        view3dOpen: false,
+        physicalLocationKey: null,
+        serverStationRoomEntry: "room.c07_exchange",
+        serverShipCompartment: "hold",
+        stationPack: buildFallbackFreeport(),
+        shipTemplate: {
+          compartments: new Map([
+            ["hold", { id: "hold", name: "Cargo Hold" }],
+            ["bay", { id: "bay", name: "Vehicle Bay" }],
+          ]),
+          exits: [
+            {
+              from: "hold",
+              to: "bay",
+              forwardCommand: "+tv/bay in",
+              reverseCommand: "+tv/bay out",
+              isStaticAction: true,
+            },
+          ],
+        },
+        ambient: { ownStowage, stowage: null, docked: true, settledPad: false, port: "ceres" },
+        trade: { hullId: "#99", stowage: ownStowage },
+      },
+    } as unknown as GameApp;
+
+    // 1. 0t carbon_ore stowed -> Rosalind pill shows crimson data-marker="recover" & "Recover Rig" (no Turn In)
+    const first = render(RoomBand, { props: { app, onCmd: vi.fn() } });
+    const recBtn = first.container.querySelector("button.qmarker") as HTMLButtonElement;
+    expect(recBtn).toBeTruthy();
+    expect(recBtn.getAttribute("data-marker")).toBe("recover");
+    expect(recBtn.textContent).toContain("Recover Rig");
+    expect(recBtn.textContent).not.toContain("Turn In");
+    first.unmount();
+
+    // 2. Aboard ship in Cargo Hold with 0t ore -> Enter Vehicle Bay chip renders crimson data-recover="true"
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (app.tacsim as unknown as { ambient: { settledPad: boolean; docked: boolean } }).ambient.settledPad = true;
+    (app.tacsim as unknown as { ambient: { settledPad: boolean; docked: boolean } }).ambient.docked = false;
+    const holdView = render(RoomBand, { props: { app, onCmd: vi.fn() } });
+    const bayChip = holdView.container.querySelector('button.exit.quest-exit[data-recover="true"]') as HTMLButtonElement;
+    expect(bayChip).toBeTruthy();
+    expect(bayChip.textContent).toContain("Enter Vehicle Bay (Recover)");
+    holdView.unmount();
+
+    // 3. 1t carbon_ore stowed at Exchange -> Rosalind pill flips back to turn_in / Turn In
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = false;
+    ownStowage.cargoKg = 1000;
+    ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
+    const ready = render(RoomBand, { props: { app, onCmd: vi.fn() } });
+    const turnInBtn = ready.container.querySelector("button.qmarker") as HTMLButtonElement;
+    expect(turnInBtn.getAttribute("data-marker")).toBe("turn_in");
+    expect(turnInBtn.textContent).toContain("Turn In");
+    ready.unmount();
+  });
+});

@@ -91,8 +91,14 @@
   const suggestedAction = $derived(
     trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage) : null,
   );
+  const trackedRecoverRigFirst = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const otherReadyHere = $derived(
-    (app.quests?.active ?? []).filter((item) => item.key !== trackedQuest?.key && item.canFinishNow),
+    (app.quests?.active ?? []).filter(
+      (item) =>
+        item.key !== trackedQuest?.key &&
+        item.canFinishNow &&
+        formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
+    ),
   );
   const topOffer = $derived.by(() => {
     const avail = app.quests?.available ?? [];
@@ -220,13 +226,17 @@
           {#if guidedRoadmap.length > 0}
             <div class="qsum-roadmap" role="group" aria-label="guided corridor tour steps">
               {#each guidedRoadmap as step (step.key)}
+                {@const isStepRecover =
+                  trackedRecoverRigFirst && step.status === "active" && step.key === trackedQuest?.key}
                 {@const badge =
                   step.status === "completed"
                     ? "✓"
                     : step.status === "active"
-                      ? step.readyToTurnIn
-                        ? "?"
-                        : "▸"
+                      ? isStepRecover
+                        ? "!"
+                        : step.readyToTurnIn
+                          ? "?"
+                          : "▸"
                       : step.status === "available"
                         ? "!"
                         : "○"}
@@ -236,6 +246,7 @@
                     type="button"
                     class="qsum-step"
                     class:current={step.status === "active"}
+                    class:recover={isStepRecover}
                     class:avail={step.status === "available"}
                     title={`${tip} — click to open dialog`}
                     onclick={() => app.quests?.openQuestDialog(step.key)}
@@ -297,9 +308,9 @@
                 Ship Hold: {(Math.max(0, liveStowage.cargoKg) / 1000).toFixed(1)}t cargo · {Math.floor(Math.max(0, liveStowage.propellantKg) / 1000)}t propellant · {Math.max(0, Math.floor(liveStowage.provisionsCrewDays))}d provisions
               </p>
             {/if}
-            {#if trackedQuest.canFinishNow || suggestedAction || otherReadyHere.length > 0 || availableQuestsCount > 0}
+            {#if trackedRecoverRigFirst || trackedQuest.canFinishNow || suggestedAction || otherReadyHere.length > 0 || availableQuestsCount > 0}
               <div class="qsum-actions">
-                {#if trackedQuest.canFinishNow}
+                {#if trackedQuest.canFinishNow && !trackedRecoverRigFirst}
                   <button
                     type="button"
                     class="qsum-action-btn ready"
@@ -312,10 +323,20 @@
                   <button
                     type="button"
                     class="qsum-action-btn step"
+                    class:recover={trackedRecoverRigFirst}
                     title={`Prefill ${sugCmd}`}
                     onclick={() => app.focusComposer?.(suggestedAction.command)}
                   >
                     Next: {suggestedAction.label}{suggestedAction.label.includes(sugCmd) ? "" : ` (${sugCmd})`}
+                  </button>
+                {:else if trackedRecoverRigFirst}
+                  <button
+                    type="button"
+                    class="qsum-action-btn recover"
+                    title="Prefill +tv/1 recover go"
+                    onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                  >
+                    Next: Recover Rig (+tv/1 recover go)
                   </button>
                 {/if}
                 {#if otherReadyHere.length === 1}
@@ -825,6 +846,17 @@
     background: rgba(14, 116, 144, 0.36);
   }
 
+  .qsum-action-btn.recover {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.42);
+    color: #fecaca;
+    font-weight: 700;
+  }
+
+  .qsum-action-btn.recover:hover {
+    background: rgba(153, 27, 27, 0.56);
+  }
+
   .qsum-next,
   .qsum-done {
     margin: 0.18rem 0 0;
@@ -925,6 +957,13 @@
     border-color: rgba(251, 191, 36, 0.75);
     background: rgba(212, 166, 74, 0.22);
     color: #fde68a;
+    font-weight: 700;
+  }
+
+  .qsum-step.recover {
+    border-color: rgba(248, 113, 113, 0.8);
+    background: rgba(127, 29, 29, 0.42);
+    color: #fecaca;
     font-weight: 700;
   }
 

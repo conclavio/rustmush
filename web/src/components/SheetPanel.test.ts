@@ -310,7 +310,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     s3Loaded.unmount();
 
-    // 3. Step 6 post-mine with 0t carbon_ore in ship hold -> [RECOVER RIG FIRST] + Recover Rig (+tv/1 recover go)
+    // 3. Step 6 post-mine with 0t carbon_ore in ship hold (even when can_finish_now=true) -> [RECOVER RIG FIRST] + crimson Recover Rig (+tv/1 recover go), suppresses premature [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
@@ -323,6 +323,9 @@ describe("SheetPanel guided corridor tour summary", () => {
           title: "Prospect the Surface",
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and return carbon_ore to Rosalind at Ceres Exchange",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "buy_license", title: "Buy prospecting license", checked: true, live_ready: true },
             { id: "lease_rig", title: "Lease mining rig", checked: true, live_ready: true },
@@ -344,14 +347,16 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(holdSummary0.textContent).toContain("0.0t cargo");
     expect(holdSummary0.textContent).toContain("10t propellant");
     expect(holdSummary0.textContent).toContain("10d provisions");
-    // Premature [PRE-FLIGHT OK] must stay hidden until mined ore is recovered into ship hold
+    // Premature [PRE-FLIGHT OK] and [?] Ready to turn in here must stay hidden until mined ore is recovered
     expect(screen.queryByLabelText("sheet quest sailing preflight")).toBeNull();
+    expect(screen.queryByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeNull();
     const recBtn = screen.getByRole("button", { name: /Next: Recover Rig \(\+tv\/1 recover go\)/i });
+    expect(recBtn.classList.contains("recover")).toBe(true);
     await fireEvent.click(recBtn);
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     s6Recover.unmount();
 
-    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] + Plan Ceres Freeport (+ship/plan ceres)
+    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] + [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
@@ -361,9 +366,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     const pfReady = screen.getByLabelText("sheet quest sailing preflight");
     expect(pfReady.textContent).toContain("[PRE-FLIGHT OK]");
     expect(pfReady.textContent).toContain("→ Ceres Freeport");
-    const retBtn = screen.getByRole("button", { name: /Next: Plan Ceres Freeport \(\+ship\/plan ceres\)/i });
-    await fireEvent.click(retBtn);
-    expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
+    expect(screen.getByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeTruthy();
     s6Ready.unmount();
 
     // 5. Between guided steps at an off-port station (Step 3 done, standing at Ceres while Step 4 giver Jonas is at Stickney) -> 1-click Sail button
