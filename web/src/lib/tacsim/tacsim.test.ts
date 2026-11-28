@@ -3340,18 +3340,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       cargoLines: [],
     };
     await tick();
-    expect(screen.getByRole("status", { name: "quest docking approach" }).textContent).toContain(
-      "[RECOVER RIG FIRST]",
-    );
+    const recDockBanner = screen.getByRole("status", { name: "quest docking approach" });
+    expect(recDockBanner.textContent).toContain("[RECOVER RIG FIRST]");
+    expect(recDockBanner.classList.contains("recover")).toBe(true);
+    expect(recDockBanner.querySelector(".qd-hold")?.classList.contains("recover")).toBe(true);
     app.tacsim.trade.stowage = {
       ...app.tacsim.trade.stowage,
       cargoKg: 1000,
       cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
     };
     await tick();
-    expect(screen.getByRole("status", { name: "quest docking approach" }).textContent).toContain(
-      "[ORE HOLD READY]",
-    );
+    const readyDockBanner = screen.getByRole("status", { name: "quest docking approach" });
+    expect(readyDockBanner.textContent).toContain("[ORE HOLD READY]");
+    expect(readyDockBanner.classList.contains("recover")).toBe(false);
+    expect(readyDockBanner.classList.contains("ready")).toBe(true);
+    expect(readyDockBanner.querySelector(".qd-hold")?.classList.contains("ready")).toBe(true);
     deck.unmount();
   });
 
@@ -3616,6 +3619,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       name: /\[RECOVER RIG FIRST\]\s+Recover Rig \(\+tv\/1 recover go\) \[Step 6\/7\]/i,
     });
     expect(recoverChips.length).toBeGreaterThanOrEqual(2);
+    for (const chip of recoverChips) {
+      expect(chip.classList.contains("recover")).toBe(true);
+      expect(chip.classList.contains("warn")).toBe(false);
+    }
     await fireEvent.click(recoverChips[0]!);
     expect(onCmd).toHaveBeenCalledWith("+tv/1 recover go");
 
@@ -3625,9 +3632,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "u", massKg: 1000 }],
     };
     await tick();
-    expect(
-      screen.getAllByRole("button", { name: /\[ORE HOLD READY\]\s+Dest: Ceres Freeport \[Step 6\/7\]/i }).length,
-    ).toBeGreaterThanOrEqual(2);
+    const readyChips = screen.getAllByRole("button", {
+      name: /\[ORE HOLD READY\]\s+Dest: Ceres Freeport \[Step 6\/7\]/i,
+    });
+    expect(readyChips.length).toBeGreaterThanOrEqual(2);
+    for (const chip of readyChips) {
+      expect(chip.classList.contains("arrived")).toBe(true);
+      expect(chip.classList.contains("recover")).toBe(false);
+    }
     deck.unmount();
   });
 
