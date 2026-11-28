@@ -1412,6 +1412,12 @@ namespace TacSim.Core
                     Hud?.FloatingCallouts?.ShowMilestoneBanner(banner, bannerCol, tourAllDone ? 4.2f : 3.4f);
                     break;
                 }
+                case "recover_rig":
+                    Audio?.PlayUiClick();
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        TacSimFloatingCallouts.FormatQuestMilestoneCallout(kind, label, guidedStep),
+                        new Color(1f, 0.47f, 0.40f, 1f), 2.9f);
+                    break;
                 case "ready":
                     Audio?.PlayMarketChime();
                     Hud?.FloatingCallouts?.ShowCallout(
@@ -3553,9 +3559,12 @@ namespace TacSim.Core
                                         rv.Name ?? matchedStationEntry,
                                         resolvedTurnIn && !stationNeedsRig,
                                         isBoarding: isBoarding,
-                                        guidedStep: stationStep),
-                                    new Color(1f, 0.86f, 0.32f, 1f),
-                                    isBoarding ? 2.6f : 2.4f);
+                                        guidedStep: stationStep,
+                                        isRecoverRig: stationNeedsRig && !isBoarding),
+                                    stationNeedsRig && !isBoarding
+                                        ? new Color(1f, 0.47f, 0.40f, 1f)
+                                        : new Color(1f, 0.86f, 0.32f, 1f),
+                                    stationNeedsRig && !isBoarding ? 2.8f : (isBoarding ? 2.6f : 2.4f));
                                 Audio?.PlayUiClick();
                             }
                         }

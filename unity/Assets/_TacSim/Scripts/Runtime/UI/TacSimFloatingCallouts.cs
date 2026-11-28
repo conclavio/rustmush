@@ -94,6 +94,8 @@ namespace TacSim.UI
             string stepTag = guidedStep > 0 ? $" [STEP {guidedStep}/7]" : string.Empty;
             switch (kind)
             {
+                case "recover_rig":
+                    return $"RECOVER RIG FIRST [!]{stepTag}: {label} (+tv/1 recover go)";
                 case "ready":
                     return $"READY TO TURN IN [?]{stepTag}: {label}";
                 case "checkpoint":

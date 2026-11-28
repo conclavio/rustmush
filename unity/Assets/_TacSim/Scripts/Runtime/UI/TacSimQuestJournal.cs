@@ -400,6 +400,7 @@ namespace TacSim.UI
         private TacSimTradeAndShipState _boundTradeState;
         private readonly HashSet<string> _seenActiveKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, (string title, bool allowRestart, string giverName)> _seenActiveMeta = new Dictionary<string, (string, bool, string)>(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenRecoverRigKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenReadyKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCheckpointKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -433,6 +434,45 @@ namespace TacSim.UI
             RefreshJournalBody();
             if (IsQuestDialogOpen)
                 RefreshQuestDialogUi();
+
+            if (!_hasHydratedPanel || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                return;
+
+            List<(string title, int step)> deferredReady = null;
+            for (int i = 0; i < LatestPanel.Active.Count; i++)
+            {
+                var a = LatestPanel.Active[i];
+                if (a == null || string.IsNullOrEmpty(a.Key)) continue;
+                bool needsRec = TryGetQuestHoldReadinessSummary(a, out string holdSum, out _) &&
+                                IsRecoverRigFirst(holdSum);
+                if (needsRec)
+                {
+                    _seenRecoverRigKeys.Add(a.Key);
+                }
+                else
+                {
+                    _seenRecoverRigKeys.Remove(a.Key);
+                    if ((a.ReadyToFinish || a.CanFinishNow) && !_seenReadyKeys.Contains(a.Key))
+                    {
+                        _seenReadyKeys.Add(a.Key);
+                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
+                            ? (!string.IsNullOrEmpty(a.NextRoomName)
+                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
+                                : $"{a.Title} -> {a.TurnInName}")
+                            : a.Title;
+                        deferredReady ??= new List<(string, int)>(2);
+                        deferredReady.Add((readyLabel, GuidedStepNumber(a.Key)));
+                    }
+                }
+            }
+            if (deferredReady != null)
+            {
+                for (int i = 0; i < deferredReady.Count; i++)
+                {
+                    LastMilestoneStep = deferredReady[i].step;
+                    OnQuestMilestoneReached?.Invoke("ready", deferredReady[i].title);
+                }
+            }
         }
 
         public string JournalBodySnapshot => _bodyText != null ? _bodyText.text : string.Empty;
@@ -1480,13 +1520,21 @@ namespace TacSim.UI
                     var a = panel.Active[i];
                     if (string.IsNullOrEmpty(a.Key)) continue;
                     bool wasActive = _seenActiveKeys.Contains(a.Key);
-                    bool isReady = a.ReadyToFinish || a.CanFinishNow;
+                    bool needsRec = TryGetQuestHoldReadinessSummary(a, out string mHold, out _) &&
+                                    IsRecoverRigFirst(mHold);
+                    bool isReady = (a.ReadyToFinish || a.CanFinishNow) && !needsRec;
                     bool becameReady = isReady && !_seenReadyKeys.Contains(a.Key);
+                    bool becameRecover = needsRec && !_seenRecoverRigKeys.Contains(a.Key);
                     int activeStep = GuidedStepNumber(a.Key);
                     if (!wasActive)
                     {
                         milestones ??= new List<(string, string, int, string)>(4);
                         milestones.Add(("accepted", a.Title, activeStep, string.Empty));
+                    }
+                    else if (becameRecover)
+                    {
+                        milestones ??= new List<(string, string, int, string)>(4);
+                        milestones.Add(("recover_rig", a.Title, activeStep, string.Empty));
                     }
                     else if (!becameReady && a.Checkpoints != null)
                     {
@@ -1546,6 +1594,7 @@ namespace TacSim.UI
             _hasHydratedPanel = true;
             _seenActiveKeys.Clear();
             _seenActiveMeta.Clear();
+            _seenRecoverRigKeys.Clear();
             _seenReadyKeys.Clear();
             _seenCheckpointKeys.Clear();
             for (int i = 0; i < panel.Active.Count; i++)
@@ -1554,7 +1603,11 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(a.Key)) continue;
                 _seenActiveKeys.Add(a.Key);
                 _seenActiveMeta[a.Key] = (a.Title ?? string.Empty, a.AllowRestart, a.GiverName ?? string.Empty);
-                if (a.ReadyToFinish || a.CanFinishNow)
+                bool needsRec = TryGetQuestHoldReadinessSummary(a, out string sHold, out _) &&
+                                IsRecoverRigFirst(sHold);
+                if (needsRec)
+                    _seenRecoverRigKeys.Add(a.Key);
+                else if (a.ReadyToFinish || a.CanFinishNow)
                     _seenReadyKeys.Add(a.Key);
                 if (a.Checkpoints != null)
                 {
@@ -2411,6 +2464,7 @@ namespace TacSim.UI
             _hasHydratedPanel = false;
             _seenActiveKeys.Clear();
             _seenActiveMeta.Clear();
+            _seenRecoverRigKeys.Clear();
             _seenReadyKeys.Clear();
             _seenCheckpointKeys.Clear();
             _seenCompletedKeys.Clear();

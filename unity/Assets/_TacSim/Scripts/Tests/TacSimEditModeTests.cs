@@ -20459,5 +20459,102 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void QuestMilestones_DeferStep6ReadyUntilOreStowedAndFormatRecoverRigCallout()
+        {
+            var rootGo = new UnityEngine.GameObject("QuestMilestonesStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                var fired = new List<(string kind, string title, int step)>();
+                hud.QuestJournal.OnQuestMilestoneReached += (k, t) =>
+                    fired.Add((k, t, hud.QuestJournal.LastMilestoneStep));
+
+                Assert.AreEqual(
+                    "RECOVER RIG FIRST [!] [STEP 6/7]: PROSPECT THE SURFACE (+tv/1 recover go)",
+                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout("recover_rig", "Prospect the Surface", 6));
+
+                // 1. Hydrate with empty hold & Step 6 active (unmined) -> zero milestones
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_room_name"": ""Exchange Hall"",
+                        ""ready_to_finish"": false,
+                        ""can_finish_now"": false,
+                        ""checkpoints"": [
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": false, ""live_ready"": false }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.AreEqual(0, fired.Count);
+
+                // 2. Mine completes + ReadyToFinish/CanFinishNow flip while 0t ore stowed -> recover_rig, NOT ready
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_room_name"": ""Exchange Hall"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""checkpoints"": [
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.AreEqual(1, fired.Count);
+                Assert.AreEqual("recover_rig", fired[0].kind);
+                Assert.AreEqual(6, fired[0].step);
+
+                // 3. Live port.trade stows 1t carbon_ore -> deferred ready milestone fires immediately
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual(2, fired.Count);
+                Assert.AreEqual("ready", fired[1].kind);
+                Assert.AreEqual(6, fired[1].step);
+                StringAssert.Contains("Rosalind Qureshi-Mbeki (Exchange Hall)", fired[1].title);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
