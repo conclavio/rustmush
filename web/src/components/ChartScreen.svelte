@@ -202,8 +202,18 @@
   {:else}
     <h2>{heading}</h2>
     {#if questDest || (questMining && !questMining.mineDone)}
-      <div class="quest-dest-banner" class:arrived={arrivedAtDest} role="status" aria-label="active quest destination">
-        <span class="qbadge" class:arrived={arrivedAtDest || oreHoldReady}>
+      <div
+        class="quest-dest-banner"
+        class:arrived={!needsRigRecovery && (arrivedAtDest || oreHoldReady)}
+        class:recover={needsRigRecovery}
+        role="status"
+        aria-label="active quest destination"
+      >
+        <span
+          class="qbadge"
+          class:arrived={!needsRigRecovery && (arrivedAtDest || oreHoldReady)}
+          class:recover={needsRigRecovery}
+        >
           {#if needsRigRecovery}[RECOVER RIG FIRST]{:else if arrivedAtDest}[QUEST ARRIVED]{:else if oreHoldReady}[ORE HOLD READY]{:else}[QUEST]{/if}{#if questStepNo !== null}{" "}Step {questStepNo}/7{/if}
         </span>
         {#if needsRigRecovery}
@@ -229,7 +239,7 @@
           {#if needsRigRecovery}
             <button
               type="button"
-              class="qplan-btn"
+              class="qplan-btn recover"
               onclick={() => app.focusComposer?.("+tv/1 recover go")}
             >
               Recover Rig (+tv/1 recover go)
@@ -547,8 +557,24 @@
     border-color: rgba(52, 211, 153, 0.7);
     background: rgba(16, 74, 52, 0.35);
   }
+  .quest-dest-banner.recover {
+    border-color: rgba(248, 113, 113, 0.78);
+    background: rgba(127, 29, 29, 0.42);
+    color: #fecaca;
+  }
   .qbadge.arrived {
     color: #6ee7b7;
+  }
+  .qbadge.recover {
+    color: #f87171;
+  }
+  .qplan-btn.recover {
+    border-color: #f87171;
+    background: rgba(185, 28, 28, 0.48);
+    color: #fecaca;
+  }
+  .qplan-btn.recover:hover {
+    background: rgba(220, 38, 38, 0.62);
   }
   .qpreflight {
     font-family: var(--mono, monospace);
