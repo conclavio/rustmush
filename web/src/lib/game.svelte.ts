@@ -1316,6 +1316,7 @@ export class GameApp {
         const ts = Date.now();
         for (const m of milestones) {
           this.notifications.fromQuestMilestone(m.kind, m.title, ts, {
+            step: m.step,
             detail: m.detail,
             tourAllDone: m.tourAllDone,
             restartable: m.restartable,

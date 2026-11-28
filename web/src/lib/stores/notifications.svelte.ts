@@ -109,6 +109,7 @@ export class NotificationStore {
     title: string,
     ts: number,
     opts?: {
+      step?: number;
       detail?: string;
       tourAllDone?: boolean;
       restartable?: boolean;
@@ -118,6 +119,7 @@ export class NotificationStore {
     },
   ): Notification | null {
     const label = title.trim() || "Quest";
+    const stepTag = opts?.step && opts.step > 0 ? ` [Step ${opts.step}/7]` : "";
     const detail = opts?.detail?.trim() || "";
     const nextStepHint = opts?.nextStepHint?.trim() || "";
     const turnInHint = opts?.turnInHint?.trim() || "";
@@ -127,23 +129,23 @@ export class NotificationStore {
         ? opts?.tourAllDone
           ? `★ Corridor Captain (7/7) — Guided Tour Complete: ${label} · Try +market/jobs`
           : nextStepHint
-            ? `Quest Completed: ${label} · ${nextStepHint}`
-            : `Quest Completed: ${label}`
+            ? `Quest Completed${stepTag}: ${label} · ${nextStepHint}`
+            : `Quest Completed${stepTag}: ${label}`
         : kind === "ready"
           ? turnInHint
-            ? `Ready to Turn In [?]: ${label} → ${turnInHint}`
-            : `Ready to Turn In [?]: ${label}`
+            ? `Ready to Turn In [?]${stepTag}: ${label} → ${turnInHint}`
+            : `Ready to Turn In [?]${stepTag}: ${label}`
           : kind === "checkpoint"
             ? detail
-              ? `Objective Complete: ${detail}`
-              : `Objective Updated: ${label}`
+              ? `Objective Complete${stepTag}: ${detail}`
+              : `Objective Updated${stepTag}: ${label}`
             : kind === "abandoned"
               ? restartHint
-                ? `Quest Abandoned (restart with ${restartHint}): ${label}`
+                ? `Quest Abandoned${stepTag} (restart with ${restartHint}): ${label}`
                 : opts?.restartable
-                  ? `Quest Abandoned (restartable anytime): ${label}`
-                  : `Quest Abandoned: ${label}`
-              : `Quest Accepted: ${label}`;
+                  ? `Quest Abandoned${stepTag} (restartable anytime): ${label}`
+                  : `Quest Abandoned${stepTag}: ${label}`
+              : `Quest Accepted${stepTag}: ${label}`;
     const action =
       kind === "completed" && opts?.tourAllDone
         ? { label: "Jobs Board", prefill: "+market/jobs" }

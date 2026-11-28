@@ -1415,6 +1415,7 @@ describe("QuestsStore", () => {
         key: GUIDED_TOUR_KEYS[1],
         title: "Stock the Locker and Tanks",
         detail: "Buy 10 provisions",
+        step: 2,
       },
     ]);
 
@@ -1429,6 +1430,7 @@ describe("QuestsStore", () => {
         kind: "abandoned",
         key: GUIDED_TOUR_KEYS[1],
         title: "Stock the Locker and Tanks",
+        step: 2,
         restartable: true,
         restartHint: "Ilse Oduya-Brandt in Registry & Co-op Desk",
       },
@@ -1468,6 +1470,7 @@ describe("QuestsStore", () => {
         kind: "ready",
         key: GUIDED_TOUR_KEYS[4],
         title: "Refit the Dray for Surface Mining",
+        step: 5,
         turnInHint: "Rosalind Qureshi-Mbeki (Exchange Hall)",
       },
     ]);
@@ -1491,6 +1494,7 @@ describe("QuestsStore", () => {
         kind: "completed",
         key: GUIDED_TOUR_KEYS[4],
         title: "Refit the Dray for Surface Mining",
+        step: 5,
         nextStepHint: "Next (6/7): Speak with Rosalind Qureshi-Mbeki here",
       },
     ]);
@@ -1520,6 +1524,7 @@ describe("QuestsStore", () => {
         kind: "completed",
         key: GUIDED_TOUR_KEYS[6],
         title: "Deliver Your Mined Ore to Market",
+        step: 7,
         tourAllDone: true,
       },
     ]);

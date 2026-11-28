@@ -624,6 +624,7 @@ export interface QuestMilestone {
   kind: "accepted" | "checkpoint" | "ready" | "completed" | "abandoned";
   key: string;
   title: string;
+  step?: number;
   detail?: string;
   tourAllDone?: boolean;
   restartable?: boolean;
@@ -1733,6 +1734,7 @@ export class QuestsStore {
             kind: "completed",
             key: c.key,
             title: c.title,
+            ...(completedIdx >= 0 ? { step: completedIdx + 1 } : {}),
             ...(isMasteryCompletion ? { tourAllDone: true } : {}),
             ...(nextStepHint ? { nextStepHint } : {}),
           });
@@ -1741,6 +1743,7 @@ export class QuestsStore {
       for (const [prevKey, prevMeta] of this.#seenActiveMeta) {
         if (!nextActiveKeys.has(prevKey) && !nextCompletedKeys.has(prevKey)) {
           const guidedMeta = GUIDED_TOUR_ROADMAP_META.find((m) => m.key === prevKey);
+          const abandonedIdx = GUIDED_TOUR_KEYS.indexOf(prevKey);
           const restartHint =
             prevMeta.allowRestart || Boolean(guidedMeta)
               ? guidedMeta
@@ -1751,6 +1754,7 @@ export class QuestsStore {
             kind: "abandoned",
             key: prevKey,
             title: prevMeta.title,
+            ...(abandonedIdx >= 0 ? { step: abandonedIdx + 1 } : {}),
             restartable: prevMeta.allowRestart || Boolean(guidedMeta),
             ...(restartHint ? { restartHint } : {}),
           });
@@ -1758,9 +1762,11 @@ export class QuestsStore {
       }
       for (const a of nextActive) {
         if (!a.key) continue;
+        const activeIdx = GUIDED_TOUR_KEYS.indexOf(a.key);
+        const stepField = activeIdx >= 0 ? { step: activeIdx + 1 } : {};
         const isReady = a.readyToFinish || a.canFinishNow;
         if (!this.#seenActive.has(a.key)) {
-          milestones.push({ kind: "accepted", key: a.key, title: a.title });
+          milestones.push({ kind: "accepted", key: a.key, title: a.title, ...stepField });
         } else if (isReady && !this.#seenReady.has(a.key)) {
           const turnInHint = a.turnInName
             ? a.nextRoomName
@@ -1771,6 +1777,7 @@ export class QuestsStore {
             kind: "ready",
             key: a.key,
             title: a.title,
+            ...stepField,
             ...(turnInHint ? { turnInHint } : {}),
           });
         } else {
@@ -1782,6 +1789,7 @@ export class QuestsStore {
                 kind: "checkpoint",
                 key: a.key,
                 title: a.title,
+                ...stepField,
                 detail: cp.title,
               });
             }

@@ -178,7 +178,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       turnInName: "Ilse Oduya-Brandt",
     });
     expect(store.applyFrame({ schema: 1, active: [s1Active], available: [], completed })).toEqual([
-      { kind: "accepted", key: GUIDED_TOUR_KEYS[0], title: defs[0]!.title },
+      { kind: "accepted", key: GUIDED_TOUR_KEYS[0], title: defs[0]!.title, step: 1 },
     ]);
     expect(extractQuestSuggestedAction(store.trackedQuest)?.command).toContain("+coop/enroll");
 
@@ -188,6 +188,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         kind: "abandoned",
         key: GUIDED_TOUR_KEYS[0],
         title: defs[0]!.title,
+        step: 1,
         restartable: true,
         restartHint: "Maren Halvorsen in Port Watch Arrivals",
       },
@@ -202,6 +203,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         kind: "completed",
         key: GUIDED_TOUR_KEYS[0],
         title: defs[0]!.title,
+        step: 1,
         nextStepHint: "Next (2/7): Ilse Oduya-Brandt in Registry & Co-op Desk",
       },
     ]);
@@ -218,6 +220,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
         kind: "abandoned",
         key: GUIDED_TOUR_KEYS[1],
         title: defs[1]!.title,
+        step: 2,
         restartable: true,
         restartHint: "Ilse Oduya-Brandt in Registry & Co-op Desk",
       },
@@ -433,7 +436,7 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     completed.push({ key: GUIDED_TOUR_KEYS[6]!, title: defs[6]!.title });
     const finalMilestones = store.applyFrame({ schema: 1, active: [], available: [], completed });
     expect(finalMilestones).toEqual([
-      { kind: "completed", key: GUIDED_TOUR_KEYS[6], title: defs[6]!.title, tourAllDone: true },
+      { kind: "completed", key: GUIDED_TOUR_KEYS[6], title: defs[6]!.title, step: 7, tourAllDone: true },
     ]);
     expect(store.guidedTourProgress).toMatchObject({ completed: 7, total: 7, allDone: true });
     expect(store.nextGuidedOffer).toBeNull();
