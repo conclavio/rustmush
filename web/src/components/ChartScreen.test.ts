@@ -377,18 +377,24 @@ describe("ChartScreen quest destination guidance", () => {
     const r3 = render(ChartScreen, { props: { app } });
     const bRecover = await screen.findByRole("status", { name: "active quest destination" });
     expect(bRecover.textContent).toContain("[RECOVER RIG FIRST] Step 6/7");
+    expect(bRecover.classList.contains("recover")).toBe(true);
+    expect(bRecover.classList.contains("arrived")).toBe(false);
     expect(screen.queryByRole("button", { name: "Plan +ship/plan ceres" })).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i }));
+    const recBtn = screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i });
+    expect(recBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(recBtn);
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     r3.unmount();
 
-    // 3. Rig recovered (1t carbon_ore stowed) -> [ORE HOLD READY] Return to: Ceres Freeport + Plan +ship/plan ceres
+    // 3. Rig recovered (1t carbon_ore stowed) -> emerald .arrived [ORE HOLD READY] Return to: Ceres Freeport + Plan +ship/plan ceres
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
     render(ChartScreen, { props: { app } });
     const bReady = await screen.findByRole("status", { name: "active quest destination" });
     expect(bReady.textContent).toContain("[ORE HOLD READY] Step 6/7");
+    expect(bReady.classList.contains("arrived")).toBe(true);
+    expect(bReady.classList.contains("recover")).toBe(false);
     expect(bReady.textContent).toContain("Return to: Ceres Freeport");
     await fireEvent.click(screen.getByRole("button", { name: "Plan +ship/plan ceres" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
