@@ -118,6 +118,17 @@ describe("NotificationStore", () => {
     expect(ti.action).toEqual({ label: "Quests", prefill: "/quests" });
     expect(s.toasts).toHaveLength(3);
     expect(s.list).toHaveLength(4);
+
+    // Guided step badges and Step 6 Vehicle Bay rig-recovery arrival toast
+    const gObj = s.fromQuestArrival("Exchange Hall", false, 800, undefined, false, { step: 3 })!;
+    expect(gObj.text[0]?.text).toBe("Quest Objective [Step 3/7]: Exchange Hall");
+    const gTurn = s.fromQuestArrival("Receiving Counter", true, 900, undefined, false, { step: 3 })!;
+    expect(gTurn.text[0]?.text).toBe("Quest Turn-In Here [Step 3/7]: Receiving Counter");
+    const gBoard = s.fromQuestArrival("Visiting Berth Gallery", false, 1000, undefined, true, { step: 3 })!;
+    expect(gBoard.text[0]?.text).toBe("Board Ship Here [Step 3/7]: Visiting Berth Gallery (+ship/board)");
+    const gBay = s.fromQuestArrival("Vehicle Bay", false, 1100, undefined, false, { step: 6, recoverRig: true })!;
+    expect(gBay.text[0]?.text).toBe("Recover Rig Here [Step 6/7]: Vehicle Bay (+tv/1 recover go)");
+    expect(gBay.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 
   it("fromQuestMilestone formats checkpoint, restartable abandon, and 7/7 Corridor Captain mastery toasts", () => {

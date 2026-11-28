@@ -160,30 +160,36 @@ export class NotificationStore {
     });
   }
 
-  /** Surface arrival at a tracked quest's station objective, boarding berth, turn-in room, or between-steps next guided giver room in the unified toast tray. */
+  /** Surface arrival at a tracked quest's station objective, boarding berth, turn-in room, ship rig-recovery bay, or between-steps next guided giver room in the unified toast tray. */
   fromQuestArrival(
     roomName: string,
     isTurnIn: boolean,
     ts: number,
     nextGuided?: { step: number; giverLabel: string },
     isBoarding = false,
+    opts?: { step?: number; recoverRig?: boolean },
   ): Notification | null {
     const label = roomName.trim() || "Objective Room";
+    const stepTag = opts?.step && opts.step > 0 ? ` [Step ${opts.step}/7]` : "";
     const text = nextGuided
       ? `Next Guided Step (${nextGuided.step}/7) [!]: Speak with ${nextGuided.giverLabel} in ${label}`
-      : isBoarding
-        ? `Board Ship Here: ${label} (+ship/board)`
-        : isTurnIn
-          ? `Quest Turn-In Here: ${label}`
-          : `Quest Objective: ${label}`;
+      : opts?.recoverRig
+        ? `Recover Rig Here${stepTag}: ${label} (+tv/1 recover go)`
+        : isBoarding
+          ? `Board Ship Here${stepTag}: ${label} (+ship/board)`
+          : isTurnIn
+            ? `Quest Turn-In Here${stepTag}: ${label}`
+            : `Quest Objective${stepTag}: ${label}`;
     return this.add({
       serverId: this.#nextQuestNoticeId--,
       severity: "info",
       category: "quest",
       text: [{ text, tag: null }],
-      action: isBoarding
-        ? { label: "Board Ship", prefill: "+ship/board" }
-        : { label: "Quests", prefill: "/quests" },
+      action: opts?.recoverRig
+        ? { label: "Recover Rig", prefill: "+tv/1 recover go" }
+        : isBoarding
+          ? { label: "Board Ship", prefill: "+ship/board" }
+          : { label: "Quests", prefill: "/quests" },
       ts,
     });
   }

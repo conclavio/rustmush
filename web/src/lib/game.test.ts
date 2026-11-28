@@ -3169,9 +3169,9 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     const afterExch = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterExch).toHaveLength(1);
-    expect(afterExch[0]?.text[0]?.text).toBe("Quest Objective: Exchange Hall");
+    expect(afterExch[0]?.text[0]?.text).toBe("Quest Objective [Step 3/7]: Exchange Hall");
 
-    // 2. Load 5/5t metals and walk to Berth Gallery -> emits Board Ship arrival toast with +ship/board prefill
+    // 2. Load 5/5t metals and walk to Berth Gallery -> emits Board Ship arrival toast with [Step 3/7] and +ship/board prefill
     app.tacsim.trade.stowage = {
       ...app.tacsim.trade.stowage,
       cargoKg: 5000,
@@ -3192,8 +3192,65 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     const afterBerth = app.notifications.list.filter((n) => n.category === "quest");
     expect(afterBerth).toHaveLength(2);
-    expect(afterBerth[0]?.text[0]?.text).toBe("Board Ship Here: Visiting Berth Gallery (+ship/board)");
+    expect(afterBerth[0]?.text[0]?.text).toBe(
+      "Board Ship Here [Step 3/7]: Visiting Berth Gallery (+ship/board)",
+    );
     expect(afterBerth[0]?.action).toEqual({ label: "Board Ship", prefill: "+ship/board" });
+
+    // 3. Step 6 post-mine with 0t ore stowed: entering Vehicle Bay aboard a Dray-P emits Recover Rig arrival toast with +tv/1 recover go prefill
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          ready_to_finish: true,
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan site", instructions: "+tv/1 scan go", checked: true, live_ready: true },
+            { id: "sound_pocket", title: "Sound pocket", instructions: "+tv/1 sound go", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "+tv/1 mine go", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.stowage = {
+      ...app.tacsim.trade.stowage,
+      cargoKg: 0,
+      propellantKg: 10_000,
+      provisionsCrewDays: 10,
+      cargoLines: [],
+    };
+    ws.deliver(
+      env(14, {
+        t: "room",
+        d: {
+          id: "#41",
+          name: "Vehicle Bay",
+          desc: [{ text: "Prospector vehicle bay." }],
+          exits: [],
+          contents: [],
+          ambient: {
+            tacsim: {
+              mode: "interior",
+              room: "bay",
+              hull_name: "SS Prospector",
+              unit: "dray_p",
+              settled_pad: true,
+            },
+          },
+        },
+      } as OutputEvent),
+    );
+    const afterBay = app.notifications.list.filter((n) => n.category === "quest");
+    expect(afterBay).toHaveLength(3);
+    expect(afterBay[0]?.text[0]?.text).toBe(
+      "Recover Rig Here [Step 6/7]: Vehicle Bay (+tv/1 recover go)",
+    );
+    expect(afterBay[0]?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
   });
 
   it("command palette surfaces non-tracked ready turn-ins first and 1-click accept shortcuts for room offers", () => {

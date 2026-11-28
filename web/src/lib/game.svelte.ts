@@ -941,10 +941,15 @@ export class GameApp {
           : null;
       const atlasEntry = typeof atlas?.["entry"] === "string" ? atlas["entry"] : "";
       const tracked = this.quests.trackedQuest;
+      const trackedStepIdx = tracked ? GUIDED_TOUR_KEYS.indexOf(tracked.key) : -1;
+      const trackedStep = trackedStepIdx >= 0 ? trackedStepIdx + 1 : undefined;
       const liveStowage =
         this.tacsim.ambient?.ownStowage ??
         this.tacsim.ambient?.stowage ??
         (this.tacsim.trade?.hullId ? this.tacsim.trade.stowage : null);
+      const needsRigRecovery = tracked
+        ? formatQuestHoldReadinessSummary(tracked, liveStowage)?.tag === "[RECOVER RIG FIRST]"
+        : false;
       const objRoom =
         resolveStowageObjectiveRoom(this.quests.active, this.quests.trackedKey, liveStowage) ||
         tracked?.nextRoomEntry ||
@@ -962,11 +967,24 @@ export class GameApp {
       if (atlasEntry && resolvedRoom && atlasEntry.toLowerCase() === resolvedRoom.toLowerCase()) {
         this.notifications.fromQuestArrival(
           view.name,
-          Boolean(tracked?.readyToFinish || tracked?.canFinishNow),
+          Boolean(tracked?.canFinishNow || (tracked?.readyToFinish && !needsRigRecovery)),
           ts,
           undefined,
           Boolean(localTarget?.isBoardingTarget),
+          { step: trackedStep },
         );
+        tacsimAudio.play("ui_chime");
+      } else if (
+        !atlasEntry &&
+        tracked &&
+        this.tacsim.isAboardShip &&
+        needsRigRecovery &&
+        this.tacsim.serverShipCompartment === "bay"
+      ) {
+        this.notifications.fromQuestArrival(view.name, false, ts, undefined, false, {
+          step: trackedStep,
+          recoverRig: true,
+        });
         tacsimAudio.play("ui_chime");
       } else if (atlasEntry && !tracked) {
         const nextOffer = this.quests.nextGuidedOffer;
