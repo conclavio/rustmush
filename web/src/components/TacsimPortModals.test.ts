@@ -2446,4 +2446,49 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
     v2.unmount();
   });
+
+  it("shows Stow/mine carbon ore recovery CTAs instead of misleading Buy carbon ore in Sailing Plan when Step 7 has 0t ore stowed", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Check +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Stow/mine carbon ore (+tv/1 recover go or +chart/ground) before undocking");
+    expect(strip.textContent).not.toContain("Buy carbon ore before undocking");
+    await fireEvent.click(screen.getByRole("button", { name: "Recover Rig (+tv/1 recover go)" }));
+    expect(onCmd).toHaveBeenCalledWith("+tv/1 recover go");
+    await fireEvent.click(screen.getByRole("button", { name: "Ground Chart (+chart/ground)" }));
+    expect(onCmd).toHaveBeenCalledWith("+chart/ground");
+  });
 });

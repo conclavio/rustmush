@@ -665,6 +665,7 @@ describe("QuestsStore", () => {
       provisionsDays: 0,
       provisionsOk: false,
       cargoRequired: true,
+      cargoNeedsBuy: true,
       cargoLabel: "metals",
       cargoQty: 3,
       cargoTarget: 5,
@@ -1784,5 +1785,47 @@ describe("QuestsStore", () => {
     // 4. Stocked at Ceres -> no restock needed; aboard routes cleanly to bridge
     expect(resolveOriginPortRestockNeed([], null, stocked, "ceres", next)).toBeNull();
     expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, stocked)).toBe("bridge");
+  });
+
+  it("guards Step 7 sell-only carbon_ore delivery when 0t ore is stowed instead of suggesting premature Stickney departure", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell at least 1 tonne of carbon ore at Stickney Yards",
+              instructions: "Check +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    const emptyHold = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+    const oreStowed = {
+      cargoKg: 1000,
+      propellantKg: 12_000,
+      provisionsCrewDays: 10,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+
+    expect(extractQuestSuggestedAction(store.trackedQuest, emptyHold, "ceres")).toEqual({
+      label: "Recover Rig / Load Ore (+tv/1 recover go)",
+      command: "+tv/1 recover go",
+    });
+    expect(extractQuestSuggestedAction(store.trackedQuest, oreStowed, "ceres")).toEqual({
+      label: "Plan Stickney Yards",
+      command: "+ship/plan stickney",
+    });
   });
 });

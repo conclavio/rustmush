@@ -313,7 +313,22 @@
               </button>
             {/if}
             {#if chartPreflight && !chartPreflight.ready}
-              {#if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+              {#if !chartPreflight.cargoOk && !chartPreflight.cargoNeedsBuy}
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                >
+                  Recover Rig (+tv/1 recover go)
+                </button>
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+chart/ground")}
+                >
+                  Ground Chart (+chart/ground)
+                </button>
+              {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
                 <button
                   type="button"
                   class="qground-btn"

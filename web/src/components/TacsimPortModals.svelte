@@ -1685,12 +1685,30 @@
                     </span>
                   {/if}
                   {#if !sailingPreflight.ready}
-                    {#if !sailingPreflight.cargoOk}
+                    {#if !sailingPreflight.cargoOk && !sailingPreflight.cargoNeedsBuy}
+                      <span class="muted">
+                        · Stow/mine {sailingPreflight.cargoLabel} (+tv/1 recover go or +chart/ground) before undocking
+                      </span>
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => onCmd("+tv/1 recover go")}
+                      >
+                        Recover Rig (+tv/1 recover go)
+                      </button>
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => onCmd("+chart/ground")}
+                      >
+                        Ground Chart (+chart/ground)
+                      </button>
+                    {:else if !sailingPreflight.cargoOk}
                       <span class="muted">· Buy {sailingPreflight.cargoLabel} before undocking</span>
                     {:else if sailingRestockNeed}
                       <span class="muted">· Restock {sailingRestockNeed.commoditySlug} at {sailingRestockNeed.roomName}</span>
                     {/if}
-                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad && (sailingPreflight.cargoOk || sailingPreflight.cargoNeedsBuy)}
                       <button
                         type="button"
                         class="qbtn-gold"

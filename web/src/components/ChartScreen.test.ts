@@ -523,4 +523,49 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(leaveBtn);
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
+
+  it("shows Recover Rig & Ground Chart buttons instead of Buy carbon ore on Sky Chart when Step 7 has 0t carbon_ore stowed", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Check +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const emptyHold = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: { port: "ceres", settledPad: false, ownStowage: emptyHold },
+        trade: { hullId: "#99", hullPort: "ceres", stowage: emptyHold },
+      },
+      focusComposer,
+    } as unknown as GameApp;
+
+    render(ChartScreen, { props: { app } });
+    expect(screen.queryByRole("button", { name: /Buy carbon ore/i })).toBeNull();
+    await fireEvent.click(await screen.findByRole("button", { name: "Recover Rig (+tv/1 recover go)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+    await fireEvent.click(await screen.findByRole("button", { name: "Ground Chart (+chart/ground)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+chart/ground");
+  });
 });

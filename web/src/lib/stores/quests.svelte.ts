@@ -433,6 +433,7 @@ export interface QuestSailingPreflightReadiness {
   provisionsDays: number;
   provisionsOk: boolean;
   cargoRequired: boolean;
+  cargoNeedsBuy: boolean;
   cargoLabel: string;
   cargoQty: number;
   cargoTarget: number;
@@ -459,12 +460,14 @@ export function evaluateSailingPreflightReadiness(
   const provisionsOk = stowage.provisionsCrewDays > 0;
 
   let cargoRequired = false;
+  let cargoNeedsBuy = false;
   let cargoLabel = "";
   let cargoQty = 0;
   let cargoTarget = 0;
   let cargoOk = true;
   if (need && need.commoditySlug !== "propellant" && need.commoditySlug !== "provisions") {
     cargoRequired = true;
+    cargoNeedsBuy = need.wantsBuy;
     cargoLabel = need.commoditySlug.replaceAll("_", " ");
     cargoTarget = Math.max(1, need.targetQuantity);
     for (const line of stowage.cargoLines) {
@@ -484,6 +487,7 @@ export function evaluateSailingPreflightReadiness(
     provisionsDays,
     provisionsOk,
     cargoRequired,
+    cargoNeedsBuy,
     cargoLabel,
     cargoQty,
     cargoTarget,
@@ -1212,6 +1216,30 @@ export function extractQuestSuggestedAction(
   ) {
     return { label: "Buy Cargo (+market/list)", command: "+market/list" };
   }
+  const dest = extractActiveDestinationPort([quest], quest.key);
+  if (stowage && dest) {
+    const sellOnlyNeed = extractActiveTradeNeed([quest], quest.key);
+    if (
+      sellOnlyNeed &&
+      sellOnlyNeed.wantsSell &&
+      !sellOnlyNeed.wantsBuy &&
+      sellOnlyNeed.commoditySlug === "carbon_ore"
+    ) {
+      const portNorm = normalizeOriginRestockPort(currentPort);
+      const alreadyAtDest = portNorm !== null && portNorm === dest.portId;
+      const holdCheck = evaluateQuestStowageReadiness(sellOnlyNeed, {
+        propellantKg: stowage.propellantKg,
+        provisionsCrewDays: stowage.provisionsCrewDays,
+        cargoLines: stowage.cargoLines ?? [],
+      });
+      if (!alreadyAtDest && holdCheck && !holdCheck.ready) {
+        return {
+          label: "Recover Rig / Load Ore (+tv/1 recover go)",
+          command: "+tv/1 recover go",
+        };
+      }
+    }
+  }
   if (stowage && currentPort) {
     const restock = resolveOriginPortRestockNeed([quest], quest.key, stowage, currentPort);
     if (restock) {
@@ -1224,7 +1252,6 @@ export function extractQuestSuggestedAction(
       };
     }
   }
-  const dest = extractActiveDestinationPort([quest], quest.key);
   if (dest) {
     return { label: `Plan ${dest.portLabel}`, command: `+ship/plan ${dest.portId}` };
   }
