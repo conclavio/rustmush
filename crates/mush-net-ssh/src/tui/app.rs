@@ -5461,6 +5461,13 @@ impl TuiApp {
             }
         }
 
+        let palette_port = if self.port_walk.settled_pad() {
+            None
+        } else {
+            self.port_walk
+                .docked_port_slug()
+                .or_else(|| self.port_walk.current_port_slug())
+        };
         let quest_readiness_tag = |q: &super::quests::ActiveQuest| -> Option<&'static str> {
             let st = stowage.as_ref()?;
             if let Some((hold_line, _)) = QuestsSnapshot::hold_readiness_line_for(q, st) {
@@ -5477,7 +5484,9 @@ impl TuiApp {
             if q.can_finish_now {
                 return None;
             }
-            if let Some((_, pf_ready)) = QuestsSnapshot::preflight_readiness_line_for(q, st) {
+            if let Some((_, pf_ready)) =
+                QuestsSnapshot::preflight_readiness_line_for_port(q, st, palette_port)
+            {
                 return Some(if pf_ready {
                     "[PRE-FLIGHT OK]"
                 } else {

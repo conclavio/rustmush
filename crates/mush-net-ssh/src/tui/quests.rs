@@ -2158,6 +2158,17 @@ impl QuestsSnapshot {
         q: &ActiveQuest,
         stowage: &QuestStowageTelemetry,
     ) -> Option<(String, bool)> {
+        Self::preflight_readiness_line_for_port(q, stowage, None)
+    }
+
+    /// Port-aware pre-flight readiness line (Steps 3, 4, 7 cross-port hauls plus pre-mine Step 6
+    /// when at a station port `ceres`/`stickney`). Appends the local restock desk when blocked.
+    #[must_use]
+    pub fn preflight_readiness_line_for_port(
+        q: &ActiveQuest,
+        stowage: &QuestStowageTelemetry,
+        current_port: Option<&str>,
+    ) -> Option<(String, bool)> {
         let single = QuestsSnapshot {
             active: vec![q.clone()],
             ..Default::default()
@@ -2168,7 +2179,25 @@ impl QuestsSnapshot {
         {
             return None;
         }
-        let dest = single.active_destination_port(Some(&q.key))?;
+        let dest_label = if let Some(dest) = single.active_destination_port(Some(&q.key)) {
+            dest.port_label
+        } else if !q.ready_to_finish
+            && !q.can_finish_now
+            && single
+                .surface_mining_status(Some(&q.key))
+                .is_some_and(|m| !m.mine_done)
+            && current_port.is_some_and(|p| {
+                let low = p.trim().to_ascii_lowercase();
+                low.contains("ceres")
+                    || low.contains("freeport")
+                    || low.contains("stickney")
+                    || low == "phobos"
+            })
+        {
+            "Ceres Landing Site".to_string()
+        } else {
+            return None;
+        };
         let fuel_t = stowage.propellant_kg.max(0) / 1000;
         let prov_d = stowage.provisions_days.max(0);
         let fuel_ok = fuel_t > 0;
@@ -2192,8 +2221,7 @@ impl QuestsSnapshot {
         if ready {
             Some((
                 format!(
-                    "[PRE-FLIGHT OK] Fuel {fuel_t}t | Provisions {prov_d}d{cargo_seg} -> {}",
-                    dest.port_label
+                    "[PRE-FLIGHT OK] Fuel {fuel_t}t | Provisions {prov_d}d{cargo_seg} -> {dest_label}"
                 ),
                 true,
             ))
@@ -2208,10 +2236,13 @@ impl QuestsSnapshot {
             } else {
                 "0d!".to_string()
             };
+            let restock_suffix = current_port
+                .and_then(|p| Self::origin_port_restock_need(q, stowage, p))
+                .map(|r| format!(" | Restock {} at {}", r.commodity_slug, r.room_name))
+                .unwrap_or_default();
             Some((
                 format!(
-                    "[CHECK BEFORE UNDOCK] Fuel {fuel_txt} | Provisions {prov_txt}{cargo_seg} -> {}",
-                    dest.port_label
+                    "[CHECK BEFORE UNDOCK] Fuel {fuel_txt} | Provisions {prov_txt}{cargo_seg} -> {dest_label}{restock_suffix}"
                 ),
                 false,
             ))
@@ -3286,7 +3317,8 @@ pub fn render_quest_tracker_lines_full(
             lines.push(Line::from(Span::styled(hold_txt, style)));
         }
         if let Some(st) = stowage
-            && let Some((pf_txt, pf_ready)) = QuestsSnapshot::preflight_readiness_line_for(q, st)
+            && let Some((pf_txt, pf_ready)) =
+                QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
         {
             let style = if pf_ready {
                 Style::default()
@@ -3648,7 +3680,8 @@ pub fn render_quest_sheet_lines_full(
         }
         if !recover_rig_first
             && let Some(st) = stowage
-            && let Some((pf_txt, pf_ready)) = QuestsSnapshot::preflight_readiness_line_for(q, st)
+            && let Some((pf_txt, pf_ready)) =
+                QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
         {
             let style = if pf_ready {
                 Style::default()
@@ -4242,7 +4275,7 @@ pub fn render_quest_overlay_full(
                 if !needs_rig_recovery
                     && let Some(st) = stowage
                     && let Some((pf_line, pf_ready)) =
-                        QuestsSnapshot::preflight_readiness_line_for(q, st)
+                        QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
                 {
                     detail_lines.push(Line::from(Span::styled(
                         pf_line,
@@ -8864,6 +8897,41 @@ mod tests {
                 Some(&stocked),
             ),
             Some("bridge")
+        );
+
+        // 5. Tracker, Sheet, and port-aware preflight line surface [CHECK BEFORE UNDOCK] + Co-op Chandlery at Ceres
+        let (pf_dry, ok_dry) =
+            QuestsSnapshot::preflight_readiness_line_for_port(q, &dry_stores, Some("ceres"))
+                .expect("step 6 dry preflight line");
+        assert!(!ok_dry);
+        assert!(
+            pf_dry.contains("[CHECK BEFORE UNDOCK]")
+                && pf_dry.contains("-> Ceres Landing Site")
+                && pf_dry.contains("Restock provisions at Co-op Chandlery"),
+            "unexpected dry preflight line: {pf_dry}"
+        );
+        // On a surface site ("commons") -> never fires pre-mine preflight warning
+        assert!(
+            QuestsSnapshot::preflight_readiness_line_for_port(q, &dry_stores, Some("commons"))
+                .is_none()
+        );
+        let (pf_ok, ok_stocked) =
+            QuestsSnapshot::preflight_readiness_line_for_port(q, &stocked, Some("ceres"))
+                .expect("step 6 stocked preflight line");
+        assert!(ok_stocked);
+        assert!(
+            pf_ok.contains("[PRE-FLIGHT OK]") && pf_ok.contains("-> Ceres Landing Site"),
+            "unexpected stocked preflight line: {pf_ok}"
+        );
+        let sheet_txt: String =
+            render_quest_sheet_lines_full(&snap, None, Some(&dry_stores), Some("ceres"))
+                .into_iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join("\n");
+        assert!(
+            sheet_txt.contains("Restock provisions at Co-op Chandlery"),
+            "expected Step 6 restock cue on Sheet:\n{sheet_txt}"
         );
     }
 }
