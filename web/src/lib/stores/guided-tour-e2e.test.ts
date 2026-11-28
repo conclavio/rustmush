@@ -420,6 +420,14 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     );
     expect(s7DryStores?.ready).toBe(false);
     expect(s7DryStores?.provisionsOk).toBe(false);
+    // Aboard ship docked at Ceres with 2t carbon_ore & 0d provisions -> routes to airlock to step ashore & restock
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, {
+        propellantKg: 12_000,
+        provisionsCrewDays: 0,
+        cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+      }),
+    ).toBe("airlock");
 
     const s7Ready = evaluateSailingPreflightReadiness(
       extractActiveDestinationPort(store.active, store.trackedKey),
@@ -431,6 +439,13 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       },
     );
     expect(s7Ready?.ready).toBe(true);
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, {
+        propellantKg: 12_000,
+        provisionsCrewDays: 15,
+        cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 2 }],
+      }),
+    ).toBe("bridge");
 
     // Complete Step 7 -> 7/7 Corridor Captain graduation milestone!
     completed.push({ key: GUIDED_TOUR_KEYS[6]!, title: defs[6]!.title });

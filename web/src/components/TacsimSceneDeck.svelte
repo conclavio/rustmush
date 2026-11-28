@@ -21,6 +21,7 @@
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
   } from "$lib/stores/quests.svelte";
@@ -396,6 +397,12 @@
     const need = app.quests ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey) : null;
     return evaluateSailingPreflightReadiness(questDest, need, liveStowage);
   });
+  const helmOriginRestock = $derived.by(() => {
+    if (!helmPreflight || helmPreflight.ready || !app.quests) return null;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
+  });
   const helmPreflightHint = $derived.by(() => {
     if (!helmPreflight) return "";
     const parts = [
@@ -404,6 +411,9 @@
     ];
     if (helmPreflight.cargoRequired) {
       parts.push(`${helmPreflight.cargoLabel} ${helmPreflight.cargoQty}/${helmPreflight.cargoTarget}`);
+    }
+    if (helmOriginRestock) {
+      parts.push(`Restock ${helmOriginRestock.commoditySlug} at ${helmOriginRestock.roomName} (+ship/leave)`);
     }
     return parts.join(" · ");
   });

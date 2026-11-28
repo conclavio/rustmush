@@ -1642,5 +1642,25 @@ describe("QuestsStore", () => {
     expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, partsNoFuel, "stickney")).toBe(
       "room.p08_exchange",
     );
+
+    // Aboard ship docked at Stickney (origin port) with 2t industrial_parts & 0d stores or 0t fuel -> airlock (+ship/leave)
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsNoStores),
+    ).toBe("airlock");
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsNoFuel),
+    ).toBe("airlock");
+    // Unrelated port (Deimos) or settled surface pad -> bridge
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "deimos", false, null, partsNoStores),
+    ).toBe("bridge");
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", true, null, partsNoStores),
+    ).toBe("bridge");
+    // Once fuel & stores are stocked -> flips cleanly to bridge!
+    const partsReady = { ...partsNoStores, provisionsCrewDays: 10, propellantKg: 10_000 };
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsReady),
+    ).toBe("bridge");
   });
 });

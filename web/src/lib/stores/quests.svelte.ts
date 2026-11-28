@@ -1492,6 +1492,9 @@ export function resolveQuestShipTargetCompartment(
           return "airlock";
         }
       }
+      if (stowage && resolveOriginPortRestockNeed(trackedOnly, tracked.key, stowage, dockedNorm)) {
+        return "airlock";
+      }
     }
   }
   if (mining) {
