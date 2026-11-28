@@ -1180,4 +1180,95 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(screen.queryByLabelText("Tracked quest prospecting prep")).toBeNull();
     r6Ready.unmount();
   });
+
+  it("guards QuestTrackerPanel Complete button and secondary ready-here pill against premature Step 6 turn-in", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#19",
+      room_name: "Exchange Hall",
+      room_markers: [],
+      available: [],
+      completed: [],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Recover rig and report back",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", instructions: "+tv/1 scan go", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", instructions: "+tv/1 sound go", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "+tv/1 mine go", checked: true, live_ready: true },
+          ],
+        },
+        {
+          key: "quest.side_patrol",
+          title: "Dockside Patrol",
+          next_room_entry: "room.c03_arrivals",
+          next_step: "Walk Arrivals",
+          ready_to_finish: false,
+          can_finish_now: false,
+          checkpoints: [{ id: "walk", title: "Walk", instructions: "Walk", checked: false, live_ready: false }],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const onCmd = vi.fn();
+    const makeApp = (cargoLines: Array<{ good: string; label: string; qty: number }>) =>
+      ({
+        quests,
+        tacsim: {
+          isAboardShip: false,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverStationRoomEntry: "room.c07_exchange",
+          stationPack: buildFallbackFreeport(),
+          ambient: {
+            ownStowage: {
+              cargoKg: cargoLines.reduce((acc, l) => acc + l.qty * 1000, 0),
+              propellantKg: 10_000,
+              provisionsCrewDays: 10,
+              cargoLines,
+            },
+          },
+        },
+        focusComposer,
+      }) as unknown as GameApp;
+
+    // 1. Tracked Step 6 with can_finish_now=true & 0t ore stowed -> suppresses Complete, shows crimson Recover Rig (! + .recover)
+    quests.track(GUIDED_TOUR_KEYS[5]!);
+    const rBlocked = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd } });
+    expect(screen.queryByRole("button", { name: /^Complete$/ })).toBeNull();
+    const qmark = rBlocked.container.querySelector(".qmark");
+    expect(qmark?.classList.contains("recover")).toBe(true);
+    expect(qmark?.textContent).toBe("!");
+    const recBtn = screen.getByRole("button", { name: /^Recover Rig$/ });
+    expect(recBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(recBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+    expect(onCmd).not.toHaveBeenCalled();
+    rBlocked.unmount();
+
+    // 2. When another quest is tracked, Step 6 with 0t ore stowed must NOT leak into secondary ready-here pill
+    quests.track("quest.side_patrol");
+    const rSecondary = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd } });
+    expect(rSecondary.container.querySelector(".ready-here-pill")).toBeNull();
+    rSecondary.unmount();
+
+    // 3. Once 1t carbon_ore is stowed -> Complete button & golden turn_in ? resume
+    quests.track(GUIDED_TOUR_KEYS[5]!);
+    const rReady = render(QuestTrackerPanel, {
+      props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd },
+    });
+    const completeBtn = screen.getByRole("button", { name: /^Complete$/ });
+    await fireEvent.click(completeBtn);
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish #31=tok6");
+    expect(rReady.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("turn_in");
+    rReady.unmount();
+  });
 });

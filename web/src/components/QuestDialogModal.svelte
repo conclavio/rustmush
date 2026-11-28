@@ -4,6 +4,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import {
     GUIDED_TOUR_KEYS,
+    buildGuidedTourRoadmap,
     evaluateCheckpointLiveBadge,
     evaluateSailingPreflightReadiness,
     extractActiveDestinationPort,
@@ -29,7 +30,14 @@
 
   const q = $derived(app.quests);
   const tour = $derived(q.guidedTourProgress);
-  const roadmap = $derived(tour ? q.guidedTourRoadmap : []);
+  const liveStowage = $derived(
+    app.tacsim?.ambient?.ownStowage ??
+      app.tacsim?.ambient?.stowage ??
+      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
+  );
+  const roadmap = $derived(
+    tour ? buildGuidedTourRoadmap(q.active, q.available, q.completed, liveStowage) : [],
+  );
   const nextOffer = $derived(q.nextGuidedOffer);
   const nextOfferDest = $derived(
     resolveNextGuidedOfferDestination(
@@ -42,11 +50,11 @@
         null,
     ),
   );
-  const liveStowage = $derived(
-    app.tacsim?.ambient?.ownStowage ??
-      app.tacsim?.ambient?.stowage ??
-      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
-  );
+
+  function questNeedsRigRecovery(item: ActiveQuestView | null | undefined): boolean {
+    if (!item || !liveStowage) return false;
+    return formatQuestHoldReadinessSummary(item, liveStowage)?.tag === "[RECOVER RIG FIRST]";
+  }
 
   function prefillAndClose(cmd: string): void {
     confirmAbandonKey = null;
@@ -168,6 +176,8 @@
         <div class="qhdr-title">
           {#if selectedOffer}
             <span class="qbadge" data-marker="available">!</span>
+          {:else if questNeedsRigRecovery(selectedActive)}
+            <span class="qbadge" data-marker="recover">!</span>
           {:else if selectedActive?.canFinishNow || selectedActive?.readyToFinish || selectedActive?.canCheckNow}
             <span class="qbadge" data-marker="turn_in">?</span>
           {:else if selectedActive}
@@ -202,13 +212,21 @@
       {#if npcActiveQuests.length + npcAvailableQuests.length > 1}
         <div class="qpicker" role="tablist" aria-label="Quests with this NPC">
           {#each npcActiveQuests as item (item.key)}
+            {@const pickRecover = questNeedsRigRecovery(item)}
             <button
               type="button"
               class="qpick"
               class:selected={selectedActive?.key === item.key}
               onclick={() => selectDialogQuest(item.key)}
             >
-              <span class="mini-sym" data-marker={item.canFinishNow || item.readyToFinish || item.canCheckNow ? "turn_in" : "in_progress"}>?</span>
+              <span
+                class="mini-sym"
+                data-marker={pickRecover
+                  ? "recover"
+                  : item.canFinishNow || item.readyToFinish || item.canCheckNow
+                    ? "turn_in"
+                    : "in_progress"}
+              >{pickRecover ? "!" : "?"}</span>
               {item.title}
             </button>
           {/each}
@@ -297,13 +315,14 @@
         {@const activeStepNo = guidedStepNum(selectedActive.key)}
         {@const activeMining = extractActiveSurfaceMiningStatus([selectedActive], selectedActive.key)}
         {@const activeHoldSummary = formatQuestHoldReadinessSummary(selectedActive, liveStowage)}
+        {@const activeRecoverRig = activeHoldSummary?.tag === "[RECOVER RIG FIRST]"}
         {@const miningPrep =
           activeMining?.mineDone && activeHoldSummary?.tag === "[ORE HOLD READY]"
             ? []
             : extractSurfaceMiningPrepActions(activeMining)}
         {@const activeDest = extractActiveDestinationPort([selectedActive], selectedActive.key)}
         {@const activePreflight =
-          activeHoldSummary?.tag === "[RECOVER RIG FIRST]"
+          activeRecoverRig
             ? null
             : evaluateSailingPreflightReadiness(
                 activeDest,
@@ -320,7 +339,9 @@
             {#if activeStepNo !== null}
               <span class="step-pill">Step {activeStepNo}/7</span>
             {/if}
-            {#if selectedActive.canFinishNow}
+            {#if activeRecoverRig}
+              <span class="cat-pill recover">Recover Rig First</span>
+            {:else if selectedActive.canFinishNow}
               <span class="cat-pill ready">Ready to Complete</span>
             {:else if selectedActive.canCheckNow}
               <span class="cat-pill ready">Objective Ready to Verify</span>
@@ -445,7 +466,7 @@
         </div>
 
         <footer class="qactions">
-          {#if selectedActive.canFinishNow}
+          {#if selectedActive.canFinishNow && !activeRecoverRig}
             <button
               type="button"
               class="btn complete"
@@ -453,7 +474,7 @@
             >
               Complete Quest
             </button>
-          {:else if selectedActive.canCheckNow}
+          {:else if selectedActive.canCheckNow && !activeRecoverRig}
             <button
               type="button"
               class="btn primary"
@@ -467,6 +488,7 @@
               <button
                 type="button"
                 class="btn primary"
+                class:recover={activeRecoverRig}
                 title={`Prefill ${suggested.command}`}
                 onclick={() => prefillAndClose(suggested.command)}
               >
@@ -563,13 +585,18 @@
             {#each roadmap as step (step.key)}
               {@const clickable =
                 step.status === "active" || step.status === "available" || step.status === "completed"}
+              {@const stepRecover =
+                step.status === "active" &&
+                questNeedsRigRecovery(q.active.find((a) => a.key === step.key))}
               {@const badge =
                 step.status === "completed"
                   ? "✓"
                   : step.status === "active"
-                    ? step.readyToTurnIn
-                      ? "?"
-                      : "▸"
+                    ? stepRecover
+                      ? "!"
+                      : step.readyToTurnIn
+                        ? "?"
+                        : "▸"
                     : step.status === "available"
                       ? "!"
                       : "○"}
@@ -580,7 +607,8 @@
                   class="tour-step"
                   class:done={step.status === "completed"}
                   class:current={step.status === "active"}
-                  class:ready={step.readyToTurnIn}
+                  class:recover={stepRecover}
+                  class:ready={step.readyToTurnIn && !stepRecover}
                   class:avail={step.status === "available"}
                   title={step.status === "completed"
                     ? `${tip} — click to view completed history`
@@ -727,9 +755,10 @@
               {@const activeLogStepNo = guidedStepNum(item.key)}
               {@const itemSuggested = extractQuestSuggestedAction(item, liveStowage)}
               {@const itemHoldSummary = formatQuestHoldReadinessSummary(item, liveStowage)}
+              {@const itemRecoverRig = itemHoldSummary?.tag === "[RECOVER RIG FIRST]"}
               {@const itemDest = extractActiveDestinationPort([item], item.key)}
               {@const itemPreflight =
-                itemHoldSummary?.tag === "[RECOVER RIG FIRST]"
+                itemRecoverRig
                   ? null
                   : evaluateSailingPreflightReadiness(
                       itemDest,
@@ -739,7 +768,9 @@
               <article class="qcard" class:tracked={q.trackedQuest?.key === item.key}>
                 <div class="qcard-top">
                   <strong>
-                    {#if item.canFinishNow || item.readyToFinish}
+                    {#if itemRecoverRig}
+                      <span class="mini-sym" data-marker="recover">!</span>{" "}
+                    {:else if item.canFinishNow || item.readyToFinish}
                       <span class="mini-sym" data-marker="turn_in">?</span>{" "}
                     {/if}
                     {item.title}
@@ -833,14 +864,15 @@
                   </div>
                 {/if}
                 <div class="qcard-actions">
-                  {#if item.canFinishNow}
+                  {#if item.canFinishNow && !itemRecoverRig}
                     <button type="button" class="btn sm complete" onclick={() => runAndReset(item.finishCmd, false)}>Complete</button>
-                  {:else if item.canCheckNow}
+                  {:else if item.canCheckNow && !itemRecoverRig}
                     <button type="button" class="btn sm primary" onclick={() => runAndReset(item.checkCmd, false)}>Verify Step</button>
                   {:else if itemSuggested}
                     <button
                       type="button"
                       class="btn sm primary"
+                      class:recover={itemRecoverRig}
                       title={`Prefill ${itemSuggested.command}`}
                       onclick={() => prefillAndClose(itemSuggested.command)}
                     >
@@ -1057,6 +1089,11 @@
     background: #475569;
     color: #e2e8f0;
   }
+  .qbadge[data-marker="recover"] {
+    background: #b91c1c;
+    color: #fee2e2;
+    box-shadow: 0 0 12px rgba(248, 113, 113, 0.5);
+  }
   .qclose {
     background: none;
     border: 1px solid var(--border, #2b3b4e);
@@ -1104,6 +1141,9 @@
   .mini-sym[data-marker="in_progress"] {
     color: #94a3b8;
   }
+  .mini-sym[data-marker="recover"] {
+    color: #f87171;
+  }
   .qbody {
     padding: 0.9rem 1rem;
     overflow-y: auto;
@@ -1134,6 +1174,11 @@
     border-color: #34d399;
     color: #6ee7b7;
     background: rgba(52, 211, 153, 0.14);
+  }
+  .cat-pill.recover {
+    border-color: #f87171;
+    color: #fecaca;
+    background: rgba(185, 28, 28, 0.3);
   }
   .prose {
     margin: 0;
@@ -1246,6 +1291,11 @@
     background: #d49422;
     border-color: #f5b935;
     color: #140f02;
+  }
+  .btn.primary.recover {
+    background: rgba(185, 28, 28, 0.42);
+    border-color: #f87171;
+    color: #fecaca;
   }
   .btn.complete {
     background: #10b981;
@@ -1385,6 +1435,11 @@
     border-color: #34d399;
     background: rgba(16, 185, 129, 0.24);
     color: #a7f3d0;
+  }
+  .tour-step.current.recover {
+    border-color: #f87171;
+    background: rgba(185, 28, 28, 0.34);
+    color: #fecaca;
   }
   .tour-step.avail {
     border-color: rgba(250, 204, 21, 0.7);

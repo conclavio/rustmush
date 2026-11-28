@@ -50,9 +50,19 @@
       : null,
   );
   const extraOfferCount = $derived(Math.max(0, q.available.length - 1));
+  const liveStowage = $derived(
+    app.tacsim?.ambient?.ownStowage ??
+      app.tacsim?.ambient?.stowage ??
+      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
+  );
   const otherReadyHere = $derived(
     tracked
-      ? q.active.filter((item) => item.key !== tracked.key && item.canFinishNow)
+      ? q.active.filter(
+          (item) =>
+            item.key !== tracked.key &&
+            item.canFinishNow &&
+            formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
+        )
       : [],
   );
   const nextOffer = $derived(q.nextGuidedOffer);
@@ -74,11 +84,6 @@
   );
   const trackedIndex = $derived(
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
-  );
-  const liveStowage = $derived(
-    app.tacsim?.ambient?.ownStowage ??
-      app.tacsim?.ambient?.stowage ??
-      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
   );
   const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage));
   const holdReadiness = $derived(
@@ -102,8 +107,7 @@
   );
   const trackedMiningPrep = $derived(
     tracked &&
-      !tracked.canFinishNow &&
-      (!tracked.readyToFinish || needsRigRecovery) &&
+      ((!tracked.canFinishNow && !tracked.readyToFinish) || needsRigRecovery) &&
       !(trackedMining?.mineDone && holdReadiness?.tag === "[ORE HOLD READY]")
       ? extractSurfaceMiningPrepActions(trackedMining)
       : [],
@@ -184,7 +188,11 @@
       >
         {q.trackerCollapsed ? "▸" : "▾"}
       </button>
-      <span class="qmark" data-marker={tracked.canFinishNow || (tracked.readyToFinish && !needsRigRecovery) ? "turn_in" : "in_progress"}>?</span>
+      <span
+        class="qmark"
+        class:recover={needsRigRecovery}
+        data-marker={(tracked.canFinishNow || tracked.readyToFinish) && !needsRigRecovery ? "turn_in" : "in_progress"}
+      >{needsRigRecovery ? "!" : "?"}</span>
       <button type="button" class="qtitle" onclick={() => q.openQuestDialog(tracked.key)}>
         {tracked.title}
       </button>
@@ -275,11 +283,11 @@
         {/if}
       {/if}
       <span class="grow"></span>
-      {#if tracked.canFinishNow}
+      {#if tracked.canFinishNow && !needsRigRecovery}
         <button type="button" class="tbtn complete" onclick={() => onCmd(tracked.finishCmd)}>
           Complete
         </button>
-      {:else if tracked.canCheckNow}
+      {:else if tracked.canCheckNow && !needsRigRecovery}
         <button type="button" class="tbtn primary" onclick={() => onCmd(tracked.checkCmd)}>
           Verify Step
         </button>
@@ -305,6 +313,7 @@
         <button
           type="button"
           class="tbtn primary"
+          class:recover={needsRigRecovery}
           title={`Prefill ${suggested.command}`}
           onclick={() => app.focusComposer?.(suggested.command)}
         >
@@ -544,6 +553,10 @@
     background: #475569;
     color: #e2e8f0;
   }
+  .qmark.recover {
+    background: #b91c1c;
+    color: #fee2e2;
+  }
   .qtitle {
     background: none;
     border: none;
@@ -596,6 +609,11 @@
     background: #d49422;
     border-color: #f5b935;
     color: #140f02;
+  }
+  .tbtn.primary.recover {
+    background: rgba(185, 28, 28, 0.42);
+    border-color: #f87171;
+    color: #fecaca;
   }
   .tbtn.complete {
     background: #10b981;

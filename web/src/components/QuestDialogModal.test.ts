@@ -1072,4 +1072,93 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(logView.container.textContent).toContain("Ship Hold: 0.0t cargo · 10t propellant · 12d provisions");
     logView.unmount();
   });
+
+  it("guards Quest Dialog, Quest Log Active cards, and 7-step Roadmap against premature Step 6 Complete while 0t ore is stowed", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#19",
+      room_name: "Exchange Hall",
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Recover rig and report back",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", instructions: "+tv/1 scan go", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", instructions: "+tv/1 sound go", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "+tv/1 mine go", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const focusComposer = vi.fn();
+    const onCmd = vi.fn();
+    const makeApp = (cargoLines: Array<{ good: string; label: string; qty: number }>) =>
+      ({
+        quests,
+        tacsim: {
+          trade: {
+            hullId: "#99",
+            stowage: {
+              cargoKg: cargoLines.reduce((acc, l) => acc + l.qty * 1000, 0),
+              propellantKg: 10_000,
+              provisionsCrewDays: 10,
+              cargoLines,
+            },
+          },
+        },
+        focusComposer,
+      }) as unknown as GameApp;
+
+    // 1. Dialog with can_finish_now=true & 0t ore -> crimson ! crest, Recover Rig First pill, crimson Recover Rig CTA (NO Complete Quest)
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    const dlgBlocked = render(QuestDialogModal, { app: makeApp([]), onCmd });
+    expect(dlgBlocked.container.querySelector(".qbadge")?.getAttribute("data-marker")).toBe("recover");
+    expect(dlgBlocked.container.querySelector(".qbadge")?.textContent).toBe("!");
+    expect(dlgBlocked.container.textContent).toContain("Recover Rig First");
+    expect(dlgBlocked.container.textContent).not.toContain("Ready to Complete");
+    expect(screen.queryByRole("button", { name: /^Complete Quest$/ })).toBeNull();
+    const dlgRecBtn = screen.getByRole("button", { name: /^Recover Rig$/ });
+    expect(dlgRecBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(dlgRecBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+    expect(onCmd).not.toHaveBeenCalled();
+    dlgBlocked.unmount();
+
+    // 2. Quest Log Active tab & 7-step roadmap with 0t ore -> crimson ! step 6 pill & Recover Rig CTA (NO Complete)
+    quests.openLog("active");
+    const logBlocked = render(QuestDialogModal, { app: makeApp([]), onCmd });
+    const step6Pill = logBlocked.container.querySelector(".tour-step.recover");
+    expect(step6Pill).toBeTruthy();
+    expect(step6Pill?.textContent).toContain("6. Surface Mining");
+    expect(step6Pill?.querySelector(".tour-step-badge")?.textContent).toBe("!");
+    expect(logBlocked.container.querySelector('.mini-sym[data-marker="recover"]')).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Complete$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Recover Rig$/ }).classList.contains("recover")).toBe(true);
+    logBlocked.unmount();
+
+    // 3. Once 1t carbon_ore is stowed -> Dialog Complete Quest & gold ? resume
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[5]!);
+    const dlgReady = render(QuestDialogModal, {
+      app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]),
+      onCmd,
+    });
+    expect(dlgReady.container.querySelector(".qbadge")?.getAttribute("data-marker")).toBe("turn_in");
+    expect(dlgReady.container.textContent).toContain("Ready to Complete");
+    await fireEvent.click(screen.getByRole("button", { name: /^Complete Quest$/ }));
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish #31=tok6");
+    dlgReady.unmount();
+  });
 });
