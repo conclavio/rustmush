@@ -12,6 +12,8 @@ export interface PaletteCommand {
   summary: string;
 }
 
+export type PaletteQuestTone = "quest" | "ready" | "warn" | "recover";
+
 /** One live active, available, route, next-step, cycle, or between-steps next-guided quest shortcut in the palette. */
 export interface PaletteQuestAction {
   kind: "active" | "available" | "route" | "step" | "cycle" | "nextGuided";
@@ -22,6 +24,7 @@ export interface PaletteQuestAction {
   detail: string;
   ready?: boolean;
   offer?: boolean;
+  tone?: PaletteQuestTone;
 }
 
 /** What the palette merges. */
@@ -45,6 +48,8 @@ export interface PaletteEntry {
   detail: string;
   /** A client-local command (keeps its slash). */
   local: boolean;
+  /** Optional semantic color tone for quest rows. */
+  questTone?: PaletteQuestTone;
   /** Optional client-local or command quest action opened/prefilled/run on pick. */
   questAction?: {
     kind: "active" | "available" | "route" | "step" | "cycle" | "nextGuided";
@@ -92,21 +97,24 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
   if (sources.quests) {
     for (const qa of sources.quests) {
       const tag =
-        qa.kind === "available" || qa.kind === "nextGuided"
+        qa.tone === "recover"
           ? "[!]"
-          : qa.kind === "route"
-            ? "[→]"
-            : qa.kind === "step"
-              ? qa.ready
-                ? "[?]"
-                : qa.offer
-                  ? "[!]"
-                  : "[▸]"
-              : qa.kind === "cycle"
-                ? "[↻]"
-                : qa.ready
+          : qa.kind === "available" || qa.kind === "nextGuided"
+            ? "[!]"
+            : qa.kind === "route"
+              ? "[→]"
+              : qa.kind === "step"
+                ? qa.ready
                   ? "[?]"
-                  : "quest";
+                  : qa.offer
+                    ? "[!]"
+                    : "[▸]"
+                : qa.kind === "cycle"
+                  ? "[↻]"
+                  : qa.ready
+                    ? "[?]"
+                    : "quest";
+      const questTone: PaletteQuestTone = qa.tone ?? (qa.ready ? "ready" : "quest");
       const label = `${tag} ${qa.title}`;
       const isCmd = qa.kind === "route" || qa.kind === "step";
       const insert = isCmd && qa.command ? qa.command : "/quests";
@@ -116,7 +124,7 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
           : qa.kind === "step"
             ? qa.offer
               ? "accept offer next step action"
-              : "complete finish verify next step action sail"
+              : "complete finish verify next step action sail recover rig"
             : qa.kind === "cycle"
               ? "cycle switch next tracked"
               : qa.kind === "nextGuided"
@@ -128,6 +136,7 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
           label,
           detail: qa.detail,
           local: !isCmd,
+          questTone,
           questAction: { kind: qa.kind, key: qa.key, npcId: qa.npcId, command: qa.command },
         },
         `quest ${qa.title} ${qa.detail} ${qa.command ?? ""} ${extraKw}`,

@@ -2176,10 +2176,19 @@ export class GameApp {
       this.tacsim.ambient?.stowage ??
       (this.tacsim.trade?.hullId ? this.tacsim.trade.stowage : null);
 
+    const questNeedsRigRecovery = (aq: typeof tracked): boolean => {
+      if (!aq || !liveStowage) return false;
+      return formatQuestHoldReadinessSummary(aq, liveStowage)?.tag === "[RECOVER RIG FIRST]";
+    };
+
     const questReadinessTag = (aq: typeof tracked): string => {
-      if (!aq || !liveStowage || aq.canFinishNow) return "";
+      if (!aq || !liveStowage) return "";
       const hold = formatQuestHoldReadinessSummary(aq, liveStowage);
-      if (hold && (hold.tag === "[RECOVER RIG FIRST]" || hold.tag === "[ORE HOLD READY]")) {
+      if (hold && hold.tag === "[RECOVER RIG FIRST]") {
+        return hold.tag;
+      }
+      if (aq.canFinishNow) return "";
+      if (hold && hold.tag === "[ORE HOLD READY]") {
         return hold.tag;
       }
       const dest = extractActiveDestinationPort([aq], aq.key);
@@ -2194,6 +2203,20 @@ export class GameApp {
       return hold ? hold.tag : "";
     };
 
+    const toneFromTag = (
+      tag: string,
+      ready?: boolean,
+    ): "quest" | "ready" | "warn" | "recover" => {
+      if (tag === "[RECOVER RIG FIRST]") return "recover";
+      if (tag === "[CHECK BEFORE UNDOCK]" || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
+        return "warn";
+      }
+      if (ready || tag === "[ORE HOLD READY]" || tag === "[PRE-FLIGHT OK]" || tag === "[READY]" || tag === "[HOLD READY]") {
+        return "ready";
+      }
+      return "quest";
+    };
+
     const stepSuffix = (key: string): string => {
       const idx = (GUIDED_TOUR_KEYS as readonly string[]).indexOf(key);
       return idx >= 0 ? ` [Step ${idx + 1}/7]` : "";
@@ -2203,17 +2226,35 @@ export class GameApp {
 
     // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
     // so ready-to-finish secondary quests are never hidden behind whichever quest is currently tracked.
+    // Guard Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
     const orderedActives = [...this.quests.active].sort((a, b) => {
-      const aFinish = a.canFinishNow ? 0 : a.readyToFinish ? 1 : a.canCheckNow ? 2 : 3;
-      const bFinish = b.canFinishNow ? 0 : b.readyToFinish ? 1 : b.canCheckNow ? 2 : 3;
+      const aRec = questNeedsRigRecovery(a);
+      const bRec = questNeedsRigRecovery(b);
+      const aFinish = aRec ? 0 : a.canFinishNow ? 0 : a.readyToFinish ? 1 : a.canCheckNow ? 2 : 3;
+      const bFinish = bRec ? 0 : b.canFinishNow ? 0 : b.readyToFinish ? 1 : b.canCheckNow ? 2 : 3;
       if (aFinish !== bFinish) return aFinish - bFinish;
       const aTracked = tracked && a.key === tracked.key ? 0 : 1;
       const bTracked = tracked && b.key === tracked.key ? 0 : 1;
       return aTracked - bTracked;
     });
+    let pushedRecoverRigCmd = false;
     for (const aq of orderedActives) {
       const sfx = stepSuffix(aq.key);
-      if (aq.canFinishNow && aq.finishCmd) {
+      if (questNeedsRigRecovery(aq)) {
+        if (!pushedRecoverRigCmd) {
+          pushedRecoverRigCmd = true;
+          const m = extractActiveSurfaceMiningStatus([aq], aq.key);
+          const oreLabel = (m?.targetOreSlug ?? "carbon_ore").replaceAll("_", " ");
+          questItems.push({
+            kind: "step",
+            key: aq.key,
+            command: "+tv/1 recover go",
+            title: `Recover Rig First [RECOVER RIG FIRST]${sfx}`,
+            detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before turning in`,
+            tone: "recover",
+          });
+        }
+      } else if (aq.canFinishNow && aq.finishCmd) {
         questItems.push({
           kind: "step",
           key: aq.key,
@@ -2221,6 +2262,7 @@ export class GameApp {
           title: `Complete: ${aq.title}${sfx}`,
           detail: aq.finishCmd,
           ready: true,
+          tone: "ready",
         });
       } else if (aq.canCheckNow && aq.checkCmd) {
         questItems.push({
@@ -2230,6 +2272,7 @@ export class GameApp {
           title: `Verify Step: ${aq.title}${sfx}`,
           detail: aq.checkCmd,
           ready: true,
+          tone: "ready",
         });
       }
     }
@@ -2304,14 +2347,19 @@ export class GameApp {
           command: routeCrumb.nextExitCommand,
           title: `${routeBase}${trackedStepSfx}`,
           detail: `${tagPrefix}${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${routeCrumb.targetRoomName} · ${routeCrumb.nextExitCommand}`,
+          tone: toneFromTag(trackedReadyTag),
         });
       }
       const suggested = extractQuestSuggestedAction(tracked, liveStowage);
       if (suggested) {
         const sugLower = suggested.command.trim().toLowerCase();
-        const dupFinish = tracked.canFinishNow && tracked.finishCmd.trim().toLowerCase() === sugLower;
+        const dupFinish =
+          tracked.canFinishNow &&
+          !questNeedsRigRecovery(tracked) &&
+          tracked.finishCmd.trim().toLowerCase() === sugLower;
         const dupCheck = tracked.canCheckNow && tracked.checkCmd.trim().toLowerCase() === sugLower;
-        if (sugLower !== routeCmdLower && !dupFinish && !dupCheck) {
+        const dupRecover = pushedRecoverRigCmd && sugLower === "+tv/1 recover go";
+        if (sugLower !== routeCmdLower && !dupFinish && !dupCheck && !dupRecover) {
           pushedSuggestedCmd = sugLower;
           questItems.push({
             kind: "step",
@@ -2321,6 +2369,7 @@ export class GameApp {
             detail: tracked.nextStep
               ? `${tagPrefix}${suggested.command} — ${tracked.nextStep}`
               : `${tagPrefix}${suggested.command}`,
+            tone: toneFromTag(trackedReadyTag),
           });
         }
       }
@@ -2338,20 +2387,22 @@ export class GameApp {
               detail: "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)",
             });
           }
-        } else if (!tracked.canFinishNow && !tracked.turnInHere) {
+        } else {
           const miningHold = formatQuestHoldReadinessSummary(tracked, liveStowage);
           if (miningHold?.tag === "[RECOVER RIG FIRST]") {
-            if (pushedSuggestedCmd !== "+tv/1 recover go") {
+            if (!pushedRecoverRigCmd && pushedSuggestedCmd !== "+tv/1 recover go") {
+              pushedRecoverRigCmd = true;
               const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
               questItems.push({
                 kind: "step",
                 key: tracked.key,
                 command: "+tv/1 recover go",
-                title: "Recover Rig First [RECOVER RIG FIRST]",
+                title: `Recover Rig First [RECOVER RIG FIRST]${trackedStepSfx}`,
                 detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before returning to port`,
+                tone: "recover",
               });
             }
-          } else {
+          } else if (!tracked.canFinishNow && !tracked.turnInHere) {
             let returnDest = extractActiveDestinationPort([tracked], tracked.key);
             if (!returnDest) {
               const turnInRoom =
@@ -2379,6 +2430,7 @@ export class GameApp {
                   command: planCmd,
                   title: `Return → ${returnDest.portLabel}${oreBadge}`,
                   detail: `${planCmd} — Return to ${tracked.turnInName || returnDest.portLabel} with mined ore`,
+                  tone: oreBadge ? "ready" : "quest",
                 });
               }
             }
@@ -2487,13 +2539,16 @@ export class GameApp {
 
     for (const aq of orderedActives) {
       const rTag = questReadinessTag(aq);
+      const needsRec = questNeedsRigRecovery(aq);
+      const isReady = (aq.readyToFinish || aq.canFinishNow) && !needsRec;
       const baseDetail = aq.nextStep || `Turn in to ${aq.turnInName}`;
       questItems.push({
         kind: "active",
         key: aq.key,
         title: `${aq.title}${stepSuffix(aq.key)}`,
         detail: rTag ? `${rTag} ${baseDetail}` : baseDetail,
-        ready: aq.readyToFinish || aq.canFinishNow,
+        ready: isReady,
+        tone: toneFromTag(rTag, isReady),
       });
     }
     const orderedAvailable = [...this.quests.available].sort((a, b) => {

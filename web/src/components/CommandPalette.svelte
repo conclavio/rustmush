@@ -28,7 +28,12 @@
           app.palettePick();
         }}
       >
-        <span class="label" class:local={e.local} class:quest={e.questAction !== undefined}>{e.label}</span>
+        <span
+          class="label"
+          class:local={e.local}
+          class:quest={e.questAction !== undefined}
+          data-quest-tone={e.questTone ?? (e.questAction ? "quest" : undefined)}
+        >{e.label}</span>
         <span class="detail">{e.detail}</span>
       </button>
     {/each}
@@ -83,6 +88,18 @@
   .label.quest {
     color: #ffd84d;
     font-weight: 700;
+  }
+
+  .label.quest[data-quest-tone="recover"] {
+    color: #fca5a5;
+  }
+
+  .label.quest[data-quest-tone="ready"] {
+    color: #6ee7b7;
+  }
+
+  .label.quest[data-quest-tone="warn"] {
+    color: #fbbf24;
   }
 
   .detail {
