@@ -2700,4 +2700,235 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+coop/refit prospector");
     r2.unmount();
   });
+
+  it("shows 1-click Co-op, Exchange buy/sell, and Sailing Plan actions in NPC Talk modal across Steps 1, 3, and 7", async () => {
+    const onCmd = vi.fn();
+
+    // 1. Step 1 (Ilse): Open Co-op Desk (+coop) jumps straight to Co-op modal
+    const q1 = new QuestsStore();
+    q1.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[0],
+          title: "First Papers at the Registry",
+          giver_id: "#12",
+          giver_name: "Maren Halvorsen",
+          turn_in_id: "#18",
+          turn_in_name: "Ilse Oduya-Brandt",
+          next_room_entry: "room.c05_registry",
+          next_step: "Enroll with +coop/enroll <ship name>",
+          checkpoints: [
+            {
+              id: "enroll_coop",
+              title: "Enroll in the Belt Co-op at the Registry & Co-op Desk",
+              instructions: "Type +coop then +coop/enroll <ship name>.",
+              room_entry: "room.c05_registry",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app1 = makeApp(q1, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 0,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app1.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app1.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+    const r1 = render(TacsimPortModals, { props: { app: app1, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Open Co-op Desk (+coop)" }));
+    expect(app1.tacsim.activeModal).toBe("coop");
+    r1.unmount();
+
+    // 2. Step 3 at Ceres with 0t metals -> Open Exchange; with 5t metals + fuel + stores -> Sailing Plan -> Stickney Yards
+    const q3 = new QuestsStore();
+    q3.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          giver_id: "#18",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#44",
+          turn_in_name: "Jonas Achterberg-Nkemelu",
+          next_room_entry: "room.p07_receiving",
+          next_step: "Buy 5t metals at Ceres and deliver to Stickney Yards",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+              instructions: "Buy 5t metals (+market/list) and sail with +ship/plan stickney.",
+              room_entry: "room.p07_receiving",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app3Buy = makeApp(q3, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app3Buy.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app3Buy.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+    const r2 = render(TacsimPortModals, { props: { app: app3Buy, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Open Exchange" }));
+    expect(app3Buy.tacsim.activeModal).toBe("trade");
+    r2.unmount();
+
+    const app3Sail = makeApp(q3, "rig", {
+      cargoKg: 5_000,
+      cargoMaxKg: 100_000,
+      cargoL: 5_000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    });
+    (app3Sail.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app3Sail.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+    const r3 = render(TacsimPortModals, { props: { app: app3Sail, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Sailing Plan → Stickney Yards" }));
+    expect(app3Sail.tacsim.activeModal).toBe("sailing");
+    expect(app3Sail.tacsim.selectedDestination).toBe("stickney");
+    r3.unmount();
+
+    // 3. Step 3 arrived at Stickney Yards talking to Jonas with 5t metals -> Sell at Exchange (no bogus pre-flight check)
+    const app3Sell = makeApp(q3, "rig", {
+      cargoKg: 5_000,
+      cargoMaxKg: 100_000,
+      cargoL: 5_000,
+      cargoMaxL: 120_000,
+      propellantKg: 2_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    });
+    (app3Sell.tacsim.trade as unknown as { venueId: string; venueLabel: string; portName: string }).venueId = "stickney";
+    (app3Sell.tacsim.trade as unknown as { venueLabel: string }).venueLabel = "Stickney Yards";
+    (app3Sell.tacsim.trade as unknown as { portName: string }).portName = "Stickney Yards";
+    (app3Sell.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app3Sell.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#44",
+      name: "Jonas Achterberg-Nkemelu",
+      bio: "Kasei Receiving",
+      isNpc: true,
+    };
+    const r4 = render(TacsimPortModals, { props: { app: app3Sell, onCmd } });
+    const statusSell = screen.getByRole("status", { name: "npc quest status" });
+    expect(statusSell.textContent).not.toContain("[CHECK BEFORE UNDOCK]");
+    await fireEvent.click(screen.getByRole("button", { name: "Sell at Exchange" }));
+    expect(app3Sell.tacsim.activeModal).toBe("trade");
+    r4.unmount();
+
+    // 4. Step 7 at Ceres missing mined carbon_ore -> never shows phantom Open Exchange; once stowed -> Sailing Plan -> Stickney Yards
+    const q7 = new QuestsStore();
+    q7.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Mined Ore to Stickney Yards",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#55",
+          turn_in_name: "Wren Castillo-Haugen",
+          next_room_entry: "room.p11_service",
+          next_step: "Sell 1t carbon_ore at Stickney Yards",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1 tonne of carbon_ore at Stickney Yards",
+              instructions: "Fly to Stickney Yards (+ship/plan stickney) and sell 1t carbon_ore (+market/sell).",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app7Empty = makeApp(q7, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app7Empty.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app7Empty.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator surveyor",
+      isNpc: true,
+    };
+    const r5 = render(TacsimPortModals, { props: { app: app7Empty, onCmd } });
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sailing Plan/ })).toBeNull();
+    r5.unmount();
+
+    const app7Ready = makeApp(q7, "rig", {
+      cargoKg: 1_000,
+      cargoMaxKg: 100_000,
+      cargoL: 1_000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    });
+    (app7Ready.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app7Ready.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator surveyor",
+      isNpc: true,
+    };
+    const r6 = render(TacsimPortModals, { props: { app: app7Ready, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Sailing Plan → Stickney Yards" }));
+    expect(app7Ready.tacsim.activeModal).toBe("sailing");
+    expect(app7Ready.tacsim.selectedDestination).toBe("stickney");
+    r6.unmount();
+  });
 });

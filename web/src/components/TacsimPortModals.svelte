@@ -11,6 +11,7 @@
     evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
     extractActiveTradeNeed,
+    extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
     findSecondaryReadyTurnIn,
     formatQuestHoldReadinessSummary,
@@ -2148,6 +2149,15 @@
           !npcRecoverRig &&
           (npcQuestMarker?.marker === "turn_in" ||
             Boolean(npcActive?.canFinishNow || npcActive?.readyToFinish))}
+        {@const npcActiveSug =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? extractQuestSuggestedAction(npcActive)
+            : null}
+        {@const npcNeedsCoopEnroll = Boolean(npcActiveSug?.command.startsWith("+coop/enroll"))}
+        {@const npcActiveTradeNeed =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? extractActiveTradeNeed([npcActive], npcActive.key)
+            : null}
         {@const npcActiveDest =
           npcActive && !npcRecoverRig && !npcTurnInUrgent
             ? resolveQuestPreflightDestination(
@@ -2156,11 +2166,17 @@
                 Boolean(app.tacsim.ambient?.settledPad),
               )
             : null}
+        {@const npcAtDestPort = Boolean(
+          npcActiveDest &&
+            currentVenueId &&
+            currentVenueId === npcActiveDest.portId &&
+            !app.tacsim.ambient?.settledPad,
+        )}
         {@const npcActivePreflight =
-          npcActive && npcActiveDest
+          npcActive && npcActiveDest && !npcAtDestPort
             ? evaluateSailingPreflightReadiness(
                 npcActiveDest,
-                extractActiveTradeNeed([npcActive], npcActive.key),
+                npcActiveTradeNeed,
                 npcStowage,
               )
             : null}
@@ -2168,6 +2184,25 @@
           npcActive && npcActivePreflight && !npcActivePreflight.ready
             ? resolveOriginPortRestockNeed([npcActive], npcActive.key, npcStowage, currentVenueId)
             : null}
+        {@const npcNeedsExchangeBuy = Boolean(
+          npcActiveHold?.kind === "trade" &&
+            !npcActiveHold.ready &&
+            npcActiveTradeNeed?.wantsBuy &&
+            !app.tacsim.ambient?.settledPad,
+        )}
+        {@const npcAtDestSell = Boolean(
+          npcActiveHold?.kind === "trade" &&
+            npcActiveHold.ready &&
+            npcActiveTradeNeed?.wantsSell &&
+            npcAtDestPort,
+        )}
+        {@const npcReadyToSail = Boolean(
+          npcActiveDest &&
+            npcActiveDest.portId !== "commons" &&
+            npcActivePreflight?.ready &&
+            !npcAtDestPort &&
+            !app.tacsim.ambient?.settledPad,
+        )}
         {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcOfferFirstStep = npcOffer?.checkpoints?.[0]?.title ?? ""}
         <header class="mhead">
@@ -2299,6 +2334,41 @@
                   Refit Dray-P (+coop/refit prospector)
                 </button>
               {/if}
+            {:else if npcNeedsCoopEnroll}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => (app.tacsim.activeModal = "coop")}
+              >
+                Open Co-op Desk (+coop)
+              </button>
+            {:else if npcNeedsExchangeBuy}
+              <button
+                type="button"
+                class="qbtn-gold"
+                onclick={() => (app.tacsim.activeModal = "trade")}
+              >
+                Open Exchange
+              </button>
+            {:else if npcAtDestSell}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => (app.tacsim.activeModal = "trade")}
+              >
+                Sell at Exchange
+              </button>
+            {:else if npcReadyToSail && npcActiveDest}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => {
+                  app.tacsim.selectedDestination = npcActiveDest.portId;
+                  app.tacsim.activeModal = "sailing";
+                }}
+              >
+                Sailing Plan → {npcActiveDest.portLabel}
+              </button>
             {/if}
           </div>
           {#if npcActive && (npcActive.nextStep || npcActiveHold || npcActivePreflight)}
