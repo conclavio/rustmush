@@ -1796,6 +1796,28 @@ namespace TacSim.UI
             return FindActiveByKey(defKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
         }
 
+        /// <summary>
+        /// Finds the highest-priority non-tracked active quest that can be turned in right here
+        /// in the current room (`CanFinishNow && !string.IsNullOrEmpty(FinishCmd)`), excluding any
+        /// post-mine quest still awaiting surface rig recovery.
+        /// </summary>
+        public MushActiveQuest FindSecondaryReadyTurnInQuest()
+        {
+            if (LatestPanel == null || LatestPanel.Active == null || LatestPanel.Active.Count <= 1)
+                return null;
+            var tracked = GetTrackedActiveQuest();
+            string trackedKey = tracked?.Key ?? string.Empty;
+            for (int i = 0; i < LatestPanel.Active.Count; i++)
+            {
+                var q = LatestPanel.Active[i];
+                if (q == null || string.Equals(q.Key, trackedKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (q.CanFinishNow && !string.IsNullOrEmpty(q.FinishCmd) && !IsQuestRigRecoveryRequired(q))
+                    return q;
+            }
+            return null;
+        }
+
         private static readonly (string slug, string[] patterns)[] KnownTradeCommodities =
         {
             ("industrial_parts", new[] { "industrial_parts", "industrial parts" }),

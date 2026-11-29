@@ -653,6 +653,7 @@ namespace TacSim.UI
             _lastQuickActionOreHoldReady = null;
             _lastQuickActionOriginRestockBlocked = null;
             _lastQuickActionDockedBeforeSurface = null;
+            _lastQuickActionSecondaryTurnInKey = null;
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
                 BindWsClient(MushWsClient.LatestInstance);
 
@@ -2509,6 +2510,7 @@ namespace TacSim.UI
         private bool? _lastQuickActionOreHoldReady;
         private bool? _lastQuickActionOriginRestockBlocked;
         private bool? _lastQuickActionDockedBeforeSurface;
+        private string _lastQuickActionSecondaryTurnInKey;
         private string _questBreadcrumbLabel = string.Empty;
         private string _questBreadcrumbCommand = string.Empty;
 
@@ -2637,13 +2639,16 @@ namespace TacSim.UI
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow);
+            MushActiveQuest secondaryReadyNow = QuestJournal?.FindSecondaryReadyTurnInQuest();
+            string secondaryKeyNow = secondaryReadyNow != null ? (secondaryReadyNow.Key ?? string.Empty) : string.Empty;
             if (_lastQuickActionKey == normalizedKey &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
                 _lastQuickActionNeedsRigRecovery == needsRigRecoveryNow &&
                 _lastQuickActionOreHoldReady == oreHoldReadyNow &&
                 _lastQuickActionOriginRestockBlocked == originRestockBlockedNow &&
-                _lastQuickActionDockedBeforeSurface == dockedStationBeforeSurfaceNow)
+                _lastQuickActionDockedBeforeSurface == dockedStationBeforeSurfaceNow &&
+                string.Equals(_lastQuickActionSecondaryTurnInKey ?? string.Empty, secondaryKeyNow, StringComparison.Ordinal))
             {
                 if (_helmFlightBar != null)
                     _helmFlightBar.SetActive(isSeatedAtHelm);
@@ -2657,6 +2662,7 @@ namespace TacSim.UI
             _lastQuickActionOreHoldReady = oreHoldReadyNow;
             _lastQuickActionOriginRestockBlocked = originRestockBlockedNow;
             _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
+            _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
 
             for (int i = _quickActionsContainer.childCount - 1; i >= 0; i--)
                 DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
@@ -2702,6 +2708,12 @@ namespace TacSim.UI
             {
                 string crumbCmd = _questBreadcrumbCommand;
                 AddQuickBtn(_questBreadcrumbLabel, () => OnCommandSubmitted?.Invoke(crumbCmd), isQuestHighlight: true);
+            }
+            if (secondaryReadyNow != null &&
+                !normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase))
+            {
+                string secFinishCmd = secondaryReadyNow.FinishCmd;
+                AddQuickBtn($"[?] Turn In: {secondaryReadyNow.Title}", () => OnCommandSubmitted?.Invoke(secFinishCmd), isQuestHighlight: true, tone: QuickActionTone.Ready);
             }
 
             bool crumbIsBoard = string.Equals(_questBreadcrumbCommand, "+ship/board", StringComparison.OrdinalIgnoreCase);
@@ -2991,6 +3003,7 @@ namespace TacSim.UI
             string readyTurnInSummary = string.Empty;
             string readyTurnInCommand = string.Empty;
             bool readyTurnInWayfinder = false;
+            string readyTurnInStepTag = null;
             if (!needsRigRecovery && string.IsNullOrEmpty(coopCmd) && active != null && (active.CanFinishNow || active.ReadyToFinish))
             {
                 string npcName = string.IsNullOrEmpty(active.TurnInName) ? "quest contact" : active.TurnInName;
@@ -3004,6 +3017,18 @@ namespace TacSim.UI
                     string roomPart = string.IsNullOrEmpty(active.NextRoomName) ? string.Empty : $" ({active.NextRoomName})";
                     readyTurnInSummary = $"[QUEST READY] {active.Title} — Return to {npcName}{roomPart}";
                     readyTurnInWayfinder = true;
+                }
+            }
+            else if (!needsRigRecovery && string.IsNullOrEmpty(coopCmd))
+            {
+                var secReady = QuestJournal.FindSecondaryReadyTurnInQuest();
+                if (secReady != null)
+                {
+                    string npcName = string.IsNullOrEmpty(secReady.TurnInName) ? "quest contact" : secReady.TurnInName;
+                    readyTurnInSummary = $"[QUEST READY] {secReady.Title} — Ready to turn in to {npcName} here";
+                    readyTurnInCommand = secReady.FinishCmd;
+                    int secStep = TacSimQuestJournal.GuidedStepNumber(secReady.Key);
+                    readyTurnInStepTag = secStep > 0 ? $"[Step {secStep}/7]" : string.Empty;
                 }
             }
             bool tourMastered = QuestJournal.TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone;
@@ -3021,7 +3046,8 @@ namespace TacSim.UI
                 readyTurnInCommand: readyTurnInCommand,
                 readyTurnInWayfinder: readyTurnInWayfinder,
                 guidedTourMastered: tourMastered,
-                recoverRigSummary: recoverRigSummary);
+                recoverRigSummary: recoverRigSummary,
+                readyTurnInStepTag: readyTurnInStepTag);
         }
 
         public void SwitchTradeTerminalTab(TradeTerminalTab tab, bool autoQuery = true)
@@ -3781,6 +3807,11 @@ namespace TacSim.UI
                       .Append(':').Append(qReady.NextRoomName ?? string.Empty);
                 }
             }
+            var qSecReady = QuestJournal?.FindSecondaryReadyTurnInQuest();
+            if (qSecReady != null)
+            {
+                sb.Append("|SEC:").Append(qSecReady.Key).Append(':').Append(qSecReady.FinishCmd ?? string.Empty);
+            }
             for (int i = 0; i < _boundTradeState.Listings.Count; i++)
             {
                 var r = _boundTradeState.Listings[i];
@@ -3893,7 +3924,21 @@ namespace TacSim.UI
                 trackedExchangeQuest != null &&
                 QuestJournal.TryGetQuestHoldReadinessSummary(trackedExchangeQuest, out string exHoldSummary, out _) &&
                 exHoldSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
-            MushActiveQuest readyQuest = (!hasRigRecovery && !hasPreExpRestock) ? trackedExchangeQuest : null;
+            MushActiveQuest secondaryReadyQuest = QuestJournal?.FindSecondaryReadyTurnInQuest();
+            bool isSecondaryReady = false;
+            MushActiveQuest readyQuest = null;
+            if (!hasRigRecovery && !hasPreExpRestock)
+            {
+                if (trackedExchangeQuest != null && (trackedExchangeQuest.CanFinishNow || trackedExchangeQuest.ReadyToFinish))
+                {
+                    readyQuest = trackedExchangeQuest;
+                }
+                else if (secondaryReadyQuest != null)
+                {
+                    readyQuest = secondaryReadyQuest;
+                    isSecondaryReady = true;
+                }
+            }
             bool hasReadyTurnIn = readyQuest != null && (readyQuest.CanFinishNow || readyQuest.ReadyToFinish);
             bool showBanner = hasQuestNeed || hasRefitPrep || hasPreExpRestock || hasRigRecovery || hasReadyTurnIn;
             _exchangeJumpMode = ExchangeQuestJumpMode.Sail;
@@ -3952,11 +3997,17 @@ namespace TacSim.UI
                             ? questNeed.FormatVenueHint()
                             : string.Empty;
                         bool showMissingDeskWayfinder = !string.IsNullOrEmpty(missingDeskLabel);
-                        bool showSecondBtn = showSailJump || showMissingDeskWayfinder;
+                        bool showSecondaryTurnInBtn = !showSailJump && !showMissingDeskWayfinder && secondaryReadyQuest != null;
+                        bool showSecondBtn = showSailJump || showMissingDeskWayfinder || showSecondaryTurnInBtn;
                         if (showMissingDeskWayfinder)
                         {
                             _exchangeJumpMode = ExchangeQuestJumpMode.TurnInWayfinder;
                             _exchangeWayfinderRoomEntry = questNeed.ResolveVenueRoomEntry();
+                        }
+                        else if (showSecondaryTurnInBtn)
+                        {
+                            _exchangeJumpMode = ExchangeQuestJumpMode.TurnInNow;
+                            _exchangeTurnInCmd = secondaryReadyQuest.FinishCmd;
                         }
                         if (_exchangeSailJumpBtn != null)
                         {
@@ -3967,6 +4018,8 @@ namespace TacSim.UI
                             _exchangeSailJumpBtnLbl.text = $"SAIL: {haulDest.PortId.ToUpperInvariant()}";
                         else if (showMissingDeskWayfinder && _exchangeSailJumpBtnLbl != null)
                             _exchangeSailJumpBtnLbl.text = "WAYFINDER";
+                        else if (showSecondaryTurnInBtn && _exchangeSailJumpBtnLbl != null)
+                            _exchangeSailJumpBtnLbl.text = "TURN IN (?)";
                         SetRect(_exchangeQuestBannerText.rectTransform, Vector2.zero, Vector2.one,
                             new Vector2(12f, 0f), new Vector2(showSecondBtn ? -324f : -176f, 0f));
 
@@ -3995,7 +4048,10 @@ namespace TacSim.UI
                         }
                         string stepTag = ResolveActiveQuestStepTag();
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
-                        _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> {verb} <b>{questNeed.TargetQuantity}</b> × <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(questNeed.QuestTitle)}</color>{holdPart}{extraPart}{haulPart}{stepSuffix}";
+                        string secPart = secondaryReadyQuest != null
+                            ? $"  |  <color=#55EE99><b>[? READY HERE]</b> {MushProtocol.EscapeUnityRichText(secondaryReadyQuest.Title)}</color>"
+                            : string.Empty;
+                        _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> {verb} <b>{questNeed.TargetQuantity}</b> × <b>{MushProtocol.EscapeUnityRichText(itemLabel)}</b>  <color=#BBD4E6>— {MushProtocol.EscapeUnityRichText(questNeed.QuestTitle)}</color>{holdPart}{extraPart}{haulPart}{stepSuffix}{secPart}";
                     }
                     if (_exchangeQuestQtyBtnLbl != null)
                         _exchangeQuestQtyBtnLbl.text = $"SET QUEST QTY ({questNeed.TargetQuantity})";
@@ -4103,7 +4159,16 @@ namespace TacSim.UI
                     {
                         SetRect(_exchangeQuestBannerText.rectTransform, Vector2.zero, Vector2.one,
                             new Vector2(12f, 0f), new Vector2(-184f, 0f));
-                        string stepTag = ResolveActiveQuestStepTag();
+                        string stepTag;
+                        if (isSecondaryReady)
+                        {
+                            int secStep = TacSimQuestJournal.GuidedStepNumber(readyQuest.Key);
+                            stepTag = secStep > 0 ? $"[Step {secStep}/7]" : string.Empty;
+                        }
+                        else
+                        {
+                            stepTag = ResolveActiveQuestStepTag();
+                        }
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
                         string safeTitle = MushProtocol.EscapeUnityRichText(readyQuest.Title);
                         string safeNpc = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(readyQuest.TurnInName) ? "quest contact" : readyQuest.TurnInName);

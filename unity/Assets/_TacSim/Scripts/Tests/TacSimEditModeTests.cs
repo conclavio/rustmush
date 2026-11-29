@@ -21914,5 +21914,105 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void SecondaryInRoomReadyTurnIn_SurfacesAcrossExchangeJobsWorksAndStationQuickActions()
+        {
+            var rootGo = new UnityEngine.GameObject("SecondaryReadyTurnInRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                            ""title"": ""Deliver Metals to Stickney Yards"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""buy_metals"",
+                                    ""title"": ""Buy 5t metals at Ceres Exchange and sell at Stickney Yards"",
+                                    ""instructions"": ""Use +market/buy metals and +ship/plan stickney."",
+                                    ""room_entry"": ""room.c07_exchange"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        },
+                        {
+                            ""key"": ""side.ceres_assay_receipt"",
+                            ""title"": ""Assay Receipt Delivery"",
+                            ""turn_in_name"": ""Broker Nadia"",
+                            ""can_finish_now"": true,
+                            ""ready_to_finish"": true,
+                            ""finish_cmd"": ""+quest/finish side.ceres_assay_receipt"",
+                            ""checkpoints"": []
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery");
+
+                // 1. Journal resolves secondary in-room ready turn-in cleanly
+                var sec = hud.QuestJournal.FindSecondaryReadyTurnInQuest();
+                Assert.IsNotNull(sec);
+                Assert.AreEqual("side.ceres_assay_receipt", sec.Key);
+
+                // 2. Exchange banner keeps Step 3 trade guidance AND appends [? READY HERE] + 1-click TURN IN (?)
+                hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
+                hud.RefreshTradeTerminal();
+                StringAssert.Contains("METALS", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("[? READY HERE]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Assay Receipt Delivery", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("TURN IN (?)", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.IsTrue(hud.TriggerExchangeQuestTurnIn());
+                Assert.AreEqual("+quest/finish side.ceres_assay_receipt", sent[sent.Count - 1]);
+
+                // 3. Jobs & Works tabs surface secondary [QUEST READY] without borrowing tracked quest's [Step 3/7]
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
+                StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                StringAssert.DoesNotContain("[Step 3/7]", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
+                StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                StringAssert.DoesNotContain("[Step 3/7]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+
+                // 4. Station quick actions expose green [?] Turn In button for secondary quest
+                hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
+                bool foundQuickTurnIn = false;
+                for (int i = 0; i < hud.QuickActionSlotCount; i++)
+                {
+                    if (hud.GetQuickActionLabelForTests(i) == "[?] Turn In: Assay Receipt Delivery")
+                    {
+                        foundQuickTurnIn = true;
+                        hud.TriggerQuickActionSlot(i);
+                        break;
+                    }
+                }
+                Assert.IsTrue(foundQuickTurnIn, "expected [?] Turn In quick action button for secondary ready quest");
+                Assert.AreEqual("+quest/finish side.ceres_assay_receipt", sent[sent.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
