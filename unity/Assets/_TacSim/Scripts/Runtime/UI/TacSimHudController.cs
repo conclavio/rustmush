@@ -4050,9 +4050,12 @@ namespace TacSim.UI
             if (marker == null && offer == null && active == null)
                 return;
 
-            bool turnInUrgent =
-                (marker != null && string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)) ||
-                (active != null && (active.CanFinishNow || active.ReadyToFinish));
+            bool recoverRigFirst = active != null &&
+                QuestJournal.TryGetQuestHoldReadinessSummary(active, out string preHoldSummary, out _) &&
+                preHoldSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+            bool turnInUrgent = !recoverRigFirst &&
+                ((marker != null && string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)) ||
+                (active != null && (active.CanFinishNow || active.ReadyToFinish)));
 
             string title;
             if (turnInUrgent)
@@ -4101,7 +4104,15 @@ namespace TacSim.UI
                     QuestJournal.OpenQuestDialogByKey(targetKey);
             });
 
-            if (active != null && active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
+            if (recoverRigFirst)
+            {
+                CreateButton(_modalButtonsRoot, "RECOVER RIG (+tv/1 recover go)", new Color(0.68f, 0.22f, 0.20f), () =>
+                {
+                    OnCommandSubmitted?.Invoke("+tv/1 recover go");
+                    if (_modalPanel != null) _modalPanel.SetActive(false);
+                });
+            }
+            else if (active != null && active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
             {
                 string cmd = active.FinishCmd;
                 CreateButton(_modalButtonsRoot, "[?] COMPLETE NOW", new Color(0.16f, 0.56f, 0.34f), () =>
@@ -4130,13 +4141,13 @@ namespace TacSim.UI
             }
 
             var briefSb = new StringBuilder(160);
-            if (active != null && (turnInUrgent || offer == null))
+            if (active != null && (turnInUrgent || recoverRigFirst || offer == null))
             {
                 if (!string.IsNullOrWhiteSpace(active.NextStep))
                     briefSb.Append($"\n<color=#77DDFF><b>NEXT:</b></color> {MushProtocol.EscapeUnityRichText(active.NextStep)}");
                 if (QuestJournal.TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady))
                 {
-                    string holdHex = holdReady ? "#55EE99" : "#FFDD44";
+                    string holdHex = holdReady ? "#55EE99" : (recoverRigFirst ? "#FF7766" : "#FFDD44");
                     briefSb.Append($"\n<color={holdHex}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>");
                 }
             }

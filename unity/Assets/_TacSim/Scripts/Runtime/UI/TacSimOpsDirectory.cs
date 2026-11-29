@@ -786,24 +786,53 @@ namespace TacSim.UI
                     {
                         bool isTurnIn = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                         bool isAvailable = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase);
-                        bool isGold = isAvailable || isTurnIn;
+                        bool recoverRig = false;
+                        if (isTurnIn && _questJournal != null)
+                        {
+                            var activeList = _questJournal.LatestPanel?.Active;
+                            if (activeList != null)
+                            {
+                                for (int ai = 0; ai < activeList.Count; ai++)
+                                {
+                                    var aq = activeList[ai];
+                                    if (aq != null &&
+                                        (string.IsNullOrEmpty(marker.QuestKey) ||
+                                         string.Equals(aq.Key, marker.QuestKey, StringComparison.OrdinalIgnoreCase)) &&
+                                        _questJournal.TryGetQuestHoldReadinessSummary(aq, out string mHold, out _) &&
+                                        mHold.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal))
+                                    {
+                                        recoverRig = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        bool isGold = !recoverRig && (isAvailable || isTurnIn);
                         string sym = !string.IsNullOrEmpty(marker.Symbol)
                             ? marker.Symbol
                             : (isAvailable ? "!" : "?");
-                        string qBadge = isGold
-                            ? $"<color=#FFDD44>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>"
-                            : $"<color=#C8D6E4>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>";
+                        string qBadge = recoverRig
+                            ? "<color=#FF7766>[! RECOVER RIG]</color>"
+                            : (isGold
+                                ? $"<color=#FFDD44>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>"
+                                : $"<color=#C8D6E4>[{MushProtocol.EscapeUnityRichText(sym)} QUEST]</color>");
                         int stepNo = TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
                         string stepTag = stepNo > 0 ? $" <color=#66EEAA>[Step {stepNo}/7]</color>" : string.Empty;
                         int extra = Math.Max(0, entry.questCount - 1);
                         string moreTag = extra > 0 ? $" <color=#AACCDE>(+{extra} more)</color>" : string.Empty;
                         row.Label.text = $"{qBadge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>{stepTag}{moreTag}";
-                        row.Background.color = isGold
-                            ? new Color(0.24f, 0.19f, 0.07f, 0.96f)
-                            : new Color(0.10f, 0.15f, 0.22f, 0.94f);
+                        row.Background.color = recoverRig
+                            ? new Color(0.28f, 0.11f, 0.12f, 0.96f)
+                            : (isGold
+                                ? new Color(0.24f, 0.19f, 0.07f, 0.96f)
+                                : new Color(0.10f, 0.15f, 0.22f, 0.94f));
                         row.BoundHasQuestDialog = true;
-                        if (row.TalkButtonLabel != null) row.TalkButtonLabel.text = isTurnIn ? "TURN IN" : (isAvailable ? "OFFER" : "JOURNAL");
-                        if (row.TalkButtonBg != null) row.TalkButtonBg.color = isGold ? new Color(0.56f, 0.40f, 0.12f) : new Color(0.22f, 0.34f, 0.48f);
+                        if (row.TalkButtonLabel != null)
+                            row.TalkButtonLabel.text = recoverRig ? "RECOVER RIG" : (isTurnIn ? "TURN IN" : (isAvailable ? "OFFER" : "JOURNAL"));
+                        if (row.TalkButtonBg != null)
+                            row.TalkButtonBg.color = recoverRig
+                                ? new Color(0.68f, 0.22f, 0.20f)
+                                : (isGold ? new Color(0.56f, 0.40f, 0.12f) : new Color(0.22f, 0.34f, 0.48f));
                         HighlightedQuestPresenceRowCount++;
                     }
                     else
@@ -909,9 +938,13 @@ namespace TacSim.UI
                     }
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(tracked.Key);
                     string stepTag = stepNo > 0 ? $" <color=#66EEAA>[Step {stepNo}/7]</color>" : string.Empty;
-                    string readyTag = (tracked.ReadyToFinish || tracked.CanFinishNow)
-                        ? " <color=#66FFAA>[READY TO TURN IN]</color>"
-                        : string.Empty;
+                    bool hasHoldSummary = _questJournal.TryGetQuestHoldReadinessSummary(tracked, out string holdSummary, out bool holdReady);
+                    bool recoverRigFirst = hasHoldSummary && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+                    string readyTag = recoverRigFirst
+                        ? " <color=#FF7766>[RECOVER RIG FIRST]</color>"
+                        : ((tracked.ReadyToFinish || tracked.CanFinishNow)
+                            ? " <color=#66FFAA>[READY TO TURN IN]</color>"
+                            : string.Empty);
                     sb.AppendLine("<color=#FFDD44><b>ACTIVE GUIDED QUEST</b></color>");
                     sb.AppendFormat("• <b>{0}</b>{1} ({2}/{3}){4}\n",
                         MushProtocol.EscapeUnityRichText(tracked.Title),
@@ -921,9 +954,9 @@ namespace TacSim.UI
                         readyTag);
                     if (!string.IsNullOrEmpty(tracked.NextStep))
                         sb.AppendFormat("• Next: {0}\n", MushProtocol.EscapeUnityRichText(tracked.NextStep));
-                    if (_questJournal.TryGetQuestHoldReadinessSummary(tracked, out string holdSummary, out bool holdReady))
+                    if (hasHoldSummary)
                     {
-                        string holdHex = holdReady ? "#66FFAA" : "#FFDD55";
+                        string holdHex = holdReady ? "#66FFAA" : (recoverRigFirst ? "#FF7766" : "#FFDD55");
                         sb.AppendFormat("• <color={0}><b>{1}</b></color>\n",
                             holdHex,
                             MushProtocol.EscapeUnityRichText(holdSummary));
