@@ -18228,10 +18228,11 @@ namespace TacSim.Tests
                 }")));
                 Assert.IsTrue(hud.Overlays.IsOrbitalQuestStripVisible);
                 StringAssert.Contains("[CHECK HOLD]", hud.Overlays.OrbitalQuestBannerSnapshot);
-                Assert.AreEqual("PLAN: STICKNEY", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""aboard_docked_port"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""tank_kg"":10000,""stores_days"":12,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
                 StringAssert.Contains("[PRE-FLIGHT OK]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("PLAN: STICKNEY", hud.Overlays.OrbitalQuestButtonLabel);
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
                 Assert.AreEqual("+ship/plan stickney", sentCmd);
 
@@ -22523,6 +22524,81 @@ namespace TacSim.Tests
                 Assert.AreEqual("Sell Cargo (+market/list)", s7Lbl);
                 Assert.AreEqual("+market/list", s7Cmd);
                 Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q7, out _, out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void OrbitalQuestStrip_GuardsDockedOriginMissingBuyCargoWithStepAshoreAction()
+        {
+            var rootGo = new UnityEngine.GameObject("OrbitalBuyCargoGuardRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.Hud.Overlays.OnCommandRequested += cmd => sent.Add(cmd);
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals then +ship/plan stickney and +market/sell."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Docked at Ceres with 0t metals -> Orbital strip shows STEP ASHORE + Buy metals (+ship/leave)
+                Assert.IsTrue(coord.Hud.Overlays.IsOrbitalQuestStripVisible);
+                StringAssert.Contains("[CHECK HOLD]", coord.Hud.Overlays.OrbitalQuestBannerSnapshot);
+                StringAssert.Contains("Buy metals at Exchange (+ship/leave)", coord.Hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", coord.Hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(coord.Hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+ship/leave");
+
+                // 2. Load 5t metals -> flips to [PRE-FLIGHT OK] + PLAN: STICKNEY (+ship/plan stickney)
+                sent.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+                StringAssert.Contains("[PRE-FLIGHT OK]", coord.Hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("PLAN: STICKNEY", coord.Hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(coord.Hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+ship/plan stickney");
             }
             finally
             {

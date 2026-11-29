@@ -927,26 +927,36 @@ namespace TacSim.UI
                         !string.IsNullOrEmpty(dockedPort) &&
                         _questJournal != null &&
                         _questJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, dockedPort);
+                    bool originBuyCargo = pfWarn &&
+                        !hasOriginRestock &&
+                        !string.IsNullOrEmpty(dockedPort) &&
+                        !isSurfacePad &&
+                        hasPf &&
+                        !pf.CargoOk &&
+                        pf.CargoNeedsBuy;
                     bool missingMinedOreOnly = pfWarn &&
                         !hasOriginRestock &&
+                        !originBuyCargo &&
                         hasPf &&
                         !pf.CargoOk &&
                         !pf.CargoNeedsBuy;
                     string restockSuffix = hasOriginRestock
                         ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
-                        : (missingMinedOreOnly
-                            ? $" — Stow/mine {pf.CargoLabel} (+tv/1 recover go | +chart/ground)"
-                            : (pfWarn && isSurfacePad
-                                ? $" — Surface pad (no market); return to {hint.PortLabel} to restock"
-                                : string.Empty));
-                    if (hasOriginRestock)
+                        : (originBuyCargo
+                            ? $" — Buy {pf.CargoLabel} at Exchange (+ship/leave)"
+                            : (missingMinedOreOnly
+                                ? $" — Stow/mine {pf.CargoLabel} (+tv/1 recover go | +chart/ground)"
+                                : (pfWarn && isSurfacePad
+                                    ? $" — Surface pad (no market); return to {hint.PortLabel} to restock"
+                                    : string.Empty)));
+                    if (hasOriginRestock || originBuyCargo)
                         _orbitalQuestCommand = "+ship/leave";
                     else if (missingMinedOreOnly)
                         _orbitalQuestCommand = "+tv/1 recover go";
                     if (_orbitalQuestText != null)
                         _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}{restockSuffix}";
                     if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = hasOriginRestock
+                        _orbitalQuestBtnLbl.text = (hasOriginRestock || originBuyCargo)
                             ? "STEP ASHORE"
                             : (missingMinedOreOnly ? "RECOVER RIG" : $"PLAN: {hint.PortId.ToUpperInvariant()}");
                     if (pfWarn)
