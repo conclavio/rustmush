@@ -2325,7 +2325,7 @@ impl PortWalkState {
                     let next_label = if restock_ashore {
                         "[!] Step Ashore to Restock (+ship/leave)".to_string()
                     } else {
-                        "Disembark to Berth (+ship/leave)".to_string()
+                        self.airlock_step_ashore_interactable_label().to_string()
                     };
                     if target.label != next_label {
                         updates.push((idx, next_label));
@@ -4257,6 +4257,44 @@ impl PortWalkState {
         has_north_door && !has_south_door
     }
 
+    fn docked_step_ashore_reason(&self) -> Option<&'static str> {
+        if !self.is_docked_at_station_port()
+            || self.quest_mining_ore_stowed() == Some(false)
+            || self.origin_port_restock_desk().is_some()
+        {
+            return None;
+        }
+        if let Some(ref act) = self.quest_coop_action
+            && act.command.starts_with("+coop/refit")
+        {
+            if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
+                return Some("clear_hold");
+            }
+            return Some("refit");
+        }
+        if self.needs_origin_port_procurement()
+            && self.quest_ship_target.as_deref() == Some("airlock")
+        {
+            return Some("buy_cargo");
+        }
+        if self.quest_arrived_at_destination()
+            || self.quest_ship_target.as_deref() == Some("airlock")
+        {
+            return Some("arrived");
+        }
+        None
+    }
+
+    fn airlock_step_ashore_interactable_label(&self) -> &'static str {
+        match self.docked_step_ashore_reason() {
+            Some("clear_hold") => "[!] Step Ashore to Clear Hold (+ship/leave)",
+            Some("buy_cargo") => "[!] Step Ashore to Buy Cargo (+ship/leave)",
+            Some("refit") => "[Q] Step Ashore to Refit (+ship/leave)",
+            Some("arrived") => "[Q] Step Ashore (+ship/leave)",
+            _ => "Disembark to Berth (+ship/leave)",
+        }
+    }
+
     /// Contextual one-key (`f`) quest quick-action hint surfaced in the
     /// `StationWalk` bottom legend while walking (matching Web & Unity
     /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
@@ -4265,14 +4303,22 @@ impl PortWalkState {
         if self.quest_mining_ore_stowed() == Some(false) {
             return Some("[!] f:Recover Rig (+tv/1 recover go)");
         }
+        if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
+            return Some("[!] f:Step Ashore to Restock (+ship/leave)");
+        }
+        if let Some(reason) = self.docked_step_ashore_reason() {
+            return Some(match reason {
+                "clear_hold" => "[!] f:Step Ashore to Clear Hold (+ship/leave)",
+                "buy_cargo" => "[!] f:Step Ashore to Buy Cargo (+ship/leave)",
+                "refit" => "[Q] f:Step Ashore to Refit (+ship/leave)",
+                _ => "[Q] f:Step Ashore (+ship/leave)",
+            });
+        }
         if self.aboard_ship
             && self.active_location_key == "bay"
             && self.quest_mining_ore_stowed() == Some(true)
         {
             return Some("[Q] f:Back to Hold (+tv/bay out)");
-        }
-        if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
-            return Some("[!] f:Step Ashore to Restock (+ship/leave)");
         }
         if self.is_docked_at_station_port()
             && self.active_location_key == "bay"
@@ -4309,15 +4355,18 @@ impl PortWalkState {
             out.commands.push("+tv/1 recover go".to_string());
             return;
         }
+        if self.is_docked_at_station_port()
+            && (self.origin_port_restock_desk().is_some()
+                || self.docked_step_ashore_reason().is_some())
+        {
+            out.commands.push("+ship/leave".to_string());
+            return;
+        }
         if self.aboard_ship
             && self.active_location_key == "bay"
             && self.quest_mining_ore_stowed() == Some(true)
         {
             out.commands.push("+tv/bay out".to_string());
-            return;
-        }
-        if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
-            out.commands.push("+ship/leave".to_string());
             return;
         }
         if self.is_docked_at_station_port()
@@ -5863,7 +5912,7 @@ impl PortWalkState {
                             label: if restock_ashore {
                                 "[!] Step Ashore to Restock (+ship/leave)".to_string()
                             } else {
-                                "Disembark to Berth (+ship/leave)".to_string()
+                                self.airlock_step_ashore_interactable_label().to_string()
                             },
                             x_m: rcx,
                             y_m: rmax_y - 1.0,
@@ -14540,5 +14589,121 @@ mod tests {
             !sail_txt.contains("(b:Exchange)"),
             "must not show (b:Exchange) on an uninhabited surface landing pad:\n{sail_txt}"
         );
+    }
+
+    #[test]
+    fn docked_ship_step_ashore_guards_step5_refit_origin_buy_and_arrival() {
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        st.aboard_ship = true;
+        st.docked = true;
+        st.settled_pad = false;
+        st.current_venue = Some("ceres".into());
+        st.active_location_key = "bridge".into();
+
+        // 1. Step 5 refit aboard ship at Ceres with 10d stores -> [!] f:Step Ashore to Clear Hold (+ship/leave)
+        st.observe_quest_coop_action(Some(super::super::quests::QuestSuggestedAction {
+            label: "Refit Dray-P".into(),
+            command: "+coop/refit prospector".into(),
+        }));
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Step Ashore to Clear Hold (+ship/leave)")
+        );
+        let out_clear = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_clear.commands, vec!["+ship/leave"]);
+
+        // 2. Empty hold while still aboard ship -> [Q] f:Step Ashore to Refit (+ship/leave) (never runs +coop/refit aboard)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[Q] f:Step Ashore to Refit (+ship/leave)")
+        );
+        let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_refit.commands, vec!["+ship/leave"]);
+
+        // 3. Step 3 origin procurement at Ceres with 0t metals -> [!] f:Step Ashore to Buy Cargo (+ship/leave)
+        st.observe_quest_coop_action(None);
+        st.observe_quest_ship_target(Some("airlock"));
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Deliver Metals to Stickney Yards".into(),
+                checkpoint_title: "Buy 5t metals at Ceres Exchange".into(),
+                commodity_slug: "metals".into(),
+                target_quantity: 5,
+                wants_buy: true,
+                wants_sell: true,
+                room_entry: "room.p07_receiving".into(),
+                room_name: "Receiving Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Deliver Metals to Stickney Yards".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Step Ashore to Buy Cargo (+ship/leave)")
+        );
+
+        // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] f:Step Ashore (+ship/leave)
+        st.current_venue = Some("stickney".into());
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "stickney",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+            now,
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[Q] f:Step Ashore (+ship/leave)")
+        );
+        let out_arr = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_arr.commands, vec!["+ship/leave"]);
     }
 }
