@@ -61,14 +61,14 @@ export type InteractableKind3D =
 export interface StageQuestMarker {
   npcId: string;
   npcName?: string;
-  marker: "turn_in" | "available" | "in_progress";
+  marker: "turn_in" | "available" | "in_progress" | "recover";
   symbol: "!" | "?";
   questKey?: string;
   questTitle?: string;
 }
 
 export function questMarkerPriority(marker: StageQuestMarker["marker"]): number {
-  if (marker === "turn_in") return 0;
+  if (marker === "turn_in" || marker === "recover") return 0;
   if (marker === "available") return 1;
   return 2;
 }
@@ -84,6 +84,15 @@ export function formatActorInteractPrompt(
   if (questMarker) {
     const stepNo = questMarker.questKey ? guidedStepNumber(questMarker.questKey) : null;
     const stepSuffix = stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : "";
+    if (questMarker.marker === "recover") {
+      return {
+        title: `[!] ${name} — Recover Rig First${stepSuffix}`,
+        subtitle:
+          (questMarker.questTitle
+            ? `Recover rig (+tv/1 recover go) before turning in: ${questMarker.questTitle}`
+            : "Recover rig (+tv/1 recover go) before turn-in") + moreSuffix,
+      };
+    }
     if (questMarker.marker === "turn_in") {
       return {
         title: `[?] ${name} — Turn In Quest${stepSuffix}`,
@@ -1437,8 +1446,9 @@ export class TacsimStage3D {
     const H = rec.billboardCanvas.height;
     ctx.clearRect(0, 0, W, H);
 
-    // WoW-style overhead glowing Quest Marker emblem (`!` gold, `?` gold turn-in, `?` silver in-progress)
+    // WoW-style overhead glowing Quest Marker emblem (`!` gold, `?` gold turn-in, `!` coral recover-rig, `?` silver in-progress)
     if (qm) {
+      const recover = qm.marker === "recover";
       const gold = qm.marker === "available" || qm.marker === "turn_in";
       const cx = bubble ? W - 36 : W * 0.5;
       const cy = bubble ? 30 : 72;
@@ -1448,20 +1458,24 @@ export class TacsimStage3D {
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, rad + 10, 0, Math.PI * 2);
-      ctx.fillStyle = gold ? "rgba(255, 214, 48, 0.30)" : "rgba(160, 186, 212, 0.22)";
+      ctx.fillStyle = recover
+        ? "rgba(248, 113, 113, 0.34)"
+        : gold
+          ? "rgba(255, 214, 48, 0.30)"
+          : "rgba(160, 186, 212, 0.22)";
       ctx.fill();
 
       // Core crest disc
       ctx.beginPath();
       ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-      ctx.fillStyle = gold ? "#ffd633" : "#8fa2b8";
+      ctx.fillStyle = recover ? "#f87171" : gold ? "#ffd633" : "#8fa2b8";
       ctx.fill();
       ctx.lineWidth = 3;
-      ctx.strokeStyle = gold ? "#fff5bd" : "#d8e4f0";
+      ctx.strokeStyle = recover ? "#fecaca" : gold ? "#fff5bd" : "#d8e4f0";
       ctx.stroke();
 
       // Bold `!` or `?` symbol
-      ctx.fillStyle = gold ? "#2b1900" : "#121a24";
+      ctx.fillStyle = recover ? "#450a0a" : gold ? "#2b1900" : "#121a24";
       ctx.font = `900 ${bubble ? 28 : 40}px ui-sans-serif, system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -1507,8 +1521,9 @@ export class TacsimStage3D {
     ctx.beginPath();
     ctx.roundRect(44, 150, W - 88, 58, 8);
     ctx.fill();
-    if (qm && (qm.marker === "available" || qm.marker === "turn_in")) {
-      ctx.strokeStyle = "rgba(255, 214, 64, 0.82)";
+    if (qm && (qm.marker === "available" || qm.marker === "turn_in" || qm.marker === "recover")) {
+      ctx.strokeStyle =
+        qm.marker === "recover" ? "rgba(248, 113, 113, 0.88)" : "rgba(255, 214, 64, 0.82)";
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -1519,19 +1534,23 @@ export class TacsimStage3D {
     ctx.fillText(act.name, W * 0.5, 176);
 
     ctx.fillStyle = qm
-      ? qm.marker === "in_progress"
-        ? "#b8cde0"
-        : "#ffdd55"
+      ? qm.marker === "recover"
+        ? "#fca5a5"
+        : qm.marker === "in_progress"
+          ? "#b8cde0"
+          : "#ffdd55"
       : act.isNpc
         ? "#88ccff"
         : "#66eeaa";
     ctx.font = "bold 14px ui-monospace, monospace";
     const subTag = qm
-      ? qm.marker === "turn_in"
-        ? "[?] TURN IN QUEST"
-        : qm.marker === "available"
-          ? "[!] QUEST AVAILABLE"
-          : "[?] QUEST IN PROGRESS"
+      ? qm.marker === "recover"
+        ? "[!] RECOVER RIG FIRST"
+        : qm.marker === "turn_in"
+          ? "[?] TURN IN QUEST"
+          : qm.marker === "available"
+            ? "[!] QUEST AVAILABLE"
+            : "[?] QUEST IN PROGRESS"
       : act.isNpc
         ? "[NPC]"
         : "[CREW / PILOT]";
