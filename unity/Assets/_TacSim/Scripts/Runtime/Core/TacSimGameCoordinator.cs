@@ -1237,6 +1237,61 @@ namespace TacSim.Core
                             });
                         return;
                     }
+                    string npcRefitCmd = string.Empty;
+                    bool npcRefitReady = false;
+                    bool hasNpcRefit = activeForNpc != null &&
+                                       !activeForNpc.CanFinishNow &&
+                                       !activeForNpc.ReadyToFinish &&
+                                       Hud.QuestJournal.TryGetSuggestedCommand(activeForNpc, out _, out npcRefitCmd) &&
+                                       npcRefitCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase) &&
+                                       Hud.QuestJournal.TryGetQuestHoldReadinessSummary(activeForNpc, out _, out npcRefitReady);
+                    if (hasNpcRefit)
+                    {
+                        if (!npcRefitReady)
+                        {
+                            Hud.UnitFrames.SetTarget(
+                                "[!]",
+                                new Color(0.68f, 0.46f, 0.10f, 0.98f),
+                                rawName,
+                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
+                                inRange ? 1f : rangeFrac,
+                                "CLEAR HOLD — SELL CARGO & STORES",
+                                new Color(0.96f, 0.78f, 0.28f, 0.96f),
+                                "TALK",
+                                () => OpenNpcConversationModal(wi),
+                                "EXCHANGE",
+                                () => ExecutePlayerCommand("ui:open_exchange"),
+                                "QUEST",
+                                () =>
+                                {
+                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
+                                        Hud?.QuestJournal?.ToggleOpen();
+                                });
+                        }
+                        else
+                        {
+                            string refitCmdCapture = npcRefitCmd;
+                            Hud.UnitFrames.SetTarget(
+                                "[Q]",
+                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
+                                rawName,
+                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
+                                inRange ? 1f : rangeFrac,
+                                $"READY TO REFIT ({refitCmdCapture})",
+                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
+                                "TALK",
+                                () => OpenNpcConversationModal(wi),
+                                "REFIT",
+                                () => ExecutePlayerCommand(refitCmdCapture),
+                                "QUEST",
+                                () =>
+                                {
+                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
+                                        Hud?.QuestJournal?.ToggleOpen();
+                                });
+                        }
+                        return;
+                    }
                     Hud.UnitFrames.SetTarget(
                         "[?]",
                         new Color(0.28f, 0.38f, 0.50f, 0.96f),
@@ -2580,6 +2635,29 @@ namespace TacSim.Core
                         {
                             string holdCol = holdOk ? "#55EE99" : "#FFD166";
                             qsb.Append($"<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSum)}</b></color>\n");
+                            if (!activeForNpc.CanFinishNow &&
+                                !activeForNpc.ReadyToFinish &&
+                                Hud.QuestJournal.TryGetSuggestedCommand(activeForNpc, out _, out string refitCmd) &&
+                                refitCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (!holdOk)
+                                {
+                                    topics.Add(("[!] Clear Hold at Exchange (+market/list)", () =>
+                                    {
+                                        Hud.CloseDetailModal(cancelServerRequest: false);
+                                        ExecutePlayerCommand("ui:open_exchange");
+                                    }));
+                                }
+                                else
+                                {
+                                    string refitCmdCapture = refitCmd;
+                                    topics.Add(($"[Q] Refit Dray-P ({refitCmdCapture})", () =>
+                                    {
+                                        Hud.CloseDetailModal(cancelServerRequest: false);
+                                        ExecutePlayerCommand(refitCmdCapture);
+                                    }));
+                                }
+                            }
                         }
                         if (!activeForNpc.CanFinishNow &&
                             !activeForNpc.ReadyToFinish &&

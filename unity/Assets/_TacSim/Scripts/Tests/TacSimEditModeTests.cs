@@ -22134,5 +22134,118 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void TargetFrameAndNpcConversationModal_SurfaceStep5RefitHoldReadinessAndOneClickActions()
+        {
+            var rootGo = new UnityEngine.GameObject("Step5RefitNpcTalkRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += cmd => sent.Add(cmd);
+
+                var rv = new MushRoomView
+                {
+                    Id = "#17",
+                    Name = "Co-op Registry",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c05_registry" }
+                };
+                rv.Contents.Add(new MushObjRef { Id = "#18", Name = "Ilse Oduya-Brandt" });
+                rv.NpcIds.Add("#18");
+                coord.StationWorld.ApplyRoomView(rv, "#999");
+
+                var targets = coord.StationWorld.GetActiveRoomTargetables();
+                WorldInteractable ilseWi = null;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (targets[i].actorId == "#18") { ilseWi = targets[i]; break; }
+                }
+                Assert.IsNotNull(ilseWi);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""quest_title"": ""Refit to a Dray-P Prospector""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector"",
+                        ""giver_id"": ""#18"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                        ""turn_in_id"": ""#31"", ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c05_registry"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_prospector"",
+                            ""title"": ""Refit hull to Dray-P Prospector"",
+                            ""instructions"": ""Run +coop/refit prospector at Ceres Registry."",
+                            ""room_entry"": ""room.c05_registry"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Hold still has 10d provisions -> Target Frame shows [!] + EXCHANGE, NPC Modal shows [REFIT CHECK] + Clear Hold
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[REFIT CHECK]", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Stores 10d", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Tank 12t OK", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
+                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+
+                // 2. Empty hold & provisions (tank 12t OK) -> Target Frame flips to [Q] + REFIT, NPC Modal offers Refit Dray-P
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("REFIT", coord.Hud.UnitFrames.TargetAction2Label);
+
+                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+
+                sent.Clear();
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Stores empty", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Refit Dray-P"));
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
