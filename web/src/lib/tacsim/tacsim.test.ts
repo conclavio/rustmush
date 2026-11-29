@@ -3877,4 +3877,442 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(firstReadyBtn.getAttribute("data-tone")).toBe("ready");
     deck.unmount();
   });
+
+  it("contextualQuickActions and TacsimSceneDeck guard docked ship compartments when origin restock or pre-landing flight is needed", async () => {
+    // 1. Unit checks across bay, hold, bridge, airlock, and seated helm when origin restock is needed
+    for (const comp of ["bay", "hold", "bridge", "airlock"]) {
+      const acts = contextualQuickActions(comp, true, false, "ceres", "neighborhood.ceres_freeport", {
+        wantsMiningLaunch: true,
+        needsOriginRestock: true,
+        dockedAtStationPort: true,
+      });
+      expect(acts[0]).toMatchObject({
+        label: "[!] Step Ashore (Restock)",
+        action: "+ship/leave",
+        tone: "warn",
+      });
+    }
+    const helmActs = contextualQuickActions("bridge", true, true, "ceres", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: true,
+      dockedAtStationPort: true,
+    });
+    expect(helmActs[1]).toMatchObject({
+      label: "[!] Step Ashore (Restock)",
+      action: "+ship/leave",
+      tone: "warn",
+    });
+
+    // 2. Stocked at station port before landing -> bay promotes Freeport Commons plan, hold promotes Sailing Plan
+    const bayDockedStocked = contextualQuickActions("bay", true, false, "ceres", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: false,
+      dockedAtStationPort: true,
+    });
+    expect(bayDockedStocked[0]).toMatchObject({
+      label: "[Q] Plan: Freeport Commons",
+      action: "+ship/plan commons",
+      tone: "ready",
+    });
+    const holdDockedStocked = contextualQuickActions("hold", true, false, "ceres", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: false,
+      dockedAtStationPort: true,
+    });
+    expect(holdDockedStocked[0]).toMatchObject({
+      label: "[Q] Sailing Plan",
+      action: "ui:open_sailing",
+      tone: "ready",
+    });
+
+    // 3. Settled on surface pad (dockedAtStationPort=false) -> restores [Q] Launch Rig 1 and [Q] Vehicle Bay
+    const baySurface = contextualQuickActions("bay", true, false, "commons", "neighborhood.ceres_freeport", {
+      wantsMiningLaunch: true,
+      needsOriginRestock: false,
+      dockedAtStationPort: false,
+    });
+    expect(baySurface[0]).toMatchObject({
+      label: "[Q] Launch Rig 1",
+      action: "+tv/1 launch go",
+      tone: "quest",
+    });
+
+    // 4. Live TacsimSceneDeck in docked Vehicle Bay at Ceres with 0d provisions -> [CHECK HOLD] chip + Step Ashore quick button
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bay";
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: true,
+      settledPad: false,
+      port: "ceres",
+      hullName: "Starling",
+    };
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 10000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          summary: "Mine 1t carbon_ore",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Scan and mine at a Ceres landing site",
+          ready_to_finish: false,
+          can_finish_now: false,
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", checked: false, live_ready: false },
+            { id: "sound_mineral_pocket", title: "Sound", checked: false, live_ready: false },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: false, live_ready: false },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    const chip = deck.container.querySelector(".quest-dest-chip") as HTMLButtonElement;
+    expect(chip).toBeTruthy();
+    expect(chip.classList.contains("warn")).toBe(true);
+    expect(chip.textContent).toContain("[CHECK HOLD]");
+    expect(chip.textContent).toContain("Restock provisions at Co-op Chandlery");
+
+    const firstBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(firstBtn.textContent?.trim()).toBe("[!] Step Ashore (Restock)");
+    expect(firstBtn.getAttribute("data-tone")).toBe("warn");
+    firstBtn.click();
+    expect(cmds).toContain("+ship/leave");
+
+    // Restock provisions while still docked at Ceres -> flips to [Q] Plan: Freeport Commons
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
+    await tick();
+    const stockedBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(stockedBtn.textContent?.trim()).toBe("[Q] Plan: Freeport Commons");
+    expect(stockedBtn.getAttribute("data-tone")).toBe("ready");
+
+    // Settle on Freeport Commons pad -> flips to [Q] Launch Rig 1
+    app.tacsim.ambient = { ...app.tacsim.ambient, settledPad: true, port: "commons" };
+    await tick();
+    const padBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(padBtn.textContent?.trim()).toBe("[Q] Launch Rig 1");
+    expect(padBtn.getAttribute("data-tone")).toBe("quest");
+    deck.unmount();
+  });
+
+  it("shows clickable secondary ready turn-in badge on 3D HUD alongside an in-progress tracked quest", async () => {
+    let sock!: FakeSocket;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        sock = new FakeSocket(u);
+        return sock;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+          title: "Deliver Metals to Stickney Yards",
+          next_step: "Buy 5t metals at Exchange Hall",
+          checkpoints: [],
+        },
+        {
+          key: "side.ceres_assay_receipt",
+          title: "Assay Receipt Delivery",
+          turn_in_name: "Broker Nadia",
+          can_finish_now: true,
+          ready_to_finish: true,
+          finish_cmd: "+quest/finish side.ceres_assay_receipt",
+          checkpoints: [],
+        },
+      ],
+    });
+    app.quests.trackedKey = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+    const openDialog = vi.spyOn(app.quests, "openQuestDialog");
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    const secBtn = deck.getByRole("button", { name: "secondary ready turn-in" });
+    expect(secBtn.textContent).toContain("Turn in: Assay Receipt Delivery");
+    secBtn.click();
+    expect(openDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
+    deck.unmount();
+  });
+
+  it("guards docked ship compartments with Step Ashore actions for Step 5 refit, origin cargo procurement, and arrived turn-in", async () => {
+    // 1. Unit checks across bridge, hold, airlock, bay, and seated helm
+    for (const [reason, expectedLabel, expectedTone] of [
+      ["clear_hold", "[!] Step Ashore (Clear Hold)", "warn"],
+      ["buy_cargo", "[!] Step Ashore (Buy Cargo)", "warn"],
+      ["refit", "[Q] Step Ashore (Refit Dray-P)", "ready"],
+      ["arrived", "[Q] Step Ashore (+ship/leave)", "ready"],
+    ] as const) {
+      for (const comp of ["bridge", "hold", "airlock", "bay"]) {
+        const acts = contextualQuickActions(comp, true, false, "ceres", "neighborhood.ceres_freeport", {
+          dockedAtStationPort: true,
+          stepAshoreReason: reason,
+        });
+        expect(acts[0]).toMatchObject({
+          label: expectedLabel,
+          action: "+ship/leave",
+          tone: expectedTone,
+        });
+      }
+      const helmActs = contextualQuickActions("bridge", true, true, "ceres", "neighborhood.ceres_freeport", {
+        dockedAtStationPort: true,
+        stepAshoreReason: reason,
+      });
+      expect(helmActs[1]).toMatchObject({
+        label: expectedLabel,
+        action: "+ship/leave",
+        tone: expectedTone,
+      });
+    }
+
+    // 2. Live TacsimSceneDeck docked aboard Bridge at Ceres during Step 5 refit:
+    //    stores > 0 -> [!] Step Ashore (Clear Hold); empty hold -> [Q] Step Ashore (Refit Dray-P)
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: true,
+      settledPad: false,
+      port: "ceres",
+      hullName: "Starling",
+    };
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 10000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+          title: "Refit to a Dray-P Prospector",
+          next_room_entry: "room.c05_registry",
+          next_step: "Empty cargo and provisions, then run +coop/refit prospector",
+          checkpoints: [
+            {
+              id: "refit_dray_prospector",
+              title: "Refit hull to Dray-P Prospector",
+              instructions: "Run +coop/refit prospector at Ceres Registry.",
+              room_entry: "room.c05_registry",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+    const clearBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(clearBtn.textContent?.trim()).toBe("[!] Step Ashore (Clear Hold)");
+    expect(clearBtn.getAttribute("data-tone")).toBe("warn");
+    clearBtn.click();
+    expect(cmds).toContain("+ship/leave");
+
+    // Empty provisions -> flips live to emerald [Q] Step Ashore (Refit Dray-P)
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 0 };
+    await tick();
+    const refitBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(refitBtn.textContent?.trim()).toBe("[Q] Step Ashore (Refit Dray-P)");
+    expect(refitBtn.getAttribute("data-tone")).toBe("ready");
+    deck.unmount();
+  });
+
+  it("guards Bridge and Port Bar quest destination chip clicks against premature undock when cargo, restock, or mined ore is missing", async () => {
+    let sock!: FakeSocket;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        sock = new FakeSocket(u);
+        return sock;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: true,
+      settledPad: false,
+      port: "ceres",
+      hullName: "Starling",
+    };
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 12000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+              instructions: "Buy 5t metals then +ship/plan stickney and +market/sell.",
+              room_entry: "room.p07_receiving",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    // 1. Step 3 missing metals at Ceres -> chip prompts Buy metals (+ship/leave)
+    const chip1 = deck.container.querySelector(".quest-dest-chip") as HTMLButtonElement;
+    expect(chip1.textContent).toContain("[CHECK HOLD]");
+    expect(chip1.textContent).toContain("Buy metals (+ship/leave)");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+ship/leave");
+
+    // 2. Step 3 metals stowed but 0d provisions -> chip prompts Restock provisions (+ship/leave)
+    app.tacsim.trade.stowage = {
+      ...app.tacsim.trade.stowage,
+      cargoKg: 5000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    };
+    await tick();
+    expect(chip1.textContent).toContain("Restock provisions (+ship/leave)");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+ship/leave");
+
+    // 3. Step 3 metals + provisions + propellant ready -> chip shows [PRE-FLIGHT OK] and plans Stickney
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
+    await tick();
+    expect(chip1.textContent).toContain("[PRE-FLIGHT OK]");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+ship/plan stickney");
+
+    // 4. Step 7 missing mined carbon_ore at Ceres -> chip emits +tv/1 recover go instead of +ship/plan stickney
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, cargoKg: 0, cargoLines: [] };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell at least 1 tonne of carbon ore at Stickney Yards",
+              instructions: "Fly +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    await tick();
+    expect(chip1.textContent).toContain("+tv/1 recover go");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+tv/1 recover go");
+    deck.unmount();
+  });
 });

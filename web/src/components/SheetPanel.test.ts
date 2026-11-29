@@ -310,7 +310,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
     s3Loaded.unmount();
 
-    // 3. Step 6 post-mine with 0t carbon_ore in ship hold -> [RECOVER RIG FIRST] + Recover Rig (+tv/1 recover go)
+    // 3. Step 6 post-mine with 0t carbon_ore in ship hold (even when can_finish_now=true) -> [RECOVER RIG FIRST] + crimson Recover Rig (+tv/1 recover go), suppresses premature [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 0;
     ownStowage.cargoLines = [];
@@ -323,6 +323,9 @@ describe("SheetPanel guided corridor tour summary", () => {
           title: "Prospect the Surface",
           next_room_entry: "room.c07_exchange",
           next_step: "Recover rig and return carbon_ore to Rosalind at Ceres Exchange",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
           checkpoints: [
             { id: "buy_license", title: "Buy prospecting license", checked: true, live_ready: true },
             { id: "lease_rig", title: "Lease mining rig", checked: true, live_ready: true },
@@ -344,14 +347,16 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(holdSummary0.textContent).toContain("0.0t cargo");
     expect(holdSummary0.textContent).toContain("10t propellant");
     expect(holdSummary0.textContent).toContain("10d provisions");
-    // Premature [PRE-FLIGHT OK] must stay hidden until mined ore is recovered into ship hold
+    // Premature [PRE-FLIGHT OK] and [?] Ready to turn in here must stay hidden until mined ore is recovered
     expect(screen.queryByLabelText("sheet quest sailing preflight")).toBeNull();
+    expect(screen.queryByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeNull();
     const recBtn = screen.getByRole("button", { name: /Next: Recover Rig \(\+tv\/1 recover go\)/i });
+    expect(recBtn.classList.contains("recover")).toBe(true);
     await fireEvent.click(recBtn);
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
     s6Recover.unmount();
 
-    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] + Plan Ceres Freeport (+ship/plan ceres)
+    // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] + [?] Ready to turn in here
     focusComposer.mockClear();
     ownStowage.cargoKg = 1000;
     ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
@@ -361,9 +366,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     const pfReady = screen.getByLabelText("sheet quest sailing preflight");
     expect(pfReady.textContent).toContain("[PRE-FLIGHT OK]");
     expect(pfReady.textContent).toContain("→ Ceres Freeport");
-    const retBtn = screen.getByRole("button", { name: /Next: Plan Ceres Freeport \(\+ship\/plan ceres\)/i });
-    await fireEvent.click(retBtn);
-    expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
+    expect(screen.getByRole("button", { name: /\[\?\] Ready to turn in here/i })).toBeTruthy();
     s6Ready.unmount();
 
     // 5. Between guided steps at an off-port station (Step 3 done, standing at Ceres while Step 4 giver Jonas is at Stickney) -> 1-click Sail button
@@ -379,5 +382,77 @@ describe("SheetPanel guided corridor tour summary", () => {
     const offPortSail = screen.getByRole("button", { name: /Sail → Stickney Yards \(\+ship\/plan stickney\)/i });
     await fireEvent.click(offPortSail);
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
+  });
+
+  it("shows Step 6 pre-expedition preflight warning & Co-op Chandlery restock cue on SheetPanel after Step 5 refit", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan site", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+          ],
+        },
+      ],
+    });
+    const app = {
+      sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: {
+          port: "ceres",
+          settledPad: false,
+          ownStowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] },
+        },
+      },
+      refreshSheet: vi.fn(),
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    render(SheetPanel, { props: { app } });
+    const pf = screen.getByLabelText("sheet quest sailing preflight");
+    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("→ Ceres Landing Site");
+    expect(pf.textContent).toContain("Restock provisions at Co-op Chandlery");
+  });
+
+  it("shows between-steps off-port preflight readiness and Step Ashore button on SheetPanel when next guided giver is at another port", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      active: [],
+      available: [],
+    });
+    const focusComposer = vi.fn();
+    const app = {
+      sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+      quests,
+      tacsim: {
+        isAboardShip: true,
+        ambient: {
+          port: "ceres",
+          docked: true,
+          settledPad: false,
+          ownStowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] },
+        },
+      },
+      refreshSheet: vi.fn(),
+      focusComposer,
+    } as unknown as GameApp;
+
+    render(SheetPanel, { props: { app } });
+    const pf = screen.getByLabelText("sheet next guided sailing preflight");
+    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pf.textContent).toContain("→ Stickney Yards");
+    expect(pf.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
 });

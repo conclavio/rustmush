@@ -399,4 +399,225 @@ describe("ChartScreen quest destination guidance", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Plan +ship/plan ceres" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
   });
+
+  it("offers actionable Restock Provisions / Step Ashore prefill buttons on Sky Chart when pre-flight is blocked", async () => {
+    const raw = skyChartFixture();
+    const chart = new ChartStore();
+    chart.applyKeyframe(raw);
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const ownStowage = {
+      cargoKg: 1000,
+      propellantKg: 12_000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: { port: "ceres", settledPad: false, ownStowage },
+        trade: { hullId: "#99", hullPort: "ceres", stowage: ownStowage },
+      },
+      focusComposer,
+    } as unknown as GameApp;
+
+    // 1. Ashore at Ceres with 0d stores -> Restock Provisions (Co-op Chandlery) prefills +market/list
+    const r1 = render(ChartScreen, { props: { app } });
+    const restockBtn = await screen.findByRole("button", {
+      name: "Restock Provisions (Co-op Chandlery)",
+    });
+    await fireEvent.click(restockBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+market/list");
+    r1.unmount();
+
+    // 2. Aboard ship docked at Ceres with 0d stores -> Step Ashore to Restock (+ship/leave)
+    focusComposer.mockClear();
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    render(ChartScreen, { props: { app } });
+    const leaveBtn = await screen.findByRole("button", {
+      name: "Step Ashore to Restock (+ship/leave)",
+    });
+    await fireEvent.click(leaveBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+  });
+
+  it("shows Step 6 pre-expedition preflight warning and Restock / Step Ashore buttons on Sky Chart", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const dryStowage = {
+      cargoKg: 0,
+      propellantKg: 12_000,
+      provisionsCrewDays: 0,
+      cargoLines: [],
+    };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: { port: "ceres", settledPad: false, ownStowage: dryStowage },
+        trade: { hullId: "#99", hullPort: "ceres", stowage: dryStowage },
+      },
+      focusComposer,
+    } as unknown as GameApp;
+
+    const r1 = render(ChartScreen, { props: { app } });
+    const pf = await screen.findByLabelText("chart sailing preflight");
+    expect(pf.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    const restockBtn = await screen.findByRole("button", {
+      name: "Restock Provisions (Co-op Chandlery)",
+    });
+    await fireEvent.click(restockBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+market/list");
+    r1.unmount();
+
+    focusComposer.mockClear();
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    render(ChartScreen, { props: { app } });
+    const leaveBtn = await screen.findByRole("button", {
+      name: "Step Ashore to Restock (+ship/leave)",
+    });
+    await fireEvent.click(leaveBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+  });
+
+  it("shows Recover Rig & Ground Chart buttons instead of Buy carbon ore on Sky Chart when Step 7 has 0t carbon_ore stowed", async () => {
+    const chart = new ChartStore();
+    chart.applyKeyframe(skyChartFixture());
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Check +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const emptyHold = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: false,
+        ambient: { port: "ceres", settledPad: false, ownStowage: emptyHold },
+        trade: { hullId: "#99", hullPort: "ceres", stowage: emptyHold },
+      },
+      focusComposer,
+    } as unknown as GameApp;
+
+    render(ChartScreen, { props: { app } });
+    expect(screen.queryByRole("button", { name: /Buy carbon ore/i })).toBeNull();
+    await fireEvent.click(await screen.findByRole("button", { name: "Recover Rig (+tv/1 recover go)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+    await fireEvent.click(await screen.findByRole("button", { name: "Ground Chart (+chart/ground)" }));
+    expect(focusComposer).toHaveBeenCalledWith("+chart/ground");
+  });
+
+  it("shows surface pad no-market note instead of Restock/Step Ashore buttons on Sky Chart during Step 6 return with 0d stores", () => {
+    const chart = new ChartStore();
+    const baseChart = skyChartFixture() as Record<string, unknown>;
+    chart.applyKeyframe({
+      ...baseChart,
+      vantage: { body: "ceres", port: "Freeport Commons" },
+    });
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore at a Ceres landing site",
+              instructions: "Run +tv/1 mine go and return to Ceres Freeport.",
+              room_entry: "room.c07_exchange",
+              checked: true,
+              live_ready: true,
+            },
+          ],
+        },
+      ],
+    });
+    const holdWithOre = {
+      cargoKg: 1_000,
+      propellantKg: 12_000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        isAboardShip: true,
+        ambient: { port: "commons", docked: false, settledPad: true, ownStowage: holdWithOre },
+        trade: { hullId: "#99", hullPort: "commons", stowage: holdWithOre },
+      },
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    render(ChartScreen, { props: { app } });
+    const note = screen.getByLabelText("surface pad no market note");
+    expect(note.textContent).toContain("Surface pad (no market) — restock at Ceres Freeport");
+    expect(screen.queryByRole("button", { name: /Step Ashore to Restock/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
+  });
 });

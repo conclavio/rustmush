@@ -890,27 +890,75 @@ namespace TacSim.UI
                 else if (oreHoldReady)
                 {
                     _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
+                    bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
+                    QuestSailingPreflightReadiness orePf = default;
+                    bool orePfBlocked = hasLiveStowage &&
+                        _questJournal != null &&
+                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out orePf) &&
+                        !orePf.Ready;
+                    string padWarn = orePfBlocked && isSurfacePad
+                        ? $" · [CHECK HOLD] — Surface pad (no market); restock at {hint.PortLabel}"
+                        : string.Empty;
                     if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}";
+                        _orbitalQuestText.text = $"[ORE HOLD READY] Return: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{padWarn}";
                     if (_orbitalQuestBtnLbl != null)
                         _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
-                    SetOrbitalQuestTheme(greenPanel, greenAccent, greenText, greenBtn);
+                    SetOrbitalQuestTheme(orePfBlocked && isSurfacePad ? warnPanel : greenPanel,
+                        orePfBlocked && isSurfacePad ? warnAccent : greenAccent,
+                        orePfBlocked && isSurfacePad ? warnText : greenText,
+                        orePfBlocked && isSurfacePad ? warnBtn : greenBtn);
                 }
                 else
                 {
                     _orbitalQuestCommand = $"+ship/plan {hint.PortId}";
+                    bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(curPort);
                     string pfTag = string.Empty;
                     bool pfWarn = false;
-                    if (hasLiveStowage && _questJournal != null &&
-                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out var pf))
+                    QuestSailingPreflightReadiness pf = default;
+                    bool hasPf = hasLiveStowage && _questJournal != null &&
+                        _questJournal.TryGetSailingPreflightReadiness(_tradeState, out pf);
+                    if (hasPf)
                     {
                         pfTag = pf.Ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]";
                         pfWarn = !pf.Ready;
                     }
+                    QuestTradeNeed originRestock = default;
+                    bool hasOriginRestock = pfWarn &&
+                        !string.IsNullOrEmpty(dockedPort) &&
+                        _questJournal != null &&
+                        _questJournal.TryGetOriginPortRestockNeed(tracked, out originRestock, dockedPort);
+                    bool originBuyCargo = pfWarn &&
+                        !hasOriginRestock &&
+                        !string.IsNullOrEmpty(dockedPort) &&
+                        !isSurfacePad &&
+                        hasPf &&
+                        !pf.CargoOk &&
+                        pf.CargoNeedsBuy;
+                    bool missingMinedOreOnly = pfWarn &&
+                        !hasOriginRestock &&
+                        !originBuyCargo &&
+                        hasPf &&
+                        !pf.CargoOk &&
+                        !pf.CargoNeedsBuy;
+                    string restockSuffix = hasOriginRestock
+                        ? $" — Restock {originRestock.CommoditySlug} at {originRestock.RoomName} (+ship/leave)"
+                        : (originBuyCargo
+                            ? $" — Buy {pf.CargoLabel} at Exchange (+ship/leave)"
+                            : (missingMinedOreOnly
+                                ? $" — Stow/mine {pf.CargoLabel} (+tv/1 recover go | +chart/ground)"
+                                : (pfWarn && isSurfacePad
+                                    ? $" — Surface pad (no market); return to {hint.PortLabel} to restock"
+                                    : string.Empty)));
+                    if (hasOriginRestock || originBuyCargo)
+                        _orbitalQuestCommand = "+ship/leave";
+                    else if (missingMinedOreOnly)
+                        _orbitalQuestCommand = "+tv/1 recover go";
                     if (_orbitalQuestText != null)
-                        _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}";
+                        _orbitalQuestText.text = $"[QUEST] Dest: {hint.PortLabel.ToUpperInvariant()} — {hint.QuestTitle}{stepSuffix}{pfTag}{restockSuffix}";
                     if (_orbitalQuestBtnLbl != null)
-                        _orbitalQuestBtnLbl.text = $"PLAN: {hint.PortId.ToUpperInvariant()}";
+                        _orbitalQuestBtnLbl.text = (hasOriginRestock || originBuyCargo)
+                            ? "STEP ASHORE"
+                            : (missingMinedOreOnly ? "RECOVER RIG" : $"PLAN: {hint.PortId.ToUpperInvariant()}");
                     if (pfWarn)
                         SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
                     else
@@ -920,13 +968,32 @@ namespace TacSim.UI
             }
             else if (hasMiningStatus && !activeQm.MineDone)
             {
-                _orbitalQuestCommand = string.Empty;
-                _orbitalQuestOpenGround = true;
-                if (_orbitalQuestText != null)
-                    _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix}";
-                if (_orbitalQuestBtnLbl != null)
-                    _orbitalQuestBtnLbl.text = $"GROUND [G]: {activeQm.RecommendedFamily.ToUpperInvariant()}";
-                SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
+                QuestTradeNeed preRestock = default;
+                bool hasPreRestock = hasLiveStowage &&
+                    !string.IsNullOrEmpty(dockedPort) &&
+                    _questJournal != null &&
+                    tracked != null &&
+                    _questJournal.TryGetOriginPortRestockNeed(tracked, out preRestock, dockedPort);
+                if (hasPreRestock)
+                {
+                    _orbitalQuestCommand = "+ship/leave";
+                    _orbitalQuestOpenGround = false;
+                    if (_orbitalQuestText != null)
+                        _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix} · [CHECK HOLD] — Restock {preRestock.CommoditySlug} at {preRestock.RoomName} (+ship/leave)";
+                    if (_orbitalQuestBtnLbl != null)
+                        _orbitalQuestBtnLbl.text = "STEP ASHORE";
+                    SetOrbitalQuestTheme(warnPanel, warnAccent, warnText, warnBtn);
+                }
+                else
+                {
+                    _orbitalQuestCommand = string.Empty;
+                    _orbitalQuestOpenGround = true;
+                    if (_orbitalQuestText != null)
+                        _orbitalQuestText.text = $"[QUEST] Surface Mining: {activeQm.TargetOreSlug} — {activeQm.QuestTitle}{stepSuffix}";
+                    if (_orbitalQuestBtnLbl != null)
+                        _orbitalQuestBtnLbl.text = $"GROUND [G]: {activeQm.RecommendedFamily.ToUpperInvariant()}";
+                    SetOrbitalQuestTheme(goldPanel, goldAccent, goldText, goldBtn);
+                }
                 _orbitalQuestStrip.SetActive(true);
             }
             else if (hasMiningStatus && TryResolvePostMineReturnPort(activeQm, out string retPortId, out string retPortLabel))

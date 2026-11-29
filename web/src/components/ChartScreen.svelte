@@ -33,6 +33,7 @@
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
 
   let { app }: { app: GameApp } = $props();
@@ -92,9 +93,44 @@
     const plbl = questDest.portLabel.toLowerCase();
     return rawPort === pid || rawPort === plbl || rawPort.includes(pid) || rawPort.includes(plbl);
   });
-  const chartPreflight = $derived(
-    !arrivedAtDest && !needsRigRecovery && questDest
-      ? evaluateSailingPreflightReadiness(questDest, app.quests?.activeTradeNeed ?? null, liveStowage)
+  const chartPreflight = $derived.by(() => {
+    if (arrivedAtDest || needsRigRecovery) return null;
+    if (questDest) {
+      return evaluateSailingPreflightReadiness(
+        questDest,
+        app.quests?.activeTradeNeed ?? null,
+        liveStowage,
+      );
+    }
+    if (questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad && liveStowage) {
+      return evaluateSailingPreflightReadiness(
+        {
+          questTitle: questMining.questTitle,
+          portId: "commons",
+          portLabel: "Freeport Commons",
+        },
+        null,
+        liveStowage,
+      );
+    }
+    return null;
+  });
+  const chartCurrentPort = $derived(
+    chart?.vantage.port ||
+      chart?.vantage.body ||
+      app.tacsim?.ambient?.port ||
+      app.tacsim?.trade?.hullPort ||
+      null,
+  );
+  const chartOriginRestock = $derived(
+    chartPreflight && !chartPreflight.ready && app.quests
+      ? resolveOriginPortRestockNeed(
+          app.quests.active,
+          app.quests.trackedKey,
+          liveStowage,
+          chartCurrentPort,
+          app.quests.nextGuidedOffer,
+        )
       : null,
   );
 
@@ -275,6 +311,52 @@
               <button type="button" class="qground-btn" onclick={openQuestGroundChart}>
                 Ground Chart ({questMining.recommendedFamily.toUpperCase()})
               </button>
+            {/if}
+            {#if chartPreflight && !chartPreflight.ready}
+              {#if !chartPreflight.cargoOk && !chartPreflight.cargoNeedsBuy}
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                >
+                  Recover Rig (+tv/1 recover go)
+                </button>
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+chart/ground")}
+                >
+                  Ground Chart (+chart/ground)
+                </button>
+              {:else if app.tacsim?.ambient?.settledPad}
+                <span class="muted" aria-label="surface pad no market note">
+                  Surface pad (no market) — restock at {questDest?.portLabel ?? "station"}
+                </span>
+              {:else if app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+ship/leave")}
+                >
+                  Step Ashore to Restock (+ship/leave)
+                </button>
+              {:else if !chartPreflight.cargoOk}
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+market/list")}
+                >
+                  Buy {chartPreflight.cargoLabel} (+market/list)
+                </button>
+              {:else if chartOriginRestock}
+                <button
+                  type="button"
+                  class="qground-btn"
+                  onclick={() => app.focusComposer?.("+market/list")}
+                >
+                  Restock {chartOriginRestock.commoditySlug === "provisions" ? "Provisions" : "Propellant"} ({chartOriginRestock.roomName})
+                </button>
+              {/if}
             {/if}
             {#if questDest}
               <button type="button" class="qplan-btn" onclick={prefillQuestPlan}>

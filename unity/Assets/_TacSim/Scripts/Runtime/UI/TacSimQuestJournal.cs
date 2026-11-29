@@ -63,6 +63,10 @@ namespace TacSim.UI
                     return "Registry & Co-op Desk";
                 case "room.p07_receiving":
                     return "Receiving Counter";
+                case "room.p08_exchange":
+                    return "Materials Exchange";
+                case "room.p09_commissary":
+                    return "Yard Commissary";
                 case "room.p11_service":
                     return "Service Counter";
             }
@@ -185,6 +189,7 @@ namespace TacSim.UI
         public readonly int ProvisionsDays;
         public readonly bool ProvisionsOk;
         public readonly bool CargoRequired;
+        public readonly bool CargoNeedsBuy;
         public readonly string CargoLabel;
         public readonly int CargoQty;
         public readonly int CargoTarget;
@@ -197,13 +202,15 @@ namespace TacSim.UI
             bool cargoRequired,
             string cargoLabel,
             int cargoQty,
-            int cargoTarget)
+            int cargoTarget,
+            bool cargoNeedsBuy = false)
         {
             PropellantTonnes = Mathf.Max(0, propellantTonnes);
             PropellantOk = PropellantTonnes > 0;
             ProvisionsDays = Mathf.Max(0, provisionsDays);
             ProvisionsOk = ProvisionsDays > 0;
             CargoRequired = cargoRequired;
+            CargoNeedsBuy = cargoRequired && cargoNeedsBuy;
             CargoLabel = cargoLabel ?? string.Empty;
             CargoQty = Mathf.Max(0, cargoQty);
             CargoTarget = Mathf.Max(0, cargoTarget);
@@ -400,6 +407,7 @@ namespace TacSim.UI
         private TacSimTradeAndShipState _boundTradeState;
         private readonly HashSet<string> _seenActiveKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly Dictionary<string, (string title, bool allowRestart, string giverName)> _seenActiveMeta = new Dictionary<string, (string, bool, string)>(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenRecoverRigKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenReadyKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCheckpointKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _seenCompletedKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -433,6 +441,45 @@ namespace TacSim.UI
             RefreshJournalBody();
             if (IsQuestDialogOpen)
                 RefreshQuestDialogUi();
+
+            if (!_hasHydratedPanel || _boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                return;
+
+            List<(string title, int step)> deferredReady = null;
+            for (int i = 0; i < LatestPanel.Active.Count; i++)
+            {
+                var a = LatestPanel.Active[i];
+                if (a == null || string.IsNullOrEmpty(a.Key)) continue;
+                bool needsRec = TryGetQuestHoldReadinessSummary(a, out string holdSum, out _) &&
+                                IsRecoverRigFirst(holdSum);
+                if (needsRec)
+                {
+                    _seenRecoverRigKeys.Add(a.Key);
+                }
+                else
+                {
+                    _seenRecoverRigKeys.Remove(a.Key);
+                    if ((a.ReadyToFinish || a.CanFinishNow) && !_seenReadyKeys.Contains(a.Key))
+                    {
+                        _seenReadyKeys.Add(a.Key);
+                        string readyLabel = !string.IsNullOrEmpty(a.TurnInName)
+                            ? (!string.IsNullOrEmpty(a.NextRoomName)
+                                ? $"{a.Title} -> {a.TurnInName} ({a.NextRoomName})"
+                                : $"{a.Title} -> {a.TurnInName}")
+                            : a.Title;
+                        deferredReady ??= new List<(string, int)>(2);
+                        deferredReady.Add((readyLabel, GuidedStepNumber(a.Key)));
+                    }
+                }
+            }
+            if (deferredReady != null)
+            {
+                for (int i = 0; i < deferredReady.Count; i++)
+                {
+                    LastMilestoneStep = deferredReady[i].step;
+                    OnQuestMilestoneReached?.Invoke("ready", deferredReady[i].title);
+                }
+            }
         }
 
         public string JournalBodySnapshot => _bodyText != null ? _bodyText.text : string.Empty;
@@ -512,6 +559,36 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool HasActiveStep6RigRecovery(out MushActiveQuest activeQuest)
+        {
+            activeQuest = null;
+            var panel = LatestPanel;
+            if (panel == null) return false;
+            for (int i = 0; i < panel.Active.Count; i++)
+            {
+                var q = panel.Active[i];
+                if (QuestNeedsRigRecovery(q))
+                {
+                    activeQuest = q;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsBlockedStep6TurnInMarker(MushNpcQuestMarker m)
+        {
+            if (m == null || !HasActiveStep6RigRecovery(out var q)) return false;
+            if (!string.IsNullOrEmpty(m.QuestKey))
+            {
+                return string.Equals(m.QuestKey, q.Key, StringComparison.OrdinalIgnoreCase) ||
+                       m.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            return (string.IsNullOrEmpty(q.TurnInId) && string.IsNullOrEmpty(q.TurnInName))
+                || (!string.IsNullOrEmpty(q.TurnInId) && string.Equals(m.NpcId, q.TurnInId, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(q.TurnInName) && string.Equals(m.NpcName, q.TurnInName, StringComparison.OrdinalIgnoreCase));
+        }
+
         public bool TryGetTopRoomQuestAction(
             out string symbol,
             out string npcName,
@@ -533,7 +610,8 @@ namespace TacSim.UI
             for (int i = 0; i < panel.RoomMarkers.Count; i++)
             {
                 var m = panel.RoomMarkers[i];
-                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
+                    !IsBlockedStep6TurnInMarker(m))
                 {
                     symbol = "?";
                     npcName = m.NpcName ?? string.Empty;
@@ -548,7 +626,7 @@ namespace TacSim.UI
             for (int i = 0; i < panel.Active.Count; i++)
             {
                 var q = panel.Active[i];
-                if (q.CanFinishNow)
+                if (q.CanFinishNow && !QuestNeedsRigRecovery(q))
                 {
                     symbol = "?";
                     npcName = q.TurnInName ?? string.Empty;
@@ -624,7 +702,9 @@ namespace TacSim.UI
             {
                 var m = panel.RoomMarkers[i];
                 if (m == null) continue;
-                if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
+                bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
+                if (isTurnIn && IsBlockedStep6TurnInMarker(m)) continue;
+                if (isTurnIn ||
                     string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
                 {
                     keys.Add(!string.IsNullOrEmpty(m.QuestKey) ? m.QuestKey : $"{m.Marker}:{m.NpcId}:{m.QuestTitle}");
@@ -633,7 +713,7 @@ namespace TacSim.UI
             for (int i = 0; i < panel.Active.Count; i++)
             {
                 var q = panel.Active[i];
-                if (q != null && q.CanFinishNow && !string.IsNullOrEmpty(q.Key))
+                if (q != null && q.CanFinishNow && !QuestNeedsRigRecovery(q) && !string.IsNullOrEmpty(q.Key))
                     keys.Add(q.Key);
             }
             for (int i = 0; i < panel.Available.Count; i++)
@@ -750,9 +830,19 @@ namespace TacSim.UI
             readiness = default;
             if (trade == null) return false;
             string curVenue = !string.IsNullOrEmpty(trade.ActiveVenue) ? trade.ActiveVenue : trade.AboardDockedPortHint;
-            if (!TryGetActiveDestinationPort(out _) && !TryGetNextGuidedOfferDestination(curVenue, out _)) return false;
+            bool isPreMineAtStation = !string.IsNullOrEmpty(trade.ShipHullId) &&
+                !string.IsNullOrEmpty(NormalizeOriginRestockPort(curVenue)) &&
+                TryGetActiveSurfaceMiningStatus(out var preMining) &&
+                !preMining.MineDone;
+            if (!TryGetActiveDestinationPort(out _) &&
+                !TryGetNextGuidedOfferDestination(curVenue, out _) &&
+                !isPreMineAtStation)
+            {
+                return false;
+            }
 
             bool cargoRequired = false;
+            bool cargoNeedsBuy = false;
             string cargoLabel = string.Empty;
             int cargoQty = 0;
             int cargoTarget = 0;
@@ -762,6 +852,7 @@ namespace TacSim.UI
                 !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
             {
                 cargoRequired = true;
+                cargoNeedsBuy = need.WantsBuy;
                 cargoLabel = need.CommoditySlug.Replace('_', ' ');
                 cargoTarget = Mathf.Max(1, need.TargetQuantity);
                 cargoQty = trade.GetHoldCommodityQuantity(need.CommoditySlug);
@@ -773,7 +864,8 @@ namespace TacSim.UI
                 cargoRequired,
                 cargoLabel,
                 cargoQty,
-                cargoTarget);
+                cargoTarget,
+                cargoNeedsBuy);
             return true;
         }
 
@@ -935,7 +1027,29 @@ namespace TacSim.UI
             if (TryGetSurfaceMiningStatusForQuest(q, out var pm) && pm.MineDone &&
                 _boundTradeState.GetHoldCommodityQuantity(pm.TargetOreSlug) < 1)
                 return false;
-            if (!TryGetDestinationPortForQuest(q, out var dest) || string.IsNullOrEmpty(dest.PortLabel))
+            string destLabel = string.Empty;
+            if (TryGetDestinationPortForQuest(q, out var dest) && !string.IsNullOrEmpty(dest.PortLabel))
+            {
+                bool isSurfaceMining = TryGetSurfaceMiningStatusForQuest(q, out _);
+                bool wantsSell = TryGetFirstTradeNeedForQuest(q, out var destNeed) && destNeed.WantsSell;
+                if (!isSurfaceMining && wantsSell && IsQuestAtDestinationPort(q))
+                    return false;
+                destLabel = dest.PortLabel;
+            }
+            else if (!q.ReadyToFinish &&
+                !q.CanFinishNow &&
+                TryGetSurfaceMiningStatusForQuest(q, out var preMine) &&
+                !preMine.MineDone)
+            {
+                string curVenue = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                    ? _boundTradeState.ActiveVenue
+                    : _boundTradeState.AboardDockedPortHint;
+                if (!string.IsNullOrEmpty(NormalizeOriginRestockPort(curVenue)))
+                {
+                    destLabel = "Ceres Landing Site";
+                }
+            }
+            if (string.IsNullOrEmpty(destLabel))
                 return false;
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
@@ -960,15 +1074,111 @@ namespace TacSim.UI
             ready = fuelOk && provOk && cargoOk;
             if (ready)
             {
-                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {dest.PortLabel}";
+                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {destLabel}";
             }
             else
             {
                 string fuelTxt = fuelOk ? $"{fuelT}t OK" : "0t!";
                 string provTxt = provOk ? $"{provD}d OK" : "0d!";
-                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt}{cargoSeg} → {dest.PortLabel}";
+                string restockSeg = string.Empty;
+                QuestTradeNeed restockNeed = default;
+                if (TryGetOriginPortRestockNeed(q, out restockNeed) && !string.IsNullOrEmpty(restockNeed.RoomName))
+                {
+                    restockSeg = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
+                        ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
+                        : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
+                }
+                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt}{cargoSeg} → {destLabel}{restockSeg}";
             }
             return true;
+        }
+
+        public enum NpcQuestQuickActionKind
+        {
+            None = 0,
+            CoopEnroll = 1,
+            ExchangeBuy = 2,
+            DestSell = 3,
+            SailPlan = 4
+        }
+
+        public bool IsQuestAtDestinationPort(MushActiveQuest q)
+        {
+            if (q == null || _boundTradeState == null)
+                return false;
+            string curVenue = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                ? _boundTradeState.ActiveVenue
+                : _boundTradeState.AboardDockedPortHint;
+            string curPort = NormalizeOriginRestockPort(curVenue);
+            if (string.IsNullOrEmpty(curPort))
+                return false;
+            return TryGetDestinationPortForQuest(q, out var dest) &&
+                   !string.IsNullOrEmpty(dest.PortId) &&
+                   string.Equals(curPort, dest.PortId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public bool TryGetNpcQuestQuickAction(
+            MushActiveQuest q,
+            out NpcQuestQuickActionKind kind,
+            out string destPortId,
+            out string destPortLabel)
+        {
+            kind = NpcQuestQuickActionKind.None;
+            destPortId = string.Empty;
+            destPortLabel = string.Empty;
+            if (q == null || q.CanFinishNow || q.ReadyToFinish)
+                return false;
+
+            if (TryGetSuggestedCommand(q, out _, out string sugCmd) &&
+                sugCmd.StartsWith("+coop/enroll", StringComparison.OrdinalIgnoreCase))
+            {
+                kind = NpcQuestQuickActionKind.CoopEnroll;
+                return true;
+            }
+
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                return false;
+
+            string curVenue = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                ? _boundTradeState.ActiveVenue
+                : _boundTradeState.AboardDockedPortHint;
+            string curPort = NormalizeOriginRestockPort(curVenue);
+            if (string.IsNullOrEmpty(curPort))
+                return false;
+
+            bool hasDest = TryGetDestinationPortForQuest(q, out var dest);
+            bool atDest = hasDest &&
+                          !string.IsNullOrEmpty(dest.PortId) &&
+                          string.Equals(curPort, dest.PortId, StringComparison.OrdinalIgnoreCase);
+
+            bool hasHold = TryGetQuestHoldReadinessSummary(q, out string holdSum, out bool holdReady);
+            bool hasTradeNeed = TryGetFirstTradeNeedForQuest(q, out var tradeNeed);
+            bool isTradeHold = hasHold &&
+                               (holdSum.StartsWith("[HOLD]", StringComparison.Ordinal) ||
+                                holdSum.StartsWith("[HOLD READY]", StringComparison.Ordinal));
+            if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy)
+            {
+                kind = NpcQuestQuickActionKind.ExchangeBuy;
+                return true;
+            }
+            if (isTradeHold && holdReady && hasTradeNeed && tradeNeed.WantsSell && atDest)
+            {
+                kind = NpcQuestQuickActionKind.DestSell;
+                return true;
+            }
+            if (!atDest &&
+                hasDest &&
+                !string.IsNullOrEmpty(dest.PortId) &&
+                !string.Equals(dest.PortId, "commons", StringComparison.OrdinalIgnoreCase) &&
+                TryGetQuestPreflightReadinessSummary(q, out _, out bool pfOk) &&
+                pfOk)
+            {
+                kind = NpcQuestQuickActionKind.SailPlan;
+                destPortId = dest.PortId;
+                destPortLabel = !string.IsNullOrEmpty(dest.PortLabel) ? dest.PortLabel : dest.PortId;
+                return true;
+            }
+            return false;
         }
 
         public bool TryGetCheckpointLiveBadge(
@@ -1103,7 +1313,11 @@ namespace TacSim.UI
         {
             var active = GetTrackedActiveQuest();
             if (active == null || active.ReadyToFinish || active.CanFinishNow) return false;
-            return TryGetSurfaceMiningStatusForQuest(active, out var mining) && !mining.MineDone;
+            if (!TryGetSurfaceMiningStatusForQuest(active, out var mining) || mining.MineDone)
+                return false;
+            if (TryGetOriginPortRestockNeed(active, out _))
+                return false;
+            return true;
         }
 
         public bool TryGetActiveShipTargetCompartment(out string targetCompartment)
@@ -1189,12 +1403,29 @@ namespace TacSim.UI
                             return true;
                         }
                     }
+                    if (!active.ReadyToFinish &&
+                        !active.CanFinishNow &&
+                        _boundTradeState != null &&
+                        !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
+                        TryGetOriginPortRestockNeed(active, out _, dockedTrim))
+                    {
+                        targetCompartment = "airlock";
+                        return true;
+                    }
                 }
             }
             if (hasMining)
             {
                 if (!mining.MineDone)
                 {
+                    if (!string.IsNullOrWhiteSpace(dockedStation) &&
+                        _boundTradeState != null &&
+                        !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
+                        TryGetOriginPortRestockNeed(active, out _, dockedStation.Trim()))
+                    {
+                        targetCompartment = "airlock";
+                        return true;
+                    }
                     targetCompartment = !string.IsNullOrWhiteSpace(dockedStation) ? "bridge" : "bay";
                     return true;
                 }
@@ -1219,6 +1450,14 @@ namespace TacSim.UI
                 if (!string.IsNullOrWhiteSpace(dockedStation) &&
                     !string.IsNullOrEmpty(nextPort) &&
                     string.Equals(nextPort, dockedStation.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    targetCompartment = "airlock";
+                    return true;
+                }
+                if (!string.IsNullOrWhiteSpace(dockedStation) &&
+                    _boundTradeState != null &&
+                    !string.IsNullOrEmpty(_boundTradeState.ShipHullId) &&
+                    TryGetOriginPortRestockNeed(null, out _, dockedStation.Trim()))
                 {
                     targetCompartment = "airlock";
                     return true;
@@ -1483,13 +1722,21 @@ namespace TacSim.UI
                     var a = panel.Active[i];
                     if (string.IsNullOrEmpty(a.Key)) continue;
                     bool wasActive = _seenActiveKeys.Contains(a.Key);
-                    bool isReady = a.ReadyToFinish || a.CanFinishNow;
+                    bool needsRec = TryGetQuestHoldReadinessSummary(a, out string mHold, out _) &&
+                                    IsRecoverRigFirst(mHold);
+                    bool isReady = (a.ReadyToFinish || a.CanFinishNow) && !needsRec;
                     bool becameReady = isReady && !_seenReadyKeys.Contains(a.Key);
+                    bool becameRecover = needsRec && !_seenRecoverRigKeys.Contains(a.Key);
                     int activeStep = GuidedStepNumber(a.Key);
                     if (!wasActive)
                     {
                         milestones ??= new List<(string, string, int, string)>(4);
                         milestones.Add(("accepted", a.Title, activeStep, string.Empty));
+                    }
+                    else if (becameRecover)
+                    {
+                        milestones ??= new List<(string, string, int, string)>(4);
+                        milestones.Add(("recover_rig", a.Title, activeStep, string.Empty));
                     }
                     else if (!becameReady && a.Checkpoints != null)
                     {
@@ -1549,6 +1796,7 @@ namespace TacSim.UI
             _hasHydratedPanel = true;
             _seenActiveKeys.Clear();
             _seenActiveMeta.Clear();
+            _seenRecoverRigKeys.Clear();
             _seenReadyKeys.Clear();
             _seenCheckpointKeys.Clear();
             for (int i = 0; i < panel.Active.Count; i++)
@@ -1557,7 +1805,11 @@ namespace TacSim.UI
                 if (string.IsNullOrEmpty(a.Key)) continue;
                 _seenActiveKeys.Add(a.Key);
                 _seenActiveMeta[a.Key] = (a.Title ?? string.Empty, a.AllowRestart, a.GiverName ?? string.Empty);
-                if (a.ReadyToFinish || a.CanFinishNow)
+                bool needsRec = TryGetQuestHoldReadinessSummary(a, out string sHold, out _) &&
+                                IsRecoverRigFirst(sHold);
+                if (needsRec)
+                    _seenRecoverRigKeys.Add(a.Key);
+                else if (a.ReadyToFinish || a.CanFinishNow)
                     _seenReadyKeys.Add(a.Key);
                 if (a.Checkpoints != null)
                 {
@@ -1637,6 +1889,28 @@ namespace TacSim.UI
             if (found != null) return found;
             string defKey = PickDefaultTrackedKey(LatestPanel.Active);
             return FindActiveByKey(defKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
+        }
+
+        /// <summary>
+        /// Finds the highest-priority non-tracked active quest that can be turned in right here
+        /// in the current room (`CanFinishNow && !string.IsNullOrEmpty(FinishCmd)`), excluding any
+        /// post-mine quest still awaiting surface rig recovery.
+        /// </summary>
+        public MushActiveQuest FindSecondaryReadyTurnInQuest()
+        {
+            if (LatestPanel == null || LatestPanel.Active == null || LatestPanel.Active.Count <= 1)
+                return null;
+            var tracked = GetTrackedActiveQuest();
+            string trackedKey = tracked?.Key ?? string.Empty;
+            for (int i = 0; i < LatestPanel.Active.Count; i++)
+            {
+                var q = LatestPanel.Active[i];
+                if (q == null || string.Equals(q.Key, trackedKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (q.CanFinishNow && !string.IsNullOrEmpty(q.FinishCmd) && !IsQuestRigRecoveryRequired(q))
+                    return q;
+            }
+            return null;
         }
 
         private static readonly (string slug, string[] patterns)[] KnownTradeCommodities =
@@ -2144,6 +2418,194 @@ namespace TacSim.UI
             return false;
         }
 
+        public static bool IsSurfaceLandingPadPort(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string low = raw.Trim().ToLowerInvariant();
+            return low.IndexOf("commons", StringComparison.Ordinal) >= 0
+                || low.IndexOf("ahuna", StringComparison.Ordinal) >= 0
+                || low.IndexOf("occator", StringComparison.Ordinal) >= 0
+                || low.IndexOf("kerwan", StringComparison.Ordinal) >= 0
+                || low.IndexOf("juling", StringComparison.Ordinal) >= 0
+                || low.IndexOf("urvara", StringComparison.Ordinal) >= 0
+                || low.IndexOf("rheasilvia", StringComparison.Ordinal) >= 0
+                || low.IndexOf("flank", StringComparison.Ordinal) >= 0
+                || low.IndexOf("rim", StringComparison.Ordinal) >= 0;
+        }
+
+        private static string NormalizeOriginRestockPort(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw) || IsSurfaceLandingPadPort(raw)) return string.Empty;
+            string low = raw.Trim().ToLowerInvariant();
+            if (low.IndexOf("stickney", StringComparison.Ordinal) >= 0 || string.Equals(low, "phobos", StringComparison.Ordinal))
+                return "stickney";
+            if (low.IndexOf("ceres", StringComparison.Ordinal) >= 0 || low.IndexOf("freeport", StringComparison.Ordinal) >= 0)
+                return "ceres";
+            return string.Empty;
+        }
+
+        /// <summary>
+        /// When the tracked cross-port quest (e.g. Step 7 carbon ore after Step 5 refit cleared stores,
+        /// or Steps 3/4 once required cargo is stowed) is at an origin port with empty provisions or
+        /// propellant, resolves the canonical local restock desk (`room.c08_chandlery` / `room.c07_exchange`
+        /// at Ceres, `room.p09_commissary` / `room.p08_exchange` at Stickney). Never fires at the destination port.
+        /// </summary>
+        public bool TryGetNextGuidedOfferPreflightSummary(
+            string currentPortOrBody,
+            out string summary,
+            out bool ready)
+        {
+            summary = string.Empty;
+            ready = false;
+            if (ActiveQuestCount > 0 ||
+                _boundTradeState == null ||
+                string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+            {
+                return false;
+            }
+            string curPort = !string.IsNullOrWhiteSpace(currentPortOrBody)
+                ? currentPortOrBody
+                : (!string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                    ? _boundTradeState.ActiveVenue
+                    : _boundTradeState.AboardDockedPortHint);
+            if (!TryGetNextGuidedOfferDestination(curPort, out var dest) || string.IsNullOrEmpty(dest.PortLabel))
+                return false;
+
+            int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
+            int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+            bool fuelOk = fuelT > 0;
+            bool provOk = provD > 0;
+            ready = fuelOk && provOk;
+            if (ready)
+            {
+                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {dest.PortLabel}";
+            }
+            else
+            {
+                string fuelTxt = fuelOk ? $"{fuelT}t OK" : "0t!";
+                string provTxt = provOk ? $"{provD}d OK" : "0d!";
+                string restockSeg = string.Empty;
+                if (TryGetOriginPortRestockNeed(null, out var restockNeed, curPort) &&
+                    !string.IsNullOrEmpty(restockNeed.RoomName))
+                {
+                    restockSeg = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
+                        ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
+                        : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
+                }
+                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt} → {dest.PortLabel}{restockSeg}";
+            }
+            return true;
+        }
+
+        public bool TryGetOriginPortRestockNeed(
+            MushActiveQuest active,
+            out QuestTradeNeed restockNeed,
+            string currentPortOverride = null)
+        {
+            restockNeed = default;
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId)) return false;
+
+            string rawPort = !string.IsNullOrWhiteSpace(currentPortOverride)
+                ? currentPortOverride
+                : (!string.IsNullOrWhiteSpace(_boundTradeState.ActiveVenue)
+                    ? _boundTradeState.ActiveVenue
+                    : _boundTradeState.AboardDockedPortHint);
+            string portSlug = NormalizeOriginRestockPort(rawPort);
+            if (string.IsNullOrEmpty(portSlug)) return false;
+
+            bool isStickney = string.Equals(portSlug, "stickney", StringComparison.Ordinal);
+
+            if (active == null)
+            {
+                if (ActiveQuestCount > 0 || !TryGetNextGuidedOfferDestination(portSlug, out var nextDest))
+                    return false;
+                if (_boundTradeState.StoresCrewDays <= 0)
+                {
+                    restockNeed = new QuestTradeNeed(
+                        nextDest.QuestTitle,
+                        "Stock provisions before undocking",
+                        "provisions",
+                        10,
+                        wantsBuy: true,
+                        wantsSell: false,
+                        roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
+                        roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
+                    return true;
+                }
+                if (_boundTradeState.TankTonnes <= 0)
+                {
+                    restockNeed = new QuestTradeNeed(
+                        nextDest.QuestTitle,
+                        "Stock propellant before undocking",
+                        "propellant",
+                        5,
+                        wantsBuy: true,
+                        wantsSell: false,
+                        roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
+                        roomName: isStickney ? "Materials Exchange" : "Exchange Hall");
+                    return true;
+                }
+                return false;
+            }
+
+            if (active.ReadyToFinish || active.CanFinishNow) return false;
+            bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
+            if (isPreMineExpedition && miningStatus.MineDone) return false;
+
+            if (!isPreMineExpedition)
+            {
+                if (!TryGetDestinationPortForQuest(active, out var dest) ||
+                    string.IsNullOrEmpty(dest.PortId) ||
+                    string.Equals(dest.PortId, portSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            // Require any non-consumable trade cargo (metals, industrial_parts, carbon_ore) to be loaded first.
+            for (int i = 0; i < active.Checkpoints.Count; i++)
+            {
+                var cp = active.Checkpoints[i];
+                if (cp == null || cp.Checked || cp.LiveReady) continue;
+                if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var need) &&
+                    !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
+                        return false;
+                    break;
+                }
+            }
+
+            if (_boundTradeState.StoresCrewDays <= 0)
+            {
+                restockNeed = new QuestTradeNeed(
+                    active.Title,
+                    "Stock provisions before undocking",
+                    "provisions",
+                    10,
+                    wantsBuy: true,
+                    wantsSell: false,
+                    roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
+                    roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
+                return true;
+            }
+            if (_boundTradeState.TankTonnes <= 0)
+            {
+                restockNeed = new QuestTradeNeed(
+                    active.Title,
+                    "Stock propellant before undocking",
+                    "propellant",
+                    5,
+                    wantsBuy: true,
+                    wantsSell: false,
+                    roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
+                    roomName: isStickney ? "Materials Exchange" : "Exchange Hall");
+                return true;
+            }
+            return false;
+        }
+
         public bool TryGetStowageObjectiveRoom(MushActiveQuest active, out string roomEntry)
         {
             if (TryGetRefitHoldClearingRoom(active, out roomEntry))
@@ -2160,29 +2622,43 @@ namespace TacSim.UI
                 if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var extracted))
                     needs.Add(extracted);
             }
-            if (needs.Count == 0) return false;
+            bool allBuyOnly = needs.Count > 0;
             for (int i = 0; i < needs.Count; i++)
             {
                 if (!needs[i].WantsBuy || needs[i].WantsSell)
-                    return false;
-            }
-            for (int i = 0; i < needs.Count; i++)
-            {
-                int have = _boundTradeState.GetHoldCommodityQuantity(needs[i].CommoditySlug);
-                if (have < Mathf.Max(1, needs[i].TargetQuantity))
                 {
-                    string target = needs[i].ResolveVenueRoomEntry();
-                    if (!string.IsNullOrEmpty(target))
-                    {
-                        roomEntry = target;
-                        return true;
-                    }
-                    return false;
+                    allBuyOnly = false;
+                    break;
                 }
             }
-            if (GuidedStepNumber(active.Key) == 2)
+            if (allBuyOnly)
             {
-                roomEntry = "room.c05_registry";
+                for (int i = 0; i < needs.Count; i++)
+                {
+                    int have = _boundTradeState.GetHoldCommodityQuantity(needs[i].CommoditySlug);
+                    if (have < Mathf.Max(1, needs[i].TargetQuantity))
+                    {
+                        string target = needs[i].ResolveVenueRoomEntry();
+                        if (!string.IsNullOrEmpty(target))
+                        {
+                            roomEntry = target;
+                            return true;
+                        }
+                        return false;
+                    }
+                }
+                if (GuidedStepNumber(active.Key) == 2)
+                {
+                    roomEntry = "room.c05_registry";
+                    return true;
+                }
+                return false;
+            }
+
+            if (TryGetOriginPortRestockNeed(active, out var restockNeed) &&
+                !string.IsNullOrEmpty(restockNeed.RoomEntry))
+            {
+                roomEntry = restockNeed.RoomEntry;
                 return true;
             }
             return false;
@@ -2199,7 +2675,7 @@ namespace TacSim.UI
             var active = GetTrackedActiveQuest();
             if (active != null)
             {
-                isTurnIn = active.ReadyToFinish || active.CanFinishNow;
+                isTurnIn = !QuestNeedsRigRecovery(active) && (active.ReadyToFinish || active.CanFinishNow);
                 if (!isTurnIn && TryGetStowageObjectiveRoom(active, out string clearRoom))
                 {
                     roomEntry = clearRoom;
@@ -2221,6 +2697,12 @@ namespace TacSim.UI
             }
             if (!currentRoomHasOffer && TryGetNextGuidedOffer(out var nextOffer) && !string.IsNullOrEmpty(nextOffer.GiverRoomEntry))
             {
+                if (TryGetOriginPortRestockNeed(null, out var nextRestock) && !string.IsNullOrEmpty(nextRestock.RoomEntry))
+                {
+                    roomEntry = nextRestock.RoomEntry;
+                    isTurnIn = false;
+                    return true;
+                }
                 roomEntry = nextOffer.GiverRoomEntry;
                 isTurnIn = false;
                 return true;
@@ -2414,6 +2896,7 @@ namespace TacSim.UI
             _hasHydratedPanel = false;
             _seenActiveKeys.Clear();
             _seenActiveMeta.Clear();
+            _seenRecoverRigKeys.Clear();
             _seenReadyKeys.Clear();
             _seenCheckpointKeys.Clear();
             _seenCompletedKeys.Clear();
@@ -2570,12 +3053,51 @@ namespace TacSim.UI
                 _trackerRoot.SetActive(show);
         }
 
+        private bool QuestNeedsRigRecovery(MushActiveQuest active)
+        {
+            return active != null &&
+                   TryGetQuestHoldReadinessSummary(active, out string holdSummary, out _) &&
+                   IsRecoverRigFirst(holdSummary);
+        }
+
+        public bool IsQuestRigRecoveryRequired(MushActiveQuest active) => QuestNeedsRigRecovery(active);
+
+        public MushActiveQuest FindActiveQuestForNpc(string npcId, string npcName)
+        {
+            if (LatestPanel == null || LatestPanel.Active == null || LatestPanel.Active.Count == 0)
+                return null;
+            string trimId = (npcId ?? string.Empty).Trim();
+            string trimName = (npcName ?? string.Empty).Trim();
+            MushActiveQuest fallback = null;
+            for (int i = 0; i < LatestPanel.Active.Count; i++)
+            {
+                var a = LatestPanel.Active[i];
+                if (a == null) continue;
+                bool idMatch = !string.IsNullOrEmpty(trimId) &&
+                               (string.Equals(a.TurnInId, trimId, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(a.GiverId, trimId, StringComparison.OrdinalIgnoreCase));
+                bool nameMatch = !string.IsNullOrEmpty(trimName) &&
+                                 (string.Equals((a.TurnInName ?? string.Empty).Trim(), trimName, StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals((a.GiverName ?? string.Empty).Trim(), trimName, StringComparison.OrdinalIgnoreCase));
+                if (!idMatch && !nameMatch) continue;
+                if (a.CanFinishNow || a.ReadyToFinish) return a;
+                if (fallback == null) fallback = a;
+            }
+            return fallback;
+        }
+
         public bool TriggerPrimaryDialogAction()
         {
             if (LatestPanel == null) return false;
             var active = FindActiveByKey(DialogQuestKey);
             if (active != null)
             {
+                if (QuestNeedsRigRecovery(active))
+                {
+                    OnCommandRequested?.Invoke("+tv/1 recover go");
+                    CloseQuestDialog();
+                    return true;
+                }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
                     OnCommandRequested?.Invoke(active.FinishCmd);
@@ -2639,6 +3161,7 @@ namespace TacSim.UI
         }
 
         public string DialogCycleLabelSnapshot => _dlgCycleLbl != null ? _dlgCycleLbl.text : string.Empty;
+        public string DialogPrimaryLabelSnapshot => _dlgPrimaryLbl != null ? _dlgPrimaryLbl.text : string.Empty;
         public string DialogAbandonLabelSnapshot => _dlgAbandonLbl != null ? _dlgAbandonLbl.text : string.Empty;
         public bool IsDialogAbandonVisible => _dlgAbandonBtn != null && _dlgAbandonBtn.gameObject.activeSelf;
 
@@ -2744,14 +3267,14 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(holdSummary))
                       .Append("</color>\n");
                 }
-                if (TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
+                if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
                 {
                     string pfHex = pfReady ? "#55EE99" : "#FFD166";
                     sb.Append("<color=").Append(pfHex).Append('>')
                       .Append(MushProtocol.EscapeUnityRichText(pfSummary))
                       .Append("</color>\n");
                 }
-                if (!active.CanFinishNow && (!active.ReadyToFinish || needsRigRecovery) &&
+                if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
                     TryGetSurfaceMiningStatusForQuest(active, out var trkMining) &&
                     !IsMiningOreStowed(trkMining))
                 {
@@ -2759,7 +3282,7 @@ namespace TacSim.UI
                       .Append(MushProtocol.EscapeUnityRichText(trkMining.FormatPrepHintLine()))
                       .Append("</color>\n");
                 }
-                if (!active.CanFinishNow && !active.CanCheckNow && !string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
+                if (((!active.CanFinishNow && !active.CanCheckNow) || needsRigRecovery) && !string.IsNullOrEmpty(_trackerRouteRoomName) && _trackerRouteHops > 0)
                 {
                     string routeCol = needsRigRecovery ? "#FF7766" : "#FFDD44";
                     sb.Append("<color=").Append(routeCol).Append(">Route:</color> ")
@@ -2775,7 +3298,8 @@ namespace TacSim.UI
                     var otherQ = LatestPanel.Active[i];
                     if (otherQ != null &&
                         !string.Equals(otherQ.Key, active.Key, StringComparison.Ordinal) &&
-                        otherQ.CanFinishNow)
+                        otherQ.CanFinishNow &&
+                        !QuestNeedsRigRecovery(otherQ))
                     {
                         if (firstOtherReady == null) firstOtherReady = otherQ;
                         otherReadyCount++;
@@ -2827,7 +3351,13 @@ namespace TacSim.UI
                     _trackerActionBtn.gameObject.SetActive(true);
                     if (_trackerActionLbl != null)
                     {
-                        if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
+                        if (needsRigRecovery)
+                        {
+                            _trackerActionLbl.text = !string.IsNullOrEmpty(_trackerRouteCommand)
+                                ? FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops)
+                                : "RECOVER RIG [!]";
+                        }
+                        else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
                         else if (active.CanCheckNow) _trackerActionLbl.text = "VERIFY STEP";
                         else if (!string.IsNullOrEmpty(_trackerRouteCommand))
                             _trackerActionLbl.text = FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops);
@@ -2988,6 +3518,14 @@ namespace TacSim.UI
             var active = FindActiveByKey(TrackedQuestKey) ?? (LatestPanel.Active.Count > 0 ? LatestPanel.Active[0] : null);
             if (active != null)
             {
+                if (QuestNeedsRigRecovery(active))
+                {
+                    if (!string.IsNullOrEmpty(_trackerRouteCommand))
+                        OnCommandRequested?.Invoke(_trackerRouteCommand);
+                    else
+                        OnCommandRequested?.Invoke("+tv/1 recover go");
+                    return;
+                }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
                     OnCommandRequested?.Invoke(active.FinishCmd);
@@ -3178,7 +3716,10 @@ namespace TacSim.UI
                         : availSet.Contains(m.key)
                             ? GuidedTourStepStatus.Available
                             : GuidedTourStepStatus.Upcoming;
-                bool ready = activeMatch != null && (activeMatch.CanFinishNow || activeMatch.ReadyToFinish);
+                bool needsRigRecovery = activeMatch != null &&
+                    TryGetQuestHoldReadinessSummary(activeMatch, out string rmHold, out _) &&
+                    IsRecoverRigFirst(rmHold);
+                bool ready = activeMatch != null && !needsRigRecovery && (activeMatch.CanFinishNow || activeMatch.ReadyToFinish);
                 dest.Add(new GuidedTourRoadmapStep(i + 1, m.key, m.shortLabel, m.giverLabel, m.giverRoomEntry, m.giverRoomName, m.locationLabel, status, ready));
             }
             return true;
@@ -3409,10 +3950,22 @@ namespace TacSim.UI
         {
             label = string.Empty;
             command = string.Empty;
-            if (active == null || active.CanFinishNow || active.CanCheckNow || active.ReadyToFinish)
+            if (active == null)
                 return false;
 
             bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
+            if (hasHull &&
+                TryGetSurfaceMiningStatusForQuest(active, out var qmGuard) &&
+                qmGuard.MineDone &&
+                _boundTradeState.GetHoldCommodityQuantity(qmGuard.TargetOreSlug) < 1)
+            {
+                label = "Recover Rig";
+                command = "+tv/1 recover go";
+                return true;
+            }
+            if (active.CanFinishNow || active.CanCheckNow || active.ReadyToFinish)
+                return false;
+
             if (!TryGetSuggestedCommand(active, out string baseLbl, out string baseCmd))
                 return false;
             if (!hasHull)
@@ -3466,26 +4019,69 @@ namespace TacSim.UI
                 }
             }
 
+            if (TryGetSurfaceMiningStatusForQuest(active, out var preQm) &&
+                !preQm.MineDone &&
+                TryGetOriginPortRestockNeed(active, out var preRestock))
+            {
+                label = string.Equals(preRestock.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase)
+                    ? "Stock Provisions (+market/list)"
+                    : "Stock Propellant (+market/list)";
+                command = "+market/list";
+                return true;
+            }
+
             if (baseCmd.StartsWith("+ship/plan ", StringComparison.OrdinalIgnoreCase))
             {
+                string curPort = NormalizeOriginRestockPort(
+                    !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                        ? _boundTradeState.ActiveVenue
+                        : _boundTradeState.AboardDockedPortHint);
+                bool hasDestPort = TryGetDestinationPortForQuest(active, out var planDest);
+                bool atDestPort = hasDestPort &&
+                    !string.IsNullOrEmpty(curPort) &&
+                    string.Equals(curPort, planDest.PortId, StringComparison.OrdinalIgnoreCase);
                 for (int i = 0; i < active.Checkpoints.Count; i++)
                 {
                     var cp = active.Checkpoints[i];
                     if (cp == null || cp.Checked || cp.LiveReady) continue;
                     if (TryExtractTradeNeedFromCheckpoint(active.Title, cp, out var need) &&
-                        need.WantsBuy &&
                         need.WantsSell &&
                         !string.Equals(need.CommoditySlug, "propellant", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(need.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase))
                     {
                         if (_boundTradeState.GetHoldCommodityQuantity(need.CommoditySlug) < Mathf.Max(1, need.TargetQuantity))
                         {
-                            label = "Buy Cargo (+market/list)";
-                            command = "+market/list";
-                            return true;
+                            if (need.WantsBuy)
+                            {
+                                label = "Buy Cargo (+market/list)";
+                                command = "+market/list";
+                                return true;
+                            }
+                            if (!atDestPort &&
+                                string.Equals(need.CommoditySlug, "carbon_ore", StringComparison.OrdinalIgnoreCase))
+                            {
+                                label = "Recover Rig / Load Ore (+tv/1 recover go)";
+                                command = "+tv/1 recover go";
+                                return true;
+                            }
                         }
                         break;
                     }
+                }
+                if (TryGetOriginPortRestockNeed(active, out var restockNeed))
+                {
+                    label = string.Equals(restockNeed.CommoditySlug, "provisions", StringComparison.OrdinalIgnoreCase)
+                        ? "Stock Provisions (+market/list)"
+                        : "Stock Propellant (+market/list)";
+                    command = "+market/list";
+                    return true;
+                }
+                if (atDestPort)
+                {
+                    bool wantsSell = TryGetFirstTradeNeedForQuest(active, out var sellNeed) && sellNeed.WantsSell;
+                    label = wantsSell ? "Sell Cargo (+market/list)" : "Check Progress (+quest)";
+                    command = wantsSell ? "+market/list" : "+quest";
+                    return true;
                 }
             }
 
@@ -3603,7 +4199,7 @@ namespace TacSim.UI
             {
                 bool hasHoldSummary = TryGetQuestHoldReadinessSummary(active, out string holdSummary, out bool holdReady);
                 bool needsRigRecovery = hasHoldSummary && IsRecoverRigFirst(holdSummary);
-                bool goldenQ = active.CanFinishNow || (active.ReadyToFinish && !needsRigRecovery) || active.CanCheckNow;
+                bool goldenQ = !needsRigRecovery && (active.CanFinishNow || active.ReadyToFinish || active.CanCheckNow);
                 if (_dlgCrestText != null) _dlgCrestText.text = needsRigRecovery ? "!" : "?";
                 if (_dlgCrestBg != null)
                 {
@@ -3623,12 +4219,17 @@ namespace TacSim.UI
                     int activeStep = GuidedStepNumber(active.Key);
                     if (activeStep > 0)
                         sb.Append($"<b><color=#66EEAA>[Step {activeStep}/7]</color></b>");
-                    if (active.CanFinishNow)
+                    if (needsRigRecovery)
+                    {
+                        if (activeStep > 0) sb.Append("  ");
+                        sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST</b></color>");
+                    }
+                    else if (active.CanFinishNow)
                     {
                         if (activeStep > 0) sb.Append("  ");
                         sb.Append("<color=#55EE99><b>[?] READY TO COMPLETE HERE</b></color>");
                     }
-                    if (activeStep > 0 || active.CanFinishNow) sb.Append('\n');
+                    if (activeStep > 0 || active.CanFinishNow || needsRigRecovery) sb.Append('\n');
                     sb.Append(MushProtocol.EscapeUnityRichText(active.Introduction)).Append("\n\n");
                     sb.Append("<b><color=#FFDF77>OBJECTIVES</color></b>\n");
                     for (int i = 0; i < active.Checkpoints.Count; i++)
@@ -3652,7 +4253,7 @@ namespace TacSim.UI
                         string holdCol = HoldReadinessColorHex(holdSummary, holdReady);
                         sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(holdSummary)}</b></color>\n");
                     }
-                    if (TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
+                    if (!needsRigRecovery && TryGetQuestPreflightReadinessSummary(active, out string pfSummary, out bool pfReady))
                     {
                         string pfCol = pfReady ? "#55EE99" : "#FFD166";
                         sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSummary)}</b></color>\n");
@@ -3666,7 +4267,7 @@ namespace TacSim.UI
                     {
                         sb.Append($"\n<color=#FFDD44><b>SUGGESTED CMD:</b></color> <color=#66EEAA>{MushProtocol.EscapeUnityRichText(sugCmd.Trim())}</color> ({MushProtocol.EscapeUnityRichText(sugLbl)})\n");
                     }
-                    if (!active.CanFinishNow && (!active.ReadyToFinish || needsRigRecovery) &&
+                    if (((!active.CanFinishNow && !active.ReadyToFinish) || needsRigRecovery) &&
                         TryGetSurfaceMiningStatusForQuest(active, out var dlgMining) &&
                         !IsMiningOreStowed(dlgMining))
                     {
@@ -3681,7 +4282,8 @@ namespace TacSim.UI
                 if (_dlgPrimaryBtn != null) _dlgPrimaryBtn.gameObject.SetActive(true);
                 if (_dlgPrimaryLbl != null)
                 {
-                    if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
+                    if (needsRigRecovery) _dlgPrimaryLbl.text = "RECOVER RIG [!]";
+                    else if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
                     else if (active.CanCheckNow) _dlgPrimaryLbl.text = "VERIFY OBJECTIVE";
                     else _dlgPrimaryLbl.text = "TRACK ON HUD";
                 }
@@ -3724,7 +4326,9 @@ namespace TacSim.UI
             if (ActiveQuestSubTab == "active" && LatestPanel.Active.Count > 0)
             {
                 var active = LatestPanel.Active[_selectedQuestIndex % LatestPanel.Active.Count];
-                if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
+                if (QuestNeedsRigRecovery(active))
+                    OnCommandRequested?.Invoke("+tv/1 recover go");
+                else if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                     OnCommandRequested?.Invoke(active.FinishCmd);
                 else if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
                     OnCommandRequested?.Invoke(active.CheckCmd);
@@ -3866,8 +4470,9 @@ namespace TacSim.UI
                         }
                         else if (s.Status == GuidedTourStepStatus.Active)
                         {
-                            color = s.ReadyToTurnIn ? "#55EE99" : "#FFDF77";
-                            badge = s.ReadyToTurnIn ? "[?]" : "[▸]";
+                            bool stepRec = QuestNeedsRigRecovery(FindActiveByKey(s.Key));
+                            color = stepRec ? "#FF7766" : (s.ReadyToTurnIn ? "#55EE99" : "#FFDF77");
+                            badge = stepRec ? "[!]" : (s.ReadyToTurnIn ? "[?]" : "[▸]");
                         }
                         else if (s.Status == GuidedTourStepStatus.Available)
                         {
@@ -3905,6 +4510,11 @@ namespace TacSim.UI
                                 TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                             {
                                 sb.Append($"\n<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})");
+                                if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                                {
+                                    string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                                    sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>");
+                                }
                                 showPrefill = true;
                                 if (_qPrefillLbl != null)
                                     _qPrefillLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
@@ -3946,10 +4556,16 @@ namespace TacSim.UI
                         int sel = _selectedQuestIndex % LatestPanel.Active.Count;
                         var q = LatestPanel.Active[sel];
                         int activeStep = GuidedStepNumber(q.Key);
+                        bool jHasHold = TryGetQuestHoldReadinessSummary(q, out string jHoldSummary, out bool jHoldReady);
+                        bool jNeedsRigRecovery = jHasHold && IsRecoverRigFirst(jHoldSummary);
                         string activeStepTag = activeStep > 0 ? $" <color=#66EEAA>[Step {activeStep}/7]</color>" : string.Empty;
-                        string readyLead = q.CanFinishNow ? "<color=#55EE99>[?]</color> " : string.Empty;
+                        string readyLead = jNeedsRigRecovery
+                            ? "<color=#FF7766>[!]</color> "
+                            : (q.CanFinishNow ? "<color=#55EE99>[?]</color> " : string.Empty);
                         sb.Append($"{readyLead}<b><color=#FFDF77>[{sel + 1}/{LatestPanel.Active.Count}] {MushProtocol.EscapeUnityRichText(q.Title)}</color></b>{activeStepTag}\n");
-                        if (q.CanFinishNow)
+                        if (jNeedsRigRecovery)
+                            sb.Append("<color=#FF7766><b>[!] RECOVER RIG FIRST — RUN +tv/1 recover go BEFORE TURNING IN</b></color>\n");
+                        else if (q.CanFinishNow)
                             sb.Append("<color=#55EE99><b>READY TO COMPLETE HERE</b></color>\n");
                         sb.Append($"<color=#77DDFF>Giver: {MushProtocol.EscapeUnityRichText(q.GiverName)}  ·  Turn in: {MushProtocol.EscapeUnityRichText(q.TurnInName)}</color>\n");
                         sb.Append(MushProtocol.EscapeUnityRichText(q.Introduction)).Append("\n\n");
@@ -3969,14 +4585,12 @@ namespace TacSim.UI
                             else
                                 sb.Append($"<color=#99B8CC>  {MushProtocol.EscapeUnityRichText(cp.Instructions)}</color>\n");
                         }
-                        bool jNeedsRigRecovery = false;
-                        if (TryGetQuestHoldReadinessSummary(q, out string jHoldSummary, out bool jHoldReady))
+                        if (jHasHold)
                         {
-                            jNeedsRigRecovery = IsRecoverRigFirst(jHoldSummary);
                             string holdCol = HoldReadinessColorHex(jHoldSummary, jHoldReady);
                             sb.Append($"\n<color={holdCol}><b>{MushProtocol.EscapeUnityRichText(jHoldSummary)}</b></color>");
                         }
-                        if (TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out bool jPfReady))
+                        if (!jNeedsRigRecovery && TryGetQuestPreflightReadinessSummary(q, out string jPfSummary, out bool jPfReady))
                         {
                             string pfCol = jPfReady ? "#55EE99" : "#FFD166";
                             sb.Append($"\n<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(jPfSummary)}</b></color>");
@@ -3986,7 +4600,7 @@ namespace TacSim.UI
                         {
                             sb.Append($"\n<color=#88AAC8>{MushProtocol.EscapeUnityRichText(jShipHoldLine)}</color>");
                         }
-                        if (!q.CanFinishNow && (!q.ReadyToFinish || jNeedsRigRecovery) &&
+                        if (((!q.CanFinishNow && !q.ReadyToFinish) || jNeedsRigRecovery) &&
                             TryGetSurfaceMiningStatusForQuest(q, out var jMining) &&
                             !IsMiningOreStowed(jMining))
                         {
@@ -3999,7 +4613,8 @@ namespace TacSim.UI
                         if (_qPrimaryBtn != null) _qPrimaryBtn.gameObject.SetActive(true);
                         if (_qPrimaryLbl != null)
                         {
-                            if (q.CanFinishNow) _qPrimaryLbl.text = "COMPLETE QUEST";
+                            if (jNeedsRigRecovery) _qPrimaryLbl.text = "RECOVER RIG [!]";
+                            else if (q.CanFinishNow) _qPrimaryLbl.text = "COMPLETE QUEST";
                             else if (q.CanCheckNow) _qPrimaryLbl.text = "VERIFY OBJECTIVE";
                             else _qPrimaryLbl.text = "TRACK ON HUD";
                         }
@@ -4078,6 +4693,11 @@ namespace TacSim.UI
                             TryGetNextGuidedOfferDestination(curPort, out var sailDest))
                         {
                             sb.Append($"<color=#77DDFF>Sail:</color> +ship/plan {MushProtocol.EscapeUnityRichText(sailDest.PortId)} ({MushProtocol.EscapeUnityRichText(sailDest.PortLabel)})\n");
+                            if (TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                            {
+                                string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                                sb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
+                            }
                             showCompPrefill = true;
                             if (_qPrefillLbl != null) _qPrefillLbl.text = $"SAIL {sailDest.PortId.ToUpperInvariant()}";
                         }

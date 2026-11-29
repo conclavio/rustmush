@@ -110,6 +110,7 @@ import {
   GUIDED_TOUR_KEYS,
   QUESTS_FEED,
   QuestsStore,
+  type QuestMilestone,
   evaluateSailingPreflightReadiness,
   extractActiveDestinationPort,
   extractActiveSurfaceMiningStatus,
@@ -120,6 +121,8 @@ import {
   needsOriginPortProcurement,
   needsSurfaceExpeditionBoarding,
   resolveNextGuidedOfferDestination,
+  resolveOriginPortRestockNeed,
+  resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
   resolveStowageObjectiveRoom,
 } from "./stores/quests.svelte";
@@ -930,6 +933,7 @@ export class GameApp {
     this.scrollback.push("ev-room", roomLines(view), ts);
     this.tacsim.observeRoom(view);
     this.quests.observeRoom(view);
+    this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
     if (prevRoomId && prevRoomId !== view.id) {
       const amb =
         typeof view.ambient === "object" && view.ambient !== null && !Array.isArray(view.ambient)
@@ -950,8 +954,18 @@ export class GameApp {
       const needsRigRecovery = tracked
         ? formatQuestHoldReadinessSummary(tracked, liveStowage)?.tag === "[RECOVER RIG FIRST]"
         : false;
+      const currentPort =
+        inferStationPortFromRoomEntry(atlasEntry) ??
+        this.tacsim.ambient?.port ??
+        this.tacsim.trade?.hullPort ??
+        null;
       const objRoom =
-        resolveStowageObjectiveRoom(this.quests.active, this.quests.trackedKey, liveStowage) ||
+        resolveStowageObjectiveRoom(
+          this.quests.active,
+          this.quests.trackedKey,
+          liveStowage,
+          currentPort,
+        ) ||
         tracked?.nextRoomEntry ||
         tracked?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
         "";
@@ -960,18 +974,24 @@ export class GameApp {
             this.tacsim.stationPack,
             objRoom || null,
             needsOriginPortProcurement(this.quests.active, this.quests.trackedKey, liveStowage),
-            needsSurfaceExpeditionBoarding(this.quests.active, this.quests.trackedKey),
+            needsSurfaceExpeditionBoarding(
+              this.quests.active,
+              this.quests.trackedKey,
+              liveStowage,
+              currentPort,
+            ),
           )
         : null;
       const resolvedRoom = localTarget?.roomEntry || objRoom;
       if (atlasEntry && resolvedRoom && atlasEntry.toLowerCase() === resolvedRoom.toLowerCase()) {
+        const isBoarding = Boolean(localTarget?.isBoardingTarget);
         this.notifications.fromQuestArrival(
           view.name,
-          Boolean(tracked?.canFinishNow || (tracked?.readyToFinish && !needsRigRecovery)),
+          Boolean((tracked?.canFinishNow || tracked?.readyToFinish) && !needsRigRecovery),
           ts,
           undefined,
-          Boolean(localTarget?.isBoardingTarget),
-          { step: trackedStep },
+          isBoarding,
+          { step: trackedStep, recoverRig: needsRigRecovery && !isBoarding },
         );
         tacsimAudio.play("ui_chime");
       } else if (
@@ -1323,6 +1343,7 @@ export class GameApp {
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);
+        this.#emitQuestMilestones(this.quests.observeStowage(this.#liveQuestStowage()));
       }
     } else if (d.feed === TACSIM_CONTENT_FEED) {
       if (d.kind === "keyframe") {
@@ -1330,22 +1351,8 @@ export class GameApp {
       }
     } else if (d.feed === QUESTS_FEED) {
       if (d.kind === "keyframe") {
-        const milestones = this.quests.applyFrame(d.data);
-        const ts = Date.now();
-        for (const m of milestones) {
-          this.notifications.fromQuestMilestone(m.kind, m.title, ts, {
-            step: m.step,
-            detail: m.detail,
-            tourAllDone: m.tourAllDone,
-            restartable: m.restartable,
-            nextStepHint: m.nextStepHint,
-            turnInHint: m.turnInHint,
-            restartHint: m.restartHint,
-          });
-          tacsimAudio.play(
-            m.kind === "completed" || m.kind === "ready" ? "market_fill" : "ui_chime",
-          );
-        }
+        const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
+        this.#emitQuestMilestones(milestones);
       }
     } else if (isViewFeed(d.feed)) {
       // A `<name>.view` generic view (I9): hold it and make sure a screen
@@ -1356,6 +1363,33 @@ export class GameApp {
       }
     }
     // Unknown feeds (future modules): ignored — additive evolution.
+  }
+
+  #liveQuestStowage() {
+    return (
+      this.tacsim.ambient?.ownStowage ??
+      this.tacsim.ambient?.stowage ??
+      (this.tacsim.trade?.hullId ? this.tacsim.trade.stowage : null)
+    );
+  }
+
+  #emitQuestMilestones(milestones: readonly QuestMilestone[]): void {
+    if (milestones.length === 0) return;
+    const ts = Date.now();
+    for (const m of milestones) {
+      this.notifications.fromQuestMilestone(m.kind, m.title, ts, {
+        step: m.step,
+        detail: m.detail,
+        tourAllDone: m.tourAllDone,
+        restartable: m.restartable,
+        nextStepHint: m.nextStepHint,
+        turnInHint: m.turnInHint,
+        restartHint: m.restartHint,
+      });
+      tacsimAudio.play(
+        m.kind === "completed" || m.kind === "ready" ? "market_fill" : "ui_chime",
+      );
+    }
   }
 
   /**
@@ -2176,13 +2210,33 @@ export class GameApp {
       this.tacsim.ambient?.stowage ??
       (this.tacsim.trade?.hullId ? this.tacsim.trade.stowage : null);
 
+    const questNeedsRigRecovery = (aq: typeof tracked): boolean => {
+      if (!aq || !liveStowage) return false;
+      return formatQuestHoldReadinessSummary(aq, liveStowage)?.tag === "[RECOVER RIG FIRST]";
+    };
+
+    const paletteCurrentPort =
+      inferStationPortFromRoomEntry(
+        (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
+          this.tacsim.serverStationRoomEntry,
+      ) ??
+      this.tacsim.ambient?.port ??
+      this.tacsim.trade?.hullPort ??
+      this.tacsim.trade?.venueId ??
+      null;
+    const paletteSettledPad = Boolean(this.tacsim.ambient?.settledPad);
+
     const questReadinessTag = (aq: typeof tracked): string => {
-      if (!aq || !liveStowage || aq.canFinishNow) return "";
+      if (!aq || !liveStowage) return "";
       const hold = formatQuestHoldReadinessSummary(aq, liveStowage);
-      if (hold && (hold.tag === "[RECOVER RIG FIRST]" || hold.tag === "[ORE HOLD READY]")) {
+      if (hold && hold.tag === "[RECOVER RIG FIRST]") {
         return hold.tag;
       }
-      const dest = extractActiveDestinationPort([aq], aq.key);
+      if (aq.canFinishNow) return "";
+      if (hold && hold.tag === "[ORE HOLD READY]") {
+        return hold.tag;
+      }
+      const dest = resolveQuestPreflightDestination(aq, paletteCurrentPort, paletteSettledPad);
       if (dest) {
         const pf = evaluateSailingPreflightReadiness(
           dest,
@@ -2194,6 +2248,20 @@ export class GameApp {
       return hold ? hold.tag : "";
     };
 
+    const toneFromTag = (
+      tag: string,
+      ready?: boolean,
+    ): "quest" | "ready" | "warn" | "recover" => {
+      if (tag === "[RECOVER RIG FIRST]") return "recover";
+      if (tag === "[CHECK BEFORE UNDOCK]" || tag === "[REFIT CHECK]" || tag === "[CLEAR HOLD FIRST]") {
+        return "warn";
+      }
+      if (ready || tag === "[ORE HOLD READY]" || tag === "[PRE-FLIGHT OK]" || tag === "[READY]" || tag === "[HOLD READY]") {
+        return "ready";
+      }
+      return "quest";
+    };
+
     const stepSuffix = (key: string): string => {
       const idx = (GUIDED_TOUR_KEYS as readonly string[]).indexOf(key);
       return idx >= 0 ? ` [Step ${idx + 1}/7]` : "";
@@ -2203,17 +2271,35 @@ export class GameApp {
 
     // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
     // so ready-to-finish secondary quests are never hidden behind whichever quest is currently tracked.
+    // Guard Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
     const orderedActives = [...this.quests.active].sort((a, b) => {
-      const aFinish = a.canFinishNow ? 0 : a.readyToFinish ? 1 : a.canCheckNow ? 2 : 3;
-      const bFinish = b.canFinishNow ? 0 : b.readyToFinish ? 1 : b.canCheckNow ? 2 : 3;
+      const aRec = questNeedsRigRecovery(a);
+      const bRec = questNeedsRigRecovery(b);
+      const aFinish = aRec ? 0 : a.canFinishNow ? 0 : a.readyToFinish ? 1 : a.canCheckNow ? 2 : 3;
+      const bFinish = bRec ? 0 : b.canFinishNow ? 0 : b.readyToFinish ? 1 : b.canCheckNow ? 2 : 3;
       if (aFinish !== bFinish) return aFinish - bFinish;
       const aTracked = tracked && a.key === tracked.key ? 0 : 1;
       const bTracked = tracked && b.key === tracked.key ? 0 : 1;
       return aTracked - bTracked;
     });
+    let pushedRecoverRigCmd = false;
     for (const aq of orderedActives) {
       const sfx = stepSuffix(aq.key);
-      if (aq.canFinishNow && aq.finishCmd) {
+      if (questNeedsRigRecovery(aq)) {
+        if (!pushedRecoverRigCmd) {
+          pushedRecoverRigCmd = true;
+          const m = extractActiveSurfaceMiningStatus([aq], aq.key);
+          const oreLabel = (m?.targetOreSlug ?? "carbon_ore").replaceAll("_", " ");
+          questItems.push({
+            kind: "step",
+            key: aq.key,
+            command: "+tv/1 recover go",
+            title: `Recover Rig First [RECOVER RIG FIRST]${sfx}`,
+            detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before turning in`,
+            tone: "recover",
+          });
+        }
+      } else if (aq.canFinishNow && aq.finishCmd) {
         questItems.push({
           kind: "step",
           key: aq.key,
@@ -2221,6 +2307,7 @@ export class GameApp {
           title: `Complete: ${aq.title}${sfx}`,
           detail: aq.finishCmd,
           ready: true,
+          tone: "ready",
         });
       } else if (aq.canCheckNow && aq.checkCmd) {
         questItems.push({
@@ -2230,12 +2317,15 @@ export class GameApp {
           title: `Verify Step: ${aq.title}${sfx}`,
           detail: aq.checkCmd,
           ready: true,
+          tone: "ready",
         });
       }
     }
 
     if (tracked) {
       let routeCrumb = null;
+      let palettePort: string | null =
+        this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort ?? null;
       if (this.tacsim.isAboardShip) {
         if (!this.tacsim.seatedAtBridgeHelm) {
           const settledPad = Boolean(this.tacsim.ambient?.settledPad);
@@ -2257,14 +2347,20 @@ export class GameApp {
           routeCrumb = computeShipQuestBreadcrumb(this.tacsim.shipTemplate, currentComp, targetComp);
         }
       } else {
-        const targetEntry =
-          resolveStowageObjectiveRoom(this.quests.active, this.quests.trackedKey, liveStowage) ||
-          tracked.nextRoomEntry ||
-          tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
-          null;
         const currentEntry =
           (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
           this.tacsim.serverStationRoomEntry;
+        palettePort = inferStationPortFromRoomEntry(currentEntry) ?? palettePort;
+        const targetEntry =
+          resolveStowageObjectiveRoom(
+            this.quests.active,
+            this.quests.trackedKey,
+            liveStowage,
+            palettePort,
+          ) ||
+          tracked.nextRoomEntry ||
+          tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
+          null;
         const needsOriginExchange = needsOriginPortProcurement(
           this.quests.active,
           this.quests.trackedKey,
@@ -2273,6 +2369,8 @@ export class GameApp {
         const needsShipExpedition = needsSurfaceExpeditionBoarding(
           this.quests.active,
           this.quests.trackedKey,
+          liveStowage,
+          palettePort,
         );
         routeCrumb = computeNextQuestExitBreadcrumb(
           this.tacsim.stationPack,
@@ -2304,14 +2402,19 @@ export class GameApp {
           command: routeCrumb.nextExitCommand,
           title: `${routeBase}${trackedStepSfx}`,
           detail: `${tagPrefix}${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${routeCrumb.targetRoomName} · ${routeCrumb.nextExitCommand}`,
+          tone: toneFromTag(trackedReadyTag),
         });
       }
-      const suggested = extractQuestSuggestedAction(tracked, liveStowage);
+      const suggested = extractQuestSuggestedAction(tracked, liveStowage, palettePort);
       if (suggested) {
         const sugLower = suggested.command.trim().toLowerCase();
-        const dupFinish = tracked.canFinishNow && tracked.finishCmd.trim().toLowerCase() === sugLower;
+        const dupFinish =
+          tracked.canFinishNow &&
+          !questNeedsRigRecovery(tracked) &&
+          tracked.finishCmd.trim().toLowerCase() === sugLower;
         const dupCheck = tracked.canCheckNow && tracked.checkCmd.trim().toLowerCase() === sugLower;
-        if (sugLower !== routeCmdLower && !dupFinish && !dupCheck) {
+        const dupRecover = pushedRecoverRigCmd && sugLower === "+tv/1 recover go";
+        if (sugLower !== routeCmdLower && !dupFinish && !dupCheck && !dupRecover) {
           pushedSuggestedCmd = sugLower;
           questItems.push({
             kind: "step",
@@ -2321,6 +2424,7 @@ export class GameApp {
             detail: tracked.nextStep
               ? `${tagPrefix}${suggested.command} — ${tracked.nextStep}`
               : `${tagPrefix}${suggested.command}`,
+            tone: toneFromTag(trackedReadyTag),
           });
         }
       }
@@ -2338,20 +2442,22 @@ export class GameApp {
               detail: "+chart/ground — Pick a Ceres landing site (Freeport Commons / Ahuna Flank)",
             });
           }
-        } else if (!tracked.canFinishNow && !tracked.turnInHere) {
+        } else {
           const miningHold = formatQuestHoldReadinessSummary(tracked, liveStowage);
           if (miningHold?.tag === "[RECOVER RIG FIRST]") {
-            if (pushedSuggestedCmd !== "+tv/1 recover go") {
+            if (!pushedRecoverRigCmd && pushedSuggestedCmd !== "+tv/1 recover go") {
+              pushedRecoverRigCmd = true;
               const oreLabel = mining.targetOreSlug.replaceAll("_", " ");
               questItems.push({
                 kind: "step",
                 key: tracked.key,
                 command: "+tv/1 recover go",
-                title: "Recover Rig First [RECOVER RIG FIRST]",
+                title: `Recover Rig First [RECOVER RIG FIRST]${trackedStepSfx}`,
                 detail: `+tv/1 recover go — Stow mined ${oreLabel} in ship hold before returning to port`,
+                tone: "recover",
               });
             }
-          } else {
+          } else if (!tracked.canFinishNow && !tracked.turnInHere) {
             let returnDest = extractActiveDestinationPort([tracked], tracked.key);
             if (!returnDest) {
               const turnInRoom =
@@ -2379,6 +2485,7 @@ export class GameApp {
                   command: planCmd,
                   title: `Return → ${returnDest.portLabel}${oreBadge}`,
                   detail: `${planCmd} — Return to ${tracked.turnInName || returnDest.portLabel} with mined ore`,
+                  tone: oreBadge ? "ready" : "quest",
                 });
               }
             }
@@ -2407,6 +2514,25 @@ export class GameApp {
         this.tacsim.ambient?.docked && !settledPad
           ? normalizePortVenueTarget(this.tacsim.ambient?.port ?? this.tacsim.trade?.hullPort)
           : null;
+      const curPort =
+        this.chart.frame?.chart?.vantage.port ||
+        this.chart.frame?.chart?.vantage.body ||
+        this.tacsim.ambient?.port ||
+        this.tacsim.trade?.hullPort ||
+        inferStationPortFromRoomEntry(
+          (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
+            this.tacsim.serverStationRoomEntry,
+        ) ||
+        null;
+      const nextDest = resolveNextGuidedOfferDestination(nextGuided, curPort);
+      const nextPreflight =
+        nextDest && liveStowage && !settledPad
+          ? evaluateSailingPreflightReadiness(nextDest, null, liveStowage)
+          : null;
+      const nextRestock =
+        nextPreflight && !nextPreflight.ready
+          ? resolveOriginPortRestockNeed([], null, liveStowage, curPort, nextGuided)
+          : null;
       if (this.tacsim.isAboardShip) {
         if (!this.tacsim.seatedAtBridgeHelm) {
           const targetComp = resolveQuestShipTargetCompartment(
@@ -2415,6 +2541,7 @@ export class GameApp {
             dockedPortId,
             settledPad,
             nextGuided,
+            liveStowage,
           );
           const currentComp =
             (this.tacsim.view3dOpen ? this.tacsim.physicalLocationKey : null) ??
@@ -2428,7 +2555,7 @@ export class GameApp {
         routeCrumb = computeNextQuestExitBreadcrumb(
           this.tacsim.stationPack,
           currentEntry,
-          nextGuided.giverRoomEntry,
+          nextRestock?.roomEntry ?? nextGuided.giverRoomEntry,
           false,
           false,
         );
@@ -2448,23 +2575,27 @@ export class GameApp {
           key: nextGuided.key,
           command: routeCrumb.nextExitCommand,
           title: `${routeTitle} [Step ${nextGuided.step}/7]`,
-          detail: `${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${nextGuided.giverRoomName} · ${routeCrumb.nextExitCommand}`,
+          detail: `${routeCrumb.hops} ${routeCrumb.hops === 1 ? "hop" : "hops"} to ${nextRestock ? nextRestock.roomName : nextGuided.giverRoomName} · ${routeCrumb.nextExitCommand}`,
+          tone: nextRestock ? "warn" : undefined,
         });
       }
-      const curPort =
-        this.chart.frame?.chart?.vantage.port ||
-        this.chart.frame?.chart?.vantage.body ||
-        this.tacsim.ambient?.port ||
-        this.tacsim.trade?.hullPort ||
-        null;
-      const nextDest = resolveNextGuidedOfferDestination(nextGuided, curPort);
       if (nextDest) {
+        const pfPrefix = nextPreflight
+          ? nextPreflight.ready
+            ? "[PRE-FLIGHT OK] "
+            : nextRestock
+              ? this.tacsim.isAboardShip && !settledPad
+                ? `[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) → ${nextRestock.roomName}] `
+                : `[CHECK BEFORE UNDOCK — Restock ${nextRestock.commoditySlug} at ${nextRestock.roomName}] `
+              : "[CHECK BEFORE UNDOCK] "
+          : "";
         questItems.push({
           kind: "step",
           key: nextGuided.key,
           command: `+ship/plan ${nextDest.portId}`,
           title: `Sail → ${nextDest.portLabel} [Step ${nextGuided.step}/7]`,
-          detail: `+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
+          detail: `${pfPrefix}+ship/plan ${nextDest.portId} — ${nextDest.questTitle}`,
+          tone: nextPreflight ? (nextPreflight.ready ? "ready" : "warn") : undefined,
         });
       }
 
@@ -2487,13 +2618,16 @@ export class GameApp {
 
     for (const aq of orderedActives) {
       const rTag = questReadinessTag(aq);
+      const needsRec = questNeedsRigRecovery(aq);
+      const isReady = (aq.readyToFinish || aq.canFinishNow) && !needsRec;
       const baseDetail = aq.nextStep || `Turn in to ${aq.turnInName}`;
       questItems.push({
         kind: "active",
         key: aq.key,
         title: `${aq.title}${stepSuffix(aq.key)}`,
         detail: rTag ? `${rTag} ${baseDetail}` : baseDetail,
-        ready: aq.readyToFinish || aq.canFinishNow,
+        ready: isReady,
+        tone: toneFromTag(rTag, isReady),
       });
     }
     const orderedAvailable = [...this.quests.available].sort((a, b) => {

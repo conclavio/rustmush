@@ -1180,4 +1180,221 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(screen.queryByLabelText("Tracked quest prospecting prep")).toBeNull();
     r6Ready.unmount();
   });
+
+  it("guards QuestTrackerPanel Complete button and secondary ready-here pill against premature Step 6 turn-in", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#19",
+      room_name: "Exchange Hall",
+      room_markers: [],
+      available: [],
+      completed: [],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Recover rig and report back",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", instructions: "+tv/1 scan go", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", instructions: "+tv/1 sound go", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "+tv/1 mine go", checked: true, live_ready: true },
+          ],
+        },
+        {
+          key: "quest.side_patrol",
+          title: "Dockside Patrol",
+          next_room_entry: "room.c03_arrivals",
+          next_step: "Walk Arrivals",
+          ready_to_finish: false,
+          can_finish_now: false,
+          checkpoints: [{ id: "walk", title: "Walk", instructions: "Walk", checked: false, live_ready: false }],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+    const onCmd = vi.fn();
+    const makeApp = (cargoLines: Array<{ good: string; label: string; qty: number }>) =>
+      ({
+        quests,
+        tacsim: {
+          isAboardShip: false,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverStationRoomEntry: "room.c07_exchange",
+          stationPack: buildFallbackFreeport(),
+          ambient: {
+            ownStowage: {
+              cargoKg: cargoLines.reduce((acc, l) => acc + l.qty * 1000, 0),
+              propellantKg: 10_000,
+              provisionsCrewDays: 10,
+              cargoLines,
+            },
+          },
+        },
+        focusComposer,
+      }) as unknown as GameApp;
+
+    // 1. Tracked Step 6 with can_finish_now=true & 0t ore stowed -> suppresses Complete, shows crimson Recover Rig (! + .recover)
+    quests.track(GUIDED_TOUR_KEYS[5]!);
+    const rBlocked = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd } });
+    expect(screen.queryByRole("button", { name: /^Complete$/ })).toBeNull();
+    const qmark = rBlocked.container.querySelector(".qmark");
+    expect(qmark?.classList.contains("recover")).toBe(true);
+    expect(qmark?.textContent).toBe("!");
+    const recBtn = screen.getByRole("button", { name: /^Recover Rig$/ });
+    expect(recBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(recBtn);
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+    expect(onCmd).not.toHaveBeenCalled();
+    rBlocked.unmount();
+
+    // 2. When another quest is tracked, Step 6 with 0t ore stowed must NOT leak into secondary ready-here pill
+    quests.track("quest.side_patrol");
+    const rSecondary = render(QuestTrackerPanel, { props: { app: makeApp([]), onCmd } });
+    expect(rSecondary.container.querySelector(".ready-here-pill")).toBeNull();
+    rSecondary.unmount();
+
+    // 3. Once 1t carbon_ore is stowed -> Complete button & golden turn_in ? resume
+    quests.track(GUIDED_TOUR_KEYS[5]!);
+    const rReady = render(QuestTrackerPanel, {
+      props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd },
+    });
+    const completeBtn = screen.getByRole("button", { name: /^Complete$/ });
+    await fireEvent.click(completeBtn);
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish #31=tok6");
+    expect(rReady.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("turn_in");
+    rReady.unmount();
+  });
+
+  it("shows Step 6 pre-expedition [CHECK BEFORE UNDOCK] and restock desk on QuestTrackerPanel when at Ceres with 0d provisions", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan site", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "+tv/1 mine go", checked: false, live_ready: false },
+          ],
+        },
+      ],
+    });
+    const makeApp = (storesDays: number, aboard = false) =>
+      ({
+        quests,
+        tacsim: {
+          isAboardShip: aboard,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverStationRoomEntry: "room.c07_exchange",
+          stationPack: buildFallbackFreeport(),
+          ambient: {
+            port: "ceres",
+            docked: aboard,
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 0,
+              propellantKg: 12_000,
+              provisionsCrewDays: storesDays,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    quests.trackerCollapsed = false;
+    const rDry = render(QuestTrackerPanel, { props: { app: makeApp(0, false), onCmd: vi.fn() } });
+    const pfDry = screen.getByLabelText("Tracked quest sailing preflight");
+    expect(pfDry.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfDry.textContent).toContain("→ Ceres Landing Site");
+    expect(pfDry.textContent).toContain("Restock provisions at Co-op Chandlery");
+    rDry.unmount();
+
+    const rAboard = render(QuestTrackerPanel, { props: { app: makeApp(0, true), onCmd: vi.fn() } });
+    const pfAboard = screen.getByLabelText("Tracked quest sailing preflight");
+    expect(pfAboard.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+    rAboard.unmount();
+
+    const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
+    const pfOk = screen.getByLabelText("Tracked quest sailing preflight");
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).not.toContain("Restock");
+    rOk.unmount();
+  });
+
+  it("shows between-steps off-port preflight readiness and restock routing on Next Guided tracker bar", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      active: [],
+      available: [],
+    });
+    const makeApp = (storesDays: number, aboard = false) =>
+      ({
+        quests,
+        tacsim: {
+          isAboardShip: aboard,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverStationRoomEntry: "room.c05_registry",
+          serverShipCompartment: "bridge",
+          stationPack: buildFallbackFreeport(),
+          shipTemplate: {
+            compartments: new Map([
+              ["bridge", { id: "bridge", name: "Bridge" }],
+              ["passage", { id: "passage", name: "Passage" }],
+              ["airlock", { id: "airlock", name: "Airlock" }],
+            ]),
+            exits: [
+              { from: "bridge", to: "passage", forwardCommand: "aft", reverseCommand: "fore", forwardLabel: "Aft", reverseLabel: "Fore" },
+              { from: "passage", to: "airlock", forwardCommand: "aft", reverseCommand: "fore", forwardLabel: "Aft", reverseLabel: "Fore" },
+            ],
+          },
+          ambient: {
+            port: "ceres",
+            docked: aboard,
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 0,
+              propellantKg: 12_000,
+              provisionsCrewDays: storesDays,
+              cargoLines: [],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. Ashore at Ceres needing to sail to Stickney (Step 4) with 0d provisions -> [CHECK BEFORE UNDOCK] + Co-op Chandlery
+    const rAshore = render(QuestTrackerPanel, { props: { app: makeApp(0, false), onCmd: vi.fn() } });
+    const pfAshore = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfAshore.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfAshore.textContent).toContain("→ Stickney Yards");
+    expect(pfAshore.textContent).toContain("Restock provisions at Co-op Chandlery");
+    rAshore.unmount();
+
+    // 2. Aboard ship docked at Ceres with 0d provisions -> Step ashore (+ship/leave) → Co-op Chandlery
+    const rAboard = render(QuestTrackerPanel, { props: { app: makeApp(0, true), onCmd: vi.fn() } });
+    const pfAboard = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfAboard.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+    rAboard.unmount();
+
+    // 3. Provisions stocked -> [PRE-FLIGHT OK] → Stickney Yards
+    const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
+    const pfOk = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).not.toContain("Restock");
+    rOk.unmount();
+  });
 });

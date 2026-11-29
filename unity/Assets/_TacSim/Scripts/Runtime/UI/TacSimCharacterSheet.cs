@@ -627,28 +627,34 @@ namespace TacSim.UI
                     int stepNo = TacSimQuestJournal.GuidedStepNumber(activeQuest.Key);
                     string stepTag = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
                     string prog = activeQuest.Checkpoints.Count > 0 ? $" ({done}/{activeQuest.Checkpoints.Count})" : string.Empty;
-                    string readyTag = (activeQuest.CanFinishNow || activeQuest.ReadyToFinish) ? " [READY]" : string.Empty;
+                    bool hasHold = _questJournal.TryGetQuestHoldReadinessSummary(activeQuest, out string holdSummary, out bool holdReady);
+                    bool recoverRigFirst = hasHold && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+                    string readyTag = recoverRigFirst
+                        ? " <color=#FF7766>[RECOVER RIG FIRST]</color>"
+                        : ((activeQuest.CanFinishNow || activeQuest.ReadyToFinish) ? " [READY]" : string.Empty);
+                    string activeHeaderHex = recoverRigFirst ? "#FF7766" : "#FFDD44";
                     string next = !string.IsNullOrEmpty(activeQuest.NextStep) ? $" — {MushProtocol.EscapeUnityRichText(activeQuest.NextStep)}" : string.Empty;
-                    sb.AppendFormat("<color=#FFDD44><b>ACTIVE QUEST:</b></color> <b>{0}</b>{1}{2}{3}{4}  |  Completed: {5}\n",
+                    sb.AppendFormat("<color={0}><b>ACTIVE QUEST:</b></color> <b>{1}</b>{2}{3}{4}{5}  |  Completed: {6}\n",
+                        activeHeaderHex,
                         MushProtocol.EscapeUnityRichText(activeQuest.Title),
                         stepTag,
                         prog,
                         readyTag,
                         next,
                         qPanel.Completed.Count);
-                    if (_questJournal.TryGetQuestHoldReadinessSummary(activeQuest, out string holdSummary, out bool holdReady))
+                    if (hasHold)
                     {
                         string holdHex = holdReady
                             ? "#55EE99"
-                            : (holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal) ? "#FF7766" : "#FFDD44");
+                            : (recoverRigFirst ? "#FF7766" : "#FFDD44");
                         sb.AppendFormat("<color={0}><b>{1}</b></color>\n", holdHex, MushProtocol.EscapeUnityRichText(holdSummary));
                     }
-                    if (_questJournal.TryGetQuestPreflightReadinessSummary(activeQuest, out string pfSummary, out bool pfReady))
+                    if (!recoverRigFirst && _questJournal.TryGetQuestPreflightReadinessSummary(activeQuest, out string pfSummary, out bool pfReady))
                     {
                         string pfHex = pfReady ? "#55EE99" : "#FFD166";
                         sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfHex, MushProtocol.EscapeUnityRichText(pfSummary));
                     }
-                    if (activeQuest.CanFinishNow)
+                    if (activeQuest.CanFinishNow && !recoverRigFirst)
                     {
                         sb.Append("<color=#55EE99><b>[?] READY TO TURN IN HERE</b></color> — Press <b>[J]</b>\n");
                     }
@@ -659,7 +665,9 @@ namespace TacSim.UI
                                                sugLbl.IndexOf(cleanCmd, StringComparison.OrdinalIgnoreCase) >= 0
                             ? sugLbl
                             : $"{sugLbl} ({cleanCmd})";
-                        sb.AppendFormat("<color=#77DDFF><b>NEXT CMD:</b></color> {0}  <color=#88AAC8>[J]</color>\n",
+                        string cmdHex = recoverRigFirst ? "#FF7766" : "#77DDFF";
+                        sb.AppendFormat("<color={0}><b>NEXT CMD:</b></color> {1}  <color=#88AAC8>[J]</color>\n",
+                            cmdHex,
                             MushProtocol.EscapeUnityRichText(displayAction));
                     }
 
@@ -668,7 +676,10 @@ namespace TacSim.UI
                     for (int i = 0; i < qPanel.Active.Count; i++)
                     {
                         var other = qPanel.Active[i];
-                        if (other != null && other.Key != activeQuest.Key && other.CanFinishNow)
+                        bool otherRecoverRig = other != null &&
+                            _questJournal.TryGetQuestHoldReadinessSummary(other, out string otherHold, out _) &&
+                            otherHold.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+                        if (other != null && other.Key != activeQuest.Key && other.CanFinishNow && !otherRecoverRig)
                         {
                             if (otherReadyCount == 0)
                                 firstOtherReadyTitle = other.Title;
@@ -720,6 +731,11 @@ namespace TacSim.UI
                         sb.AppendFormat("<color=#77DDFF><b>SAIL TO NEXT GIVER:</b></color> +ship/plan {0} ({1})  <color=#88AAC8>[J]</color>\n",
                             MushProtocol.EscapeUnityRichText(nextDest.PortId),
                             MushProtocol.EscapeUnityRichText(nextDest.PortLabel));
+                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                        {
+                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            sb.AppendFormat("<color={0}><b>{1}</b></color>\n", pfCol, MushProtocol.EscapeUnityRichText(pfSum));
+                        }
                     }
                 }
                 else if (_questJournal.TryGetGuidedTourProgress(out int tourDone, out int tourTotal, out _, out bool allTourDone) && allTourDone)
@@ -797,7 +813,10 @@ namespace TacSim.UI
                     if (activeQ != null)
                     {
                         bool hasHold = _questJournal.TryGetQuestHoldReadinessSummary(activeQ, out string qHold, out bool qHoldReady);
-                        bool hasPf = _questJournal.TryGetQuestPreflightReadinessSummary(activeQ, out string qPf, out bool qPfReady);
+                        bool recoverRigFirst = hasHold && qHold.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+                        string qPf = string.Empty;
+                        bool qPfReady = false;
+                        bool hasPf = !recoverRigFirst && _questJournal.TryGetQuestPreflightReadinessSummary(activeQ, out qPf, out qPfReady);
                         if (hasHold || hasPf)
                         {
                             int stepNo = TacSimQuestJournal.GuidedStepNumber(activeQ.Key);

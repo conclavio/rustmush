@@ -26,6 +26,7 @@
     extractSurfaceMiningPrepActions,
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
+    resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
 
   let { app }: { app: GameApp } = $props();
@@ -132,6 +133,38 @@
       ? evaluateSailingPreflightReadiness(questReturnDest, null, liveStowage)
       : null,
   );
+
+  const questExpeditionPreflight = $derived.by(() => {
+    if (!questMining || questMining.mineDone || !liveStowage) return null;
+    if (app.tacsim?.ambient?.settledPad) return null;
+    if (q.mode !== "ground" && block !== null) return null;
+    const propellantTonnes = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
+    const provisionsDays = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
+    const ready = propellantTonnes > 0 && provisionsDays > 0;
+    const currentPort =
+      app.tacsim?.trade?.venueId ||
+      app.tacsim?.ambient?.port ||
+      app.tacsim?.trade?.hullPort ||
+      null;
+    const restockNeed = !ready
+      ? resolveOriginPortRestockNeed(
+          app.quests.active,
+          app.quests.trackedKey,
+          liveStowage,
+          currentPort,
+        )
+      : null;
+    const aboardDocked = Boolean(
+      app.tacsim?.isAboardShip && app.tacsim?.ambient?.docked,
+    );
+    return {
+      propellantTonnes,
+      provisionsDays,
+      ready,
+      restockNeed,
+      aboardDocked,
+    };
+  });
 
   function isQuestReadingMatch(
     r: { target: string; line: string },
@@ -344,6 +377,29 @@
                 View Ground
               </button>
             {/if}
+            {#if questExpeditionPreflight?.restockNeed}
+              {#if questExpeditionPreflight.aboardDocked}
+                <button
+                  type="button"
+                  class="qm-action"
+                  title="Prefill +ship/leave"
+                  onclick={() => prefill("+ship/leave")}
+                >
+                  Step Ashore (+ship/leave)
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="qm-action"
+                  title="Prefill +market/list"
+                  onclick={() => prefill("+market/list")}
+                >
+                  Restock {questExpeditionPreflight.restockNeed.commoditySlug === "provisions"
+                    ? "Provisions"
+                    : "Propellant"} ({questExpeditionPreflight.restockNeed.roomName})
+                </button>
+              {/if}
+            {/if}
           {/if}
           <button type="button" class="qm-wash" onclick={selectQuestWash}>
             {questMining.recommendedFamily.toUpperCase()} wash
@@ -369,7 +425,15 @@
               class:ok={questReturnPreflight.ready}
               aria-label="quarry return preflight"
             >
-              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d
+              · {#if questReturnPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.ready && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
+            </span>
+          {:else if questExpeditionPreflight}
+            <span
+              class="qm-preflight"
+              class:ok={questExpeditionPreflight.ready}
+              aria-label="quarry expedition preflight"
+            >
+              · {#if questExpeditionPreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{/if}
             </span>
           {/if}
         </div>

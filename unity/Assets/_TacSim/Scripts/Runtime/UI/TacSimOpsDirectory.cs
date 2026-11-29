@@ -124,7 +124,17 @@ namespace TacSim.UI
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
+            if (_trade != null)
+                _trade.OnStateChanged -= HandleTradeStateChanged;
             _trade = trade;
+            if (_trade != null)
+                _trade.OnStateChanged += HandleTradeStateChanged;
+        }
+
+        private void HandleTradeStateChanged()
+        {
+            SyncWayfinderBanner(_activeStage);
+            if (IsOpen) RefreshModalContents();
         }
 
         public void BuildUi(Transform hudRoot, Font sharedFont)
@@ -437,6 +447,8 @@ namespace TacSim.UI
             if (IsOpen) RefreshModalContents();
         }
 
+        public Color WayfinderBannerColor => _bannerText != null ? _bannerText.color : Color.clear;
+
         public void SyncWayfinderBanner(TacSimActiveStage stage)
         {
             _activeStage = stage;
@@ -451,12 +463,45 @@ namespace TacSim.UI
             {
                 bool isQuest = _wayfinder.IsQuestTrail;
                 int hops = Mathf.Max(1, _wayfinder.RemainingHops);
-                string prefix = isQuest ? "[QUEST] → " : "→ ";
+                bool recoverRig = false;
+                bool oreReady = false;
+                if (isQuest && _questJournal != null)
+                {
+                    var tracked = _questJournal.GetTrackedActiveQuest();
+                    if (tracked != null &&
+                        _questJournal.TryGetQuestHoldReadinessSummary(tracked, out string holdSummary, out _))
+                    {
+                        recoverRig = holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+                        oreReady = holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal);
+                    }
+                }
+                string prefix = recoverRig
+                    ? "[RECOVER RIG FIRST] → "
+                    : oreReady
+                        ? "[ORE HOLD READY] → "
+                        : isQuest
+                            ? "[QUEST] → "
+                            : "→ ";
                 _bannerText.text =
                     $"{prefix}{_wayfinder.TargetDisplayName.ToUpperInvariant()} [{_wayfinder.TargetDeckLabel}] · {_wayfinder.DistanceMeters:0} m · {hops} HOP{(hops == 1 ? "" : "S")}";
-                _bannerText.color = isQuest ? new Color(1f, 0.90f, 0.44f) : new Color(0.76f, 0.96f, 1f);
-                if (_bannerAccent != null)
-                    _bannerAccent.color = isQuest ? new Color(1f, 0.84f, 0.24f, 0.98f) : new Color(0.24f, 0.94f, 0.96f, 0.95f);
+                if (recoverRig)
+                {
+                    _bannerText.color = new Color(1f, 0.50f, 0.44f);
+                    if (_bannerAccent != null)
+                        _bannerAccent.color = new Color(0.96f, 0.34f, 0.30f, 0.98f);
+                }
+                else if (oreReady)
+                {
+                    _bannerText.color = new Color(0.46f, 0.98f, 0.70f);
+                    if (_bannerAccent != null)
+                        _bannerAccent.color = new Color(0.20f, 0.88f, 0.54f, 0.98f);
+                }
+                else
+                {
+                    _bannerText.color = isQuest ? new Color(1f, 0.90f, 0.44f) : new Color(0.76f, 0.96f, 1f);
+                    if (_bannerAccent != null)
+                        _bannerAccent.color = isQuest ? new Color(1f, 0.84f, 0.24f, 0.98f) : new Color(0.24f, 0.94f, 0.96f, 0.95f);
+                }
             }
         }
 
@@ -1005,6 +1050,11 @@ namespace TacSim.UI
                         sb.AppendFormat("• <color=#77DDFF>Sail:</color> <b>+ship/plan {0}</b> ({1})\n",
                             MushProtocol.EscapeUnityRichText(sailDest.PortId),
                             MushProtocol.EscapeUnityRichText(sailDest.PortLabel));
+                        if (_questJournal.TryGetNextGuidedOfferPreflightSummary(curPort, out string pfSum, out bool pfOk))
+                        {
+                            string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                            sb.AppendFormat("• <color={0}><b>{1}</b></color>\n", pfCol, MushProtocol.EscapeUnityRichText(pfSum));
+                        }
                     }
                     sb.AppendLine();
                 }

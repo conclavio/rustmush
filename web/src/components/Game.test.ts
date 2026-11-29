@@ -241,4 +241,119 @@ describe("P2-CLIENT-1 & P2-CLIENT-7: footer exit chips and command palette safet
     app.paletteHelp();
     expect(sentLines(ws)).toEqual(["help goto"]);
   });
+
+  it("shell top-bar quests badge shows crimson quest-recover (!) until Step 6 mined ore is stowed, then flips to quest-turnin (?)", async () => {
+    const { ws } = await mountGame();
+    ws.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "port.trade",
+          kind: "keyframe",
+          data: {
+            enabled: true,
+            venue: "ceres",
+            listings: [],
+            ship: {
+              hull_id: "#99",
+              stowage: {
+                cargo_kg: 0,
+                cargo_limit_kg: 100000,
+                tank_kg: 10000,
+                tank_limit_kg: 80000,
+                stores_days: 10,
+                stores_limit_days: 120,
+                items: [],
+              },
+            },
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+    ws.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "tacsim.quests",
+          kind: "keyframe",
+          data: {
+            schema: 1,
+            room_id: "#19",
+            room_name: "Exchange Hall",
+            room_markers: [
+              {
+                npc_id: "#31",
+                npc_name: "Rosalind Qureshi-Mbeki",
+                marker: "turn_in",
+                symbol: "?",
+                quest_key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                quest_title: "Scan, Sound, and Mine a Landing Site",
+                category: "guided",
+              },
+            ],
+            active: [
+              {
+                key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                title: "Scan, Sound, and Mine a Landing Site",
+                turn_in_name: "Rosalind Qureshi-Mbeki",
+                next_room_entry: "room.c07_exchange",
+                ready_to_finish: true,
+                can_finish_now: true,
+                finish_cmd: "+quest/finish #31=tok6",
+                checkpoints: [
+                  { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+                  { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+                  { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true },
+                ],
+              },
+            ],
+            available: [],
+            completed: [],
+          },
+        },
+      } as OutputEvent,
+      2,
+    );
+    await tick();
+
+    const blockedBtn = screen.getByRole("button", { name: /^quests\s*\(!\)$/ });
+    expect(blockedBtn.classList.contains("quest-recover")).toBe(true);
+    expect(blockedBtn.classList.contains("quest-turnin")).toBe(false);
+    expect(blockedBtn.title).toContain("+tv/1 recover go");
+
+    // Live port.trade stows 1t carbon_ore -> flips to emerald quest-turnin (?)
+    ws.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "port.trade",
+          kind: "keyframe",
+          data: {
+            enabled: true,
+            venue: "ceres",
+            listings: [],
+            ship: {
+              hull_id: "#99",
+              stowage: {
+                cargo_kg: 1000,
+                cargo_limit_kg: 100000,
+                tank_kg: 10000,
+                tank_limit_kg: 80000,
+                stores_days: 10,
+                stores_limit_days: 120,
+                items: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+              },
+            },
+          },
+        },
+      } as OutputEvent,
+      3,
+    );
+    await tick();
+
+    const readyBtn = screen.getByRole("button", { name: /^quests\s*\(\?\)$/ });
+    expect(readyBtn.classList.contains("quest-turnin")).toBe(true);
+    expect(readyBtn.classList.contains("quest-recover")).toBe(false);
+  });
 });

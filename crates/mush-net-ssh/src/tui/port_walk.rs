@@ -161,6 +161,7 @@ pub struct QuestSailingPreflightReadiness {
     pub provisions_days: i64,
     pub provisions_ok: bool,
     pub cargo_required: bool,
+    pub cargo_needs_buy: bool,
     pub cargo_label: String,
     pub cargo_qty: i64,
     pub cargo_target: i64,
@@ -539,6 +540,7 @@ pub struct PortWalkState {
     quest_mining_status: Option<QuestSurfaceMiningStatus>,
     quest_step_badge: String,
     quest_ready_turn_in: Option<QuestReadyTurnIn>,
+    secondary_quest_ready_turn_in: Option<QuestReadyTurnIn>,
     quest_tour_mastered: bool,
     npc_quest_briefs: Vec<NpcQuestBrief>,
     speech_bubbles: HashMap<String, (String, Instant)>,
@@ -654,6 +656,7 @@ impl PortWalkState {
             quest_mining_status: None,
             quest_step_badge: String::new(),
             quest_ready_turn_in: None,
+            secondary_quest_ready_turn_in: None,
             quest_tour_mastered: false,
             npc_quest_briefs: Vec::new(),
             speech_bubbles: HashMap::new(),
@@ -1038,6 +1041,21 @@ impl PortWalkState {
         self.quest_ready_turn_in = ready;
     }
 
+    /// Sync a non-tracked active quest that can be turned in right here in the current room.
+    pub fn observe_secondary_quest_ready_turn_in(&mut self, ready: Option<QuestReadyTurnIn>) {
+        self.secondary_quest_ready_turn_in = ready;
+    }
+
+    fn effective_ready_turn_in(&self) -> Option<(&QuestReadyTurnIn, bool)> {
+        if let Some(ref primary) = self.quest_ready_turn_in {
+            Some((primary, false))
+        } else if let Some(ref sec) = self.secondary_quest_ready_turn_in {
+            Some((sec, true))
+        } else {
+            None
+        }
+    }
+
     /// Sync Guided Captain's Tour 7/7 completion mastery state for post-graduation Jobs Board greeting.
     pub fn observe_quest_tour_mastered(&mut self, mastered: bool) {
         self.quest_tour_mastered = mastered;
@@ -1148,11 +1166,12 @@ impl PortWalkState {
                 Color::LightRed,
             ));
         }
-        let ready = self.quest_ready_turn_in.as_ref()?;
+        let (ready, is_secondary) = self.effective_ready_turn_in()?;
+        let badge = if is_secondary { "" } else { step_suffix };
         if ready.can_finish_now && !ready.finish_cmd.is_empty() {
             Some((
                 format!(
-                    "[QUEST READY] {} -> f:Turn In to {} (+quest/finish){step_suffix}",
+                    "[QUEST READY] {} -> f:Turn In to {} (+quest/finish){badge}",
                     ready.quest_title, ready.turn_in_name
                 ),
                 Color::Green,
@@ -1165,7 +1184,7 @@ impl PortWalkState {
             };
             Some((
                 format!(
-                    "[QUEST READY] {} -> Return to {}{room_part} (Esc:walk){step_suffix}",
+                    "[QUEST READY] {} -> Return to {}{room_part} (Esc:walk){badge}",
                     ready.quest_title, ready.turn_in_name
                 ),
                 Color::Yellow,
@@ -1180,12 +1199,13 @@ impl PortWalkState {
             self.drawer = None;
             return true;
         }
-        if let Some(ref ready) = self.quest_ready_turn_in
+        if let Some((ready, _)) = self.effective_ready_turn_in()
             && ready.can_finish_now
             && !ready.finish_cmd.is_empty()
         {
-            out.commands.push(ready.finish_cmd.clone());
-            self.push_drawer_log(format!("> {}", ready.finish_cmd));
+            let cmd = ready.finish_cmd.clone();
+            out.commands.push(cmd.clone());
+            self.push_drawer_log(format!("> {cmd}"));
             self.drawer = None;
             return true;
         }
@@ -1556,8 +1576,12 @@ impl PortWalkState {
     /// (propellant tank, crew stores, and any required non-tank quest cargo in the hold).
     #[must_use]
     pub fn quest_sailing_preflight_readiness(&self) -> Option<QuestSailingPreflightReadiness> {
+        let is_pre_mine =
+            self.is_pre_mine_surface_expedition() && !(self.aboard_ship && self.settled_pad);
         if !self.stowage_loaded
-            || (self.quest_dest_port.is_none() && self.quest_mining_ore_stowed() != Some(true))
+            || (self.quest_dest_port.is_none()
+                && self.quest_mining_ore_stowed() != Some(true)
+                && !is_pre_mine)
         {
             return None;
         }
@@ -1567,6 +1591,7 @@ impl PortWalkState {
         let provisions_ok = provisions_days > 0;
 
         let mut cargo_required = false;
+        let mut cargo_needs_buy = false;
         let mut cargo_label = String::new();
         let mut cargo_qty = 0i64;
         let mut cargo_target = 0i64;
@@ -1576,6 +1601,7 @@ impl PortWalkState {
             && need.commodity_slug != "provisions"
         {
             cargo_required = true;
+            cargo_needs_buy = need.wants_buy;
             cargo_label = need.commodity_slug.replace('_', " ");
             cargo_target = need.target_quantity.max(1);
             let norm = |raw: &str| -> String {
@@ -1601,12 +1627,127 @@ impl PortWalkState {
             provisions_days,
             provisions_ok,
             cargo_required,
+            cargo_needs_buy,
             cargo_label,
             cargo_qty,
             cargo_target,
             cargo_ok,
             ready: propellant_ok && provisions_ok && cargo_ok,
         })
+    }
+
+    fn is_pre_mine_surface_expedition(&self) -> bool {
+        !self.quest_room_turn_in
+            && self
+                .quest_mining_status
+                .as_ref()
+                .is_some_and(|m| !m.mine_done)
+    }
+
+    fn is_docked_at_station_port(&self) -> bool {
+        self.aboard_ship
+            && self.docked
+            && !self.settled_pad
+            && self.current_port_slug().is_some_and(|p| {
+                p.eq_ignore_ascii_case("ceres") || p.eq_ignore_ascii_case("stickney")
+            })
+    }
+
+    /// True when the tracked cross-port quest is ready to sail from the origin port (cargo stowed),
+    /// or a Step 6 surface expedition is docked at a station before launch, fuel/stores telemetry
+    /// is populated, and either provisions or propellant is still empty.
+    /// Returns `(commodity_slug, canonical_room_entry, canonical_room_name)`.
+    #[must_use]
+    pub fn origin_port_restock_desk(&self) -> Option<(&'static str, &'static str, &'static str)> {
+        if !self.stowage_loaded || self.quest_room_turn_in || self.needs_origin_port_procurement() {
+            return None;
+        }
+        // Guard unhydrated test fixtures that only set cargo lots and leave all tank/store fields 0.
+        if self.stowage.reaction_kg <= 0
+            && self.stowage.max_reaction_kg <= 0
+            && self.stowage.stores_days <= 0
+            && self.stowage.max_stores_days <= 0
+        {
+            return None;
+        }
+        let cur = self.current_port_slug()?;
+        let is_stickney = cur.eq_ignore_ascii_case("stickney");
+        let is_ceres = cur.eq_ignore_ascii_case("ceres");
+        if !is_ceres && !is_stickney {
+            return None;
+        }
+        if self.is_pre_mine_surface_expedition() {
+            if self.aboard_ship && self.settled_pad {
+                return None;
+            }
+            if self.stowage.stores_days <= 0 {
+                return Some(if is_stickney {
+                    ("provisions", "room.p09_commissary", "Yard Commissary")
+                } else {
+                    ("provisions", "room.c08_chandlery", "Co-op Chandlery")
+                });
+            }
+            if self.stowage.reaction_kg <= 0 {
+                return Some(if is_stickney {
+                    ("propellant", "room.p08_exchange", "Materials Exchange")
+                } else {
+                    ("propellant", "room.c07_exchange", "Exchange Hall")
+                });
+            }
+            return None;
+        }
+        let dest = self.quest_dest_port.as_ref()?;
+        if cur.eq_ignore_ascii_case(&dest.port_id) {
+            return None;
+        }
+        let pf = self.quest_sailing_preflight_readiness()?;
+        if !pf.cargo_ok {
+            return None;
+        }
+        if !pf.provisions_ok {
+            return Some(if is_stickney {
+                ("provisions", "room.p09_commissary", "Yard Commissary")
+            } else {
+                ("provisions", "room.c08_chandlery", "Co-op Chandlery")
+            });
+        }
+        if !pf.propellant_ok {
+            return Some(if is_stickney {
+                ("propellant", "room.p08_exchange", "Materials Exchange")
+            } else {
+                ("propellant", "room.c07_exchange", "Exchange Hall")
+            });
+        }
+        None
+    }
+
+    /// True when an Ask listing supplies empty pre-flight `provisions` or `propellant` while
+    /// docked at the origin port preparing for a cross-port haul (`[HAUL]`) or Step 6 launch.
+    #[must_use]
+    pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
+        let (provisions_ok, propellant_ok) = if self.quest_trade_ready_to_sail_dest().is_some() {
+            let Some(pf) = self.quest_sailing_preflight_readiness() else {
+                return false;
+            };
+            (pf.provisions_ok, pf.propellant_ok)
+        } else if self.origin_port_restock_desk().is_some() {
+            (self.stowage.stores_days > 0, self.stowage.reaction_kg > 0)
+        } else {
+            return false;
+        };
+        let gid = super::quests::normalize_good_slug(&ask.good_id);
+        let gname = super::quests::normalize_good_slug(&ask.good_name);
+        if !provisions_ok && (gid == "provisions" || gname.contains("provisions")) {
+            return true;
+        }
+        if !propellant_ok
+            && (gid == "propellant"
+                || gname.contains("propellant")
+                || gname.contains("reaction_mass"))
+        {
+            return true;
+        }
+        false
     }
 
     /// True when the tracked quest is a cross-port buy+deliver trade run whose required cargo
@@ -1679,11 +1820,7 @@ impl PortWalkState {
     /// so a player ashore in a station should head to Berth Gallery to board their Dray-P.
     #[must_use]
     pub fn needs_surface_expedition_boarding(&self) -> bool {
-        !self.quest_room_turn_in
-            && self
-                .quest_mining_status
-                .as_ref()
-                .is_some_and(|m| !m.mine_done)
+        self.is_pre_mine_surface_expedition() && self.origin_port_restock_desk().is_none()
     }
 
     fn normalize_port_slug(raw: &str) -> Option<String> {
@@ -1745,12 +1882,17 @@ impl PortWalkState {
                 .is_some_and(|m| !m.mine_done);
             let raw_target = if mining_blocking {
                 if docked_at_station && !self.settled_pad {
-                    "bridge"
+                    if self.origin_port_restock_desk().is_some() {
+                        "airlock"
+                    } else {
+                        "bridge"
+                    }
                 } else {
                     "bay"
                 }
             } else if self.quest_ship_target.as_deref() == Some("airlock")
                 || docked_at_objective_port
+                || (docked_at_station && self.origin_port_restock_desk().is_some())
             {
                 "airlock"
             } else if self.quest_ship_target.as_deref() == Some("bay") {
@@ -1798,6 +1940,18 @@ impl PortWalkState {
             }
             extra_step_label = Some("Board Ship");
             (berth.entry_id.clone(), &self.portals)
+        } else if self.is_pre_mine_surface_expedition()
+            && let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+            && let Some(desk_room) = self
+                .rooms
+                .iter()
+                .find(|r| r.entry_id == restock_entry)
+                .or_else(|| self.find_same_station_role_room(restock_entry))
+        {
+            if self.active_location_key == desk_room.entry_id {
+                return None;
+            }
+            (desk_room.entry_id.clone(), &self.portals)
         } else {
             let raw_target = self.quest_room_entry.as_deref()?;
             if self.rooms.iter().any(|r| r.entry_id == raw_target) {
@@ -1821,6 +1975,17 @@ impl PortWalkState {
                         return None;
                     }
                     (exchange.entry_id.clone(), &self.portals)
+                } else if let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+                    && let Some(desk_room) = self
+                        .rooms
+                        .iter()
+                        .find(|r| r.entry_id == restock_entry)
+                        .or_else(|| self.find_same_station_role_room(restock_entry))
+                {
+                    if self.active_location_key == desk_room.entry_id {
+                        return None;
+                    }
+                    (desk_room.entry_id.clone(), &self.portals)
                 } else {
                     let berth = self
                         .rooms
@@ -2063,13 +2228,16 @@ impl PortWalkState {
                 .find_quest_marker(id, name)
                 .map_or(3, Self::quest_marker_priority),
             InteractAction::Command(cmd) => {
+                let docked_before_surface =
+                    self.is_docked_at_station_port() && self.is_pre_mine_surface_expedition();
                 let is_bay_quest = *cmd == "+tv/bay in"
                     && (self.quest_mining_ore_stowed() == Some(false)
-                        || self
-                            .quest_mining_status
-                            .as_ref()
-                            .is_some_and(|m| !m.mine_done)
-                        || self.quest_ship_target.as_deref() == Some("bay"));
+                        || (!docked_before_surface
+                            && (self
+                                .quest_mining_status
+                                .as_ref()
+                                .is_some_and(|m| !m.mine_done)
+                                || self.quest_ship_target.as_deref() == Some("bay"))));
                 let is_hop_cmd = (*cmd == "+ship/board" || *cmd == "+ship/leave")
                     && self
                         .next_quest_hop()
@@ -2115,11 +2283,16 @@ impl PortWalkState {
 
     fn refresh_npc_quest_labels(&mut self) {
         let bay_recover = self.quest_mining_ore_stowed() == Some(false);
-        let bay_quest = self
-            .quest_mining_status
-            .as_ref()
-            .is_some_and(|m| !m.mine_done)
-            || self.quest_ship_target.as_deref() == Some("bay");
+        let docked_before_surface =
+            self.is_docked_at_station_port() && self.is_pre_mine_surface_expedition();
+        let bay_quest = !docked_before_surface
+            && (self
+                .quest_mining_status
+                .as_ref()
+                .is_some_and(|m| !m.mine_done)
+                || self.quest_ship_target.as_deref() == Some("bay"));
+        let restock_ashore =
+            self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some();
         let mut updates: Vec<(usize, String)> = Vec::new();
         for (idx, target) in self.interactables.iter().enumerate() {
             match &target.action {
@@ -2143,6 +2316,16 @@ impl PortWalkState {
                         "[Q] Enter Vehicle Bay (+tv/bay in)".to_string()
                     } else {
                         "Enter Vehicle Bay (+tv/bay in)".to_string()
+                    };
+                    if target.label != next_label {
+                        updates.push((idx, next_label));
+                    }
+                }
+                InteractAction::Command("+ship/leave") if self.active_location_key == "airlock" => {
+                    let next_label = if restock_ashore {
+                        "[!] Step Ashore to Restock (+ship/leave)".to_string()
+                    } else {
+                        self.airlock_step_ashore_interactable_label().to_string()
                     };
                     if target.label != next_label {
                         updates.push((idx, next_label));
@@ -3532,6 +3715,9 @@ impl PortWalkState {
             Key::Char('o' | 'O') => {
                 self.open_drawer(PortDrawerKind::Coop, manifest_panels, &mut out.queries, now);
             }
+            Key::Char('f' | 'F') => {
+                self.trigger_walk_quest_quick_action(manifest_panels, now, &mut out);
+            }
             // Held releases under Kitty keyboard protocol (`CSI > 15 u`)
             Key::Release(Arrow::Up) | Key::CharRelease('w' | 'W') => {
                 if self.held_fwd > 0 {
@@ -3691,12 +3877,17 @@ impl PortWalkState {
                 .is_some_and(|m| !m.mine_done);
             let raw_target = if mining_blocking {
                 if docked_at_station && !self.settled_pad {
-                    "bridge"
+                    if self.origin_port_restock_desk().is_some() {
+                        "airlock"
+                    } else {
+                        "bridge"
+                    }
                 } else {
                     "bay"
                 }
             } else if self.quest_ship_target.as_deref() == Some("airlock")
                 || docked_at_objective_port
+                || (docked_at_station && self.origin_port_restock_desk().is_some())
             {
                 "airlock"
             } else if self.quest_ship_target.as_deref() == Some("bay") {
@@ -3769,6 +3960,16 @@ impl PortWalkState {
                 .find(|r| r.entry_id.to_ascii_lowercase().contains("berth_gallery"))
                 .map(|r| (r.entry_id.clone(), true));
         }
+        if self.is_pre_mine_surface_expedition()
+            && let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+            && let Some(desk_room) = self
+                .rooms
+                .iter()
+                .find(|r| r.entry_id == restock_entry)
+                .or_else(|| self.find_same_station_role_room(restock_entry))
+        {
+            return Some((desk_room.entry_id.clone(), false));
+        }
         let raw_target = self.quest_room_entry.as_deref()?;
         if self.rooms.iter().any(|r| r.entry_id == raw_target) {
             return Some((raw_target.to_string(), false));
@@ -3790,6 +3991,15 @@ impl PortWalkState {
                     })
             {
                 return Some((exchange.entry_id.clone(), false));
+            }
+            if let Some((_, restock_entry, _)) = self.origin_port_restock_desk()
+                && let Some(desk_room) = self
+                    .rooms
+                    .iter()
+                    .find(|r| r.entry_id == restock_entry)
+                    .or_else(|| self.find_same_station_role_room(restock_entry))
+            {
+                return Some((desk_room.entry_id.clone(), false));
             }
             return self
                 .rooms
@@ -4047,6 +4257,166 @@ impl PortWalkState {
         has_north_door && !has_south_door
     }
 
+    fn docked_step_ashore_reason(&self) -> Option<&'static str> {
+        if !self.is_docked_at_station_port()
+            || self.quest_mining_ore_stowed() == Some(false)
+            || self.origin_port_restock_desk().is_some()
+        {
+            return None;
+        }
+        if let Some(ref act) = self.quest_coop_action
+            && act.command.starts_with("+coop/refit")
+        {
+            if self.quest_refit_hold_readiness().is_some_and(|r| !r.ready) {
+                return Some("clear_hold");
+            }
+            return Some("refit");
+        }
+        if self.needs_origin_port_procurement()
+            && self.quest_ship_target.as_deref() == Some("airlock")
+        {
+            return Some("buy_cargo");
+        }
+        if self.quest_arrived_at_destination()
+            || self.quest_ship_target.as_deref() == Some("airlock")
+        {
+            return Some("arrived");
+        }
+        None
+    }
+
+    fn airlock_step_ashore_interactable_label(&self) -> &'static str {
+        match self.docked_step_ashore_reason() {
+            Some("clear_hold") => "[!] Step Ashore to Clear Hold (+ship/leave)",
+            Some("buy_cargo") => "[!] Step Ashore to Buy Cargo (+ship/leave)",
+            Some("refit") => "[Q] Step Ashore to Refit (+ship/leave)",
+            Some("arrived") => "[Q] Step Ashore (+ship/leave)",
+            _ => "Disembark to Berth (+ship/leave)",
+        }
+    }
+
+    /// Contextual one-key (`f`) quest quick-action hint surfaced in the
+    /// `StationWalk` bottom legend while walking (matching Web & Unity
+    fn is_step7_missing_mined_ore(&self) -> bool {
+        let arrived_dest = self.is_docked_at_station_port()
+            && self.quest_dest_port.as_ref().is_some_and(|d| {
+                self.current_port_slug()
+                    .is_some_and(|p| p.eq_ignore_ascii_case(&d.port_id))
+            });
+        !arrived_dest
+            && self
+                .quest_sailing_preflight_readiness()
+                .is_some_and(|pf| !pf.cargo_ok && !pf.cargo_needs_buy)
+    }
+
+    /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
+    #[must_use]
+    pub fn walk_quest_quick_action_label(&self) -> Option<&'static str> {
+        if self.quest_mining_ore_stowed() == Some(false)
+            || (self.aboard_ship && self.is_step7_missing_mined_ore())
+        {
+            return Some("[!] f:Recover Rig (+tv/1 recover go)");
+        }
+        if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
+            return Some("[!] f:Step Ashore to Restock (+ship/leave)");
+        }
+        if let Some(reason) = self.docked_step_ashore_reason() {
+            return Some(match reason {
+                "clear_hold" => "[!] f:Step Ashore to Clear Hold (+ship/leave)",
+                "buy_cargo" => "[!] f:Step Ashore to Buy Cargo (+ship/leave)",
+                "refit" => "[Q] f:Step Ashore to Refit (+ship/leave)",
+                _ => "[Q] f:Step Ashore (+ship/leave)",
+            });
+        }
+        if self.aboard_ship
+            && self.active_location_key == "bay"
+            && self.quest_mining_ore_stowed() == Some(true)
+        {
+            return Some("[Q] f:Back to Hold (+tv/bay out)");
+        }
+        if self.is_docked_at_station_port()
+            && self.active_location_key == "bay"
+            && self.is_pre_mine_surface_expedition()
+            && self.stowage_loaded
+        {
+            return Some("[Q] f:Plan Freeport Commons (+ship/plan commons)");
+        }
+        if let Some(ref act) = self.quest_coop_action
+            && act.command.starts_with("+coop/refit")
+            && let Some(refit) = self.quest_refit_hold_readiness()
+        {
+            if refit.ready {
+                return Some("[Q] f:Refit Dray-P (+coop/refit prospector)");
+            }
+            return Some("[!] f:Clear Hold (Exchange)");
+        }
+        if self
+            .effective_ready_turn_in()
+            .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty())
+        {
+            return Some("[?] f:Turn In Quest");
+        }
+        None
+    }
+
+    fn trigger_walk_quest_quick_action(
+        &mut self,
+        manifest_panels: &[String],
+        now: Instant,
+        out: &mut WalkKeyOutcome,
+    ) {
+        if self.quest_mining_ore_stowed() == Some(false)
+            || (self.aboard_ship && self.is_step7_missing_mined_ore())
+        {
+            out.commands.push("+tv/1 recover go".to_string());
+            return;
+        }
+        if self.is_docked_at_station_port()
+            && (self.origin_port_restock_desk().is_some()
+                || self.docked_step_ashore_reason().is_some())
+        {
+            out.commands.push("+ship/leave".to_string());
+            return;
+        }
+        if self.aboard_ship
+            && self.active_location_key == "bay"
+            && self.quest_mining_ore_stowed() == Some(true)
+        {
+            out.commands.push("+tv/bay out".to_string());
+            return;
+        }
+        if self.is_docked_at_station_port()
+            && self.active_location_key == "bay"
+            && self.is_pre_mine_surface_expedition()
+            && self.stowage_loaded
+        {
+            out.commands.push("+ship/plan commons".to_string());
+            return;
+        }
+        if let Some(act) = self.quest_coop_action.clone()
+            && act.command.starts_with("+coop/refit")
+            && let Some(refit) = self.quest_refit_hold_readiness()
+        {
+            if refit.ready {
+                out.commands.push(act.command);
+            } else {
+                self.open_drawer(
+                    PortDrawerKind::Trade,
+                    manifest_panels,
+                    &mut out.queries,
+                    now,
+                );
+            }
+            return;
+        }
+        if let Some((ready, _)) = self.effective_ready_turn_in()
+            && ready.can_finish_now
+            && !ready.finish_cmd.is_empty()
+        {
+            out.commands.push(ready.finish_cmd.clone());
+        }
+    }
+
     /// HUD top status line and bottom legend when `PictureKind::StationWalk` is active.
     #[must_use]
     pub fn hud_lines(&self, encoder_name: &str) -> (String, String) {
@@ -4115,17 +4485,33 @@ impl PortWalkState {
             } else {
                 None
             };
+            let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
+            let docked_restock = if docked_pre_mine {
+                self.origin_port_restock_desk()
+            } else {
+                None
+            };
             let hold_state_tag = if qm.mine_done {
                 match ore_qty {
                     Some(q) if q > 0 => "[ORE HOLD READY]",
                     Some(_) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
+            } else if docked_restock.is_some() {
+                "[CHECK BEFORE UNDOCK]"
+            } else if docked_pre_mine && self.stowage_loaded {
+                "[PRE-FLIGHT OK]"
             } else {
                 "[QUEST]"
             };
-            let rig_cmd = if qm.mine_done {
+            let rig_cmd = if qm.mine_done && ore_hold_ready {
+                "+tv/bay out"
+            } else if qm.mine_done {
                 "+tv/1 recover go"
+            } else if docked_restock.is_some() {
+                "+ship/leave"
+            } else if docked_pre_mine && self.stowage_loaded {
+                "+ship/plan commons"
             } else {
                 "+tv/1 launch go"
             };
@@ -4136,13 +4522,26 @@ impl PortWalkState {
                 chk(qm.mine_done),
                 qm.target_ore_slug
             ));
+            if let Some((slug, _, desk_name)) = docked_restock {
+                let fuel_t = self.stowage.reaction_kg.max(0) / 1000;
+                let prov_d = self.stowage.stores_days.max(0);
+                top.push_str(&format!(
+                    "  |  Restock {slug} at {desk_name} (Fuel {fuel_t}t | Stores {prov_d}d)"
+                ));
+            } else if docked_pre_mine && self.stowage_loaded {
+                let fuel_t = self.stowage.reaction_kg.max(0) / 1000;
+                let prov_d = self.stowage.stores_days.max(0);
+                top.push_str(&format!(
+                    "  |  Sail to Ceres landing site (Fuel {fuel_t}t | Stores {prov_d}d)"
+                ));
+            }
             if let Some(qty) = ore_qty {
                 top.push_str(&format!(
                     "  |  Hold: {qty}t {}",
                     qm.target_ore_slug.replace('_', " ")
                 ));
             }
-            if qm.mine_done {
+            if qm.mine_done && !needs_rig_recovery {
                 if let Some(dest) = &self.quest_dest_port {
                     top.push_str(&format!(
                         "  |  Return: {} (+ship/plan {})",
@@ -4172,15 +4571,53 @@ impl PortWalkState {
         } else if self.aboard_ship
             && let Some(dest) = &self.quest_dest_port
         {
+            let arrived_dest = self.is_docked_at_station_port()
+                && self
+                    .current_port_slug()
+                    .is_some_and(|p| p.eq_ignore_ascii_case(&dest.port_id));
             if needs_rig_recovery {
                 top.push_str(&format!(
                     "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_suffix}"
+                ));
+            } else if arrived_dest {
+                top.push_str(&format!(
+                    "  |  [QUEST ARRIVED] At {} (+ship/leave){step_suffix}",
+                    dest.port_label
                 ));
             } else if ore_hold_ready {
                 top.push_str(&format!(
                     "  |  [ORE HOLD READY] Dest: {}{step_suffix}",
                     dest.port_label
                 ));
+            } else if let Some(pf) = self.quest_sailing_preflight_readiness() {
+                if pf.ready {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [PRE-FLIGHT OK]",
+                        dest.port_label
+                    ));
+                } else if self.is_docked_at_station_port()
+                    && let Some((slug, _, _)) = self.origin_port_restock_desk()
+                {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Restock {slug} (+ship/leave)",
+                        dest.port_label
+                    ));
+                } else if self.is_docked_at_station_port() && !pf.cargo_ok && pf.cargo_needs_buy {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Buy {} (+ship/leave)",
+                        dest.port_label, pf.cargo_label
+                    ));
+                } else if !pf.cargo_ok && !pf.cargo_needs_buy {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Recover Rig (+tv/1 recover go)",
+                        dest.port_label
+                    ));
+                } else {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD]",
+                        dest.port_label
+                    ));
+                }
             } else {
                 top.push_str(&format!(
                     "  |  [QUEST] Dest: {}{step_suffix}",
@@ -4191,8 +4628,12 @@ impl PortWalkState {
         let bottom = if self.drawer.is_some() {
             "Tab: tab  Up/Dn: row  [/]: qty  PgUp/PgDn: log  Enter: run  Esc: close".to_string()
         } else {
-            "WASD/Arr: walk  v: 2.5D/1P  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  Enter:chat  Esc:close"
-                .to_string()
+            let base = "WASD/Arr: walk  v: 2.5D/1P  Tab/e: [E]  m:trade j:jobs i:works k:sail o:coop  Enter:chat  Esc:close";
+            if let Some(quick) = self.walk_quest_quick_action_label() {
+                format!("{quick}  |  {base}")
+            } else {
+                base.to_string()
+            }
         };
         (top, bottom)
     }
@@ -4413,7 +4854,18 @@ impl PortWalkState {
                         self.qty_preset_idx = (self.qty_preset_idx + 1).min(QTY_PRESETS.len() - 1);
                     }
                     Key::Char('g' | 'G') => {
-                        if !self.apply_quest_trade_jump()
+                        if (self.quest_trade_ready_to_sail_dest().is_some()
+                            || self.origin_port_restock_desk().is_some())
+                            && let Some(idx) = self.asks.iter().position(|a| self.is_restock_ask(a))
+                        {
+                            self.trade_subtab = 0;
+                            self.cursor_row = idx;
+                            let target_qty =
+                                self.origin_port_restock_desk().map_or(10, |(slug, _, _)| {
+                                    if slug == "propellant" { 5 } else { 10 }
+                                });
+                            self.custom_trade_qty = Some(target_qty);
+                        } else if !self.apply_quest_trade_jump()
                             && self.quest_refit_hold_readiness().is_some_and(|r| !r.ready)
                             && let Some(idx) =
                                 self.bids.iter().position(|b| self.is_refit_clear_bid(b))
@@ -4432,6 +4884,14 @@ impl PortWalkState {
                     Key::Char('f' | 'F') => {
                         if self.effective_quest_trade_need().is_none() {
                             self.try_trigger_quest_ready_turn_in(&mut out);
+                        } else if let Some(ref sec) = self.secondary_quest_ready_turn_in
+                            && sec.can_finish_now
+                            && !sec.finish_cmd.is_empty()
+                        {
+                            let cmd = sec.finish_cmd.clone();
+                            out.commands.push(cmd.clone());
+                            self.push_drawer_log(format!("> {cmd}"));
+                            self.drawer = None;
                         }
                     }
                     Key::Char('d' | 'D') => {
@@ -4492,9 +4952,8 @@ impl PortWalkState {
                 Key::Char('f' | 'F') => {
                     let recover_rig = self.quest_mining_ore_stowed() == Some(false);
                     let can_finish_here = self
-                        .quest_ready_turn_in
-                        .as_ref()
-                        .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty());
+                        .effective_ready_turn_in()
+                        .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
                     if recover_rig || can_finish_here {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     } else if self.quest_mining_status.is_some() {
@@ -4610,7 +5069,14 @@ impl PortWalkState {
                     self.drawer = Some(PortDrawerKind::Trade);
                 }
                 Key::Char('l' | 'L') => {
-                    if self.aboard_ship && self.quest_arrived_at_destination() {
+                    let preflight_blocked = self.docked
+                        && !self.settled_pad
+                        && self
+                            .quest_sailing_preflight_readiness()
+                            .is_some_and(|pf| !pf.ready);
+                    if self.aboard_ship
+                        && (self.quest_arrived_at_destination() || preflight_blocked)
+                    {
                         out.commands.push("+ship/leave".to_string());
                         self.push_drawer_log("> +ship/leave".to_string());
                         self.drawer = None;
@@ -5492,10 +5958,16 @@ impl PortWalkState {
                     });
                 }
                 "airlock" => {
+                    let restock_ashore = self.is_docked_at_station_port()
+                        && self.origin_port_restock_desk().is_some();
                     self.interactables.insert(
                         0,
                         InteractableTarget {
-                            label: "Disembark to Berth (+ship/leave)".to_string(),
+                            label: if restock_ashore {
+                                "[!] Step Ashore to Restock (+ship/leave)".to_string()
+                            } else {
+                                self.airlock_step_ashore_interactable_label().to_string()
+                            },
                             x_m: rcx,
                             y_m: rmax_y - 1.0,
                             floor: rfloor,
@@ -5516,11 +5988,14 @@ impl PortWalkState {
                     );
                     if self.ship_rooms.iter().any(|r| r.entry_id == "bay") {
                         let bay_recover = self.quest_mining_ore_stowed() == Some(false);
-                        let bay_quest = self
-                            .quest_mining_status
-                            .as_ref()
-                            .is_some_and(|m| !m.mine_done)
-                            || self.quest_ship_target.as_deref() == Some("bay");
+                        let docked_before_surface = self.is_docked_at_station_port()
+                            && self.is_pre_mine_surface_expedition();
+                        let bay_quest = !docked_before_surface
+                            && (self
+                                .quest_mining_status
+                                .as_ref()
+                                .is_some_and(|m| !m.mine_done)
+                                || self.quest_ship_target.as_deref() == Some("bay"));
                         self.interactables.push(InteractableTarget {
                             label: if bay_recover {
                                 "[!] Enter Vehicle Bay — Recover Rig (+tv/bay in)".to_string()
@@ -5540,6 +6015,7 @@ impl PortWalkState {
                     let ore_stowed = self.quest_mining_ore_stowed() == Some(true);
                     let mut bay_exit_promoted = false;
                     if let Some(qm) = &self.quest_mining_status {
+                        let docked_pre_mine = !qm.mine_done && self.is_docked_at_station_port();
                         let (lbl, cmd, y_m) = if qm.mine_done && ore_stowed {
                             bay_exit_promoted = true;
                             (
@@ -5552,6 +6028,18 @@ impl PortWalkState {
                                 "[Q] Recover Rig (+tv/1 recover go)",
                                 "+tv/1 recover go",
                                 rmax_y - 1.0,
+                            )
+                        } else if docked_pre_mine && self.origin_port_restock_desk().is_some() {
+                            (
+                                "[!] Step Ashore to Restock (+ship/leave)",
+                                "+ship/leave",
+                                rmin_y + 1.2,
+                            )
+                        } else if docked_pre_mine && self.stowage_loaded {
+                            (
+                                "[Q] Plan Freeport Commons (+ship/plan commons)",
+                                "+ship/plan commons",
+                                rmin_y + 1.2,
                             )
                         } else {
                             (
@@ -6201,6 +6689,18 @@ impl PortWalkState {
                             truncate_str(&haul_msg, inner_w),
                             Style::default().fg(haul_col).add_modifier(Modifier::BOLD),
                         )));
+                        if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
+                            && !self.asks.iter().any(|a| self.is_restock_ask(a))
+                        {
+                            let restock_msg =
+                                format!("[RESTOCK] Buy {slug} at {desk_name} (Esc:walk)");
+                            lines.push(Line::from(Span::styled(
+                                truncate_str(&restock_msg, inner_w),
+                                Style::default()
+                                    .fg(Color::LightYellow)
+                                    .add_modifier(Modifier::BOLD),
+                            )));
+                        }
                     } else if let Some(desk) = self.missing_listing_desk_hint(need) {
                         let desk_msg = format!("[DESK] Not listed here -> Try {desk} (Esc:walk)");
                         lines.push(Line::from(Span::styled(
@@ -6238,10 +6738,45 @@ impl PortWalkState {
                         truncate_str(&banner, inner_w),
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
+                } else if let Some((slug, _, desk_name)) = self.origin_port_restock_desk() {
+                    let context = if self.is_pre_mine_surface_expedition() {
+                        "before surface expedition"
+                    } else {
+                        "before departure"
+                    };
+                    let banner = if self.asks.iter().any(|a| self.is_restock_ask(a)) {
+                        format!("[RESTOCK] Buy {slug} {context} (g:Ask | {desk_name}){step_suffix}")
+                    } else {
+                        format!("[RESTOCK] Buy {slug} at {desk_name} (Esc:walk){step_suffix}")
+                    };
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(&banner, inner_w),
+                        Style::default()
+                            .fg(Color::LightYellow)
+                            .add_modifier(Modifier::BOLD),
+                    )));
                 } else if let Some((banner, col)) = self.format_quest_ready_banner(step_suffix) {
                     lines.push(Line::from(Span::styled(
                         truncate_str(&banner, inner_w),
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
+                    )));
+                }
+                if (self.effective_quest_trade_need().is_some()
+                    || self.quest_refit_hold_readiness().is_some()
+                    || self.origin_port_restock_desk().is_some())
+                    && let Some(ref sec) = self.secondary_quest_ready_turn_in
+                    && sec.can_finish_now
+                    && !sec.finish_cmd.is_empty()
+                {
+                    let sec_line = format!(
+                        "[? READY HERE] {} -> f:Turn In to {} (+quest/finish)",
+                        sec.quest_title, sec.turn_in_name
+                    );
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(&sec_line, inner_w),
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD),
                     )));
                 }
 
@@ -6259,14 +6794,22 @@ impl PortWalkState {
                                 let q_match = effective_need.as_ref().is_some_and(|n| {
                                     n.matches_listing(&ask.good_id, &ask.good_name, false)
                                 });
+                                let restock_ask = !q_match && self.is_restock_ask(ask);
+                                let highlighted = q_match || restock_ask;
                                 let fit_text = if self.stowage_loaded {
                                     self.max_fit_for_ask(ask).to_string()
                                 } else {
                                     "--".to_string()
                                 };
                                 let mark = if sel { "> " } else { "  " };
-                                let qtag = if q_match { "[Q] " } else { "" };
-                                let st = if sel && q_match {
+                                let qtag = if restock_ask {
+                                    "[RESTOCK] "
+                                } else if q_match {
+                                    "[Q] "
+                                } else {
+                                    ""
+                                };
+                                let st = if sel && highlighted {
                                     Style::default()
                                         .fg(Color::Yellow)
                                         .add_modifier(Modifier::BOLD)
@@ -6274,7 +6817,7 @@ impl PortWalkState {
                                     Style::default()
                                         .fg(Color::White)
                                         .add_modifier(Modifier::BOLD)
-                                } else if q_match {
+                                } else if highlighted {
                                     Style::default().fg(Color::Yellow)
                                 } else {
                                     Style::default().fg(Color::Gray)
@@ -6353,9 +6896,8 @@ impl PortWalkState {
             PortDrawerKind::Jobs => {
                 let recover_rig = self.quest_mining_ore_stowed() == Some(false);
                 let can_finish_here = self
-                    .quest_ready_turn_in
-                    .as_ref()
-                    .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty());
+                    .effective_ready_turn_in()
+                    .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
                 let quest_job_cmd: Option<&str> = if (recover_rig || can_finish_here)
                     && let Some((ready_txt, ready_col)) =
                         self.format_quest_ready_banner(step_suffix)
@@ -6609,9 +7151,15 @@ impl PortWalkState {
                             } else {
                                 "0d!".to_string()
                             };
+                            let show_ex_hint = !self.settled_pad
+                                && (pf.cargo_ok
+                                    || pf.cargo_needs_buy
+                                    || !pf.propellant_ok
+                                    || !pf.provisions_ok);
+                            let ex_suffix = if show_ex_hint { " (b:Exchange)" } else { "" };
                             (
                                 format!(
-                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part} (b:Exchange)"
+                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part}{ex_suffix}"
                                 ),
                                 Color::LightYellow,
                             )
@@ -6620,6 +7168,52 @@ impl PortWalkState {
                             truncate_str(&msg, inner_w),
                             Style::default().fg(col).add_modifier(Modifier::BOLD),
                         )));
+                        if !pf.ready {
+                            let restock_line = if !pf.cargo_ok && !pf.cargo_needs_buy {
+                                Some(format!(
+                                    "[ORE] Stow/mine {} (+tv/1 recover go | +chart/ground)",
+                                    pf.cargo_label
+                                ))
+                            } else if self.settled_pad {
+                                Some(
+                                    "[SURFACE PAD] No market here — return to station port to restock"
+                                        .into(),
+                                )
+                            } else if self.aboard_ship && self.docked {
+                                if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
+                                {
+                                    Some(format!(
+                                        "[RESTOCK] Step ashore (l:+ship/leave) -> {slug} at {desk_name}"
+                                    ))
+                                } else if !pf.cargo_ok {
+                                    Some(format!(
+                                        "[RESTOCK] Step ashore (l:+ship/leave) -> buy {}",
+                                        pf.cargo_label
+                                    ))
+                                } else {
+                                    Some("[RESTOCK] Step ashore (l:+ship/leave) to restock".into())
+                                }
+                            } else if let Some((slug, _, desk_name)) =
+                                self.origin_port_restock_desk()
+                            {
+                                Some(format!("[RESTOCK] Buy {slug} at {desk_name} (b:Exchange)"))
+                            } else if !pf.cargo_ok {
+                                Some(format!(
+                                    "[RESTOCK] Buy {} before undocking (b:Exchange)",
+                                    pf.cargo_label
+                                ))
+                            } else {
+                                None
+                            };
+                            if let Some(rl) = restock_line {
+                                lines.push(Line::from(Span::styled(
+                                    truncate_str(&rl, inner_w),
+                                    Style::default()
+                                        .fg(Color::LightYellow)
+                                        .add_modifier(Modifier::BOLD),
+                                )));
+                            }
+                        }
                     }
                 };
                 if ore_stowed == Some(false)
@@ -6728,6 +7322,7 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
+                    push_preflight(&mut lines);
                 }
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let ordered = self.ordered_sailing_corridor_indices();
@@ -13368,5 +13963,917 @@ mod tests {
             line_fg(&ready_buf, "Rosalind Qureshi-Mbeki"),
             Some(Color::Green)
         );
+    }
+
+    #[test]
+    fn walk_quick_action_f_hotkey_and_bay_hud_guard_step5_and_step6() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.aboard_ship = true;
+        st.active_location_key = "bay".into();
+        st.stowage_loaded = true;
+        st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: true,
+            sound_done: true,
+            mine_done: true,
+        }));
+
+        // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay HUD suppresses premature Return:,
+        //    bottom legend shows [!] f:Recover Rig (+tv/1 recover go), and pressing 'f' runs +tv/1 recover go.
+        let (top_rec, bot_rec) = st.hud_lines("kitty");
+        assert!(top_rec.contains("[RECOVER RIG FIRST]"), "{top_rec}");
+        assert!(top_rec.contains("(+tv/1 recover go)"), "{top_rec}");
+        assert!(
+            !top_rec.contains("Return:"),
+            "must not show premature Return before rig recovery:\n{top_rec}"
+        );
+        assert!(
+            bot_rec.starts_with("[!] f:Recover Rig (+tv/1 recover go)  |  "),
+            "expected recover quick legend:\n{bot_rec}"
+        );
+        let out_rec = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_rec.commands, vec!["+tv/1 recover go"]);
+
+        // 2. Rig recovered (1t carbon_ore stowed) -> Vehicle Bay HUD flips to (+tv/bay out) + Return: Ceres Freeport,
+        //    bottom legend flips to [Q] f:Back to Hold (+tv/bay out), and 'f' runs +tv/bay out.
+        st.cargo_lots.push(CargoLotRow {
+            good_id: "tacsim:carbon_ore".into(),
+            good_name: "Carbon Ore".into(),
+            quantity: 1,
+        });
+        let (top_ore, bot_ore) = st.hud_lines("kitty");
+        assert!(top_ore.contains("[ORE HOLD READY]"), "{top_ore}");
+        assert!(top_ore.contains("(+tv/bay out)"), "{top_ore}");
+        assert!(
+            top_ore.contains("Return: Ceres Freeport (+ship/plan ceres)"),
+            "{top_ore}"
+        );
+        assert!(
+            bot_ore.starts_with("[Q] f:Back to Hold (+tv/bay out)  |  "),
+            "expected back-to-hold quick legend:\n{bot_ore}"
+        );
+        let out_bay_out = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_bay_out.commands, vec!["+tv/bay out"]);
+
+        // 3. Step 5 refit with non-empty hold -> [!] f:Clear Hold (Exchange) opens Trade drawer;
+        //    once cargo & stores are empty -> [Q] f:Refit Dray-P runs +coop/refit prospector.
+        st.observe_quest_mining_status(None);
+        st.aboard_ship = false;
+        st.stowage.cargo_kg = 2000;
+        st.stowage.stores_days = 5;
+        st.observe_quest_coop_action(Some(QuestSuggestedAction {
+            label: "Refit Dray-P".into(),
+            command: "+coop/refit prospector".into(),
+        }));
+        let (_, bot_clear) = st.hud_lines("kitty");
+        assert!(
+            bot_clear.starts_with("[!] f:Clear Hold (Exchange)  |  "),
+            "expected clear-hold legend:\n{bot_clear}"
+        );
+        let _ = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
+
+        st.drawer = None;
+        st.cargo_lots.clear();
+        st.stowage.cargo_kg = 0;
+        st.stowage.stores_days = 0;
+        let (_, bot_refit) = st.hud_lines("kitty");
+        assert!(
+            bot_refit.starts_with("[Q] f:Refit Dray-P (+coop/refit prospector)  |  "),
+            "expected refit-ready legend:\n{bot_refit}"
+        );
+        let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_refit.commands, vec!["+coop/refit prospector"]);
+    }
+
+    #[test]
+    fn origin_port_restock_routes_to_chandlery_and_highlights_provisions_ask() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut st = PortWalkState::new();
+        let make_room = |entry: &str, name: &str| {
+            let mut ambient = std::collections::BTreeMap::new();
+            ambient.insert(
+                "atlas".into(),
+                json!({ "pack": "neighborhood.ceres_freeport", "entry": entry }),
+            );
+            mush_proto::RoomView {
+                id: format!("#{entry}"),
+                name: name.into(),
+                desc: mush_proto::RichText::default(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient,
+            }
+        };
+        st.observe_room(
+            &make_room("room.c07_exchange", "Exchange Hall"),
+            Some("Pilot"),
+        );
+        st.observe_quest_objective_room(Some(("room.p11_service".into(), false)));
+        st.observe_quest_guidance(
+            Some(QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                ..QuestTradeNeed::default()
+            }),
+            Some(QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.stowage_loaded = true;
+        st.stowage.cargo_kg = 1000;
+        st.stowage.reaction_kg = 12_000;
+        st.stowage.max_reaction_kg = 80_000;
+        st.stowage.stores_days = 0;
+        st.stowage.max_stores_days = 120;
+        st.cargo_lots.push(CargoLotRow {
+            good_id: "tacsim:carbon_ore".into(),
+            good_name: "Carbon Ore".into(),
+            quantity: 1,
+        });
+
+        // 1. At Ceres Exchange with 1t carbon_ore stowed & 0d stores -> routes to Co-op Chandlery
+        let hop = st.next_quest_hop().expect("restock hop to Chandlery");
+        assert_eq!(hop.target_room_name, "Co-op Chandlery");
+
+        // 2. Trade Drawer at Exchange (no provisions ask) shows [RESTOCK] Buy provisions at Co-op Chandlery
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.asks = vec![AskRow {
+            listing_id: 101,
+            good_id: "tacsim:metals".into(),
+            good_name: "Metals".into(),
+            vendor_name: "Freeport".into(),
+            quantity: 20,
+            unit_price_minor: 2000,
+            unit_mass_kg: 1000,
+            unit_vol_dm3: 500,
+        }];
+        let render_drawer = |state: &mut PortWalkState| -> String {
+            let backend = TestBackend::new(120, 24);
+            let mut term = Terminal::new(backend).expect("term");
+            term.draw(|f| state.draw_drawer_box(f, f.area(), true))
+                .expect("draw");
+            let buf = term.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let exch_txt = render_drawer(&mut st);
+        assert!(
+            exch_txt.contains("[RESTOCK] Buy provisions at Co-op Chandlery"),
+            "expected restock desk hint:\n{exch_txt}"
+        );
+
+        // 3. At Chandlery with Voyage Provisions ask -> highlights [RESTOCK] and `g` jumps & sets qty=10
+        st.asks.push(AskRow {
+            listing_id: 102,
+            good_id: "tacsim:provisions".into(),
+            good_name: "Voyage Provisions".into(),
+            vendor_name: "Ceres Co-op".into(),
+            quantity: 50,
+            unit_price_minor: 1000,
+            unit_mass_kg: 4,
+            unit_vol_dm3: 4,
+        });
+        let chand_txt = render_drawer(&mut st);
+        assert!(
+            chand_txt.contains("[RESTOCK] #102"),
+            "expected [RESTOCK] ask badge:\n{chand_txt}"
+        );
+        let _ = st.handle_drawer_key(Key::Char('g'), &[], Instant::now());
+        assert_eq!(st.trade_subtab, 0);
+        assert_eq!(st.cursor_row, 1);
+        assert_eq!(st.custom_trade_qty, Some(10));
+
+        // 4. Once provisions are stocked -> routes cleanly to Berth Gallery (Board Ship)
+        st.stowage.stores_days = 10;
+        let berth_hop = st.next_quest_hop().expect("berth hop once stocked");
+        assert!(
+            berth_hop.target_room_name.contains("Board Ship"),
+            "expected Berth Gallery boarding route once stocked: {berth_hop:?}"
+        );
+    }
+
+    #[test]
+    fn sailing_drawer_shows_restock_desk_and_step_ashore_hotkey_when_aboard_with_empty_stores() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut st = PortWalkState::new();
+        st.current_venue = Some("ceres".into());
+        st.aboard_ship = true;
+        st.docked = true;
+        st.settled_pad = false;
+        st.docked_port = Some("ceres".into());
+        st.stowage_loaded = true;
+        st.stowage.cargo_kg = 1000;
+        st.stowage.reaction_kg = 12_000;
+        st.stowage.max_reaction_kg = 80_000;
+        st.stowage.stores_days = 0;
+        st.stowage.max_stores_days = 120;
+        st.cargo_lots.push(CargoLotRow {
+            good_id: "tacsim:carbon_ore".into(),
+            good_name: "Carbon Ore".into(),
+            quantity: 1,
+        });
+        st.observe_quest_guidance(
+            Some(QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                ..QuestTradeNeed::default()
+            }),
+            Some(QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.drawer = Some(PortDrawerKind::Sailing);
+
+        let backend = TestBackend::new(120, 24);
+        let mut term = Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw");
+        let buf = term.backend().buffer();
+        let txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            txt.contains("[RESTOCK] Step ashore (l:+ship/leave) -> provisions at Co-op Chandlery"),
+            "expected Sailing drawer aboard-ship restock handoff:\n{txt}"
+        );
+
+        let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
+        assert_eq!(out.commands, vec!["+ship/leave"]);
+        assert!(st.drawer.is_none());
+
+        // Aboard ship interior wayfinding routes to airlock (Cycle Ashore) while stores are empty,
+        // flipping cleanly to bridge once provisions are stocked.
+        st.active_location_key = "bridge".into();
+        let hop_restock = st.next_quest_hop().expect("airlock restock hop");
+        assert!(
+            hop_restock.target_room_name.contains("Cycle Ashore"),
+            "expected airlock Cycle Ashore hop: {hop_restock:?}"
+        );
+        st.stowage.stores_days = 10;
+        let hop_ready = st.next_quest_hop();
+        assert!(
+            hop_ready.is_none(),
+            "already on bridge once stocked -> no airlock detour: {hop_ready:?}"
+        );
+    }
+
+    #[test]
+    fn step6_pre_expedition_restock_routes_station_exchange_and_airlock_before_boarding() {
+        let mut st = PortWalkState::default();
+        st.observe_room(
+            &RoomView {
+                id: "#10".into(),
+                name: "Exchange Hall".into(),
+                desc: mush_proto::RichText::default(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient: std::collections::BTreeMap::from([(
+                    "atlas".into(),
+                    serde_json::json!({
+                        "entry": "room.c07_exchange",
+                        "pack": "neighborhood.ceres_freeport",
+                        "venue": "ceres"
+                    }),
+                )]),
+            },
+            Some("Pilot"),
+        );
+        st.observe_quest_objective_room(Some(("room.c07_exchange".into(), false)));
+        st.observe_quest_mining_status(Some(super::super::quests::QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: false,
+            sound_done: false,
+            mine_done: false,
+        }));
+        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [
+                    {
+                        "id": 201, "side": "ask", "good": "tacsim:metals", "item": "Metals",
+                        "vendor": "Freeport", "qty": 20, "unit": "t",
+                        "unit_price_minor": 2000, "unit_price": "20 cr", "funded": true
+                    },
+                    {
+                        "id": 202, "side": "ask", "good": "tacsim:provisions", "item": "Voyage Provisions",
+                        "vendor": "Co-op Chandlery", "qty": 40, "unit": "d",
+                        "unit_price_minor": 1000, "unit_price": "10 cr", "funded": true
+                    }
+                ],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+
+        // 1. Just refitted in Step 5 (0d provisions) -> defers boarding, routes to Co-op Chandlery, flags [RESTOCK] ask
+        assert!(!st.needs_surface_expedition_boarding());
+        assert_eq!(
+            st.origin_port_restock_desk(),
+            Some(("provisions", "room.c08_chandlery", "Co-op Chandlery"))
+        );
+        let target = st
+            .resolved_station_quest_target()
+            .expect("chandlery target");
+        assert_eq!(target, ("room.c08_chandlery".to_string(), false));
+        assert!(st.is_restock_ask(&st.asks[1]));
+        st.drawer = Some(PortDrawerKind::Trade);
+        st.handle_drawer_key(Key::Char('g'), &[], Instant::now());
+        assert_eq!(st.cursor_row, 1);
+        assert_eq!(st.custom_trade_qty, Some(10));
+
+        // 2. Aboard Dray-P docked at Ceres with 0d provisions -> routes to airlock (Cycle Ashore)
+        st.observe_room(
+            &RoomView {
+                id: "#99".into(),
+                name: "Bridge".into(),
+                desc: mush_proto::RichText::default(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient: std::collections::BTreeMap::from([(
+                    "tacsim".into(),
+                    serde_json::json!({
+                        "mode": "interior",
+                        "room": "bridge",
+                        "docked": true,
+                        "port": "ceres"
+                    }),
+                )]),
+            },
+            Some("Pilot"),
+        );
+        let airlock_hop = st.next_quest_hop().expect("airlock restock hop");
+        assert!(
+            airlock_hop.target_room_name.contains("Cycle Ashore"),
+            "expected Cycle Ashore hop when docked with empty stores: {airlock_hop:?}"
+        );
+
+        // 2b. Sailing Drawer during Step 6 pre-mine shows [CHECK] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
+        st.drawer = Some(PortDrawerKind::Sailing);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw sailing");
+        let buf = term.backend().buffer();
+        let sail_txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            sail_txt.contains("[CHECK] Fuel 12t OK | Stores 0d!"),
+            "expected Step 6 Sailing Drawer pre-flight check:\n{sail_txt}"
+        );
+        assert!(
+            sail_txt
+                .contains("[RESTOCK] Step ashore (l:+ship/leave) -> provisions at Co-op Chandlery"),
+            "expected Step 6 Sailing Drawer Step Ashore cue:\n{sail_txt}"
+        );
+        let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
+        assert_eq!(out.commands, vec!["+ship/leave"]);
+        assert!(st.drawer.is_none());
+
+        // 3. Provisions stocked -> flips cleanly to bridge (aboard) and Berth Gallery boarding (ashore)
+        st.stowage.stores_days = 10;
+        assert!(st.origin_port_restock_desk().is_none());
+        assert!(st.needs_surface_expedition_boarding());
+        assert!(st.next_quest_hop().is_none());
+    }
+
+    #[test]
+    fn step6_docked_vehicle_bay_and_hold_guard_restock_and_pre_landing_launch() {
+        let mut st = PortWalkState::new();
+        st.observe_quest_objective_room(Some(("room.c07_exchange".into(), false)));
+        st.observe_quest_mining_status(Some(super::super::quests::QuestSurfaceMiningStatus {
+            quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+            target_ore_slug: "carbon_ore".into(),
+            recommended_family: "carbon".into(),
+            scan_done: false,
+            sound_done: false,
+            mine_done: false,
+        }));
+        st.observe_quest_step_badge("[Step 6/7]".into());
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        let make_ship_room = |comp: &str, docked: bool, settled_pad: bool, port: &str| RoomView {
+            id: "#99".into(),
+            name: format!("M/V Starling - {comp}"),
+            desc: mush_proto::RichText::default(),
+            exits: vec![],
+            contents: vec![],
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "tacsim".into(),
+                serde_json::json!({
+                    "mode": "interior",
+                    "room": comp,
+                    "docked": docked,
+                    "settled_pad": settled_pad,
+                    "port": port,
+                    "unit_type": "tacsim.unit.dray_p"
+                }),
+            )]),
+        };
+
+        // 1. Docked at Ceres Freeport inside Vehicle Bay with 0d provisions
+        if !st.ship_rooms.iter().any(|r| r.entry_id == "bay") {
+            st.ship_rooms.push(RoomGeom {
+                entry_id: "bay".into(),
+                name: "Vehicle Bay".into(),
+                kind: "bay",
+                floor: 0,
+                min_x: -4.0,
+                max_x: 4.0,
+                min_y: -4.0,
+                max_y: 4.0,
+            });
+        }
+        st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Step Ashore to Restock (+ship/leave)")
+        );
+        let mut out_restock = WalkKeyOutcome::default();
+        st.trigger_walk_quest_quick_action(&[], Instant::now(), &mut out_restock);
+        assert_eq!(out_restock.commands, vec!["+ship/leave"]);
+        let (bay_blocked_top, _) = st.hud_lines("kitty");
+        assert!(
+            bay_blocked_top.contains("[CHECK BEFORE UNDOCK] Rig Bay:")
+                && bay_blocked_top.contains("(+ship/leave)")
+                && bay_blocked_top.contains("Restock provisions at Co-op Chandlery"),
+            "expected docked bay restock HUD cue: {bay_blocked_top}"
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[!] Step Ashore to Restock (+ship/leave)"
+        );
+
+        // 2. Cargo Hold while docked at Ceres pre-mine -> Enter Vehicle Bay is NOT highlighted with [Q]
+        st.observe_room(&make_ship_room("hold", true, false, "ceres"), Some("Pilot"));
+        assert!(
+            st.interactables
+                .iter()
+                .any(|it| it.label == "Enter Vehicle Bay (+tv/bay in)"),
+            "expected unhighlighted Enter Vehicle Bay while docked at Ceres before landing: {:?}",
+            st.interactables
+        );
+
+        // 3. Provisions stocked while still docked at Ceres -> bay promotes Plan Freeport Commons
+        st.stowage.stores_days = 10;
+        st.observe_room(&make_ship_room("bay", true, false, "ceres"), Some("Pilot"));
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[Q] f:Plan Freeport Commons (+ship/plan commons)")
+        );
+        let mut out_plan = WalkKeyOutcome::default();
+        st.trigger_walk_quest_quick_action(&[], Instant::now(), &mut out_plan);
+        assert_eq!(out_plan.commands, vec!["+ship/plan commons"]);
+        let (bay_ready_top, _) = st.hud_lines("kitty");
+        assert!(
+            bay_ready_top.contains("[PRE-FLIGHT OK] Rig Bay:")
+                && bay_ready_top.contains("(+ship/plan commons)")
+                && bay_ready_top.contains("Sail to Ceres landing site"),
+            "expected docked stocked bay flight cue: {bay_ready_top}"
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Plan Freeport Commons (+ship/plan commons)"
+        );
+
+        // 4. Settled on Freeport Commons surface pad -> restores normal Launch Surface Rig & [Q] Enter Vehicle Bay
+        st.observe_room(&make_ship_room("bay", true, true, "commons"), Some("Pilot"));
+        assert_eq!(st.walk_quest_quick_action_label(), None);
+        let (pad_top, _) = st.hud_lines("kitty");
+        assert!(
+            pad_top.contains("[QUEST] Rig Bay:") && pad_top.contains("(+tv/1 launch go)"),
+            "expected surface pad launch cue: {pad_top}"
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Launch Surface Rig (+tv/1 launch go)"
+        );
+        st.observe_room(
+            &make_ship_room("hold", true, true, "commons"),
+            Some("Pilot"),
+        );
+        assert_eq!(
+            st.interactables[0].label,
+            "[Q] Enter Vehicle Bay (+tv/bay in)"
+        );
+    }
+
+    #[test]
+    fn step7_sailing_drawer_shows_ore_recovery_hint_instead_of_buy_carbon_ore_when_hold_empty() {
+        let mut st = PortWalkState::new();
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney Yards".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                room_entry: "room.p11_service".into(),
+                room_name: "Service Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        st.drawer = Some(PortDrawerKind::Sailing);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw sailing");
+        let buf = term.backend().buffer();
+        let sail_txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            sail_txt.contains("[ORE] Stow/mine carbon ore (+tv/1 recover go | +chart/ground)"),
+            "expected Step 7 ore recovery hint in Sailing Drawer:\n{sail_txt}"
+        );
+        assert!(
+            !sail_txt.contains("Buy carbon ore"),
+            "must not mislead player to Buy carbon ore:\n{sail_txt}"
+        );
+        assert!(
+            !sail_txt.contains("(b:Exchange)"),
+            "must not suggest b:Exchange when only mined ore is missing:\n{sail_txt}"
+        );
+    }
+
+    #[test]
+    fn surface_pad_sailing_drawer_shows_no_market_note_instead_of_exchange_hint() {
+        let mut st = PortWalkState::new();
+        st.aboard_ship = true;
+        st.docked = false;
+        st.settled_pad = true;
+        st.observe_quest_guidance(
+            None,
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Scan, Sound, and Mine a Landing Site".into(),
+                port_id: "ceres".into(),
+                port_label: "Ceres Freeport".into(),
+            }),
+        );
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+            Instant::now(),
+        );
+        st.drawer = Some(PortDrawerKind::Sailing);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("term");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw sailing");
+        let buf = term.backend().buffer();
+        let sail_txt: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            sail_txt.contains("[SURFACE PAD] No market here — return to station port to restock"),
+            "expected surface pad no-market note in Sailing Drawer:\n{sail_txt}"
+        );
+        assert!(
+            !sail_txt.contains("(b:Exchange)"),
+            "must not show (b:Exchange) on an uninhabited surface landing pad:\n{sail_txt}"
+        );
+    }
+
+    #[test]
+    fn docked_ship_step_ashore_guards_step5_refit_origin_buy_and_arrival() {
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        st.aboard_ship = true;
+        st.docked = true;
+        st.settled_pad = false;
+        st.current_venue = Some("ceres".into());
+        st.active_location_key = "bridge".into();
+
+        // 1. Step 5 refit aboard ship at Ceres with 10d stores -> [!] f:Step Ashore to Clear Hold (+ship/leave)
+        st.observe_quest_coop_action(Some(super::super::quests::QuestSuggestedAction {
+            label: "Refit Dray-P".into(),
+            command: "+coop/refit prospector".into(),
+        }));
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Step Ashore to Clear Hold (+ship/leave)")
+        );
+        let out_clear = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_clear.commands, vec!["+ship/leave"]);
+
+        // 2. Empty hold while still aboard ship -> [Q] f:Step Ashore to Refit (+ship/leave) (never runs +coop/refit aboard)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[Q] f:Step Ashore to Refit (+ship/leave)")
+        );
+        let out_refit = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_refit.commands, vec!["+ship/leave"]);
+
+        // 3. Step 3 origin procurement at Ceres with 0t metals -> [!] f:Step Ashore to Buy Cargo (+ship/leave)
+        st.observe_quest_coop_action(None);
+        st.observe_quest_ship_target(Some("airlock"));
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Deliver Metals to Stickney Yards".into(),
+                checkpoint_title: "Buy 5t metals at Ceres Exchange".into(),
+                commodity_slug: "metals".into(),
+                target_quantity: 5,
+                wants_buy: true,
+                wants_sell: true,
+                room_entry: "room.p07_receiving".into(),
+                room_name: "Receiving Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Deliver Metals to Stickney Yards".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Step Ashore to Buy Cargo (+ship/leave)")
+        );
+
+        // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] f:Step Ashore (+ship/leave)
+        st.current_venue = Some("stickney".into());
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "venue": "stickney",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+            now,
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[Q] f:Step Ashore (+ship/leave)")
+        );
+        let out_arr = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_arr.commands, vec!["+ship/leave"]);
+    }
+
+    #[test]
+    fn ship_walk_hud_and_quick_action_guard_pre_undock_buy_restock_and_step7_missing_ore() {
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        st.aboard_ship = true;
+        st.docked = true;
+        st.settled_pad = false;
+        st.active_location_key = "bridge".into();
+        st.current_venue = Some("ceres".into());
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Metals Down the Corridor".into(),
+                checkpoint_title: "Buy 5t metals at Ceres".into(),
+                commodity_slug: "metals".into(),
+                target_quantity: 5,
+                wants_buy: true,
+                wants_sell: true,
+                room_entry: "room.p07_receiving".into(),
+                room_name: "Receiving Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Metals Down the Corridor".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        // 1. Step 3 missing metals at Ceres -> HUD shows [CHECK HOLD] Buy metals (+ship/leave)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true, "venue": "ceres", "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        let (top_buy, _) = st.hud_lines("kitty");
+        assert!(
+            top_buy.contains("[CHECK HOLD] Buy metals (+ship/leave)"),
+            "expected Step 3 Buy metals HUD guard:\n{top_buy}"
+        );
+
+        // 2. Step 3 metals loaded but 0d provisions -> HUD shows Restock provisions (+ship/leave)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true, "venue": "ceres", "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5_000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+            now,
+        );
+        let (top_restock, _) = st.hud_lines("kitty");
+        assert!(
+            top_restock.contains("[CHECK HOLD] Restock provisions (+ship/leave)"),
+            "expected Step 3 Restock provisions HUD guard:\n{top_restock}"
+        );
+
+        // 3. Step 7 missing mined carbon_ore at Ceres -> HUD + quick action bind f:Recover Rig (+tv/1 recover go)
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney Yards".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                room_entry: "room.p11_service".into(),
+                room_name: "Service Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true, "venue": "ceres", "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        let (top_s7, _) = st.hud_lines("kitty");
+        assert!(
+            top_s7.contains("[CHECK HOLD] Recover Rig (+tv/1 recover go)"),
+            "expected Step 7 missing ore HUD guard:\n{top_s7}"
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Recover Rig (+tv/1 recover go)")
+        );
+        let out_s7 = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_s7.commands, vec!["+tv/1 recover go"]);
     }
 }

@@ -290,11 +290,15 @@ namespace TacSim.UI
             string readyTurnInCommand = null,
             bool readyTurnInWayfinder = false,
             bool guidedTourMastered = false,
-            string recoverRigSummary = null)
+            string recoverRigSummary = null,
+            string readyTurnInStepTag = null)
         {
             _questHistorySlug = (tradeCommoditySlug ?? string.Empty).Trim().ToLowerInvariant();
             _questHistoryTitle = (tradeQuestTitle ?? string.Empty).Trim();
             string stepSuffix = string.IsNullOrWhiteSpace(questStepTag) ? string.Empty : $" {questStepTag.Trim()}";
+            string readyStepSuffix = readyTurnInStepTag != null
+                ? (string.IsNullOrWhiteSpace(readyTurnInStepTag) ? string.Empty : $" {readyTurnInStepTag.Trim()}")
+                : stepSuffix;
 
             bool showHist = !string.IsNullOrEmpty(_questHistorySlug);
             if (_historyQuestBanner != null)
@@ -363,7 +367,7 @@ namespace TacSim.UI
                     _industryQuestIsWayfinder = !canFinishHere && readyTurnInWayfinder;
                     _industryQuestClosesTradeModal = true;
                     if (_industryQuestLabel != null)
-                        _industryQuestLabel.text = $"{readyTurnInSummary.Trim()}{stepSuffix}";
+                        _industryQuestLabel.text = $"{readyTurnInSummary.Trim()}{readyStepSuffix}";
                     if (_industryQuestBtnLabel != null)
                         _industryQuestBtnLabel.text = canFinishHere ? "TURN IN (?)" : "WAYFINDER";
                     if (_industryQuestBannerBg != null)
@@ -407,7 +411,7 @@ namespace TacSim.UI
                     _jobsQuestReadyCommand = readyTurnInCommand.Trim();
                     _jobsQuestClosesTradeModal = true;
                     if (_jobsQuestLabel != null)
-                        _jobsQuestLabel.text = $"{readyTurnInSummary.Trim()}{stepSuffix}";
+                        _jobsQuestLabel.text = $"{readyTurnInSummary.Trim()}{readyStepSuffix}";
                     if (_jobsQuestBtnLabel != null)
                         _jobsQuestBtnLabel.text = "TURN IN (?)";
                     if (_jobsQuestBannerBg != null)
@@ -432,7 +436,7 @@ namespace TacSim.UI
                     _jobsQuestIsWayfinder = readyTurnInWayfinder;
                     _jobsQuestClosesTradeModal = true;
                     if (_jobsQuestLabel != null)
-                        _jobsQuestLabel.text = $"{readyTurnInSummary.Trim()}{stepSuffix}";
+                        _jobsQuestLabel.text = $"{readyTurnInSummary.Trim()}{readyStepSuffix}";
                     if (_jobsQuestBtnLabel != null)
                         _jobsQuestBtnLabel.text = "WAYFINDER";
                     if (_jobsQuestBannerBg != null)

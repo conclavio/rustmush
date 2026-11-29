@@ -18227,10 +18227,11 @@ namespace TacSim.Tests
                 }")));
                 Assert.IsTrue(hud.Overlays.IsOrbitalQuestStripVisible);
                 StringAssert.Contains("[CHECK HOLD]", hud.Overlays.OrbitalQuestBannerSnapshot);
-                Assert.AreEqual("PLAN: STICKNEY", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
 
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""aboard_docked_port"":""ceres"",""listings"":[],""ship"":{""hull_id"":""#99"",""stowage"":{""cargo_kg"":5000,""tank_kg"":10000,""stores_days"":12,""items"":[{""good"":""tacsim:metals"",""label"":""Metals"",""qty"":5}]}}}"));
                 StringAssert.Contains("[PRE-FLIGHT OK]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("PLAN: STICKNEY", hud.Overlays.OrbitalQuestButtonLabel);
                 Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
                 Assert.AreEqual("+ship/plan stickney", sentCmd);
 
@@ -20135,6 +20136,2468 @@ namespace TacSim.Tests
                 string readyCoop = TacSimGameCoordinator.FormatCoopReadyTurnInBannerMarkup(step6Active, needsRigRecovery: false);
                 StringAssert.Contains("#55EE99", readyCoop);
                 StringAssert.Contains("[QUEST READY]", readyCoop);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Step5AndStep6QuickActionsAndWayfinderBanner_ReflectHoldAndRigRecoveryLive()
+        {
+            var rootGo = new UnityEngine.GameObject("Step5AndStep6QuickActionsLiveTest");
+            try
+            {
+                var stGo = new UnityEngine.GameObject("StationWorld");
+                stGo.transform.SetParent(rootGo.transform, false);
+                var station = stGo.AddComponent<TacSim.World.StationWorldController>();
+                station.BuildStation(null, "neighborhood.ceres_freeport");
+
+                var wfGo = new UnityEngine.GameObject("Wayfinder3D");
+                wfGo.transform.SetParent(rootGo.transform, false);
+                var wf = wfGo.AddComponent<TacSim.World.TacSimWayfinder3D>();
+                wf.EnsureVisuals();
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var sentCmds = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += sentCmds.Add;
+
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                hud.OpsDirectory.BindSources(station, null, wf, tradeState, null, null, null);
+
+                // Plot a quest wayfinder trail in StationWalk
+                string startRoom = station.ActiveRoomEntryId;
+                string targetRoom = null;
+                foreach (var r in station.Pack.Rooms.Values)
+                {
+                    if (!string.Equals(r.EntryId, startRoom, System.StringComparison.OrdinalIgnoreCase) &&
+                        station.FindExitPath(startRoom, r.EntryId).Count > 0)
+                    {
+                        targetRoom = r.EntryId;
+                        break;
+                    }
+                }
+                Assert.IsNotNull(targetRoom);
+                Assert.IsTrue(wf.PlotStationRoute(station, startRoom, targetRoom, station.GetRoomSpawnPosition(startRoom), isQuestObjective: true));
+
+                // 1. Step 6 post-mine with 0t ore stowed -> Vehicle Bay slot 0 is crimson [!] Recover Rig 1 (+tv/1 recover go)
+                //    and Wayfinder Banner shows coral [RECOVER RIG FIRST] -> ...
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_step"": ""Recover rig and report back"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": false,
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Recover Rig 1", hud.GetQuickActionLabelForTests(0));
+                var recBtnCol = hud.GetQuickActionColorForTests(0);
+                Assert.Greater(recBtnCol.r, 0.40f);
+                Assert.Less(recBtnCol.g, 0.20f);
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+tv/1 recover go", sentCmds[sentCmds.Count - 1]);
+
+                hud.OpsDirectory.SyncWayfinderBanner(TacSimActiveStage.StationWalk);
+                StringAssert.StartsWith("[RECOVER RIG FIRST] → ", hud.OpsDirectory.WayfinderBannerText);
+                Assert.Greater(hud.OpsDirectory.WayfinderBannerColor.r, 0.9f);
+                Assert.Less(hud.OpsDirectory.WayfinderBannerColor.g, 0.6f);
+
+                // 2. Live stowage update (1t carbon_ore stowed) -> Bay slot 0 flips LIVE to emerald [Q] Back to Hold (+tv/bay out)
+                //    and Wayfinder Banner flips LIVE to emerald [ORE HOLD READY] -> ...
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual("[Q] Back to Hold", hud.GetQuickActionLabelForTests(0));
+                var readyBtnCol = hud.GetQuickActionColorForTests(0);
+                Assert.Greater(readyBtnCol.g, 0.30f);
+                Assert.Less(readyBtnCol.r, 0.15f);
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+tv/bay out", sentCmds[sentCmds.Count - 1]);
+
+                StringAssert.StartsWith("[ORE HOLD READY] → ", hud.OpsDirectory.WayfinderBannerText);
+                Assert.Greater(hud.OpsDirectory.WayfinderBannerColor.g, 0.9f);
+
+                // 3. Step 5 Registry: non-empty hold -> amber [Q] Clear Hold (Exchange), empty hold -> LIVE emerald [Q] Refit Dray-P
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector"",
+                        ""next_step"": ""Run +coop/refit prospector at Ceres Registry"",
+                        ""suggested_action"": { ""label"": ""Refit Dray-P"", ""command"": ""+coop/refit prospector"" },
+                        ""checkpoints"": []
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Clear Hold (Exchange)", hud.GetQuickActionLabelForTests(2));
+                var warnCol = hud.GetQuickActionColorForTests(2);
+                Assert.Greater(warnCol.r, 0.40f);
+
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.AreEqual("[Q] Refit Dray-P", hud.GetQuickActionLabelForTests(2));
+                var refitReadyCol = hud.GetQuickActionColorForTests(2);
+                Assert.Greater(refitReadyCol.g, 0.30f);
+                Assert.Less(refitReadyCol.r, 0.15f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void CommandPalette_GuardsPrematureStep6FinishAndColorsSemanticQuestRows()
+        {
+            var rootGo = new UnityEngine.GameObject("CommandPaletteStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                hud.CommandPalette.BindTradeState(tradeState);
+                hud.CommandPalette.BindQuestJournal(hud.QuestJournal);
+
+                // 1. Step 6 with CanFinishNow=true & TurnInHere=true but 0t carbon_ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_step"": ""Recover rig and report back"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""turn_in_here"": true,
+                        ""finish_cmd"": ""+quest/finish #31=tok6"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("quest");
+                var blockedTitles = hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(blockedTitles.Exists(t => t.StartsWith("Finish Now:")), "Must not offer premature Finish Now while 0t ore stowed");
+                Assert.IsFalse(blockedTitles.Exists(t => t.StartsWith("Complete Quest [?]:")), "Must not label dialog Complete Quest [?] while 0t ore stowed");
+                Assert.IsTrue(blockedTitles.Exists(t => t.Contains("Recover Rig First [RECOVER RIG FIRST] [Step 6/7]")));
+                StringAssert.Contains("#FF7766", hud.CommandPalette.GetRenderedRowMarkupForTests(0));
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> emerald Finish Now & Complete Quest [?] resume
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.CommandPalette.SetOpen(false);
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("quest");
+                var readyTitles = hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Finish Now: Scan, Sound, and Mine a Landing Site [Step 6/7]")));
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Complete Quest [?]: Scan, Sound, and Mine a Landing Site [Step 6/7]")));
+                Assert.IsFalse(readyTitles.Exists(t => t.Contains("[RECOVER RIG FIRST]")));
+                StringAssert.Contains("#66FFAA", hud.CommandPalette.GetRenderedRowMarkupForTests(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void CharacterSheet_GuardsPrematureStep6ReadyTurnInUntilOreStowed()
+        {
+            var rootGo = new UnityEngine.GameObject("CharacterSheetStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                hud.CharacterSheet.BindQuestJournal(hud.QuestJournal);
+
+                // 1. Step 6 active with premature CanFinishNow=true & ReadyToFinish=true while 0t ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_step"": ""Recover rig and return to Ceres Exchange"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""finish_cmd"": ""+quest/finish #31=tok6"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.CharacterSheet.RefreshContents();
+
+                string blocked = hud.CharacterSheet.PilotSummarySnapshot;
+                StringAssert.Contains("<color=#FF7766>[RECOVER RIG FIRST]</color>", blocked);
+                StringAssert.Contains("<color=#FF7766><b>NEXT CMD:</b></color> Recover Rig (+tv/1 recover go)", blocked);
+                StringAssert.Contains("[▸] 6. Surface Mining", blocked);
+                Assert.IsFalse(blocked.Contains("[?] 6. Surface Mining"), "Roadmap must not show [?] before rig recovery:\n" + blocked);
+                Assert.IsFalse(blocked.Contains(" [READY]"), "Must suppress premature [READY]:\n" + blocked);
+                Assert.IsFalse(blocked.Contains("[?] READY TO TURN IN HERE"), "Must suppress premature turn-in banner:\n" + blocked);
+                Assert.IsFalse(blocked.Contains("[PRE-FLIGHT OK]"), "Must suppress premature [PRE-FLIGHT OK]:\n" + blocked);
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> [READY], [?] 6. Surface Mining, and [?] READY TO TURN IN HERE
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.CharacterSheet.RefreshContents();
+
+                string ready = hud.CharacterSheet.PilotSummarySnapshot;
+                StringAssert.Contains(" [READY]", ready);
+                StringAssert.Contains("[?] 6. Surface Mining", ready);
+                StringAssert.Contains("[?] READY TO TURN IN HERE", ready);
+                Assert.IsFalse(ready.Contains("[RECOVER RIG FIRST]"), "Must clear [RECOVER RIG FIRST] once ore stowed:\n" + ready);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void QuestMilestones_DeferStep6ReadyUntilOreStowedAndFormatRecoverRigCallout()
+        {
+            var rootGo = new UnityEngine.GameObject("QuestMilestonesStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                var fired = new List<(string kind, string title, int step)>();
+                hud.QuestJournal.OnQuestMilestoneReached += (k, t) =>
+                    fired.Add((k, t, hud.QuestJournal.LastMilestoneStep));
+
+                Assert.AreEqual(
+                    "RECOVER RIG FIRST [!] [STEP 6/7]: PROSPECT THE SURFACE (+tv/1 recover go)",
+                    TacSim.UI.TacSimFloatingCallouts.FormatQuestMilestoneCallout("recover_rig", "Prospect the Surface", 6));
+
+                // 1. Hydrate with empty hold & Step 6 active (unmined) -> zero milestones
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_room_name"": ""Exchange Hall"",
+                        ""ready_to_finish"": false,
+                        ""can_finish_now"": false,
+                        ""checkpoints"": [
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": false, ""live_ready"": false }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.AreEqual(0, fired.Count);
+
+                // 2. Mine completes + ReadyToFinish/CanFinishNow flip while 0t ore stowed -> recover_rig, NOT ready
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""next_room_name"": ""Exchange Hall"",
+                        ""ready_to_finish"": true,
+                        ""can_finish_now"": true,
+                        ""checkpoints"": [
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.AreEqual(1, fired.Count);
+                Assert.AreEqual("recover_rig", fired[0].kind);
+                Assert.AreEqual(6, fired[0].step);
+
+                // 3. Live port.trade stows 1t carbon_ore -> deferred ready milestone fires immediately
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual(2, fired.Count);
+                Assert.AreEqual("ready", fired[1].kind);
+                Assert.AreEqual(6, fired[1].step);
+                StringAssert.Contains("Rosalind Qureshi-Mbeki (Exchange Hall)", fired[1].title);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void QuestTrackerJournalAndDialog_GuardPrematureStep6CompleteUntilOreStowed()
+        {
+            var rootGo = new UnityEngine.GameObject("QuestTrackerJournalDialogStep6GuardTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.QuestJournal.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Step 6 active with premature CanFinishNow=true & 0t carbon_ore stowed
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [],
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""giver_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""next_step"": ""Recover rig and report back"",
+                            ""ready_to_finish"": true,
+                            ""can_finish_now"": true,
+                            ""finish_cmd"": ""+quest/finish #31=tok6"",
+                            ""checkpoints"": [
+                                { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                            ]
+                        },
+                        {
+                            ""key"": ""quest.side_patrol"",
+                            ""title"": ""Dockside Patrol"",
+                            ""next_room_entry"": ""room.c03_arrivals"",
+                            ""next_step"": ""Walk Arrivals"",
+                            ""ready_to_finish"": false,
+                            ""can_finish_now"": false,
+                            ""checkpoints"": [
+                                { ""id"": ""walk"", ""title"": ""Walk"", ""checked"": false, ""live_ready"": false }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // HUD Tracker: shows RECOVER RIG [!] (NOT COMPLETE [?]) and dispatches +tv/1 recover go
+                hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.TrackerActionLabelSnapshot);
+                hud.QuestJournal.TriggerTrackerQuickAction();
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                // Secondary ready-here alert suppressed when another quest is tracked
+                hud.QuestJournal.TrackQuest("quest.side_patrol");
+                Assert.IsFalse(hud.QuestJournal.TrackerDetailSnapshot.Contains("Ready here:"));
+                hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+
+                // Quest Dialog: coral [!] RECOVER RIG FIRST, RECOVER RIG [!] button, dispatches +tv/1 recover go
+                hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_06_surface_mining");
+                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.QuestJournal.DialogBodySnapshot);
+                Assert.IsFalse(hud.QuestJournal.DialogBodySnapshot.Contains("READY TO COMPLETE HERE"));
+                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.DialogPrimaryLabelSnapshot);
+                hud.QuestJournal.TriggerPrimaryDialogAction();
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                // Quest Journal [J]: coral [!] 6. Surface Mining roadmap, RECOVER RIG [!] primary button
+                hud.QuestJournal.SetOpen(true);
+                StringAssert.Contains("<color=#FF7766>[!] 6. Surface Mining</color>", hud.QuestJournal.JournalBodySnapshot);
+                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.QuestJournal.JournalBodySnapshot);
+                Assert.IsFalse(hud.QuestJournal.JournalBodySnapshot.Contains("READY TO COMPLETE HERE"));
+                Assert.AreEqual("RECOVER RIG [!]", hud.QuestJournal.JournalPrimaryLabelSnapshot);
+                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                // 2. Rig recovered (1t carbon_ore stowed) -> LIVE flip to COMPLETE [?] / COMPLETE QUEST & +quest/finish
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual("COMPLETE [?]", hud.QuestJournal.TrackerActionLabelSnapshot);
+                Assert.AreEqual("COMPLETE QUEST", hud.QuestJournal.JournalPrimaryLabelSnapshot);
+                StringAssert.Contains("<color=#55EE99>[?] 6. Surface Mining</color>", hud.QuestJournal.JournalBodySnapshot);
+                hud.QuestJournal.TriggerJournalPrimaryActionForTests();
+                Assert.AreEqual("+quest/finish #31=tok6", sent[sent.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void TopRoomActionAndMinimap_GuardPrematureStep6TurnInUntilOreStowed()
+        {
+            var rootGo = new UnityEngine.GameObject("TopRoomActionAndMinimapGuardRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // 1. Mined on surface, 0t carbon_ore stowed in ship hold -> top badge, room banner, count, and minimap all guard premature turn-in
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_id"": ""#19"",
+                    ""room_name"": ""Exchange Hall"",
+                    ""room_markers"": [
+                        {
+                            ""npc_id"": ""#31"",
+                            ""npc_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""marker"": ""turn_in"",
+                            ""symbol"": ""?"",
+                            ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""quest_title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""category"": ""guided""
+                        }
+                    ],
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""turn_in_id"": ""#31"",
+                            ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""next_step"": ""Recover rig and report back"",
+                            ""ready_to_finish"": true,
+                            ""can_finish_now"": true,
+                            ""finish_cmd"": ""+quest/finish #31=tok6"",
+                            ""checkpoints"": [
+                                { ""id"": ""scan_landing_site"", ""title"": ""Scan"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""sound_mineral_pocket"", ""title"": ""Sound"", ""checked"": true, ""live_ready"": true },
+                                { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""checked"": true, ""live_ready"": true }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                Assert.IsFalse(hud.QuestJournal.TryGetTopRoomQuestAction(out _, out _, out _, out _, out _, out _));
+                Assert.AreEqual(0, hud.QuestJournal.CountActionableRoomQuests());
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string blockedRoom, out bool blockedTurnIn, out _));
+                Assert.AreEqual("room.c07_exchange", blockedRoom);
+                Assert.IsFalse(blockedTurnIn);
+                Assert.AreEqual("[J] ! 6/7", hud.QuestTopButtonLabelForTests);
+                Assert.Greater(hud.QuestTopButtonColorForTests.r, hud.QuestTopButtonColorForTests.g);
+                Assert.IsTrue(hud.IsRoomQuestBannerVisible);
+                StringAssert.Contains("[!] RECOVER RIG FIRST", hud.RoomQuestBannerLabelForTests);
+                StringAssert.Contains("+tv/1 recover go", hud.RoomQuestBannerLabelForTests);
+                Assert.IsTrue(hud.TriggerRoomQuestBannerForTests());
+                Assert.AreEqual("+tv/1 recover go", hud.RoomQuestBannerPrefillForTests);
+
+                // 2. Rig recovered (1t carbon_ore stowed via live port.trade) -> top badge, room banner, count, and minimap flip to emerald Turn-In
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+
+                Assert.IsTrue(hud.QuestJournal.TryGetTopRoomQuestAction(out string sym, out string npc, out _, out _, out _, out bool isTurnIn));
+                Assert.AreEqual("?", sym);
+                Assert.AreEqual("Rosalind Qureshi-Mbeki", npc);
+                Assert.IsTrue(isTurnIn);
+                Assert.AreEqual(1, hud.QuestJournal.CountActionableRoomQuests());
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string readyRoom, out bool readyTurnIn, out _));
+                Assert.AreEqual("room.c07_exchange", readyRoom);
+                Assert.IsTrue(readyTurnIn);
+                Assert.AreEqual("[J] ?", hud.QuestTopButtonLabelForTests);
+                Assert.Greater(hud.QuestTopButtonColorForTests.g, hud.QuestTopButtonColorForTests.r);
+                StringAssert.Contains("TURN IN", hud.RoomQuestBannerLabelForTests);
+                StringAssert.Contains("Rosalind Qureshi-Mbeki", hud.RoomQuestBannerLabelForTests);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void OriginPortRestock_RoutesToChandleryHighlightsProvisionsAskAndClearsAtDestination()
+        {
+            var rootGo = new UnityEngine.GameObject("OriginPortRestockTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // 1. Step 7 at Ceres with 1t carbon_ore stowed & 0d stores -> routes to Co-op Chandlery & suggests Stock Provisions
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 101, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""vendor"": ""Freeport"", ""qty"": 20, ""price_minor"": 2000, ""price_text"": ""20 cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                            ""title"": ""Deliver Your Mined Ore to Market"",
+                            ""next_room_entry"": ""room.p11_service"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""sell_carbon_ore"",
+                                    ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                                    ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                                    ""room_entry"": ""room.p11_service"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                var active = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(active, out string restockRoom));
+                Assert.AreEqual("room.c08_chandlery", restockRoom);
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string mmRoom, out bool mmTurnIn, out _));
+                Assert.AreEqual("room.c08_chandlery", mmRoom);
+                Assert.IsFalse(mmTurnIn);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd));
+                Assert.AreEqual("Stock Provisions (+market/list)", sugLbl);
+                Assert.AreEqual("+market/list", sugCmd);
+
+                hud.OpenTradeAndSailingModal("Ceres Exchange", false);
+                StringAssert.Contains("Top up Stores first", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Restock at Co-op Chandlery", hud.ExchangeQuestBannerText);
+
+                // 2. At Chandlery with Voyage Provisions ask -> sorts Provisions to top & tags [RESTOCK]
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 101, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""vendor"": ""Freeport"", ""qty"": 20, ""price_minor"": 2000, ""price_text"": ""20 cr"" },
+                        { ""id"": 102, ""side"": ""ask"", ""good"": ""tacsim:provisions"", ""label"": ""Voyage Provisions"", ""vendor"": ""Ceres Co-op"", ""qty"": 50, ""price_minor"": 1000, ""price_text"": ""10 cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.AreEqual(102UL, hud.FirstExchangeListingIdSnapshot);
+                Assert.AreEqual(1, hud.HighlightedQuestListingCount);
+                StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
+
+                // 3. Provisions stocked, propellant 0 -> routes to Exchange Hall & suggests Stock Propellant
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 0, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(active, out string fuelRoom));
+                Assert.AreEqual("room.c07_exchange", fuelRoom);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out string fuelLbl, out _));
+                Assert.AreEqual("Stock Propellant (+market/list)", fuelLbl);
+
+                // 4. Both stocked -> flips cleanly to +ship/plan stickney & no restock override
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(active, out _));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out _, out string sailCmd));
+                Assert.AreEqual("+ship/plan stickney", sailCmd);
+
+                // 5. At destination Stickney with 0d stores -> never interrupts selling
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(active, out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void SailingPlanAndSolarMap_ShowRestockDeskAndStepAshoreHandoffsWhenPreflightBlocked()
+        {
+            var rootGo = new UnityEngine.GameObject("SailingSolarRestockHandoffRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. Ashore at Ceres with Step 7 carbon_ore stowed & 0d stores -> Sailing & Solar Map both name Co-op Chandlery
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                            ""title"": ""Deliver Your Mined Ore to Market"",
+                            ""next_room_entry"": ""room.p11_service"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""sell_carbon_ore"",
+                                    ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                                    ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                                    ""room_entry"": ""room.p11_service"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
+                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                StringAssert.Contains("Restock provisions at <b>Co-op Chandlery</b> (<b>+market/list</b>)", hud.SolarMap.DossierSnapshot);
+
+                // 2. Aboard ship docked at Ceres -> Sailing jump flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
+                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void AboardShipOriginRestock_RoutesToAirlockAndShowsOrbitalHudRestockHint()
+        {
+            var rootGo = new UnityEngine.GameObject("AboardOriginRestockRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Aboard ship docked at Ceres (ActiveVenue empty) with Step 7 ore stowed & 0d stores
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                        ""title"": ""Deliver Your Mined Ore to Market"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""sell_carbon_ore"",
+                            ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                            ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                            ""room_entry"": ""room.p11_service"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // Docked at Ceres -> airlock; settled pad or unrelated Deimos port -> bridge
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string ceresComp, settledPad: false));
+                Assert.AreEqual("airlock", ceresComp);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string padComp, settledPad: true));
+                Assert.AreEqual("bridge", padComp);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("deimos", out string deimosComp, settledPad: false));
+                Assert.AreEqual("bridge", deimosComp);
+
+                // Orbital Quest Strip shows [CHECK HOLD] + Co-op Chandlery + STEP ASHORE (+ship/leave)
+                Assert.IsTrue(hud.Overlays.IsOrbitalQuestStripVisible);
+                StringAssert.Contains("[CHECK HOLD]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery (+ship/leave)", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+
+                // 2. Dry propellant (stores stocked) -> airlock & Exchange Hall
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 0, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string fuelComp, settledPad: false));
+                Assert.AreEqual("airlock", fuelComp);
+                StringAssert.Contains("Restock propellant at Exchange Hall (+ship/leave)", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
+
+                // 3. Provisions & propellant both stocked -> flips cleanly to bridge & PLAN: STICKNEY (+ship/plan stickney)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string readyComp, settledPad: false));
+                Assert.AreEqual("bridge", readyComp);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("PLAN: STICKNEY", hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.AreEqual("+ship/plan stickney", sent[sent.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Step6PreExpeditionRestock_GuidesStationExchangeGroundChartAirlockAndOrbitalHud()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6PreExpeditionRestockRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.GroundChart.OnCommandRequested += cmd => sent.Add(cmd);
+                hud.Overlays.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. Ashore at Ceres right after Step 5 refit (0d stores, 12t propellant)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""listings"": [
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""item"": ""Metals"", ""vendor"": ""Freeport"", ""qty"": 20, ""unit_price_minor"": 2000, ""unit_price"": ""20 cr"", ""funded"": true },
+                        { ""id"": 202, ""side"": ""ask"", ""good"": ""tacsim:provisions"", ""item"": ""Voyage Provisions"", ""vendor"": ""Co-op Chandlery"", ""qty"": 40, ""unit_price_minor"": 1000, ""unit_price"": ""10 cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_landing_site"", ""title"": ""Complete a surface scan at a Ceres landing site"", ""instructions"": ""Run +tv/1 scan go."", ""room_entry"": ""room.c07_exchange"", ""checked"": false, ""live_ready"": false },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine 1t carbon_ore"", ""instructions"": ""Run +tv/1 mine go."", ""room_entry"": ""room.c07_exchange"", ""checked"": false, ""live_ready"": false }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var active = hud.QuestJournal.GetTrackedActiveQuest();
+
+                // Defers boarding, routes to Co-op Chandlery, suggests Stock Provisions (+market/list)
+                Assert.IsFalse(hud.QuestJournal.NeedsSurfaceExpeditionBoarding());
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageObjectiveRoom(active, out string restockRoom));
+                Assert.AreEqual("room.c08_chandlery", restockRoom);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(active, out string sugLbl, out string sugCmd));
+                Assert.AreEqual("Stock Provisions (+market/list)", sugLbl);
+                Assert.AreEqual("+market/list", sugCmd);
+
+                // Exchange modal shows [RESTOCK] banner, sorts Provisions ask first, ApplyQuestTradeQuantity sets 10
+                hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
+                hud.RefreshTradeTerminal();
+                Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
+                StringAssert.Contains("[RESTOCK]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("BUY <b>PROVISIONS</b>", hud.ExchangeQuestBannerText);
+                Assert.AreEqual(202UL, hud.FirstExchangeListingIdSnapshot);
+                StringAssert.Contains("[RESTOCK]", hud.FirstExchangeListingTextSnapshot);
+                Assert.IsTrue(hud.ApplyQuestTradeQuantity());
+                Assert.AreEqual(10, tradeState.SelectedTradeQuantity);
+
+                // Ground Chart shows [CHECK BEFORE UNDOCK] + RESTOCK PROVISIONS (+market/list)
+                Assert.IsTrue(hud.GroundChart.HasQuestMiningBanner);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.GroundChart.QuestMiningBannerText);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery (+market/list)", hud.GroundChart.QuestMiningBannerText);
+                Assert.AreEqual("RESTOCK PROVISIONS", hud.GroundChart.QuestBannerButtonLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
+                Assert.AreEqual("+market/list", sent[sent.Count - 1]);
+
+                // 2. Aboard Dray-P docked at Ceres with 0d provisions -> Airlock, Ground Chart & Orbital HUD flip to STEP ASHORE (+ship/leave)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string airlockComp, settledPad: false));
+                Assert.AreEqual("airlock", airlockComp);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string padComp, settledPad: true));
+                Assert.AreEqual("bay", padComp);
+                Assert.AreEqual("STEP ASHORE", hud.GroundChart.QuestBannerButtonLabelSnapshot);
+                Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                StringAssert.Contains("[CHECK HOLD]", hud.Overlays.OrbitalQuestBannerSnapshot);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery (+ship/leave)", hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", hud.Overlays.OrbitalQuestButtonLabel);
+
+                // 3. Provisions stocked -> flips cleanly back to Berth Gallery boarding, Bridge, [PRE-FLIGHT OK] & CARBON WASH
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.NeedsSurfaceExpeditionBoarding());
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string bridgeComp, settledPad: false));
+                Assert.AreEqual("bridge", bridgeComp);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.GroundChart.QuestMiningBannerText);
+                Assert.AreEqual("CARBON WASH", hud.GroundChart.QuestBannerButtonLabelSnapshot);
+                Assert.AreEqual("GROUND [G]: CARBON", hud.Overlays.OrbitalQuestButtonLabel);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Step6SailingPlanAndSolarMap_ShowPreExpeditionRestockAndStepAshoreHandoffs()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6SailingSolarRestockRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. Ashore at Ceres with Step 6 pre-mine & 0d provisions
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
+                Assert.AreEqual("EXCHANGE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.SailingQuestBannerText);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("Restock provisions at <b>Co-op Chandlery</b> (<b>+market/list</b>)", hud.SolarMap.DossierSnapshot);
+
+                // 2. Aboard Dray-P docked at Ceres -> Sailing Plan flips to STEP ASHORE (+ship/leave) & Solar Map names Step ashore
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.AreEqual("STEP ASHORE", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Step ashore (+ship/leave) -> Co-op Chandlery", hud.SailingQuestBannerText);
+                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+                StringAssert.Contains("Step ashore (<b>+ship/leave</b>) to restock provisions at <b>Co-op Chandlery</b>", hud.SolarMap.DossierSnapshot);
+
+                // 3. Provisions stocked -> [PRE-FLIGHT OK] & hides restock jump button
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SailingQuestBannerText);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Step6PreExpeditionPreflightSummary_SurfacesOnTrackerSheetJournalPaletteAndOps()
+        {
+            var rootGo = new UnityEngine.GameObject("Step6PreflightSummaryAllPanelsRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // 1. Ashore at Ceres with Step 6 pre-mine & 0d stores -> Restock provisions at Co-op Chandlery
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var active = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out string drySummary, out bool dryReady));
+                Assert.IsFalse(dryReady);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", drySummary);
+                StringAssert.Contains("→ Ceres Landing Site", drySummary);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", drySummary);
+
+                hud.CharacterSheet.SetOpen(true);
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.CharacterSheet.PilotSummarySnapshot);
+
+                // 2. Aboard ship docked at Ceres -> Step ashore (+ship/leave) → Co-op Chandlery
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out string aboardSummary, out bool aboardReady));
+                Assert.IsFalse(aboardReady);
+                StringAssert.Contains("Step ashore (+ship/leave) → Co-op Chandlery", aboardSummary);
+
+                // 3. Settled on surface site (commons) -> suppresses pre-mine preflight warning
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out _, out _));
+
+                // 4. Stocked at Ceres -> [PRE-FLIGHT OK] → Ceres Landing Site
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(active, out string okSummary, out bool okReady));
+                Assert.IsTrue(okReady);
+                StringAssert.Contains("[PRE-FLIGHT OK] Fuel 12t | Provisions 10d → Ceres Landing Site", okSummary);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void DockedShipCompartmentQuickActions_GuardOriginRestockAndPreLandingSurfaceLaunch()
+        {
+            var rootGo = new UnityEngine.GameObject("DockedShipQuickActionGuardRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var emitted = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += c => emitted.Add(c);
+
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Docked at Ceres Freeport with 0d provisions -> bay, hold, bridge, airlock, and seated helm all surface [!] Step Ashore (Restock)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                foreach (string comp in new[] { "interior:bay", "interior:hold", "interior:bridge", "interior:airlock" })
+                {
+                    hud.RefreshContextualQuickActions(comp, isSeatedAtHelm: false);
+                    Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(0), $"Expected Step Ashore lead in {comp}");
+                }
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(1));
+
+                // 2. Provisions stocked while still docked at Ceres -> bay flips reactively to [Q] Plan: Freeport Commons, hold to [Q] Sailing Plan
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.RefreshTradeTerminal();
+                Assert.AreEqual("[Q] Plan: Freeport Commons", hud.GetQuickActionLabelForTests(0));
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Sailing Plan", hud.GetQuickActionLabelForTests(0));
+
+                // 3. Settled on surface pad (aboard_docked_port cleared, venue commons) -> restores [Q] Launch Rig 1 in bay & [Q] Vehicle Bay in hold
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 8, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Launch Rig 1", hud.GetQuickActionLabelForTests(0));
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                bool foundQBay = false;
+                for (int i = 0; i < hud.QuickActionSlotCount; i++)
+                {
+                    if (hud.GetQuickActionLabelForTests(i) == "[Q] Vehicle Bay")
+                        foundQBay = true;
+                }
+                Assert.IsTrue(foundQBay, "Expected [Q] Vehicle Bay once settled on surface pad");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void BetweenStepsNextGuidedOffer_GuardsOriginRestockAirlockAndPreflightAcrossUnityPanels()
+        {
+            var rootGo = new UnityEngine.GameObject("BetweenStepsRestockTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // Step 3 complete, no active quest -> Next Guided Step 4/7 giver is Jonas at Stickney Yards
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [],
+                    ""available"": [],
+                    ""completed"": [
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"", ""title"": ""Step 1"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel"", ""title"": ""Step 2"" },
+                        { ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"", ""title"": ""Step 3"" }
+                    ]
+                }")));
+
+                // 1. Ashore at Ceres with 0d provisions -> restock need at Co-op Chandlery, minimap objective routes there, Sheet & Ops show [CHECK BEFORE UNDOCK]
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetOriginPortRestockNeed(null, out var rAshore, "ceres"));
+                Assert.AreEqual("provisions", rAshore.CommoditySlug);
+                Assert.AreEqual("room.c08_chandlery", rAshore.RoomEntry);
+                Assert.IsTrue(hud.QuestJournal.TryGetMinimapObjective(out string mapObj, out _, out _));
+                Assert.AreEqual("room.c08_chandlery", mapObj);
+                Assert.IsTrue(hud.QuestJournal.TryGetNextGuidedOfferPreflightSummary("ceres", out string pfDry, out bool okDry));
+                Assert.IsFalse(okDry);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", pfDry);
+                StringAssert.Contains("→ Stickney Yards", pfDry);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", pfDry);
+
+                hud.CharacterSheet.SetOpen(true);
+                hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.CharacterSheet.PilotSummarySnapshot);
+                hud.OpsDirectory.SetOpen(true);
+                hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", hud.OpsDirectory.OpsSummarySnapshot);
+
+                // 2. Aboard docked at Ceres with 0d provisions -> routes to airlock, quick action surfaces [!] Step Ashore (Restock)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string compDry));
+                Assert.AreEqual("airlock", compDry);
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Step Ashore (Restock)", hud.GetQuickActionLabelForTests(0));
+
+                // 3. Stocked at Ceres -> [PRE-FLIGHT OK] & ship target flips cleanly to bridge
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(null, out _, "ceres"));
+                Assert.IsTrue(hud.QuestJournal.TryGetNextGuidedOfferPreflightSummary("ceres", out string pfOk, out bool okStocked));
+                Assert.IsTrue(okStocked);
+                StringAssert.Contains("[PRE-FLIGHT OK] Fuel 12t | Provisions 10d → Stickney Yards", pfOk);
+                Assert.IsTrue(hud.QuestJournal.TryGetActiveShipTargetCompartment("ceres", out string compOk));
+                Assert.AreEqual("bridge", compOk);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void TargetFrameAndNpcConversationModal_SurfaceStep6PreFlightRestockAndExchangeAction()
+        {
+            var rootGo = new UnityEngine.GameObject("NpcTalkPreflightRestockTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                var rv = new MushRoomView
+                {
+                    Id = "#19",
+                    Name = "Exchange Hall",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c07_exchange" }
+                };
+                rv.Contents.Add(new MushObjRef { Id = "#31", Name = "Rosalind Qureshi-Mbeki" });
+                rv.NpcIds.Add("#31");
+                coord.StationWorld.ApplyRoomView(rv, "#999");
+
+                var targets = coord.StationWorld.GetActiveRoomTargetables();
+                WorldInteractable rosalindWi = null;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (targets[i].actorId == "#31") { rosalindWi = targets[i]; break; }
+                }
+                Assert.IsNotNull(rosalindWi);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#31"", ""npc_name"": ""Rosalind Qureshi-Mbeki"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""quest_title"": ""Scan, Sound, and Mine a Landing Site""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""giver_id"": ""#31"", ""giver_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""turn_in_id"": ""#31"", ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c07_exchange"",
+                        ""checkpoints"": [{
+                            ""id"": ""scan_landing_site"",
+                            ""title"": ""Complete a surface scan at a Ceres landing site"",
+                            ""instructions"": ""Run +tv/1 scan go."",
+                            ""room_entry"": ""room.c07_exchange"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Select Rosalind with 0d provisions -> Target Frame shows [!] + EXCHANGE action + Restock status
+                coord.Player.SelectTarget(rosalindWi);
+                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+
+                // 2. Click TALK on Target Frame -> NPC Conversation Modal body surfaces [CHECK BEFORE UNDOCK] + Co-op Chandlery
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("→ Ceres Landing Site", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Restock provisions at Co-op Chandlery", coord.Hud.DetailModalBodySnapshot);
+                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+
+                // 3. Provisions stocked (10d) -> Target Frame returns to [?] + QUEST action & NPC Modal shows [PRE-FLIGHT OK]
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Player.SelectTarget(rosalindWi);
+                Assert.AreEqual("[?]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("QUEST", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[PRE-FLIGHT OK]", coord.Hud.DetailModalBodySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Step7MissingCarbonOre_SuggestsRigRecoveryAndShowsStowMineGuidanceAcrossUnityPanels()
+        {
+            var rootGo = new UnityEngine.GameObject("Step7MissingOreGuardRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. At Ceres with fuel & stores stocked, but 0t carbon_ore stowed for Step 7
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                            ""title"": ""Deliver Your Mined Ore to Market"",
+                            ""next_room_entry"": ""room.p11_service"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""sell_carbon_ore"",
+                                    ""title"": ""Sell 1t carbon_ore at Stickney Yards"",
+                                    ""instructions"": ""Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore."",
+                                    ""room_entry"": ""room.p11_service"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Ceres Freeport"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(tradeState, out var pf));
+                Assert.IsTrue(pf.CargoRequired);
+                Assert.IsFalse(pf.CargoNeedsBuy);
+                Assert.IsFalse(pf.CargoOk);
+                Assert.IsFalse(pf.Ready);
+
+                var tracked = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out string sugLbl, out string sugCmd));
+                Assert.AreEqual("+tv/1 recover go", sugCmd);
+                StringAssert.Contains("Recover Rig", sugLbl);
+
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsTrue(hud.IsSailingExchangeJumpVisible);
+                Assert.AreEqual("RECOVER RIG", hud.SailingExchangeJumpLabelForTests);
+                StringAssert.Contains("Stow/mine carbon ore (+tv/1 recover go or +chart/ground)", hud.SailingQuestBannerText);
+                StringAssert.DoesNotContain("buy carbon ore", hud.SailingQuestBannerText.ToLowerInvariant());
+                Assert.IsTrue(hud.TriggerSailingExchangeJumpForTests());
+                Assert.AreEqual("+tv/1 recover go", sent[sent.Count - 1]);
+
+                StringAssert.Contains("Stow or mine <b>carbon ore</b> (<b>+tv/1 recover go</b> or <b>+chart/ground</b>) before undocking.", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("Buy required quest cargo", hud.SolarMap.DossierSnapshot);
+
+                // 2. Once 1t carbon_ore is stowed -> pre-flight OK and suggested command flips to +ship/plan stickney
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetSailingPreflightReadiness(tradeState, out var pfReady));
+                Assert.IsTrue(pfReady.CargoOk);
+                Assert.IsTrue(pfReady.Ready);
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(tracked, out _, out string readyCmd));
+                Assert.AreEqual("+ship/plan stickney", readyCmd);
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SailingQuestBannerText);
+                StringAssert.Contains("[PRE-FLIGHT OK]", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void SurfaceLandingPadReturnPreflight_HidesPhantomExchangeAndShowsNoMarketGuidanceAcrossUnityPanels()
+        {
+            var rootGo = new UnityEngine.GameObject("SurfacePadReturnPreflightRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+
+                // Settled on Freeport Commons surface pad with mined carbon_ore stowed & 0d provisions
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""commons"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                            ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""mine_carbon_ore"",
+                                    ""title"": ""Mine 1t carbon_ore at a Ceres landing site"",
+                                    ""instructions"": ""Run +tv/1 mine go and return to Ceres Freeport."",
+                                    ""room_entry"": ""room.c07_exchange"",
+                                    ""checked"": true, ""live_ready"": true
+                                }
+                            ]
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""Freeport Commons"" },
+                        ""bodies"": [],
+                        ""routes"": []
+                    }
+                }")));
+
+                // 1. Freeport Commons must be classified as a surface pad and never resolve Ceres station restock desks
+                Assert.IsTrue(TacSim.UI.TacSimQuestJournal.IsSurfaceLandingPadPort("Freeport Commons"));
+                Assert.IsTrue(TacSim.UI.TacSimQuestJournal.IsSurfaceLandingPadPort("commons"));
+                Assert.IsFalse(TacSim.UI.TacSimQuestJournal.IsSurfaceLandingPadPort("Ceres Freeport"));
+                var tracked = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsFalse(hud.QuestJournal.TryGetOriginPortRestockNeed(tracked, out _, "Freeport Commons"));
+
+                // 2. Sailing Plan hides phantom EXCHANGE button and shows surface pad no-market note
+                hud.OpenTradeAndSailingModal("Sailing", true);
+                Assert.IsFalse(hud.IsSailingExchangeJumpVisible, "must hide phantom EXCHANGE button on surface pad");
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", hud.SailingQuestBannerText);
+                StringAssert.Contains("Surface pad (no market) — return to Ceres Freeport to restock", hud.SailingQuestBannerText);
+
+                // 3. Solar Sky Chart shows surface pad no-market note instead of Buy required quest cargo
+                StringAssert.Contains("Surface pad has no market — return to <b>Ceres Freeport</b> to restock.", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("Buy required quest cargo", hud.SolarMap.DossierSnapshot);
+                StringAssert.DoesNotContain("Co-op Chandlery", hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void SecondaryInRoomReadyTurnIn_SurfacesAcrossExchangeJobsWorksAndStationQuickActions()
+        {
+            var rootGo = new UnityEngine.GameObject("SecondaryReadyTurnInRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [
+                        {
+                            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                            ""title"": ""Deliver Metals to Stickney Yards"",
+                            ""next_room_entry"": ""room.c07_exchange"",
+                            ""checkpoints"": [
+                                {
+                                    ""id"": ""buy_metals"",
+                                    ""title"": ""Buy 5t metals at Ceres Exchange and sell at Stickney Yards"",
+                                    ""instructions"": ""Use +market/buy metals and +ship/plan stickney."",
+                                    ""room_entry"": ""room.c07_exchange"",
+                                    ""checked"": false, ""live_ready"": false
+                                }
+                            ]
+                        },
+                        {
+                            ""key"": ""side.ceres_assay_receipt"",
+                            ""title"": ""Assay Receipt Delivery"",
+                            ""turn_in_name"": ""Broker Nadia"",
+                            ""can_finish_now"": true,
+                            ""ready_to_finish"": true,
+                            ""finish_cmd"": ""+quest/finish side.ceres_assay_receipt"",
+                            ""checkpoints"": []
+                        }
+                    ],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.QuestJournal.TrackQuest("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery");
+
+                // 1. Journal resolves secondary in-room ready turn-in cleanly
+                var sec = hud.QuestJournal.FindSecondaryReadyTurnInQuest();
+                Assert.IsNotNull(sec);
+                Assert.AreEqual("side.ceres_assay_receipt", sec.Key);
+
+                // 2. Exchange banner keeps Step 3 trade guidance AND appends [? READY HERE] + 1-click TURN IN (?)
+                hud.OpenTradeAndSailingModal("PORT EXCHANGE", openSailingTab: false);
+                hud.RefreshTradeTerminal();
+                StringAssert.Contains("METALS", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("[? READY HERE]", hud.ExchangeQuestBannerText);
+                StringAssert.Contains("Assay Receipt Delivery", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("TURN IN (?)", hud.ExchangeSailJumpLabelSnapshot);
+                Assert.IsTrue(hud.TriggerExchangeQuestTurnIn());
+                Assert.AreEqual("+quest/finish side.ceres_assay_receipt", sent[sent.Count - 1]);
+
+                // 3. Jobs & Works tabs surface secondary [QUEST READY] without borrowing tracked quest's [Step 3/7]
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
+                StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                StringAssert.DoesNotContain("[Step 3/7]", hud.EconomyPanels.JobsQuestBannerTextForTests);
+                hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
+                StringAssert.Contains("[QUEST READY] Assay Receipt Delivery — Ready to turn in to Broker Nadia here", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                StringAssert.DoesNotContain("[Step 3/7]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+
+                // 4. Station quick actions expose green [?] Turn In button for secondary quest
+                hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
+                bool foundQuickTurnIn = false;
+                for (int i = 0; i < hud.QuickActionSlotCount; i++)
+                {
+                    if (hud.GetQuickActionLabelForTests(i) == "[?] Turn In: Assay Receipt Delivery")
+                    {
+                        foundQuickTurnIn = true;
+                        hud.TriggerQuickActionSlot(i);
+                        break;
+                    }
+                }
+                Assert.IsTrue(foundQuickTurnIn, "expected [?] Turn In quick action button for secondary ready quest");
+                Assert.AreEqual("+quest/finish side.ceres_assay_receipt", sent[sent.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void DockedShipCompartmentQuickActions_GuardStep5RefitOriginBuyAndArrival()
+        {
+            var rootGo = new UnityEngine.GameObject("DockedStepAshoreGuardsRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. Step 5 refit aboard docked Bridge at Ceres with 10d stores -> [!] Step Ashore (Clear Hold)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector"",
+                        ""next_room_entry"": ""room.c05_registry"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_prospector"",
+                            ""title"": ""Refit hull to Dray-P Prospector"",
+                            ""instructions"": ""Run +coop/refit prospector at Ceres Registry."",
+                            ""room_entry"": ""room.c05_registry"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Step Ashore (Clear Hold)", hud.GetQuickActionLabelForTests(0));
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+
+                // 2. Empty provisions -> RefreshTradeTerminal flips live to [Q] Step Ashore (Refit Dray-P)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.RefreshTradeTerminal();
+                Assert.AreEqual("[Q] Step Ashore (Refit Dray-P)", hud.GetQuickActionLabelForTests(0));
+
+                // 3. Step 3 origin cargo procurement docked at Ceres with 0t metals -> [!] Step Ashore (Buy Cargo)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Deliver Metals to Stickney Yards"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""buy_metals"",
+                            ""title"": ""Buy 5t metals at Ceres Exchange and sell at Stickney Yards"",
+                            ""instructions"": ""Use +market/buy metals and +ship/plan stickney."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Step Ashore (Buy Cargo)", hud.GetQuickActionLabelForTests(0));
+
+                // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] Step Ashore (+ship/leave) across airlock and seated helm
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": ""stickney"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Step Ashore (+ship/leave)", hud.GetQuickActionLabelForTests(0));
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.AreEqual("[Q] Step Ashore (+ship/leave)", hud.GetQuickActionLabelForTests(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void TargetFrameAndNpcConversationModal_SurfaceStep5RefitHoldReadinessAndOneClickActions()
+        {
+            var rootGo = new UnityEngine.GameObject("Step5RefitNpcTalkRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += cmd => sent.Add(cmd);
+
+                var rv = new MushRoomView
+                {
+                    Id = "#17",
+                    Name = "Co-op Registry",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c05_registry" }
+                };
+                rv.Contents.Add(new MushObjRef { Id = "#18", Name = "Ilse Oduya-Brandt" });
+                rv.NpcIds.Add("#18");
+                coord.StationWorld.ApplyRoomView(rv, "#999");
+
+                var targets = coord.StationWorld.GetActiveRoomTargetables();
+                WorldInteractable ilseWi = null;
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (targets[i].actorId == "#18") { ilseWi = targets[i]; break; }
+                }
+                Assert.IsNotNull(ilseWi);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""quest_title"": ""Refit to a Dray-P Prospector""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector"",
+                        ""giver_id"": ""#18"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                        ""turn_in_id"": ""#31"", ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""next_room_entry"": ""room.c05_registry"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_prospector"",
+                            ""title"": ""Refit hull to Dray-P Prospector"",
+                            ""instructions"": ""Run +coop/refit prospector at Ceres Registry."",
+                            ""room_entry"": ""room.c05_registry"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Hold still has 10d provisions -> Target Frame shows [!] + EXCHANGE, NPC Modal shows [REFIT CHECK] + Clear Hold
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[REFIT CHECK]", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Stores 10d", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Tank 12t OK", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
+                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+
+                // 2. Empty hold & provisions (tank 12t OK) -> Target Frame flips to [Q] + REFIT, NPC Modal offers Refit Dray-P
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
+                Assert.AreEqual("REFIT", coord.Hud.UnitFrames.TargetAction2Label);
+
+                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+
+                sent.Clear();
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Stores empty", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Refit Dray-P"));
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void TargetFrameAndNpcConversationModal_SurfaceCoopExchangeAndSailingPlanActionsAcrossSteps()
+        {
+            var rootGo = new UnityEngine.GameObject("NpcTourActionsRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                var ceresRv = new MushRoomView
+                {
+                    Id = "#17",
+                    Name = "Co-op Registry",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c05_registry" }
+                };
+                ceresRv.Contents.Add(new MushObjRef { Id = "#18", Name = "Ilse Oduya-Brandt" });
+                ceresRv.NpcIds.Add("#18");
+                coord.StationWorld.ApplyRoomView(ceresRv, "#999");
+                WorldInteractable ilseWi = null;
+                foreach (var t in coord.StationWorld.GetActiveRoomTargetables())
+                    if (t.actorId == "#18") { ilseWi = t; break; }
+                Assert.IsNotNull(ilseWi);
+
+                // 1. Step 1 (no ship chartered yet) -> Target Frame [Q] + CO-OP, NPC Modal offers Open Co-op Desk (+coop)
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""quest_title"": ""First Papers at the Registry""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry"",
+                        ""giver_id"": ""#12"", ""giver_name"": ""Maren Halvorsen"",
+                        ""turn_in_id"": ""#18"", ""turn_in_name"": ""Ilse Oduya-Brandt"",
+                        ""next_room_entry"": ""room.c05_registry"",
+                        ""checkpoints"": [{
+                            ""id"": ""enroll_coop"",
+                            ""title"": ""Enroll in the Belt Co-op at the Registry & Co-op Desk"",
+                            ""instructions"": ""Type +coop then +coop/enroll <ship name>."",
+                            ""room_entry"": ""room.c05_registry"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("CO-OP", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Co-op Desk"));
+                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+
+                // 2. Step 3 at Ceres: 0t metals -> [!] + EXCHANGE; 5t metals + fuel/stores -> [Q] + SAIL (preselects stickney)
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""quest_title"": ""Metals Down the Corridor""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""giver_id"": ""#18"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                        ""turn_in_id"": ""#44"", ""turn_in_name"": ""Jonas Achterberg-Nkemelu"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals (+market/list) and fly with +ship/plan stickney."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.TradeState.SelectedDestinationPort = "ceres";
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("SAIL", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                Assert.AreEqual("stickney", coord.TradeState.SelectedDestinationPort);
+
+                // 3. Arrived at Stickney Yards talking to Jonas with 5t metals & 0d provisions -> [Q] + SELL, no stale [CHECK BEFORE UNDOCK]
+                var stickneyRv = new MushRoomView
+                {
+                    Id = "#40",
+                    Name = "Receiving Counter",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.stickney_yards", Entry = "room.p07_receiving" }
+                };
+                stickneyRv.Contents.Add(new MushObjRef { Id = "#44", Name = "Jonas Achterberg-Nkemelu" });
+                stickneyRv.NpcIds.Add("#44");
+                coord.StationWorld.ApplyRoomView(stickneyRv, "#999");
+                WorldInteractable jonasWi = null;
+                foreach (var t in coord.StationWorld.GetActiveRoomTargetables())
+                    if (t.actorId == "#44") { jonasWi = t; break; }
+                Assert.IsNotNull(jonasWi);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 2000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#44"", ""npc_name"": ""Jonas Achterberg-Nkemelu"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""quest_title"": ""Metals Down the Corridor""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""giver_id"": ""#18"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                        ""turn_in_id"": ""#44"", ""turn_in_name"": ""Jonas Achterberg-Nkemelu"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Sell 5t metals (+market/sell) at Receiving Counter."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.Player.SelectTarget(jonasWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("SELL", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.DoesNotContain("[CHECK BEFORE UNDOCK]", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Sell at Exchange"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void DestinationArrivedDelivery_SwitchesSuggestedCommandToSellAndHidesPreflight()
+        {
+            var rootGo = new UnityEngine.GameObject("DestArrivedSuggestedRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var tradeState = coord.TradeState;
+                var hud = coord.Hud;
+
+                // 1. Step 3 with 5t metals & 0d provisions at Ceres (origin) -> Stock Provisions + preflight active
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 2000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals, +ship/plan stickney, then +market/sell at Stickney."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var q3 = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(q3, out string origLbl, out string origCmd));
+                StringAssert.Contains("Stock Provisions", origLbl);
+                Assert.AreEqual("+market/list", origCmd);
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q3, out _, out bool origReady));
+                Assert.IsFalse(origReady);
+
+                // 2. Arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 2000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(q3, out string destLbl, out string destCmd));
+                Assert.AreEqual("Sell Cargo (+market/list)", destLbl);
+                Assert.AreEqual("+market/list", destCmd);
+                Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q3, out _, out _));
+
+                // 3. Step 7 mined carbon_ore arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale preflight
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 5, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                        ""title"": ""Deliver Your Mined Ore to Market"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""sell_carbon_ore"",
+                            ""title"": ""Sell at least 1 tonne of carbon ore at Stickney Yards"",
+                            ""instructions"": ""Fly +ship/plan stickney and +market/sell carbon_ore."",
+                            ""room_entry"": ""room.p11_service"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var q7 = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(q7, out string s7Lbl, out string s7Cmd));
+                Assert.AreEqual("Sell Cargo (+market/list)", s7Lbl);
+                Assert.AreEqual("+market/list", s7Cmd);
+                Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q7, out _, out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void OrbitalQuestStrip_GuardsDockedOriginMissingBuyCargoWithStepAshoreAction()
+        {
+            var rootGo = new UnityEngine.GameObject("OrbitalBuyCargoGuardRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.Hud.Overlays.OnCommandRequested += cmd => sent.Add(cmd);
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals then +ship/plan stickney and +market/sell."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. Docked at Ceres with 0t metals -> Orbital strip shows STEP ASHORE + Buy metals (+ship/leave)
+                Assert.IsTrue(coord.Hud.Overlays.IsOrbitalQuestStripVisible);
+                StringAssert.Contains("[CHECK HOLD]", coord.Hud.Overlays.OrbitalQuestBannerSnapshot);
+                StringAssert.Contains("Buy metals at Exchange (+ship/leave)", coord.Hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("STEP ASHORE", coord.Hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(coord.Hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+ship/leave");
+
+                // 2. Load 5t metals -> flips to [PRE-FLIGHT OK] + PLAN: STICKNEY (+ship/plan stickney)
+                sent.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.Hud.Overlays.SetHelmSeatedVisible(true);
+                StringAssert.Contains("[PRE-FLIGHT OK]", coord.Hud.Overlays.OrbitalQuestBannerSnapshot);
+                Assert.AreEqual("PLAN: STICKNEY", coord.Hud.Overlays.OrbitalQuestButtonLabel);
+                Assert.IsTrue(coord.Hud.Overlays.TriggerOrbitalQuestActionForTests());
+                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+ship/plan stickney");
             }
             finally
             {

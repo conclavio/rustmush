@@ -10,7 +10,11 @@
     evaluateQuestStowageReadiness,
     evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
+    extractActiveDestinationPort,
+    extractActiveTradeNeed,
+    extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
+    findSecondaryReadyTurnIn,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     formatTradeNeedVenueHint,
@@ -18,6 +22,8 @@
     normalizeGoodSlug,
     resolveContextualTradeNeed,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
     formatEscortPostCommand,
@@ -110,14 +116,6 @@
   );
   const questTradeNeed = $derived(
     resolveContextualTradeNeed(allQuestTradeNeeds, st, trade.asks, trade.bids),
-  );
-  const orderedAsks = $derived(
-    questTradeNeed
-      ? [
-          ...trade.asks.filter((r) => matchesQuestTradeRow(questTradeNeed, r, false)),
-          ...trade.asks.filter((r) => !matchesQuestTradeRow(questTradeNeed, r, false)),
-        ]
-      : trade.asks,
   );
   const secondaryTradeNeeds = $derived(
     allQuestTradeNeeds.filter(
@@ -238,6 +236,99 @@
         currentVenueId !== questDestPort.portId,
     ),
   );
+  const isPreExpeditionMining = $derived(Boolean(questMining && !questMining.mineDone));
+  const isBetweenStepsCrossPort = $derived(
+    Boolean(!app.quests.trackedQuest && app.quests.nextGuidedOffer && questDestPort),
+  );
+  const originRestockNeed = $derived(
+    questTradeReadyToSail || isPreExpeditionMining || isBetweenStepsCrossPort
+      ? resolveOriginPortRestockNeed(
+          app.quests.active,
+          app.quests.trackedKey,
+          st,
+          currentVenueId,
+          app.quests.nextGuidedOffer,
+        )
+      : null,
+  );
+  const sailingRestockNeed = $derived(
+    sailingPreflight && !sailingPreflight.ready && !questArrivedAtDest
+      ? resolveOriginPortRestockNeed(
+          app.quests.active,
+          app.quests.trackedKey,
+          st,
+          currentVenueId,
+          app.quests.nextGuidedOffer,
+        )
+      : null,
+  );
+  const preExpeditionSailingPreflight = $derived.by(() => {
+    if (questDestPort || !isPreExpeditionMining || !st || app.tacsim.ambient?.settledPad) {
+      return null;
+    }
+    const propellantTonnes = Math.floor(Math.max(0, st.propellantKg) / 1000);
+    const provisionsDays = Math.max(0, Math.floor(st.provisionsCrewDays));
+    const propellantOk = propellantTonnes > 0;
+    const provisionsOk = provisionsDays > 0;
+    const ready = propellantOk && provisionsOk;
+    const restockNeed = !ready
+      ? resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, st, currentVenueId)
+      : null;
+    return {
+      propellantTonnes,
+      provisionsDays,
+      propellantOk,
+      provisionsOk,
+      ready,
+      restockNeed,
+    };
+  });
+  const rigDockedPreflight = $derived.by(() => {
+    if (!preExpeditionSailingPreflight) return null;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    if (currentVenueId !== "ceres" && currentVenueId !== "stickney") return null;
+    return preExpeditionSailingPreflight;
+  });
+  const needsRestockPropellant = $derived(
+    Boolean(
+      (questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk) ||
+        (originRestockNeed && st && st.propellantKg <= 0),
+    ),
+  );
+  const needsRestockProvisions = $derived(
+    Boolean(
+      (questTradeReadyToSail && sailingPreflight && !sailingPreflight.provisionsOk) ||
+        (originRestockNeed && st && st.provisionsCrewDays <= 0),
+    ),
+  );
+  function isRestockAsk(row: PortListingRow): boolean {
+    if (!needsRestockProvisions && !needsRestockPropellant) return false;
+    const g = normalizeGoodSlug(row.goodId ?? "");
+    const n = normalizeGoodSlug(row.itemName ?? "");
+    if (needsRestockProvisions && (g === "provisions" || n.includes("provisions"))) {
+      return true;
+    }
+    if (
+      needsRestockPropellant &&
+      (g === "propellant" || n.includes("propellant") || n.includes("reaction_mass"))
+    ) {
+      return true;
+    }
+    return false;
+  }
+  const hasRestockAskHere = $derived(trade.asks.some((r) => isRestockAsk(r)));
+  const orderedAsks = $derived(
+    questTradeNeed || originRestockNeed
+      ? [
+          ...trade.asks.filter(
+            (r) => matchesQuestTradeRow(questTradeNeed, r, false) || isRestockAsk(r),
+          ),
+          ...trade.asks.filter(
+            (r) => !matchesQuestTradeRow(questTradeNeed, r, false) && !isRestockAsk(r),
+          ),
+        ]
+      : trade.asks,
+  );
   const questTradeMissingDeskHint = $derived.by((): string | null => {
     if (!questTradeNeed || questTradeReadyToSail) return null;
     if (trade.asks.length + trade.bids.length === 0) return null;
@@ -264,17 +355,39 @@
   const refitHoldReadiness = $derived(
     questCoopAction?.kind === "refit" ? evaluateRefitHoldReadiness(st) : null,
   );
+  const secondaryReadyHere = $derived(
+    findSecondaryReadyTurnIn(
+      app.quests?.active ?? [],
+      app.quests?.trackedKey ?? null,
+      st,
+    ),
+  );
   const questReadyTurnIn = $derived.by(() => {
     const q = app.quests?.trackedQuest;
-    if (!q || (!q.canFinishNow && !q.readyToFinish)) return null;
-    if (questMiningHoldState === "recover") return null;
+    if (q && (q.canFinishNow || q.readyToFinish) && questMiningHoldState !== "recover") {
+      return {
+        key: q.key,
+        title: q.title,
+        turnInName: q.turnInName || "quest contact",
+        nextRoomName: q.nextRoomName || "",
+        canFinishNow: Boolean(q.canFinishNow && q.finishCmd),
+        finishCmd: q.finishCmd || "",
+        isSecondary: false,
+        stepTag: questStepTag,
+      };
+    }
+    const sec = secondaryReadyHere;
+    if (!sec) return null;
+    const secIdx = GUIDED_TOUR_KEYS.indexOf(sec.key);
     return {
-      key: q.key,
-      title: q.title,
-      turnInName: q.turnInName || "quest contact",
-      nextRoomName: q.nextRoomName || "",
-      canFinishNow: Boolean(q.canFinishNow && q.finishCmd),
-      finishCmd: q.finishCmd || "",
+      key: sec.key,
+      title: sec.title,
+      turnInName: sec.turnInName || "quest contact",
+      nextRoomName: sec.nextRoomName || "",
+      canFinishNow: true,
+      finishCmd: sec.finishCmd,
+      isSecondary: true,
+      stepTag: secIdx >= 0 ? ` Step ${secIdx + 1}/7` : "",
     };
   });
   const refitClearSlugs = $derived.by((): Set<string> => {
@@ -472,12 +585,12 @@
           </div>
           <div
             class="gauge"
-            class:quest-target={stowageReadiness?.gaugeKind === "propellant"}
+            class:quest-target={stowageReadiness?.gaugeKind === "propellant" || needsRestockPropellant}
             class:quest-ready={stowageReadiness?.gaugeKind === "propellant" && stowageReadiness.ready}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Reaction Tank
+                {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockPropellant}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
               </span>
               <span>{(st.propellantKg / 1000).toFixed(1)} / {(st.propellantMaxKg / 1000).toFixed(0)} t</span>
             </div>
@@ -485,12 +598,12 @@
           </div>
           <div
             class="gauge"
-            class:quest-target={stowageReadiness?.gaugeKind === "provisions"}
+            class:quest-target={stowageReadiness?.gaugeKind === "provisions" || needsRestockProvisions}
             class:quest-ready={stowageReadiness?.gaugeKind === "provisions" && stowageReadiness.ready}
           >
             <div class="gtop">
               <span>
-                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Crew Stores
+                {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockProvisions}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
               </span>
               <span>{st.provisionsCrewDays} / {st.provisionsMaxCrewDays} d</span>
             </div>
@@ -555,7 +668,7 @@
                         ? "Fuel & Stores"
                         : !sailingPreflight.propellantOk
                           ? "Fuel"
-                          : "Stores"} before undocking
+                          : "Stores"} before undocking{#if originRestockNeed?.roomName && !hasRestockAskHere}{" "}at {originRestockNeed.roomName}{/if}
                     </span>
                   {/if}
                 {:else if questTradeMissingDeskHint}
@@ -629,6 +742,40 @@
                 </button>
               {/if}
             </div>
+          {:else if originRestockNeed && (isPreExpeditionMining || isBetweenStepsCrossPort)}
+            <div class="quest-banner" role="status" aria-label="active quest expedition restock">
+              <div class="qb-text">
+                <span class="qtag">[RESTOCK]{questStepTag}</span>
+                <strong>
+                  {#if originRestockNeed.commoditySlug === "provisions"}
+                    BUY PROVISIONS
+                  {:else}
+                    BUY PROPELLANT
+                  {/if}
+                </strong>
+                <span class="muted">
+                  — {originRestockNeed.questTitle} · {#if isPreExpeditionMining}Top up before surface expedition{:else}Top up before departing for next guided step{/if}{#if !hasRestockAskHere && originRestockNeed.roomName}{" "}at {originRestockNeed.roomName}{/if}
+                </span>
+              </div>
+              <div class="qb-text">
+                {#if !hasRestockAskHere && originRestockNeed.roomName}
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => app.tacsim.closeModal()}
+                  >
+                    Walk → {originRestockNeed.roomName}
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => (app.tacsim.selectedQtyPreset = originRestockNeed.targetQuantity)}
+                >
+                  Set Quest Qty ({originRestockNeed.targetQuantity})
+                </button>
+              </div>
+            </div>
           {:else if questMiningHoldState === "recover" && questMining}
             <div class="quest-banner recover" role="status" aria-label="active quest rig recovery required">
               <div class="qb-text">
@@ -650,7 +797,7 @@
           {:else if questReadyTurnIn}
             <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
               <div class="qb-text">
-                <span class="qtag">[QUEST READY]{questStepTag}</span>
+                <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
                 <strong>{questReadyTurnIn.title}</strong>
                 <span class="muted">
                   {#if questReadyTurnIn.canFinishNow}
@@ -681,6 +828,37 @@
                   onclick={() => {
                     app.tacsim.closeModal();
                     app.quests.openQuestDialog(questReadyTurnIn.key);
+                  }}
+                >
+                  Open Quest Dialog
+                </button>
+              </div>
+            </div>
+          {/if}
+          {#if secondaryReadyHere && (questTradeNeed || (refitHoldReadiness && questCoopAction?.kind === "refit") || (originRestockNeed && (isPreExpeditionMining || isBetweenStepsCrossPort)) || (questMiningHoldState === "recover" && questMining))}
+            <div class="quest-banner ready" role="status" aria-label="secondary quest ready to turn in">
+              <div class="qb-text">
+                <span class="qtag">[? READY HERE]</span>
+                <strong>{secondaryReadyHere.title}</strong>
+                <span class="muted">— Ready to turn in to {secondaryReadyHere.turnInName || "quest contact"} here</span>
+              </div>
+              <div class="qb-text">
+                <button
+                  type="button"
+                  class="buybtn"
+                  onclick={() => {
+                    onCmd(secondaryReadyHere.finishCmd);
+                    app.tacsim.closeModal();
+                  }}
+                >
+                  Turn In Now (?)
+                </button>
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => {
+                    app.tacsim.closeModal();
+                    app.quests.openQuestDialog(secondaryReadyHere.key);
                   }}
                 >
                   Open Quest Dialog
@@ -719,11 +897,13 @@
                 <div class="rows">
                   {#each orderedAsks as row (row.listingId)}
                     {@const qty = resolveLotQty(row)}
-                    {@const isQuestMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
+                    {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
+                    {@const isRestockMatch = !isTradeMatch && isRestockAsk(row)}
+                    {@const isQuestMatch = isTradeMatch || isRestockMatch}
                     <div class="lrow" class:quest-match={isQuestMatch}>
                       <div class="lmeta">
                         <strong>
-                          {#if isQuestMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
+                          {#if isRestockMatch}<span class="qtag">[RESTOCK]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
                         </strong>
                         <span class="muted">#{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail</span>
                       </div>
@@ -925,7 +1105,7 @@
             {:else if questReadyTurnIn && questReadyTurnIn.canFinishNow}
               <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
                 <div class="qb-text">
-                  <span class="qtag">[QUEST READY]{questStepTag}</span>
+                  <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
                   <span class="muted">— Ready to turn in to {questReadyTurnIn.turnInName} here</span>
                 </div>
@@ -1254,7 +1434,7 @@
             {:else if questReadyTurnIn}
               <div class="quest-banner ready" role="status" aria-label="active quest industry ready to turn in">
                 <div class="qb-text">
-                  <span class="qtag">[QUEST READY]{questStepTag}</span>
+                  <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
                   <span class="muted">
                     {#if questReadyTurnIn.canFinishNow}
@@ -1415,7 +1595,7 @@
                     {#if app.tacsim.isAboardShip}
                       <strong>DOCKED AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">— Step ashore (+ship/leave) for {questDestPort.questTitle}</span>
-                    {:else if questReadyTurnIn}
+                    {:else if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                       <strong>AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">
                         {#if questReadyTurnIn.canFinishNow}
@@ -1448,7 +1628,7 @@
                       >
                         Step Ashore (+ship/leave)
                       </button>
-                    {:else if questReadyTurnIn}
+                    {:else if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                       {#if questReadyTurnIn.canFinishNow}
                         <button
                           type="button"
@@ -1561,13 +1741,54 @@
                     </span>
                   {/if}
                   {#if !sailingPreflight.ready}
-                    <button
-                      type="button"
-                      class="qbtn-gold"
-                      onclick={() => (app.tacsim.activeModal = "trade")}
-                    >
-                      Open Exchange
-                    </button>
+                    {#if !sailingPreflight.cargoOk && !sailingPreflight.cargoNeedsBuy}
+                      <span class="muted">
+                        · Stow/mine {sailingPreflight.cargoLabel} (+tv/1 recover go or +chart/ground) before undocking
+                      </span>
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => onCmd("+tv/1 recover go")}
+                      >
+                        Recover Rig (+tv/1 recover go)
+                      </button>
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => onCmd("+chart/ground")}
+                      >
+                        Ground Chart (+chart/ground)
+                      </button>
+                    {:else if app.tacsim.ambient?.settledPad}
+                      <span class="muted">
+                        · Surface pad has no market — return to {questDestPort.portLabel} to restock
+                      </span>
+                    {:else if !sailingPreflight.cargoOk}
+                      <span class="muted">· Buy {sailingPreflight.cargoLabel} before undocking</span>
+                    {:else if sailingRestockNeed}
+                      <span class="muted">· Restock {sailingRestockNeed.commoditySlug} at {sailingRestockNeed.roomName}</span>
+                    {/if}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad && (sailingPreflight.cargoOk || sailingPreflight.cargoNeedsBuy)}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => {
+                          onCmd("+ship/leave");
+                          app.tacsim.closeModal();
+                        }}
+                      >
+                        Step Ashore (+ship/leave)
+                      </button>
+                    {/if}
+                    {#if !app.tacsim.ambient?.settledPad && (sailingPreflight.cargoOk || sailingPreflight.cargoNeedsBuy || !sailingPreflight.propellantOk || !sailingPreflight.provisionsOk)}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => (app.tacsim.activeModal = "trade")}
+                      >
+                        Open Exchange
+                      </button>
+                    {/if}
                   {/if}
                 </div>
               {/if}
@@ -1596,6 +1817,53 @@
                   </button>
                 </div>
               </div>
+              {#if preExpeditionSailingPreflight}
+                <div
+                  class="refit-check-strip"
+                  class:ready={preExpeditionSailingPreflight.ready}
+                  aria-label="sailing pre-flight readiness"
+                >
+                  <span class="qtag">
+                    {preExpeditionSailingPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+                  </span>
+                  <span class:ok={preExpeditionSailingPreflight.propellantOk}>
+                    {preExpeditionSailingPreflight.propellantOk
+                      ? `✓ Propellant ${preExpeditionSailingPreflight.propellantTonnes} t`
+                      : "✗ Propellant 0 t"}
+                  </span>
+                  <span class:ok={preExpeditionSailingPreflight.provisionsOk}>
+                    {preExpeditionSailingPreflight.provisionsOk
+                      ? `✓ Stores ${preExpeditionSailingPreflight.provisionsDays} d`
+                      : "✗ Stores 0 d"}
+                  </span>
+                  {#if !preExpeditionSailingPreflight.ready}
+                    {#if preExpeditionSailingPreflight.restockNeed}
+                      <span class="muted">
+                        · Restock {preExpeditionSailingPreflight.restockNeed.commoditySlug} at {preExpeditionSailingPreflight.restockNeed.roomName}
+                      </span>
+                    {/if}
+                    {#if app.tacsim.isAboardShip && !app.tacsim.ambient?.settledPad}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => {
+                          onCmd("+ship/leave");
+                          app.tacsim.closeModal();
+                        }}
+                      >
+                        Step Ashore (+ship/leave)
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="qbtn-gold"
+                      onclick={() => (app.tacsim.activeModal = "trade")}
+                    >
+                      Open Exchange
+                    </button>
+                  {/if}
+                </div>
+              {/if}
             {:else if questMining && questMining.mineDone && questMiningReturnDest}
               {#if questMiningHoldState === "recover"}
                 <div class="quest-banner recover" role="status" aria-label="active quest rig recovery guard">
@@ -1775,7 +2043,7 @@
         {:else if questReadyTurnIn}
           <div class="quest-banner ready" role="status" aria-label="active quest coop ready to turn in">
             <div class="qb-text">
-              <span class="qtag">[QUEST READY]{questStepTag}</span>
+              <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
               <strong>{questReadyTurnIn.title}</strong>
               <span class="muted">
                 {#if questReadyTurnIn.canFinishNow}
@@ -1882,6 +2150,64 @@
           !npcRecoverRig &&
           (npcQuestMarker?.marker === "turn_in" ||
             Boolean(npcActive?.canFinishNow || npcActive?.readyToFinish))}
+        {@const npcActiveSug =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? extractQuestSuggestedAction(npcActive)
+            : null}
+        {@const npcNeedsCoopEnroll = Boolean(npcActiveSug?.command.startsWith("+coop/enroll"))}
+        {@const npcActiveTradeNeed =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? extractActiveTradeNeed([npcActive], npcActive.key)
+            : null}
+        {@const npcRawDest =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? extractActiveDestinationPort([npcActive], npcActive.key)
+            : null}
+        {@const npcActiveDest =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? resolveQuestPreflightDestination(
+                npcActive,
+                currentVenueId,
+                Boolean(app.tacsim.ambient?.settledPad),
+              )
+            : null}
+        {@const npcAtDestPort = Boolean(
+          npcRawDest &&
+            currentVenueId &&
+            currentVenueId === npcRawDest.portId &&
+            !app.tacsim.ambient?.settledPad,
+        )}
+        {@const npcActivePreflight =
+          npcActive && npcActiveDest && !npcAtDestPort
+            ? evaluateSailingPreflightReadiness(
+                npcActiveDest,
+                npcActiveTradeNeed,
+                npcStowage,
+              )
+            : null}
+        {@const npcActiveRestock =
+          npcActive && npcActivePreflight && !npcActivePreflight.ready
+            ? resolveOriginPortRestockNeed([npcActive], npcActive.key, npcStowage, currentVenueId)
+            : null}
+        {@const npcNeedsExchangeBuy = Boolean(
+          npcActiveHold?.kind === "trade" &&
+            !npcActiveHold.ready &&
+            npcActiveTradeNeed?.wantsBuy &&
+            !app.tacsim.ambient?.settledPad,
+        )}
+        {@const npcAtDestSell = Boolean(
+          npcActiveHold?.kind === "trade" &&
+            npcActiveHold.ready &&
+            npcActiveTradeNeed?.wantsSell &&
+            npcAtDestPort,
+        )}
+        {@const npcReadyToSail = Boolean(
+          npcActiveDest &&
+            npcActiveDest.portId !== "commons" &&
+            npcActivePreflight?.ready &&
+            !npcAtDestPort &&
+            !app.tacsim.ambient?.settledPad,
+        )}
         {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcOfferFirstStep = npcOffer?.checkpoints?.[0]?.title ?? ""}
         <header class="mhead">
@@ -1984,13 +2310,80 @@
               >
                 [!] Accept Now
               </button>
+            {:else if npcActiveRestock}
+              <button
+                type="button"
+                class="qbtn-gold"
+                onclick={() => (app.tacsim.activeModal = "trade")}
+              >
+                Open Exchange
+              </button>
+            {:else if npcActiveHold?.kind === "refit"}
+              {#if !npcActiveHold.ready}
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => (app.tacsim.activeModal = "trade")}
+                >
+                  Clear Hold at Exchange
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="buybtn"
+                  onclick={() => {
+                    onCmd("+coop/refit prospector");
+                    app.tacsim.closeModal();
+                  }}
+                >
+                  Refit Dray-P (+coop/refit prospector)
+                </button>
+              {/if}
+            {:else if npcNeedsCoopEnroll}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => (app.tacsim.activeModal = "coop")}
+              >
+                Open Co-op Desk (+coop)
+              </button>
+            {:else if npcNeedsExchangeBuy}
+              <button
+                type="button"
+                class="qbtn-gold"
+                onclick={() => (app.tacsim.activeModal = "trade")}
+              >
+                Open Exchange
+              </button>
+            {:else if npcAtDestSell}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => (app.tacsim.activeModal = "trade")}
+              >
+                Sell at Exchange
+              </button>
+            {:else if npcReadyToSail && npcActiveDest}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => {
+                  app.tacsim.selectedDestination = npcActiveDest.portId;
+                  app.tacsim.activeModal = "sailing";
+                }}
+              >
+                Sailing Plan → {npcActiveDest.portLabel}
+              </button>
             {/if}
           </div>
-          {#if npcActive && (npcActive.nextStep || npcActiveHold)}
+          {#if npcActive && (npcActive.nextStep || npcActiveHold || npcActivePreflight)}
             <div
               class="refit-check-strip"
               class:recover={npcRecoverRig}
-              class:ready={!npcRecoverRig && (npcTurnInUrgent || Boolean(npcActiveHold?.ready))}
+              class:ready={!npcRecoverRig &&
+                (npcTurnInUrgent ||
+                  Boolean(npcActiveHold?.ready) ||
+                  Boolean(npcActivePreflight?.ready && !npcActiveHold))}
               role="status"
               aria-label="npc quest status"
             >
@@ -2000,6 +2393,14 @@
               {#if npcActiveHold}
                 <span class="qtag">{npcActiveHold.tag}</span>
                 <span>{npcActiveHold.text}</span>
+              {/if}
+              {#if npcActivePreflight && npcActiveDest}
+                <span class="qtag">
+                  {#if npcActivePreflight.ready}[PRE-FLIGHT OK]{:else}[CHECK BEFORE UNDOCK]{/if}
+                </span>
+                <span>
+                  Fuel {npcActivePreflight.propellantTonnes}t · Provisions {npcActivePreflight.provisionsDays}d → {npcActiveDest.portLabel}{#if npcActiveRestock}{" "}· Restock {npcActiveRestock.commoditySlug} at {npcActiveRestock.roomName}{/if}
+                </span>
               {/if}
             </div>
           {:else if npcOffer && (npcOfferFirstStep || npcOffer.rewardSummary)}
@@ -2083,7 +2484,8 @@
           <div
             class="quest-banner"
             class:recover={questMiningHoldState === "recover"}
-            class:ready={questMiningHoldState === "stowed"}
+            class:ready={questMiningHoldState === "stowed" ||
+              Boolean(questMiningHoldState === null && rigDockedPreflight?.ready)}
             role="status"
             aria-label="active quest rig bay guidance"
           >
@@ -2093,6 +2495,10 @@
                   [ORE HOLD READY]
                 {:else if questMiningHoldState === "recover"}
                   [RECOVER RIG FIRST]
+                {:else if rigDockedPreflight && !rigDockedPreflight.ready}
+                  [CHECK BEFORE UNDOCK]
+                {:else if rigDockedPreflight?.ready}
+                  [PRE-FLIGHT OK]
                 {:else}
                   [QUEST]
                 {/if}{questStepTag}
@@ -2105,7 +2511,7 @@
             </div>
             <div class="act-row">
               {#if questMiningHoldState === "stowed"}
-                {#if questReadyTurnIn?.canFinishNow}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && questReadyTurnIn.canFinishNow}
                   <button
                     type="button"
                     class="buybtn"
@@ -2125,7 +2531,7 @@
                     Return → {questMiningReturnDest.portLabel} (+ship/plan {questMiningReturnDest.portId})
                   </button>
                 {/if}
-                {#if questReadyTurnIn && !questReadyTurnIn.canFinishNow && app.tacsim.isAboardShip}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && !questReadyTurnIn.canFinishNow && app.tacsim.isAboardShip}
                   <button
                     type="button"
                     class="buybtn sm"
@@ -2137,7 +2543,7 @@
                     Step Ashore (+ship/leave)
                   </button>
                 {/if}
-                {#if questReadyTurnIn}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                   <button
                     type="button"
                     class="ghost sm"
@@ -2156,6 +2562,41 @@
                   onclick={() => onCmd("+tv/1 recover go")}
                 >
                   Recover Rig First (+tv/1 recover go)
+                </button>
+              {:else if rigDockedPreflight && !rigDockedPreflight.ready}
+                {#if app.tacsim.isAboardShip}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => {
+                      onCmd("+ship/leave");
+                      app.tacsim.closeModal();
+                    }}
+                  >
+                    Step Ashore (+ship/leave)
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => (app.tacsim.activeModal = "trade")}
+                >
+                  Open Exchange
+                </button>
+              {:else if rigDockedPreflight?.ready}
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => onCmd("+ship/plan commons")}
+                >
+                  Plan: Freeport Commons (+ship/plan commons)
+                </button>
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => onCmd("+chart/ground")}
+                >
+                  Ground Chart (+chart/ground)
                 </button>
               {:else}
                 {#if questRigNextCmd}
@@ -2179,6 +2620,34 @@
               {/if}
             </div>
           </div>
+          {#if questMiningHoldState === null && rigDockedPreflight}
+            <div
+              class="refit-check-strip"
+              class:ready={rigDockedPreflight.ready}
+              aria-label="rig bay pre-flight readiness"
+            >
+              <span class="qtag">
+                {rigDockedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
+              </span>
+              <span class:ok={rigDockedPreflight.propellantOk}>
+                {rigDockedPreflight.propellantOk
+                  ? `✓ Propellant ${rigDockedPreflight.propellantTonnes} t`
+                  : "✗ Propellant 0 t"}
+              </span>
+              <span class:ok={rigDockedPreflight.provisionsOk}>
+                {rigDockedPreflight.provisionsOk
+                  ? `✓ Stores ${rigDockedPreflight.provisionsDays} d`
+                  : "✗ Stores 0 d"}
+              </span>
+              {#if !rigDockedPreflight.ready && rigDockedPreflight.restockNeed}
+                <span class="muted">
+                  · Restock {rigDockedPreflight.restockNeed.commoditySlug} at {rigDockedPreflight.restockNeed.roomName}
+                </span>
+              {:else if rigDockedPreflight.ready}
+                <span class="muted">· Sail to a Ceres landing site before launching rig</span>
+              {/if}
+            </div>
+          {/if}
           {#if questMiningPrep.length > 0 && questMiningHoldState === null}
             <div class="act-row" aria-label="rig bay prospecting prep actions">
               {#each questMiningPrep as act (act.command)}

@@ -9,12 +9,13 @@
   import {
     GUIDED_TOUR_KEYS,
     evaluateSailingPreflightReadiness,
-    extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
     approvalKind,
@@ -62,8 +63,21 @@
   const holdReadiness = $derived(
     trackedQuest ? formatQuestHoldReadinessSummary(trackedQuest, liveStowage) : null,
   );
+  const currentPort = $derived(
+    app.tacsim?.ambient?.port ??
+      app.tacsim?.trade?.hullPort ??
+      app.tacsim?.trade?.venueId ??
+      inferStationPortFromRoomEntry(
+        (app.tacsim?.view3dOpen ? app.tacsim?.physicalLocationKey : null) ??
+          app.tacsim?.serverStationRoomEntry,
+      ),
+  );
   const trackedDest = $derived(
-    trackedQuest ? extractActiveDestinationPort([trackedQuest], trackedQuest.key) : null,
+    resolveQuestPreflightDestination(
+      trackedQuest,
+      currentPort,
+      Boolean(app.tacsim?.ambient?.settledPad),
+    ),
   );
   const trackedPreflight = $derived(
     trackedQuest && trackedDest && holdReadiness?.tag !== "[RECOVER RIG FIRST]"
@@ -74,25 +88,37 @@
         )
       : null,
   );
-  const currentPort = $derived(
-    app.tacsim?.ambient?.port ??
-      app.tacsim?.trade?.hullPort ??
-      app.tacsim?.trade?.venueId ??
-      inferStationPortFromRoomEntry(
-        (app.tacsim?.view3dOpen ? app.tacsim?.physicalLocationKey : null) ??
-          app.tacsim?.serverStationRoomEntry,
-      ),
+  const trackedRestockNeed = $derived(
+    trackedQuest && trackedPreflight && !trackedPreflight.ready
+      ? resolveOriginPortRestockNeed([trackedQuest], trackedQuest.key, liveStowage, currentPort)
+      : null,
   );
   const nextOfferDest = $derived(
     !trackedQuest && nextGuidedOffer && currentPort
       ? resolveNextGuidedOfferDestination(nextGuidedOffer, currentPort)
       : null,
   );
-  const suggestedAction = $derived(
-    trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage) : null,
+  const nextOfferPreflight = $derived(
+    nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
+      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      : null,
   );
+  const nextOfferRestockNeed = $derived(
+    nextGuidedOffer && nextOfferPreflight && !nextOfferPreflight.ready
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextGuidedOffer)
+      : null,
+  );
+  const suggestedAction = $derived(
+    trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort) : null,
+  );
+  const trackedRecoverRigFirst = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const otherReadyHere = $derived(
-    (app.quests?.active ?? []).filter((item) => item.key !== trackedQuest?.key && item.canFinishNow),
+    (app.quests?.active ?? []).filter(
+      (item) =>
+        item.key !== trackedQuest?.key &&
+        item.canFinishNow &&
+        formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
+    ),
   );
   const topOffer = $derived.by(() => {
     const avail = app.quests?.available ?? [];
@@ -220,13 +246,17 @@
           {#if guidedRoadmap.length > 0}
             <div class="qsum-roadmap" role="group" aria-label="guided corridor tour steps">
               {#each guidedRoadmap as step (step.key)}
+                {@const isStepRecover =
+                  trackedRecoverRigFirst && step.status === "active" && step.key === trackedQuest?.key}
                 {@const badge =
                   step.status === "completed"
                     ? "✓"
                     : step.status === "active"
-                      ? step.readyToTurnIn
-                        ? "?"
-                        : "▸"
+                      ? isStepRecover
+                        ? "!"
+                        : step.readyToTurnIn
+                          ? "?"
+                          : "▸"
                       : step.status === "available"
                         ? "!"
                         : "○"}
@@ -236,6 +266,7 @@
                     type="button"
                     class="qsum-step"
                     class:current={step.status === "active"}
+                    class:recover={isStepRecover}
                     class:avail={step.status === "available"}
                     title={`${tip} — click to open dialog`}
                     onclick={() => app.quests?.openQuestDialog(step.key)}
@@ -289,7 +320,7 @@
               <div class="qsum-readiness" class:ready={trackedPreflight.ready} aria-label="sheet quest sailing preflight">
                 <strong>{trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
                 {trackedPreflight.propellantOk ? " ✓" : " ✗"} Propellant {trackedPreflight.propellantTonnes}t ·
-                {trackedPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}
+                {trackedPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired} · {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
               </div>
             {/if}
             {#if liveStowage}
@@ -297,9 +328,9 @@
                 Ship Hold: {(Math.max(0, liveStowage.cargoKg) / 1000).toFixed(1)}t cargo · {Math.floor(Math.max(0, liveStowage.propellantKg) / 1000)}t propellant · {Math.max(0, Math.floor(liveStowage.provisionsCrewDays))}d provisions
               </p>
             {/if}
-            {#if trackedQuest.canFinishNow || suggestedAction || otherReadyHere.length > 0 || availableQuestsCount > 0}
+            {#if trackedRecoverRigFirst || trackedQuest.canFinishNow || suggestedAction || otherReadyHere.length > 0 || availableQuestsCount > 0}
               <div class="qsum-actions">
-                {#if trackedQuest.canFinishNow}
+                {#if trackedQuest.canFinishNow && !trackedRecoverRigFirst}
                   <button
                     type="button"
                     class="qsum-action-btn ready"
@@ -312,10 +343,20 @@
                   <button
                     type="button"
                     class="qsum-action-btn step"
+                    class:recover={trackedRecoverRigFirst}
                     title={`Prefill ${sugCmd}`}
                     onclick={() => app.focusComposer?.(suggestedAction.command)}
                   >
                     Next: {suggestedAction.label}{suggestedAction.label.includes(sugCmd) ? "" : ` (${sugCmd})`}
+                  </button>
+                {:else if trackedRecoverRigFirst}
+                  <button
+                    type="button"
+                    class="qsum-action-btn recover"
+                    title="Prefill +tv/1 recover go"
+                    onclick={() => app.focusComposer?.("+tv/1 recover go")}
+                  >
+                    Next: Recover Rig (+tv/1 recover go)
                   </button>
                 {/if}
                 {#if otherReadyHere.length === 1}
@@ -372,8 +413,28 @@
             <p class="qsum-next">
               <strong>Next Guided ({nextGuidedOffer.step}/7):</strong> {nextGuidedOffer.shortLabel} — speak with <strong>{nextGuidedOffer.giverLabel}</strong> ({nextGuidedOffer.giverRoomName})
             </p>
+            {#if nextOfferPreflight && nextOfferDest}
+              <div
+                class="qsum-readiness"
+                class:ready={nextOfferPreflight.ready}
+                aria-label="sheet next guided sailing preflight"
+              >
+                <strong>{nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}</strong>
+                {nextOfferPreflight.propellantOk ? " ✓" : " ✗"} Propellant {nextOfferPreflight.propellantTonnes}t ·
+                {nextOfferPreflight.provisionsOk ? " ✓" : " ✗"} Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+              </div>
+            {/if}
             {#if nextOfferDest}
               <div class="qsum-actions">
+                {#if nextOfferRestockNeed && app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad}
+                  <button
+                    type="button"
+                    class="qsum-action-btn step"
+                    onclick={() => app.focusComposer?.("+ship/leave")}
+                  >
+                    Step Ashore (+ship/leave)
+                  </button>
+                {/if}
                 <button
                   type="button"
                   class="qsum-action-btn step"
@@ -825,6 +886,17 @@
     background: rgba(14, 116, 144, 0.36);
   }
 
+  .qsum-action-btn.recover {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.42);
+    color: #fecaca;
+    font-weight: 700;
+  }
+
+  .qsum-action-btn.recover:hover {
+    background: rgba(153, 27, 27, 0.56);
+  }
+
   .qsum-next,
   .qsum-done {
     margin: 0.18rem 0 0;
@@ -925,6 +997,13 @@
     border-color: rgba(251, 191, 36, 0.75);
     background: rgba(212, 166, 74, 0.22);
     color: #fde68a;
+    font-weight: 700;
+  }
+
+  .qsum-step.recover {
+    border-color: rgba(248, 113, 113, 0.8);
+    background: rgba(127, 29, 29, 0.42);
+    color: #fecaca;
     font-weight: 700;
   }
 

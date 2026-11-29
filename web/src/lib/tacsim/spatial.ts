@@ -2476,6 +2476,8 @@ export type QuickActionItem = {
   tone?: QuickActionTone;
 };
 
+export type DockedStepAshoreReason = "arrived" | "buy_cargo" | "clear_hold" | "refit";
+
 export interface QuickActionQuestContext {
   wantsEnroll?: boolean;
   wantsRefit?: boolean;
@@ -2483,9 +2485,45 @@ export interface QuickActionQuestContext {
   wantsMiningLaunch?: boolean;
   needsRigRecovery?: boolean;
   oreHoldReady?: boolean;
+  needsOriginRestock?: boolean;
+  dockedAtStationPort?: boolean;
+  stepAshoreReason?: DockedStepAshoreReason | null;
   wantsTrade?: boolean;
   wantsSailing?: boolean;
   hasVehicleBay?: boolean;
+}
+
+function stepAshoreQuickAction(reason: DockedStepAshoreReason): QuickActionItem {
+  switch (reason) {
+    case "clear_hold":
+      return {
+        label: "[!] Step Ashore (Clear Hold)",
+        action: "+ship/leave",
+        accent: true,
+        tone: "warn",
+      };
+    case "buy_cargo":
+      return {
+        label: "[!] Step Ashore (Buy Cargo)",
+        action: "+ship/leave",
+        accent: true,
+        tone: "warn",
+      };
+    case "refit":
+      return {
+        label: "[Q] Step Ashore (Refit Dray-P)",
+        action: "+ship/leave",
+        accent: true,
+        tone: "ready",
+      };
+    case "arrived":
+      return {
+        label: "[Q] Step Ashore (+ship/leave)",
+        action: "+ship/leave",
+        accent: true,
+        tone: "ready",
+      };
+  }
 }
 
 /**
@@ -2562,6 +2600,15 @@ export function contextualQuickActions(
         accent: true,
         tone: "recover",
       });
+    } else if (questCtx?.needsOriginRestock) {
+      actions.push({
+        label: "[!] Step Ashore (Restock)",
+        action: "+ship/leave",
+        accent: true,
+        tone: "warn",
+      });
+    } else if (questCtx?.stepAshoreReason) {
+      actions.push(stepAshoreQuickAction(questCtx.stepAshoreReason));
     } else if (questCtx?.oreHoldReady || questCtx?.wantsSailing) {
       actions.push({
         label: questCtx.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
@@ -2591,6 +2638,22 @@ export function contextualQuickActions(
           { label: "Hold Manifest", action: "+ship/hold" },
         ];
       }
+      if (questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Take Bridge Helm", action: "ui:sit_helm" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+        ];
+      }
+      if (questCtx?.stepAshoreReason) {
+        return [
+          stepAshoreQuickAction(questCtx.stepAshoreReason),
+          { label: "Take Bridge Helm", action: "ui:sit_helm" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+        ];
+      }
       if (questCtx?.oreHoldReady) {
         return [
           { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
@@ -2612,6 +2675,20 @@ export function contextualQuickActions(
       ];
     }
     if (comp.includes("airlock")) {
+      if (!questCtx?.needsRigRecovery && questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Ship Status", action: "+ship" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+        ];
+      }
+      if (!questCtx?.needsRigRecovery && questCtx?.stepAshoreReason) {
+        return [
+          stepAshoreQuickAction(questCtx.stepAshoreReason),
+          { label: "Ship Status", action: "+ship" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+        ];
+      }
       return [
         { label: "Disembark Ashore", action: "+ship/leave", accent: true },
         { label: "Ship Status", action: "+ship" },
@@ -2626,10 +2703,37 @@ export function contextualQuickActions(
           { label: "Back to Hold", action: "+tv/bay out" },
         ];
       }
+      if (questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Back to Hold", action: "+tv/bay out" },
+          { label: "Lease Rig", action: "+tv/lease go" },
+          { label: "Launch Rig 1", action: "+tv/1 launch go" },
+        ];
+      }
+      if (questCtx?.stepAshoreReason) {
+        return [
+          stepAshoreQuickAction(questCtx.stepAshoreReason),
+          { label: "Back to Hold", action: "+tv/bay out" },
+          { label: "Rig Status", action: "+tv" },
+        ];
+      }
       if (questCtx?.oreHoldReady) {
         return [
           { label: "[Q] Back to Hold", action: "+tv/bay out", accent: true, tone: "ready" },
           { label: "Rig Status", action: "+tv" },
+          { label: "Launch Rig 1", action: "+tv/1 launch go" },
+        ];
+      }
+      if (questCtx?.wantsMiningLaunch && questCtx.dockedAtStationPort) {
+        return [
+          {
+            label: "[Q] Plan: Freeport Commons",
+            action: "+ship/plan commons",
+            accent: true,
+            tone: "ready",
+          },
+          { label: "Back to Hold", action: "+tv/bay out" },
           { label: "Launch Rig 1", action: "+tv/1 launch go" },
         ];
       }
@@ -2648,6 +2752,27 @@ export function contextualQuickActions(
       if (questCtx?.needsRigRecovery) {
         return [
           { label: "[!] Vehicle Bay (Recover)", action: "+tv/bay in", accent: true, tone: "recover" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      if (!questCtx?.oreHoldReady && questCtx?.needsOriginRestock) {
+        return [
+          { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      if (questCtx?.stepAshoreReason) {
+        return [
+          stepAshoreQuickAction(questCtx.stepAshoreReason),
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      if (!questCtx?.oreHoldReady && questCtx?.wantsMiningLaunch && questCtx.dockedAtStationPort) {
+        return [
+          { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
           { label: "Hold Manifest", action: "+ship/hold" },
           { label: "Ship Status", action: "+ship" },
         ];

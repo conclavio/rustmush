@@ -15,18 +15,21 @@
     extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
+    findAllSecondaryReadyTurnIns,
     formatQuestHoldReadinessSummary,
     guidedStepNumber,
     inferStationPortFromRoomEntry,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
   } from "$lib/stores/quests.svelte";
   import {
     normalizePortVenueTarget,
     resolveLocalStationQuestTarget,
+    type DockedStepAshoreReason,
     type QuickActionQuestContext,
   } from "$lib/tacsim/spatial";
   import {
@@ -195,8 +198,22 @@
       app.tacsim.ambient?.ownStowage ??
       app.tacsim.ambient?.stowage ??
       (app.tacsim.trade?.hullId ? app.tacsim.trade.stowage : null);
+    const currentEntry =
+      (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
+      app.tacsim.serverStationRoomEntry;
+    const currentPort =
+      inferStationPortFromRoomEntry(currentEntry) ??
+      app.tacsim.ambient?.port ??
+      app.tacsim.trade?.hullPort ??
+      null;
     const rawTarget =
-      resolveStowageObjectiveRoom(quests.active, quests.trackedKey, liveStowage) ||
+      resolveStowageObjectiveRoom(
+        quests.active,
+        quests.trackedKey,
+        liveStowage,
+        currentPort,
+        !trackedQuest ? quests.nextGuidedOffer : null,
+      ) ||
       trackedQuest?.nextRoomEntry ||
       trackedQuest?.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
       (!trackedQuest ? quests.nextGuidedOffer?.giverRoomEntry : null) ||
@@ -205,7 +222,7 @@
       pack,
       rawTarget,
       needsOriginPortProcurement(quests.active, quests.trackedKey, liveStowage),
-      needsSurfaceExpeditionBoarding(quests.active, quests.trackedKey),
+      needsSurfaceExpeditionBoarding(quests.active, quests.trackedKey, liveStowage, currentPort),
     );
     return resolved?.roomEntry ?? null;
   });
@@ -340,6 +357,15 @@
   const dockHoldReadiness = $derived(
     trackedQuest ? formatQuestHoldReadinessSummary(trackedQuest, liveStowage) : null,
   );
+  const secondaryReadyHere = $derived(
+    trackedQuest
+      ? findAllSecondaryReadyTurnIns(
+          app.quests?.active ?? [],
+          app.quests?.trackedKey ?? null,
+          liveStowage,
+        )
+      : [],
+  );
   const step6OreHeldQty = $derived.by((): number | null => {
     if (!questMining?.mineDone || !liveStowage) return null;
     const slug = questMining.targetOreSlug.toLowerCase();
@@ -388,6 +414,35 @@
     const need = app.quests ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey) : null;
     return evaluateSailingPreflightReadiness(questDest, need, liveStowage);
   });
+  const helmOriginRestock = $derived.by(() => {
+    if (!helmPreflight || helmPreflight.ready || !app.quests) return null;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    return resolveOriginPortRestockNeed(
+      app.quests.active,
+      app.quests.trackedKey,
+      liveStowage,
+      dockedPort,
+      app.quests.nextGuidedOffer,
+    );
+  });
+  const helmPreExpeditionRestock = $derived.by(() => {
+    if (questDest || !questMining || questMining.mineDone || !app.quests) return null;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return null;
+    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
+  });
+  const helmOriginBuyCargo = $derived.by(() => {
+    if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return false;
+    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    if (dockedPort !== "ceres" && dockedPort !== "stickney") return false;
+    return helmPreflight.cargoRequired && !helmPreflight.cargoOk && helmPreflight.cargoNeedsBuy;
+  });
+  const helmMissingMinedOre = $derived.by(() => {
+    if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
+    return helmPreflight.cargoRequired && !helmPreflight.cargoOk && !helmPreflight.cargoNeedsBuy;
+  });
   const helmPreflightHint = $derived.by(() => {
     if (!helmPreflight) return "";
     const parts = [
@@ -397,25 +452,84 @@
     if (helmPreflight.cargoRequired) {
       parts.push(`${helmPreflight.cargoLabel} ${helmPreflight.cargoQty}/${helmPreflight.cargoTarget}`);
     }
+    if (helmOriginRestock) {
+      parts.push(`Restock ${helmOriginRestock.commoditySlug} at ${helmOriginRestock.roomName} (+ship/leave)`);
+    } else if (helmOriginBuyCargo) {
+      parts.push(`Buy ${helmPreflight.cargoLabel} at Exchange (+ship/leave)`);
+    } else if (helmMissingMinedOre) {
+      parts.push(`Recover rig / mine ${helmPreflight.cargoLabel} (+tv/1 recover go)`);
+    }
     return parts.join(" · ");
   });
 
+  const dockedAtStationPort = $derived.by((): boolean => {
+    if (!app.tacsim.isAboardShip || !app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) {
+      return false;
+    }
+    const p = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    return p === "ceres" || p === "stickney";
+  });
+
   const quickActionQuestCtx = $derived.by((): QuickActionQuestContext => {
-    const sug = trackedQuest ? extractQuestSuggestedAction(trackedQuest, liveStowage) : null;
+    const currentEntry =
+      (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
+      app.tacsim.serverStationRoomEntry;
+    const currentPort =
+      inferStationPortFromRoomEntry(currentEntry) ??
+      app.tacsim.ambient?.port ??
+      app.tacsim.trade?.hullPort ??
+      null;
+    const rawSug = trackedQuest ? extractQuestSuggestedAction(trackedQuest) : null;
+    const rawCmdLow = (rawSug?.command ?? "").toLowerCase();
+    const sug = trackedQuest
+      ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort)
+      : null;
     const cmdLow = (sug?.command ?? "").toLowerCase();
-    const wantsEnroll = cmdLow.startsWith("+coop/enroll");
-    const wantsRefit = cmdLow.startsWith("+coop/refit");
+    const wantsEnroll = rawCmdLow.startsWith("+coop/enroll") || cmdLow.startsWith("+coop/enroll");
+    const wantsRefit = rawCmdLow.startsWith("+coop/refit") || cmdLow.startsWith("+coop/refit");
     const refitCheck = wantsRefit && liveStowage ? evaluateRefitHoldReadiness(liveStowage) : null;
+    const refitHoldBlocked = Boolean(refitCheck && !refitCheck.ready);
     const activeTrade = app.quests
       ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey)
       : null;
+    const needsOriginRestock = Boolean(helmOriginRestock || helmPreExpeditionRestock);
+    let stepAshoreReason: DockedStepAshoreReason | null = null;
+    if (dockedAtStationPort && !questRecoverRigFirst && !needsOriginRestock) {
+      const dockedTarget =
+        resolvedQuestShipTarget ??
+        (app.quests
+          ? resolveQuestShipTargetCompartment(
+              app.quests.active,
+              app.quests.trackedKey,
+              normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort),
+              false,
+              app.quests.nextGuidedOffer,
+              liveStowage,
+            )
+          : null);
+      if (wantsRefit) {
+        stepAshoreReason = refitHoldBlocked ? "clear_hold" : "refit";
+      } else if (
+        app.quests &&
+        liveStowage &&
+        dockedTarget === "airlock" &&
+        needsOriginPortProcurement(app.quests.active, app.quests.trackedKey, liveStowage)
+      ) {
+        stepAshoreReason = "buy_cargo";
+      } else if (arrivedAtQuestDest || dockedTarget === "airlock") {
+        stepAshoreReason = "arrived";
+      }
+    }
     return {
       wantsEnroll,
       wantsRefit,
-      refitHoldBlocked: Boolean(refitCheck && !refitCheck.ready),
+      refitHoldBlocked,
       wantsMiningLaunch: Boolean(questMining && !questMining.mineDone),
       needsRigRecovery: questRecoverRigFirst,
       oreHoldReady: questOreHoldReady,
+      needsOriginRestock,
+      dockedAtStationPort,
+      stepAshoreReason,
       wantsTrade: Boolean(activeTrade && !questRecoverRigFirst),
       wantsSailing: Boolean(questDest && !arrivedAtQuestDest && !questRecoverRigFirst),
       hasVehicleBay: app.tacsim.shipTemplate.compartments.has("bay"),
@@ -430,11 +544,11 @@
   }
 
   function handleQuestDestChipClick(): void {
-    if (questRecoverRigFirst) {
+    if (questRecoverRigFirst || helmMissingMinedOre) {
       onCmd("+tv/1 recover go");
       return;
     }
-    if (arrivedAtQuestDest) {
+    if (arrivedAtQuestDest || helmOriginRestock || helmOriginBuyCargo) {
       onCmd("+ship/leave");
       return;
     }
@@ -482,10 +596,21 @@
         class="quest-dest-chip"
         class:arrived={questOreHoldReady}
         class:recover={questRecoverRigFirst}
+        class:warn={!questRecoverRigFirst && !questOreHoldReady && Boolean(helmPreExpeditionRestock)}
         onclick={() => handleAction("ui:open_rig")}
-        title="Open Dray-P Prospector Rig Cradle for {questMining.questTitle}"
+        title={helmPreExpeditionRestock && !questRecoverRigFirst && !questOreHoldReady
+          ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+          : `Open Dray-P Prospector Rig Cradle for ${questMining.questTitle}`}
       >
-        <span class="qdest-tag">{questRecoverRigFirst ? "[RECOVER RIG FIRST]" : questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {#if questRecoverRigFirst}
+          <span class="qdest-tag">[RECOVER RIG FIRST]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {:else if questOreHoldReady}
+          <span class="qdest-tag">[ORE HOLD READY]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {:else if helmPreExpeditionRestock}
+          <span class="qdest-tag">[CHECK HOLD]</span>{" "}Rig: Restock {helmPreExpeditionRestock.commoditySlug} at {helmPreExpeditionRestock.roomName} · +ship/leave{questStepTag}
+        {:else}
+          <span class="qdest-tag">[QUEST]</span>{" "}Rig: {questMining.scanDone ? "✓" : "○"} Scan · {questMining.soundDone ? "✓" : "○"} Sound · {questMining.mineDone ? "✓" : "○"} {questMining.targetOreSlug}{questStepTag}
+        {/if}
       </button>
     {:else if app.tacsim.isAboardShip && questDest}
       <button
@@ -500,7 +625,7 @@
           : arrivedAtQuestDest
             ? `Docked at ${questDest.portLabel} — cycle ashore (+ship/leave)`
             : helmPreflight && !helmPreflight.ready
-              ? `Check hold before undocking: ${helmPreflightHint} (+ship/plan ${questDest.portId})`
+              ? `Check hold before undocking: ${helmPreflightHint}${helmOriginRestock || helmOriginBuyCargo ? "" : helmMissingMinedOre ? "" : ` (+ship/plan ${questDest.portId})`}`
               : `Plan quest route to ${questDest.portLabel} (+ship/plan ${questDest.portId})`}
       >
         {#if questRecoverRigFirst}
@@ -508,17 +633,20 @@
         {:else if arrivedAtQuestDest}
           <span class="qdest-tag">[QUEST ARRIVED]</span>{" "}At {questDest.portLabel} · +ship/leave{questStepTag}
         {:else}
-          <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]") : ""}
+          <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
         {/if}
       </button>
     {:else if app.tacsim.isAboardShip && questMining && !questMining.mineDone}
       <button
         type="button"
         class="quest-dest-chip"
-        onclick={openQuestGroundChart}
-        title="Open Ground Chart ({questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site"
+        class:warn={Boolean(helmPreExpeditionRestock)}
+        onclick={() => (helmPreExpeditionRestock ? onCmd("+ship/leave") : openQuestGroundChart())}
+        title={helmPreExpeditionRestock
+          ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+          : `Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
       >
-        <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug} · Ground Chart{questStepTag}
+        <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
       </button>
     {/if}
 
@@ -555,7 +683,7 @@
                 : arrivedAtQuestDest
                   ? `Docked at ${questDest.portLabel} — cycle ashore (+ship/leave)`
                   : helmPreflight && !helmPreflight.ready
-                    ? `Check hold before undocking: ${helmPreflightHint} (+ship/plan ${questDest.portId})`
+                    ? `Check hold before undocking: ${helmPreflightHint}${helmOriginRestock || helmOriginBuyCargo || helmMissingMinedOre ? "" : ` (+ship/plan ${questDest.portId})`}`
                     : `Plan quest route to ${questDest.portLabel} (+ship/plan ${questDest.portId})`}
             >
               {#if questRecoverRigFirst}
@@ -563,17 +691,20 @@
               {:else if arrivedAtQuestDest}
                 <span class="qdest-tag">[QUEST ARRIVED]</span>{" "}At {questDest.portLabel} · +ship/leave{questStepTag}
               {:else}
-                <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]") : ""}
+                <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
               {/if}
             </button>
           {:else if questMining && !questMining.mineDone}
             <button
               type="button"
               class="quest-dest-chip"
-              onclick={openQuestGroundChart}
-              title="Open Ground Chart ({questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site"
+              class:warn={Boolean(helmPreExpeditionRestock)}
+              onclick={() => (helmPreExpeditionRestock ? onCmd("+ship/leave") : openQuestGroundChart())}
+              title={helmPreExpeditionRestock
+                ? `Check hold before undocking: Restock ${helmPreExpeditionRestock.commoditySlug} at ${helmPreExpeditionRestock.roomName} (+ship/leave)`
+                : `Open Ground Chart (${questMining.recommendedFamily.toUpperCase()} wash) to pick a landing site`}
             >
-              <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug} · Ground Chart{questStepTag}
+              <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
             </button>
           {/if}
           <div class="visor-btns">
@@ -705,6 +836,29 @@
               {/if}
             </span>
           </button>
+          {#if secondaryReadyHere.length > 0}
+            <button
+              type="button"
+              class="quest-hud-secondary"
+              aria-label="secondary ready turn-in"
+              onclick={() =>
+                secondaryReadyHere.length === 1
+                  ? app.quests?.openQuestDialog(secondaryReadyHere[0]!.key)
+                  : app.quests?.openLog("active")}
+              title={secondaryReadyHere.length === 1
+                ? `Ready to turn in: ${secondaryReadyHere[0]!.title}`
+                : `${secondaryReadyHere.length} quests ready to turn in here`}
+            >
+              <span class="qhud-crest">?</span>
+              <span class="qhud-sec-text">
+                {#if secondaryReadyHere.length === 1}
+                  Turn in: {secondaryReadyHere[0]!.title}
+                {:else}
+                  {secondaryReadyHere.length} ready to turn in here
+                {/if}
+              </span>
+            </button>
+          {/if}
         {:else if roomOfferMarker}
           <button
             type="button"
@@ -1320,6 +1474,37 @@
 
   .quest-hud-pill:hover {
     filter: brightness(1.12);
+  }
+
+  .quest-hud-secondary {
+    position: absolute;
+    top: 4.15rem;
+    right: 0.65rem;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: min(320px, 46%);
+    padding: 0.24rem 0.55rem;
+    border-radius: 7px;
+    border: 1px solid #34d399;
+    background: rgba(8, 36, 26, 0.92);
+    color: #bbf7d0;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  }
+
+  .quest-hud-secondary:hover {
+    filter: brightness(1.12);
+  }
+
+  .qhud-sec-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .qhud-crest {

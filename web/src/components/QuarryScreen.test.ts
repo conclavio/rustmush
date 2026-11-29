@@ -462,13 +462,14 @@ describe("QuarryScreen's side pane", () => {
     expect(focusComposer).toHaveBeenCalledWith("+ship/plan ceres");
     r2.unmount();
 
-    // 3. Mined ore stowed but 0d provisions -> [CHECK BEFORE UNDOCK] warns pilot before liftoff
+    // 3. Mined ore stowed on a surface landing pad with 0d provisions -> [CHECK BEFORE UNDOCK] + surface pad no-market note
     render(QuarryScreen, {
       props: {
         app: {
           quarry,
           quests,
           tacsim: {
+            ambient: { settledPad: true, port: "commons" },
             trade: {
               stowage: {
                 cargoKg: 1000,
@@ -486,5 +487,101 @@ describe("QuarryScreen's side pane", () => {
     const pfWarn = screen.getByLabelText("quarry return preflight");
     expect(pfWarn.textContent).toContain("[CHECK BEFORE UNDOCK]");
     expect(pfWarn.textContent).toContain("Stores 0d");
+    expect(pfWarn.textContent).toContain("Surface pad (no market) — restock at Ceres Freeport");
+  });
+
+  it("shows Step 6 pre-expedition restock warning and 1-click Restock / Step Ashore buttons on Ground Chart", () => {
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Surface scan", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", instructions: "+tv/1 mine go", checked: false, live_ready: false },
+          ],
+        },
+      ],
+    });
+    const focusComposer = vi.fn();
+
+    // 1. Ashore at Ceres with 0d provisions -> Restock Provisions (Co-op Chandlery) -> +market/list
+    const r1 = render(QuarryScreen, {
+      props: {
+        app: {
+          quarry,
+          quests,
+          tacsim: {
+            isAboardShip: false,
+            trade: {
+              venueId: "ceres",
+              stowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] },
+            },
+          },
+          focusComposer,
+          refreshQuarry: vi.fn(),
+        } as unknown as GameApp,
+      },
+    });
+    const pfAshore = screen.getByLabelText("quarry expedition preflight");
+    expect(pfAshore.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfAshore.textContent).toContain("Restock provisions at Co-op Chandlery");
+    screen.getByRole("button", { name: /Restock Provisions \(Co-op Chandlery\)/i }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+market/list");
+    r1.unmount();
+
+    // 2. Aboard ship docked at Ceres with 0d provisions -> Step Ashore (+ship/leave)
+    focusComposer.mockClear();
+    const r2 = render(QuarryScreen, {
+      props: {
+        app: {
+          quarry,
+          quests,
+          tacsim: {
+            isAboardShip: true,
+            ambient: {
+              docked: true,
+              settledPad: false,
+              port: "ceres",
+              ownStowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] },
+            },
+          },
+          focusComposer,
+          refreshQuarry: vi.fn(),
+        } as unknown as GameApp,
+      },
+    });
+    const pfAboard = screen.getByLabelText("quarry expedition preflight");
+    expect(pfAboard.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
+    screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
+    r2.unmount();
+
+    // 3. Stocked at Ceres -> [PRE-FLIGHT OK] & no restock button
+    render(QuarryScreen, {
+      props: {
+        app: {
+          quarry,
+          quests,
+          tacsim: {
+            isAboardShip: false,
+            trade: {
+              venueId: "ceres",
+              stowage: { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] },
+            },
+          },
+          focusComposer,
+          refreshQuarry: vi.fn(),
+        } as unknown as GameApp,
+      },
+    });
+    const pfOk = screen.getByLabelText("quarry expedition preflight");
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
   });
 });

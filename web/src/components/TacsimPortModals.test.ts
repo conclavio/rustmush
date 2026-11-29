@@ -2005,4 +2005,930 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(completeBtn);
     expect(onCmdReady).toHaveBeenCalledWith("+quest/finish #31=tok6");
   });
+
+  it("highlights Provisions/Propellant asks with [RESTOCK] and names the local restock desk on Step 7 at Ceres", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Fly to Stickney Yards (+ship/plan stickney) and +market/sell carbon_ore.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    const ceresZeroStores = {
+      cargoKg: 1000,
+      cargoMaxKg: 100_000,
+      cargoL: 1000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    };
+
+    // 1. At Exchange Hall (only metals ask, no provisions ask) -> names Co-op Chandlery & flags Crew Stores gauge [RESTOCK]
+    const exchApp = makeApp(quests, "trade", ceresZeroStores);
+    const rExch = render(TacsimPortModals, { props: { app: exchApp, onCmd: vi.fn() } });
+    const banner = screen.getByRole("status", { name: "active quest trade guidance" });
+    expect(banner.textContent).toContain("Top up Stores before undocking at Co-op Chandlery");
+    expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
+    rExch.unmount();
+
+    // 2. At Co-op Chandlery (provisions ask present) -> sorts Provisions to top with [RESTOCK] highlight
+    const chandApp = makeApp(quests, "trade", ceresZeroStores);
+    chandApp.tacsim.trade.asks = [
+      {
+        listingId: 101,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Metals",
+        vendorName: "Freeport",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 2000,
+        unitPriceText: "20 cr",
+        funded: true,
+      },
+      {
+        listingId: 102,
+        side: "ask",
+        goodId: "tacsim:provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Ceres Co-op",
+        venue: "ceres",
+        quantity: 50,
+        unit: "d",
+        unitPriceMinor: 1000,
+        unitPriceText: "10 cr",
+        funded: true,
+      },
+    ];
+    const { container } = render(TacsimPortModals, { props: { app: chandApp, onCmd: vi.fn() } });
+    const firstAskRow = container.querySelector(".tcol .rows .lrow");
+    expect(firstAskRow?.classList.contains("quest-match")).toBe(true);
+    expect(firstAskRow?.textContent).toContain("[RESTOCK]");
+    expect(firstAskRow?.textContent).toContain("Voyage Provisions");
+  });
+
+  it("shows Sailing Plan restock desk cue and Step Ashore (+ship/leave) handoff when aboard ship with empty stores", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Fly to Stickney Yards (+ship/plan stickney) and +market/sell carbon_ore.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 1000,
+      cargoMaxKg: 100_000,
+      cargoL: 1000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    });
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Restock provisions at Co-op Chandlery");
+
+    const leaveBtn = screen.getByRole("button", { name: "Step Ashore (+ship/leave)" });
+    await fireEvent.click(leaveBtn);
+    expect(onCmd).toHaveBeenCalledWith("+ship/leave");
+  });
+
+  it("highlights Step 6 pre-expedition [RESTOCK] banner, gauges, and asks when stores are empty at Ceres", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.trade.asks = [
+      {
+        listingId: 201,
+        side: "ask",
+        goodId: "tacsim:metals",
+        itemName: "Metals",
+        vendorName: "Freeport",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 2000,
+        unitPriceText: "20 cr",
+        funded: true,
+      },
+      {
+        listingId: 202,
+        side: "ask",
+        goodId: "tacsim:provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Co-op Chandlery",
+        venue: "ceres",
+        quantity: 40,
+        unit: "d",
+        unitPriceMinor: 1000,
+        unitPriceText: "10 cr",
+        funded: true,
+      },
+    ];
+    const { container } = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const banner = screen.getByRole("status", { name: "active quest expedition restock" });
+    expect(banner.textContent).toContain("[RESTOCK] Step 6/7");
+    expect(banner.textContent).toContain("BUY PROVISIONS");
+    expect(document.body.textContent).toContain("[RESTOCK] Crew Stores");
+    const firstAskRow = container.querySelector(".tcol .rows .lrow");
+    expect(firstAskRow?.classList.contains("quest-match")).toBe(true);
+    expect(firstAskRow?.textContent).toContain("[RESTOCK]");
+    expect(firstAskRow?.textContent).toContain("Voyage Provisions");
+  });
+
+  it("shows Step 6 pre-expedition Sailing Plan readiness strip with restock desk & Step Ashore handoff", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Restock provisions at Co-op Chandlery");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/leave");
+  });
+
+  it("guards Step 6 Vehicle Bay modal when docked at Ceres with empty stores, flips to Plan Freeport Commons when stocked, and restores Scan on surface pads", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              checked: false,
+              live_ready: false,
+            },
+            {
+              id: "sound_mineral_pocket",
+              title: "Sound pocket",
+              instructions: "Run +tv/1 sound go.",
+              checked: false,
+              live_ready: false,
+            },
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore",
+              instructions: "Run +tv/1 mine go.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    // 1. Docked at Ceres Freeport with 0d provisions -> [CHECK BEFORE UNDOCK] + Step Ashore (+ship/leave)
+    const onCmdBlocked = vi.fn();
+    const blockedApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (blockedApp.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (blockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).docked = true;
+    (blockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).settledPad = false;
+    (blockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).port = "ceres";
+    (blockedApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd: onCmdBlocked } });
+    const b1 = screen.getByRole("status", { name: "active quest rig bay guidance" });
+    expect(b1.textContent).toContain("[CHECK BEFORE UNDOCK] Step 6/7");
+    expect(screen.queryByRole("button", { name: /Scan Site/i })).toBeNull();
+    const strip1 = screen.getByLabelText("rig bay pre-flight readiness");
+    expect(strip1.textContent).toContain("Restock provisions at Co-op Chandlery");
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    expect(onCmdBlocked).toHaveBeenCalledWith("+ship/leave");
+    expect(blockedApp.tacsim.closeModal).toHaveBeenCalled();
+    v1.unmount();
+
+    // 2. Docked at Ceres Freeport with fuel & stores stocked -> [PRE-FLIGHT OK] + Plan: Freeport Commons
+    const onCmdStocked = vi.fn();
+    const stockedApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (stockedApp.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (stockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).docked = true;
+    (stockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).settledPad = false;
+    (stockedApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).port = "ceres";
+    (stockedApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v2 = render(TacsimPortModals, { props: { app: stockedApp, onCmd: onCmdStocked } });
+    const b2 = screen.getByRole("status", { name: "active quest rig bay guidance" });
+    expect(b2.textContent).toContain("[PRE-FLIGHT OK] Step 6/7");
+    const strip2 = screen.getByLabelText("rig bay pre-flight readiness");
+    expect(strip2.textContent).toContain("Sail to a Ceres landing site before launching rig");
+    await fireEvent.click(screen.getByRole("button", { name: /Plan: Freeport Commons/i }));
+    expect(onCmdStocked).toHaveBeenCalledWith("+ship/plan commons");
+    v2.unmount();
+
+    // 3. Settled on Freeport Commons surface pad -> normal Scan Site (+tv/1 scan go) CTA restored
+    const onCmdPad = vi.fn();
+    const padApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 8,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (padApp.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (padApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).docked = true;
+    (padApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).settledPad = true;
+    (padApp.tacsim.ambient as unknown as { docked: boolean; settledPad: boolean; port: string }).port = "commons";
+    (padApp.tacsim.trade as unknown as { venueId: string }).venueId = "commons";
+
+    const v3 = render(TacsimPortModals, { props: { app: padApp, onCmd: onCmdPad } });
+    expect(screen.queryByLabelText("rig bay pre-flight readiness")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /Scan Site \(\+tv\/1 scan go\)/i }));
+    expect(onCmdPad).toHaveBeenCalledWith("+tv/1 scan go");
+    v3.unmount();
+  });
+
+  it("shows live pre-flight readiness, restock desk cue, and 1-click Open Exchange in NPC Talk modal during Step 6 pre-mine", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Restock and scan a Ceres landing site",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan site", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    // 1. Talking to Rosalind right after Step 5 refit (0d provisions) -> [CHECK BEFORE UNDOCK] + Co-op Chandlery + Open Exchange button
+    const dryApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (dryApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (dryApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Belt surveyor",
+      isNpc: true,
+    };
+    (dryApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v1 = render(TacsimPortModals, { props: { app: dryApp, onCmd: vi.fn() } });
+    const status1 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status1.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(status1.textContent).toContain("→ Ceres Landing Site");
+    expect(status1.textContent).toContain("Restock provisions at Co-op Chandlery");
+    await fireEvent.click(screen.getByRole("button", { name: "Open Exchange" }));
+    expect(dryApp.tacsim.activeModal).toBe("trade");
+    v1.unmount();
+
+    // 2. Provisions stocked (10d) -> [PRE-FLIGHT OK] & Open Exchange button hidden
+    const okApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (okApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (okApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Belt surveyor",
+      isNpc: true,
+    };
+    (okApp.tacsim.trade as unknown as { venueId: string }).venueId = "ceres";
+
+    const v2 = render(TacsimPortModals, { props: { app: okApp, onCmd: vi.fn() } });
+    const status2 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status2.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(status2.textContent).not.toContain("Restock provisions");
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+    v2.unmount();
+  });
+
+  it("shows Stow/mine carbon ore recovery CTAs instead of misleading Buy carbon ore in Sailing Plan when Step 7 has 0t ore stowed", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Check +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    render(TacsimPortModals, { props: { app, onCmd } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Stow/mine carbon ore (+tv/1 recover go or +chart/ground) before undocking");
+    expect(strip.textContent).not.toContain("Buy carbon ore before undocking");
+    await fireEvent.click(screen.getByRole("button", { name: "Recover Rig (+tv/1 recover go)" }));
+    expect(onCmd).toHaveBeenCalledWith("+tv/1 recover go");
+    await fireEvent.click(screen.getByRole("button", { name: "Ground Chart (+chart/ground)" }));
+    expect(onCmd).toHaveBeenCalledWith("+chart/ground");
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+  });
+
+  it("hides phantom Open Exchange and Step Ashore buttons on a surface landing pad during Step 6 return with 0d stores", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore at a Ceres landing site",
+              instructions: "Run +tv/1 mine go and return to Ceres Freeport.",
+              room_entry: "room.c07_exchange",
+              checked: true,
+              live_ready: true,
+            },
+          ],
+        },
+      ],
+    });
+    const app = makeApp(quests, "sailing", {
+      cargoKg: 1_000,
+      cargoMaxKg: 100_000,
+      cargoL: 1_000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    });
+    (app.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = true;
+    (app.tacsim as unknown as { ambient: Record<string, unknown> }).ambient = {
+      docked: false,
+      settledPad: true,
+      port: "commons",
+    };
+    (app.tacsim.trade as unknown as { venueId: string }).venueId = "commons";
+
+    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+    const strip = screen.getByLabelText("sailing pre-flight readiness");
+    expect(strip.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(strip.textContent).toContain("Surface pad has no market — return to Ceres Freeport to restock");
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
+  });
+
+  it("surfaces a non-tracked in-room ready turn-in across Exchange and Co-op modals without dropping the tracked quest banner", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Deliver Metals to Stickney Yards",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "buy_metals",
+              title: "Buy 5t metals at Ceres Exchange and sell at Stickney Yards",
+              instructions: "Use +market/buy metals and +ship/plan stickney.",
+              room_entry: "room.c07_exchange",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+        {
+          key: "side.ceres_assay_receipt",
+          title: "Assay Receipt Delivery",
+          turn_in_name: "Broker Nadia",
+          can_finish_now: true,
+          ready_to_finish: true,
+          finish_cmd: "+quest/finish side.ceres_assay_receipt",
+          checkpoints: [],
+        },
+      ],
+    });
+    quests.trackedKey = GUIDED_TOUR_KEYS[2] ?? null;
+
+    const onCmd = vi.fn();
+    const openQuestDialog = vi.spyOn(quests, "openQuestDialog");
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+
+    // 1. Exchange modal shows BOTH tracked Step 3 trade banner AND secondary [? READY HERE] banner
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    expect(screen.getByRole("status", { name: "active quest trade guidance" })).toBeTruthy();
+    const secBanner = screen.getByRole("status", { name: "secondary quest ready to turn in" });
+    expect(secBanner.textContent).toContain("[? READY HERE]");
+    expect(secBanner.textContent).toContain("Assay Receipt Delivery");
+    expect(secBanner.textContent).toContain("Broker Nadia");
+    await fireEvent.click(screen.getByRole("button", { name: "Turn In Now (?)" }));
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish side.ceres_assay_receipt");
+    r1.unmount();
+
+    // 2. Co-op modal (where Step 3 has no banner) falls back to secondary [QUEST READY] without borrowing Step 3/7 tag
+    onCmd.mockClear();
+    const coopApp = makeApp(quests, "coop");
+    const r2 = render(TacsimPortModals, { props: { app: coopApp, onCmd } });
+    const coopReady = screen.getByRole("status", { name: "active quest coop ready to turn in" });
+    expect(coopReady.textContent).toContain("[QUEST READY]");
+    expect(coopReady.textContent).toContain("Assay Receipt Delivery");
+    expect(coopReady.textContent).not.toContain("Step 3/7");
+    await fireEvent.click(screen.getByRole("button", { name: "Open Quest Dialog" }));
+    expect(openQuestDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
+    r2.unmount();
+  });
+
+  it("shows 1-click Clear Hold at Exchange and Refit Dray-P actions inside Ilse's NPC Talk modal during Step 5", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[4],
+          title: "Refit to a Dray-P Prospector",
+          giver_id: "#18",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c05_registry",
+          next_step: "Empty cargo & provisions, then run +coop/refit prospector",
+          checkpoints: [
+            {
+              id: "refit_dray_prospector",
+              title: "Refit hull to Dray-P Prospector",
+              instructions: "Run +coop/refit prospector at Ceres Registry.",
+              room_entry: "room.c05_registry",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    // 1. With 10d provisions still stowed -> [REFIT CHECK] + Clear Hold at Exchange button opens Exchange
+    const onCmd = vi.fn();
+    const blockedApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (blockedApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (blockedApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd } });
+    const status1 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status1.textContent).toContain("[REFIT CHECK]");
+    expect(status1.textContent).toContain("Stores 10d");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear Hold at Exchange" }));
+    expect(blockedApp.tacsim.activeModal).toBe("trade");
+    r1.unmount();
+
+    // 2. Once cargo & stores are empty -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
+    const readyApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (readyApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (readyApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+
+    const r2 = render(TacsimPortModals, { props: { app: readyApp, onCmd } });
+    const status2 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status2.textContent).toContain("[READY]");
+    expect(status2.textContent).toContain("Stores empty");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Refit Dray-P (+coop/refit prospector)" }),
+    );
+    expect(onCmd).toHaveBeenCalledWith("+coop/refit prospector");
+    r2.unmount();
+  });
+
+  it("shows 1-click Co-op, Exchange buy/sell, and Sailing Plan actions in NPC Talk modal across Steps 1, 3, and 7", async () => {
+    const onCmd = vi.fn();
+
+    // 1. Step 1 (Ilse): Open Co-op Desk (+coop) jumps straight to Co-op modal
+    const q1 = new QuestsStore();
+    q1.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[0],
+          title: "First Papers at the Registry",
+          giver_id: "#12",
+          giver_name: "Maren Halvorsen",
+          turn_in_id: "#18",
+          turn_in_name: "Ilse Oduya-Brandt",
+          next_room_entry: "room.c05_registry",
+          next_step: "Enroll with +coop/enroll <ship name>",
+          checkpoints: [
+            {
+              id: "enroll_coop",
+              title: "Enroll in the Belt Co-op at the Registry & Co-op Desk",
+              instructions: "Type +coop then +coop/enroll <ship name>.",
+              room_entry: "room.c05_registry",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app1 = makeApp(q1, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 0,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app1.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app1.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+    const r1 = render(TacsimPortModals, { props: { app: app1, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Open Co-op Desk (+coop)" }));
+    expect(app1.tacsim.activeModal).toBe("coop");
+    r1.unmount();
+
+    // 2. Step 3 at Ceres with 0t metals -> Open Exchange; with 5t metals + fuel + stores -> Sailing Plan -> Stickney Yards
+    const q3 = new QuestsStore();
+    q3.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          giver_id: "#18",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#44",
+          turn_in_name: "Jonas Achterberg-Nkemelu",
+          next_room_entry: "room.p07_receiving",
+          next_step: "Buy 5t metals at Ceres and deliver to Stickney Yards",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+              instructions: "Buy 5t metals (+market/list) and sail with +ship/plan stickney.",
+              room_entry: "room.p07_receiving",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app3Buy = makeApp(q3, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app3Buy.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app3Buy.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+    const r2 = render(TacsimPortModals, { props: { app: app3Buy, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Open Exchange" }));
+    expect(app3Buy.tacsim.activeModal).toBe("trade");
+    r2.unmount();
+
+    const app3Sail = makeApp(q3, "rig", {
+      cargoKg: 5_000,
+      cargoMaxKg: 100_000,
+      cargoL: 5_000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    });
+    (app3Sail.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app3Sail.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+    const r3 = render(TacsimPortModals, { props: { app: app3Sail, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Sailing Plan → Stickney Yards" }));
+    expect(app3Sail.tacsim.activeModal).toBe("sailing");
+    expect(app3Sail.tacsim.selectedDestination).toBe("stickney");
+    r3.unmount();
+
+    // 3. Step 3 arrived at Stickney Yards talking to Jonas with 5t metals -> Sell at Exchange (no bogus pre-flight check)
+    const app3Sell = makeApp(q3, "rig", {
+      cargoKg: 5_000,
+      cargoMaxKg: 100_000,
+      cargoL: 5_000,
+      cargoMaxL: 120_000,
+      propellantKg: 2_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    });
+    (app3Sell.tacsim.trade as unknown as { venueId: string; venueLabel: string; portName: string }).venueId = "stickney";
+    (app3Sell.tacsim.trade as unknown as { venueLabel: string }).venueLabel = "Stickney Yards";
+    (app3Sell.tacsim.trade as unknown as { portName: string }).portName = "Stickney Yards";
+    (app3Sell.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app3Sell.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#44",
+      name: "Jonas Achterberg-Nkemelu",
+      bio: "Kasei Receiving",
+      isNpc: true,
+    };
+    const r4 = render(TacsimPortModals, { props: { app: app3Sell, onCmd } });
+    const statusSell = screen.getByRole("status", { name: "npc quest status" });
+    expect(statusSell.textContent).not.toContain("[CHECK BEFORE UNDOCK]");
+    await fireEvent.click(screen.getByRole("button", { name: "Sell at Exchange" }));
+    expect(app3Sell.tacsim.activeModal).toBe("trade");
+    r4.unmount();
+
+    // 4. Step 7 at Ceres missing mined carbon_ore -> never shows phantom Open Exchange; once stowed -> Sailing Plan -> Stickney Yards
+    const q7 = new QuestsStore();
+    q7.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Mined Ore to Stickney Yards",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#55",
+          turn_in_name: "Wren Castillo-Haugen",
+          next_room_entry: "room.p11_service",
+          next_step: "Sell 1t carbon_ore at Stickney Yards",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1 tonne of carbon_ore at Stickney Yards",
+              instructions: "Fly to Stickney Yards (+ship/plan stickney) and sell 1t carbon_ore (+market/sell).",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const app7Empty = makeApp(q7, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (app7Empty.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app7Empty.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator surveyor",
+      isNpc: true,
+    };
+    const r5 = render(TacsimPortModals, { props: { app: app7Empty, onCmd } });
+    expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sailing Plan/ })).toBeNull();
+    r5.unmount();
+
+    const app7Ready = makeApp(q7, "rig", {
+      cargoKg: 1_000,
+      cargoMaxKg: 100_000,
+      cargoL: 1_000,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    });
+    (app7Ready.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (app7Ready.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator surveyor",
+      isNpc: true,
+    };
+    const r6 = render(TacsimPortModals, { props: { app: app7Ready, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Sailing Plan → Stickney Yards" }));
+    expect(app7Ready.tacsim.activeModal).toBe("sailing");
+    expect(app7Ready.tacsim.selectedDestination).toBe("stickney");
+    r6.unmount();
+  });
 });

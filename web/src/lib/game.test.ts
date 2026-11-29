@@ -3700,5 +3700,208 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     );
     expect(nextPlanEntry?.label).toContain("Next: Plan Stickney Yards [Step 3/7]");
     expect(nextPlanEntry?.detail).toContain("[PRE-FLIGHT OK]");
+    expect(nextPlanEntry?.questTone).toBe("ready");
+  });
+
+  it("guards Command Palette against premature Step 6 +quest/finish while 0t mined ore is stowed", () => {
+    const { app } = boot();
+    const ownStowage = {
+      cargoKg: 0,
+      propellantKg: 10_000,
+      provisionsCrewDays: 10,
+      cargoLines: [] as Array<{ good: string; label: string; qty: number }>,
+    };
+    app.tacsim.ambient = {
+      docked: true,
+      port: "ceres",
+      settledPad: false,
+      ownStowage,
+      stowage: null,
+    } as unknown as typeof app.tacsim.ambient;
+
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+          title: "Scan, Sound, and Mine a Landing Site",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c07_exchange",
+          next_step: "Recover rig and report back",
+          ready_to_finish: true,
+          can_finish_now: true,
+          turn_in_here: true,
+          finish_cmd: "+quest/finish #31=tok6",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    // 1. 0t carbon_ore stowed -> suppresses +quest/finish and promotes crimson +tv/1 recover go
+    app.paletteQuery("/quest");
+    expect(app.paletteEntries.some((e) => e.insert === "+quest/finish #31=tok6")).toBe(false);
+    const recRow = app.paletteEntries.find((e) => e.insert === "+tv/1 recover go");
+    expect(recRow).toBeTruthy();
+    expect(recRow?.label).toContain("[!] Recover Rig First [RECOVER RIG FIRST] [Step 6/7]");
+    expect(recRow?.questTone).toBe("recover");
+    const activeRow = app.paletteEntries.find((e) => e.questAction?.kind === "active");
+    expect(activeRow?.label).not.toMatch(/^\[\?\]/);
+    expect(activeRow?.detail).toContain("[RECOVER RIG FIRST]");
+    expect(activeRow?.questTone).toBe("recover");
+
+    // 2. Rig recovered (1t carbon_ore stowed) -> emerald +quest/finish #31=tok6 resumes
+    ownStowage.cargoKg = 1000;
+    ownStowage.cargoLines = [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }];
+    app.paletteQuery("/quest");
+    const finRow = app.paletteEntries.find((e) => e.insert === "+quest/finish #31=tok6");
+    expect(finRow).toBeTruthy();
+    expect(finRow?.label).toContain("[?] Complete: Scan, Sound, and Mine a Landing Site [Step 6/7]");
+    expect(finRow?.questTone).toBe("ready");
+    expect(app.paletteEntries.some((e) => e.insert === "+tv/1 recover go")).toBe(false);
+  });
+
+  it("defers Step 6 ready milestone until 1t carbon_ore is stowed and guards Exchange Hall arrival toast", () => {
+    const { app, ws } = boot(["tacsim.quests", "port.trade"]);
+
+    // 1. Hydrate with Step 6 active (not yet mined) and empty hold
+    ws.deliver(
+      panel(10, "port.trade", "keyframe", {
+        enabled: true,
+        venue: "ceres",
+        listings: [],
+        ship: {
+          hull_id: "#99",
+          stowage: {
+            cargo_kg: 0,
+            cargo_limit_kg: 100000,
+            tank_kg: 10000,
+            tank_limit_kg: 80000,
+            stores_days: 10,
+            stores_limit_days: 120,
+            items: [],
+          },
+        },
+      }),
+    );
+    ws.deliver(
+      panel(11, "tacsim.quests", "keyframe", {
+        schema: 1,
+        active: [
+          {
+            key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+            title: "Scan, Sound, and Mine a Landing Site",
+            turn_in_name: "Rosalind Qureshi-Mbeki",
+            next_room_entry: "room.c07_exchange",
+            next_room_name: "Exchange Hall",
+            next_step: "Mine 1t carbon_ore",
+            ready_to_finish: false,
+            can_finish_now: false,
+            checkpoints: [
+              { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+              { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+              { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: false, live_ready: false },
+            ],
+          },
+        ],
+        available: [],
+        completed: [],
+      }),
+    );
+    expect(app.notifications.list.filter((n) => n.category === "quest")).toHaveLength(0);
+
+    // 2. Server marks mine_carbon_ore + ready_to_finish while 0t ore stowed -> warn Recover Rig toast, NOT Ready to Turn In
+    ws.deliver(
+      panel(12, "tacsim.quests", "keyframe", {
+        schema: 1,
+        active: [
+          {
+            key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+            title: "Scan, Sound, and Mine a Landing Site",
+            turn_in_name: "Rosalind Qureshi-Mbeki",
+            next_room_entry: "room.c07_exchange",
+            next_room_name: "Exchange Hall",
+            next_step: "Recover rig and report back",
+            ready_to_finish: true,
+            can_finish_now: true,
+            checkpoints: [
+              { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+              { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+              { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true },
+            ],
+          },
+        ],
+        available: [],
+        completed: [],
+      }),
+    );
+    const afterMine = app.notifications.list.filter((n) => n.category === "quest");
+    expect(afterMine).toHaveLength(1);
+    expect(afterMine[0]?.severity).toBe("warn");
+    expect(afterMine[0]?.text[0]?.text).toContain("Recover Rig First [!] [Step 6/7]");
+    expect(afterMine[0]?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
+
+    // 3. Walking into Exchange Hall while 0t ore stowed must emit Recover Rig Here, NOT Quest Turn-In Here
+    ws.deliver(
+      env(13, {
+        t: "room",
+        d: {
+          id: "#10",
+          name: "Registry & Co-op Desk",
+          desc: [{ text: "Registry." }],
+          exits: [],
+          contents: [],
+          ambient: { atlas: { pack: "neighborhood.ceres_freeport", entry: "room.c05_registry" } },
+        },
+      } as OutputEvent),
+    );
+    ws.deliver(
+      env(14, {
+        t: "room",
+        d: {
+          id: "#12",
+          name: "Exchange Hall",
+          desc: [{ text: "Exchange." }],
+          exits: [],
+          contents: [],
+          ambient: { atlas: { pack: "neighborhood.ceres_freeport", entry: "room.c07_exchange" } },
+        },
+      } as OutputEvent),
+    );
+    const arrivalToast = app.notifications.list.find(
+      (n) => n.category === "quest" && n.text[0]?.text.includes("Exchange Hall"),
+    );
+    expect(arrivalToast?.text[0]?.text).toBe("Recover Rig Here [Step 6/7]: Exchange Hall (+tv/1 recover go)");
+    expect(arrivalToast?.action).toEqual({ label: "Recover Rig", prefill: "+tv/1 recover go" });
+
+    // 4. Live port.trade stowage delivers 1t carbon_ore -> immediately fires deferred Ready to Turn In [?]
+    ws.deliver(
+      panel(15, "port.trade", "keyframe", {
+        enabled: true,
+        venue: "ceres",
+        listings: [],
+        ship: {
+          hull_id: "#99",
+          stowage: {
+            cargo_kg: 1000,
+            cargo_limit_kg: 100000,
+            tank_kg: 10000,
+            tank_limit_kg: 80000,
+            stores_days: 10,
+            stores_limit_days: 120,
+            items: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+          },
+        },
+      }),
+    );
+    const readyToast = app.notifications.list[0];
+    expect(readyToast?.text[0]?.text).toBe(
+      "Ready to Turn In [?] [Step 6/7]: Scan, Sound, and Mine a Landing Site → Rosalind Qureshi-Mbeki (Exchange Hall)",
+    );
   });
 });

@@ -105,7 +105,7 @@ export class NotificationStore {
 
   /** Surface a post-hydration quest milestone in the unified toast tray. */
   fromQuestMilestone(
-    kind: "accepted" | "checkpoint" | "ready" | "completed" | "abandoned",
+    kind: "accepted" | "checkpoint" | "recover_rig" | "ready" | "completed" | "abandoned",
     title: string,
     ts: number,
     opts?: {
@@ -131,28 +131,32 @@ export class NotificationStore {
           : nextStepHint
             ? `Quest Completed${stepTag}: ${label} · ${nextStepHint}`
             : `Quest Completed${stepTag}: ${label}`
-        : kind === "ready"
-          ? turnInHint
-            ? `Ready to Turn In [?]${stepTag}: ${label} → ${turnInHint}`
-            : `Ready to Turn In [?]${stepTag}: ${label}`
-          : kind === "checkpoint"
-            ? detail
-              ? `Objective Complete${stepTag}: ${detail}`
-              : `Objective Updated${stepTag}: ${label}`
-            : kind === "abandoned"
-              ? restartHint
-                ? `Quest Abandoned${stepTag} (restart with ${restartHint}): ${label}`
-                : opts?.restartable
-                  ? `Quest Abandoned${stepTag} (restartable anytime): ${label}`
-                  : `Quest Abandoned${stepTag}: ${label}`
-              : `Quest Accepted${stepTag}: ${label}`;
+        : kind === "recover_rig"
+          ? `Recover Rig First [!]${stepTag}: ${label} (${detail || "+tv/1 recover go"})`
+          : kind === "ready"
+            ? turnInHint
+              ? `Ready to Turn In [?]${stepTag}: ${label} → ${turnInHint}`
+              : `Ready to Turn In [?]${stepTag}: ${label}`
+            : kind === "checkpoint"
+              ? detail
+                ? `Objective Complete${stepTag}: ${detail}`
+                : `Objective Updated${stepTag}: ${label}`
+              : kind === "abandoned"
+                ? restartHint
+                  ? `Quest Abandoned${stepTag} (restart with ${restartHint}): ${label}`
+                  : opts?.restartable
+                    ? `Quest Abandoned${stepTag} (restartable anytime): ${label}`
+                    : `Quest Abandoned${stepTag}: ${label}`
+                : `Quest Accepted${stepTag}: ${label}`;
     const action =
       kind === "completed" && opts?.tourAllDone
         ? { label: "Jobs Board", prefill: "+market/jobs" }
-        : { label: "Quests", prefill: "/quests" };
+        : kind === "recover_rig"
+          ? { label: "Recover Rig", prefill: "+tv/1 recover go" }
+          : { label: "Quests", prefill: "/quests" };
     return this.add({
       serverId: this.#nextQuestNoticeId--,
-      severity: "info",
+      severity: kind === "recover_rig" ? "warn" : "info",
       category: "quest",
       text: [{ text, tag: null }],
       action,

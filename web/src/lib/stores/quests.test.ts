@@ -7,6 +7,7 @@ import {
   evaluateRefitHoldReadiness,
   evaluateSailingPreflightReadiness,
   extractActiveTradeNeeds,
+  extractQuestSuggestedAction,
   extractSurfaceMiningPrepActions,
   formatQuestHoldReadinessSummary,
   GUIDED_TOUR_KEYS,
@@ -16,7 +17,10 @@ import {
   needsSurfaceExpeditionBoarding,
   parseQuestMarkers,
   resolveContextualTradeNeed,
+  resolveOriginPortRestockNeed,
+  resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
+  resolveStowageObjectiveRoom,
   sortRoomQuestMarkers,
 } from "./quests.svelte";
 
@@ -662,6 +666,7 @@ describe("QuestsStore", () => {
       provisionsDays: 0,
       provisionsOk: false,
       cargoRequired: true,
+      cargoNeedsBuy: true,
       cargoLabel: "metals",
       cargoQty: 3,
       cargoTarget: 5,
@@ -1528,5 +1533,392 @@ describe("QuestsStore", () => {
         tourAllDone: true,
       },
     ]);
+  });
+
+  it("routes Step 7 & Step 4 origin-port restock to canonical provisions/propellant desks until stocked, never at destination", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell 1t carbon_ore at Stickney Yards",
+              instructions: "Stock provisions and propellant, check +ship/plan stickney, and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const oreOnly = {
+      cargoKg: 1000,
+      propellantKg: 10_000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+    const noFuel = {
+      cargoKg: 1000,
+      propellantKg: 0,
+      provisionsCrewDays: 10,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+    const fullyStocked = {
+      cargoKg: 1000,
+      propellantKg: 10_000,
+      provisionsCrewDays: 10,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+
+    // At Ceres with 1t carbon_ore & 0d provisions -> routes to Co-op Chandlery & suggests Stock Provisions
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, oreOnly, "ceres")).toMatchObject({
+      commoditySlug: "provisions",
+      roomEntry: "room.c08_chandlery",
+      roomName: "Co-op Chandlery",
+    });
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, oreOnly, "ceres")).toBe(
+      "room.c08_chandlery",
+    );
+    expect(extractQuestSuggestedAction(store.trackedQuest, oreOnly, "ceres")).toEqual({
+      label: "Stock Provisions (+market/list)",
+      command: "+market/list",
+    });
+
+    // Provisions stocked, propellant 0 -> routes to Exchange Hall & suggests Stock Propellant
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, noFuel, "ceres")).toBe(
+      "room.c07_exchange",
+    );
+    expect(extractQuestSuggestedAction(store.trackedQuest, noFuel, "ceres")).toEqual({
+      label: "Stock Propellant (+market/list)",
+      command: "+market/list",
+    });
+
+    // Both stocked -> null (flips cleanly to Berth Gallery + Plan Stickney Yards)
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, fullyStocked, "ceres")).toBeNull();
+    expect(extractQuestSuggestedAction(store.trackedQuest, fullyStocked, "ceres")).toEqual({
+      label: "Plan Stickney Yards",
+      command: "+ship/plan stickney",
+    });
+
+    // Already docked at destination Stickney -> NEVER interrupts selling even if stores hit 0d on arrival
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, oreOnly, "stickney")).toBeNull();
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, oreOnly, "stickney")).toBeNull();
+
+    // Step 4 at Stickney with 2t industrial_parts stowed & 0d provisions -> routes to Yard Commissary (room.p09_commissary)
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[3],
+          title: "A Return Load for Ceres",
+          next_room_entry: "room.c08_chandlery",
+          checkpoints: [
+            {
+              id: "return_industrial_parts",
+              title: "Haul 2t industrial_parts back to Ceres",
+              instructions: "Buy 2t industrial_parts at Stickney, check +ship/plan ceres, sell at Ceres.",
+              room_entry: "room.c08_chandlery",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const partsNoStores = {
+      cargoKg: 2000,
+      propellantKg: 10_000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:industrial_parts", label: "Industrial Parts", qty: 2 }],
+    };
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, partsNoStores, "stickney")).toBe(
+      "room.p09_commissary",
+    );
+    const partsNoFuel = { ...partsNoStores, provisionsCrewDays: 10, propellantKg: 0 };
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, partsNoFuel, "stickney")).toBe(
+      "room.p08_exchange",
+    );
+
+    // Aboard ship docked at Stickney (origin port) with 2t industrial_parts & 0d stores or 0t fuel -> airlock (+ship/leave)
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsNoStores),
+    ).toBe("airlock");
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsNoFuel),
+    ).toBe("airlock");
+    // Unrelated port (Deimos) or settled surface pad -> bridge
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "deimos", false, null, partsNoStores),
+    ).toBe("bridge");
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", true, null, partsNoStores),
+    ).toBe("bridge");
+    // Once fuel & stores are stocked -> flips cleanly to bridge!
+    const partsReady = { ...partsNoStores, provisionsCrewDays: 10, propellantKg: 10_000 };
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "stickney", false, null, partsReady),
+    ).toBe("bridge");
+  });
+
+  it("guides Step 6 pre-expedition restock at Ceres after Step 5 refit (wayfinding, boarding, airlock & suggested CTA)", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "scan_landing_site",
+              title: "Complete a surface scan at a Ceres landing site",
+              instructions: "Run +tv/1 scan go.",
+              room_entry: "room.c07_exchange",
+              checked: false,
+              live_ready: false,
+            },
+            {
+              id: "mine_carbon_ore",
+              title: "Mine 1t carbon_ore",
+              instructions: "Run +tv/1 mine go.",
+              room_entry: "room.c07_exchange",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const dryStores = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] };
+    const dryFuel = { cargoKg: 0, propellantKg: 0, provisionsCrewDays: 10, cargoLines: [] };
+    const stocked = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+
+    // 1. Just refitted in Step 5 (0d stores at Ceres) -> routes to Co-op Chandlery, defers boarding, airlock if aboard
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, dryStores, "ceres")).toMatchObject({
+      commoditySlug: "provisions",
+      roomEntry: "room.c08_chandlery",
+      roomName: "Co-op Chandlery",
+    });
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, dryStores, "ceres")).toBe(
+      "room.c08_chandlery",
+    );
+    expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey, dryStores, "ceres")).toBe(false);
+    expect(extractQuestSuggestedAction(store.trackedQuest, dryStores, "ceres")).toEqual({
+      label: "Stock Provisions (+market/list)",
+      command: "+market/list",
+    });
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, dryStores),
+    ).toBe("airlock");
+
+    // 2. Dry propellant at Ceres -> routes to Exchange Hall & suggests Stock Propellant
+    expect(resolveStowageObjectiveRoom(store.active, store.trackedKey, dryFuel, "ceres")).toBe(
+      "room.c07_exchange",
+    );
+    expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey, dryFuel, "ceres")).toBe(false);
+    expect(extractQuestSuggestedAction(store.trackedQuest, dryFuel, "ceres")).toEqual({
+      label: "Stock Propellant (+market/list)",
+      command: "+market/list",
+    });
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, dryFuel),
+    ).toBe("airlock");
+
+    // 3. On a surface landing site (commons / settledPad) -> never interrupts mining even if stores hit 0
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, dryStores, "commons")).toBeNull();
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", true, null, dryStores),
+    ).toBe("bay");
+
+    // 4. Stocked at Ceres -> flips cleanly back to Berth Gallery boarding, Bridge & Scan Site
+    expect(resolveOriginPortRestockNeed(store.active, store.trackedKey, stocked, "ceres")).toBeNull();
+    expect(needsSurfaceExpeditionBoarding(store.active, store.trackedKey, stocked, "ceres")).toBe(true);
+    expect(extractQuestSuggestedAction(store.trackedQuest, stocked, "ceres")).toEqual({
+      label: "Scan Site",
+      command: "+tv/1 scan go",
+    });
+    expect(
+      resolveQuestShipTargetCompartment(store.active, store.trackedKey, "ceres", false, null, stocked),
+    ).toBe("bridge");
+  });
+
+  it("guards between-steps cross-port nextGuidedOffer transits with origin restock desks and airlock routing", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({ key, title: `Step ${i + 1}` })),
+      active: [],
+      available: [],
+    });
+    const next = store.nextGuidedOffer;
+    expect(next?.step).toBe(4);
+    expect(next?.giverRoomEntry).toBe("room.p07_receiving");
+
+    const dryStores = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 0, cargoLines: [] };
+    const dryFuel = { cargoKg: 0, propellantKg: 0, provisionsCrewDays: 10, cargoLines: [] };
+    const stocked = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+
+    // 1. At Ceres needing to sail to Stickney for Step 4 with 0d stores -> Co-op Chandlery & airlock
+    expect(resolveOriginPortRestockNeed([], null, dryStores, "ceres", next)).toMatchObject({
+      commoditySlug: "provisions",
+      roomEntry: "room.c08_chandlery",
+      roomName: "Co-op Chandlery",
+    });
+    expect(resolveStowageObjectiveRoom([], null, dryStores, "ceres", next)).toBe("room.c08_chandlery");
+    expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, dryStores)).toBe("airlock");
+
+    // 2. Dry fuel at Ceres -> Exchange Hall & airlock
+    expect(resolveStowageObjectiveRoom([], null, dryFuel, "ceres", next)).toBe("room.c07_exchange");
+    expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, dryFuel)).toBe("airlock");
+
+    // 3. Already at Stickney (giver's port) -> no restock needed; aboard still routes to airlock to meet Jonas
+    expect(resolveOriginPortRestockNeed([], null, dryStores, "stickney", next)).toBeNull();
+    expect(resolveStowageObjectiveRoom([], null, dryStores, "stickney", next)).toBeNull();
+    expect(resolveQuestShipTargetCompartment([], null, "stickney", false, next, dryStores)).toBe("airlock");
+
+    // 4. Stocked at Ceres -> no restock needed; aboard routes cleanly to bridge
+    expect(resolveOriginPortRestockNeed([], null, stocked, "ceres", next)).toBeNull();
+    expect(resolveQuestShipTargetCompartment([], null, "ceres", false, next, stocked)).toBe("bridge");
+  });
+
+  it("guards Step 7 sell-only carbon_ore delivery when 0t ore is stowed instead of suggesting premature Stickney departure", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[6],
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell at least 1 tonne of carbon ore at Stickney Yards",
+              instructions: "Check +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    const emptyHold = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 10, cargoLines: [] };
+    const oreStowed = {
+      cargoKg: 1000,
+      propellantKg: 12_000,
+      provisionsCrewDays: 10,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }],
+    };
+
+    expect(extractQuestSuggestedAction(store.trackedQuest, emptyHold, "ceres")).toEqual({
+      label: "Recover Rig / Load Ore (+tv/1 recover go)",
+      command: "+tv/1 recover go",
+    });
+    expect(extractQuestSuggestedAction(store.trackedQuest, oreStowed, "ceres")).toEqual({
+      label: "Plan Stickney Yards",
+      command: "+ship/plan stickney",
+    });
+    // Already arrived at Stickney Yards with 1t carbon_ore -> Sell Cargo (+market/list), no stale departure preflight
+    expect(extractQuestSuggestedAction(store.trackedQuest, oreStowed, "stickney")).toEqual({
+      label: "Sell Cargo (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)).toBeNull();
+  });
+
+  it("switches suggested action to Sell Cargo and suppresses departure preflight once docked at the destination station", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+              instructions: "Buy 5t metals, +ship/plan stickney, then +market/sell at Stickney.",
+              room_entry: "room.p07_receiving",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const metalsStowed = {
+      cargoKg: 5000,
+      propellantKg: 2000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
+    };
+    // Still at origin (Ceres) with 0d provisions -> Stock Provisions + preflight points to Stickney
+    expect(extractQuestSuggestedAction(store.trackedQuest, metalsStowed, "ceres")).toEqual({
+      label: "Stock Provisions (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)?.portId).toBe(
+      "stickney",
+    );
+    // Arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+    expect(extractQuestSuggestedAction(store.trackedQuest, metalsStowed, "stickney")).toEqual({
+      label: "Sell Cargo (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)).toBeNull();
+
+    // Step 4 return haul (industrial_parts Stickney -> Ceres):
+    // Still at Stickney with 2t industrial_parts + fuel/stores -> Plan Ceres Freeport + preflight to Ceres
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[3],
+          title: "A Return Load for Ceres",
+          next_room_entry: "room.c08_chandlery",
+          checkpoints: [
+            {
+              id: "return_industrial_parts",
+              title: "Haul 2 tonnes of industrial parts from Stickney back to Ceres",
+              instructions: "Buy 2t industrial_parts, +ship/plan ceres, then +market/sell at Ceres.",
+              room_entry: "room.c08_chandlery",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const partsStowed = {
+      cargoKg: 2000,
+      propellantKg: 10_000,
+      provisionsCrewDays: 5,
+      cargoLines: [{ good: "tacsim:industrial_parts", label: "Industrial Parts", qty: 2 }],
+    };
+    expect(extractQuestSuggestedAction(store.trackedQuest, partsStowed, "stickney")).toEqual({
+      label: "Plan Ceres Freeport",
+      command: "+ship/plan ceres",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)?.portId).toBe(
+      "ceres",
+    );
+    // Back at Ceres Freeport -> Sell Cargo (+market/list), no stale departure preflight
+    expect(extractQuestSuggestedAction(store.trackedQuest, partsStowed, "ceres")).toEqual({
+      label: "Sell Cargo (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)).toBeNull();
   });
 });

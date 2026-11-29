@@ -8,7 +8,6 @@
     GUIDED_TOUR_KEYS,
     evaluateCheckpointLiveBadge,
     evaluateSailingPreflightReadiness,
-    extractActiveDestinationPort,
     extractActiveSurfaceMiningStatus,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
@@ -18,6 +17,8 @@
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveNextGuidedOfferDestination,
+    resolveOriginPortRestockNeed,
+    resolveQuestPreflightDestination,
     resolveQuestShipTargetCompartment,
     resolveStowageObjectiveRoom,
   } from "$lib/stores/quests.svelte";
@@ -50,9 +51,19 @@
       : null,
   );
   const extraOfferCount = $derived(Math.max(0, q.available.length - 1));
+  const liveStowage = $derived(
+    app.tacsim?.ambient?.ownStowage ??
+      app.tacsim?.ambient?.stowage ??
+      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
+  );
   const otherReadyHere = $derived(
     tracked
-      ? q.active.filter((item) => item.key !== tracked.key && item.canFinishNow)
+      ? q.active.filter(
+          (item) =>
+            item.key !== tracked.key &&
+            item.canFinishNow &&
+            formatQuestHoldReadinessSummary(item, liveStowage)?.tag !== "[RECOVER RIG FIRST]",
+        )
       : [],
   );
   const nextOffer = $derived(q.nextGuidedOffer);
@@ -69,24 +80,33 @@
       ? resolveNextGuidedOfferDestination(nextOffer, currentPort)
       : null,
   );
+  const nextOfferPreflight = $derived(
+    nextOfferDest && liveStowage && !app.tacsim?.ambient?.settledPad
+      ? evaluateSailingPreflightReadiness(nextOfferDest, null, liveStowage)
+      : null,
+  );
+  const nextOfferRestockNeed = $derived(
+    nextOffer && nextOfferPreflight && !nextOfferPreflight.ready
+      ? resolveOriginPortRestockNeed([], null, liveStowage, currentPort, nextOffer)
+      : null,
+  );
   const doneCount = $derived(
     tracked ? tracked.checkpoints.filter((cp) => cp.checked).length : 0,
   );
   const trackedIndex = $derived(
     tracked ? Math.max(0, q.active.findIndex((item) => item.key === tracked.key)) : 0,
   );
-  const liveStowage = $derived(
-    app.tacsim?.ambient?.ownStowage ??
-      app.tacsim?.ambient?.stowage ??
-      (app.tacsim?.trade?.hullId ? app.tacsim.trade.stowage : null),
-  );
-  const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage));
+  const suggested = $derived(extractQuestSuggestedAction(tracked, liveStowage, currentPort));
   const holdReadiness = $derived(
     tracked ? formatQuestHoldReadinessSummary(tracked, liveStowage) : null,
   );
   const needsRigRecovery = $derived(holdReadiness?.tag === "[RECOVER RIG FIRST]");
   const trackedDest = $derived(
-    tracked ? extractActiveDestinationPort([tracked], tracked.key) : null,
+    resolveQuestPreflightDestination(
+      tracked,
+      currentPort,
+      Boolean(app.tacsim?.ambient?.settledPad),
+    ),
   );
   const trackedPreflight = $derived(
     tracked && trackedDest && holdReadiness?.tag !== "[RECOVER RIG FIRST]"
@@ -97,13 +117,17 @@
         )
       : null,
   );
+  const trackedRestockNeed = $derived(
+    tracked && trackedPreflight && !trackedPreflight.ready
+      ? resolveOriginPortRestockNeed([tracked], tracked.key, liveStowage, currentPort)
+      : null,
+  );
   const trackedMining = $derived(
     tracked ? extractActiveSurfaceMiningStatus([tracked], tracked.key) : null,
   );
   const trackedMiningPrep = $derived(
     tracked &&
-      !tracked.canFinishNow &&
-      (!tracked.readyToFinish || needsRigRecovery) &&
+      ((!tracked.canFinishNow && !tracked.readyToFinish) || needsRigRecovery) &&
       !(trackedMining?.mineDone && holdReadiness?.tag === "[ORE HOLD READY]")
       ? extractSurfaceMiningPrepActions(trackedMining)
       : [],
@@ -120,9 +144,14 @@
           tacsim.ambient?.docked && !settledPad
             ? normalizePortVenueTarget(tacsim.ambient?.port ?? tacsim.trade?.hullPort)
             : null;
-        const targetPort = inferStationPortFromRoomEntry(nextOffer.giverRoomEntry);
-        const targetComp =
-          dockedPortId && targetPort && dockedPortId === targetPort ? "airlock" : "bridge";
+        const targetComp = resolveQuestShipTargetCompartment(
+          q.active,
+          q.trackedKey,
+          dockedPortId,
+          settledPad,
+          nextOffer,
+          liveStowage,
+        );
         const currentComp =
           (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverShipCompartment;
         return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
@@ -132,7 +161,7 @@
       return computeNextQuestExitBreadcrumb(
         tacsim.stationPack,
         currentEntry,
-        nextOffer.giverRoomEntry,
+        nextOfferRestockNeed?.roomEntry ?? nextOffer.giverRoomEntry,
       );
     }
     if (tacsim.isAboardShip) {
@@ -155,14 +184,19 @@
       return computeShipQuestBreadcrumb(tacsim.shipTemplate, currentComp, targetComp);
     }
     const targetEntry =
-      resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage) ||
+      resolveStowageObjectiveRoom(q.active, q.trackedKey, liveStowage, currentPort) ||
       tracked.nextRoomEntry ||
       tracked.checkpoints.find((c) => !c.checked && !c.liveReady && c.roomEntry)?.roomEntry ||
       null;
     const currentEntry =
       (tacsim.view3dOpen ? tacsim.physicalLocationKey : null) ?? tacsim.serverStationRoomEntry;
     const needsOriginExchange = needsOriginPortProcurement(q.active, q.trackedKey, liveStowage);
-    const needsShipExpedition = needsSurfaceExpeditionBoarding(q.active, q.trackedKey);
+    const needsShipExpedition = needsSurfaceExpeditionBoarding(
+      q.active,
+      q.trackedKey,
+      liveStowage,
+      currentPort,
+    );
     return computeNextQuestExitBreadcrumb(
       tacsim.stationPack,
       currentEntry,
@@ -184,7 +218,11 @@
       >
         {q.trackerCollapsed ? "▸" : "▾"}
       </button>
-      <span class="qmark" data-marker={tracked.canFinishNow || (tracked.readyToFinish && !needsRigRecovery) ? "turn_in" : "in_progress"}>?</span>
+      <span
+        class="qmark"
+        class:recover={needsRigRecovery}
+        data-marker={(tracked.canFinishNow || tracked.readyToFinish) && !needsRigRecovery ? "turn_in" : "in_progress"}
+      >{needsRigRecovery ? "!" : "?"}</span>
       <button type="button" class="qtitle" onclick={() => q.openQuestDialog(tracked.key)}>
         {tracked.title}
       </button>
@@ -270,16 +308,16 @@
             class:ready={trackedPreflight.ready}
             aria-label="Tracked quest sailing preflight"
           >
-            {trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {trackedPreflight.propellantTonnes}t · Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}
+            {trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {trackedPreflight.propellantTonnes}t · Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
           </span>
         {/if}
       {/if}
       <span class="grow"></span>
-      {#if tracked.canFinishNow}
+      {#if tracked.canFinishNow && !needsRigRecovery}
         <button type="button" class="tbtn complete" onclick={() => onCmd(tracked.finishCmd)}>
           Complete
         </button>
-      {:else if tracked.canCheckNow}
+      {:else if tracked.canCheckNow && !needsRigRecovery}
         <button type="button" class="tbtn primary" onclick={() => onCmd(tracked.checkCmd)}>
           Verify Step
         </button>
@@ -305,6 +343,7 @@
         <button
           type="button"
           class="tbtn primary"
+          class:recover={needsRigRecovery}
           title={`Prefill ${suggested.command}`}
           onclick={() => app.focusComposer?.(suggested.command)}
         >
@@ -357,7 +396,7 @@
               {trackedPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"}
             </span>
             <span>
-              {trackedPreflight.propellantOk ? "✓" : "✗"} Propellant {trackedPreflight.propellantTonnes}t · {trackedPreflight.provisionsOk ? "✓" : "✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}
+              {trackedPreflight.propellantOk ? "✓" : "✗"} Propellant {trackedPreflight.propellantTonnes}t · {trackedPreflight.provisionsOk ? "✓" : "✗"} Provisions {trackedPreflight.provisionsDays}d{#if trackedPreflight.cargoRequired}{" "}· {trackedPreflight.cargoOk ? "✓" : "✗"} {trackedPreflight.cargoLabel} {trackedPreflight.cargoQty}/{trackedPreflight.cargoTarget}{/if} → {trackedDest.portLabel}{#if trackedRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${trackedRestockNeed.roomName}` : `Restock ${trackedRestockNeed.commoditySlug} at ${trackedRestockNeed.roomName}`}{/if}
             </span>
           </div>
         {/if}
@@ -435,6 +474,15 @@
       <span class="inline-next">
         <strong>Next Guided ({nextOffer.step}/7):</strong> {nextOffer.shortLabel} — speak with <strong>{nextOffer.giverLabel}</strong> ({nextOffer.giverRoomName})
       </span>
+      {#if nextOfferPreflight && nextOfferDest}
+        <span
+          class="hold-pill"
+          class:ready={nextOfferPreflight.ready}
+          aria-label="Next guided quest sailing preflight"
+        >
+          {nextOfferPreflight.ready ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]"} Fuel {nextOfferPreflight.propellantTonnes}t · Provisions {nextOfferPreflight.provisionsDays}d → {nextOfferDest.portLabel}{#if nextOfferRestockNeed}{" "}· {app.tacsim?.isAboardShip && !app.tacsim?.ambient?.settledPad ? `Step ashore (+ship/leave) → ${nextOfferRestockNeed.roomName}` : `Restock ${nextOfferRestockNeed.commoditySlug} at ${nextOfferRestockNeed.roomName}`}{/if}
+        </span>
+      {/if}
       {#if tour}
         <button
           type="button"
@@ -544,6 +592,10 @@
     background: #475569;
     color: #e2e8f0;
   }
+  .qmark.recover {
+    background: #b91c1c;
+    color: #fee2e2;
+  }
   .qtitle {
     background: none;
     border: none;
@@ -596,6 +648,11 @@
     background: #d49422;
     border-color: #f5b935;
     color: #140f02;
+  }
+  .tbtn.primary.recover {
+    background: rgba(185, 28, 28, 0.42);
+    border-color: #f87171;
+    color: #fecaca;
   }
   .tbtn.complete {
     background: #10b981;
