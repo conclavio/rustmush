@@ -3148,6 +3148,18 @@ namespace TacSim.Core
 
                 if (name.IndexOf("Ilse", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    bool hasShipHull = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullId);
+                    bool alreadyHasCoopAction = topics.Exists(t =>
+                        !string.IsNullOrEmpty(t.Item1) &&
+                        t.Item1.IndexOf("Co-op", StringComparison.OrdinalIgnoreCase) >= 0);
+                    if (!hasShipHull && !alreadyHasCoopAction)
+                    {
+                        topics.Insert(0, ("[CHARTER DRAY SHIP] Enroll Co-op Dray", () =>
+                        {
+                            Hud.CloseDetailModal(cancelServerRequest: false);
+                            ExecutePlayerCommand("ui:open_coop_enrol");
+                        }));
+                    }
                     topics.Add(("How do I enrol a Dray?", () => ExecutePlayerCommand($"say {name}, how do I enrol for a Co-op Dray?")));
                     topics.Add(("Explain the lay & buyout", () => ExecutePlayerCommand($"say {name}, how do the lay and buyout work?")));
                     topics.Add(("Check my statement", () => ExecutePlayerCommand($"say {name}, can you check where my Co-op statement stands?")));

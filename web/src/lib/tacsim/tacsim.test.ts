@@ -4798,4 +4798,45 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(transitHud.textContent).toMatch(/final approach/i);
     deck.unmount();
   });
+
+  it("Wave 162: Ilse Oduya-Brandt modal shows direct Charter Dray Ship button when unenrolled", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observePortTrade({ enabled: true, venue: "ceres", listings: [] });
+    app.tacsim.openNpcModal({
+      id: "#55",
+      name: "Ilse Oduya-Brandt",
+      bio: "Belt Co-op Registry clerk.",
+      isNpc: true,
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+    const charterBtn = screen.getByRole("button", { name: /Charter Dray Ship \(Enroll Co-op\)/i });
+    await fireEvent.click(charterBtn);
+    await tick();
+    expect(app.tacsim.activeModal).toBe("coop");
+    deck.unmount();
+  });
 });

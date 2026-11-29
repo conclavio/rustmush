@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import QuestDialogModal from "./QuestDialogModal.svelte";
@@ -1209,5 +1210,106 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfDone.textContent).toContain("[CHECK BEFORE UNDOCK]");
     expect(pfDone.textContent).toContain("Restock provisions at Co-op Chandlery");
     vDone.unmount();
+  });
+
+  it("Wave 162: 1-click Verify & Turn In chains +quest/check to +quest/finish and auto-reopens same-NPC follow-up", async () => {
+    const quests = new QuestsStore();
+    const step1 = GUIDED_TOUR_KEYS[0]!;
+    const step2 = GUIDED_TOUR_KEYS[1]!;
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Co-op Registry",
+      active: [
+        {
+          key: step1,
+          title: "First Berth: Enroll in the Belt Co-op",
+          category: "guided",
+          giver_id: "#55",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#55",
+          turn_in_name: "Ilse Oduya-Brandt",
+          turn_in_here: true,
+          can_check_now: true,
+          can_finish_now: false,
+          check_cmd: "+quest/check #55=tok1",
+          finish_cmd: "+quest/finish #55=tok1",
+          checkpoints: [
+            { id: "enroll", title: "Enroll in Belt Co-op", checked: false, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    quests.openNpcDialog("#55");
+
+    const cmds: string[] = [];
+    const app = { quests, tacsim: { ambient: {} }, focusComposer: vi.fn() } as unknown as GameApp;
+    const view = render(QuestDialogModal, { app, onCmd: (c: string) => cmds.push(c) });
+
+    // 1. Clicking "Verify & Turn In" emits +quest/check and arms auto-finish
+    await fireEvent.click(screen.getByRole("button", { name: /^Verify & Turn In$/ }));
+    expect(cmds).toEqual(["+quest/check #55=tok1"]);
+
+    // 2. Server replies with can_finish_now=true -> automatically chains +quest/finish!
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Co-op Registry",
+      active: [
+        {
+          key: step1,
+          title: "First Berth: Enroll in the Belt Co-op",
+          category: "guided",
+          giver_id: "#55",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#55",
+          turn_in_name: "Ilse Oduya-Brandt",
+          turn_in_here: true,
+          can_check_now: false,
+          can_finish_now: true,
+          ready_to_finish: true,
+          check_cmd: "+quest/check #55=tok1",
+          finish_cmd: "+quest/finish #55=tok1",
+          checkpoints: [
+            { id: "enroll", title: "Enroll in Belt Co-op", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    await tick();
+    expect(cmds).toEqual(["+quest/check #55=tok1", "+quest/finish #55=tok1"]);
+    expect(quests.dialogOpen).toBe(false);
+
+    // 3. Server confirms Step 1 done and Step 2 unlocked on Ilse (#55) -> dialog reopens onto Step 2 offer!
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Co-op Registry",
+      active: [],
+      available: [
+        {
+          key: step2,
+          title: "Provisions and Reaction Mass",
+          category: "guided",
+          giver_id: "#55",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#55",
+          turn_in_name: "Ilse Oduya-Brandt",
+          accept_cmd: "+quest/accept #55=tok2",
+          checkpoints: [],
+        },
+      ],
+      completed: [{ key: step1, title: "First Berth: Enroll in the Belt Co-op" }],
+    });
+    await tick();
+    expect(quests.dialogOpen).toBe(true);
+    expect(quests.dialogQuestKey).toBe(step2);
+    expect(screen.getByRole("button", { name: /^Accept Quest$/ })).toBeTruthy();
+
+    view.unmount();
   });
 });

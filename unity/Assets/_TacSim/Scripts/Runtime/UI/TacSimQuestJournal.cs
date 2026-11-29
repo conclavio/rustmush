@@ -403,6 +403,10 @@ namespace TacSim.UI
         private int _selectedQuestIndex;
         private string _confirmAbandonKey = string.Empty;
         private string _confirmDeclineKey = string.Empty;
+        private string _pendingAutoFinishQuestKey = string.Empty;
+        private int _pendingAutoFinishStepsRemaining;
+        private string _pendingChainNpcId = string.Empty;
+        private string _pendingChainCompletedQuestKey = string.Empty;
         private bool _hasHydratedPanel;
         private TacSimTradeAndShipState _boundTradeState;
         private readonly HashSet<string> _seenActiveKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -414,6 +418,7 @@ namespace TacSim.UI
 
         public string LastCompletedNextStepHint { get; private set; } = string.Empty;
         public int LastMilestoneStep { get; private set; }
+        public string PendingAutoFinishQuestKey => _pendingAutoFinishQuestKey;
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
@@ -1852,6 +1857,66 @@ namespace TacSim.UI
             if (IsQuestDialogOpen)
                 RefreshQuestDialogUi();
 
+            // Wave 162: 1-click "Verify & Turn In" auto-chain (+quest/check -> +quest/finish)
+            string chainedAutoCmd = null;
+            if (!string.IsNullOrEmpty(_pendingAutoFinishQuestKey))
+            {
+                var chainedActive = FindActiveByKey(_pendingAutoFinishQuestKey);
+                if (chainedActive == null || QuestNeedsRigRecovery(chainedActive) || _pendingAutoFinishStepsRemaining <= 0)
+                {
+                    _pendingAutoFinishQuestKey = string.Empty;
+                    _pendingAutoFinishStepsRemaining = 0;
+                }
+                else if (chainedActive.CanFinishNow && !string.IsNullOrEmpty(chainedActive.FinishCmd))
+                {
+                    _pendingAutoFinishStepsRemaining--;
+                    _pendingAutoFinishQuestKey = string.Empty;
+                    _pendingChainCompletedQuestKey = chainedActive.Key;
+                    if (string.IsNullOrEmpty(_pendingChainNpcId))
+                        _pendingChainNpcId = chainedActive.TurnInId ?? string.Empty;
+                    chainedAutoCmd = chainedActive.FinishCmd;
+                    if (IsQuestDialogOpen)
+                        CloseQuestDialogInternal(preserveChainState: true);
+                }
+                else if (chainedActive.CanCheckNow && !string.IsNullOrEmpty(chainedActive.CheckCmd))
+                {
+                    _pendingAutoFinishStepsRemaining--;
+                    chainedAutoCmd = chainedActive.CheckCmd;
+                }
+                else
+                {
+                    _pendingAutoFinishQuestKey = string.Empty;
+                    _pendingAutoFinishStepsRemaining = 0;
+                }
+            }
+
+            // Wave 162: Same-NPC Next-Step handoff — if turning in a quest immediately unlocked a new
+            // offer from the same NPC in this room, reopen the NPC Quest Dialog right onto that offer!
+            if (string.IsNullOrEmpty(chainedAutoCmd) &&
+                !string.IsNullOrEmpty(_pendingChainNpcId) &&
+                !string.IsNullOrEmpty(_pendingChainCompletedQuestKey) &&
+                currentCompletedKeys.Contains(_pendingChainCompletedQuestKey) &&
+                !currentActiveKeys.Contains(_pendingChainCompletedQuestKey))
+            {
+                string chainNpc = _pendingChainNpcId;
+                _pendingChainNpcId = string.Empty;
+                _pendingChainCompletedQuestKey = string.Empty;
+                if (!IsOpen)
+                {
+                    bool hasFollowupOffer = false;
+                    for (int i = 0; i < panel.Available.Count; i++)
+                    {
+                        if (string.Equals(panel.Available[i].GiverId, chainNpc, StringComparison.Ordinal))
+                        {
+                            hasFollowupOffer = true;
+                            break;
+                        }
+                    }
+                    if (hasFollowupOffer)
+                        OpenNpcQuestDialog(chainNpc);
+                }
+            }
+
             OnQuestsPanelUpdated?.Invoke();
 
             if (milestones != null)
@@ -1864,6 +1929,9 @@ namespace TacSim.UI
                     OnQuestMilestoneReached?.Invoke(milestones[i].kind, milestones[i].title);
                 }
             }
+
+            if (!string.IsNullOrEmpty(chainedAutoCmd))
+                OnCommandRequested?.Invoke(chainedAutoCmd);
         }
 
         private static string PickDefaultTrackedKey(List<MushActiveQuest> active)
@@ -2774,10 +2842,19 @@ namespace TacSim.UI
             return true;
         }
 
-        public void CloseQuestDialog()
+        public void CloseQuestDialog() => CloseQuestDialogInternal(preserveChainState: false);
+
+        private void CloseQuestDialogInternal(bool preserveChainState)
         {
             _confirmAbandonKey = string.Empty;
             _confirmDeclineKey = string.Empty;
+            if (!preserveChainState)
+            {
+                _pendingAutoFinishQuestKey = string.Empty;
+                _pendingAutoFinishStepsRemaining = 0;
+                _pendingChainNpcId = string.Empty;
+                _pendingChainCompletedQuestKey = string.Empty;
+            }
             if (_questDialogRoot != null)
                 _questDialogRoot.SetActive(false);
         }
@@ -2890,6 +2967,10 @@ namespace TacSim.UI
             DialogQuestKey = string.Empty;
             _confirmAbandonKey = string.Empty;
             _confirmDeclineKey = string.Empty;
+            _pendingAutoFinishQuestKey = string.Empty;
+            _pendingAutoFinishStepsRemaining = 0;
+            _pendingChainNpcId = string.Empty;
+            _pendingChainCompletedQuestKey = string.Empty;
             _trackerRouteRoomName = string.Empty;
             _trackerRouteCommand = string.Empty;
             _trackerRouteHops = 0;
@@ -3100,12 +3181,20 @@ namespace TacSim.UI
                 }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
+                    _pendingAutoFinishQuestKey = string.Empty;
+                    _pendingAutoFinishStepsRemaining = 0;
+                    _pendingChainNpcId = !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : (active.TurnInId ?? string.Empty);
+                    _pendingChainCompletedQuestKey = active.Key ?? string.Empty;
                     OnCommandRequested?.Invoke(active.FinishCmd);
-                    CloseQuestDialog();
+                    CloseQuestDialogInternal(preserveChainState: true);
                     return true;
                 }
                 if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
                 {
+                    _pendingAutoFinishQuestKey = active.Key ?? string.Empty;
+                    _pendingAutoFinishStepsRemaining = 4;
+                    _pendingChainNpcId = !string.IsNullOrEmpty(DialogNpcId) ? DialogNpcId : (active.TurnInId ?? string.Empty);
+                    _pendingChainCompletedQuestKey = string.Empty;
                     OnCommandRequested?.Invoke(active.CheckCmd);
                     return true;
                 }
@@ -3358,7 +3447,7 @@ namespace TacSim.UI
                                 : "RECOVER RIG [!]";
                         }
                         else if (active.CanFinishNow) _trackerActionLbl.text = "COMPLETE [?]";
-                        else if (active.CanCheckNow) _trackerActionLbl.text = "VERIFY STEP";
+                        else if (active.CanCheckNow) _trackerActionLbl.text = "VERIFY & TURN IN";
                         else if (!string.IsNullOrEmpty(_trackerRouteCommand))
                             _trackerActionLbl.text = FormatTrackerRouteButtonLabel(_trackerRouteCommand, _trackerRouteHops);
                         else if (!string.IsNullOrEmpty(active.NextRoomEntry)) _trackerActionLbl.text = "WAYFINDER";
@@ -3528,11 +3617,19 @@ namespace TacSim.UI
                 }
                 if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
                 {
+                    _pendingAutoFinishQuestKey = string.Empty;
+                    _pendingAutoFinishStepsRemaining = 0;
+                    _pendingChainNpcId = active.TurnInId ?? string.Empty;
+                    _pendingChainCompletedQuestKey = active.Key ?? string.Empty;
                     OnCommandRequested?.Invoke(active.FinishCmd);
                     return;
                 }
                 if (active.CanCheckNow && !string.IsNullOrEmpty(active.CheckCmd))
                 {
+                    _pendingAutoFinishQuestKey = active.Key ?? string.Empty;
+                    _pendingAutoFinishStepsRemaining = 4;
+                    _pendingChainNpcId = active.TurnInId ?? string.Empty;
+                    _pendingChainCompletedQuestKey = string.Empty;
                     OnCommandRequested?.Invoke(active.CheckCmd);
                     return;
                 }
@@ -4284,7 +4381,7 @@ namespace TacSim.UI
                 {
                     if (needsRigRecovery) _dlgPrimaryLbl.text = "RECOVER RIG [!]";
                     else if (active.CanFinishNow) _dlgPrimaryLbl.text = "COMPLETE QUEST";
-                    else if (active.CanCheckNow) _dlgPrimaryLbl.text = "VERIFY OBJECTIVE";
+                    else if (active.CanCheckNow) _dlgPrimaryLbl.text = "VERIFY & TURN IN";
                     else _dlgPrimaryLbl.text = "TRACK ON HUD";
                 }
                 if (_dlgWayfinderBtn != null) _dlgWayfinderBtn.gameObject.SetActive(!string.IsNullOrEmpty(active.NextRoomEntry));

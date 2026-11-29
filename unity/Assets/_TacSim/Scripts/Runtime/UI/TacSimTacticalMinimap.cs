@@ -54,7 +54,13 @@ namespace TacSim.UI
         public int LastStationMinimapQuestFloorDelta { get; private set; }
         public int LastStationMinimapDoorCount { get; private set; }
         public int LastStationMinimapStairCount { get; private set; }
+        public int LastStationMinimapLabelCount { get; private set; }
         public string QuestObjectiveRoomEntry { get; private set; } = string.Empty;
+        public string GetStationMinimapRoomLabelForTests(string roomEntryId)
+        {
+            if (string.IsNullOrEmpty(roomEntryId)) return string.Empty;
+            return _stationRoomLabelTextByEntry.TryGetValue(roomEntryId, out string lbl) ? lbl : string.Empty;
+        }
         public bool LastShipMinimapHasQuestBeacon { get; private set; }
         public string QuestShipCompartment { get; private set; } = string.Empty;
         public Texture2D MinimapTexture => _mapTex;
@@ -101,6 +107,9 @@ namespace TacSim.UI
 
         // Cached clickable bounds in UV space `[0,1]` for Station rooms / Ship compartments / Orbital blips
         private readonly List<(Rect uvRect, string id)> _stationRoomHitRects = new List<(Rect, string)>();
+        private readonly List<Text> _stationRoomLabelsPool = new List<Text>();
+        private readonly Dictionary<string, string> _stationRoomLabelTextByEntry = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private Transform _stationLabelsRoot;
         private readonly List<(Rect uvRect, string id)> _shipCompHitRects = new List<(Rect, string)>();
         private readonly List<(Vector2 uv, string id, bool isRock)> _orbitalBlipHits = new List<(Vector2, string, bool)>();
         private readonly List<(Vector2 uv, string designator, bool canLock)> _arenaContactHits = new List<(Vector2, string, bool)>();
@@ -165,6 +174,14 @@ namespace TacSim.UI
             var relay = mapGo.AddComponent<MinimapClickRelay>();
             relay.Owner = this;
 
+            // Overlay container for crisp station room short-code labels (ARR, EXCH, CO-OP, CHND, BERTH...)
+            var labelsGo = new GameObject("StationRoomLabels", typeof(RectTransform));
+            labelsGo.transform.SetParent(mapGo.transform, false);
+            SetRect(labelsGo.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _stationLabelsRoot = labelsGo.transform;
+            _stationRoomLabelsPool.Clear();
+            _stationRoomLabelTextByEntry.Clear();
+
             // North compass badge at top-center of map
             var northLbl = CreateText(mapGo.transform, "N", 10, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.95f, 0.85f, 0.45f));
             SetRect(northLbl.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-10f, -15f), new Vector2(10f, -1f));
@@ -214,6 +231,8 @@ namespace TacSim.UI
             _questOreHoldReady = false;
             LastStationMinimapHasQuestBeacon = false;
             LastStationMinimapQuestFloorDelta = 0;
+            LastStationMinimapLabelCount = 0;
+            HideStationRoomLabels();
             QuestShipCompartment = string.Empty;
             LastShipMinimapHasQuestBeacon = false;
             if (_bodyContainer != null) _bodyContainer.SetActive(true);
@@ -313,6 +332,9 @@ namespace TacSim.UI
             if (!forceRedraw && Application.isPlaying && Time.unscaledTime < _nextRedrawAt)
                 return;
             _nextRedrawAt = Time.unscaledTime + 0.12f;
+
+            if (stage != TacSimActiveStage.StationWalk)
+                HideStationRoomLabels();
 
             switch (stage)
             {
@@ -487,6 +509,8 @@ namespace TacSim.UI
             LastStationMinimapQuestFloorDelta = 0;
             LastStationMinimapDoorCount = 0;
             LastStationMinimapStairCount = 0;
+            LastStationMinimapLabelCount = 0;
+            HideStationRoomLabels();
 
             var pack = _station?.Pack;
             if (pack == null || pack.Rooms.Count == 0)
@@ -570,7 +594,8 @@ namespace TacSim.UI
 
             Vector2 AtlasToUv(float ax, float ay) => new Vector2(0.5f + (ax - cx) / span, 0.5f + (ay - cy) / span);
 
-            // Draw room boxes on inspected deck
+            // Draw room boxes on inspected deck and place crisp short-code labels
+            int labelIdx = 0;
             foreach (var r in pack.Rooms.Values)
             {
                 if (r.FloorIndex != InspectedStationFloor) continue;
@@ -590,10 +615,35 @@ namespace TacSim.UI
                     : (isCur ? new Color32(92, 226, 255, 255) : new Color32(68, 102, 134, 255));
                 FillRectUv(u0, u1, fill);
                 DrawRectOutlineUv(u0, u1, border);
+
+                float rw = Mathf.Abs(u1.x - u0.x);
+                float rh = Mathf.Abs(u1.y - u0.y);
+                float minUx = Mathf.Min(u0.x, u1.x);
+                float maxUx = Mathf.Max(u0.x, u1.x);
+                float minUy = Mathf.Min(u0.y, u1.y);
+                float maxUy = Mathf.Max(u0.y, u1.y);
+                if (rw >= 0.12f && rh >= 0.08f && maxUx > 0.02f && minUx < 0.98f && maxUy > 0.02f && minUy < 0.98f)
+                {
+                    string shortCode = ResolveStationRoomShortCode(r);
+                    if (!string.IsNullOrEmpty(shortCode))
+                    {
+                        Color lblColor = isQuestRoom
+                            ? (_questRecoverRigFirst ? new Color(1f, 0.78f, 0.72f, 0.96f) : new Color(1f, 0.92f, 0.56f, 0.96f))
+                            : (isCur ? new Color(0.84f, 0.98f, 1f, 0.96f) : new Color(0.66f, 0.80f, 0.92f, 0.84f));
+                        PlaceStationRoomLabel(
+                            ref labelIdx,
+                            r.EntryId,
+                            shortCode,
+                            new Vector2(Mathf.Clamp01(minUx), Mathf.Clamp01(minUy)),
+                            new Vector2(Mathf.Clamp01(maxUx), Mathf.Clamp01(maxUy)),
+                            lblColor);
+                    }
+                }
             }
+            LastStationMinimapLabelCount = labelIdx;
 
             // Draw doorway gap/threshold indicators on shared room walls and stair markers for inter-floor exits
-            DrawStationMinimapExits(pack, AtlasToUv);
+            DrawStationMinimapExits(pack, AtlasToUv, _station.ActiveRoomEntryId);
 
             // Draw glowing gold quest objective beacon on inspected deck
             AtlasRoomDef beaconRoom = null;
@@ -624,13 +674,80 @@ namespace TacSim.UI
             }
         }
 
-        private void DrawStationMinimapExits(AtlasNeighborhoodPack pack, Func<float, float, Vector2> atlasToUv)
+        private void HideStationRoomLabels()
+        {
+            _stationRoomLabelTextByEntry.Clear();
+            for (int i = 0; i < _stationRoomLabelsPool.Count; i++)
+            {
+                if (_stationRoomLabelsPool[i] != null && _stationRoomLabelsPool[i].gameObject.activeSelf)
+                    _stationRoomLabelsPool[i].gameObject.SetActive(false);
+            }
+        }
+
+        private void PlaceStationRoomLabel(ref int idx, string roomEntryId, string shortCode, Vector2 uvMin, Vector2 uvMax, Color color)
+        {
+            if (!string.IsNullOrEmpty(roomEntryId))
+                _stationRoomLabelTextByEntry[roomEntryId] = shortCode;
+            if (_stationLabelsRoot == null)
+            {
+                idx++;
+                return;
+            }
+            Text lbl;
+            if (idx < _stationRoomLabelsPool.Count && _stationRoomLabelsPool[idx] != null)
+            {
+                lbl = _stationRoomLabelsPool[idx];
+            }
+            else
+            {
+                lbl = CreateText(_stationLabelsRoot, shortCode, 8, FontStyle.Bold, TextAnchor.MiddleCenter, color);
+                lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
+                lbl.verticalOverflow = VerticalWrapMode.Overflow;
+                if (idx < _stationRoomLabelsPool.Count) _stationRoomLabelsPool[idx] = lbl;
+                else _stationRoomLabelsPool.Add(lbl);
+            }
+            lbl.text = shortCode;
+            lbl.color = color;
+            SetRect(lbl.rectTransform, uvMin, uvMax, Vector2.zero, Vector2.zero);
+            if (!lbl.gameObject.activeSelf) lbl.gameObject.SetActive(true);
+            idx++;
+        }
+
+        public static string ResolveStationRoomShortCode(AtlasRoomDef room)
+        {
+            if (room == null) return string.Empty;
+            string low = $"{room.EntryId} {room.Name}".ToLowerInvariant();
+            if (low.Contains("arrivals")) return "ARR";
+            if (low.Contains("concourse")) return "CONC";
+            if (low.Contains("registry") || low.Contains("co-op") || low.Contains("coop")) return "CO-OP";
+            if (low.Contains("chandlery")) return "CHND";
+            if (low.Contains("exchange")) return "EXCH";
+            if (low.Contains("berth") || low.Contains("gallery") || low.Contains("dock")) return "BERTH";
+            if (low.Contains("commons") || low.Contains("bar") || low.Contains("cantina") || low.Contains("saloon")) return "BAR";
+            if (low.Contains("receiving")) return "RECV";
+            if (low.Contains("service")) return "SVC";
+            if (low.Contains("sim_red")) return "SIM-R";
+            if (low.Contains("sim_blue")) return "SIM-B";
+            if (low.Contains("sim")) return "SIM";
+            if (low.Contains("tycho") || low.Contains("mutual") || low.Contains("agency")) return "TYCH";
+            if (low.Contains("clearing") || low.Contains("bank")) return "CLRG";
+            if (low.Contains("assay") || low.Contains("mining")) return "ASSAY";
+            if (low.Contains("yard") || low.Contains("repair")) return "YARD";
+            string rawName = string.IsNullOrWhiteSpace(room.Name) ? room.EntryId : room.Name;
+            if (string.IsNullOrWhiteSpace(rawName)) return string.Empty;
+            var parts = rawName.Split(new[] { ' ', '-', '_', '.' }, StringSplitOptions.RemoveEmptyEntries);
+            string word = parts.Length > 0 ? parts[parts.Length - 1] : rawName;
+            return word.Length > 4 ? word.Substring(0, 4).ToUpperInvariant() : word.ToUpperInvariant();
+        }
+
+        private void DrawStationMinimapExits(AtlasNeighborhoodPack pack, Func<float, float, Vector2> atlasToUv, string activeRoomEntryId)
         {
             if (pack == null || pack.Exits == null || pack.Exits.Count == 0)
                 return;
 
             var drawnPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            Color32 openDoorColor = new Color32(120, 248, 212, 255);
+            Color32 activeDoorColor = new Color32(150, 255, 224, 255);
+            Color32 openDoorColor = new Color32(95, 206, 190, 255);
             Color32 openGapColor = new Color32(18, 42, 62, 255);
             Color32 lockedDoorColor = new Color32(236, 86, 78, 255);
             Color32 jambColor = new Color32(215, 248, 255, 255);
@@ -674,6 +791,12 @@ namespace TacSim.UI
                 if (!drawnPairs.Add(pairKey))
                     continue;
 
+                bool touchesActiveRoom = !string.IsNullOrEmpty(activeRoomEntryId) &&
+                    (string.Equals(rA.EntryId, activeRoomEntryId, StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(rB.EntryId, activeRoomEntryId, StringComparison.OrdinalIgnoreCase));
+                Color32 doorColor = touchesActiveRoom ? activeDoorColor : openDoorColor;
+                int halfSpan = touchesActiveRoom ? 6 : 5;
+
                 // Shared horizontal wall (Y constant) -> doorway sits on horizontal border
                 if (Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f || Mathf.Abs(rB.MaxY - rA.MinY) < 0.25f)
                 {
@@ -684,7 +807,7 @@ namespace TacSim.UI
                     float cx = ex.HasExplicitPortal ? Mathf.Clamp(ex.PortalA.x, xMin + 1.5f, xMax - 1.5f) : (xMin + xMax) * 0.5f;
                     Vector2 dUv = atlasToUv(cx, yShared);
                     if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
-                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: true, ex.Locked, openDoorColor, openGapColor, lockedDoorColor, jambColor);
+                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: true, ex.Locked, doorColor, openGapColor, lockedDoorColor, jambColor, halfSpan);
                     LastStationMinimapDoorCount++;
                 }
                 // Shared vertical wall (X constant) -> doorway sits on vertical border
@@ -697,7 +820,7 @@ namespace TacSim.UI
                     float cy = ex.HasExplicitPortal ? Mathf.Clamp(ex.PortalA.z, yMin + 1.5f, yMax - 1.5f) : (yMin + yMax) * 0.5f;
                     Vector2 dUv = atlasToUv(xShared, cy);
                     if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
-                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: false, ex.Locked, openDoorColor, openGapColor, lockedDoorColor, jambColor);
+                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: false, ex.Locked, doorColor, openGapColor, lockedDoorColor, jambColor, halfSpan);
                     LastStationMinimapDoorCount++;
                 }
             }
@@ -710,11 +833,11 @@ namespace TacSim.UI
             Color32 openBar,
             Color32 gapFill,
             Color32 lockedBar,
-            Color32 jambCol)
+            Color32 jambCol,
+            int halfSpan = 5)
         {
             int cx = Mathf.RoundToInt(center.x);
             int cy = Mathf.RoundToInt(center.y);
-            const int halfSpan = 5;
             Color32 barCol = locked ? lockedBar : openBar;
 
             if (isHorizontalWall)

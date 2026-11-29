@@ -2426,6 +2426,7 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
+                  app.quests.armNextStepChain(npcActive.key, npcActive.turnInId || npc.id);
                   onCmd(npcActive.finishCmd);
                   app.tacsim.closeModal();
                 }}
@@ -2437,11 +2438,12 @@
                 type="button"
                 class="buybtn"
                 onclick={() => {
+                  app.quests.armVerifyAndFinish(npcActive.key, npcActive.turnInId || npc.id);
                   onCmd(npcActive.checkCmd);
                   app.tacsim.closeModal();
                 }}
               >
-                [◆] Verify Step
+                [◆] Verify &amp; Turn In
               </button>
             {:else if npcOffer?.acceptCmd}
               <button
@@ -2557,6 +2559,17 @@
               {/if}
             </div>
           {/if}
+        {/if}
+        {#if (npcNameLow.includes("ilse") || npcNameLow.includes("oduya")) && !app.tacsim.activeHullRef && !app.tacsim.trade.hullId && !npcNeedsCoopEnroll}
+          <div class="act-row">
+            <button
+              type="button"
+              class="buybtn"
+              onclick={() => (app.tacsim.activeModal = "coop")}
+            >
+              Charter Dray Ship (Enroll Co-op)
+            </button>
+          </div>
         {/if}
         <div class="topic-list">
           {#each buildNpcTopics(npc.name) as t (t.label)}

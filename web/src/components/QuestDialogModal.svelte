@@ -152,14 +152,23 @@
     q.logTab = tab;
   }
 
-  function runAndReset(cmd: string, closeDialog = false): void {
+  function runAndReset(cmd: string, closeDialog = false, preserveChain = false): void {
     confirmAbandonKey = null;
     confirmDeclineKey = null;
     onCmd(cmd);
     if (closeDialog) {
-      q.closeModals();
+      q.closeModals(preserveChain);
     }
   }
+
+  $effect(() => {
+    const chainedCmd = q.pendingAutoChainCommand;
+    if (!chainedCmd) return;
+    const cmd = q.takePendingAutoChainCommand();
+    if (cmd) {
+      onCmd(cmd);
+    }
+  });
 
   function handleBackdropKey(ev: KeyboardEvent): void {
     if (ev.key === "Escape") {
@@ -494,7 +503,10 @@
             <button
               type="button"
               class="btn complete"
-              onclick={() => runAndReset(selectedActive.finishCmd, true)}
+              onclick={() => {
+                q.armNextStepChain(selectedActive.key, q.dialogNpcId || selectedActive.turnInId);
+                runAndReset(selectedActive.finishCmd, true, true);
+              }}
             >
               Complete Quest
             </button>
@@ -502,9 +514,12 @@
             <button
               type="button"
               class="btn primary"
-              onclick={() => runAndReset(selectedActive.checkCmd, false)}
+              onclick={() => {
+                q.armVerifyAndFinish(selectedActive.key, q.dialogNpcId || selectedActive.turnInId);
+                runAndReset(selectedActive.checkCmd, false);
+              }}
             >
-              Verify Objective
+              Verify &amp; Turn In
             </button>
           {:else}
             {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}
