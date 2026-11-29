@@ -35,6 +35,8 @@ namespace TacSim.World
         private readonly Dictionary<string, WorldBillboard> _actorBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
         private readonly Dictionary<string, TextMeshPro> _actorQuestMarkers = new Dictionary<string, TextMeshPro>(StringComparer.Ordinal);
         private readonly Dictionary<string, MushNpcQuestMarker> _actorQuestMarkerStates = new Dictionary<string, MushNpcQuestMarker>(StringComparer.Ordinal);
+        private IReadOnlyList<MushNpcQuestMarker> _lastQuestMarkers;
+        private bool _step6RigRecoveryBlocked;
         private readonly List<TacSimDockedHullRef> _lastBerthTradeHulls = new List<TacSimDockedHullRef>();
         private bool _hasAuthoritativeBerthHulls;
         private string _spawnedActorsRoomEntry;
@@ -45,6 +47,26 @@ namespace TacSim.World
         {
             if (string.IsNullOrEmpty(npcId)) return null;
             return _actorQuestMarkerStates.TryGetValue(npcId, out var m) ? m : null;
+        }
+
+        public string GetNpcQuestMarkerText(string npcId)
+        {
+            if (string.IsNullOrEmpty(npcId)) return string.Empty;
+            return _actorQuestMarkers.TryGetValue(npcId, out var tmp) && tmp != null ? (tmp.text ?? string.Empty) : string.Empty;
+        }
+
+        public Color GetNpcQuestMarkerColor(string npcId)
+        {
+            if (string.IsNullOrEmpty(npcId)) return Color.clear;
+            return _actorQuestMarkers.TryGetValue(npcId, out var tmp) && tmp != null ? tmp.color : Color.clear;
+        }
+
+        public string GetNpcPromptTitle(string npcId)
+        {
+            if (string.IsNullOrEmpty(npcId)) return string.Empty;
+            if (!_spawnedActors.TryGetValue(npcId, out var go) || go == null) return string.Empty;
+            var wi = go.GetComponent<WorldInteractable>();
+            return wi != null ? (wi.promptTitle ?? string.Empty) : string.Empty;
         }
 
         private sealed class ExteriorPortShuttle
@@ -2043,18 +2065,29 @@ namespace TacSim.World
 
             // Sync visible NPCs & remote players in the room `rv` actually describes (filtering out disabled/dormant placeholders)
             SyncRoomOccupants(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
-            ApplyQuestMarkers(rv.QuestMarkers);
+            ApplyQuestMarkers(rv.QuestMarkers, _step6RigRecoveryBlocked);
+        }
+
+        public void RefreshQuestMarkersForRecoveryState(bool step6RigRecoveryBlocked)
+        {
+            if (_step6RigRecoveryBlocked == step6RigRecoveryBlocked) return;
+            _step6RigRecoveryBlocked = step6RigRecoveryBlocked;
+            if (_lastQuestMarkers != null)
+                ApplyQuestMarkers(_lastQuestMarkers, step6RigRecoveryBlocked);
         }
 
         /// <summary>
         /// Renders or clears floating WoW-style 3D overhead quest markers above live NPCs:
-        /// Gold '!' (available), Gold '?' (ready for turn-in), Silver '?' (in progress).
+        /// Gold '!' (available), Gold '?' (ready for turn-in), Silver '?' (in progress),
+        /// or Coral '!' (Step 6 rig recovery required before turn-in).
         /// Prioritizes `turn_in` -> `available` -> `in_progress` (and guided tour steps ahead of optional
         /// quests at equal urgency) when an NPC has multiple quests.
         /// Also updates the NPC's `[E]` interaction banner prompt so players immediately see quest actions.
         /// </summary>
-        public void ApplyQuestMarkers(IReadOnlyList<MushNpcQuestMarker> markers)
+        public void ApplyQuestMarkers(IReadOnlyList<MushNpcQuestMarker> markers, bool step6RigRecoveryBlocked = false)
         {
+            _lastQuestMarkers = markers;
+            _step6RigRecoveryBlocked = step6RigRecoveryBlocked;
             var incoming = new Dictionary<string, MushNpcQuestMarker>(StringComparer.Ordinal);
             var keysById = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var keysByName = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -2126,6 +2159,12 @@ namespace TacSim.World
                 if (marker != null && !string.IsNullOrEmpty(marker.Symbol))
                 {
                     _actorQuestMarkerStates[actorId] = marker;
+                    int stepNo = TacSim.UI.TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
+                    bool isRecoverRig = step6RigRecoveryBlocked &&
+                                        string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase) &&
+                                        (string.IsNullOrEmpty(marker.QuestKey) ||
+                                         marker.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                         stepNo == 6);
                     if (_actorBillboards.TryGetValue(actorId, out var bb) && bb != null)
                     {
                         if (!_actorQuestMarkers.TryGetValue(actorId, out var tmp) || tmp == null)
@@ -2135,28 +2174,43 @@ namespace TacSim.World
                             tmp.rectTransform.sizeDelta = new Vector2(1.4f, 1.4f);
                             _actorQuestMarkers[actorId] = tmp;
                         }
-                        bool isGold = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase) ||
-                                      string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
-                        tmp.text = marker.Symbol;
-                        tmp.color = isGold ? new Color(1.0f, 0.84f, 0.16f, 1f) : new Color(0.74f, 0.82f, 0.90f, 1f);
+                        if (isRecoverRig)
+                        {
+                            tmp.text = "!";
+                            tmp.color = new Color(1.0f, 0.47f, 0.40f, 1f);
+                        }
+                        else
+                        {
+                            bool isGold = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase) ||
+                                          string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
+                            tmp.text = marker.Symbol;
+                            tmp.color = isGold ? new Color(1.0f, 0.84f, 0.16f, 1f) : new Color(0.74f, 0.82f, 0.90f, 1f);
+                        }
                         tmp.gameObject.SetActive(true);
                     }
 
                     if (wi != null)
                     {
-                        string roleTag = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)
-                            ? "Turn In Quest"
-                            : string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase)
-                                ? "Quest Available"
-                                : "Quest In Progress";
-                        int stepNo = TacSim.UI.TacSimQuestJournal.GuidedStepNumber(marker.QuestKey);
                         string stepSuffix = stepNo > 0 ? $" [Step {stepNo}/7]" : string.Empty;
                         string moreSuffix = extraQuests > 0 ? $" (+{extraQuests} more)" : string.Empty;
-                        wi.promptTitle = $"[{marker.Symbol}] {safeActorName} — {roleTag}{stepSuffix}";
-                        if (!string.IsNullOrEmpty(marker.QuestTitle))
-                            wi.promptSubtitle = $"{MushProtocol.EscapeUnityRichText(marker.QuestTitle)}{moreSuffix}";
-                        else if (extraQuests > 0)
-                            wi.promptSubtitle = $"{roleTag}{moreSuffix}";
+                        if (isRecoverRig)
+                        {
+                            wi.promptTitle = $"[!] {safeActorName} — Recover Rig First{stepSuffix}";
+                            wi.promptSubtitle = $"Stow mined ore (+tv/1 recover go) before turning in{moreSuffix}";
+                        }
+                        else
+                        {
+                            string roleTag = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase)
+                                ? "Turn In Quest"
+                                : string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase)
+                                    ? "Quest Available"
+                                    : "Quest In Progress";
+                            wi.promptTitle = $"[{marker.Symbol}] {safeActorName} — {roleTag}{stepSuffix}";
+                            if (!string.IsNullOrEmpty(marker.QuestTitle))
+                                wi.promptSubtitle = $"{MushProtocol.EscapeUnityRichText(marker.QuestTitle)}{moreSuffix}";
+                            else if (extraQuests > 0)
+                                wi.promptSubtitle = $"{roleTag}{moreSuffix}";
+                        }
                     }
                 }
                 else
@@ -2182,6 +2236,8 @@ namespace TacSim.World
         public void ResetSessionState()
         {
             ClearAllSpawnedActors();
+            _lastQuestMarkers = null;
+            _step6RigRecoveryBlocked = false;
             _spawnedActorsRoomEntry = null;
             _lastBerthTradeHulls.Clear();
             _hasAuthoritativeBerthHulls = false;

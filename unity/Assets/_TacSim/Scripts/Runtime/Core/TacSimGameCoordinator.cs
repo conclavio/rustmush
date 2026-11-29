@@ -296,6 +296,14 @@ namespace TacSim.Core
             {
                 if (ShipInterior != null)
                     ShipInterior.UpdateCargoVisualFill(TradeState.HoldMassTonnes);
+                StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
+                if (Player != null)
+                {
+                    if (Player.FocusedInteractable != null)
+                        Hud?.SetFocusedInteractable(Player.FocusedInteractable);
+                    if (Player.EffectiveTarget != null)
+                        SyncTargetFrameForInteractable(Player.EffectiveTarget);
+                }
                 SyncMinimapQuestObjective();
             };
 
@@ -870,10 +878,16 @@ namespace TacSim.Core
                 };
                 Hud.QuestJournal.OnQuestsPanelUpdated += () =>
                 {
+                    StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                     SyncMinimapQuestObjective();
                     SyncQuestDestinationToBridgeHolo();
-                    if (Player != null && Player.EffectiveTarget != null)
-                        SyncTargetFrameForInteractable(Player.EffectiveTarget);
+                    if (Player != null)
+                    {
+                        if (Player.FocusedInteractable != null)
+                            Hud?.SetFocusedInteractable(Player.FocusedInteractable);
+                        if (Player.EffectiveTarget != null)
+                            SyncTargetFrameForInteractable(Player.EffectiveTarget);
+                    }
                 };
                 Hud.QuestJournal.OnQuestMilestoneReached += HandleQuestMilestoneReached;
             }
@@ -1125,7 +1139,30 @@ namespace TacSim.Core
                     bool isTurnIn = string.Equals(qm.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                     bool isAvailable = string.Equals(qm.Marker, "available", StringComparison.OrdinalIgnoreCase);
                     string qTitle = !string.IsNullOrEmpty(qm.QuestTitle) ? qm.QuestTitle : "Quest";
+                    bool isRecoverRig = isTurnIn &&
+                                        IsStep6RigRecoveryRequired() &&
+                                        (string.IsNullOrEmpty(qm.QuestKey) ||
+                                         qm.QuestKey.IndexOf("surface_mining", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                         stepNo == 6);
 
+                    if (isRecoverRig)
+                    {
+                        Hud.UnitFrames.SetTarget(
+                            "[!]",
+                            new Color(0.68f, 0.22f, 0.20f, 0.98f),
+                            rawName,
+                            $"Recover Rig First: {qTitle}{stepSuffix}{moreSuffix}",
+                            inRange ? 1f : rangeFrac,
+                            "RECOVER RIG (+tv/1 recover go)",
+                            new Color(1.0f, 0.47f, 0.40f, 0.96f),
+                            "RECOVER RIG",
+                            () => ExecutePlayerCommand("+tv/1 recover go"),
+                            "TALK",
+                            () => OpenNpcConversationModal(wi),
+                            "LOOK",
+                            () => ExecutePlayerCommand(lookCmd));
+                        return;
+                    }
                     if (isTurnIn)
                     {
                         Hud.UnitFrames.SetTarget(
@@ -2546,6 +2583,16 @@ namespace TacSim.Core
             return $"{prefixes[seed % prefixes.Length]} {nouns[(seed / 13) % nouns.Length]} {(seed % 89) + 10}";
         }
 
+        private bool IsStep6RigRecoveryRequired()
+        {
+            return Hud?.QuestJournal != null &&
+                   TradeState != null &&
+                   !string.IsNullOrEmpty(TradeState.ShipHullId) &&
+                   Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) &&
+                   mining.MineDone &&
+                   TradeState.GetHoldCommodityQuantity(mining.TargetOreSlug) == 0;
+        }
+
         public static string FormatVehicleBayQuestBannerMarkup(
             QuestSurfaceMiningStatus mining,
             int holdOreQty = -1,
@@ -2557,19 +2604,22 @@ namespace TacSim.Core
             string soundMark = mining.SoundDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string mineMark = mining.MineDone ? "<color=#55EE99>[✓]</color>" : "<color=#99BBCC>[ ]</color>";
             string stepTag = guidedStep > 0 ? $" [Step {guidedStep}/7]" : string.Empty;
+            bool needsRigRecovery = mining.MineDone && holdOreQty == 0;
+            bool oreHoldReady = mining.MineDone && holdOreQty > 0;
             string headerTag;
-            if (mining.MineDone && holdOreQty > 0)
+            if (oreHoldReady)
                 headerTag = $"<color=#55EE99><b>[ORE HOLD READY]{stepTag} {MushProtocol.EscapeUnityRichText(mining.QuestTitle)}</b></color>";
-            else if (mining.MineDone && holdOreQty == 0)
-                headerTag = $"<color=#FFCC44><b>[RECOVER RIG FIRST]{stepTag} {MushProtocol.EscapeUnityRichText(mining.QuestTitle)}</b></color>";
+            else if (needsRigRecovery)
+                headerTag = $"<color=#FF7766><b>[RECOVER RIG FIRST]{stepTag} {MushProtocol.EscapeUnityRichText(mining.QuestTitle)}</b></color>";
             else
                 headerTag = $"<color=#FFDD44><b>[QUEST]{stepTag} {MushProtocol.EscapeUnityRichText(mining.QuestTitle)}</b></color>";
 
             string oreName = (mining.TargetOreSlug ?? string.Empty).Replace('_', ' ');
+            string holdColor = needsRigRecovery ? "#FF9988" : (oreHoldReady ? "#66FFAA" : "#FFEE88");
             string holdLine = holdOreQty >= 0
-                ? $"\n<color=#FFEE88>Hold: {holdOreQty}t {MushProtocol.EscapeUnityRichText(oreName)}</color>"
+                ? $"\n<color={holdColor}>Hold: {holdOreQty}t {MushProtocol.EscapeUnityRichText(oreName)}</color>"
                 : string.Empty;
-            string returnLine = mining.MineDone && !string.IsNullOrEmpty(returnPortId)
+            string returnLine = mining.MineDone && holdOreQty != 0 && !string.IsNullOrEmpty(returnPortId)
                 ? $"\n<color=#66FFAA><b>Return:</b> {MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(returnPortLabel) ? returnPortId : returnPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(returnPortId)})</color>"
                 : string.Empty;
             return $"{headerTag}\n" +
@@ -2589,13 +2639,17 @@ namespace TacSim.Core
             return $"<color=#FFCC44><b>[CLEAR HOLD FIRST]</b> Cargo: {cargoStatus}  |  Stores: {storesStatus}  |  Tank: {refit.PropellantTonnes}t OK</color>";
         }
 
-        public static string FormatCoopReadyTurnInBannerMarkup(MushActiveQuest active)
+        public static string FormatCoopReadyTurnInBannerMarkup(MushActiveQuest active, bool needsRigRecovery = false)
         {
             if (active == null || (!active.CanFinishNow && !active.ReadyToFinish))
                 return string.Empty;
             int step = TacSimQuestJournal.GuidedStepNumber(active.Key);
             string stepTag = step > 0 ? $" [Step {step}/7]" : string.Empty;
             string safeTitle = MushProtocol.EscapeUnityRichText(active.Title);
+            if (needsRigRecovery)
+            {
+                return $"<color=#FF7766><b>[RECOVER RIG FIRST]{stepTag} {safeTitle}</b></color> — Stow mined ore (+tv/1 recover go) before turning in\n\n";
+            }
             string safeNpc = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(active.TurnInName) ? "quest contact" : active.TurnInName);
             if (active.CanFinishNow && !string.IsNullOrEmpty(active.FinishCmd))
             {
@@ -2627,8 +2681,15 @@ namespace TacSim.Core
                 var readyActive = Hud.QuestJournal.GetTrackedActiveQuest();
                 if (readyActive != null && (readyActive.CanFinishNow || readyActive.ReadyToFinish))
                 {
-                    questBanner = FormatCoopReadyTurnInBannerMarkup(readyActive);
-                    if (readyActive.CanFinishNow && !string.IsNullOrEmpty(readyActive.FinishCmd))
+                    bool needsRigRecovery =
+                        Hud.QuestJournal.TryGetQuestHoldReadinessSummary(readyActive, out string holdSum, out _) &&
+                        holdSum.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
+                    questBanner = FormatCoopReadyTurnInBannerMarkup(readyActive, needsRigRecovery);
+                    if (needsRigRecovery)
+                    {
+                        actions.Add(("Recover Rig (+tv/1 recover go)", () => ExecutePlayerCommand("+tv/1 recover go")));
+                    }
+                    else if (readyActive.CanFinishNow && !string.IsNullOrEmpty(readyActive.FinishCmd))
                     {
                         string finishCmd = readyActive.FinishCmd;
                         actions.Add(("Turn In Quest (?)", () => ExecutePlayerCommand(finishCmd)));
@@ -3878,7 +3939,7 @@ namespace TacSim.Core
                     if (qp != null)
                     {
                         Hud?.QuestJournal?.ApplyQuestsPanel(qp);
-                        StationWorld?.ApplyQuestMarkers(qp.RoomMarkers);
+                        StationWorld?.ApplyQuestMarkers(qp.RoomMarkers, IsStep6RigRecoveryRequired());
                         SyncMinimapQuestObjective();
                         SyncQuestDestinationToBridgeHolo();
                     }

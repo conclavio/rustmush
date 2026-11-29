@@ -2467,11 +2467,26 @@ export class RoomBoundNavWalker {
   }
 }
 
+export type QuickActionTone = "default" | "quest" | "ready" | "warn" | "recover";
+
 export type QuickActionItem = {
   label: string;
   action: string;
   accent?: boolean;
+  tone?: QuickActionTone;
 };
+
+export interface QuickActionQuestContext {
+  wantsEnroll?: boolean;
+  wantsRefit?: boolean;
+  refitHoldBlocked?: boolean;
+  wantsMiningLaunch?: boolean;
+  needsRigRecovery?: boolean;
+  oreHoldReady?: boolean;
+  wantsTrade?: boolean;
+  wantsSailing?: boolean;
+  hasVehicleBay?: boolean;
+}
 
 /**
  * Normalize a location slug, pack id, port entry, or venue word into a canonical
@@ -2533,24 +2548,65 @@ export function contextualQuickActions(
   isSeatedAtHelm: boolean,
   dockTarget = "ceres",
   packId = "neighborhood.ceres_freeport",
+  questCtx?: QuickActionQuestContext,
 ): QuickActionItem[] {
   const safeDock = normalizePortVenueTarget(dockTarget) ?? "ceres";
   if (isSeatedAtHelm) {
-    return [
+    const actions: QuickActionItem[] = [
       { label: "Stand From Helm", action: "ui:stand_helm", accent: true },
-      { label: "Undock", action: "ui:open_sailing" },
-      // Docks at the resolved orbital site / sailing destination (48e L8, clients:G7), not always Ceres.
+    ];
+    if (questCtx?.needsRigRecovery) {
+      actions.push({
+        label: "[!] Recover Rig 1",
+        action: "+tv/1 recover go",
+        accent: true,
+        tone: "recover",
+      });
+    } else if (questCtx?.oreHoldReady || questCtx?.wantsSailing) {
+      actions.push({
+        label: questCtx.oreHoldReady ? "[Q] Sailing Plan" : "Undock",
+        action: "ui:open_sailing",
+        accent: true,
+        tone: questCtx.oreHoldReady ? "ready" : "quest",
+      });
+    } else {
+      actions.push({ label: "Undock", action: "ui:open_sailing" });
+    }
+    // Docks at the resolved orbital site / sailing destination (48e L8, clients:G7), not always Ceres.
+    actions.push(
       { label: `Dock ${safeDock}`, action: `+helm/dock ${safeDock}` },
       { label: "Mine Ping", action: "+mine/ping" },
       { label: "Ship Status", action: "+ship" },
-    ];
+    );
+    return actions;
   }
   if (isAboardShip) {
     const comp = (roomEntryOrComp ?? "").toLowerCase();
     if (comp.includes("bridge")) {
+      if (questCtx?.needsRigRecovery) {
+        return [
+          { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+          { label: "Take Bridge Helm", action: "ui:sit_helm" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+        ];
+      }
+      if (questCtx?.oreHoldReady) {
+        return [
+          { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
+          { label: "Take Bridge Helm", action: "ui:sit_helm", accent: true },
+          { label: "Ship Status", action: "+ship" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+        ];
+      }
       return [
         { label: "Take Bridge Helm", action: "ui:sit_helm", accent: true },
-        { label: "Sailing Plan", action: "ui:open_sailing" },
+        {
+          label: questCtx?.wantsSailing ? "[Q] Sailing Plan" : "Sailing Plan",
+          action: "ui:open_sailing",
+          accent: Boolean(questCtx?.wantsSailing),
+          tone: questCtx?.wantsSailing ? "quest" : "default",
+        },
         { label: "Ship Status", action: "+ship" },
         { label: "Hold Manifest", action: "+ship/hold" },
       ];
@@ -2563,11 +2619,53 @@ export function contextualQuickActions(
       ];
     }
     if (comp.includes("bay")) {
+      if (questCtx?.needsRigRecovery) {
+        return [
+          { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+          { label: "Rig Status", action: "+tv" },
+          { label: "Back to Hold", action: "+tv/bay out" },
+        ];
+      }
+      if (questCtx?.oreHoldReady) {
+        return [
+          { label: "[Q] Back to Hold", action: "+tv/bay out", accent: true, tone: "ready" },
+          { label: "Rig Status", action: "+tv" },
+          { label: "Launch Rig 1", action: "+tv/1 launch go" },
+        ];
+      }
       return [
-        { label: "Launch Rig 1", action: "+tv/1 launch go", accent: true },
+        {
+          label: questCtx?.wantsMiningLaunch ? "[Q] Launch Rig 1" : "Launch Rig 1",
+          action: "+tv/1 launch go",
+          accent: true,
+          tone: questCtx?.wantsMiningLaunch ? "quest" : "default",
+        },
         { label: "Lease Rig", action: "+tv/lease go" },
         { label: "Back to Hold", action: "+tv/bay out" },
       ];
+    }
+    if (comp.includes("hold") || comp.includes("cargo")) {
+      if (questCtx?.needsRigRecovery) {
+        return [
+          { label: "[!] Vehicle Bay (Recover)", action: "+tv/bay in", accent: true, tone: "recover" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      if (questCtx?.wantsMiningLaunch && questCtx.hasVehicleBay !== false) {
+        return [
+          { label: "[Q] Vehicle Bay", action: "+tv/bay in", accent: true, tone: "quest" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
+        ];
+      }
+      if (questCtx?.oreHoldReady) {
+        return [
+          { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+        ];
+      }
     }
     return [
       { label: "Ship Status", action: "+ship" },
@@ -2580,8 +2678,28 @@ export function contextualQuickActions(
   const isCeres = packId.toLowerCase().includes("ceres");
   if (entry.includes("registry")) {
     if (isCeres) {
+      if (questCtx?.wantsRefit && questCtx.refitHoldBlocked) {
+        return [
+          { label: "[!] Clear Hold (Exchange)", action: "ui:open_trade", accent: true, tone: "warn" },
+          { label: "Refit Dray-P", action: "+coop/refit prospector" },
+          { label: "Co-op Terms", action: "+coop" },
+          { label: "Credits", action: "+credit" },
+        ];
+      }
+      if (questCtx?.wantsRefit) {
+        return [
+          { label: "[Q] Refit Dray-P", action: "+coop/refit prospector", accent: true, tone: "ready" },
+          { label: "Co-op Terms", action: "+coop" },
+          { label: "Credits", action: "+credit" },
+        ];
+      }
       return [
-        { label: "Enroll Charter Hull", action: "ui:open_coop", accent: true },
+        {
+          label: questCtx?.wantsEnroll ? "[Q] Enroll Charter Hull" : "Enroll Charter Hull",
+          action: "ui:open_coop",
+          accent: true,
+          tone: questCtx?.wantsEnroll ? "quest" : "default",
+        },
         { label: "Co-op Terms", action: "+coop" },
         { label: "Credits", action: "+credit" },
       ];
@@ -2599,8 +2717,21 @@ export function contextualQuickActions(
     entry.includes("victualling") ||
     entry.includes("bunkering")
   ) {
+    if (questCtx?.needsRigRecovery) {
+      return [
+        { label: "[!] Recover Rig 1", action: "+tv/1 recover go", accent: true, tone: "recover" },
+        { label: "Port Exchange", action: "ui:open_trade" },
+        { label: "Sailing Plan", action: "ui:open_sailing" },
+        { label: "Credits", action: "+credit" },
+      ];
+    }
     return [
-      { label: "Port Exchange", action: "ui:open_trade", accent: true },
+      {
+        label: questCtx?.wantsTrade ? "[Q] Port Exchange" : "Port Exchange",
+        action: "ui:open_trade",
+        accent: true,
+        tone: questCtx?.wantsTrade ? "quest" : "default",
+      },
       { label: "Sailing Plan", action: "ui:open_sailing" },
       { label: "Credits", action: "+credit" },
     ];
@@ -2611,12 +2742,24 @@ export function contextualQuickActions(
     entry.includes("roadsmaster")
   ) {
     return [
-      { label: "Sailing & Route Plan", action: "ui:open_sailing", accent: true },
+      {
+        label: questCtx?.wantsSailing || questCtx?.oreHoldReady ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan",
+        action: "ui:open_sailing",
+        accent: true,
+        tone: questCtx?.oreHoldReady ? "ready" : questCtx?.wantsSailing ? "quest" : "default",
+      },
       { label: "Port Exchange", action: "ui:open_trade" },
       { label: "Ship Status", action: "+ship" },
     ];
   }
   if (entry.includes("berth_gallery")) {
+    if (questCtx?.needsRigRecovery) {
+      return [
+        { label: "[!] Board Ship (Recover)", action: "+ship/board", accent: true, tone: "recover" },
+        { label: "Ship Status", action: "+ship" },
+        { label: "Sailing Plan", action: "ui:open_sailing" },
+      ];
+    }
     return [
       { label: "Board Ship", action: "+ship/board", accent: true },
       { label: "Ship Status", action: "+ship" },

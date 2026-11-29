@@ -27,6 +27,7 @@ import {
   type DecodedRoomAmbient,
   type DockedHullSummary,
   type QuickActionItem,
+  type QuickActionQuestContext,
   type ShipUnitTemplate,
   type VisibleRoomActor,
 } from "../tacsim/spatial";
@@ -219,6 +220,10 @@ export class TacsimPortStore {
   }
 
   get quickActions(): QuickActionItem[] {
+    return this.quickActionsWithQuest();
+  }
+
+  quickActionsWithQuest(questCtx?: QuickActionQuestContext): QuickActionItem[] {
     const authoritativeLoc = this.isAboardShip
       ? this.serverShipCompartment
       : this.serverStationRoomEntry;
@@ -231,6 +236,7 @@ export class TacsimPortStore {
       this.seatedAtBridgeHelm,
       this.dockTarget,
       this.#authoritativeStationPackId(),
+      questCtx,
     );
   }
 
