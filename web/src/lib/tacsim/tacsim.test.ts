@@ -4957,4 +4957,72 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByRole("status", { name: "vendor capacity full" }).textContent).toContain("Fuel tank full");
     deck.unmount();
   });
+
+  it("Wave 164: renders interactive Web 3D Station & Ship Minimap with room short-codes, doorway indicators, and click-to-walk", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.serverStationRoomEntry = "room.c03_arrivals";
+    app.tacsim.physicalLocationKey = "room.c03_arrivals";
+    app.tacsim.observePortTrade({ enabled: true, venue: "ceres", listings: [] });
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
+    await tick();
+
+    // 1. Station minimap shows room short-codes (ARR) and shared-wall doorway lines
+    const minimap = screen.getByLabelText("tactical minimap");
+    expect(minimap.textContent).toContain("ARR");
+    const doorLines = minimap.querySelectorAll("line.mm-door");
+    expect(doorLines.length).toBeGreaterThan(0);
+    const activeDoors = minimap.querySelectorAll("line.mm-door.active-door");
+    expect(activeDoors.length).toBeGreaterThan(0);
+
+    // Clicking an adjacent room on the same deck dispatches the exact BFS hop exit command
+    const otherRoomBtn = Array.from(minimap.querySelectorAll('g[role="button"]')).find(
+      (g) => g.getAttribute("aria-label") !== "Walk to Port Watch Arrivals",
+    ) as SVGGElement | undefined;
+    expect(otherRoomBtn).toBeTruthy();
+    await fireEvent.click(otherRoomBtn!);
+    expect(sent.length).toBeGreaterThan(0);
+
+    // 2. Switching aboard ship flips minimap to interactive Ship Deckplan with click-to-move compartments
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "airlock";
+    app.tacsim.physicalLocationKey = "airlock";
+    await tick();
+    expect(minimap.textContent).toContain("BRIDGE");
+    expect(minimap.textContent).toContain("AIRLOCK");
+    const bridgeBtn = screen.getByRole("button", { name: /Move to Bridge/i });
+    const prevCount = sent.length;
+    await fireEvent.click(bridgeBtn);
+    expect(sent.length).toBeGreaterThan(prevCount);
+
+    // 3. Collapse button toggles minimap cleanly
+    await fireEvent.click(screen.getByRole("button", { name: "Collapse minimap" }));
+    await tick();
+    expect(minimap.classList.contains("collapsed")).toBe(true);
+    deck.unmount();
+  });
 });

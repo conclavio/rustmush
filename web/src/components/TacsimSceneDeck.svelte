@@ -41,6 +41,7 @@
   import { formatVoyageRealCountdown } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
+  import TacsimMinimap from "./TacsimMinimap.svelte";
   import TacsimPortModals from "./TacsimPortModals.svelte";
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
@@ -992,6 +993,21 @@
             WASD move · Shift sprint · Drag orbit · Scroll zoom · E / Click interact
           {/if}
         </div>
+
+        {#if !showOrbitalCruise3D}
+          <TacsimMinimap
+            stationPack={app.tacsim.stationPack}
+            shipTemplate={app.tacsim.shipTemplate}
+            isAboardShip={app.tacsim.isAboardShip}
+            activeRoomEntry={app.tacsim.physicalLocationKey ?? app.tacsim.serverStationRoomEntry}
+            activeShipCompartment={app.tacsim.physicalLocationKey ?? app.tacsim.serverShipCompartment}
+            questRoomEntry={resolvedQuestStationTarget}
+            questShipCompartment={resolvedQuestShipTarget}
+            questIsTurnIn={Boolean(trackedQuest?.canFinishNow || trackedQuest?.readyToFinish)}
+            questRecoverRig={questRecoverRigFirst}
+            onCmd={handleAction}
+          />
+        {/if}
 
         {#if showOrbitalCruise3D}
           <div class="orbital-transit-hud" role="status" aria-label="orbital transit view">
