@@ -2541,4 +2541,75 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: "Open Exchange" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Step Ashore (+ship/leave)" })).toBeNull();
   });
+
+  it("surfaces a non-tracked in-room ready turn-in across Exchange and Co-op modals without dropping the tracked quest banner", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Deliver Metals to Stickney Yards",
+          next_room_entry: "room.c07_exchange",
+          checkpoints: [
+            {
+              id: "buy_metals",
+              title: "Buy 5t metals at Ceres Exchange and sell at Stickney Yards",
+              instructions: "Use +market/buy metals and +ship/plan stickney.",
+              room_entry: "room.c07_exchange",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+        {
+          key: "side.ceres_assay_receipt",
+          title: "Assay Receipt Delivery",
+          turn_in_name: "Broker Nadia",
+          can_finish_now: true,
+          ready_to_finish: true,
+          finish_cmd: "+quest/finish side.ceres_assay_receipt",
+          checkpoints: [],
+        },
+      ],
+    });
+    quests.trackedKey = GUIDED_TOUR_KEYS[2] ?? null;
+
+    const onCmd = vi.fn();
+    const openQuestDialog = vi.spyOn(quests, "openQuestDialog");
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+
+    // 1. Exchange modal shows BOTH tracked Step 3 trade banner AND secondary [? READY HERE] banner
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    expect(screen.getByRole("status", { name: "active quest trade guidance" })).toBeTruthy();
+    const secBanner = screen.getByRole("status", { name: "secondary quest ready to turn in" });
+    expect(secBanner.textContent).toContain("[? READY HERE]");
+    expect(secBanner.textContent).toContain("Assay Receipt Delivery");
+    expect(secBanner.textContent).toContain("Broker Nadia");
+    await fireEvent.click(screen.getByRole("button", { name: "Turn In Now (?)" }));
+    expect(onCmd).toHaveBeenCalledWith("+quest/finish side.ceres_assay_receipt");
+    r1.unmount();
+
+    // 2. Co-op modal (where Step 3 has no banner) falls back to secondary [QUEST READY] without borrowing Step 3/7 tag
+    onCmd.mockClear();
+    const coopApp = makeApp(quests, "coop");
+    const r2 = render(TacsimPortModals, { props: { app: coopApp, onCmd } });
+    const coopReady = screen.getByRole("status", { name: "active quest coop ready to turn in" });
+    expect(coopReady.textContent).toContain("[QUEST READY]");
+    expect(coopReady.textContent).toContain("Assay Receipt Delivery");
+    expect(coopReady.textContent).not.toContain("Step 3/7");
+    await fireEvent.click(screen.getByRole("button", { name: "Open Quest Dialog" }));
+    expect(openQuestDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
+    r2.unmount();
+  });
 });

@@ -427,6 +427,53 @@ export function formatQuestHoldReadinessSummary(
   };
 }
 
+/**
+ * Returns all non-tracked active quests that can be turned in right here in the
+ * current room (`canFinishNow && finishCmd`), filtering out any post-mine quest
+ * still awaiting surface rig recovery (`[RECOVER RIG FIRST]`).
+ */
+export function findAllSecondaryReadyTurnIns(
+  active: readonly ActiveQuestView[],
+  trackedKey: string | null | undefined,
+  stowage?:
+    | {
+        cargoKg: number;
+        propellantKg: number;
+        provisionsCrewDays: number;
+        cargoLines: ReadonlyArray<{ good: string; label: string; qty: number }>;
+      }
+    | null,
+): ActiveQuestView[] {
+  const ordered = orderedActiveQuests(active, trackedKey ?? null);
+  const tracked = ordered[0] ?? null;
+  if (!tracked) return [];
+  return ordered.filter(
+    (item) =>
+      item.key !== tracked.key &&
+      item.canFinishNow &&
+      Boolean(item.finishCmd) &&
+      formatQuestHoldReadinessSummary(item, stowage)?.tag !== "[RECOVER RIG FIRST]",
+  );
+}
+
+/**
+ * Returns the highest-priority non-tracked active quest ready to turn in right here.
+ */
+export function findSecondaryReadyTurnIn(
+  active: readonly ActiveQuestView[],
+  trackedKey: string | null | undefined,
+  stowage?:
+    | {
+        cargoKg: number;
+        propellantKg: number;
+        provisionsCrewDays: number;
+        cargoLines: ReadonlyArray<{ good: string; label: string; qty: number }>;
+      }
+    | null,
+): ActiveQuestView | null {
+  return findAllSecondaryReadyTurnIns(active, trackedKey, stowage)[0] ?? null;
+}
+
 export interface QuestSailingPreflightReadiness {
   propellantTonnes: number;
   propellantOk: boolean;
@@ -603,7 +650,20 @@ const ORIGIN_PORT_RESTOCK_DESKS: Readonly<
 
 function normalizeOriginRestockPort(raw: string | null | undefined): string | null {
   const low = (raw ?? "").trim().toLowerCase();
-  if (!low) return null;
+  if (
+    !low ||
+    low.includes("commons") ||
+    low.includes("ahuna") ||
+    low.includes("occator") ||
+    low.includes("kerwan") ||
+    low.includes("juling") ||
+    low.includes("urvara") ||
+    low.includes("rheasilvia") ||
+    low.includes("flank") ||
+    low.includes("rim")
+  ) {
+    return null;
+  }
   if (low.includes("stickney") || low === "phobos") return "stickney";
   if (low.includes("ceres")) return "ceres";
   return ORIGIN_PORT_RESTOCK_DESKS[low] ? low : null;

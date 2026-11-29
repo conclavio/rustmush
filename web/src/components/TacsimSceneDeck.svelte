@@ -15,6 +15,7 @@
     extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
+    findAllSecondaryReadyTurnIns,
     formatQuestHoldReadinessSummary,
     guidedStepNumber,
     inferStationPortFromRoomEntry,
@@ -354,6 +355,15 @@
   );
   const dockHoldReadiness = $derived(
     trackedQuest ? formatQuestHoldReadinessSummary(trackedQuest, liveStowage) : null,
+  );
+  const secondaryReadyHere = $derived(
+    trackedQuest
+      ? findAllSecondaryReadyTurnIns(
+          app.quests?.active ?? [],
+          app.quests?.trackedKey ?? null,
+          liveStowage,
+        )
+      : [],
   );
   const step6OreHeldQty = $derived.by((): number | null => {
     if (!questMining?.mineDone || !liveStowage) return null;
@@ -778,6 +788,29 @@
               {/if}
             </span>
           </button>
+          {#if secondaryReadyHere.length > 0}
+            <button
+              type="button"
+              class="quest-hud-secondary"
+              aria-label="secondary ready turn-in"
+              onclick={() =>
+                secondaryReadyHere.length === 1
+                  ? app.quests?.openQuestDialog(secondaryReadyHere[0]!.key)
+                  : app.quests?.openLog("active")}
+              title={secondaryReadyHere.length === 1
+                ? `Ready to turn in: ${secondaryReadyHere[0]!.title}`
+                : `${secondaryReadyHere.length} quests ready to turn in here`}
+            >
+              <span class="qhud-crest">?</span>
+              <span class="qhud-sec-text">
+                {#if secondaryReadyHere.length === 1}
+                  Turn in: {secondaryReadyHere[0]!.title}
+                {:else}
+                  {secondaryReadyHere.length} ready to turn in here
+                {/if}
+              </span>
+            </button>
+          {/if}
         {:else if roomOfferMarker}
           <button
             type="button"
@@ -1393,6 +1426,37 @@
 
   .quest-hud-pill:hover {
     filter: brightness(1.12);
+  }
+
+  .quest-hud-secondary {
+    position: absolute;
+    top: 4.15rem;
+    right: 0.65rem;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: min(320px, 46%);
+    padding: 0.24rem 0.55rem;
+    border-radius: 7px;
+    border: 1px solid #34d399;
+    background: rgba(8, 36, 26, 0.92);
+    color: #bbf7d0;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  }
+
+  .quest-hud-secondary:hover {
+    filter: brightness(1.12);
+  }
+
+  .qhud-sec-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .qhud-crest {

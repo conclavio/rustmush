@@ -12,6 +12,7 @@
     evaluateSailingPreflightReadiness,
     extractActiveTradeNeed,
     extractSurfaceMiningPrepActions,
+    findSecondaryReadyTurnIn,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
     formatTradeNeedVenueHint,
@@ -352,17 +353,39 @@
   const refitHoldReadiness = $derived(
     questCoopAction?.kind === "refit" ? evaluateRefitHoldReadiness(st) : null,
   );
+  const secondaryReadyHere = $derived(
+    findSecondaryReadyTurnIn(
+      app.quests?.active ?? [],
+      app.quests?.trackedKey ?? null,
+      st,
+    ),
+  );
   const questReadyTurnIn = $derived.by(() => {
     const q = app.quests?.trackedQuest;
-    if (!q || (!q.canFinishNow && !q.readyToFinish)) return null;
-    if (questMiningHoldState === "recover") return null;
+    if (q && (q.canFinishNow || q.readyToFinish) && questMiningHoldState !== "recover") {
+      return {
+        key: q.key,
+        title: q.title,
+        turnInName: q.turnInName || "quest contact",
+        nextRoomName: q.nextRoomName || "",
+        canFinishNow: Boolean(q.canFinishNow && q.finishCmd),
+        finishCmd: q.finishCmd || "",
+        isSecondary: false,
+        stepTag: questStepTag,
+      };
+    }
+    const sec = secondaryReadyHere;
+    if (!sec) return null;
+    const secIdx = GUIDED_TOUR_KEYS.indexOf(sec.key);
     return {
-      key: q.key,
-      title: q.title,
-      turnInName: q.turnInName || "quest contact",
-      nextRoomName: q.nextRoomName || "",
-      canFinishNow: Boolean(q.canFinishNow && q.finishCmd),
-      finishCmd: q.finishCmd || "",
+      key: sec.key,
+      title: sec.title,
+      turnInName: sec.turnInName || "quest contact",
+      nextRoomName: sec.nextRoomName || "",
+      canFinishNow: true,
+      finishCmd: sec.finishCmd,
+      isSecondary: true,
+      stepTag: secIdx >= 0 ? ` Step ${secIdx + 1}/7` : "",
     };
   });
   const refitClearSlugs = $derived.by((): Set<string> => {
@@ -772,7 +795,7 @@
           {:else if questReadyTurnIn}
             <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
               <div class="qb-text">
-                <span class="qtag">[QUEST READY]{questStepTag}</span>
+                <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
                 <strong>{questReadyTurnIn.title}</strong>
                 <span class="muted">
                   {#if questReadyTurnIn.canFinishNow}
@@ -803,6 +826,37 @@
                   onclick={() => {
                     app.tacsim.closeModal();
                     app.quests.openQuestDialog(questReadyTurnIn.key);
+                  }}
+                >
+                  Open Quest Dialog
+                </button>
+              </div>
+            </div>
+          {/if}
+          {#if secondaryReadyHere && (questTradeNeed || (refitHoldReadiness && questCoopAction?.kind === "refit") || (originRestockNeed && (isPreExpeditionMining || isBetweenStepsCrossPort)) || (questMiningHoldState === "recover" && questMining))}
+            <div class="quest-banner ready" role="status" aria-label="secondary quest ready to turn in">
+              <div class="qb-text">
+                <span class="qtag">[? READY HERE]</span>
+                <strong>{secondaryReadyHere.title}</strong>
+                <span class="muted">— Ready to turn in to {secondaryReadyHere.turnInName || "quest contact"} here</span>
+              </div>
+              <div class="qb-text">
+                <button
+                  type="button"
+                  class="buybtn"
+                  onclick={() => {
+                    onCmd(secondaryReadyHere.finishCmd);
+                    app.tacsim.closeModal();
+                  }}
+                >
+                  Turn In Now (?)
+                </button>
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => {
+                    app.tacsim.closeModal();
+                    app.quests.openQuestDialog(secondaryReadyHere.key);
                   }}
                 >
                   Open Quest Dialog
@@ -1049,7 +1103,7 @@
             {:else if questReadyTurnIn && questReadyTurnIn.canFinishNow}
               <div class="quest-banner ready" role="status" aria-label="active quest ready to turn in">
                 <div class="qb-text">
-                  <span class="qtag">[QUEST READY]{questStepTag}</span>
+                  <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
                   <span class="muted">— Ready to turn in to {questReadyTurnIn.turnInName} here</span>
                 </div>
@@ -1378,7 +1432,7 @@
             {:else if questReadyTurnIn}
               <div class="quest-banner ready" role="status" aria-label="active quest industry ready to turn in">
                 <div class="qb-text">
-                  <span class="qtag">[QUEST READY]{questStepTag}</span>
+                  <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
                   <strong>{questReadyTurnIn.title}</strong>
                   <span class="muted">
                     {#if questReadyTurnIn.canFinishNow}
@@ -1539,7 +1593,7 @@
                     {#if app.tacsim.isAboardShip}
                       <strong>DOCKED AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">— Step ashore (+ship/leave) for {questDestPort.questTitle}</span>
-                    {:else if questReadyTurnIn}
+                    {:else if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                       <strong>AT {questDestPort.portLabel.toUpperCase()}</strong>
                       <span class="muted">
                         {#if questReadyTurnIn.canFinishNow}
@@ -1572,7 +1626,7 @@
                       >
                         Step Ashore (+ship/leave)
                       </button>
-                    {:else if questReadyTurnIn}
+                    {:else if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                       {#if questReadyTurnIn.canFinishNow}
                         <button
                           type="button"
@@ -1987,7 +2041,7 @@
         {:else if questReadyTurnIn}
           <div class="quest-banner ready" role="status" aria-label="active quest coop ready to turn in">
             <div class="qb-text">
-              <span class="qtag">[QUEST READY]{questStepTag}</span>
+              <span class="qtag">[QUEST READY]{questReadyTurnIn.stepTag}</span>
               <strong>{questReadyTurnIn.title}</strong>
               <span class="muted">
                 {#if questReadyTurnIn.canFinishNow}
@@ -2361,7 +2415,7 @@
             </div>
             <div class="act-row">
               {#if questMiningHoldState === "stowed"}
-                {#if questReadyTurnIn?.canFinishNow}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && questReadyTurnIn.canFinishNow}
                   <button
                     type="button"
                     class="buybtn"
@@ -2381,7 +2435,7 @@
                     Return → {questMiningReturnDest.portLabel} (+ship/plan {questMiningReturnDest.portId})
                   </button>
                 {/if}
-                {#if questReadyTurnIn && !questReadyTurnIn.canFinishNow && app.tacsim.isAboardShip}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary && !questReadyTurnIn.canFinishNow && app.tacsim.isAboardShip}
                   <button
                     type="button"
                     class="buybtn sm"
@@ -2393,7 +2447,7 @@
                     Step Ashore (+ship/leave)
                   </button>
                 {/if}
-                {#if questReadyTurnIn}
+                {#if questReadyTurnIn && !questReadyTurnIn.isSecondary}
                   <button
                     type="button"
                     class="ghost sm"

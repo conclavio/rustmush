@@ -4023,4 +4023,62 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(padBtn.getAttribute("data-tone")).toBe("quest");
     deck.unmount();
   });
+
+  it("shows clickable secondary ready turn-in badge on 3D HUD alongside an in-progress tracked quest", async () => {
+    let sock!: FakeSocket;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        sock = new FakeSocket(u);
+        return sock;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+          title: "Deliver Metals to Stickney Yards",
+          next_step: "Buy 5t metals at Exchange Hall",
+          checkpoints: [],
+        },
+        {
+          key: "side.ceres_assay_receipt",
+          title: "Assay Receipt Delivery",
+          turn_in_name: "Broker Nadia",
+          can_finish_now: true,
+          ready_to_finish: true,
+          finish_cmd: "+quest/finish side.ceres_assay_receipt",
+          checkpoints: [],
+        },
+      ],
+    });
+    app.quests.trackedKey = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+    const openDialog = vi.spyOn(app.quests, "openQuestDialog");
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    const secBtn = deck.getByRole("button", { name: "secondary ready turn-in" });
+    expect(secBtn.textContent).toContain("Turn in: Assay Receipt Delivery");
+    secBtn.click();
+    expect(openDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
+    deck.unmount();
+  });
 });
