@@ -932,7 +932,7 @@
           <div class="orbital-transit-hud" role="status" aria-label="orbital transit view">
             <div class="ot-left">
               <span class="ot-badge" class:departing={isDepartingStation}>
-                {isDepartingStation ? "CLEARING STATION" : "ORBITAL CRUISE"}
+                {#if isDepartingStation}Clearing station{:else}Orbital cruise{/if}
               </span>
               <span class="ot-route">
                 → <strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
@@ -1759,6 +1759,7 @@
     font-size: 0.68rem;
     font-weight: 800;
     letter-spacing: 0.05em;
+    text-transform: uppercase;
     padding: 0.06rem 0.45rem;
     border-radius: 4px;
     color: #9ceeff;

@@ -4507,7 +4507,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.orbitalCruiseView).toBe(true);
     expect(app.tacsim.departureStartedAtMs).not.toBeNull();
     const transitHud = screen.getByRole("status", { name: "orbital transit view" });
-    expect(transitHud.textContent).toContain("CLEARING STATION");
+    expect(transitHud.textContent).toMatch(/clearing station/i);
     expect(transitHud.textContent).toContain("Stickney Yards");
     expect(transitHud.textContent).toContain("01:02:05 real");
 

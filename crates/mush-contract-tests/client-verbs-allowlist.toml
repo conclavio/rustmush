@@ -62,3 +62,7 @@ reason = "a works recipe label (`ECCM pods`, recipes-v2.json) in the web works p
 [[allow]]
 head = "ECM"
 reason = "a works recipe label (`ECM pods`, recipes-v2.json) in the web works picker (48e L8, clients:G11), not a line the client sends"
+
+[[allow]]
+head = "ETA"
+reason = "a voyage arrival countdown HUD label (`ETA <days>d · <clock> real`) in TacsimSceneDeck.svelte, not a command"
