@@ -1086,6 +1086,94 @@ namespace TacSim.UI
             return true;
         }
 
+        public enum NpcQuestQuickActionKind
+        {
+            None = 0,
+            CoopEnroll = 1,
+            ExchangeBuy = 2,
+            DestSell = 3,
+            SailPlan = 4
+        }
+
+        public bool IsQuestAtDestinationPort(MushActiveQuest q)
+        {
+            if (q == null || _boundTradeState == null)
+                return false;
+            string curVenue = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                ? _boundTradeState.ActiveVenue
+                : _boundTradeState.AboardDockedPortHint;
+            string curPort = NormalizeOriginRestockPort(curVenue);
+            if (string.IsNullOrEmpty(curPort))
+                return false;
+            return TryGetDestinationPortForQuest(q, out var dest) &&
+                   !string.IsNullOrEmpty(dest.PortId) &&
+                   string.Equals(curPort, dest.PortId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public bool TryGetNpcQuestQuickAction(
+            MushActiveQuest q,
+            out NpcQuestQuickActionKind kind,
+            out string destPortId,
+            out string destPortLabel)
+        {
+            kind = NpcQuestQuickActionKind.None;
+            destPortId = string.Empty;
+            destPortLabel = string.Empty;
+            if (q == null || q.CanFinishNow || q.ReadyToFinish)
+                return false;
+
+            if (TryGetSuggestedCommand(q, out _, out string sugCmd) &&
+                sugCmd.StartsWith("+coop/enroll", StringComparison.OrdinalIgnoreCase))
+            {
+                kind = NpcQuestQuickActionKind.CoopEnroll;
+                return true;
+            }
+
+            if (_boundTradeState == null || string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                return false;
+
+            string curVenue = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
+                ? _boundTradeState.ActiveVenue
+                : _boundTradeState.AboardDockedPortHint;
+            string curPort = NormalizeOriginRestockPort(curVenue);
+            if (string.IsNullOrEmpty(curPort))
+                return false;
+
+            bool hasDest = TryGetDestinationPortForQuest(q, out var dest);
+            bool atDest = hasDest &&
+                          !string.IsNullOrEmpty(dest.PortId) &&
+                          string.Equals(curPort, dest.PortId, StringComparison.OrdinalIgnoreCase);
+
+            bool hasHold = TryGetQuestHoldReadinessSummary(q, out string holdSum, out bool holdReady);
+            bool hasTradeNeed = TryGetFirstTradeNeedForQuest(q, out var tradeNeed);
+            bool isTradeHold = hasHold &&
+                               (holdSum.StartsWith("[HOLD]", StringComparison.Ordinal) ||
+                                holdSum.StartsWith("[HOLD READY]", StringComparison.Ordinal));
+            if (isTradeHold && !holdReady && hasTradeNeed && tradeNeed.WantsBuy)
+            {
+                kind = NpcQuestQuickActionKind.ExchangeBuy;
+                return true;
+            }
+            if (isTradeHold && holdReady && hasTradeNeed && tradeNeed.WantsSell && atDest)
+            {
+                kind = NpcQuestQuickActionKind.DestSell;
+                return true;
+            }
+            if (!atDest &&
+                hasDest &&
+                !string.IsNullOrEmpty(dest.PortId) &&
+                !string.Equals(dest.PortId, "commons", StringComparison.OrdinalIgnoreCase) &&
+                TryGetQuestPreflightReadinessSummary(q, out _, out bool pfOk) &&
+                pfOk)
+            {
+                kind = NpcQuestQuickActionKind.SailPlan;
+                destPortId = dest.PortId;
+                destPortLabel = !string.IsNullOrEmpty(dest.PortLabel) ? dest.PortLabel : dest.PortId;
+                return true;
+            }
+            return false;
+        }
+
         public bool TryGetCheckpointLiveBadge(
             MushQuestCheckpoint cp,
             out string badge,

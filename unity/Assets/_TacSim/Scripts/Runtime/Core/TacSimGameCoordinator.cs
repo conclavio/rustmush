@@ -1292,6 +1292,108 @@ namespace TacSim.Core
                         }
                         return;
                     }
+                    TacSimQuestJournal.NpcQuestQuickActionKind npcQuickKind = TacSimQuestJournal.NpcQuestQuickActionKind.None;
+                    string npcSailPortId = string.Empty;
+                    string npcSailPortLabel = string.Empty;
+                    if (activeForNpc != null &&
+                        !activeForNpc.CanFinishNow &&
+                        !activeForNpc.ReadyToFinish &&
+                        Hud.QuestJournal.TryGetNpcQuestQuickAction(activeForNpc, out npcQuickKind, out npcSailPortId, out npcSailPortLabel))
+                    {
+                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.CoopEnroll)
+                        {
+                            Hud.UnitFrames.SetTarget(
+                                "[Q]",
+                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
+                                rawName,
+                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
+                                inRange ? 1f : rangeFrac,
+                                "ENROLL CO-OP (+coop)",
+                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
+                                "TALK",
+                                () => OpenNpcConversationModal(wi),
+                                "CO-OP",
+                                () => ExecutePlayerCommand("ui:open_coop_enrol"),
+                                "QUEST",
+                                () =>
+                                {
+                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
+                                        Hud?.QuestJournal?.ToggleOpen();
+                                });
+                            return;
+                        }
+                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.ExchangeBuy)
+                        {
+                            Hud.UnitFrames.SetTarget(
+                                "[!]",
+                                new Color(0.68f, 0.46f, 0.10f, 0.98f),
+                                rawName,
+                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
+                                inRange ? 1f : rangeFrac,
+                                "BUY CARGO / SUPPLIES — EXCHANGE",
+                                new Color(0.96f, 0.78f, 0.28f, 0.96f),
+                                "TALK",
+                                () => OpenNpcConversationModal(wi),
+                                "EXCHANGE",
+                                () => ExecutePlayerCommand("ui:open_exchange"),
+                                "QUEST",
+                                () =>
+                                {
+                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
+                                        Hud?.QuestJournal?.ToggleOpen();
+                                });
+                            return;
+                        }
+                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.DestSell)
+                        {
+                            Hud.UnitFrames.SetTarget(
+                                "[Q]",
+                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
+                                rawName,
+                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
+                                inRange ? 1f : rangeFrac,
+                                "SELL CARGO AT EXCHANGE",
+                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
+                                "TALK",
+                                () => OpenNpcConversationModal(wi),
+                                "SELL",
+                                () => ExecutePlayerCommand("ui:open_exchange"),
+                                "QUEST",
+                                () =>
+                                {
+                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
+                                        Hud?.QuestJournal?.ToggleOpen();
+                                });
+                            return;
+                        }
+                        if (npcQuickKind == TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan)
+                        {
+                            string sailIdCapture = npcSailPortId;
+                            Hud.UnitFrames.SetTarget(
+                                "[Q]",
+                                new Color(0.14f, 0.58f, 0.34f, 0.98f),
+                                rawName,
+                                $"Active: {qTitle}{stepSuffix}{moreSuffix}",
+                                inRange ? 1f : rangeFrac,
+                                $"SAIL TO {npcSailPortLabel.ToUpperInvariant()} (+ship/plan {sailIdCapture})",
+                                new Color(0.22f, 0.84f, 0.48f, 0.96f),
+                                "TALK",
+                                () => OpenNpcConversationModal(wi),
+                                "SAIL",
+                                () =>
+                                {
+                                    if (TradeState != null) TradeState.SelectedDestinationPort = sailIdCapture;
+                                    ExecutePlayerCommand("ui:open_sailing");
+                                },
+                                "QUEST",
+                                () =>
+                                {
+                                    if (Hud?.QuestJournal == null || !Hud.QuestJournal.OpenNpcQuestDialog(openNpcId))
+                                        Hud?.QuestJournal?.ToggleOpen();
+                                });
+                            return;
+                        }
+                    }
                     Hud.UnitFrames.SetTarget(
                         "[?]",
                         new Color(0.28f, 0.38f, 0.50f, 0.96f),
@@ -2631,6 +2733,7 @@ namespace TacSim.Core
                     else
                     {
                         var qsb = new System.Text.StringBuilder(160);
+                        bool addedQuestActionTopic = false;
                         if (Hud.QuestJournal.TryGetQuestHoldReadinessSummary(activeForNpc, out string holdSum, out bool holdOk))
                         {
                             string holdCol = holdOk ? "#55EE99" : "#FFD166";
@@ -2640,6 +2743,7 @@ namespace TacSim.Core
                                 Hud.QuestJournal.TryGetSuggestedCommand(activeForNpc, out _, out string refitCmd) &&
                                 refitCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
                             {
+                                addedQuestActionTopic = true;
                                 if (!holdOk)
                                 {
                                     topics.Add(("[!] Clear Hold at Exchange (+market/list)", () =>
@@ -2661,16 +2765,58 @@ namespace TacSim.Core
                         }
                         if (!activeForNpc.CanFinishNow &&
                             !activeForNpc.ReadyToFinish &&
+                            !Hud.QuestJournal.IsQuestAtDestinationPort(activeForNpc) &&
                             Hud.QuestJournal.TryGetQuestPreflightReadinessSummary(activeForNpc, out string pfSum, out bool pfOk))
                         {
                             string pfCol = pfOk ? "#55EE99" : "#FFD166";
                             qsb.Append($"<color={pfCol}><b>{MushProtocol.EscapeUnityRichText(pfSum)}</b></color>\n");
                             if (!pfOk && Hud.QuestJournal.TryGetOriginPortRestockNeed(activeForNpc, out var restockNeed))
                             {
+                                addedQuestActionTopic = true;
                                 topics.Add(($"[!] Open Exchange (Restock {restockNeed.CommoditySlug})", () =>
                                 {
                                     Hud.CloseDetailModal(cancelServerRequest: false);
                                     ExecutePlayerCommand("ui:open_exchange");
+                                }));
+                            }
+                        }
+                        if (!addedQuestActionTopic &&
+                            !activeForNpc.CanFinishNow &&
+                            !activeForNpc.ReadyToFinish &&
+                            Hud.QuestJournal.TryGetNpcQuestQuickAction(activeForNpc, out var modalActionKind, out string modalSailId, out string modalSailLabel))
+                        {
+                            if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.CoopEnroll)
+                            {
+                                topics.Add(("[Q] Open Co-op Desk (+coop)", () =>
+                                {
+                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    ExecutePlayerCommand("ui:open_coop_enrol");
+                                }));
+                            }
+                            else if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.ExchangeBuy)
+                            {
+                                topics.Add(("[!] Open Exchange (+market/list)", () =>
+                                {
+                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    ExecutePlayerCommand("ui:open_exchange");
+                                }));
+                            }
+                            else if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.DestSell)
+                            {
+                                topics.Add(("[Q] Sell at Exchange (+market/list)", () =>
+                                {
+                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    ExecutePlayerCommand("ui:open_exchange");
+                                }));
+                            }
+                            else if (modalActionKind == TacSimQuestJournal.NpcQuestQuickActionKind.SailPlan)
+                            {
+                                string sailPortCap = modalSailId;
+                                topics.Add(($"[Q] Sailing Plan → {modalSailLabel} (+ship/plan {sailPortCap})", () =>
+                                {
+                                    Hud.CloseDetailModal(cancelServerRequest: false);
+                                    if (TradeState != null) TradeState.SelectedDestinationPort = sailPortCap;
+                                    ExecutePlayerCommand("ui:open_sailing");
                                 }));
                             }
                         }

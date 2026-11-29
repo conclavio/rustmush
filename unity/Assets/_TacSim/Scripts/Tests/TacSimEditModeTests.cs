@@ -22247,5 +22247,181 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void TargetFrameAndNpcConversationModal_SurfaceCoopExchangeAndSailingPlanActionsAcrossSteps()
+        {
+            var rootGo = new UnityEngine.GameObject("NpcTourActionsRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                var ceresRv = new MushRoomView
+                {
+                    Id = "#17",
+                    Name = "Co-op Registry",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.ceres_freeport", Entry = "room.c05_registry" }
+                };
+                ceresRv.Contents.Add(new MushObjRef { Id = "#18", Name = "Ilse Oduya-Brandt" });
+                ceresRv.NpcIds.Add("#18");
+                coord.StationWorld.ApplyRoomView(ceresRv, "#999");
+                WorldInteractable ilseWi = null;
+                foreach (var t in coord.StationWorld.GetActiveRoomTargetables())
+                    if (t.actorId == "#18") { ilseWi = t; break; }
+                Assert.IsNotNull(ilseWi);
+
+                // 1. Step 1 (no ship chartered yet) -> Target Frame [Q] + CO-OP, NPC Modal offers Open Co-op Desk (+coop)
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""quest_title"": ""First Papers at the Registry""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""First Papers at the Registry"",
+                        ""giver_id"": ""#12"", ""giver_name"": ""Maren Halvorsen"",
+                        ""turn_in_id"": ""#18"", ""turn_in_name"": ""Ilse Oduya-Brandt"",
+                        ""next_room_entry"": ""room.c05_registry"",
+                        ""checkpoints"": [{
+                            ""id"": ""enroll_coop"",
+                            ""title"": ""Enroll in the Belt Co-op at the Registry & Co-op Desk"",
+                            ""instructions"": ""Type +coop then +coop/enroll <ship name>."",
+                            ""room_entry"": ""room.c05_registry"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("CO-OP", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Co-op Desk"));
+                coord.Hud.CloseDetailModal(cancelServerRequest: false);
+
+                // 2. Step 3 at Ceres: 0t metals -> [!] + EXCHANGE; 5t metals + fuel/stores -> [Q] + SAIL (preselects stickney)
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#18"", ""npc_name"": ""Ilse Oduya-Brandt"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""quest_title"": ""Metals Down the Corridor""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""giver_id"": ""#18"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                        ""turn_in_id"": ""#44"", ""turn_in_name"": ""Jonas Achterberg-Nkemelu"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals (+market/list) and fly with +ship/plan stickney."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[!]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("EXCHANGE", coord.Hud.UnitFrames.TargetAction2Label);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.TradeState.SelectedDestinationPort = "ceres";
+                coord.Player.SelectTarget(ilseWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("SAIL", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(1);
+                Assert.AreEqual("stickney", coord.TradeState.SelectedDestinationPort);
+
+                // 3. Arrived at Stickney Yards talking to Jonas with 5t metals & 0d provisions -> [Q] + SELL, no stale [CHECK BEFORE UNDOCK]
+                var stickneyRv = new MushRoomView
+                {
+                    Id = "#40",
+                    Name = "Receiving Counter",
+                    Atlas = new AtlasRoomAmbient { Pack = "neighborhood.stickney_yards", Entry = "room.p07_receiving" }
+                };
+                stickneyRv.Contents.Add(new MushObjRef { Id = "#44", Name = "Jonas Achterberg-Nkemelu" });
+                stickneyRv.NpcIds.Add("#44");
+                coord.StationWorld.ApplyRoomView(stickneyRv, "#999");
+                WorldInteractable jonasWi = null;
+                foreach (var t in coord.StationWorld.GetActiveRoomTargetables())
+                    if (t.actorId == "#44") { jonasWi = t; break; }
+                Assert.IsNotNull(jonasWi);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 2000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#44"", ""npc_name"": ""Jonas Achterberg-Nkemelu"", ""marker"": ""in_progress"", ""symbol"": ""?"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""quest_title"": ""Metals Down the Corridor""
+                    }],
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""giver_id"": ""#18"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                        ""turn_in_id"": ""#44"", ""turn_in_name"": ""Jonas Achterberg-Nkemelu"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Sell 5t metals (+market/sell) at Receiving Counter."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.Player.SelectTarget(jonasWi);
+                Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
+                Assert.AreEqual("SELL", coord.Hud.UnitFrames.TargetAction2Label);
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                StringAssert.DoesNotContain("[CHECK BEFORE UNDOCK]", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Sell at Exchange"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
