@@ -150,21 +150,29 @@ namespace TacSim.Space
         private Transform _contactsContainer;
         private Transform _departureStationAnchor;
         private Transform _departureStationRing;
+        private Transform _approachStationAnchor;
+        private Transform _approachStationRing;
         private Transform _transitDestBeacon;
         private TextMeshPro _transitDestBeaconText;
         private readonly List<Transform> _sceneryRocks = new List<Transform>();
         private float _departureElapsedSec;
         private float _cruisePulseClock;
+        private float _transitProgress01;
         private const float DepartureClearDurationSec = 10.5f;
+        public const float FinalApproachStartProgress01 = 0.90f;
 
         public bool IsDepartureSequenceActive { get; private set; }
         public bool IsInOrbitalCruiseMode { get; private set; }
+        public bool IsDestinationApproachActive { get; private set; }
         public float DeparturePhaseProgress01 { get; private set; }
         public bool DepartureStationVisible => _departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf;
+        public bool ApproachStationVisible => _approachStationAnchor != null && _approachStationAnchor.gameObject.activeSelf;
         public string DepartureOriginLabel { get; private set; } = string.Empty;
         public string TransitDestinationLabel { get; private set; } = string.Empty;
         public float DepartureStationOffsetZ =>
             _departureStationAnchor != null ? (_departureStationAnchor.position.z - OrbitalStageOrigin.z) : 0f;
+        public float DestinationStationOffsetZ =>
+            _approachStationAnchor != null ? (_approachStationAnchor.position.z - OrbitalStageOrigin.z) : 0f;
         private Transform _dockingCollarTarget;
         private readonly List<MeshRenderer> _gateRingRenderers = new List<MeshRenderer>();
         private readonly List<Transform> _dockingGateFrames = new List<Transform>();
@@ -306,13 +314,17 @@ namespace TacSim.Space
             _sceneryRocks.Clear();
             _departureStationAnchor = null;
             _departureStationRing = null;
+            _approachStationAnchor = null;
+            _approachStationRing = null;
             _transitDestBeacon = null;
             _transitDestBeaconText = null;
             IsDepartureSequenceActive = false;
             IsInOrbitalCruiseMode = false;
+            IsDestinationApproachActive = false;
             DeparturePhaseProgress01 = 0f;
             _departureElapsedSec = 0f;
             _cruisePulseClock = 0f;
+            _transitProgress01 = 0f;
             DepartureOriginLabel = string.Empty;
             TransitDestinationLabel = string.Empty;
             _fireMounts.Clear();
@@ -537,6 +549,40 @@ namespace TacSim.Space
 
             stationGo.SetActive(false);
 
+            // Destination station complex visible ahead of the bow during final approach (>= 90% transit)
+            var approachGo = new GameObject("DestinationStationComplex");
+            approachGo.transform.SetParent(transform, false);
+            approachGo.transform.position = OrbitalStageOrigin + new Vector3(45f, 14f, 340f);
+            _approachStationAnchor = approachGo.transform;
+
+            Material appGreenMat = UrpMaterialFactory.GetEmissive("AppStationGreen", new Color(0.24f, 0.96f, 0.64f), new Color(0.28f, 1.0f, 0.68f) * 2.0f);
+            CreateDockBox(_approachStationAnchor, "DestAxialHub", Vector3.zero, new Vector3(14f, 14f, 44f), hullMat);
+            CreateDockBox(_approachStationAnchor, "DestBerthGantry", new Vector3(-11.5f, 1.2f, -6f), new Vector3(13f, 3.2f, 4.6f), trussMat);
+            CreateDockBox(_approachStationAnchor, "DestClampCollar", new Vector3(-18.5f, 1.2f, -6f), new Vector3(2.2f, 4.8f, 5.4f), appGreenMat);
+            CreateDockBox(_approachStationAnchor, "DestBeaconPort", new Vector3(-19.2f, 4.0f, -6f), new Vector3(0.95f, 0.95f, 0.95f), amberMat);
+            CreateDockBox(_approachStationAnchor, "DestBeaconStbd", new Vector3(-19.2f, -1.6f, -6f), new Vector3(0.95f, 0.95f, 0.95f), appGreenMat);
+
+            var appRingRoot = new GameObject("DestSpinHabitatRing");
+            appRingRoot.transform.SetParent(_approachStationAnchor, false);
+            appRingRoot.transform.localPosition = new Vector3(0f, 0f, 10f);
+            _approachStationRing = appRingRoot.transform;
+            for (int i = 0; i < RingSegs; i++)
+            {
+                float ang = (i / (float)RingSegs) * Mathf.PI * 2f;
+                Vector3 segPos = new Vector3(Mathf.Cos(ang) * RingRadius, Mathf.Sin(ang) * RingRadius, 0f);
+                var seg = CreateDockBox(_approachStationRing, $"DestRingHab_{i}", segPos, new Vector3(7.2f, 20.5f, 9.0f), hullMat);
+                seg.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+                if (i % 2 == 0)
+                {
+                    Vector3 spokePos = new Vector3(Mathf.Cos(ang) * (RingRadius * 0.5f), Mathf.Sin(ang) * (RingRadius * 0.5f), 0f);
+                    var spoke = CreateDockBox(_approachStationRing, $"DestRingSpoke_{i}", spokePos, new Vector3(RingRadius - 5f, 2.2f, 2.6f), trussMat);
+                    spoke.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+                    var winStrip = CreateDockBox(_approachStationRing, $"DestRingGlow_{i}", segPos + new Vector3(0f, 0f, -4.7f), new Vector3(1.1f, 14.0f, 0.4f), appGreenMat);
+                    winStrip.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+                }
+            }
+            approachGo.SetActive(false);
+
             // Forward corridor destination heading callout (shown during departure & orbital cruise)
             var beaconGo = new GameObject("TransitDestinationBeacon");
             beaconGo.transform.SetParent(transform, false);
@@ -562,9 +608,13 @@ namespace TacSim.Space
             TransitDestinationLabel = string.IsNullOrWhiteSpace(destinationPort) ? "Corridor" : destinationPort.Trim();
             IsDepartureSequenceActive = true;
             IsInOrbitalCruiseMode = true;
+            IsDestinationApproachActive = false;
             _departureElapsedSec = 0f;
             DeparturePhaseProgress01 = 0f;
+            _transitProgress01 = 0f;
 
+            if (_approachStationAnchor != null)
+                _approachStationAnchor.gameObject.SetActive(false);
             if (_departureStationAnchor != null)
             {
                 _departureStationAnchor.position = OrbitalStageOrigin + new Vector3(-24f, -3f, -14f);
@@ -586,9 +636,12 @@ namespace TacSim.Space
             {
                 IsDepartureSequenceActive = false;
                 IsInOrbitalCruiseMode = false;
+                IsDestinationApproachActive = false;
                 DeparturePhaseProgress01 = 0f;
                 _departureElapsedSec = 0f;
+                _transitProgress01 = 0f;
                 if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
+                if (_approachStationAnchor != null) _approachStationAnchor.gameObject.SetActive(false);
                 if (_transitDestBeacon != null) _transitDestBeacon.gameObject.SetActive(false);
                 if (PlayerShipTransform != null)
                     PlayerShipTransform.position = OrbitalStageOrigin;
@@ -598,20 +651,44 @@ namespace TacSim.Space
 
             if (!string.IsNullOrWhiteSpace(destinationPort))
                 TransitDestinationLabel = destinationPort.Trim();
+            _transitProgress01 = Mathf.Clamp01(progress01);
             IsInOrbitalCruiseMode = true;
+            IsDestinationApproachActive = !IsDepartureSequenceActive && _transitProgress01 >= FinalApproachStartProgress01;
             if (!IsDepartureSequenceActive && _departureStationAnchor != null)
                 _departureStationAnchor.gameObject.SetActive(false);
+            SyncDestinationApproachStationPose();
             if (_transitDestBeacon != null)
             {
-                int pct = Mathf.Clamp(Mathf.RoundToInt(progress01 * 100f), 0, 100);
+                int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
                 string label = IsDepartureSequenceActive
                     ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
-                    : $"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE ({pct}%)";
+                    : (IsDestinationApproachActive
+                        ? $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK ({pct}%)"
+                        : $"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE ({pct}%)");
                 if (_transitDestBeaconText != null)
                     _transitDestBeaconText.text = MushProtocolLiteEscape(label);
                 _transitDestBeacon.gameObject.SetActive(true);
             }
             UpdateDrivePlume();
+        }
+
+        private void SyncDestinationApproachStationPose()
+        {
+            if (_approachStationAnchor == null) return;
+            if (!IsDestinationApproachActive)
+            {
+                if (_approachStationAnchor.gameObject.activeSelf)
+                    _approachStationAnchor.gameObject.SetActive(false);
+                return;
+            }
+            float t = Mathf.InverseLerp(FinalApproachStartProgress01, 1f, _transitProgress01);
+            float ease = 1f - (1f - t) * (1f - t);
+            _approachStationAnchor.position = OrbitalStageOrigin + new Vector3(
+                Mathf.Lerp(45f, 16f, ease),
+                Mathf.Lerp(14f, 2f, ease),
+                Mathf.Lerp(340f, 38f, ease));
+            if (!_approachStationAnchor.gameObject.activeSelf)
+                _approachStationAnchor.gameObject.SetActive(true);
         }
 
         public void StepDepartureAndCruise(float dt)
@@ -662,32 +739,49 @@ namespace TacSim.Space
                     IsDepartureSequenceActive = false;
                     if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
                     if (PlayerShipTransform != null) PlayerShipTransform.position = OrbitalStageOrigin;
+                    IsDestinationApproachActive = _transitProgress01 >= FinalApproachStartProgress01;
+                    SyncDestinationApproachStationPose();
                     if (_transitDestBeaconText != null)
-                        _transitDestBeaconText.text = MushProtocolLiteEscape($"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE");
+                    {
+                        _transitDestBeaconText.text = MushProtocolLiteEscape(
+                            IsDestinationApproachActive
+                                ? $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK"
+                                : $"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE");
+                    }
                     UpdateDrivePlume();
                     OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
                 }
             }
             else if (IsInOrbitalCruiseMode)
             {
-                // Keep a living, subtle fusion cruise burn & gentle deep-space parallax motion
+                bool approaching = IsDestinationApproachActive;
+                if (approaching)
+                {
+                    SyncDestinationApproachStationPose();
+                    if (_approachStationRing != null)
+                        _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
+                }
+
+                // Keep a living, subtle fusion cruise burn (softened on braking approach) & gentle deep-space parallax motion
+                float plumeScaleMul = approaching ? 0.65f : 1.0f;
                 if (_mainDrivePlume != null && ThrottlePermille <= 5f)
                 {
                     _mainDrivePlume.gameObject.SetActive(true);
-                    float pulse = 0.94f + 0.08f * Mathf.Sin(_cruisePulseClock * 4.5f);
+                    float pulse = (0.94f + 0.08f * Mathf.Sin(_cruisePulseClock * 4.5f)) * plumeScaleMul;
                     _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
                 }
                 if (_particlePlumeInstance != null && ThrottlePermille <= 5f)
                 {
                     _particlePlumeInstance.gameObject.SetActive(true);
-                    _particlePlumeInstance.localScale = Vector3.one * 0.82f;
+                    _particlePlumeInstance.localScale = Vector3.one * (0.82f * plumeScaleMul);
                 }
+                float rockSpeedMul = approaching ? 0.35f : 1.0f;
                 for (int i = 0; i < _sceneryRocks.Count; i++)
                 {
                     var rk = _sceneryRocks[i];
                     if (rk == null) continue;
                     Vector3 pos = rk.position;
-                    pos.z -= dt * (9.5f + (i % 3) * 3.5f);
+                    pos.z -= dt * (9.5f + (i % 3) * 3.5f) * rockSpeedMul;
                     if (pos.z < OrbitalStageOrigin.z - 220f)
                         pos.z = OrbitalStageOrigin.z + 240f;
                     rk.position = pos;
@@ -695,7 +789,7 @@ namespace TacSim.Space
                 }
                 if (PlayerShipTransform != null && ActiveDockingSession == null)
                 {
-                    float swayY = Mathf.Sin(_cruisePulseClock * 0.55f) * 0.32f;
+                    float swayY = Mathf.Sin(_cruisePulseClock * 0.55f) * (approaching ? 0.16f : 0.32f);
                     PlayerShipTransform.position = OrbitalStageOrigin + new Vector3(0f, swayY, 0f);
                 }
             }

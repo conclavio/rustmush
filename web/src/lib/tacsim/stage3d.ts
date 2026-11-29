@@ -482,10 +482,13 @@ export class TacsimStage3D {
   private orbitalStageBuilt = false;
   private orbitalModeActive = false;
   private orbitalDepartureStartedAtMs: number | null = null;
+  private orbitalProgress01 = 0;
   private orbitalShipGroup: THREE.Group | null = null;
   private orbitalPlumeMesh: THREE.Mesh | null = null;
   private orbitalStationGroup: THREE.Group | null = null;
   private orbitalStationRing: THREE.Group | null = null;
+  private orbitalApproachStationGroup: THREE.Group | null = null;
+  private orbitalApproachStationRing: THREE.Group | null = null;
   private orbitalGlobe: THREE.Mesh | null = null;
   private readonly orbitalRocks: THREE.Mesh[] = [];
   private orbitalCamYawRad = 0.72;
@@ -540,6 +543,8 @@ export class TacsimStage3D {
   private readonly sharedPoolMats = new Set<THREE.Material>();
   private lastCargoStacks = -1;
   private lastHolotankFeed: unknown = TacsimStage3D.HOLO_UNSET;
+  private lastHolotankTransitKey = "";
+  private holoTransitShipMesh: THREE.Mesh | null = null;
 
   private cradleSignSprites: Array<{ sprite: THREE.Sprite; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }> = [];
   private cradleHullGroups: THREE.Group[] = [];
@@ -851,10 +856,16 @@ export class TacsimStage3D {
     questShipCompartment?: string | null;
     stowageCargoKg: number;
     holotankData: unknown;
+    voyageTransit?: {
+      origin: string | null;
+      destination: string;
+      progress01: number;
+    } | null;
     orbitalMode?: {
       active: boolean;
       departureStartedAtMs: number | null;
       destination: string | null;
+      progress01?: number;
     };
   }): void {
     const {
@@ -876,6 +887,7 @@ export class TacsimStage3D {
       questShipCompartment,
       stowageCargoKg,
       holotankData,
+      voyageTransit,
       orbitalMode,
     } = params;
 
@@ -924,6 +936,7 @@ export class TacsimStage3D {
     const orbitalChanged = wantOrbital !== this.orbitalModeActive;
     this.orbitalModeActive = wantOrbital;
     this.orbitalDepartureStartedAtMs = orbitalMode?.departureStartedAtMs ?? null;
+    this.orbitalProgress01 = Math.max(0, Math.min(1, orbitalMode?.progress01 ?? 0));
     if (wantOrbital && !this.orbitalStageBuilt) {
       this.buildOrbitalTransitStage();
     }
@@ -1022,7 +1035,7 @@ export class TacsimStage3D {
           : "Outer Airlock Sealed (Under Way)";
       }
       this.updateCargoFill(Math.round(stowageCargoKg / 1000));
-      this.updateHolotank(holotankData);
+      this.updateHolotank(holotankData, voyageTransit ?? null);
     } else if (!isAboardShip && serverStationRoomEntry) {
       const serverRoomChanged = serverStationRoomEntry !== prevServerRoom;
       const shouldReconcile =
@@ -2368,6 +2381,8 @@ export class TacsimStage3D {
     this.cargoPalletsGroup = null;
     this.lastCargoStacks = -1;
     this.lastHolotankFeed = TacsimStage3D.HOLO_UNSET;
+    this.lastHolotankTransitKey = "";
+    this.holoTransitShipMesh = null;
     this.airlockLeaveWi = null;
 
     const tex = getOrBuildProceduralTextures();
@@ -2683,24 +2698,25 @@ export class TacsimStage3D {
     this.drawBannerCanvas(banner.canvas, banner.tex, text);
   }
 
-  private updateHolotank(holoFeed: unknown): void {
+  private updateHolotank(
+    holoFeed: unknown,
+    voyageTransit: { origin: string | null; destination: string; progress01: number } | null = null,
+  ): void {
     if (!this.holotankContactsGroup) return;
-    if (holoFeed === this.lastHolotankFeed) {
+    const clampedProg = voyageTransit
+      ? Math.max(0, Math.min(1, Number.isFinite(voyageTransit.progress01) ? voyageTransit.progress01 : 0))
+      : 0;
+    const transitKey = voyageTransit
+      ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}`
+      : "";
+    if (holoFeed === this.lastHolotankFeed && transitKey === this.lastHolotankTransitKey) {
       return;
     }
     this.lastHolotankFeed = holoFeed;
+    this.lastHolotankTransitKey = transitKey;
+    this.holoTransitShipMesh = null;
     while (this.holotankContactsGroup.children.length > 0) {
       this.holotankContactsGroup.remove(this.holotankContactsGroup.children[0]!);
-    }
-
-    const obj =
-      typeof holoFeed === "object" && holoFeed !== null && !Array.isArray(holoFeed)
-        ? (holoFeed as Record<string, unknown>)
-        : null;
-    const contacts = obj && Array.isArray(obj["contacts"]) ? obj["contacts"] : null;
-    if (!obj || obj["refused"] === true || obj["closed"] === true || !contacts) {
-      this.setHolotankStatus("HOLOTANK STANDBY — NO TELEMETRY");
-      return;
     }
 
     const addBlip = (
@@ -2709,14 +2725,54 @@ export class TacsimStage3D {
       z: number,
       r: number,
       hex: number,
-      kind: "self" | "contact",
-    ): void => {
+      kind: "self" | "contact" | "transit_origin" | "transit_dest" | "transit_arc" | "transit_self",
+    ): THREE.Mesh => {
       const m = new THREE.Mesh(this.holoBlipGeo, this.getOrCreateHoloMat(hex));
       m.scale.setScalar(r);
       m.position.set(x, y, z);
       m.userData["holoKind"] = kind;
       this.holotankContactsGroup!.add(m);
+      return m;
     };
+
+    const renderCorridorTransitArc = (): void => {
+      if (!voyageTransit) return;
+      const pct = Math.round(clampedProg * 100);
+      const tShip = Math.max(0.04, Math.min(0.96, clampedProg));
+      const evalArc = (t: number): [number, number, number] => [
+        -0.48 + 0.96 * t,
+        0.04 + 4 * t * (1 - t) * 0.22,
+        0,
+      ];
+      addBlip(-0.48, 0.04, 0, 0.055, 0x44ccff, "transit_origin");
+      addBlip(0.48, 0.04, 0, 0.068, 0xffc844, "transit_dest");
+      const arcSteps = 10;
+      for (let i = 1; i < arcSteps; i++) {
+        const t = i / arcSteps;
+        const [ax, ay, az] = evalArc(t);
+        const traversed = t <= tShip;
+        addBlip(ax, ay, az, traversed ? 0.022 : 0.016, traversed ? 0x44ffaa : 0x3f88b8, "transit_arc");
+      }
+      const [sx, sy, sz] = evalArc(tShip);
+      this.holoTransitShipMesh = addBlip(sx, sy, sz, 0.068, 0x44ffaa, "transit_self");
+      const origLbl = (voyageTransit.origin || "ORIGIN").trim().toUpperCase();
+      const destLbl = (voyageTransit.destination || "CORRIDOR").trim().toUpperCase();
+      this.setHolotankStatus(`HOLOTANK TRANSIT — ${origLbl} → ${destLbl} (${pct}%)`);
+    };
+
+    const obj =
+      typeof holoFeed === "object" && holoFeed !== null && !Array.isArray(holoFeed)
+        ? (holoFeed as Record<string, unknown>)
+        : null;
+    const contacts = obj && Array.isArray(obj["contacts"]) ? obj["contacts"] : null;
+    if (!obj || obj["refused"] === true || obj["closed"] === true || !contacts) {
+      if (voyageTransit) {
+        renderCorridorTransitArc();
+        return;
+      }
+      this.setHolotankStatus("HOLOTANK STANDBY — NO TELEMETRY");
+      return;
+    }
 
     // Resolve observer position in bubble-absolute coordinates so all contacts plot in
     // the same observer-centered frame as the own-ship center marker.
@@ -2761,6 +2817,14 @@ export class TacsimStage3D {
       const col = kind === "asteroid" || kind === "rock" ? 0xffc844 : rel === "hostile" ? 0xff5544 : 0x55ccff;
       addBlip(x, y, z, 0.045, col, "contact");
       plottedContacts += 1;
+    }
+
+    if (plottedContacts === 0 && voyageTransit) {
+      while (this.holotankContactsGroup.children.length > 0) {
+        this.holotankContactsGroup.remove(this.holotankContactsGroup.children[0]!);
+      }
+      renderCorridorTransitArc();
+      return;
     }
 
     this.setHolotankStatus(
@@ -3101,6 +3165,44 @@ export class TacsimStage3D {
     this.orbitalStationRing = ring;
     this.orbitalRoot.add(station);
 
+    // 3b. Approaching Destination Station Complex ahead along +Z (visible at progress >= 0.90)
+    const appStation = new THREE.Group();
+    appStation.name = "DestinationStationComplex";
+    const appGreen = new THREE.MeshBasicMaterial({ color: 0x3cf29e });
+    const appHub = new THREE.Mesh(new THREE.BoxGeometry(9.5, 9.5, 28), stHull);
+    appStation.add(appHub);
+    const appArm = new THREE.Mesh(new THREE.BoxGeometry(9.5, 2.2, 3.2), stTruss);
+    appArm.position.set(-8.0, 0.8, -4.0);
+    appStation.add(appArm);
+    const appCollar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.4, 3.8), appGreen);
+    appCollar.position.set(-13.0, 0.8, -4.0);
+    appStation.add(appCollar);
+    const appBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), stAmber);
+    appBeacon.position.set(-13.4, 2.9, -4.0);
+    appStation.add(appBeacon);
+
+    const appRing = new THREE.Group();
+    appRing.position.set(0, 0, 6.5);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(4.8, 13.5, 5.8), stHull);
+      seg.position.set(Math.cos(ang) * ringRadius, Math.sin(ang) * ringRadius, 0);
+      seg.rotation.z = ang;
+      appRing.add(seg);
+      if (i % 2 === 0) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(ringRadius - 3.5, 1.5, 1.8), stTruss);
+        spoke.position.set(Math.cos(ang) * ringRadius * 0.5, Math.sin(ang) * ringRadius * 0.5, 0);
+        spoke.rotation.z = ang;
+        appRing.add(spoke);
+      }
+    }
+    appStation.add(appRing);
+    appStation.position.set(38, 12, 260);
+    appStation.visible = false;
+    this.orbitalApproachStationGroup = appStation;
+    this.orbitalApproachStationRing = appRing;
+    this.orbitalRoot.add(appStation);
+
     // 4. Distant Planet Globe + Starfield + Drifting Belt Rocks
     const globe = new THREE.Mesh(
       new THREE.SphereGeometry(72, 24, 18),
@@ -3146,6 +3248,7 @@ export class TacsimStage3D {
     const elapsedDepSec = depStart !== null ? Math.max(0, (Date.now() - depStart) / 1000) : 999;
     const isDeparting = depStart !== null && elapsedDepSec < 10.5;
     const depProg = isDeparting ? Math.min(1, elapsedDepSec / 10.5) : 1;
+    const isFinalApproach = !isDeparting && this.orbitalProgress01 >= 0.9;
 
     if (this.orbitalStationGroup) {
       if (isDeparting) {
@@ -3164,6 +3267,24 @@ export class TacsimStage3D {
       }
     }
 
+    if (this.orbitalApproachStationGroup) {
+      if (isFinalApproach) {
+        const t = Math.max(0, Math.min(1, (this.orbitalProgress01 - 0.9) / 0.1));
+        const ease = 1 - (1 - t) * (1 - t);
+        this.orbitalApproachStationGroup.visible = true;
+        this.orbitalApproachStationGroup.position.set(
+          38 + (15 - 38) * ease,
+          12 + (2 - 12) * ease,
+          260 + (32 - 260) * ease,
+        );
+        if (this.orbitalApproachStationRing) {
+          this.orbitalApproachStationRing.rotation.z -= dt * 0.22;
+        }
+      } else {
+        this.orbitalApproachStationGroup.visible = false;
+      }
+    }
+
     if (this.orbitalShipGroup) {
       if (isDeparting) {
         const vib = (1 - depProg * 0.65) * 0.06;
@@ -3173,12 +3294,13 @@ export class TacsimStage3D {
           0,
         );
       } else {
-        this.orbitalShipGroup.position.set(0, Math.sin(this.orbitalClockSec * 0.65) * 0.24, 0);
+        const amp = isFinalApproach ? 0.12 : 0.24;
+        this.orbitalShipGroup.position.set(0, Math.sin(this.orbitalClockSec * 0.65) * amp, 0);
       }
     }
 
     if (this.orbitalPlumeMesh) {
-      const baseScale = isDeparting ? 1.28 + depProg * 0.22 : 0.92;
+      const baseScale = isDeparting ? 1.28 + depProg * 0.22 : isFinalApproach ? 0.62 : 0.92;
       const pulse = baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * 0.09;
       this.orbitalPlumeMesh.scale.set(pulse, pulse * (isDeparting ? 1.35 : 1.0), pulse);
     }
@@ -3187,9 +3309,10 @@ export class TacsimStage3D {
       this.orbitalGlobe.rotation.y += dt * 0.025;
     }
 
+    const rockSpeedMul = isFinalApproach ? 0.35 : 1.0;
     for (let i = 0; i < this.orbitalRocks.length; i++) {
       const rk = this.orbitalRocks[i]!;
-      rk.position.z -= dt * (11 + (i % 3) * 4);
+      rk.position.z -= dt * (11 + (i % 3) * 4) * rockSpeedMul;
       if (rk.position.z < -160) rk.position.z = 180;
       rk.rotation.y += dt * (0.25 + (i % 3) * 0.12);
     }
@@ -3228,6 +3351,9 @@ export class TacsimStage3D {
       this.stepActors(dt);
       if (this.holotankContactsGroup) {
         this.holotankContactsGroup.rotation.y += dt * 0.28;
+      }
+      if (this.holoTransitShipMesh) {
+        this.holoTransitShipMesh.scale.setScalar(0.068 * (1 + 0.18 * Math.sin(nowMs * 0.005)));
       }
       this.updateCameraTransform();
       this.updateFocusedInteractable();

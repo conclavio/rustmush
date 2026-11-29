@@ -81,12 +81,23 @@ namespace TacSim.World
         private JsonNode _lastHolotankFeed;
         private TacSimSolarChartFrame _lastSolarChart;
         private bool _holoShowingTacticalContacts;
+        private bool _holoTransitUnderWay;
+        private string _holoTransitOrigin = string.Empty;
+        private string _holoTransitDest = string.Empty;
+        private float _holoTransitProgress01;
+        private int _holoTransitLastQuantizedPct = -1;
+        private Transform _holoTransitShipMarker;
 
         public BridgeHoloMode ActiveHoloMode { get; private set; } = BridgeHoloMode.Auto;
         public ShipAlertLevel ActiveAlertLevel { get; private set; } = ShipAlertLevel.Normal;
         public string ActiveVistaPortSlug { get; private set; } = "ceres";
         public bool HasBridgeExteriorPlanet => _vistaPlanetTransform != null;
         public bool IsHoloShowingSolarSystem => !_holoShowingTacticalContacts && _lastSolarChart != null && _lastSolarChart.Bodies.Count > 0;
+        public bool IsHoloShowingTransitArc { get; private set; }
+        public float HoloTransitProgress01 => _holoTransitProgress01;
+        public string HoloTransitRouteLabel => _holoTransitUnderWay
+            ? $"{(string.IsNullOrEmpty(_holoTransitOrigin) ? "ORIGIN" : _holoTransitOrigin)} -> {(string.IsNullOrEmpty(_holoTransitDest) ? "CORRIDOR" : _holoTransitDest)}"
+            : string.Empty;
         public int ClickableHoloNodeCount => _holoClickNodes.Count;
         public int HoloGridRingCount { get; private set; }
         public int HoloSolarOrbitRingCount => _holoSolarOrbitRingsRoot != null ? _holoSolarOrbitRingsRoot.childCount : 0;
@@ -200,6 +211,13 @@ namespace TacSim.World
             ClearCrewActors();
             _crewActorsCompartmentId = null;
             ActiveCompartmentId = "airlock";
+            _holoTransitUnderWay = false;
+            _holoTransitOrigin = string.Empty;
+            _holoTransitDest = string.Empty;
+            _holoTransitProgress01 = 0f;
+            _holoTransitLastQuantizedPct = -1;
+            _holoTransitShipMarker = null;
+            IsHoloShowingTransitArc = false;
             PopulateHoloBlips(null);
         }
 
@@ -1035,6 +1053,12 @@ namespace TacSim.World
                 _holoSpinDeg = (_holoSpinDeg + Time.deltaTime * 16f) % 360f;
                 _holotankBlipsRoot.localRotation = Quaternion.Euler(0f, _holoSpinDeg, 0f);
 
+                if (_holoTransitShipMarker != null)
+                {
+                    float pulse = 0.095f * (1f + 0.16f * Mathf.Sin(Time.time * 4.2f));
+                    _holoTransitShipMarker.localScale = Vector3.one * pulse;
+                }
+
                 bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
                 if (!overUi && Input.GetMouseButtonDown(0) && _holoClickNodes.Count > 0)
                 {
@@ -1587,6 +1611,37 @@ namespace TacSim.World
             RebuildHoloTankProjection();
         }
 
+        /// <summary>
+        /// Projects the active corridor transit trajectory and live ownship progress onto the 3D Bridge Holo-Tank
+        /// whenever the ship is under way without nearby tactical contacts (replaces static idle blips).
+        /// </summary>
+        public void ApplyVoyageTransitToHolotank(bool underWay, string originPort, string destinationPort, float progress01)
+        {
+            string normOrigin = (originPort ?? string.Empty).Trim();
+            string normDest = (destinationPort ?? string.Empty).Trim();
+            float clamped = Mathf.Clamp01(progress01);
+            int quantPct = underWay ? Mathf.RoundToInt(clamped * 100f) : -1;
+
+            if (underWay == _holoTransitUnderWay &&
+                quantPct == _holoTransitLastQuantizedPct &&
+                string.Equals(normOrigin, _holoTransitOrigin, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(normDest, _holoTransitDest, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _holoTransitUnderWay = underWay;
+            _holoTransitOrigin = underWay ? normOrigin : string.Empty;
+            _holoTransitDest = underWay ? normDest : string.Empty;
+            _holoTransitProgress01 = underWay ? clamped : 0f;
+            _holoTransitLastQuantizedPct = quantPct;
+
+            if (_holotankBlipsRoot == null) return;
+            if (ActiveHoloMode == BridgeHoloMode.LocalBubble) return;
+            if (ActiveHoloMode == BridgeHoloMode.Auto && _holoShowingTacticalContacts) return;
+            RebuildHoloTankProjection();
+        }
+
         private void UpdateAlertLevelFromHolotank(JsonNode holoFeed)
         {
             if (holoFeed == null || !holoFeed.IsObject)
@@ -1631,6 +1686,8 @@ namespace TacSim.World
             _holoClickNodes.Clear();
             ClearHoloSolarOrbitRings();
             HasHoloQuestDestinationRing = false;
+            IsHoloShowingTransitArc = false;
+            _holoTransitShipMarker = null;
 
             if (ActiveHoloMode == BridgeHoloMode.SolarSystem && _lastSolarChart != null && _lastSolarChart.Bodies.Count > 0)
             {
@@ -1733,6 +1790,17 @@ namespace TacSim.World
                     }
                     _holoClickNodes.Clear();
                     RenderSolarSystemHoloIntoTank(_lastSolarChart);
+                }
+                else if (_holoTransitUnderWay)
+                {
+                    for (int i = _holotankBlipsRoot.childCount - 1; i >= 0; i--)
+                    {
+                        var ch = _holotankBlipsRoot.GetChild(i).gameObject;
+                        if (Application.isPlaying) Destroy(ch);
+                        else DestroyImmediate(ch);
+                    }
+                    _holoClickNodes.Clear();
+                    RenderCorridorTransitArcIntoTank();
                 }
                 else
                 {
@@ -1896,6 +1964,123 @@ namespace TacSim.World
                     }
                 }
             }
+
+            if (_holoTransitUnderWay)
+            {
+                Vector3 originPos = ResolveHoloBodyPosition(chart, bodyPositions, _holoTransitOrigin, fallbackHere: true, new Vector3(-0.44f, 0.04f, 0f));
+                Vector3 destPos = ResolveHoloBodyPosition(chart, bodyPositions, _holoTransitDest, fallbackHere: false, new Vector3(0.44f, 0.04f, 0f));
+                if (Vector3.Distance(originPos, destPos) < 0.05f)
+                {
+                    originPos = new Vector3(-0.44f, 0.04f, 0f);
+                    destPos = new Vector3(0.44f, 0.04f, 0f);
+                }
+                RenderTransitArcOverlay(originPos, destPos, stemMat, apexLiftY: 0.16f);
+            }
+        }
+
+        private static Vector3 ResolveHoloBodyPosition(
+            TacSimSolarChartFrame chart,
+            Dictionary<string, Vector3> bodyPositions,
+            string portOrBody,
+            bool fallbackHere,
+            Vector3 defaultPos)
+        {
+            if (!string.IsNullOrWhiteSpace(portOrBody))
+            {
+                string key = portOrBody.Trim();
+                if (bodyPositions.TryGetValue(key, out Vector3 direct))
+                    return direct;
+                var route = chart.FindRouteForBodyOrPort(key);
+                if (route != null && !string.IsNullOrEmpty(route.Body))
+                {
+                    if (bodyPositions.TryGetValue(route.Body, out Vector3 rPos))
+                        return rPos;
+                    for (int i = 0; i < chart.Bodies.Count; i++)
+                    {
+                        if (string.Equals(chart.Bodies[i].Id, route.Body, StringComparison.OrdinalIgnoreCase) &&
+                            !string.IsNullOrEmpty(chart.Bodies[i].ParentId) &&
+                            bodyPositions.TryGetValue(chart.Bodies[i].ParentId, out Vector3 pPos))
+                        {
+                            return pPos;
+                        }
+                    }
+                }
+            }
+            if (fallbackHere)
+            {
+                var hereBody = chart.FindHereBody();
+                if (hereBody != null && bodyPositions.TryGetValue(hereBody.Id, out Vector3 hPos))
+                    return hPos;
+            }
+            return defaultPos;
+        }
+
+        private void RenderCorridorTransitArcIntoTank()
+        {
+            Material originMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitOrigin", new Color(0.32f, 0.84f, 1.0f, 0.90f));
+            Material destMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitDest", new Color(1.0f, 0.82f, 0.28f, 0.95f));
+            Material stemMat = UrpMaterialFactory.GetHologramUnlit("HoloStem", new Color(0.35f, 0.86f, 1.0f, 0.35f));
+
+            Vector3 originPos = new Vector3(-0.48f, 0.04f, 0f);
+            Vector3 destPos = new Vector3(0.48f, 0.04f, 0f);
+
+            var originGo = CreateHoloSphere(_holotankBlipsRoot, originPos, 0.09f, originMat, clickableId: null, isSolar: false, isRock: false, stemMat: stemMat);
+            if (originGo != null) originGo.name = "HoloTransitOrigin";
+
+            string destClick = !string.IsNullOrWhiteSpace(_holoTransitDest) &&
+                               MushProtocol.TryValidateSafeCommandToken(_holoTransitDest.Split(' ')[0], out string safeDest)
+                ? safeDest.ToLowerInvariant()
+                : null;
+            var destGo = CreateHoloSphere(_holotankBlipsRoot, destPos, 0.11f, destMat, clickableId: destClick, isSolar: !string.IsNullOrEmpty(destClick), isRock: false, stemMat: stemMat);
+            if (destGo != null) destGo.name = "HoloTransitDest";
+
+            RenderTransitArcOverlay(originPos, destPos, stemMat, apexLiftY: 0.22f);
+        }
+
+        private void RenderTransitArcOverlay(Vector3 originPos, Vector3 destPos, Material stemMat, float apexLiftY)
+        {
+            Material doneMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitDoneSeg", new Color(0.26f, 1.0f, 0.72f, 0.92f));
+            Material remMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitRemSeg", new Color(0.36f, 0.78f, 1.0f, 0.48f));
+            Material shipMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitShip", new Color(0.38f, 1.0f, 0.78f, 0.98f));
+
+            const int Segments = 10;
+            float clampedProg = Mathf.Clamp(_holoTransitProgress01, 0.04f, 0.96f);
+
+            Vector3 EvalArc(float t)
+            {
+                Vector3 p = Vector3.Lerp(originPos, destPos, t);
+                p.y += 4f * t * (1f - t) * apexLiftY;
+                return p;
+            }
+
+            for (int i = 0; i < Segments; i++)
+            {
+                float t0 = i / (float)Segments;
+                float t1 = (i + 1) / (float)Segments;
+                Vector3 p0 = EvalArc(t0);
+                Vector3 p1 = EvalArc(t1);
+                Vector3 diff = p1 - p0;
+                float len = diff.magnitude;
+                if (len < 0.005f) continue;
+                bool traversed = (t0 + t1) * 0.5f <= clampedProg;
+                var seg = CreateLocalBox(
+                    _holotankBlipsRoot,
+                    $"HoloTransitArcSeg_{i}",
+                    (p0 + p1) * 0.5f,
+                    new Vector3(traversed ? 0.018f : 0.012f, traversed ? 0.018f : 0.012f, len),
+                    traversed ? doneMat : remMat,
+                    collider: false);
+                seg.transform.localRotation = Quaternion.LookRotation(diff.normalized, Vector3.up);
+            }
+
+            Vector3 shipPos = EvalArc(clampedProg);
+            var shipGo = CreateHoloSphere(_holotankBlipsRoot, shipPos, 0.095f, shipMat, clickableId: null, isSolar: false, isRock: false, stemMat: stemMat);
+            if (shipGo != null)
+            {
+                shipGo.name = "HoloTransitOwnship";
+                _holoTransitShipMarker = shipGo.transform;
+            }
+            IsHoloShowingTransitArc = true;
         }
 
         private static void CreateHoloSphere(Transform parent, Vector3 localPos, float diameter, Material mat)

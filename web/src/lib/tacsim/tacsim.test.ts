@@ -4623,4 +4623,179 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave 161: renders live 3D Corridor Transit Arc on Bridge Holotank and Destination Final Approach sequence", async () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+    });
+    const intern = stage as unknown as {
+      holotankContactsGroup: {
+        children: Array<{
+          position: { x: number; y: number; z: number };
+          userData: Record<string, unknown>;
+        }>;
+      } | null;
+      holotankStatusBanner: { lastText: string } | null;
+      orbitalApproachStationGroup: {
+        visible: boolean;
+        position: { x: number; y: number; z: number };
+      } | null;
+      stepOrbitalTransit: (dt: number) => void;
+    };
+    const baseAmbient = decodeTacsimRoomAmbient(null);
+
+    // 1. Holotank with null telemetry + active voyage renders Corridor Trajectory Arc (not NO TELEMETRY)
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 1,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      voyageTransit: { origin: "Ceres Freeport", destination: "Stickney Yards", progress01: 0.45 },
+    });
+    const kinds = (intern.holotankContactsGroup?.children ?? []).map((c) => c.userData["holoKind"]);
+    expect(kinds).toContain("transit_origin");
+    expect(kinds).toContain("transit_dest");
+    expect(kinds).toContain("transit_arc");
+    expect(kinds).toContain("transit_self");
+    expect(intern.holotankStatusBanner?.lastText).toBe("HOLOTANK TRANSIT — CERES FREEPORT → STICKNEY YARDS (45%)");
+
+    // Switching back to docked (voyageTransit: null) restores strict NO TELEMETRY standby with 0 blips
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 2,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      voyageTransit: null,
+    });
+    expect(intern.holotankContactsGroup?.children).toHaveLength(0);
+    expect(intern.holotankStatusBanner?.lastText).toBe("HOLOTANK STANDBY — NO TELEMETRY");
+
+    // 2. Orbital Destination Final Approach appears at >= 90% and glides closer along +Z
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 3,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5 },
+    });
+    intern.stepOrbitalTransit(0.05);
+    expect(intern.orbitalApproachStationGroup?.visible).toBe(false);
+
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 4,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.91 },
+    });
+    intern.stepOrbitalTransit(0.05);
+    expect(intern.orbitalApproachStationGroup?.visible).toBe(true);
+    const zAt91 = intern.orbitalApproachStationGroup!.position.z;
+    expect(zAt91).toBeGreaterThan(140);
+
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 5,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.99 },
+    });
+    intern.stepOrbitalTransit(0.05);
+    const zAt99 = intern.orbitalApproachStationGroup!.position.z;
+    expect(zAt99).toBeLessThan(zAt91 - 100);
+    expect(zAt99).toBeGreaterThan(25);
+    stage.dispose();
+
+    // 3. Svelte Orbital Transit HUD flips badge to "Final approach" at progress_permille >= 900
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.orbitalCruiseView = true;
+    app.tacsim.departureStartedAtMs = null;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          origin: "Ceres Freeport",
+          destination: "Stickney Yards",
+          leg: 2,
+          legs: 2,
+          eta_ic_days: "0.4",
+          eta_real_seconds: 120,
+          progress_permille: 940,
+          summary: "→ Stickney Yards (leg 2/2) · ETA 0.4d",
+        },
+      },
+    });
+    // Ensure departure timer is cleared so Final Approach badge renders immediately
+    app.tacsim.departureStartedAtMs = null;
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+    const transitHud = screen.getByRole("status", { name: "orbital transit view" });
+    expect(transitHud.textContent).toMatch(/final approach/i);
+    deck.unmount();
+  });
 });
