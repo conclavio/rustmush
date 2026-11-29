@@ -2854,13 +2854,23 @@ namespace TacSim.Core
                                     }
                                 }
                             }
-                            else if (!bayMining.ScanDone)
+                            else
                             {
-                                bayActions.Add(("License (+license)", () => ExecutePlayerCommand("+license")));
-                                bayActions.Add(("Ground Chart (+chart/ground)", () => ExecutePlayerCommand("+chart/ground")));
+                                if (TryGetNextSurfaceMiningAction(bayMining, out string nextSurfLabel, out string nextSurfCmd))
+                                {
+                                    string capSurfCmd = nextSurfCmd;
+                                    bayActions.Add((nextSurfLabel, () => ExecutePlayerCommand(capSurfCmd)));
+                                }
+                                if (!bayMining.ScanDone)
+                                {
+                                    bayActions.Add(("Buy Mining License (+license/buy go)", () => ExecutePlayerCommand("+license/buy go")));
+                                    bayActions.Add(("Ground Chart (+chart/ground)", () => ExecutePlayerCommand("+chart/ground")));
+                                }
                             }
                         }
                         bayActions.Add(("Launch Down Stern Ramp (+tv/1 launch go)", () => ExecutePlayerCommand("surface:launch")));
+                        if (!hasBayQuest || bayMining.ScanDone)
+                            bayActions.Add(("Buy Mining License (+license/buy go)", () => ExecutePlayerCommand("+license/buy go")));
                         bayActions.Add(("Lease Rig (+tv/lease go)", () => ExecutePlayerCommand("+tv/lease go")));
                         bayActions.Add(("Return to Hold (+tv/bay out)", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
@@ -3191,6 +3201,15 @@ namespace TacSim.Core
                 }
                 else if (name.IndexOf("Qureshi", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    bool hasPreMineQuest = Hud?.QuestJournal != null &&
+                        Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var qMining) &&
+                        !qMining.MineDone;
+                    if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
+                    {
+                        topics.Add(("[PROSPECTING] Buy Mining License (+license/buy go)", () => ExecutePlayerCommand("+license/buy go")));
+                        topics.Add(("[PROSPECTING] Lease Surface Rig (+tv/lease go)", () => ExecutePlayerCommand("+tv/lease go")));
+                        topics.Add(("[PROSPECTING] Ground Chart (+chart/ground)", () => ExecutePlayerCommand("+chart/ground")));
+                    }
                     topics.Add(("Ask about volatiles & fuel", () => ExecutePlayerCommand($"say {name}, what are Occator's volatiles and reaction mass lines looking like?")));
                     topics.Add(("Ask about +survey work", () => ExecutePlayerCommand($"say {name}, what survey commissions is Occator running?")));
                 }
@@ -3249,6 +3268,51 @@ namespace TacSim.Core
                    Hud.QuestJournal.TryGetActiveSurfaceMiningStatus(out var mining) &&
                    mining.MineDone &&
                    TradeState.GetHoldCommodityQuantity(mining.TargetOreSlug) == 0;
+        }
+
+        public static bool ShouldShowRosalindProspectorPrep(
+            string npcName,
+            bool hasActivePreMineQuest,
+            string loadedShipUnitId)
+        {
+            if (string.IsNullOrEmpty(npcName)) return false;
+            bool isRosalind = npcName.IndexOf("Qureshi", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                              npcName.IndexOf("Rosalind", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isRosalind) return false;
+            if (hasActivePreMineQuest) return true;
+            return !string.IsNullOrEmpty(loadedShipUnitId) &&
+                   loadedShipUnitId.IndexOf("dray_p", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static bool TryGetNextSurfaceMiningAction(
+            QuestSurfaceMiningStatus mining,
+            out string label,
+            out string command)
+        {
+            if (!mining.ScanDone)
+            {
+                label = "[Q] Scan Site (+tv/1 scan go)";
+                command = "+tv/1 scan go";
+                return true;
+            }
+            if (!mining.SoundDone)
+            {
+                label = "[Q] Sound Pocket (+tv/1 sound go)";
+                command = "+tv/1 sound go";
+                return true;
+            }
+            if (!mining.MineDone)
+            {
+                string oreName = string.IsNullOrWhiteSpace(mining.TargetOreSlug)
+                    ? "Ore"
+                    : mining.TargetOreSlug.Replace('_', ' ');
+                label = $"[Q] Mine {oreName} (+tv/1 mine go)";
+                command = "+tv/1 mine go";
+                return true;
+            }
+            label = "[Q] Recover Rig (+tv/1 recover go)";
+            command = "+tv/1 recover go";
+            return true;
         }
 
         public static string FormatVehicleBayQuestBannerMarkup(

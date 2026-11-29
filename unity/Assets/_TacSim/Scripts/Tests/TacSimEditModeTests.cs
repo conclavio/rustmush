@@ -23395,5 +23395,117 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave165_ProspectorPrepAtRosalindCounterAndOneClickSurfaceMiningFlow()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave165Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += cmd => sent.Add(cmd);
+
+                // 1. Pure helper checks: Rosalind prep shows for active pre-mine quest OR Dray-P hull
+                Assert.IsFalse(TacSimGameCoordinator.ShouldShowRosalindProspectorPrep("Rosalind Qureshi-Mbeki", false, "tacsim.unit.dray"));
+                Assert.IsTrue(TacSimGameCoordinator.ShouldShowRosalindProspectorPrep("Rosalind Qureshi-Mbeki", true, "tacsim.unit.dray"));
+                Assert.IsTrue(TacSimGameCoordinator.ShouldShowRosalindProspectorPrep("Rosalind Qureshi-Mbeki", false, "tacsim.unit.dray_p"));
+                Assert.IsFalse(TacSimGameCoordinator.ShouldShowRosalindProspectorPrep("Margit Søndergaard-Achebe", true, "tacsim.unit.dray_p"));
+
+                // 2. Step-by-step surface mining action progression matches Web questRigNextCmd
+                var sPreScan = new TacSim.UI.QuestSurfaceMiningStatus(
+                    "Surface Mining", "carbon_ore", "carbon",
+                    hasScanStep: true, scanDone: false,
+                    hasSoundStep: true, soundDone: false,
+                    hasMineStep: true, mineDone: false,
+                    nextStepText: "Scan site");
+                Assert.IsTrue(TacSimGameCoordinator.TryGetNextSurfaceMiningAction(sPreScan, out string l1, out string c1));
+                Assert.AreEqual("+tv/1 scan go", c1);
+                StringAssert.Contains("Scan Site", l1);
+
+                var sPreSound = new TacSim.UI.QuestSurfaceMiningStatus(
+                    "Surface Mining", "carbon_ore", "carbon",
+                    hasScanStep: true, scanDone: true,
+                    hasSoundStep: true, soundDone: false,
+                    hasMineStep: true, mineDone: false,
+                    nextStepText: "Sound pocket");
+                Assert.IsTrue(TacSimGameCoordinator.TryGetNextSurfaceMiningAction(sPreSound, out string l2, out string c2));
+                Assert.AreEqual("+tv/1 sound go", c2);
+                StringAssert.Contains("Sound Pocket", l2);
+
+                var sPreMine = new TacSim.UI.QuestSurfaceMiningStatus(
+                    "Surface Mining", "carbon_ore", "carbon",
+                    hasScanStep: true, scanDone: true,
+                    hasSoundStep: true, soundDone: true,
+                    hasMineStep: true, mineDone: false,
+                    nextStepText: "Mine carbon ore");
+                Assert.IsTrue(TacSimGameCoordinator.TryGetNextSurfaceMiningAction(sPreMine, out string l3, out string c3));
+                Assert.AreEqual("+tv/1 mine go", c3);
+                StringAssert.Contains("carbon ore", l3);
+
+                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal surfaces 1-click +license/buy go and +tv/lease go
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_06_surface_mining"",
+                        ""title"": ""Scan, Sound, and Mine a Landing Site"",
+                        ""giver_id"": ""#31"", ""giver_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""turn_in_id"": ""#31"", ""turn_in_name"": ""Rosalind Qureshi-Mbeki"",
+                        ""checkpoints"": [
+                            { ""id"": ""scan_site"", ""title"": ""Scan a landing site"", ""instructions"": ""+tv/1 scan go"", ""checked"": false, ""live_ready"": false },
+                            { ""id"": ""sound_pocket"", ""title"": ""Sound a pocket"", ""instructions"": ""+tv/1 sound go"", ""checked"": false, ""live_ready"": false },
+                            { ""id"": ""mine_carbon_ore"", ""title"": ""Mine carbon_ore"", ""instructions"": ""+tv/1 mine go"", ""checked"": false, ""live_ready"": false }
+                        ]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                var rosGo = new UnityEngine.GameObject("RosalindWave165");
+                rosGo.transform.SetParent(rootGo.transform, false);
+                var rosWi = rosGo.AddComponent<TacSim.World.WorldInteractable>();
+                rosWi.kind = TacSim.World.InteractableKind.NpcActor;
+                rosWi.actorId = "#31";
+                rosWi.commandOrKey = "Rosalind Qureshi-Mbeki";
+                rosWi.promptTitle = "Talk to Rosalind Qureshi-Mbeki";
+                var openNpcMethod = typeof(TacSim.Core.TacSimGameCoordinator).GetMethod(
+                    "OpenNpcConversationModal",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.IsNotNull(openNpcMethod);
+                openNpcMethod.Invoke(coord, new object[] { rosWi });
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License (+license/buy go)"));
+                Assert.IsTrue(sent.Contains("+license/buy go"));
+
+                sent.Clear();
+                openNpcMethod.Invoke(coord, new object[] { rosWi });
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig (+tv/lease go)"));
+                Assert.IsTrue(sent.Contains("+tv/lease go"));
+
+                // 4. Ceres Exchange Hall contextual quick bar upgrades to 1-click [Q] Buy License & [Q] Lease Rig when Step 6 is active
+                coord.Hud.ShowLoginOverlay(false);
+                var hudSent = new System.Collections.Generic.List<string>();
+                coord.Hud.OnCommandSubmitted += c => hudSent.Add(c);
+                coord.Hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
+                UnityEngine.UI.Button buyLicBtn = null;
+                UnityEngine.UI.Button leaseRigBtn = null;
+                foreach (var btn in coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                {
+                    if (!btn.gameObject.activeInHierarchy) continue;
+                    var txt = btn.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text ?? string.Empty;
+                    if (txt.Contains("Buy License")) buyLicBtn = btn;
+                    if (txt.Contains("Lease Rig")) leaseRigBtn = btn;
+                }
+                Assert.IsNotNull(buyLicBtn, "Exchange Hall quick bar must surface 1-click [Q] Buy License during Step 6");
+                Assert.IsNotNull(leaseRigBtn, "Exchange Hall quick bar must surface 1-click [Q] Lease Rig during Step 6");
+                buyLicBtn.onClick.Invoke();
+                leaseRigBtn.onClick.Invoke();
+                CollectionAssert.Contains(hudSent, "+license/buy go");
+                CollectionAssert.Contains(hudSent, "+tv/lease go");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

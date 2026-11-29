@@ -2685,6 +2685,31 @@
             </button>
           </div>
         {/if}
+        {#if (npcNameLow.includes("qureshi") || npcNameLow.includes("rosalind")) && ((questMining && !questMining.mineDone) || app.tacsim.shipTemplate.compartments.has("bay"))}
+          <div class="act-row" aria-label="prospector prep actions">
+            <button
+              type="button"
+              class="buybtn"
+              onclick={() => onCmd("+license/buy go")}
+            >
+              Buy Mining License (+license/buy go)
+            </button>
+            <button
+              type="button"
+              class="buybtn"
+              onclick={() => onCmd("+tv/lease go")}
+            >
+              Lease Surface Rig (+tv/lease go)
+            </button>
+            <button
+              type="button"
+              class="ghost"
+              onclick={() => onCmd("+chart/ground")}
+            >
+              Ground Chart (+chart/ground)
+            </button>
+          </div>
+        {/if}
         <div class="topic-list">
           {#each buildNpcTopics(npc.name) as t (t.label)}
             <button type="button" class="topic-btn" onclick={() => onCmd(t.command)}>
@@ -2936,6 +2961,9 @@
         <div class="act-row">
           <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
             Launch Rig 1 (+tv/1 launch go)
+          </button>
+          <button type="button" class="ghost" onclick={() => onCmd("+license/buy go")}>
+            Buy Mining License (+license/buy go)
           </button>
           <button type="button" class="ghost" onclick={() => onCmd("+tv/lease go")}>
             Lease Rig (+tv/lease go)
