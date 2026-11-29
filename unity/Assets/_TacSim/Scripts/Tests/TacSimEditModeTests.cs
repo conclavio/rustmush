@@ -22756,7 +22756,6 @@ namespace TacSim.Tests
                 // 2. `+` key activates chat box even while Trade panel is open, places caret at end, and deduplicates same-frame `++`
                 coord.Hud.ChatInputForTests.DeactivateInputField();
                 coord.Hud.ChatInputForTests.SetTextWithoutNotify(string.Empty);
-                UnityEngine.Time.frameCount = 42;
                 Assert.IsTrue(coord.Hud.TryHandleChatActivationInput("+", plusKeyDown: true, slashKeyDown: false, atKeyDown: false, enterKeyDown: false));
                 Assert.IsTrue(coord.Hud.ChatInputForTests.isFocused, "`+` must focus the command input box");
                 Assert.AreEqual("+", coord.Hud.ChatInputForTests.text);
