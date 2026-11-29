@@ -1770,7 +1770,7 @@ impl QuestsSnapshot {
     /// once cargo is loaded) is ready to depart from an origin port with empty stores or tanks.
     /// Returns `None` once docked at the destination port so cargo sales are never interrupted.
     #[must_use]
-    fn normalize_origin_restock_port(current_port: &str) -> Option<&'static str> {
+    pub(crate) fn normalize_origin_restock_port(current_port: &str) -> Option<&'static str> {
         let low = current_port.trim().to_ascii_lowercase();
         if low.is_empty()
             || low.contains("commons")

@@ -5250,11 +5250,23 @@ impl TuiApp {
             })
             .or_else(|| self.port_walk.current_port_slug())
             .map(str::to_string);
+        let brief_port_slug = brief_port
+            .as_deref()
+            .and_then(QuestsSnapshot::normalize_origin_restock_port);
         for q in &self.quests_snap.active {
             let mut parts: Vec<String> = Vec::new();
             if !q.next_step.is_empty() {
                 parts.push(format!("Next: {}", q.next_step));
             }
+            let single_q = QuestsSnapshot {
+                active: vec![q.clone()],
+                ..Default::default()
+            };
+            let active_dest = single_q.active_destination_port(Some(&q.key));
+            let active_trade_need = single_q.active_trade_need(Some(&q.key));
+            let at_dest_port = active_dest
+                .as_ref()
+                .is_some_and(|d| brief_port_slug.is_some_and(|p| p == d.port_id));
             let hold_info = stowage
                 .as_ref()
                 .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
@@ -5262,17 +5274,43 @@ impl TuiApp {
             let recover_rig = hold_info
                 .as_ref()
                 .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
-            let is_refit_quest = QuestsSnapshot::suggested_action_for(q)
+            let sug_action = QuestsSnapshot::suggested_action_for(q);
+            let is_refit_quest = sug_action
+                .as_ref()
                 .is_some_and(|a| a.command.starts_with("+coop/refit"));
+            let is_coop_enroll = !q.can_finish_now
+                && !q.ready_to_finish
+                && sug_action
+                    .as_ref()
+                    .is_some_and(|a| a.command.starts_with("+coop/enroll"));
             let refit_blocked = is_refit_quest
                 && hold_info
                     .as_ref()
                     .is_some_and(|(txt, r)| txt.starts_with("[REFIT CHECK]") && !*r);
             let refit_ready = is_refit_quest && hold_info.as_ref().is_some_and(|(_, r)| *r);
+            let is_trade_hold = hold_info.as_ref().is_some_and(|(txt, _)| {
+                txt.starts_with("[HOLD]") || txt.starts_with("[HOLD READY]")
+            });
+            let needs_exchange_buy = !q.can_finish_now
+                && !q.ready_to_finish
+                && is_trade_hold
+                && !hold_ready
+                && active_trade_need.as_ref().is_some_and(|n| n.wants_buy)
+                && brief_port_slug.is_some();
+            let at_dest_sell = !q.can_finish_now
+                && !q.ready_to_finish
+                && is_trade_hold
+                && hold_ready
+                && active_trade_need.as_ref().is_some_and(|n| n.wants_sell)
+                && at_dest_port;
             if let Some((hold_txt, _)) = hold_info {
                 parts.push(hold_txt);
             }
-            let preflight_info = if !recover_rig && !q.can_finish_now && !q.ready_to_finish {
+            let preflight_info = if !recover_rig
+                && !q.can_finish_now
+                && !q.ready_to_finish
+                && !at_dest_port
+            {
                 stowage.as_ref().and_then(|st| {
                     QuestsSnapshot::preflight_readiness_line_for_port(q, st, brief_port.as_deref())
                 })
@@ -5288,6 +5326,17 @@ impl TuiApp {
                     .as_ref()
                     .zip(brief_port.as_deref())
                     .and_then(|(st, p)| QuestsSnapshot::origin_port_restock_need(q, st, p))
+            } else {
+                None
+            };
+            let ready_to_sail_dest = if !recover_rig
+                && !q.can_finish_now
+                && !q.ready_to_finish
+                && !at_dest_port
+                && brief_port_slug.is_some()
+                && preflight_info.as_ref().is_some_and(|(_, ok)| *ok)
+            {
+                active_dest.as_ref().filter(|d| d.port_id != "commons")
             } else {
                 None
             };
@@ -5334,6 +5383,34 @@ impl TuiApp {
                     Some('f'),
                     "f:Refit Dray-P (+coop/refit prospector)".to_string(),
                     "+coop/refit prospector".to_string(),
+                    1,
+                )
+            } else if is_coop_enroll {
+                (
+                    Some('f'),
+                    "f:Open Co-op (+coop)".to_string(),
+                    "+coop".to_string(),
+                    1,
+                )
+            } else if needs_exchange_buy {
+                (
+                    Some('f'),
+                    "f:Open Exchange (+market/list)".to_string(),
+                    "+market/list".to_string(),
+                    1,
+                )
+            } else if at_dest_sell {
+                (
+                    Some('f'),
+                    "f:Sell at Exchange (+market/list)".to_string(),
+                    "+market/list".to_string(),
+                    1,
+                )
+            } else if let Some(d) = ready_to_sail_dest {
+                (
+                    Some('f'),
+                    format!("f:Plan {} (+ship/plan {})", d.port_label, d.port_id),
+                    format!("+ship/plan {}", d.port_id),
                     1,
                 )
             } else {
@@ -18829,5 +18906,285 @@ mod tests {
             .port_walk
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_refit.commands, vec!["+coop/refit prospector"]);
+    }
+
+    #[test]
+    fn npc_talk_drawer_surfaces_coop_exchange_and_sailing_plan_one_key_actions() {
+        let mut app = app();
+        let now = Instant::now();
+        let draw_npc = |pw: &mut PortWalkState| -> String {
+            let backend = ratatui::backend::TestBackend::new(220, 22);
+            let mut term = ratatui::Terminal::new(backend).expect("term");
+            term.draw(|f| pw.draw_drawer_box(f, f.area(), true))
+                .expect("draw npc");
+            let buf = term.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 1. Step 1 (Ilse, no ship yet) -> [f:Open Co-op (+coop)]
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#12".into(),
+            name: "Registry & Co-op Desk".into(),
+            desc: RichText::plain("Ceres co-op desk."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "atlas".into(),
+                serde_json::json!({
+                    "entry": "room.c05_registry",
+                    "pack": "neighborhood.ceres_freeport",
+                    "venue": "ceres"
+                }),
+            )]),
+        }));
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "room_markers": [{
+                    "npc_id": "#18",
+                    "npc_name": "Ilse Oduya-Brandt",
+                    "marker": "in_progress",
+                    "symbol": "?",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "quest_title": "First Papers at the Registry"
+                }],
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Papers at the Registry",
+                    "giver_id": "#12",
+                    "giver_name": "Maren Halvorsen",
+                    "turn_in_id": "#18",
+                    "turn_in_name": "Ilse Oduya-Brandt",
+                    "next_room_entry": "room.c05_registry",
+                    "next_step": "Enroll with +coop/enroll <ship name>",
+                    "checkpoints": [{
+                        "id": "enroll_coop",
+                        "title": "Enroll in the Belt Co-op at the Registry & Co-op Desk",
+                        "instructions": "Type +coop then +coop/enroll <ship name>.",
+                        "room_entry": "room.c05_registry",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        let mut queries = Vec::new();
+        app.port_walk.open_drawer(
+            crate::tui::port_walk::PortDrawerKind::Npc,
+            &[],
+            &mut queries,
+            now,
+        );
+        let step1_txt = draw_npc(&mut app.port_walk);
+        assert!(
+            step1_txt.contains("[f:Open Co-op (+coop)]"),
+            "expected Step 1 Co-op quick action in NPC Talk drawer:\n{step1_txt}"
+        );
+        assert_eq!(
+            app.port_walk
+                .handle_key(Key::Char('f'), false, false, &[], now)
+                .commands,
+            vec!["+coop"]
+        );
+
+        // 2. Step 3 at Ceres: 0t metals -> [f:Open Exchange (+market/list)], 5t metals + fuel/stores -> [f:Plan Stickney Yards (+ship/plan stickney)]
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "room_markers": [{
+                    "npc_id": "#18",
+                    "npc_name": "Ilse Oduya-Brandt",
+                    "marker": "in_progress",
+                    "symbol": "?",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                    "quest_title": "Metals Down the Corridor"
+                }],
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                    "title": "Metals Down the Corridor",
+                    "giver_id": "#18",
+                    "giver_name": "Ilse Oduya-Brandt",
+                    "turn_in_id": "#44",
+                    "turn_in_name": "Jonas Achterberg-Nkemelu",
+                    "next_room_entry": "room.p07_receiving",
+                    "next_step": "Buy 5t metals at Ceres and deliver to Stickney Yards",
+                    "checkpoints": [{
+                        "id": "deliver_metals",
+                        "title": "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+                        "instructions": "Buy 5t metals (+market/list) and fly with +ship/plan stickney.",
+                        "room_entry": "room.p07_receiving",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        app.port_walk.open_drawer(
+            crate::tui::port_walk::PortDrawerKind::Npc,
+            &[],
+            &mut queries,
+            now,
+        );
+        let buy_txt = draw_npc(&mut app.port_walk);
+        assert!(
+            buy_txt.contains("[f:Open Exchange (+market/list)]"),
+            "expected Step 3 Open Exchange quick action:\n{buy_txt}"
+        );
+        assert_eq!(
+            app.port_walk
+                .handle_key(Key::Char('f'), false, false, &[], now)
+                .commands,
+            vec!["+market/list"]
+        );
+
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5_000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+        });
+        app.port_walk.open_drawer(
+            crate::tui::port_walk::PortDrawerKind::Npc,
+            &[],
+            &mut queries,
+            now,
+        );
+        let sail_txt = draw_npc(&mut app.port_walk);
+        assert!(
+            sail_txt.contains("[f:Plan Stickney Yards (+ship/plan stickney)]"),
+            "expected Step 3 Plan Stickney Yards quick action:\n{sail_txt}"
+        );
+        assert_eq!(
+            app.port_walk
+                .handle_key(Key::Char('f'), false, false, &[], now)
+                .commands,
+            vec!["+ship/plan stickney"]
+        );
+
+        // 3. Arrived at Stickney Yards talking to Jonas with 5t metals -> [f:Sell at Exchange (+market/list)] (no stale [CHECK BEFORE UNDOCK])
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#40".into(),
+            name: "Receiving Counter".into(),
+            desc: RichText::plain("Kasei receiving."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "atlas".into(),
+                serde_json::json!({
+                    "entry": "room.p07_receiving",
+                    "pack": "neighborhood.stickney_yards",
+                    "venue": "stickney"
+                }),
+            )]),
+        }));
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "stickney",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5_000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 2_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "room_markers": [{
+                    "npc_id": "#44",
+                    "npc_name": "Jonas Achterberg-Nkemelu",
+                    "marker": "in_progress",
+                    "symbol": "?",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                    "quest_title": "Metals Down the Corridor"
+                }],
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                    "title": "Metals Down the Corridor",
+                    "giver_id": "#18",
+                    "giver_name": "Ilse Oduya-Brandt",
+                    "turn_in_id": "#44",
+                    "turn_in_name": "Jonas Achterberg-Nkemelu",
+                    "next_room_entry": "room.p07_receiving",
+                    "next_step": "Sell 5t metals at Stickney Yards",
+                    "checkpoints": [{
+                        "id": "deliver_metals",
+                        "title": "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+                        "instructions": "Sell 5t metals (+market/sell) at Receiving Counter.",
+                        "room_entry": "room.p07_receiving",
+                        "checked": false,
+                        "live_ready": false
+                    }]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        app.port_walk.open_drawer(
+            crate::tui::port_walk::PortDrawerKind::Npc,
+            &[],
+            &mut queries,
+            now,
+        );
+        let sell_txt = draw_npc(&mut app.port_walk);
+        assert!(
+            sell_txt.contains("[f:Sell at Exchange (+market/list)]")
+                && !sell_txt.contains("[CHECK BEFORE UNDOCK]"),
+            "expected Step 3 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
+        );
     }
 }
