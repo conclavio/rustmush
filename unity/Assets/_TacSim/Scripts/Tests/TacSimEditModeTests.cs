@@ -23306,5 +23306,94 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave163_SmartVendorQuickBuyClampsCapacityAndTopsUp()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave163Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                // Newly enrolled Dray with 20/80t propellant & 25,000 cr liquid balance
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""25000.00cr"",
+                    ""credits_minor"": 2500000,
+                    ""listings"": [
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""tacsim:propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator Water & Propellant"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#77"",
+                        ""hull_name"": ""Drift Kestrel"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120
+                        }
+                    }
+                }"));
+
+                var fuelAsk = coord.TradeState.Listings.Find(r => r.ListingId == 42);
+                Assert.IsNotNull(fuelAsk);
+
+                // 1. Having 20/80t fuel + default target 70t must compute exact +50t top-up (never 70t which overflows 80t tank!)
+                int q1 = coord.TradeState.ComputeSmartQuickBuyQty(fuelAsk, "propellant", 70, isQuestTarget: false, out bool isTopUp1, out bool full1);
+                Assert.AreEqual(50, q1);
+                Assert.IsTrue(isTopUp1);
+                Assert.IsFalse(full1);
+
+                // 2. Rosalind vendor modal offers "[TOP UP] +50 REACTION MASS (2000.00cr)"
+                var rosGo = new UnityEngine.GameObject("RosalindMock");
+                rosGo.transform.SetParent(rootGo.transform, false);
+                var wi = rosGo.AddComponent<TacSim.World.WorldInteractable>();
+                wi.kind = TacSim.World.InteractableKind.NpcActor;
+                wi.actorId = "#31";
+                wi.commandOrKey = "Rosalind Qureshi-Mbeki";
+                wi.promptTitle = "Talk to Rosalind Qureshi-Mbeki";
+                var openNpcMethod = typeof(TacSim.Core.TacSimGameCoordinator).GetMethod(
+                    "OpenNpcConversationModal",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.IsNotNull(openNpcMethod);
+                openNpcMethod.Invoke(coord, new object[] { wi });
+                Assert.IsTrue(coord.Hud.IsModalOpen);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[TOP UP] +50"),
+                    "Vendor modal must offer smart +50t top-up instead of overflowing +70t buy");
+
+                // 3. Full 80/80t tank returns qty=0 with capacityFull=true
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""credits_minor"": 2500000,
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": true,
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 80000, ""tank_limit_kg"": 80000, ""stores_days"": 120, ""stores_limit_days"": 120 }
+                    }
+                }"));
+                int qFull = coord.TradeState.ComputeSmartQuickBuyQty(fuelAsk, "propellant", 70, isQuestTarget: false, out _, out bool full2);
+                Assert.AreEqual(0, qFull);
+                Assert.IsTrue(full2);
+
+                // 4. Low credit balance (1000 cr = 100,000 minor at 40 cr/t -> max 25t) clamps quantity cleanly
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""credits_minor"": 100000,
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": true,
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120 }
+                    }
+                }"));
+                int qAfford = coord.TradeState.ComputeSmartQuickBuyQty(fuelAsk, "propellant", 70, isQuestTarget: false, out _, out bool full3);
+                Assert.AreEqual(25, qAfford);
+                Assert.IsFalse(full3);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

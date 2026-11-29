@@ -115,6 +115,7 @@ namespace TacSim.World
         public int StoresCrewDays { get; private set; }
         public int StoresLimitCrewDays { get; private set; } = 120;
         public string CreditsText { get; private set; } = "— cr";
+        public long CreditsMinor { get; private set; }
 
         /// <summary>
         /// The helm hull as `#&lt;dbref&gt;` (the `port.trade` frame's `ship.hull_id`), or empty with no helm hull.
@@ -255,6 +256,7 @@ namespace TacSim.World
             StoresCrewDays = 0;
             StoresLimitCrewDays = 120;
             CreditsText = "— cr";
+            CreditsMinor = 0;
             ShipHullId = string.Empty;
             ClearVoyageState();
             _clearListingsOnNextRow = false;
@@ -436,8 +438,18 @@ namespace TacSim.World
                 return;
 
             string balTxt = data.Str("balance_text", string.Empty);
+            if (string.IsNullOrEmpty(balTxt))
+                balTxt = data.Str("credits_text", string.Empty);
             if (!string.IsNullOrEmpty(balTxt))
                 CreditsText = balTxt;
+            long rawMinor = data.Long("credits_minor", data.Long("balance_minor", -1));
+            if (rawMinor >= 0)
+                CreditsMinor = rawMinor;
+            else if (!string.IsNullOrEmpty(balTxt))
+            {
+                decimal parsedCr = ParseDecimalMoney(balTxt);
+                if (parsedCr > 0m) CreditsMinor = (long)Math.Round(parsedCr * 100m);
+            }
 
             ActiveVenue = data.Str("venue", string.Empty);
             AboardDockedPortHint = data.Str("aboard_docked_port", string.Empty);
@@ -702,8 +714,16 @@ namespace TacSim.World
 
         public int ComputeMaxAdditionalUnitsForHold(string goodCode)
         {
+            string normSlug = (goodCode ?? string.Empty).Trim().ToLowerInvariant();
+            if (normSlug.Contains(":")) normSlug = normSlug.Substring(normSlug.LastIndexOf(':') + 1);
+            if (normSlug == "propellant" || normSlug == "reaction_mass" || normSlug == "reaction mass")
+                return Mathf.Max(0, TankLimitTonnes - TankTonnes);
+            if (normSlug == "provisions")
+                return Mathf.Max(0, StoresLimitCrewDays - StoresCrewDays);
+
             var g = FindGoodByNameOrCode(goodCode);
-            if (g == null) return SelectedTradeQuantity;
+            if (g == null)
+                return Mathf.Max(0, HoldMassLimitTonnes - HoldMassTonnes);
 
             if (g.Stowage == "stow.propellant")
                 return Mathf.Max(0, TankLimitTonnes - TankTonnes);
@@ -716,6 +736,67 @@ namespace TacSim.World
             int byMass = g.MassKgPerUnit > 0 ? freeKg / g.MassKgPerUnit : 999;
             int byVol = g.VolumeLPerUnit > 0 ? freeL / g.VolumeLPerUnit : 999;
             return Mathf.Max(0, Mathf.Min(byMass, byVol));
+        }
+
+        /// <summary>
+        /// Computes a safe 1-click vendor buy quantity clamped against live remaining tankage,
+        /// provisions locker, cargo mass/volume, listing stock, and liquid credits — preventing
+        /// overflowing buys (e.g. buying 70t propellant when 20/80t is already in the tank).
+        /// </summary>
+        public int ComputeSmartQuickBuyQty(
+            MarketListingRow askRow,
+            string goodSlug,
+            int desiredQty,
+            bool isQuestTarget,
+            out bool isTopUp,
+            out bool capacityFull)
+        {
+            isTopUp = false;
+            capacityFull = false;
+            if (askRow == null || askRow.Quantity <= 0 || desiredQty <= 0)
+                return 0;
+
+            string slug = (goodSlug ?? askRow.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+            if (slug.Contains(":")) slug = slug.Substring(slug.LastIndexOf(':') + 1);
+
+            int remaining = ComputeMaxAdditionalUnitsForHold(slug);
+            if (remaining <= 0)
+            {
+                capacityFull = true;
+                return 0;
+            }
+
+            int targetAdd = desiredQty;
+            if (!isQuestTarget)
+            {
+                if (slug == "propellant")
+                {
+                    if (TankTonnes > 0)
+                    {
+                        isTopUp = true;
+                        targetAdd = TankTonnes < desiredQty ? (desiredQty - TankTonnes) : remaining;
+                    }
+                }
+                else if (slug == "provisions")
+                {
+                    if (StoresCrewDays > 0)
+                    {
+                        isTopUp = true;
+                        targetAdd = StoresCrewDays < desiredQty ? (desiredQty - StoresCrewDays) : remaining;
+                    }
+                }
+            }
+
+            int qty = Mathf.Min(targetAdd, Mathf.Min(remaining, askRow.Quantity));
+            long unitMinor = askRow.UnitPriceMinor > 0
+                ? askRow.UnitPriceMinor
+                : (long)Math.Round(askRow.UnitPriceMajor * 100m);
+            if (CreditsMinor > 0 && unitMinor > 0)
+            {
+                int affordable = (int)Math.Min(int.MaxValue, CreditsMinor / unitMinor);
+                qty = Mathf.Min(qty, affordable);
+            }
+            return Mathf.Max(0, qty);
         }
 
         public bool IngestServerLine(string rawLine, float currentTimeS, out List<string> followUpCommands)

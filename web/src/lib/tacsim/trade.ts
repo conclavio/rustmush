@@ -601,6 +601,88 @@ export function computeMaxFitQuantity(
   return Math.max(1, cap);
 }
 
+export interface SmartVendorQuickBuyResult {
+  qty: number;
+  isTopUp: boolean;
+  capacityFull: boolean;
+  affordableLimited: boolean;
+}
+
+/**
+ * Computes a safe 1-click vendor buy quantity clamped against live remaining tankage,
+ * provisions locker, cargo hold mass/volume, listing stock, and liquid credits.
+ */
+export function computeSmartVendorQuickBuy(
+  row: PortListingRow,
+  goodSlug: string,
+  desiredQty: number,
+  isQuestTarget: boolean,
+  goodsById: ReadonlyMap<string, GoodItemDef>,
+  stowage: StowageSnapshot,
+  creditsMinor: number,
+): SmartVendorQuickBuyResult {
+  if (row.quantity <= 0 || desiredQty <= 0) {
+    return { qty: 0, isTopUp: false, capacityFull: false, affordableLimited: false };
+  }
+  const slug = goodSlug.replace(/^tacsim:/i, "").trim().toLowerCase();
+  const good =
+    goodsById.get(row.goodId) ??
+    goodsById.get(row.goodId.replace(/^tacsim:/i, "")) ??
+    goodsById.get(slug);
+
+  let remaining = row.quantity;
+  let isTopUp = false;
+  let targetAdd = desiredQty;
+
+  if (slug === "propellant" || good?.stowage === "stow.propellant") {
+    const haveT = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
+    const maxT = Math.floor(Math.max(0, stowage.propellantMaxKg) / 1000);
+    remaining = maxT > 0 ? Math.max(0, maxT - haveT) : row.quantity;
+    if (remaining <= 0) {
+      return { qty: 0, isTopUp: false, capacityFull: true, affordableLimited: false };
+    }
+    if (!isQuestTarget && haveT > 0) {
+      isTopUp = true;
+      targetAdd = haveT < desiredQty ? desiredQty - haveT : remaining;
+    }
+  } else if (slug === "provisions" || good?.stowage === "stow.provisions") {
+    const haveD = Math.max(0, Math.floor(stowage.provisionsCrewDays));
+    const maxD = Math.max(0, Math.floor(stowage.provisionsMaxCrewDays));
+    remaining = maxD > 0 ? Math.max(0, maxD - haveD) : row.quantity;
+    if (remaining <= 0) {
+      return { qty: 0, isTopUp: false, capacityFull: true, affordableLimited: false };
+    }
+    if (!isQuestTarget && haveD > 0) {
+      isTopUp = true;
+      targetAdd = haveD < desiredQty ? desiredQty - haveD : remaining;
+    }
+  } else {
+    const remKg = Math.max(0, stowage.cargoMaxKg - stowage.cargoKg);
+    const remL = Math.max(0, stowage.cargoMaxL - stowage.cargoL);
+    const massPerUnit = good && good.massKgPerUnit > 0 ? good.massKgPerUnit : 1000;
+    const byMass = stowage.cargoMaxKg > 0 ? Math.floor(remKg / massPerUnit) : row.quantity;
+    const byVol =
+      good && good.volumeLPerUnit > 0 && stowage.cargoMaxL > 0
+        ? Math.floor(remL / good.volumeLPerUnit)
+        : byMass;
+    remaining = Math.max(0, Math.min(byMass, byVol));
+    if (remaining <= 0) {
+      return { qty: 0, isTopUp: false, capacityFull: true, affordableLimited: false };
+    }
+  }
+
+  let qty = Math.min(targetAdd, remaining, row.quantity);
+  let affordableLimited = false;
+  if (row.unitPriceMinor > 0 && creditsMinor > 0) {
+    const maxAfford = Math.floor(creditsMinor / row.unitPriceMinor);
+    if (maxAfford < qty) {
+      qty = Math.max(0, maxAfford);
+      affordableLimited = true;
+    }
+  }
+  return { qty, isTopUp, capacityFull: false, affordableLimited };
+}
+
 export function formatOneClickAtomicBuyCommand(row: PortListingRow, quantity: number): string | null {
   if (row.listingId <= 0 || row.unitPriceMinor <= 0) return null;
   const qty = Math.max(1, Math.min(row.quantity || quantity, Math.trunc(quantity)));

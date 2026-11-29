@@ -4839,4 +4839,122 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.activeModal).toBe("coop");
     deck.unmount();
   });
+
+  it("Wave 163: clamps 1-click vendor buy to tank/credit limits and offers 1-click Exchange route fuel top-up", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Exchange",
+      credits_minor: 2500000,
+      credits_text: "25000.00cr",
+      listings: [
+        {
+          id: 42,
+          side: "ask",
+          good: "tacsim:propellant",
+          good_label: "Reaction Mass",
+          vendor: "Occator Water & Propellant",
+          venue: "ceres",
+          available_qty: 200,
+          unit: "t",
+          unit_price_minor: 4000,
+          price_text: "40.00cr",
+        },
+      ],
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100000,
+          tank_kg: 20000,
+          tank_limit_kg: 80000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    app.chart.applyKeyframe(realSkyChart);
+
+    // 1. Rosalind vendor modal with 20/80t fuel offers Top Up +50 (NOT overflowing 70t!)
+    app.tacsim.openNpcModal({
+      id: "npc.rosalind",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator Water & Propellant desk.",
+      isNpc: true,
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+    const topUpBtn = screen.getByRole("button", { name: /Top Up \+50 Reaction Mass \(2000\.00cr\)/i });
+    await fireEvent.click(topUpBtn);
+    await tick();
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
+
+    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 54t Stickney burn -> +34t)
+    app.tacsim.openModal("trade");
+    await tick();
+    const banner = screen.getByRole("status", { name: "route supply top-up" });
+    expect(banner.textContent).toContain("Top Up +34t Fuel");
+    await fireEvent.click(screen.getByRole("button", { name: /Top Up \+34t Fuel/i }));
+    await tick();
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=34 go max=136000"))).toBe(true);
+
+    // 3. Full 80/80t tank suppresses impossible buy button and shows Fuel tank full
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100000,
+          tank_kg: 80000,
+          tank_limit_kg: 80000,
+          stores_days: 30,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.openNpcModal({
+      id: "npc.rosalind",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator Water & Propellant desk.",
+      isNpc: true,
+    });
+    await tick();
+    expect(screen.getByRole("status", { name: "vendor capacity full" }).textContent).toContain("Fuel tank full");
+    deck.unmount();
+  });
 });
