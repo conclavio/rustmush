@@ -432,6 +432,17 @@
     const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
     return resolveOriginPortRestockNeed(app.quests.active, app.quests.trackedKey, liveStowage, dockedPort);
   });
+  const helmOriginBuyCargo = $derived.by(() => {
+    if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
+    if (!app.tacsim.ambient?.docked || app.tacsim.ambient?.settledPad) return false;
+    const dockedPort = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
+    if (dockedPort !== "ceres" && dockedPort !== "stickney") return false;
+    return helmPreflight.cargoRequired && !helmPreflight.cargoOk && helmPreflight.cargoNeedsBuy;
+  });
+  const helmMissingMinedOre = $derived.by(() => {
+    if (!helmPreflight || helmPreflight.ready || helmOriginRestock) return false;
+    return helmPreflight.cargoRequired && !helmPreflight.cargoOk && !helmPreflight.cargoNeedsBuy;
+  });
   const helmPreflightHint = $derived.by(() => {
     if (!helmPreflight) return "";
     const parts = [
@@ -443,6 +454,10 @@
     }
     if (helmOriginRestock) {
       parts.push(`Restock ${helmOriginRestock.commoditySlug} at ${helmOriginRestock.roomName} (+ship/leave)`);
+    } else if (helmOriginBuyCargo) {
+      parts.push(`Buy ${helmPreflight.cargoLabel} at Exchange (+ship/leave)`);
+    } else if (helmMissingMinedOre) {
+      parts.push(`Recover rig / mine ${helmPreflight.cargoLabel} (+tv/1 recover go)`);
     }
     return parts.join(" · ");
   });
@@ -529,11 +544,11 @@
   }
 
   function handleQuestDestChipClick(): void {
-    if (questRecoverRigFirst) {
+    if (questRecoverRigFirst || helmMissingMinedOre) {
       onCmd("+tv/1 recover go");
       return;
     }
-    if (arrivedAtQuestDest) {
+    if (arrivedAtQuestDest || helmOriginRestock || helmOriginBuyCargo) {
       onCmd("+ship/leave");
       return;
     }
@@ -610,7 +625,7 @@
           : arrivedAtQuestDest
             ? `Docked at ${questDest.portLabel} — cycle ashore (+ship/leave)`
             : helmPreflight && !helmPreflight.ready
-              ? `Check hold before undocking: ${helmPreflightHint} (+ship/plan ${questDest.portId})`
+              ? `Check hold before undocking: ${helmPreflightHint}${helmOriginRestock || helmOriginBuyCargo ? "" : helmMissingMinedOre ? "" : ` (+ship/plan ${questDest.portId})`}`
               : `Plan quest route to ${questDest.portLabel} (+ship/plan ${questDest.portId})`}
       >
         {#if questRecoverRigFirst}
@@ -618,7 +633,7 @@
         {:else if arrivedAtQuestDest}
           <span class="qdest-tag">[QUEST ARRIVED]</span>{" "}At {questDest.portLabel} · +ship/leave{questStepTag}
         {:else}
-          <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]") : ""}
+          <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
         {/if}
       </button>
     {:else if app.tacsim.isAboardShip && questMining && !questMining.mineDone}
@@ -668,7 +683,7 @@
                 : arrivedAtQuestDest
                   ? `Docked at ${questDest.portLabel} — cycle ashore (+ship/leave)`
                   : helmPreflight && !helmPreflight.ready
-                    ? `Check hold before undocking: ${helmPreflightHint} (+ship/plan ${questDest.portId})`
+                    ? `Check hold before undocking: ${helmPreflightHint}${helmOriginRestock || helmOriginBuyCargo || helmMissingMinedOre ? "" : ` (+ship/plan ${questDest.portId})`}`
                     : `Plan quest route to ${questDest.portLabel} (+ship/plan ${questDest.portId})`}
             >
               {#if questRecoverRigFirst}
@@ -676,7 +691,7 @@
               {:else if arrivedAtQuestDest}
                 <span class="qdest-tag">[QUEST ARRIVED]</span>{" "}At {questDest.portLabel} · +ship/leave{questStepTag}
               {:else}
-                <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : " · [CHECK HOLD]") : ""}
+                <span class="qdest-tag">{questOreHoldReady ? "[ORE HOLD READY]" : "[QUEST]"}</span>{" "}Dest: {questDest.portLabel}{questStepTag}{helmPreflight ? (helmPreflight.ready ? " · [PRE-FLIGHT OK]" : helmOriginRestock ? ` · [CHECK HOLD] · Restock ${helmOriginRestock.commoditySlug} (+ship/leave)` : helmOriginBuyCargo ? ` · [CHECK HOLD] · Buy ${helmPreflight.cargoLabel} (+ship/leave)` : helmMissingMinedOre ? " · [CHECK HOLD] · +tv/1 recover go" : " · [CHECK HOLD]") : ""}
               {/if}
             </button>
           {:else if questMining && !questMining.mineDone}

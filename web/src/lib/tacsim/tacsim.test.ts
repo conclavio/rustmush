@@ -4183,4 +4183,136 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(refitBtn.getAttribute("data-tone")).toBe("ready");
     deck.unmount();
   });
+
+  it("guards Bridge and Port Bar quest destination chip clicks against premature undock when cargo, restock, or mined ore is missing", async () => {
+    let sock!: FakeSocket;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        sock = new FakeSocket(u);
+        return sock;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: true,
+      settledPad: false,
+      port: "ceres",
+      hullName: "Starling",
+    };
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 12000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+              instructions: "Buy 5t metals then +ship/plan stickney and +market/sell.",
+              room_entry: "room.p07_receiving",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    // 1. Step 3 missing metals at Ceres -> chip prompts Buy metals (+ship/leave)
+    const chip1 = deck.container.querySelector(".quest-dest-chip") as HTMLButtonElement;
+    expect(chip1.textContent).toContain("[CHECK HOLD]");
+    expect(chip1.textContent).toContain("Buy metals (+ship/leave)");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+ship/leave");
+
+    // 2. Step 3 metals stowed but 0d provisions -> chip prompts Restock provisions (+ship/leave)
+    app.tacsim.trade.stowage = {
+      ...app.tacsim.trade.stowage,
+      cargoKg: 5000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5, unit: "t", massKg: 5000 }],
+    };
+    await tick();
+    expect(chip1.textContent).toContain("Restock provisions (+ship/leave)");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+ship/leave");
+
+    // 3. Step 3 metals + provisions + propellant ready -> chip shows [PRE-FLIGHT OK] and plans Stickney
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
+    await tick();
+    expect(chip1.textContent).toContain("[PRE-FLIGHT OK]");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+ship/plan stickney");
+
+    // 4. Step 7 missing mined carbon_ore at Ceres -> chip emits +tv/1 recover go instead of +ship/plan stickney
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, cargoKg: 0, cargoLines: [] };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore",
+          title: "Deliver Your Mined Ore to Market",
+          next_room_entry: "room.p11_service",
+          checkpoints: [
+            {
+              id: "sell_carbon_ore",
+              title: "Sell at least 1 tonne of carbon ore at Stickney Yards",
+              instructions: "Fly +ship/plan stickney and +market/sell carbon_ore.",
+              room_entry: "room.p11_service",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    await tick();
+    expect(chip1.textContent).toContain("+tv/1 recover go");
+    chip1.click();
+    expect(cmds[cmds.length - 1]).toBe("+tv/1 recover go");
+    deck.unmount();
+  });
 });
