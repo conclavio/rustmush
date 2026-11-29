@@ -7392,7 +7392,7 @@ mod tests {
         milestones.observe(&s3);
         let s3_need = s3.active_trade_need(None).expect("step 3 trade need");
         assert_eq!(s3_need.commodity_slug, "metals");
-        assert_eq!(s3_need.target_quantity, 5);
+        assert_eq!(s3_need.target_quantity, 60);
         assert!(s3_need.wants_buy && s3_need.wants_sell);
         assert_eq!(
             s3.active_destination_port(None).map(|d| d.port_id),

@@ -253,6 +253,24 @@ namespace TacSim.UI
         private GameObject _helmFlightBar;
         private Text _helmStatusLabel;
         private Text _holoModeBtnLabel;
+        private GameObject _helmPrimaryRow;
+        private GameObject _helmControlsRow;
+        private Text _helmPrimarySummaryText;
+        private GameObject _helmTransitProgressRoot;
+        private RectTransform _helmTransitProgressFillRt;
+        private Button _helmPlanPrimaryBtn;
+        private Text _helmPlanPrimaryLbl;
+        private Button _helmDepartPrimaryBtn;
+        private Text _helmDepartPrimaryLbl;
+        private Button _helmCameraToggleBtn;
+        private Text _helmCameraToggleLbl;
+        private Button _helmOpsToggleBtn;
+        private Text _helmOpsToggleLbl;
+        private bool _helmShowingOrbitalCam;
+        public bool IsHelmPrimaryFlightMode => _helmPrimaryRow != null && _helmPrimaryRow.activeSelf;
+        public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
+        public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
+        public bool IsHelmTransitProgressVisible => _helmTransitProgressRoot != null && _helmTransitProgressRoot.activeSelf;
 
         // Tabbed Comms / Combat Log, Search Filter, Timestamps, Narrative Scrollback & Command History
         private RectTransform _commsPanelRect;
@@ -695,6 +713,7 @@ namespace TacSim.UI
             _lastListingsSignature = null;
             _lastQuickActionKey = null;
             _lastQuickActionSeated = null;
+            _lastQuickActionUnderWay = null;
             _lastQuickActionRefitBlocked = null;
             _lastQuickActionNeedsRigRecovery = null;
             _lastQuickActionOreHoldReady = null;
@@ -1064,13 +1083,58 @@ namespace TacSim.UI
 
         private void BuildHelmFlightDeckBar(Transform parent)
         {
-            _helmFlightBar = CreatePanel(parent, "HelmFlightDeckBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 70f), new Vector2(-16f, 118f), new Color(0.03f, 0.09f, 0.15f, 0.90f));
-            _helmStatusLabel = CreateText(_helmFlightBar.transform, "TORCH 0% | EMCON STANDARD", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
-            SetRect(_helmStatusLabel.rectTransform, new Vector2(0f, 0f), new Vector2(0.24f, 1f), new Vector2(12f, 0f), Vector2.zero);
+            _helmFlightBar = CreatePanel(parent, "HelmFlightDeckBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 70f), new Vector2(-16f, 118f), new Color(0.03f, 0.09f, 0.15f, 0.92f));
 
-            var controlsRow = CreatePanel(_helmFlightBar.transform, "HelmControlsRow", new Vector2(0.24f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-8f, -6f), Color.clear);
+            // ---- CLEAN PRIMARY FLIGHT / TRANSIT MODE (default when Ops drawer is collapsed) ----
+            _helmPrimaryRow = CreatePanel(_helmFlightBar.transform, "HelmPrimaryFlightRow", Vector2.zero, Vector2.one, new Vector2(10f, 5f), new Vector2(-10f, -5f), Color.clear);
+
+            _helmPrimarySummaryText = CreateText(_helmPrimaryRow.transform, "DOCKED  ·  READY FOR DEPARTURE", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
+            _helmPrimarySummaryText.supportRichText = true;
+            SetRect(_helmPrimarySummaryText.rectTransform, new Vector2(0f, 0.34f), new Vector2(0.54f, 1f), new Vector2(2f, 0f), new Vector2(-6f, 0f));
+
+            _helmTransitProgressRoot = CreatePanel(_helmPrimaryRow.transform, "TransitProgressBar", new Vector2(0f, 0.06f), new Vector2(0.53f, 0.28f), new Vector2(2f, 0f), new Vector2(-6f, 0f), new Color(0.07f, 0.14f, 0.22f, 0.95f));
+            var progFill = CreatePanel(_helmTransitProgressRoot.transform, "Fill", Vector2.zero, new Vector2(0.05f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.86f, 1f, 0.95f));
+            _helmTransitProgressFillRt = progFill.GetComponent<RectTransform>();
+            _helmTransitProgressRoot.SetActive(false);
+
+            var primaryBtnStrip = CreatePanel(_helmPrimaryRow.transform, "PrimaryFlightBtns", new Vector2(0.55f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), Vector2.zero, Color.clear);
+            var phlg = primaryBtnStrip.AddComponent<HorizontalLayoutGroup>();
+            phlg.spacing = 6f;
+            phlg.childControlWidth = true;
+            phlg.childControlHeight = true;
+            phlg.childForceExpandWidth = true;
+
+            _helmPlanPrimaryBtn = CreateButton(primaryBtnStrip.transform, "PLAN COURSE", new Color(0.16f, 0.40f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
+            _helmPlanPrimaryLbl = _helmPlanPrimaryBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_helmPlanPrimaryBtn);
+
+            _helmDepartPrimaryBtn = CreateButton(primaryBtnStrip.transform, "DEPART -> STICKNEY", new Color(0.14f, 0.58f, 0.34f), () => OnCommandSubmitted?.Invoke("action:undock_selected"));
+            _helmDepartPrimaryLbl = _helmDepartPrimaryBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_helmDepartPrimaryBtn);
+
+            _helmCameraToggleBtn = CreateButton(primaryBtnStrip.transform, "ORBITAL VIEW", new Color(0.16f, 0.36f, 0.52f), () =>
+            {
+                OnCameraModeRequested?.Invoke(_helmShowingOrbitalCam ? CameraRigMode.ShipBridgeHolo : CameraRigMode.OrbitalExterior);
+            });
+            _helmCameraToggleLbl = _helmCameraToggleBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_helmCameraToggleBtn);
+
+            _helmOpsToggleBtn = CreateButton(primaryBtnStrip.transform, "OPS / TAC ▸", new Color(0.18f, 0.24f, 0.34f), () =>
+            {
+                Overlays?.ToggleOpsDrawer();
+                SyncHelmBarMode();
+            });
+            _helmOpsToggleLbl = _helmOpsToggleBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_helmOpsToggleBtn);
+
+            // ---- ADVANCED MANUAL THRUST / EMCON / DOCKING CONTROLS (shown when OPS / TAC expanded) ----
+            _helmStatusLabel = CreateText(_helmFlightBar.transform, "TORCH 0% | EMCON STANDARD", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.92f, 1f));
+            SetRect(_helmStatusLabel.rectTransform, new Vector2(0f, 0f), new Vector2(0.22f, 1f), new Vector2(12f, 0f), Vector2.zero);
+
+            var controlsRow = CreatePanel(_helmFlightBar.transform, "HelmControlsRow", new Vector2(0.22f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-8f, -6f), Color.clear);
+            _helmControlsRow = controlsRow;
             var hlg = controlsRow.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 6f;
+            hlg.spacing = 4f;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
@@ -1084,8 +1148,84 @@ namespace TacSim.UI
             CreateButton(controlsRow.transform, "SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"));
             var holoBtn = CreateButton(controlsRow.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"));
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
+            CreateButton(controlsRow.transform, "Decouple 3D", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"));
+            CreateButton(controlsRow.transform, "6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(ResolveDockCommand()));
+            CreateButton(controlsRow.transform, "HIDE OPS", new Color(0.32f, 0.20f, 0.24f), () =>
+            {
+                Overlays?.SetOpsDrawerExpanded(false);
+                SyncHelmBarMode();
+            });
 
+            _helmStatusLabel.gameObject.SetActive(false);
+            _helmControlsRow.SetActive(false);
             _helmFlightBar.SetActive(false);
+        }
+
+        public void SyncHelmBarMode()
+        {
+            bool opsOpen = Overlays != null && Overlays.IsOpsDrawerExpanded;
+            if (_helmPrimaryRow != null) _helmPrimaryRow.SetActive(!opsOpen);
+            if (_helmStatusLabel != null) _helmStatusLabel.gameObject.SetActive(opsOpen);
+            if (_helmControlsRow != null) _helmControlsRow.SetActive(opsOpen);
+            if (_helmOpsToggleLbl != null)
+                _helmOpsToggleLbl.text = opsOpen ? "HIDE OPS ▾" : "OPS / TAC ▸";
+        }
+
+        public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS)
+        {
+            _helmShowingOrbitalCam = isOrbitalCamera;
+            if (_helmFlightBar == null || !_helmFlightBar.activeSelf) return;
+            SyncHelmBarMode();
+
+            if (_helmCameraToggleLbl != null)
+                _helmCameraToggleLbl.text = isOrbitalCamera ? "BRIDGE VIEW" : "ORBITAL VIEW";
+
+            bool underWay = trade != null && trade.HasActiveVoyage;
+            if (_helmTransitProgressRoot != null)
+                _helmTransitProgressRoot.SetActive(underWay);
+
+            if (underWay)
+            {
+                string dest = string.IsNullOrEmpty(trade.VoyageDestination) ? "Corridor" : trade.VoyageDestination;
+                string eta = trade.FormatCompactVoyageEta(unscaledTimeS);
+                int pct = Mathf.RoundToInt(trade.GetVoyageProgress01() * 100f);
+                string legTag = trade.VoyageTotalLegs > 0 ? $"Leg {trade.VoyageLeg}/{trade.VoyageTotalLegs} · " : string.Empty;
+                if (_helmPrimarySummaryText != null)
+                {
+                    _helmPrimarySummaryText.text = trade.IsVoyageDeparting
+                        ? $"<color=#66EEAA>CLEARING BERTH</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>"
+                        : $"<color=#66DDFF>UNDER WAY</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>";
+                }
+                if (_helmTransitProgressFillRt != null)
+                {
+                    float frac = Mathf.Clamp(trade.GetVoyageProgress01(), 0.03f, 1f);
+                    _helmTransitProgressFillRt.anchorMax = new Vector2(frac, 1f);
+                }
+                if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
+                if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
+                if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(true);
+            }
+            else
+            {
+                string destCode = trade != null && !string.IsNullOrEmpty(trade.SelectedDestinationPort)
+                    ? trade.SelectedDestinationPort
+                    : "stickney";
+                if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
+                    destCode = qDest.PortId;
+                string destShort = destCode.ToUpperInvariant();
+                if (_helmPrimarySummaryText != null)
+                {
+                    string holdTxt = trade != null
+                        ? $"HOLD {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t · FUEL {trade.TankTonnes}/{trade.TankLimitTonnes}t · STORES {trade.StoresCrewDays}d"
+                        : "DOCKED AT BERTH";
+                    _helmPrimarySummaryText.text = $"<color=#66EEAA>DOCKED</color>  ·  {holdTxt}";
+                }
+                if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
+                if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = $"PLAN: {destShort}";
+                if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(true);
+                if (_helmDepartPrimaryLbl != null) _helmDepartPrimaryLbl.text = $"DEPART -> {destShort}";
+                if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);
+            }
         }
 
         public void UpdateBridgeHoloModeLabel(string modeLabel)
@@ -2766,7 +2906,7 @@ namespace TacSim.UI
             if (_shipAndClockText != null)
             {
                 string suffix = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                    ? $" | {_boundTradeState.FormatCompactVoyageEta()}"
+                    ? $" | {_boundTradeState.FormatCompactVoyageEta(Time.unscaledTime)}"
                     : string.Empty;
                 _shipAndClockText.text = (clockAndHullLabel ?? string.Empty) + suffix;
             }
@@ -2778,7 +2918,7 @@ namespace TacSim.UI
         public void SetFocusedInteractable(WorldInteractable wi)
         {
             if (_interactBanner == null) return;
-            if (wi == null)
+            if (wi == null || _lastQuickActionSeated == true)
             {
                 _interactBanner.SetActive(false);
                 return;
@@ -2843,6 +2983,7 @@ namespace TacSim.UI
 
         private string _lastQuickActionKey;
         private bool? _lastQuickActionSeated;
+        private bool? _lastQuickActionUnderWay;
         private bool? _lastQuickActionRefitBlocked;
         private bool? _lastQuickActionNeedsRigRecovery;
         private bool? _lastQuickActionOreHoldReady;
@@ -3017,6 +3158,7 @@ namespace TacSim.UI
         {
             if (_quickActionsContainer == null) return;
             string normalizedKey = roomOrModeKey ?? string.Empty;
+            bool isUnderWayNow = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
@@ -3024,6 +3166,7 @@ namespace TacSim.UI
             string secondaryKeyNow = secondaryReadyNow != null ? (secondaryReadyNow.Key ?? string.Empty) : string.Empty;
             if (_lastQuickActionKey == normalizedKey &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
+                _lastQuickActionUnderWay == isUnderWayNow &&
                 _lastQuickActionRefitBlocked == refitHoldBlockedNow &&
                 _lastQuickActionNeedsRigRecovery == needsRigRecoveryNow &&
                 _lastQuickActionOreHoldReady == oreHoldReadyNow &&
@@ -3039,6 +3182,7 @@ namespace TacSim.UI
             }
             _lastQuickActionKey = normalizedKey;
             _lastQuickActionSeated = isSeatedAtHelm;
+            _lastQuickActionUnderWay = isUnderWayNow;
             _lastQuickActionRefitBlocked = refitHoldBlockedNow;
             _lastQuickActionNeedsRigRecovery = needsRigRecoveryNow;
             _lastQuickActionOreHoldReady = oreHoldReadyNow;
@@ -3068,8 +3212,12 @@ namespace TacSim.UI
 
             if (isSeatedAtHelm)
             {
+                if (_interactBanner != null)
+                    _interactBanner.SetActive(false);
+                SyncHelmBarMode();
                 bool hasStepAshoreNow = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow != DockedStepAshoreReason.None;
                 bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && !hasStepAshoreNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
+                bool isUnderWay = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
                 AddQuickBtn("Stand Up", () => OnStandFromHelmRequested?.Invoke());
                 if (needsRigRecoveryNow)
                     AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
@@ -3077,16 +3225,22 @@ namespace TacSim.UI
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                 else if (hasStepAshoreNow)
                     AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
-                AddQuickBtn("Bridge Holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
+                if (!isUnderWay)
+                {
+                    AddQuickBtn(
+                        sailQ ? "[Q] Sailing Plan" : "Sailing Plan",
+                        () => OnCommandSubmitted?.Invoke("ui:open_sailing"),
+                        sailQ,
+                        oreHoldReadyNow ? QuickActionTone.Ready : (sailQ ? QuickActionTone.Quest : QuickActionTone.Default));
+                    AddQuickBtn("Depart / Undock", () => OnCommandSubmitted?.Invoke("action:undock_selected"), isQuestHighlight: sailQ, tone: QuickActionTone.Ready);
+                }
+                else
+                {
+                    AddQuickBtn("Solar Map [M]", () => OnCommandSubmitted?.Invoke("ui:open_map"));
+                    AddQuickBtn("Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"));
+                }
                 AddQuickBtn("Orbital View", () => OnCameraModeRequested?.Invoke(CameraRigMode.OrbitalExterior));
-                AddQuickBtn(
-                    sailQ ? "[Q] Sailing Plan" : "Sailing Plan",
-                    () => OnCommandSubmitted?.Invoke("ui:open_sailing"),
-                    sailQ,
-                    oreHoldReadyNow ? QuickActionTone.Ready : (sailQ ? QuickActionTone.Quest : QuickActionTone.Default));
-                AddQuickBtn("Undock Port", () => OnCommandSubmitted?.Invoke("action:undock_selected"));
-                AddQuickBtn("Decouple 3D", () => OnCommandSubmitted?.Invoke("+helm/decouple"));
-                AddQuickBtn("6-DOF Dock", () => OnCommandSubmitted?.Invoke(ResolveDockCommand()));
+                AddQuickBtn("Bridge Holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
                 return;
             }
 
@@ -3345,10 +3499,47 @@ namespace TacSim.UI
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(header))
                 _tradeHeaderText.text = header;
             _lastListingsSignature = null;
+            if (!openSailingTab && _boundTradeState != null && QuestJournal != null &&
+                QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out _) &&
+                qNeed.WantsBuy && qNeed.TargetQuantity > 0)
+            {
+                int held = _boundTradeState.GetHoldCommodityQuantity(qNeed.CommoditySlug);
+                int remaining = Mathf.Max(1, qNeed.TargetQuantity - held);
+                if (remaining > 0)
+                    SelectCustomTradeQuantity(remaining);
+            }
             SwitchTradeTab(openSailingTab);
             RefreshTradeTerminal();
             if (!openSailingTab && _listingsScrollRect != null)
                 _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        /// <summary>
+        /// Opens the Exchange directly from a vendor NPC interaction, pre-filtering to BUY/SELL
+        /// and pre-selecting the exact needed lot quantity so the player hits BUY once and is done.
+        /// </summary>
+        public void OpenVendorShopModal(string vendorHeader, ExchangeListingFilter defaultFilter, int suggestedQty = 0)
+        {
+            if (_tradePanel == null) return;
+            CloseDetailModal(cancelServerRequest: true);
+            _tradePanel.SetActive(true);
+            if (_tradeHeaderText != null && !string.IsNullOrEmpty(vendorHeader))
+                _tradeHeaderText.text = vendorHeader;
+            _lastListingsSignature = null;
+            if (suggestedQty > 0)
+                SelectCustomTradeQuantity(suggestedQty);
+            SelectExchangeListingFilter(defaultFilter);
+            SwitchTradeTab(sailingTab: false);
+            RefreshTradeTerminal();
+            if (_listingsScrollRect != null)
+                _listingsScrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public void SelectCustomTradeQuantity(int qty)
+        {
+            int safeQty = Mathf.Max(1, qty);
+            int matchedIdx = safeQty == 5 ? 0 : (safeQty == 10 ? 1 : (safeQty == 25 ? 2 : (safeQty == 50 ? 3 : -1)));
+            SelectTradeQuantityPreset(matchedIdx, safeQty);
         }
 
         private void SwitchTradeTab(bool sailingTab)

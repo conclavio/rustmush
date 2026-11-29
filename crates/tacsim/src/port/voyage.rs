@@ -797,13 +797,14 @@ pub(crate) fn ship_passage_line(w: &World, passage: &Passage) -> String {
 }
 
 /// Structured passage/ETA summary for `port.trade` `ship.voyage` so HUD surfaces can
-/// show destination, leg progress, and IC/real-time arrival ETA without scraping text.
+/// show destination, leg progress, live real-time countdown, and IC/UTC arrival ETA.
 #[must_use]
 pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json::Value> {
     match passage_of(w, hull)? {
         Passage::Departing { port } => Some(serde_json::json!({
             "status": "departing",
             "destination": port,
+            "progress_permille": 0,
             "summary": format!("Cleared for {port} — departing"),
         })),
         Passage::UnderWay {
@@ -813,22 +814,50 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
             arrival_at,
             astern,
         } => {
-            let remaining = arrival_at.map_or(0, |at| at.saturating_sub(w.world_ic_now().at));
+            let ic_now = w.world_ic_now().at;
+            let remaining = arrival_at.map_or(0, |at| at.saturating_sub(ic_now));
             let ic_days_text = ic_days(remaining);
+            let eta_real_seconds = arrival_at
+                .and_then(|at| real_until(w, at))
+                .and_then(|secs| u64::try_from(secs.max(0)).ok());
             let eta_utc = arrival_at
                 .and_then(|at| eta(w, at))
                 .map(|(hhmm, day)| format!("{hhmm} UTC {day}"));
+            let (origin, progress_permille) = w
+                .module_state::<mush_sim::JourneyBook>()
+                .and_then(|book| book.get(hull))
+                .filter(|j| j.state().is_under_way())
+                .map_or((None, 0_u32), |journey| {
+                    let origin_id = journey.route().endpoints().0;
+                    let origin_name = port_of_host(w, origin_id)
+                        .map_or_else(|| name_of(w, origin_id), |(name, _)| name);
+                    let depart_ic = journey.departed().at;
+                    let prog = match arrival_at {
+                        Some(arr) if arr > depart_ic => {
+                            let elapsed = ic_now.saturating_sub(depart_ic).max(0);
+                            let total = arr.saturating_sub(depart_ic).max(1);
+                            let scaled =
+                                i128::from(elapsed).saturating_mul(1_000) / i128::from(total);
+                            u32::try_from(scaled.clamp(0, 1_000)).unwrap_or(0)
+                        }
+                        _ => 0,
+                    };
+                    (Some(origin_name), prog)
+                });
             let summary = match &eta_utc {
                 Some(utc) => format!("→ {port} (leg {n}/{m}) · ETA {ic_days_text}d (~{utc})"),
                 None => format!("→ {port} (leg {n}/{m}) · ETA {ic_days_text}d"),
             };
             Some(serde_json::json!({
                 "status": "under_way",
+                "origin": origin,
                 "destination": port,
                 "leg": n,
                 "legs": m,
                 "eta_ic_days": ic_days_text,
+                "eta_real_seconds": eta_real_seconds,
                 "eta_utc": eta_utc,
+                "progress_permille": progress_permille,
                 "astern": astern,
                 "summary": summary,
             }))

@@ -57,12 +57,26 @@ export interface BerthGallerySnapshot {
 
 export interface PortVoyageSnapshot {
   status: "under_way" | "departing";
+  origin?: string | null;
   destination: string;
   leg: number;
   legs: number;
   etaIcDays: string;
   etaUtc: string | null;
+  etaRealSeconds?: number | null;
+  progressPermille?: number;
+  capturedAtMs?: number;
   summary: string;
+}
+
+export function formatVoyageRealCountdown(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  const clamped = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(clamped / 3600);
+  const m = Math.floor((clamped % 3600) / 60);
+  const s = clamped % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
 export interface PortTradeSnapshot {
@@ -484,17 +498,39 @@ export function decodePortTradeFeed(
     if (vObj) {
       const rawStatus = asStr(vObj["status"]);
       const status = rawStatus === "departing" ? "departing" : "under_way";
+      const origin = asStr(vObj["origin"]) || null;
       const destination = asStr(vObj["destination"]);
       const leg = Math.trunc(asNum(vObj["leg"], 0));
       const legs = Math.trunc(asNum(vObj["legs"], 0));
       const etaIcDays = asStr(vObj["eta_ic_days"]);
       const etaUtc = asStr(vObj["eta_utc"]) || null;
+      const rawReal = vObj["eta_real_seconds"];
+      const etaRealSeconds =
+        typeof rawReal === "number" && Number.isFinite(rawReal) && rawReal >= 0
+          ? Math.trunc(rawReal)
+          : null;
+      const progressPermille = Math.max(
+        0,
+        Math.min(1000, Math.trunc(asNum(vObj["progress_permille"], 0))),
+      );
       const summary =
         asStr(vObj["summary"]) ||
         (status === "departing"
           ? `Cleared for ${destination}`
           : `→ ${destination}${legs > 0 ? ` (${leg}/${legs})` : ""}${etaIcDays ? ` · ETA ${etaIcDays}d` : ""}${etaUtc ? ` (~${etaUtc})` : ""}`);
-      voyage = { status, destination, leg, legs, etaIcDays, etaUtc, summary };
+      voyage = {
+        status,
+        origin,
+        destination,
+        leg,
+        legs,
+        etaIcDays,
+        etaUtc,
+        etaRealSeconds,
+        progressPermille,
+        capturedAtMs: Date.now(),
+        summary,
+      };
     } else if (asBool(hullObj["docked"], false) || ("voyage" in hullObj && hullObj["voyage"] === null)) {
       voyage = null;
     }
@@ -563,6 +599,13 @@ export function computeMaxFitQuantity(
     }
   }
   return Math.max(1, cap);
+}
+
+export function formatOneClickAtomicBuyCommand(row: PortListingRow, quantity: number): string | null {
+  if (row.listingId <= 0 || row.unitPriceMinor <= 0) return null;
+  const qty = Math.max(1, Math.min(row.quantity || quantity, Math.trunc(quantity)));
+  const maxTotal = row.unitPriceMinor * qty;
+  return `+market/buy #${row.listingId}=${qty} go max=${maxTotal}`;
 }
 
 export function beginOneClickBuy(

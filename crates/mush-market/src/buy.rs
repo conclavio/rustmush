@@ -134,6 +134,14 @@ fn names_of<'a>(w: &mush_core::World, listings: impl Iterator<Item = &'a Listing
 }
 
 /// `+market/buy …`.
+///
+/// Supported forms:
+/// - `+market/buy go [to=<vault>]` — accept the buyer's newest open quote.
+/// - `+market/buy <good> <amount>` — quote the cheapest ask and show the `+market/buy go` prompt.
+/// - `+market/buy <good> <amount> go [max=<minor>] [to=<vault>]` — quote and immediately purchase
+///   in a single atomic step (with optional `max=<minor>` total price cap).
+/// - `+market/buy #<listing>=<amount> go [max=<minor>] [to=<vault>]` — deterministic one-click
+///   listing purchase for graphical/vendor UIs (enforces visibility, venue gate, and `max` cap).
 pub(crate) fn buy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let raw = ctx.args.raw().replace('=', " ");
     let raw = raw.trim();
@@ -160,6 +168,95 @@ pub(crate) fn buy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         return buy_go(ctx, destination);
     }
+
+    // Parse optional trailing immediate-purchase flags (`go`, `max <minor>`, `to <vault>`) so
+    // `+market/buy <good> <amount> go [max=<minor>] [to=<vault>]` and
+    // `+market/buy #<listing>=<amount> go [max=<minor>] [to=<vault>]` settle in one command.
+    let mut immediate = false;
+    let mut max_total_minor: Option<i64> = None;
+    let mut immediate_dest: Option<mush_inventory::EndpointRef> = None;
+    if let Some(go_pos) = words.iter().rposition(|w| w.eq_ignore_ascii_case("go"))
+        && go_pos > 0
+    {
+        immediate = true;
+        let tail = words.split_off(go_pos);
+        let mut idx = 1usize;
+        while idx < tail.len() {
+            let tok = tail.get(idx).copied().unwrap_or("");
+            if tok.eq_ignore_ascii_case("max") {
+                let Some(val) = tail.get(idx + 1).and_then(|v| v.parse::<i64>().ok()) else {
+                    return Err(CmdError::msg(BUY_USAGE));
+                };
+                if val <= 0 {
+                    return Err(CmdError::msg(BUY_USAGE));
+                }
+                max_total_minor = Some(val);
+                idx += 2;
+            } else if tok.eq_ignore_ascii_case("to") {
+                let Some(val) = tail
+                    .get(idx + 1)
+                    .and_then(|v| v.trim_start_matches('#').parse::<u64>().ok())
+                else {
+                    return Err(CmdError::msg(BUY_USAGE));
+                };
+                immediate_dest = Some(mush_inventory::EndpointRef(mush_economy::VaultId(val)));
+                idx += 2;
+            } else {
+                return Err(CmdError::msg(BUY_USAGE));
+            }
+        }
+    }
+
+    // Direct listing-id immediate buy: `+market/buy #<listing>=<amount> go [max=<minor>]`
+    if immediate
+        && words.first().is_some_and(|w| w.starts_with('#'))
+        && let Some(listing_id) = words
+            .first()
+            .and_then(|w| w.trim_start_matches('#').parse::<u64>().ok())
+            .map(ListingId)
+    {
+        let amount = match words.get(1) {
+            Some(tok) => match tok.trim_start_matches('#').parse::<u64>() {
+                Ok(qty) if qty > 0 => qty,
+                _ => return Err(CmdError::msg(BUY_USAGE)),
+            },
+            None => 1,
+        };
+        if words.len() > 2 {
+            return Err(CmdError::msg(BUY_USAGE));
+        }
+        let listings = board(ctx);
+        let Some(pick) = listings.iter().find(|l| l.id == listing_id) else {
+            return Err(refuse_with_way(
+                ctx,
+                &MarketError::NoStanding(crate::NO_SUCH_LISTING),
+                Some(listing_id),
+            ));
+        };
+        if !buyable(ctx, pick) {
+            let name = good_name(ctx.w, pick);
+            if pick.source.is_wanted() {
+                return Err(CmdError::msg(format!(
+                    "Listing #{} is a buyer's bid for {name}, not a seller's ask. To sell yours, \
+                     type: +market/sell {}={amount}",
+                    pick.id, pick.id
+                )));
+            }
+            return Err(CmdError::msg(format!(
+                "Listing #{} ({name}) is no longer available to buy right now.",
+                pick.id
+            )));
+        }
+        if !crate::trade::sells_quantity(pick, amount) {
+            let name = good_name(ctx.w, pick);
+            return Err(CmdError::msg(format!(
+                "Listing #{} only has {} {name} left (you asked for {amount}).",
+                pick.id, pick.quantity
+            )));
+        }
+        return quote_and_maybe_take_up(ctx, pick, amount, true, max_total_minor, immediate_dest);
+    }
+
     let amount = words
         .last()
         .and_then(|w| w.trim_start_matches('#').parse::<u64>().ok());
@@ -272,6 +369,51 @@ pub(crate) fn buy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
              example: +market/buy {name} {most}"
         )));
     };
+    quote_and_maybe_take_up(
+        ctx,
+        pick,
+        amount,
+        immediate,
+        max_total_minor,
+        immediate_dest,
+    )
+}
+
+/// Quote `pick` for `amount`, optionally enforcing `max_total_minor` and taking up the
+/// resulting quote immediately in the same command when `immediate` is `true`.
+fn quote_and_maybe_take_up(
+    ctx: &mut Ctx<'_>,
+    pick: &Listing,
+    amount: u64,
+    immediate: bool,
+    max_total_minor: Option<i64>,
+    destination: Option<mush_inventory::EndpointRef>,
+) -> Result<(), CmdError> {
+    let name = good_name(ctx.w, pick);
+    let seller = who(ctx.w, pick);
+    if let Some(cap) = max_total_minor {
+        let store = ctx.w.module_state::<MarketStore>();
+        let unit = crate::trade::price_for(pick, store);
+        let qty_i64 = i64::try_from(amount).unwrap_or(i64::MAX);
+        let expected_total = unit.minor().saturating_mul(qty_i64);
+        if expected_total > cap {
+            let instrument = crate::commands::listing_instrument(ctx.w, pick);
+            let actual_txt = money(
+                ctx.w,
+                instrument.as_ref(),
+                mush_economy::Amount::from_minor(expected_total),
+            );
+            let cap_txt = money(
+                ctx.w,
+                instrument.as_ref(),
+                mush_economy::Amount::from_minor(cap),
+            );
+            return Err(CmdError::msg(format!(
+                "Price moved: {seller} now asks {actual_txt} for {amount} {name} (above your \
+                 {cap_txt} limit). Refresh the board and buy again."
+            )));
+        }
+    }
     let req = QuoteRequest {
         listing: pick.id,
         quantity: amount,
@@ -280,9 +422,30 @@ pub(crate) fn buy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ttl_remote: crate::trade::QUOTE_TTL_REMOTE,
         presence: crate::module::Presence::Here,
     };
-    let seller = who(ctx.w, pick);
     match crate::trade::quote(ctx, &req) {
         Ok(id) => {
+            if immediate {
+                if let Some(cap) = max_total_minor
+                    && let Some(q) = ctx
+                        .w
+                        .module_state::<MarketStore>()
+                        .and_then(|s| s.quote(id).cloned())
+                    && q.total().minor() > cap
+                {
+                    let instrument = quote_instrument(ctx.w, &q);
+                    return Err(CmdError::msg(format!(
+                        "Price moved: quote #{id} priced at {} (above your {} limit). Run \
+                         +market/accept #{id} if you still want it.",
+                        money(ctx.w, instrument.as_ref(), q.total()),
+                        money(
+                            ctx.w,
+                            instrument.as_ref(),
+                            mush_economy::Amount::from_minor(cap)
+                        ),
+                    )));
+                }
+                return crate::commands::take_up(ctx, id, destination);
+            }
             let Some(q) = ctx
                 .w
                 .module_state::<MarketStore>()

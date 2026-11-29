@@ -60,6 +60,8 @@ namespace TacSim.Character
         public int CameraShakeScalePct { get; private set; } = 100;
         public CameraRigMode Mode { get; private set; } = CameraRigMode.ThirdPersonWalk;
         public bool OrbitInputEnabled { get; set; } = true;
+        public bool AmbientOrbitalDriftEnabled { get; set; }
+        public float AmbientOrbitalDriftDegPerSec { get; set; } = 2.4f;
         public Vector3 CurrentShakeOffset { get; private set; }
         public bool IsCameraShakeActive => _shakeRemainingSec > 0f && _shakeIntensity > 0.0001f;
         public int ArenaOpticsZoomLevel { get; private set; }
@@ -275,6 +277,13 @@ namespace TacSim.Character
             }
         }
 
+        public void SetOrbitalChasePose(float yawDeg, float pitchDeg, float distance)
+        {
+            _orbitalYawDeg = yawDeg;
+            _orbitalPitchDeg = Mathf.Clamp(pitchDeg, -55f, 75f);
+            orbitalDistance = Mathf.Clamp(distance, 10f, 110f);
+        }
+
         public void SnapBehindTarget(float yawDeg)
         {
             _yawDeg = yawDeg;
@@ -440,6 +449,11 @@ namespace TacSim.Character
             else
             {
                 _rmbOrbitDragging = false;
+            }
+
+            if (AmbientOrbitalDriftEnabled && !_rmbOrbitDragging)
+            {
+                _orbitalYawDeg = (_orbitalYawDeg + AmbientOrbitalDriftDegPerSec * dt) % 360f;
             }
 
             Quaternion rot = Quaternion.Euler(_orbitalPitchDeg, _orbitalYawDeg, 0f);

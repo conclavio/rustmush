@@ -16897,7 +16897,7 @@ namespace TacSim.Tests
                 ApplyPanel(s3, null);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveTradeNeed(out var s3Need));
                 Assert.AreEqual("metals", s3Need.CommoditySlug, "Step 3 deliver_metals must resolve metals, not provisions");
-                Assert.AreEqual(5, s3Need.TargetQuantity);
+                Assert.AreEqual(60, s3Need.TargetQuantity);
                 Assert.IsTrue(s3Need.WantsBuy && s3Need.WantsSell);
                 Assert.IsTrue(hud.QuestJournal.TryGetActiveDestinationPort(out var s3Dest));
                 Assert.AreEqual("stickney", s3Dest.PortId);
@@ -22885,6 +22885,130 @@ namespace TacSim.Tests
                 if (mockDisplay != null) UnityEngine.Object.DestroyImmediate(mockDisplay);
                 if (mockPipe != null) UnityEngine.Object.DestroyImmediate(mockPipe);
                 if (mockDoor != null) UnityEngine.Object.DestroyImmediate(mockDoor);
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void Wave159_NewPlayerExperience_OneClickVendorBuyDeclutteredBridgeAndDepartureCruise()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave159NpeRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += cmd => sent.Add(cmd);
+
+                // 1. Atomic 1-click buy command settles in a single command (no +market/accept)
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""venue_label"": ""Ceres Freeport Exchange"",
+                    ""credits_minor"": 2500000,
+                    ""credits_text"": ""25000.00cr"",
+                    ""listings"": [
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""tacsim:propellant"", ""item"": ""Propellant"", ""vendor"": ""Occator Water & Propellant"", ""venue"": ""ceres"", ""qty"": 200, ""unit"": ""t"", ""unit_price_minor"": 4000, ""unit_price_text"": ""40.00cr"" },
+                        { ""id"": 43, ""side"": ""ask"", ""good"": ""tacsim:metals"", ""item"": ""Metals"", ""vendor"": ""Vesta Refining Desk"", ""venue"": ""ceres"", ""qty"": 200, ""unit"": ""t"", ""unit_price_minor"": 20000, ""unit_price_text"": ""200.00cr"" }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#77"",
+                        ""hull_name"": ""Drift Kestrel"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 0, ""tank_limit_kg"": 80000, ""stores_days"": 0, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                string atomicCmd = coord.TradeState.FormatOneClickAtomicBuyCommand(42, 70, 4000);
+                Assert.AreEqual("+market/buy #42=70 go max=280000", atomicCmd);
+
+                // 2. Decluttered Bridge HUD when seated & docked: mining/tactical rows hidden, PLAN & DEPART primary buttons visible, [E] interact banner suppressed
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 10f);
+                Assert.IsFalse(coord.Hud.Overlays.IsOpsDrawerExpanded, "Ops/Tactical drawer must start collapsed when unarmed/docked");
+                Assert.IsTrue(coord.Hud.IsHelmPrimaryFlightMode, "Primary flight row (PLAN + DEPART) must be visible by default");
+                Assert.IsTrue(coord.Hud.IsHelmDepartPrimaryVisible, "DEPART button must be visible when docked");
+                Assert.IsFalse(coord.Hud.IsHelmTransitProgressVisible, "Transit progress bar must stay hidden while docked");
+
+                var dummyInteractGo = new UnityEngine.GameObject("DummyHelmInteract");
+                dummyInteractGo.transform.SetParent(rootGo.transform);
+                var wi = dummyInteractGo.AddComponent<WorldInteractable>();
+                wi.promptTitle = "Take Bridge Helm & Orbital Console";
+                coord.Hud.SetFocusedInteractable(wi);
+                var bannerTr = coord.Hud.transform.Find("TacSimCanvas/GameplayHud/InteractBanner");
+                if (bannerTr != null)
+                    Assert.IsFalse(bannerTr.gameObject.activeSelf, "[E] Take Bridge Helm banner must stay hidden while seated at helm");
+
+                // Expanding OPS / TAC reveals advanced controls; collapsing restores primary flight row
+                coord.Hud.Overlays.ToggleOpsDrawer();
+                coord.Hud.SyncHelmBarMode();
+                Assert.IsTrue(coord.Hud.Overlays.IsOpsDrawerExpanded);
+                Assert.IsFalse(coord.Hud.IsHelmPrimaryFlightMode);
+                coord.Hud.Overlays.ToggleOpsDrawer();
+                coord.Hud.SyncHelmBarMode();
+                Assert.IsTrue(coord.Hud.IsHelmPrimaryFlightMode);
+
+                // 3. Live ticking real-time countdown & progress bar during transit
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#77"",
+                        ""hull_name"": ""Drift Kestrel"",
+                        ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""origin"": ""Ceres Freeport"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1,
+                            ""legs"": 2,
+                            ""eta_ic_days"": ""14.2"",
+                            ""eta_utc"": ""18:30 UTC today"",
+                            ""eta_real_seconds"": 3725,
+                            ""progress_permille"": 420,
+                            ""summary"": ""→ Stickney Yards (leg 1/2) · ETA 14.2d (~18:30 UTC today)""
+                        }
+                    }
+                }"));
+                float t0 = coord.TradeState.VoyageCapturedAtUnscaledTime;
+                Assert.AreEqual("Ceres Freeport", coord.TradeState.VoyageOrigin);
+                Assert.AreEqual(3725L, coord.TradeState.VoyageEtaRealSeconds);
+                Assert.AreEqual(420, coord.TradeState.VoyageProgressPermille);
+                StringAssert.Contains("01:02:05", coord.TradeState.FormatCompactVoyageEta(t0));
+                StringAssert.Contains("01:01:55", coord.TradeState.FormatCompactVoyageEta(t0 + 10f));
+
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: t0);
+                Assert.IsTrue(coord.Hud.IsHelmTransitProgressVisible, "Transit progress bar must show when under way");
+                Assert.IsFalse(coord.Hud.IsHelmDepartPrimaryVisible, "DEPART button must hide when already under way");
+                StringAssert.Contains("Stickney Yards", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("42%", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("01:02:05", coord.Hud.HelmPrimarySummarySnapshot);
+
+                // 4. Station Departure Cinematic -> clears line of sight -> Orbital Cruise Mode -> Arrival reset
+                string clearedDest = null;
+                coord.SpaceStage.OnStationClearedLineOfSight += d => clearedDest = d;
+                coord.SpaceStage.BeginStationDepartureSequence("Ceres Freeport", "Stickney Yards");
+                Assert.IsTrue(coord.SpaceStage.IsDepartureSequenceActive);
+                Assert.IsTrue(coord.SpaceStage.IsInOrbitalCruiseMode);
+                Assert.IsTrue(coord.SpaceStage.DepartureStationVisible);
+                float initialStationZ = coord.SpaceStage.DepartureStationOffsetZ;
+                Assert.Greater(initialStationZ, -30f);
+
+                coord.SpaceStage.StepDepartureAndCruise(5.0f);
+                Assert.IsTrue(coord.SpaceStage.IsDepartureSequenceActive);
+                Assert.Less(coord.SpaceStage.DepartureStationOffsetZ, initialStationZ - 40f, "Station must recede aft during departure");
+
+                coord.SpaceStage.StepDepartureAndCruise(6.0f);
+                Assert.IsFalse(coord.SpaceStage.IsDepartureSequenceActive, "Departure phase must finish once station clears line of sight");
+                Assert.IsFalse(coord.SpaceStage.DepartureStationVisible, "Station must hide once out of line of sight");
+                Assert.IsTrue(coord.SpaceStage.IsInOrbitalCruiseMode, "Ship must remain in living orbital cruise mode after clearing station");
+                Assert.AreEqual("Stickney Yards", clearedDest);
+
+                coord.SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                Assert.IsFalse(coord.SpaceStage.IsInOrbitalCruiseMode);
+                Assert.AreEqual(0, sent.Count);
+            }
+            finally
+            {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }

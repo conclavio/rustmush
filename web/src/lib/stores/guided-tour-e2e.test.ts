@@ -237,16 +237,16 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
     ]);
     const s2Partial = formatQuestHoldReadinessSummary(store.trackedQuest!, {
       cargoKg: 0,
-      propellantKg: 2000,
-      provisionsCrewDays: 10,
+      propellantKg: 20_000,
+      provisionsCrewDays: 30,
       cargoLines: [],
     });
     expect(s2Partial?.ready).toBe(false);
-    expect(s2Partial?.text).toContain("PROPELLANT: 2/5 t");
+    expect(s2Partial?.text).toContain("PROPELLANT: 20/70 t");
     const s2Ready = formatQuestHoldReadinessSummary(store.trackedQuest!, {
       cargoKg: 0,
-      propellantKg: 6000,
-      provisionsCrewDays: 10,
+      propellantKg: 70_000,
+      provisionsCrewDays: 30,
       cargoLines: [],
     });
     expect(s2Ready?.ready).toBe(true);
@@ -259,15 +259,15 @@ describe("Canonical 7-step Guided Onboarding Walkthrough (guided_onboarding.json
       turnInName: "Jonas Achterberg-Nkemelu",
     });
     store.applyFrame({ schema: 1, active: [s3Active], available: [], completed });
-    const emptyHold = { cargoKg: 0, propellantKg: 12_000, provisionsCrewDays: 12, cargoLines: [] };
+    const emptyHold = { cargoKg: 0, propellantKg: 70_000, provisionsCrewDays: 30, cargoLines: [] };
     expect(needsOriginPortProcurement(store.active, store.trackedKey, emptyHold)).toBe(true);
     expect(extractActiveDestinationPort(store.active, store.trackedKey)?.portId).toBe("stickney");
 
     const loadedMetalsHold = {
-      cargoKg: 5000,
-      propellantKg: 12_000,
-      provisionsCrewDays: 12,
-      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
+      cargoKg: 60_000,
+      propellantKg: 70_000,
+      provisionsCrewDays: 30,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 60 }],
     };
     expect(needsOriginPortProcurement(store.active, store.trackedKey, loadedMetalsHold)).toBe(false);
     const s3NeedLoaded = resolveContextualTradeNeed(

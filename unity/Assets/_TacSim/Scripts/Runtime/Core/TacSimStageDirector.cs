@@ -69,9 +69,13 @@ namespace TacSim.Core
                          : isAboardShip ? TacSimActiveStage.ShipInteriorWalk
                          : TacSimActiveStage.StationWalk;
 
+            bool orbitalCamActive = _cameraRig != null &&
+                (_cameraRig.Mode == CameraRigMode.OrbitalExterior ||
+                 _cameraRig.Mode == CameraRigMode.OrbitalTacticalHigh ||
+                 _cameraRig.Mode == CameraRigMode.BowDockingCollar);
             SetActiveIfChanged(_station != null ? _station.gameObject : null, CurrentStage == TacSimActiveStage.StationWalk);
             SetActiveIfChanged(_shipInterior != null ? _shipInterior.gameObject : null, CurrentStage == TacSimActiveStage.ShipInteriorWalk || CurrentStage == TacSimActiveStage.ShipHelmSeated);
-            SetActiveIfChanged(_spaceStage != null ? _spaceStage.gameObject : null, CurrentStage == TacSimActiveStage.ShipHelmSeated);
+            SetActiveIfChanged(_spaceStage != null ? _spaceStage.gameObject : null, CurrentStage == TacSimActiveStage.ShipHelmSeated || (CurrentStage == TacSimActiveStage.ShipInteriorWalk && orbitalCamActive));
             SetActiveIfChanged(_surfaceStage != null ? _surfaceStage.gameObject : null, CurrentStage == TacSimActiveStage.PlanetarySurface);
             SetActiveIfChanged(_arenaStage != null ? _arenaStage.gameObject : null, CurrentStage == TacSimActiveStage.SimulatorArena);
 

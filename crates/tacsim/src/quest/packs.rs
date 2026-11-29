@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.manifest().version(), 1);
+        assert_eq!(pack.manifest().version(), 2);
         assert_eq!(pack.entries().len(), 8);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())
@@ -365,5 +365,42 @@ mod tests {
                 );
             }
         }
+
+        // Verify Step 2 loads enough provisions (30d) & propellant (70t) for Ceres -> Stickney
+        // at any orbital alignment, and Step 3 loads a profitable 60t metals cargo that fits
+        // the Dray payload rail (181t) and 25,000 cr Co-op starting stake.
+        let step2_val = pack
+            .entry(&CanonicalId::new("quest.guide_02_provisions_fuel").unwrap())
+            .unwrap()
+            .def_value();
+        let step2_cps = step2_val["checkpoints"].as_array().unwrap();
+        let prov_qty = step2_cps[0]["objective"]["quantity"].as_u64().unwrap();
+        let prop_qty = step2_cps[1]["objective"]["quantity"].as_u64().unwrap();
+        assert_eq!(prov_qty, 30);
+        assert_eq!(prop_qty, 70);
+
+        let step3_val = pack
+            .entry(&CanonicalId::new("quest.guide_03_metals_delivery").unwrap())
+            .unwrap()
+            .def_value();
+        let step3_cps = step3_val["checkpoints"].as_array().unwrap();
+        let metals_qty = step3_cps[0]["objective"]["quantity"].as_u64().unwrap();
+        assert_eq!(metals_qty, 60);
+
+        // Cash outlay (30*10 + 70*40 + 60*200 = 15,100 cr) stays well below the 25,000 cr stake,
+        // payload (60t + 70t + 0.12t + 0.1t < 181t) fits Dray limits, and net margin after 25%
+        // Co-op lay (60 * 80 * 0.75 = 3,600 cr) comfortably exceeds worst-case fuel+stores cost.
+        let outlay_cr = prov_qty * 10 + prop_qty * 40 + metals_qty * 200;
+        assert!(
+            outlay_cr <= 20_000,
+            "outlay {outlay_cr} cr exceeds safe margin of 25,000 cr stake"
+        );
+        let gross_margin_cr = metals_qty * (280 - 200);
+        let net_margin_after_lay_cr = gross_margin_cr * 3 / 4;
+        let trip_supply_cost_cr = prov_qty * 10 + prop_qty * 40;
+        assert!(
+            net_margin_after_lay_cr > trip_supply_cost_cr,
+            "first run must generate net profit: net margin {net_margin_after_lay_cr} cr vs supplies {trip_supply_cost_cr} cr"
+        );
     }
 }
