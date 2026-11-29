@@ -559,7 +559,21 @@ export function resolveQuestPreflightDestination(
 ): QuestDestinationHint | null {
   if (!quest) return null;
   const dest = extractActiveDestinationPort([quest], quest.key);
-  if (dest) return dest;
+  if (dest) {
+    const portNorm = normalizeOriginRestockPort(currentPort);
+    const isSurfaceMining = extractActiveSurfaceMiningStatus([quest], quest.key) !== null;
+    const sellNeed = extractActiveTradeNeed([quest], quest.key);
+    if (
+      !settledPad &&
+      !isSurfaceMining &&
+      sellNeed?.wantsSell &&
+      portNorm !== null &&
+      portNorm === dest.portId
+    ) {
+      return null;
+    }
+    return dest;
+  }
   if (settledPad || quest.readyToFinish || quest.canFinishNow) return null;
   const mining = extractActiveSurfaceMiningStatus([quest], quest.key);
   if (!mining || mining.mineDone) return null;
@@ -1313,6 +1327,14 @@ export function extractQuestSuggestedAction(
     }
   }
   if (dest) {
+    const portNorm = normalizeOriginRestockPort(currentPort);
+    if (portNorm !== null && portNorm === dest.portId) {
+      const sellNeed = extractActiveTradeNeed([quest], quest.key);
+      if (sellNeed?.wantsSell) {
+        return { label: "Sell Cargo (+market/list)", command: "+market/list" };
+      }
+      return { label: "Check Progress (+quest)", command: "+quest" };
+    }
     return { label: `Plan ${dest.portLabel}`, command: `+ship/plan ${dest.portId}` };
   }
   if (textLow.includes("+market/")) {

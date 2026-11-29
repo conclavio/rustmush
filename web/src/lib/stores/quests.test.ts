@@ -18,6 +18,7 @@ import {
   parseQuestMarkers,
   resolveContextualTradeNeed,
   resolveOriginPortRestockNeed,
+  resolveQuestPreflightDestination,
   resolveQuestShipTargetCompartment,
   resolveStowageObjectiveRoom,
   sortRoomQuestMarkers,
@@ -1827,5 +1828,97 @@ describe("QuestsStore", () => {
       label: "Plan Stickney Yards",
       command: "+ship/plan stickney",
     });
+    // Already arrived at Stickney Yards with 1t carbon_ore -> Sell Cargo (+market/list), no stale departure preflight
+    expect(extractQuestSuggestedAction(store.trackedQuest, oreStowed, "stickney")).toEqual({
+      label: "Sell Cargo (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)).toBeNull();
+  });
+
+  it("switches suggested action to Sell Cargo and suppresses departure preflight once docked at the destination station", () => {
+    const store = new QuestsStore();
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+              instructions: "Buy 5t metals, +ship/plan stickney, then +market/sell at Stickney.",
+              room_entry: "room.p07_receiving",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const metalsStowed = {
+      cargoKg: 5000,
+      propellantKg: 2000,
+      provisionsCrewDays: 0,
+      cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
+    };
+    // Still at origin (Ceres) with 0d provisions -> Stock Provisions + preflight points to Stickney
+    expect(extractQuestSuggestedAction(store.trackedQuest, metalsStowed, "ceres")).toEqual({
+      label: "Stock Provisions (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)?.portId).toBe(
+      "stickney",
+    );
+    // Arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+    expect(extractQuestSuggestedAction(store.trackedQuest, metalsStowed, "stickney")).toEqual({
+      label: "Sell Cargo (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)).toBeNull();
+
+    // Step 4 return haul (industrial_parts Stickney -> Ceres):
+    // Still at Stickney with 2t industrial_parts + fuel/stores -> Plan Ceres Freeport + preflight to Ceres
+    store.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[3],
+          title: "A Return Load for Ceres",
+          next_room_entry: "room.c08_chandlery",
+          checkpoints: [
+            {
+              id: "return_industrial_parts",
+              title: "Haul 2 tonnes of industrial parts from Stickney back to Ceres",
+              instructions: "Buy 2t industrial_parts, +ship/plan ceres, then +market/sell at Ceres.",
+              room_entry: "room.c08_chandlery",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const partsStowed = {
+      cargoKg: 2000,
+      propellantKg: 10_000,
+      provisionsCrewDays: 5,
+      cargoLines: [{ good: "tacsim:industrial_parts", label: "Industrial Parts", qty: 2 }],
+    };
+    expect(extractQuestSuggestedAction(store.trackedQuest, partsStowed, "stickney")).toEqual({
+      label: "Plan Ceres Freeport",
+      command: "+ship/plan ceres",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "stickney", false)?.portId).toBe(
+      "ceres",
+    );
+    // Back at Ceres Freeport -> Sell Cargo (+market/list), no stale departure preflight
+    expect(extractQuestSuggestedAction(store.trackedQuest, partsStowed, "ceres")).toEqual({
+      label: "Sell Cargo (+market/list)",
+      command: "+market/list",
+    });
+    expect(resolveQuestPreflightDestination(store.trackedQuest, "ceres", false)).toBeNull();
   });
 });

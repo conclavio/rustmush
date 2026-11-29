@@ -10,6 +10,7 @@
     evaluateQuestStowageReadiness,
     evaluateRefitHoldReadiness,
     evaluateSailingPreflightReadiness,
+    extractActiveDestinationPort,
     extractActiveTradeNeed,
     extractQuestSuggestedAction,
     extractSurfaceMiningPrepActions,
@@ -2158,6 +2159,10 @@
           npcActive && !npcRecoverRig && !npcTurnInUrgent
             ? extractActiveTradeNeed([npcActive], npcActive.key)
             : null}
+        {@const npcRawDest =
+          npcActive && !npcRecoverRig && !npcTurnInUrgent
+            ? extractActiveDestinationPort([npcActive], npcActive.key)
+            : null}
         {@const npcActiveDest =
           npcActive && !npcRecoverRig && !npcTurnInUrgent
             ? resolveQuestPreflightDestination(
@@ -2167,9 +2172,9 @@
               )
             : null}
         {@const npcAtDestPort = Boolean(
-          npcActiveDest &&
+          npcRawDest &&
             currentVenueId &&
-            currentVenueId === npcActiveDest.portId &&
+            currentVenueId === npcRawDest.portId &&
             !app.tacsim.ambient?.settledPad,
         )}
         {@const npcActivePreflight =

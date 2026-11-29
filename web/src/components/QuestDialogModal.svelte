@@ -507,7 +507,7 @@
               Verify Objective
             </button>
           {:else}
-            {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage)}
+            {@const suggested = extractQuestSuggestedAction(selectedActive, liveStowage, currentPort)}
             {#if suggested}
               <button
                 type="button"
