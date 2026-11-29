@@ -23507,5 +23507,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave166_ArrivalWelcomeDockedHandoffAndAirlockToBridge()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave166Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += cmd => sent.Add(cmd);
+
+                // 1. Cold arrival in room.c03_arrivals with 0 active/completed quests and Maren offer -> ArrivalWelcomeCard visible
+                coord.Hud.RefreshContextualQuickActions("room.c03_arrivals", isSeatedAtHelm: false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""room_markers"": [{
+                        ""npc_id"": ""#11"", ""npc_name"": ""Maren Halvorsen"", ""marker"": ""available"", ""symbol"": ""!"",
+                        ""quest_key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""quest_title"": ""Charter a Hull""
+                    }],
+                    ""active"": [],
+                    ""available"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll"",
+                        ""title"": ""Charter a Hull"",
+                        ""giver_id"": ""#11"", ""giver_name"": ""Maren Halvorsen"", ""giver_here"": true
+                    }],
+                    ""completed"": []
+                }")));
+                Assert.IsTrue(coord.Hud.IsArrivalWelcomeVisibleForTests, "Cold arrival in Ceres Arrivals with Maren offer must show welcome card");
+
+                // Leaving Arrivals hides the welcome card automatically
+                coord.Hud.RefreshContextualQuickActions("room.c04_concourse", isSeatedAtHelm: false);
+                Assert.IsFalse(coord.Hud.IsArrivalWelcomeVisibleForTests, "Leaving Arrivals must hide the cold-arrival welcome card");
+
+                // Returning to Arrivals restores it, and clicking START TOUR opens Maren's quest dialog and dismisses the card
+                coord.Hud.RefreshContextualQuickActions("room.c03_arrivals", isSeatedAtHelm: false);
+                Assert.IsTrue(coord.Hud.IsArrivalWelcomeVisibleForTests);
+                coord.Hud.TriggerArrivalWelcomeStartForTests();
+                Assert.IsFalse(coord.Hud.IsArrivalWelcomeVisibleForTests);
+                Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen, "Clicking START TOUR must open Maren's quest dialog");
+                coord.Hud.QuestJournal.CloseQuestDialog();
+
+                // 2. Post-transit under_way -> docked transition activates RecentArrivalPort & STEP ASHORE handoff strip
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": false,
+                        ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""6.0"", ""progress_permille"": 500 }
+                    }
+                }"));
+                Assert.IsTrue(coord.TradeState.HasActiveVoyage);
+                Assert.AreEqual(string.Empty, coord.TradeState.RecentArrivalPort);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": { ""hull_id"": ""#77"", ""docked"": true, ""port"": ""stickney"", ""voyage"": null }
+                }"));
+                Assert.IsFalse(coord.TradeState.HasActiveVoyage);
+                Assert.AreEqual("Stickney Yards", coord.TradeState.RecentArrivalPort);
+
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 20f);
+                Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible, "Docked arrival handoff must show STEP ASHORE primary button");
+                StringAssert.Contains("ARRIVED AT STICKNEY YARDS", coord.Hud.HelmPrimarySummarySnapshot);
+
+                // Stepping ashore (+ship/leave) clears RecentArrivalPort and hides handoff button
+                coord.ExecutePlayerCommand("+ship/leave");
+                Assert.AreEqual(string.Empty, coord.TradeState.RecentArrivalPort);
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 21f);
+                Assert.IsFalse(coord.Hud.IsHelmArrivalHandoffVisible);
+
+                // 3. Standing in interior:airlock offers 1-click Go to Bridge -> dispatches exact first BFS hop
+                sent.Clear();
+                coord.ShipInterior.BuildInterior(null, "tacsim.unit.dray");
+                coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                UnityEngine.UI.Button goBridgeBtn = null;
+                foreach (var btn in coord.Hud.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                {
+                    if (!btn.gameObject.activeInHierarchy) continue;
+                    var txt = btn.GetComponentInChildren<UnityEngine.UI.Text>(true)?.text ?? string.Empty;
+                    if (txt.Contains("Go to Bridge")) { goBridgeBtn = btn; break; }
+                }
+                Assert.IsNotNull(goBridgeBtn, "interior:airlock quick bar must include 1-click Go to Bridge");
+                var expectedHops = coord.ShipInterior.FindExitPath("airlock", "bridge");
+                Assert.Greater(expectedHops.Count, 0);
+                coord.ExecutePlayerCommand("action:goto_bridge");
+                CollectionAssert.Contains(sent, expectedHops[0].command);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

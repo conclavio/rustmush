@@ -27,6 +27,7 @@
     resolveStowageObjectiveRoom,
   } from "$lib/stores/quests.svelte";
   import {
+    findShipExitPath,
     normalizePortVenueTarget,
     resolveLocalStationQuestTarget,
     type DockedStepAshoreReason,
@@ -51,6 +52,7 @@
   let stage = $state.raw<TacsimStage3D | null>(null);
   let resizing = $state(false);
   let tacticalExpanded = $state(false);
+  let arrivalWelcomeDismissed = $state(false);
   let nowMs = $state(Date.now());
   let dragStartY = 0;
   let dragStartH = 380;
@@ -72,6 +74,12 @@
 
   function handleAction(act: string): void {
     stage?.notifyExplicitCommandSent();
+    if (act === "ui:goto_bridge") {
+      const fromComp = app.tacsim.physicalLocationKey ?? app.tacsim.serverShipCompartment ?? "airlock";
+      const hops = findShipExitPath(app.tacsim.shipTemplate, fromComp, "bridge");
+      onCmd(hops[0]?.command ?? "bridge");
+      return;
+    }
     if (act.startsWith("ui:") || act === "seat:helm") {
       if (act === "ui:sit_helm" || act === "seat:helm") {
         // Ensure PictureView renders immediately on helm handoff
@@ -81,6 +89,9 @@
       }
       app.tacsim.executeUiOrMushAction(act);
     } else {
+      if (act.trim().toLowerCase() === "+ship/leave") {
+        app.tacsim.dismissRecentArrival();
+      }
       onCmd(act);
     }
   }
@@ -369,11 +380,42 @@
     !trackedQuest && !roomOfferMarker ? (app.quests?.nextGuidedOffer ?? null) : null,
   );
   const guidedTour = $derived(app.quests?.guidedTourProgress ?? null);
+  const arrivalWelcomeOffer = $derived.by(
+    (): { npcId: string; questKey: string; npcName: string } | null => {
+      if (arrivalWelcomeDismissed || app.tacsim.isAboardShip || !app.quests) return null;
+      const roomEntry =
+        (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
+        app.tacsim.serverStationRoomEntry;
+      if (roomEntry !== "room.c03_arrivals") return null;
+      if (app.quests.active.length > 0 || app.quests.completed.length > 0) return null;
+      if (roomOfferMarker && roomOfferMarker.marker === "available") {
+        return {
+          npcId: roomOfferMarker.npcId,
+          questKey: roomOfferMarker.questKey,
+          npcName: roomOfferMarker.npcName,
+        };
+      }
+      const avail = app.quests.available.find(
+        (q) => Boolean(q.acceptCmd) || q.key.includes("guide_01"),
+      );
+      if (avail) {
+        return {
+          npcId: avail.giverId,
+          questKey: avail.key,
+          npcName: avail.giverName || "Maren Halvorsen",
+        };
+      }
+      return null;
+    },
+  );
   const dockingActive = $derived(Boolean(app.picture?.spaceDockingData));
   const activeVoyage = $derived(app.tacsim.trade.voyage);
   const isUnderWay = $derived(
     activeVoyage !== null ||
       (app.tacsim.isAboardShip && !app.tacsim.ambient.docked && !app.tacsim.ambient.settledPad),
+  );
+  const recentArrivalPort = $derived(
+    app.tacsim.isAboardShip && !isUnderWay ? app.tacsim.recentArrivalPort : null,
   );
   const isDepartingStation = $derived(
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
@@ -922,6 +964,36 @@
           </div>
         {/if}
 
+        {#if recentArrivalPort}
+          <div class="arrival-handoff-strip inline" role="status" aria-label="voyage arrival handoff">
+            <div class="ah-copy">
+              <span class="ah-badge">Arrived</span>
+              <strong>Docked at {recentArrivalPort}</strong>
+              <span class="ah-sub">{trackedQuest?.nextStep || "Step ashore to trade or turn in."}</span>
+            </div>
+            <div class="ah-btns">
+              <button
+                type="button"
+                class="qbtn"
+                data-tone="ready"
+                onclick={() => {
+                  app.tacsim.dismissRecentArrival();
+                  onCmd("+ship/leave");
+                }}
+              >
+                Step Ashore (+ship/leave)
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                onclick={() => app.tacsim.dismissRecentArrival()}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        {/if}
+
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
             <div class="visor-lock-row">
@@ -1057,6 +1129,70 @@
           >
             Orbital Cruise View
           </button>
+        {:else if recentArrivalPort}
+          <div class="arrival-handoff-strip floating" role="status" aria-label="voyage arrival handoff">
+            <div class="ah-copy">
+              <span class="ah-badge">Arrived</span>
+              <strong>Docked at {recentArrivalPort}</strong>
+              <span class="ah-sub">{trackedQuest?.nextStep || "Step ashore to trade or turn in."}</span>
+            </div>
+            <div class="ah-btns">
+              <button
+                type="button"
+                class="qbtn"
+                data-tone="ready"
+                onclick={() => {
+                  app.tacsim.dismissRecentArrival();
+                  onCmd("+ship/leave");
+                }}
+              >
+                Step Ashore (+ship/leave)
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                onclick={() => app.tacsim.dismissRecentArrival()}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        {/if}
+
+        {#if arrivalWelcomeOffer}
+          <div class="arrival-welcome-card" role="region" aria-label="Ceres arrival welcome">
+            <div class="aw-copy">
+              <strong>Welcome to Ceres Freeport</strong>
+              <span>
+                Start the optional 7-step Guided Tour with {arrivalWelcomeOffer.npcName} to charter a ship and run your first trade corridor, or explore freely.
+              </span>
+            </div>
+            <div class="aw-btns">
+              <button
+                type="button"
+                class="qbtn"
+                data-tone="ready"
+                onclick={() => {
+                  const offer = arrivalWelcomeOffer;
+                  arrivalWelcomeDismissed = true;
+                  if (offer?.npcId) {
+                    app.quests.openNpcDialog(offer.npcId);
+                  } else if (offer?.questKey) {
+                    app.quests.openQuestDialog(offer.questKey);
+                  }
+                }}
+              >
+                Start Guided Tour
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                onclick={() => (arrivalWelcomeDismissed = true)}
+              >
+                Explore Freely
+              </button>
+            </div>
+          </div>
         {/if}
 
         {#if trackedQuest}
@@ -1943,5 +2079,76 @@
 
   .orbital-reenter-btn:hover {
     filter: brightness(1.15);
+  }
+
+  .arrival-welcome-card,
+  .arrival-handoff-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    border: 1px solid rgb(52 211 153 / 62%);
+    background: rgb(8 28 32 / 94%);
+    color: #dcfce7;
+    font-size: 0.78rem;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 50%);
+  }
+
+  .arrival-welcome-card,
+  .arrival-handoff-strip.floating {
+    position: absolute;
+    left: 50%;
+    bottom: 0.75rem;
+    transform: translateX(-50%);
+    z-index: 6;
+    width: min(92%, 620px);
+  }
+
+  .arrival-handoff-strip.inline {
+    margin: 0.25rem 0.45rem;
+  }
+
+  .aw-copy,
+  .ah-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+    min-width: 0;
+  }
+
+  .aw-copy strong,
+  .ah-copy strong {
+    font-size: 0.82rem;
+    color: #ecfdf5;
+  }
+
+  .aw-copy span,
+  .ah-sub {
+    color: #a7f3d0;
+    font-size: 0.73rem;
+  }
+
+  .ah-badge {
+    display: inline-block;
+    width: fit-content;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.04rem 0.4rem;
+    border-radius: 4px;
+    color: #052e16;
+    background: #34d399;
+  }
+
+  .aw-btns,
+  .ah-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex: none;
   }
 </style>

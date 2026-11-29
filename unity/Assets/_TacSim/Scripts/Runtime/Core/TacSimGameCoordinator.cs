@@ -3988,6 +3988,23 @@ namespace TacSim.Core
                     return;
                 }
             }
+            if (cmd == "action:goto_bridge")
+            {
+                string fromComp = ShipInterior != null && !string.IsNullOrEmpty(ShipInterior.ActiveCompartmentId)
+                    ? ShipInterior.ActiveCompartmentId
+                    : "airlock";
+                string hopCmd = "bridge";
+                if (ShipInterior != null)
+                {
+                    var path = ShipInterior.FindExitPath(fromComp, "bridge");
+                    if (path != null && path.Count > 0 && !string.IsNullOrEmpty(path[0].command))
+                        hopCmd = path[0].command;
+                }
+                if (ShipInterior != null && Wayfinder != null)
+                    Wayfinder.PlotShipRoute(ShipInterior, fromComp, "bridge", Player != null ? Player.transform.position : Vector3.zero);
+                ExecutePlayerCommand(hopCmd);
+                return;
+            }
             if (cmd == "action:undock_selected")
             {
                 string dest = TradeState != null && !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
@@ -4019,6 +4036,8 @@ namespace TacSim.Core
 
             if (cmd.StartsWith("+market/list", StringComparison.OrdinalIgnoreCase))
                 TradeState.NotifyMarketRefreshRequested();
+            if (string.Equals(cmd, "+ship/leave", StringComparison.OrdinalIgnoreCase))
+                TradeState?.ClearRecentArrival();
 
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
             Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");

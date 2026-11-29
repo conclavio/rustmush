@@ -137,6 +137,27 @@ namespace TacSim.World
         public long VoyageEtaRealSeconds { get; private set; } = -1;
         public int VoyageProgressPermille { get; private set; }
         public float VoyageCapturedAtUnscaledTime { get; private set; } = -1f;
+        public string RecentArrivalPort { get; private set; } = string.Empty;
+
+        public void ClearRecentArrival()
+        {
+            if (string.IsNullOrEmpty(RecentArrivalPort)) return;
+            RecentArrivalPort = string.Empty;
+            OnStateChanged?.Invoke();
+        }
+
+        public static string FormatArrivalPortDisplayName(string rawPort)
+        {
+            if (string.IsNullOrWhiteSpace(rawPort)) return string.Empty;
+            string low = rawPort.Trim().ToLowerInvariant();
+            if (low == "ceres" || low.Contains("ceres")) return "Ceres Freeport";
+            if (low == "stickney" || low.Contains("stickney")) return "Stickney Yards";
+            if (low == "luna" || low.Contains("aitken")) return "Aitken Highport";
+            if (low == "deimos" || low.Contains("voltaire")) return "Voltaire Anchorage";
+            if (low == "titan" || low.Contains("ligeia")) return "Ligeia Terminal";
+            if (low == "isidis" || low.Contains("isidis")) return "Isidis Concession";
+            return rawPort.Trim();
+        }
 
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
@@ -258,6 +279,7 @@ namespace TacSim.World
             CreditsText = "— cr";
             CreditsMinor = 0;
             ShipHullId = string.Empty;
+            RecentArrivalPort = string.Empty;
             ClearVoyageState();
             _clearListingsOnNextRow = false;
             _knownOpenQuoteIds.Clear();
@@ -541,6 +563,8 @@ namespace TacSim.World
             }
 
             var shipObj = data["ship"];
+            bool prevActiveVoyage = HasActiveVoyage;
+            string prevVoyageDest = VoyageDestination;
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
             if (shipObj.IsObject && shipObj["voyage"].IsObject)
             {
@@ -548,6 +572,8 @@ namespace TacSim.World
                 string vStatus = v.Str("status", string.Empty);
                 IsVoyageUnderWay = string.Equals(vStatus, "under_way", StringComparison.OrdinalIgnoreCase);
                 IsVoyageDeparting = string.Equals(vStatus, "departing", StringComparison.OrdinalIgnoreCase);
+                if (IsVoyageUnderWay || IsVoyageDeparting)
+                    RecentArrivalPort = string.Empty;
                 VoyageOrigin = v.Str("origin", string.Empty);
                 VoyageDestination = v.Str("destination", string.Empty);
                 VoyageLeg = v.Int("leg", 0);
@@ -564,10 +590,25 @@ namespace TacSim.World
             }
             else if (shipObj.IsObject && shipObj.Bool("docked", false))
             {
+                if (prevActiveVoyage)
+                {
+                    string rawPort = shipObj.Str("port", string.Empty);
+                    if (string.IsNullOrEmpty(rawPort)) rawPort = AboardDockedPortHint;
+                    if (string.IsNullOrEmpty(rawPort)) rawPort = prevVoyageDest;
+                    if (string.IsNullOrEmpty(rawPort)) rawPort = ActiveVenue;
+                    RecentArrivalPort = FormatArrivalPortDisplayName(rawPort);
+                }
                 ClearVoyageState();
             }
             else if (shipObj.IsObject && shipObj.ContainsKey("voyage") && shipObj["voyage"].IsNull)
             {
+                if (prevActiveVoyage)
+                {
+                    string rawPort = shipObj.Str("port", string.Empty);
+                    if (string.IsNullOrEmpty(rawPort)) rawPort = AboardDockedPortHint;
+                    if (string.IsNullOrEmpty(rawPort)) rawPort = prevVoyageDest;
+                    RecentArrivalPort = FormatArrivalPortDisplayName(rawPort);
+                }
                 ClearVoyageState();
             }
             if (shipObj.IsObject && shipObj["stowage"].IsObject)
@@ -917,6 +958,17 @@ namespace TacSim.World
             }
             else if (ShipDockedOrSettledRegex.IsMatch(line) && HasActiveVoyage)
             {
+                if (line.IndexOf("settled", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    string prevDest = VoyageDestination;
+                    int atIdx = line.IndexOf(" at ", StringComparison.OrdinalIgnoreCase);
+                    string rawPort = atIdx >= 0
+                        ? line.Substring(atIdx + 4).Trim().TrimEnd('.')
+                        : prevDest;
+                    int parenIdx = rawPort.IndexOf('(');
+                    if (parenIdx > 0) rawPort = rawPort.Substring(0, parenIdx).Trim();
+                    RecentArrivalPort = FormatArrivalPortDisplayName(string.IsNullOrEmpty(rawPort) ? prevDest : rawPort);
+                }
                 ClearVoyageState();
                 mutated = true;
             }

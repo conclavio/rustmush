@@ -2678,6 +2678,7 @@ export function contextualQuickActions(
       if (!questCtx?.needsRigRecovery && questCtx?.needsOriginRestock) {
         return [
           { label: "[!] Step Ashore (Restock)", action: "+ship/leave", accent: true, tone: "warn" },
+          { label: "Go to Bridge", action: "ui:goto_bridge" },
           { label: "Ship Status", action: "+ship" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
@@ -2685,12 +2686,14 @@ export function contextualQuickActions(
       if (!questCtx?.needsRigRecovery && questCtx?.stepAshoreReason) {
         return [
           stepAshoreQuickAction(questCtx.stepAshoreReason),
+          { label: "Go to Bridge", action: "ui:goto_bridge" },
           { label: "Ship Status", action: "+ship" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
       }
       return [
         { label: "Disembark Ashore", action: "+ship/leave", accent: true },
+        { label: "Go to Bridge", action: "ui:goto_bridge", accent: true },
         { label: "Ship Status", action: "+ship" },
         { label: "Sailing Plan", action: "ui:open_sailing" },
       ];
