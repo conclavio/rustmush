@@ -540,6 +540,7 @@ pub struct PortWalkState {
     quest_mining_status: Option<QuestSurfaceMiningStatus>,
     quest_step_badge: String,
     quest_ready_turn_in: Option<QuestReadyTurnIn>,
+    secondary_quest_ready_turn_in: Option<QuestReadyTurnIn>,
     quest_tour_mastered: bool,
     npc_quest_briefs: Vec<NpcQuestBrief>,
     speech_bubbles: HashMap<String, (String, Instant)>,
@@ -655,6 +656,7 @@ impl PortWalkState {
             quest_mining_status: None,
             quest_step_badge: String::new(),
             quest_ready_turn_in: None,
+            secondary_quest_ready_turn_in: None,
             quest_tour_mastered: false,
             npc_quest_briefs: Vec::new(),
             speech_bubbles: HashMap::new(),
@@ -1039,6 +1041,21 @@ impl PortWalkState {
         self.quest_ready_turn_in = ready;
     }
 
+    /// Sync a non-tracked active quest that can be turned in right here in the current room.
+    pub fn observe_secondary_quest_ready_turn_in(&mut self, ready: Option<QuestReadyTurnIn>) {
+        self.secondary_quest_ready_turn_in = ready;
+    }
+
+    fn effective_ready_turn_in(&self) -> Option<(&QuestReadyTurnIn, bool)> {
+        if let Some(ref primary) = self.quest_ready_turn_in {
+            Some((primary, false))
+        } else if let Some(ref sec) = self.secondary_quest_ready_turn_in {
+            Some((sec, true))
+        } else {
+            None
+        }
+    }
+
     /// Sync Guided Captain's Tour 7/7 completion mastery state for post-graduation Jobs Board greeting.
     pub fn observe_quest_tour_mastered(&mut self, mastered: bool) {
         self.quest_tour_mastered = mastered;
@@ -1149,11 +1166,12 @@ impl PortWalkState {
                 Color::LightRed,
             ));
         }
-        let ready = self.quest_ready_turn_in.as_ref()?;
+        let (ready, is_secondary) = self.effective_ready_turn_in()?;
+        let badge = if is_secondary { "" } else { step_suffix };
         if ready.can_finish_now && !ready.finish_cmd.is_empty() {
             Some((
                 format!(
-                    "[QUEST READY] {} -> f:Turn In to {} (+quest/finish){step_suffix}",
+                    "[QUEST READY] {} -> f:Turn In to {} (+quest/finish){badge}",
                     ready.quest_title, ready.turn_in_name
                 ),
                 Color::Green,
@@ -1166,7 +1184,7 @@ impl PortWalkState {
             };
             Some((
                 format!(
-                    "[QUEST READY] {} -> Return to {}{room_part} (Esc:walk){step_suffix}",
+                    "[QUEST READY] {} -> Return to {}{room_part} (Esc:walk){badge}",
                     ready.quest_title, ready.turn_in_name
                 ),
                 Color::Yellow,
@@ -1181,12 +1199,13 @@ impl PortWalkState {
             self.drawer = None;
             return true;
         }
-        if let Some(ref ready) = self.quest_ready_turn_in
+        if let Some((ready, _)) = self.effective_ready_turn_in()
             && ready.can_finish_now
             && !ready.finish_cmd.is_empty()
         {
-            out.commands.push(ready.finish_cmd.clone());
-            self.push_drawer_log(format!("> {}", ready.finish_cmd));
+            let cmd = ready.finish_cmd.clone();
+            out.commands.push(cmd.clone());
+            self.push_drawer_log(format!("> {cmd}"));
             self.drawer = None;
             return true;
         }
@@ -4272,9 +4291,8 @@ impl PortWalkState {
             return Some("[!] f:Clear Hold (Exchange)");
         }
         if self
-            .quest_ready_turn_in
-            .as_ref()
-            .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty())
+            .effective_ready_turn_in()
+            .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty())
         {
             return Some("[?] f:Turn In Quest");
         }
@@ -4326,7 +4344,7 @@ impl PortWalkState {
             }
             return;
         }
-        if let Some(ref ready) = self.quest_ready_turn_in
+        if let Some((ready, _)) = self.effective_ready_turn_in()
             && ready.can_finish_now
             && !ready.finish_cmd.is_empty()
         {
@@ -4763,6 +4781,14 @@ impl PortWalkState {
                     Key::Char('f' | 'F') => {
                         if self.effective_quest_trade_need().is_none() {
                             self.try_trigger_quest_ready_turn_in(&mut out);
+                        } else if let Some(ref sec) = self.secondary_quest_ready_turn_in
+                            && sec.can_finish_now
+                            && !sec.finish_cmd.is_empty()
+                        {
+                            let cmd = sec.finish_cmd.clone();
+                            out.commands.push(cmd.clone());
+                            self.push_drawer_log(format!("> {cmd}"));
+                            self.drawer = None;
                         }
                     }
                     Key::Char('d' | 'D') => {
@@ -4823,9 +4849,8 @@ impl PortWalkState {
                 Key::Char('f' | 'F') => {
                     let recover_rig = self.quest_mining_ore_stowed() == Some(false);
                     let can_finish_here = self
-                        .quest_ready_turn_in
-                        .as_ref()
-                        .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty());
+                        .effective_ready_turn_in()
+                        .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
                     if recover_rig || can_finish_here {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     } else if self.quest_mining_status.is_some() {
@@ -6633,6 +6658,24 @@ impl PortWalkState {
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
+                if (self.effective_quest_trade_need().is_some()
+                    || self.quest_refit_hold_readiness().is_some()
+                    || self.origin_port_restock_desk().is_some())
+                    && let Some(ref sec) = self.secondary_quest_ready_turn_in
+                    && sec.can_finish_now
+                    && !sec.finish_cmd.is_empty()
+                {
+                    let sec_line = format!(
+                        "[? READY HERE] {} -> f:Turn In to {} (+quest/finish)",
+                        sec.quest_title, sec.turn_in_name
+                    );
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(&sec_line, inner_w),
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD),
+                    )));
+                }
 
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 if self.trade_subtab == 0 {
@@ -6750,9 +6793,8 @@ impl PortWalkState {
             PortDrawerKind::Jobs => {
                 let recover_rig = self.quest_mining_ore_stowed() == Some(false);
                 let can_finish_here = self
-                    .quest_ready_turn_in
-                    .as_ref()
-                    .is_some_and(|r| r.can_finish_now && !r.finish_cmd.is_empty());
+                    .effective_ready_turn_in()
+                    .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
                 let quest_job_cmd: Option<&str> = if (recover_rig || can_finish_here)
                     && let Some((ready_txt, ready_col)) =
                         self.format_quest_ready_banner(step_suffix)

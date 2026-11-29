@@ -5155,6 +5155,10 @@ impl TuiApp {
             })
             .unwrap_or_default();
         self.port_walk.observe_quest_step_badge(step_badge);
+        let tracked_key = tracked_snap
+            .as_ref()
+            .and_then(|s| s.active.first())
+            .map(|q| q.key.as_str());
         let ready_turn_in = tracked_snap
             .as_ref()
             .and_then(|s| s.active.first())
@@ -5170,7 +5174,38 @@ impl TuiApp {
                 can_finish_now: q.can_finish_now && !q.finish_cmd.is_empty(),
                 finish_cmd: q.finish_cmd.clone(),
             });
+        let secondary_ready_turn_in = self
+            .quests_snap
+            .active
+            .iter()
+            .find(|q| {
+                tracked_key.is_some_and(|tk| q.key != tk)
+                    && q.can_finish_now
+                    && !q.finish_cmd.is_empty()
+                    && !self.port_walk.quest_stowage_telemetry().is_some_and(|st| {
+                        let single = super::quests::QuestsSnapshot {
+                            active: vec![(*q).clone()],
+                            ..Default::default()
+                        };
+                        single.surface_mining_status(Some(&q.key)).is_some_and(|m| {
+                            m.mine_done && st.commodity_qty(&m.target_ore_slug) < 1
+                        })
+                    })
+            })
+            .map(|q| super::port_walk::QuestReadyTurnIn {
+                quest_title: q.title.clone(),
+                turn_in_name: if q.turn_in_name.is_empty() {
+                    "quest contact".to_string()
+                } else {
+                    q.turn_in_name.clone()
+                },
+                next_room_name: q.next_room_name.clone(),
+                can_finish_now: true,
+                finish_cmd: q.finish_cmd.clone(),
+            });
         self.port_walk.observe_quest_ready_turn_in(ready_turn_in);
+        self.port_walk
+            .observe_secondary_quest_ready_turn_in(secondary_ready_turn_in);
         self.port_walk.observe_quest_tour_mastered(
             self.quests_snap
                 .guided_tour_progress()
@@ -18497,6 +18532,137 @@ mod tests {
         assert!(
             !txt.contains("Buy cargo (+market/list)"),
             "must not fall through to Buy cargo on a surface pad:\n{txt}"
+        );
+    }
+
+    #[test]
+    fn secondary_in_room_ready_turn_in_surfaces_in_trade_coop_drawers_and_walk_hud() {
+        let mut app = app();
+        let now = Instant::now();
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "active": [
+                    {
+                        "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                        "title": "Deliver Metals to Stickney Yards",
+                        "next_room_entry": "room.c07_exchange",
+                        "checkpoints": [{
+                            "id": "buy_metals",
+                            "title": "Buy 5t metals at Ceres Exchange and sell at Stickney Yards",
+                            "instructions": "Use +market/buy metals and +ship/plan stickney.",
+                            "room_entry": "room.c07_exchange",
+                            "checked": false,
+                            "live_ready": false
+                        }]
+                    },
+                    {
+                        "key": "side.ceres_assay_receipt",
+                        "title": "Assay Receipt Delivery",
+                        "turn_in_name": "Broker Nadia",
+                        "can_finish_now": true,
+                        "ready_to_finish": true,
+                        "finish_cmd": "+quest/finish side.ceres_assay_receipt",
+                        "checkpoints": []
+                    }
+                ],
+                "available": [],
+                "completed": []
+            }),
+        });
+        app.quests_overlay.tracked_key =
+            Some("tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery".into());
+        app.sync_port_walk_quest_state();
+
+        let draw_drawer = |pw: &mut PortWalkState| -> String {
+            let backend = ratatui::backend::TestBackend::new(140, 24);
+            let mut term = ratatui::Terminal::new(backend).expect("term");
+            term.draw(|f| pw.draw_drawer_box(f, f.area(), true))
+                .expect("draw drawer");
+            let buf = term.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+
+        // 1. Trade drawer displays BOTH tracked Step 3 trade guidance AND [? READY HERE] secondary turn-in; 'f' finishes secondary
+        let mut queries = Vec::new();
+        app.port_walk.open_drawer(
+            crate::tui::port_walk::PortDrawerKind::Trade,
+            &[],
+            &mut queries,
+            now,
+        );
+        let trade_txt = draw_drawer(&mut app.port_walk);
+        assert!(
+            trade_txt.contains("metals")
+                && trade_txt
+                    .contains("[? READY HERE] Assay Receipt Delivery -> f:Turn In to Broker Nadia"),
+            "expected tracked trade banner + secondary ready turn-in in Trade drawer:\n{trade_txt}"
+        );
+        let out_trade = app
+            .port_walk
+            .handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(
+            out_trade.commands,
+            vec!["+quest/finish side.ceres_assay_receipt"]
+        );
+
+        // 2. Co-op drawer shows secondary [QUEST READY] without borrowing tracked quest's [Step 3/7]
+        app.port_walk.open_drawer(
+            crate::tui::port_walk::PortDrawerKind::Coop,
+            &[],
+            &mut queries,
+            now,
+        );
+        let coop_txt = draw_drawer(&mut app.port_walk);
+        assert!(
+            coop_txt.contains("[QUEST READY] Assay Receipt Delivery -> f:Turn In to Broker Nadia"),
+            "expected secondary [QUEST READY] in Co-op drawer:\n{coop_txt}"
+        );
+        assert!(
+            !coop_txt.contains("[Step 3/7]"),
+            "secondary turn-in must not inherit tracked quest Step 3/7 badge:\n{coop_txt}"
+        );
+
+        // 3. Walk HUD exposes [?] f:Turn In Quest and 'f' submits secondary finish_cmd
+        app.port_walk.handle_key(Key::Esc, false, false, &[], now);
+        let (_, legend) = app.port_walk.hud_lines("kitty");
+        assert!(
+            legend.contains("[?] f:Turn In Quest"),
+            "expected secondary turn-in quick key on 2.5D walk HUD:\n{legend}"
+        );
+        let out_walk = app
+            .port_walk
+            .handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(
+            out_walk.commands,
+            vec!["+quest/finish side.ceres_assay_receipt"]
         );
     }
 }
