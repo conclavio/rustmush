@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.manifest().version(), 2);
+        assert_eq!(pack.manifest().version(), 3);
         assert_eq!(pack.entries().len(), 8);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())
@@ -401,6 +401,32 @@ mod tests {
         assert!(
             net_margin_after_lay_cr > trip_supply_cost_cr,
             "first run must generate net profit: net margin {net_margin_after_lay_cr} cr vs supplies {trip_supply_cost_cr} cr"
+        );
+
+        // Verify Step 4 return haul (35t industrial_parts Stickney -> Ceres) fits Dray volume
+        // (35 * 2.3 m³ = 80.5 m³ < 120 m³), stays affordable after Step 3 profits (25,500 cr cash),
+        // leaves room for return fuel+provisions even at opposition (~3,970 cr), and clears strong margin.
+        let step4_val = pack
+            .entry(&CanonicalId::new("quest.guide_04_return_haul").unwrap())
+            .unwrap()
+            .def_value();
+        let step4_cps = step4_val["checkpoints"].as_array().unwrap();
+        let parts_qty = step4_cps[0]["objective"]["quantity"].as_u64().unwrap();
+        assert_eq!(parts_qty, 35);
+        assert!(
+            parts_qty * 2_300 <= 120_000,
+            "return haul volume must fit inside Dray 120 m³ hold"
+        );
+        let cash_at_stickney_cr = 25_000 - outlay_cr + (metals_qty * 280 - gross_margin_cr / 4);
+        let parts_buy_cr = parts_qty * 520;
+        assert!(
+            parts_buy_cr + 4_000 <= cash_at_stickney_cr,
+            "Step 4 buy ({parts_buy_cr} cr) + return fuel reserve must fit inside {cash_at_stickney_cr} cr cash"
+        );
+        let return_net_margin_cr = parts_qty * (600 - 520) * 3 / 4;
+        assert!(
+            return_net_margin_cr >= 2_000,
+            "Step 4 return haul must generate meaningful net margin ({return_net_margin_cr} cr)"
         );
     }
 }

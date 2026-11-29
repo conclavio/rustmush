@@ -2267,6 +2267,36 @@
             }) ??
             null)
           : null}
+        {@const vendorQuickBid = isVendorNpc
+          ? (() => {
+              const heldBySlug = new Map<string, number>();
+              for (const line of st.cargoLines ?? []) {
+                if (line.qty > 0) {
+                  const s = normalizeGoodSlug(line.good);
+                  heldBySlug.set(s, (heldBySlug.get(s) ?? 0) + line.qty);
+                }
+              }
+              if (questTradeNeed?.wantsSell && !questTradeNeed.wantsBuy) {
+                const qHeld = heldBySlug.get(questTradeNeed.commoditySlug) ?? 0;
+                if (qHeld > 0) {
+                  const qBid = trade.bids.find(
+                    (b) =>
+                      b.quantity > 0 &&
+                      normalizeGoodSlug(b.goodId) === questTradeNeed.commoditySlug,
+                  );
+                  if (qBid) return { bid: qBid, qty: Math.min(qHeld, qBid.quantity), isQuest: true };
+                }
+              }
+              for (const [slug, held] of heldBySlug) {
+                if (held <= 0) continue;
+                const b = trade.bids.find(
+                  (row) => row.quantity > 0 && normalizeGoodSlug(row.goodId) === slug,
+                );
+                if (b) return { bid: b, qty: Math.min(held, b.quantity), isQuest: false };
+              }
+              return null;
+            })()
+          : null}
         <header class="mhead">
           <div>
             <h2>{npc.name.toUpperCase()}</h2>
@@ -2276,6 +2306,15 @@
         </header>
         {#if isVendorNpc}
           <div class="act-row">
+            {#if vendorQuickBid}
+              <button
+                type="button"
+                class="sellbtn"
+                onclick={() => app.tacsim.sellListing(vendorQuickBid.bid, vendorQuickBid.qty)}
+              >
+                {vendorQuickBid.isQuest ? "[Q] " : ""}Sell {vendorQuickBid.qty} {vendorQuickBid.bid.itemName} (+{((vendorQuickBid.bid.unitPriceMinor * vendorQuickBid.qty) / 100).toFixed(2)}cr)
+              </button>
+            {/if}
             {#if vendorQuickAsk && vendorQuickAsk.quantity > 0}
               {@const vSlug = normalizeGoodSlug(vendorQuickAsk.goodId)}
               {@const vQuestQty =
@@ -2301,7 +2340,9 @@
                       ? 70
                       : vSlug === "metals"
                         ? 60
-                        : 10}
+                        : vSlug === "industrial_parts"
+                          ? 35
+                          : 10}
               {@const vBuyQty = Math.min(vendorQuickAsk.quantity, vQuestQty)}
               <button
                 type="button"

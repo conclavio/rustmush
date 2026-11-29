@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.quests.guided_onboarding",
-    "version": 2,
+    "version": 3,
     "kind": "campaign_seed",
-    "digest": "21cfcd7512b162253444f0c53f7ace515b0292bc6ec022a598525caea4d5fcb7",
+    "digest": "fe3e91c48ccf75a8d3cd1deb9fed0712a2b019379edd9a535401df939471af50",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 4 }
@@ -184,21 +184,21 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 4/7 + Round-trip hauling endorsement (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "A Return Load for Ceres",
-        "introduction": "Never fly home with an empty hold if the numbers work. Stickney Yards sells crated industrial parts that the Co-op Chandlery back on Ceres always bids on. Buy at least 2 tonnes of industrial_parts here at Stickney, haul them back to Ceres Freeport, sell them at the Co-op Chandlery, and check in with Ilse Oduya-Brandt.",
+        "introduction": "Never fly home with an empty hold if the numbers work. Stickney Yards sells crated industrial parts (520 cr/t, 2.3 m³/t) that the Co-op Chandlery back on Ceres bids 600 cr/t for. Buy 35 tonnes of industrial_parts here at Stickney (18,200 cr, 80.5 m³ — leaves plenty of cash for return fuel and clears a strong margin back on Ceres), haul them home to Ceres Freeport, sell them to Dov Akintola at the Co-op Chandlery, and check in with Ilse Oduya-Brandt.",
         "destination": "stickney",
         "checkpoints": [
           {
             "id": "return_industrial_parts",
-            "title": "Haul 2 tonnes of industrial parts from Stickney back to Ceres",
+            "title": "Haul 35 tonnes of industrial parts from Stickney back to Ceres",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "At Stickney's Service Counter or Materials Exchange, buy at least 2 tonnes of industrial_parts (+market/list, +market/quote, +market/accept). Check +ship/plan ceres and top up provisions or propellant if needed, then depart with +ship/undock ceres. Back at Ceres Freeport, sell at least 2 tonnes of industrial_parts at the Co-op Chandlery (room.c08_chandlery), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
+            "instructions": "At Stickney's Service Counter or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to buy 35 tonnes of industrial_parts in one click (or run +market/buy industrial_parts 35 go). Check +ship/plan ceres and top up provisions or propellant if needed, then depart with +ship/undock ceres. Back at Ceres Freeport, interact with Dov Akintola at the Co-op Chandlery (room.c08_chandlery) to sell your 35 tonnes of industrial_parts in one click (+market/sell), verify with +quest/check Ilse, and turn in to Ilse at the Registry & Co-op Desk (+quest/finish Ilse).",
             "objective": {
               "kind": "trade",
               "origin": "stickney",
               "destination": "ceres",
               "commodity": "industrial_parts",
-              "quantity": 2
+              "quantity": 35
             }
           }
         ],
@@ -320,7 +320,7 @@
             "title": "Sell at least 1 tonne of carbon ore at Stickney Yards",
             "room_pack": "neighborhood.stickney_yards",
             "room_entry": "room.p11_service",
-            "instructions": "Confirm your carbon_ore is in your ship's cargo hold (+ship), check +ship/plan stickney, stock provisions and propellant, and fly to Stickney Yards. At the Service Counter (room.p11_service) or Materials Exchange, run +market/list and sell at least 1 tonne of carbon_ore (+market/sell). Verify with +quest/check Wren and finish the guided tour with +quest/finish Wren.",
+            "instructions": "Confirm your carbon_ore is in your ship's cargo hold (+ship), check +ship/plan stickney, stock provisions and propellant, and fly to Stickney Yards. At the Service Counter (room.p11_service) or Materials Exchange, interact with Wren Castillo-Haugen or the Exchange terminal to sell your carbon_ore in one click (+market/sell). Verify with +quest/check Wren and finish the guided tour with +quest/finish Wren.",
             "objective": {
               "kind": "market_sale",
               "market": "stickney",

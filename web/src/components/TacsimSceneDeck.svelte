@@ -401,6 +401,35 @@
   const primaryDestLabel = $derived(
     PORT_LABELS[primaryDestPort.toLowerCase()] ?? primaryDestPort.toUpperCase(),
   );
+  const liveRoutePreflight = $derived.by(() => {
+    if (isUnderWay || !liveStowage) return null;
+    const routes = app.chart?.frame?.chart?.routes ?? [];
+    const targetLow = primaryDestPort.toLowerCase();
+    const matched = routes.find(
+      (r) =>
+        r.venue.toLowerCase() === targetLow ||
+        r.body.toLowerCase() === targetLow ||
+        r.to.toLowerCase().includes(targetLow),
+    );
+    const passage = matched?.loaded ?? matched?.empty ?? null;
+    if (!passage || (passage.burn_t <= 0 && passage.crew_days <= 0)) return null;
+    const needFuelT = Math.ceil(passage.burn_t);
+    const needStoresD = Math.ceil(passage.crew_days);
+    const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000);
+    const haveStoresD = Math.max(0, liveStowage.provisionsCrewDays ?? 0);
+    const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+    const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+    return {
+      needFuelT,
+      needStoresD,
+      haveFuelT,
+      haveStoresD,
+      lowFuel,
+      lowStores,
+      ready: !lowFuel && !lowStores,
+      transitDays: passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null,
+    };
+  });
   const dockTargetMatchesQuest = $derived(
     Boolean(
       questDest &&
@@ -738,6 +767,21 @@
               Bridge Flight Deck · Docked
             {/if}
           </span>
+          {#if !isUnderWay && liveRoutePreflight}
+            <span
+              class="route-preflight-pill"
+              class:warn={!liveRoutePreflight.ready}
+              class:ready={liveRoutePreflight.ready}
+              role="status"
+              aria-label="live route fuel preflight"
+            >
+              {#if liveRoutePreflight.ready}
+                Ready · Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.transitDays} · ~{liveRoutePreflight.transitDays}d{/if}
+              {:else}
+                {#if liveRoutePreflight.lowFuel}Low fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t (+{liveRoutePreflight.needFuelT - liveRoutePreflight.haveFuelT}t){/if}{#if liveRoutePreflight.lowFuel && liveRoutePreflight.lowStores} · {/if}{#if liveRoutePreflight.lowStores}Low stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{/if}
+              {/if}
+            </span>
+          {/if}
           {#if questDest}
             <button
               type="button"
@@ -777,6 +821,16 @@
           {/if}
           <div class="visor-btns">
             {#if !isUnderWay}
+              {#if liveRoutePreflight && !liveRoutePreflight.ready}
+                <button
+                  type="button"
+                  class="qbtn"
+                  data-tone="warn"
+                  onclick={() => onCmd("+ship/leave")}
+                >
+                  Step Ashore (Refuel)
+                </button>
+              {/if}
               <button
                 type="button"
                 class="qbtn accent"
@@ -1418,6 +1472,23 @@
     font-weight: 700;
     color: #77d4ff;
     text-transform: uppercase;
+  }
+
+  .route-preflight-pill {
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+    font-weight: 700;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid #34d399;
+    background: rgb(6 78 59 / 45%);
+    color: #a7f3d0;
+  }
+
+  .route-preflight-pill.warn {
+    border-color: #f59e0b;
+    background: rgb(120 53 15 / 55%);
+    color: #fde68a;
   }
 
   .visor-btns {
