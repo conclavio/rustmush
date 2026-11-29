@@ -653,6 +653,7 @@ namespace TacSim.UI
             _lastQuickActionOreHoldReady = null;
             _lastQuickActionOriginRestockBlocked = null;
             _lastQuickActionDockedBeforeSurface = null;
+            _lastQuickActionStepAshoreReason = DockedStepAshoreReason.None;
             _lastQuickActionSecondaryTurnInKey = null;
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
                 BindWsClient(MushWsClient.LatestInstance);
@@ -2509,7 +2510,9 @@ namespace TacSim.UI
         private bool? _lastQuickActionNeedsRigRecovery;
         private bool? _lastQuickActionOreHoldReady;
         private bool? _lastQuickActionOriginRestockBlocked;
+        private enum DockedStepAshoreReason { None, ClearHold, BuyCargo, Refit, Arrived }
         private bool? _lastQuickActionDockedBeforeSurface;
+        private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
         private string _lastQuickActionSecondaryTurnInKey;
         private string _questBreadcrumbLabel = string.Empty;
         private string _questBreadcrumbCommand = string.Empty;
@@ -2547,10 +2550,14 @@ namespace TacSim.UI
             }
         }
 
-        private void ComputeOriginPortDockedQuickActionState(out bool originRestockBlocked, out bool dockedStationBeforeSurface)
+        private void ComputeOriginPortDockedQuickActionState(
+            out bool originRestockBlocked,
+            out bool dockedStationBeforeSurface,
+            out DockedStepAshoreReason stepAshoreReason)
         {
             originRestockBlocked = false;
             dockedStationBeforeSurface = false;
+            stepAshoreReason = DockedStepAshoreReason.None;
             if (QuestJournal == null ||
                 _boundTradeState == null ||
                 string.IsNullOrEmpty(_boundTradeState.ShipHullId))
@@ -2558,6 +2565,8 @@ namespace TacSim.UI
                 return;
             }
             string dockedPort = (_boundTradeState.AboardDockedPortHint ?? string.Empty).Trim();
+            if (TacSimQuestJournal.IsSurfaceLandingPadPort(dockedPort))
+                return;
             bool atStationPort =
                 string.Equals(dockedPort, "ceres", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(dockedPort, "stickney", StringComparison.OrdinalIgnoreCase) ||
@@ -2571,6 +2580,22 @@ namespace TacSim.UI
                 originRestockBlocked = true;
                 return;
             }
+            if (QuestJournal.TryGetActiveCoopAction(out _, out _, out string coopCmd) &&
+                coopCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
+            {
+                stepAshoreReason = ComputeRegistryRefitHoldBlocked()
+                    ? DockedStepAshoreReason.ClearHold
+                    : DockedStepAshoreReason.Refit;
+                return;
+            }
+            if (QuestJournal.TryGetActiveShipTargetCompartment(dockedPort, out string targetComp, settledPad: false) &&
+                string.Equals(targetComp, "airlock", StringComparison.OrdinalIgnoreCase))
+            {
+                stepAshoreReason = QuestJournal.NeedsOriginPortProcurement(_boundTradeState)
+                    ? DockedStepAshoreReason.BuyCargo
+                    : DockedStepAshoreReason.Arrived;
+                return;
+            }
             if (activeQuest != null &&
                 !activeQuest.ReadyToFinish &&
                 !activeQuest.CanFinishNow &&
@@ -2578,6 +2603,25 @@ namespace TacSim.UI
                 !qMine.MineDone)
             {
                 dockedStationBeforeSurface = true;
+            }
+        }
+
+        private void AddDockedStepAshoreQuickBtn(DockedStepAshoreReason reason)
+        {
+            switch (reason)
+            {
+                case DockedStepAshoreReason.ClearHold:
+                    AddQuickBtn("[!] Step Ashore (Clear Hold)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
+                    break;
+                case DockedStepAshoreReason.BuyCargo:
+                    AddQuickBtn("[!] Step Ashore (Buy Cargo)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
+                    break;
+                case DockedStepAshoreReason.Refit:
+                    AddQuickBtn("[Q] Step Ashore (Refit Dray-P)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                    break;
+                case DockedStepAshoreReason.Arrived:
+                    AddQuickBtn("[Q] Step Ashore (+ship/leave)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                    break;
             }
         }
 
@@ -2638,7 +2682,7 @@ namespace TacSim.UI
             string normalizedKey = roomOrModeKey ?? string.Empty;
             bool refitHoldBlockedNow = ComputeRegistryRefitHoldBlocked();
             ComputeStep6MiningReadiness(out bool needsRigRecoveryNow, out bool oreHoldReadyNow);
-            ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow);
+            ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
             MushActiveQuest secondaryReadyNow = QuestJournal?.FindSecondaryReadyTurnInQuest();
             string secondaryKeyNow = secondaryReadyNow != null ? (secondaryReadyNow.Key ?? string.Empty) : string.Empty;
             if (_lastQuickActionKey == normalizedKey &&
@@ -2648,6 +2692,7 @@ namespace TacSim.UI
                 _lastQuickActionOreHoldReady == oreHoldReadyNow &&
                 _lastQuickActionOriginRestockBlocked == originRestockBlockedNow &&
                 _lastQuickActionDockedBeforeSurface == dockedStationBeforeSurfaceNow &&
+                _lastQuickActionStepAshoreReason == stepAshoreReasonNow &&
                 string.Equals(_lastQuickActionSecondaryTurnInKey ?? string.Empty, secondaryKeyNow, StringComparison.Ordinal))
             {
                 if (_helmFlightBar != null)
@@ -2662,6 +2707,7 @@ namespace TacSim.UI
             _lastQuickActionOreHoldReady = oreHoldReadyNow;
             _lastQuickActionOriginRestockBlocked = originRestockBlockedNow;
             _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
+            _lastQuickActionStepAshoreReason = stepAshoreReasonNow;
             _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
 
             for (int i = _quickActionsContainer.childCount - 1; i >= 0; i--)
@@ -2685,12 +2731,15 @@ namespace TacSim.UI
 
             if (isSeatedAtHelm)
             {
-                bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
+                bool hasStepAshoreNow = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow != DockedStepAshoreReason.None;
+                bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && !hasStepAshoreNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
                 AddQuickBtn("Stand Up", () => OnStandFromHelmRequested?.Invoke());
                 if (needsRigRecoveryNow)
                     AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
                 else if (originRestockBlockedNow)
                     AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
+                else if (hasStepAshoreNow)
+                    AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
                 AddQuickBtn("Bridge Holo", () => OnCameraModeRequested?.Invoke(CameraRigMode.ShipBridgeHolo));
                 AddQuickBtn("Orbital View", () => OnCameraModeRequested?.Invoke(CameraRigMode.OrbitalExterior));
                 AddQuickBtn(
@@ -2818,6 +2867,8 @@ namespace TacSim.UI
                     {
                         if (!needsRigRecoveryNow && originRestockBlockedNow)
                             AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
+                        else if (!needsRigRecoveryNow && stepAshoreReasonNow != DockedStepAshoreReason.None)
+                            AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
                         else
                             AddQuickBtn("Cycle Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"));
                     }
@@ -2826,6 +2877,8 @@ namespace TacSim.UI
                 case "interior:hold":
                     if (!needsRigRecoveryNow && !oreHoldReadyNow && originRestockBlockedNow)
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
+                    else if (!needsRigRecoveryNow && stepAshoreReasonNow != DockedStepAshoreReason.None)
+                        AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
                     else if (!needsRigRecoveryNow && !oreHoldReadyNow && dockedStationBeforeSurfaceNow)
                         AddQuickBtn("[Q] Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), isQuestHighlight: true, tone: QuickActionTone.Ready);
                     AddQuickBtn("Hold Load Cells", () => OnCommandSubmitted?.Invoke("+ship/hold"));
@@ -2834,10 +2887,10 @@ namespace TacSim.UI
                         AddQuickBtn("[!] Vehicle Bay (Recover)", () => OnCommandSubmitted?.Invoke("+tv/bay in"), tone: QuickActionTone.Recover);
                     else if (!crumbIsBay)
                     {
-                        bool highlightBay = questWantsMining && !originRestockBlockedNow && !dockedStationBeforeSurfaceNow;
+                        bool highlightBay = questWantsMining && !originRestockBlockedNow && !dockedStationBeforeSurfaceNow && stepAshoreReasonNow == DockedStepAshoreReason.None;
                         AddQuickBtn(highlightBay ? "[Q] Vehicle Bay" : "Vehicle Bay", () => OnCommandSubmitted?.Invoke("+tv/bay in"), highlightBay);
                     }
-                    if (oreHoldReadyNow)
+                    if (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)
                         AddQuickBtn("[Q] Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), tone: QuickActionTone.Ready);
                     break;
                 case "interior:bay":
@@ -2847,16 +2900,22 @@ namespace TacSim.UI
                         AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                     }
-                    else if (oreHoldReadyNow)
-                    {
-                        AddQuickBtn("[Q] Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"), tone: QuickActionTone.Ready);
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
-                        AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
-                    }
                     else if (originRestockBlockedNow)
                     {
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
+                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
+                    }
+                    else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
+                    {
+                        AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
+                        AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
+                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                    }
+                    else if (oreHoldReadyNow)
+                    {
+                        AddQuickBtn("[Q] Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"), tone: QuickActionTone.Ready);
                         AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
                     }
@@ -2879,9 +2938,11 @@ namespace TacSim.UI
                         AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
                     else if (originRestockBlockedNow)
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
-                    bool bridgeFlightQ = !needsRigRecoveryNow && !originRestockBlockedNow && (questWantsSailing || questWantsMining);
+                    else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
+                        AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
+                    bool bridgeFlightQ = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow == DockedStepAshoreReason.None && (questWantsSailing || questWantsMining);
                     AddQuickBtn(bridgeFlightQ ? "[Q] Take Helm" : "Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"), bridgeFlightQ);
-                    AddQuickBtn((bridgeFlightQ || oreHoldReadyNow) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || oreHoldReadyNow, oreHoldReadyNow ? QuickActionTone.Ready : QuickActionTone.Default);
+                    AddQuickBtn((bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None), (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None) ? QuickActionTone.Ready : QuickActionTone.Default);
                     AddQuickBtn("Dry-Run +ship/plan", () => OnCommandSubmitted?.Invoke("+ship/plan"));
                     break;
                 case "interior:passage":
@@ -3611,12 +3672,13 @@ namespace TacSim.UI
                 _lastQuickActionSeated.HasValue)
             {
                 ComputeStep6MiningReadiness(out bool curNeedsRec, out bool curOreReady);
-                ComputeOriginPortDockedQuickActionState(out bool curRestockBlocked, out bool curDockedBeforeSurf);
+                ComputeOriginPortDockedQuickActionState(out bool curRestockBlocked, out bool curDockedBeforeSurf, out var curStepAshore);
                 if (_lastQuickActionRefitBlocked != ComputeRegistryRefitHoldBlocked() ||
                     _lastQuickActionNeedsRigRecovery != curNeedsRec ||
                     _lastQuickActionOreHoldReady != curOreReady ||
                     _lastQuickActionOriginRestockBlocked != curRestockBlocked ||
-                    _lastQuickActionDockedBeforeSurface != curDockedBeforeSurf)
+                    _lastQuickActionDockedBeforeSurface != curDockedBeforeSurf ||
+                    _lastQuickActionStepAshoreReason != curStepAshore)
                 {
                     RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
                 }

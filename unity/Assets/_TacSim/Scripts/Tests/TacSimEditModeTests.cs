@@ -22014,5 +22014,125 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void DockedShipCompartmentQuickActions_GuardStep5RefitOriginBuyAndArrival()
+        {
+            var rootGo = new UnityEngine.GameObject("DockedStepAshoreGuardsRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var tradeState = new TacSimTradeAndShipState();
+                hud.BindTradeState(tradeState);
+                var sent = new List<string>();
+                hud.OnCommandSubmitted += cmd => sent.Add(cmd);
+
+                // 1. Step 5 refit aboard docked Bridge at Ceres with 10d stores -> [!] Step Ashore (Clear Hold)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit to a Dray-P Prospector"",
+                        ""next_room_entry"": ""room.c05_registry"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_prospector"",
+                            ""title"": ""Refit hull to Dray-P Prospector"",
+                            ""instructions"": ""Run +coop/refit prospector at Ceres Registry."",
+                            ""room_entry"": ""room.c05_registry"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Step Ashore (Clear Hold)", hud.GetQuickActionLabelForTests(0));
+                Assert.IsTrue(hud.TriggerQuickActionSlot(0));
+                Assert.AreEqual("+ship/leave", sent[sent.Count - 1]);
+
+                // 2. Empty provisions -> RefreshTradeTerminal flips live to [Q] Step Ashore (Refit Dray-P)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.RefreshTradeTerminal();
+                Assert.AreEqual("[Q] Step Ashore (Refit Dray-P)", hud.GetQuickActionLabelForTests(0));
+
+                // 3. Step 3 origin cargo procurement docked at Ceres with 0t metals -> [!] Step Ashore (Buy Cargo)
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": ""ceres"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Deliver Metals to Stickney Yards"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""buy_metals"",
+                            ""title"": ""Buy 5t metals at Ceres Exchange and sell at Stickney Yards"",
+                            ""instructions"": ""Use +market/buy metals and +ship/plan stickney."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                Assert.AreEqual("[!] Step Ashore (Buy Cargo)", hud.GetQuickActionLabelForTests(0));
+
+                // 4. Arrived docked at Stickney Yards with 5t metals -> [Q] Step Ashore (+ship/leave) across airlock and seated helm
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": ""stickney"", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.AreEqual("[Q] Step Ashore (+ship/leave)", hud.GetQuickActionLabelForTests(0));
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                Assert.AreEqual("[Q] Step Ashore (+ship/leave)", hud.GetQuickActionLabelForTests(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
