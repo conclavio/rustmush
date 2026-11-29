@@ -2912,3 +2912,292 @@ export function contextualQuickActions(
         { label: "Credits", action: "+credit" },
       ];
 }
+
+// -- Interactive 2D Station & Ship Minimap Layout (Wave 164) ----------------
+
+export interface MinimapRoomBox {
+  entryId: string;
+  name: string;
+  shortCode: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  isActive: boolean;
+}
+
+export interface MinimapDoorway {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  locked: boolean;
+  touchesActive: boolean;
+  fromRoom: string;
+  toRoom: string;
+}
+
+export interface MinimapStair {
+  id: string;
+  x: number;
+  y: number;
+  goesUp: boolean;
+  roomEntry: string;
+}
+
+export interface StationMinimapLayout {
+  floorIndex: number;
+  floors: number[];
+  rooms: MinimapRoomBox[];
+  doors: MinimapDoorway[];
+  stairs: MinimapStair[];
+}
+
+export interface ShipMinimapRoomBox {
+  id: string;
+  name: string;
+  shortCode: string;
+  deckLabel: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  isActive: boolean;
+}
+
+export function resolveStationRoomShortCode(entryId: string, name: string): string {
+  const low = `${entryId} ${name}`.toLowerCase();
+  if (low.includes("arrivals")) return "ARR";
+  if (low.includes("concourse")) return "CONC";
+  if (low.includes("registry") || low.includes("co-op") || low.includes("coop")) return "CO-OP";
+  if (low.includes("chandlery")) return "CHND";
+  if (low.includes("exchange")) return "EXCH";
+  if (low.includes("berth") || low.includes("gallery") || low.includes("dock")) return "BERTH";
+  if (low.includes("commons") || low.includes("bar") || low.includes("cantina") || low.includes("saloon") || low.includes("slack")) return "BAR";
+  if (low.includes("receiving")) return "RECV";
+  if (low.includes("service")) return "SVC";
+  if (low.includes("sim_red")) return "SIM-R";
+  if (low.includes("sim_blue")) return "SIM-B";
+  if (low.includes("sim")) return "SIM";
+  if (low.includes("tycho") || low.includes("mutual") || low.includes("agency")) return "TYCH";
+  if (low.includes("clearing") || low.includes("bank")) return "CLRG";
+  if (low.includes("assay") || low.includes("mining")) return "ASSAY";
+  if (low.includes("yard") || low.includes("repair")) return "YARD";
+  const raw = (name || entryId).trim();
+  if (!raw) return "";
+  const parts = raw.split(/[\s\-_.]+/).filter(Boolean);
+  const word = parts[parts.length - 1] ?? raw;
+  return word.slice(0, 4).toUpperCase();
+}
+
+export function computeStationMinimapLayout(
+  pack: AtlasNeighborhoodPack,
+  requestedFloor: number,
+  activeRoomEntry: string | null,
+  size = 180,
+): StationMinimapLayout {
+  const floorSet = new Set<number>();
+  for (const r of pack.rooms.values()) floorSet.add(r.floorIndex);
+  const floors = [...floorSet].sort((a, b) => a - b);
+  const floorIndex = floorSet.has(requestedFloor) ? requestedFloor : (floors[0] ?? 0);
+
+  const floorRooms = [...pack.rooms.values()].filter((r) => r.floorIndex === floorIndex);
+  if (floorRooms.length === 0) {
+    return { floorIndex, floors, rooms: [], doors: [], stairs: [] };
+  }
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const r of floorRooms) {
+    if (r.minX < minX) minX = r.minX;
+    if (r.maxX > maxX) maxX = r.maxX;
+    if (r.minY < minY) minY = r.minY;
+    if (r.maxY > maxY) maxY = r.maxY;
+  }
+
+  const cxAtlas = (minX + maxX) * 0.5;
+  const cyAtlas = (minY + maxY) * 0.5;
+  const span = Math.max(Math.max(maxX - minX, maxY - minY), 20) * 1.14;
+  const pad = 8;
+  const drawSize = size - pad * 2;
+  const toSvgX = (ax: number): number => pad + (0.5 + (ax - cxAtlas) / span) * drawSize;
+  // Invert Y so North (+Y in atlas) renders at the top of the SVG
+  const toSvgY = (ay: number): number => pad + (0.5 - (ay - cyAtlas) / span) * drawSize;
+
+  const activeLow = (activeRoomEntry ?? "").toLowerCase();
+  const rooms: MinimapRoomBox[] = floorRooms.map((r) => {
+    const x0 = toSvgX(r.minX);
+    const x1 = toSvgX(r.maxX);
+    const yTop = toSvgY(r.maxY);
+    const yBot = toSvgY(r.minY);
+    const x = Math.min(x0, x1);
+    const y = Math.min(yTop, yBot);
+    const w = Math.max(4, Math.abs(x1 - x0));
+    const h = Math.max(4, Math.abs(yBot - yTop));
+    return {
+      entryId: r.entryId,
+      name: r.name,
+      shortCode: resolveStationRoomShortCode(r.entryId, r.name),
+      x,
+      y,
+      w,
+      h,
+      cx: x + w * 0.5,
+      cy: y + h * 0.5,
+      isActive: activeLow.length > 0 && r.entryId.toLowerCase() === activeLow,
+    };
+  });
+
+  const doors: MinimapDoorway[] = [];
+  const stairs: MinimapStair[] = [];
+  const seenPairs = new Set<string>();
+
+  for (const ex of pack.exits) {
+    if (ex.hidden) continue;
+    const rA = pack.rooms.get(ex.fromRoom);
+    const rB = pack.rooms.get(ex.toRoom);
+    if (!rA || !rB) continue;
+
+    if (rA.floorIndex !== rB.floorIndex) {
+      if (ex.locked) continue;
+      const onFloor = rA.floorIndex === floorIndex ? rA : rB.floorIndex === floorIndex ? rB : null;
+      if (!onFloor) continue;
+      const other = onFloor === rA ? rB : rA;
+      const goesUp = other.floorIndex > onFloor.floorIndex;
+      const rawAx = ex.portalA ? ex.portalA.x : onFloor.minX + (onFloor.maxX - onFloor.minX) * 0.22;
+      const rawAy = ex.portalA ? ex.portalA.z : onFloor.maxY - (onFloor.maxY - onFloor.minY) * 0.22;
+      const clampedX = Math.max(onFloor.minX + 2, Math.min(onFloor.maxX - 2, rawAx));
+      const clampedY = Math.max(onFloor.minY + 2, Math.min(onFloor.maxY - 2, rawAy));
+      stairs.push({
+        id: ex.entryId,
+        x: toSvgX(clampedX),
+        y: toSvgY(clampedY),
+        goesUp,
+        roomEntry: onFloor.entryId,
+      });
+      continue;
+    }
+
+    if (rA.floorIndex !== floorIndex) continue;
+    const pairKey =
+      rA.entryId.localeCompare(rB.entryId) <= 0
+        ? `${rA.entryId}|${rB.entryId}`
+        : `${rB.entryId}|${rA.entryId}`;
+    if (seenPairs.has(pairKey)) continue;
+    seenPairs.add(pairKey);
+
+    const touchesActive =
+      activeLow.length > 0 &&
+      (rA.entryId.toLowerCase() === activeLow || rB.entryId.toLowerCase() === activeLow);
+    const halfPx = touchesActive ? 6.5 : 5;
+
+    // Shared horizontal wall (constant atlas Y)
+    if (Math.abs(rA.maxY - rB.minY) < 0.25 || Math.abs(rB.maxY - rA.minY) < 0.25) {
+      const yShared = Math.abs(rA.maxY - rB.minY) < 0.25 ? rA.maxY : rA.minY;
+      const xMin = Math.max(rA.minX, rB.minX);
+      const xMax = Math.min(rA.maxX, rB.maxX);
+      if (xMax - xMin < 2.2) continue;
+      const ax = ex.portalA
+        ? Math.max(xMin + 1.5, Math.min(xMax - 1.5, ex.portalA.x))
+        : (xMin + xMax) * 0.5;
+      const sx = toSvgX(ax);
+      const sy = toSvgY(yShared);
+      doors.push({
+        id: pairKey,
+        x1: sx - halfPx,
+        y1: sy,
+        x2: sx + halfPx,
+        y2: sy,
+        locked: ex.locked,
+        touchesActive,
+        fromRoom: rA.entryId,
+        toRoom: rB.entryId,
+      });
+    } else if (Math.abs(rA.maxX - rB.minX) < 0.25 || Math.abs(rB.maxX - rA.minX) < 0.25) {
+      const xShared = Math.abs(rA.maxX - rB.minX) < 0.25 ? rA.maxX : rA.minX;
+      const yMin = Math.max(rA.minY, rB.minY);
+      const yMax = Math.min(rA.maxY, rB.maxY);
+      if (yMax - yMin < 2.2) continue;
+      const ay = ex.portalA
+        ? Math.max(yMin + 1.5, Math.min(yMax - 1.5, ex.portalA.z))
+        : (yMin + yMax) * 0.5;
+      const sx = toSvgX(xShared);
+      const sy = toSvgY(ay);
+      doors.push({
+        id: pairKey,
+        x1: sx,
+        y1: sy - halfPx,
+        x2: sx,
+        y2: sy + halfPx,
+        locked: ex.locked,
+        touchesActive,
+        fromRoom: rA.entryId,
+        toRoom: rB.entryId,
+      });
+    }
+  }
+
+  return { floorIndex, floors, rooms, doors, stairs };
+}
+
+export function computeShipMinimapLayout(
+  tpl: ShipUnitTemplate,
+  activeCompId: string | null,
+): ShipMinimapRoomBox[] {
+  const activeLow = (activeCompId ?? "").toLowerCase();
+  const comps = [...tpl.compartments.values()];
+  if (comps.length === 0) return [];
+  // Order cleanly top-to-bottom by deck elevation (Bridge upper -> Passage/Airlock/Crew main -> Hold/Eng/Bay lower)
+  const ordered = [...comps].sort(
+    (a, b) => b.localCenter.y - a.localCenter.y || b.localCenter.z - a.localCenter.z,
+  );
+  const cols = 2;
+  const rows = Math.ceil(ordered.length / cols);
+  const cellW = 76;
+  const cellH = Math.min(34, Math.floor(156 / Math.max(1, rows)) - 6);
+  const gapX = 10;
+  const gapY = 6;
+  const startX = 9;
+  const startY = 12;
+
+  const shortMap: Record<string, string> = {
+    bridge: "BRIDGE",
+    passage: "PASS",
+    corridor: "PASS",
+    airlock: "AIRLOCK",
+    crew: "CREW",
+    hold: "HOLD",
+    engineering: "ENG",
+    bay: "BAY",
+    relay: "RELAY",
+  };
+
+  return ordered.map((c, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const x = startX + col * (cellW + gapX);
+    const y = startY + row * (cellH + gapY);
+    const idLow = c.id.toLowerCase();
+    const deckLabel = c.localCenter.y > 1.5 ? "Upper" : c.localCenter.y < -1.5 ? "Lower" : "Main";
+    return {
+      id: c.id,
+      name: c.name || c.id,
+      shortCode: shortMap[idLow] ?? c.id.slice(0, 6).toUpperCase(),
+      deckLabel,
+      x,
+      y,
+      w: cellW,
+      h: cellH,
+      cx: x + cellW * 0.5,
+      cy: y + cellH * 0.5,
+      isActive: activeLow.length > 0 && idLow === activeLow,
+    };
+  });
+}

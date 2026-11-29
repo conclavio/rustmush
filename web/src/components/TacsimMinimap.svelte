@@ -1,0 +1,461 @@
+<script lang="ts">
+  // Interactive corner Station & Ship Deckplan Minimap (Wave 164).
+  // Mirrors Unity's `TacSimTacticalMinimap.cs`: room short-codes, shared-wall doorway
+  // indicators (highlighting exits from the current room), inter-floor stair chevrons,
+  // gold quest beacons, deck switcher, and 1-click room/compartment walk-to navigation.
+
+  import {
+    computeShipMinimapLayout,
+    computeStationMinimapLayout,
+    findShipExitPath,
+    findStationExitPath,
+    type AtlasNeighborhoodPack,
+    type ShipUnitTemplate,
+  } from "$lib/tacsim/spatial";
+
+  let {
+    stationPack,
+    shipTemplate,
+    isAboardShip,
+    activeRoomEntry,
+    activeShipCompartment,
+    questRoomEntry = null,
+    questShipCompartment = null,
+    questIsTurnIn = false,
+    questRecoverRig = false,
+    onCmd,
+  }: {
+    stationPack: AtlasNeighborhoodPack;
+    shipTemplate: ShipUnitTemplate;
+    isAboardShip: boolean;
+    activeRoomEntry: string | null;
+    activeShipCompartment: string | null;
+    questRoomEntry?: string | null;
+    questShipCompartment?: string | null;
+    questIsTurnIn?: boolean;
+    questRecoverRig?: boolean;
+    onCmd: (cmd: string) => void;
+  } = $props();
+
+  let collapsed = $state(false);
+  let manualFloorOffset = $state<number | null>(null);
+  let lastPlayerFloor = $state<number | null>(null);
+
+  const playerRoom = $derived(activeRoomEntry ? stationPack.rooms.get(activeRoomEntry) ?? null : null);
+  const playerFloor = $derived(playerRoom?.floorIndex ?? 0);
+
+  $effect(() => {
+    const pf = playerFloor;
+    if (lastPlayerFloor !== pf) {
+      lastPlayerFloor = pf;
+      manualFloorOffset = null;
+    }
+  });
+
+  const inspectedFloor = $derived(manualFloorOffset ?? playerFloor);
+  const stationLayout = $derived(
+    computeStationMinimapLayout(stationPack, inspectedFloor, activeRoomEntry, 180),
+  );
+  const shipBoxes = $derived(computeShipMinimapLayout(shipTemplate, activeShipCompartment));
+
+  const questRoomObj = $derived(questRoomEntry ? stationPack.rooms.get(questRoomEntry) ?? null : null);
+  const questFloorDelta = $derived(
+    questRoomObj ? questRoomObj.floorIndex - stationLayout.floorIndex : 0,
+  );
+
+  function stepFloor(delta: number): void {
+    const floors = stationLayout.floors;
+    if (floors.length <= 1) return;
+    const idx = floors.indexOf(stationLayout.floorIndex);
+    const nextIdx = Math.max(0, Math.min(floors.length - 1, (idx >= 0 ? idx : 0) + delta));
+    manualFloorOffset = floors[nextIdx] ?? stationLayout.floorIndex;
+  }
+
+  function clickStationRoom(targetEntry: string): void {
+    if (!activeRoomEntry || targetEntry === activeRoomEntry) return;
+    const hops = findStationExitPath(stationPack, activeRoomEntry, targetEntry);
+    const first = hops[0];
+    if (first?.command) {
+      onCmd(first.command);
+    }
+  }
+
+  function clickShipCompartment(targetComp: string): void {
+    if (!activeShipCompartment || targetComp === activeShipCompartment) return;
+    const hops = findShipExitPath(shipTemplate, activeShipCompartment, targetComp);
+    const first = hops[0];
+    if (first?.command) {
+      onCmd(first.command);
+    }
+  }
+</script>
+
+<aside class="mm-dock" class:collapsed aria-label="tactical minimap">
+  <header class="mm-head">
+    <span class="mm-title">
+      {#if isAboardShip}
+        {shipTemplate.label || "Ship"} · Deckplan
+      {:else}
+        Deck {stationLayout.floorIndex + 1} · {stationPack.name}
+        {#if questRoomObj && questFloorDelta !== 0}
+          <span class="mm-qdelta" class:recover={questRecoverRig}>
+            [{questFloorDelta > 0 ? "▲" : "▼"} D{questRoomObj.floorIndex + 1}{questRecoverRig ? "!" : questIsTurnIn ? "?" : "!"}]
+          </span>
+        {/if}
+      {/if}
+    </span>
+    <div class="mm-head-btns">
+      {#if !isAboardShip && !collapsed && stationLayout.floors.length > 1}
+        <button
+          type="button"
+          class="mm-btn"
+          title="Deck up"
+          aria-label="Deck up"
+          onclick={() => stepFloor(+1)}
+        >
+          ▲
+        </button>
+        <button
+          type="button"
+          class="mm-btn"
+          title="Deck down"
+          aria-label="Deck down"
+          onclick={() => stepFloor(-1)}
+        >
+          ▼
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="mm-btn"
+        title={collapsed ? "Expand minimap" : "Collapse minimap"}
+        aria-label={collapsed ? "Expand minimap" : "Collapse minimap"}
+        onclick={() => (collapsed = !collapsed)}
+      >
+        {collapsed ? "+" : "—"}
+      </button>
+    </div>
+  </header>
+
+  {#if !collapsed}
+    <div class="mm-body">
+      {#if isAboardShip}
+        <svg class="mm-svg" viewBox="0 0 180 180" role="img" aria-label="ship interior deckplan">
+          {#each shipBoxes as comp (comp.id)}
+            {@const isQuestComp =
+              Boolean(questShipCompartment) &&
+              comp.id.toLowerCase() === (questShipCompartment ?? "").toLowerCase()}
+            <g
+              class="mm-room"
+              role="button"
+              tabindex="0"
+              aria-label={`Move to ${comp.name}`}
+              onclick={() => clickShipCompartment(comp.id)}
+              onkeydown={(ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                  ev.preventDefault();
+                  clickShipCompartment(comp.id);
+                }
+              }}
+            >
+              <rect
+                x={comp.x}
+                y={comp.y}
+                width={comp.w}
+                height={comp.h}
+                rx="3"
+                class="mm-rect"
+                class:active={comp.isActive}
+                class:quest={isQuestComp}
+                class:recover={isQuestComp && questRecoverRig}
+              />
+              <text x={comp.cx} y={comp.cy + 3} class="mm-lbl" class:active={comp.isActive} class:quest={isQuestComp}>
+                {comp.shortCode}
+              </text>
+              {#if comp.isActive}
+                <circle cx={comp.x + 7} cy={comp.y + 7} r="3" class="mm-player-dot" />
+              {/if}
+              {#if isQuestComp}
+                <circle
+                  cx={comp.x + comp.w - 7}
+                  cy={comp.y + 7}
+                  r="4"
+                  class="mm-quest-dot"
+                  class:recover={questRecoverRig}
+                />
+              {/if}
+            </g>
+          {/each}
+        </svg>
+      {:else}
+        <svg class="mm-svg" viewBox="0 0 180 180" role="img" aria-label="station floorplan minimap">
+          <text x="90" y="9" class="mm-compass">N</text>
+          {#each stationLayout.rooms as rm (rm.entryId)}
+            {@const isQuestRm =
+              Boolean(questRoomEntry) &&
+              rm.entryId.toLowerCase() === (questRoomEntry ?? "").toLowerCase()}
+            <g
+              class="mm-room"
+              role="button"
+              tabindex="0"
+              aria-label={`Walk to ${rm.name}`}
+              onclick={() => clickStationRoom(rm.entryId)}
+              onkeydown={(ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                  ev.preventDefault();
+                  clickStationRoom(rm.entryId);
+                }
+              }}
+            >
+              <rect
+                x={rm.x}
+                y={rm.y}
+                width={rm.w}
+                height={rm.h}
+                class="mm-rect"
+                class:active={rm.isActive}
+                class:quest={isQuestRm}
+                class:recover={isQuestRm && questRecoverRig}
+              />
+              {#if rm.w >= 20 && rm.h >= 14}
+                <text x={rm.cx} y={rm.cy + 3} class="mm-lbl" class:active={rm.isActive} class:quest={isQuestRm}>
+                  {rm.shortCode}
+                </text>
+              {/if}
+              {#if rm.isActive}
+                <circle cx={rm.cx} cy={Math.min(rm.y + rm.h - 4, rm.cy + 9)} r="3" class="mm-player-dot" />
+              {/if}
+              {#if isQuestRm}
+                <circle
+                  cx={rm.cx}
+                  cy={Math.max(rm.y + 5, rm.cy - 8)}
+                  r="4.5"
+                  class="mm-quest-dot"
+                  class:recover={questRecoverRig}
+                />
+              {/if}
+            </g>
+          {/each}
+
+          {#each stationLayout.doors as door (door.id)}
+            <line
+              x1={door.x1}
+              y1={door.y1}
+              x2={door.x2}
+              y2={door.y2}
+              class="mm-door"
+              class:active-door={door.touchesActive}
+              class:locked-door={door.locked}
+              data-door-id={door.id}
+            />
+          {/each}
+
+          {#each stationLayout.stairs as st (st.id)}
+            <text x={st.x} y={st.y + 3} class="mm-stair" class:up={st.goesUp} class:down={!st.goesUp}>
+              {st.goesUp ? "▲" : "▼"}
+            </text>
+          {/each}
+        </svg>
+      {/if}
+    </div>
+  {/if}
+</aside>
+
+<style>
+  .mm-dock {
+    position: absolute;
+    top: 0.55rem;
+    left: 0.65rem;
+    z-index: 4;
+    width: 194px;
+    border-radius: 7px;
+    border: 1px solid rgb(78 158 214 / 52%);
+    background: rgb(6 13 24 / 88%);
+    backdrop-filter: blur(4px);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 48%);
+    font-family: var(--font-mono);
+    user-select: none;
+  }
+
+  .mm-dock.collapsed {
+    width: auto;
+    max-width: 210px;
+  }
+
+  .mm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0.22rem 0.4rem;
+    background: rgb(14 30 50 / 92%);
+    border-bottom: 1px solid rgb(72 138 188 / 35%);
+    border-radius: 6px 6px 0 0;
+  }
+
+  .mm-dock.collapsed .mm-head {
+    border-bottom: none;
+    border-radius: 6px;
+  }
+
+  .mm-title {
+    font-size: 0.64rem;
+    font-weight: 700;
+    color: #8ee0ff;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mm-qdelta {
+    color: #fde047;
+    margin-left: 0.2rem;
+  }
+
+  .mm-qdelta.recover {
+    color: #f87171;
+  }
+
+  .mm-head-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.16rem;
+    flex: none;
+  }
+
+  .mm-btn {
+    border: 1px solid rgb(82 146 196 / 45%);
+    background: rgb(20 42 66 / 90%);
+    color: #cceaff;
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0.12rem 0.28rem;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+
+  .mm-btn:hover {
+    background: rgb(32 68 102 / 95%);
+  }
+
+  .mm-body {
+    padding: 0.22rem;
+  }
+
+  .mm-svg {
+    display: block;
+    width: 100%;
+    height: 168px;
+    background: #070d16;
+    border-radius: 4px;
+  }
+
+  .mm-room {
+    cursor: pointer;
+  }
+
+  .mm-rect {
+    fill: #142234;
+    stroke: #446686;
+    stroke-width: 1.2;
+  }
+
+  .mm-room:hover .mm-rect {
+    fill: #1d354f;
+  }
+
+  .mm-rect.active {
+    fill: #1c5470;
+    stroke: #5ce2ff;
+    stroke-width: 1.6;
+  }
+
+  .mm-rect.quest {
+    fill: #3e3416;
+    stroke: #ffd630;
+    stroke-width: 1.6;
+  }
+
+  .mm-rect.recover {
+    fill: #4e1e1c;
+    stroke: #ff7662;
+    stroke-width: 1.6;
+  }
+
+  .mm-lbl {
+    fill: #a8c8e4;
+    font-size: 7.5px;
+    font-weight: 700;
+    text-anchor: middle;
+    pointer-events: none;
+  }
+
+  .mm-lbl.active {
+    fill: #e0faff;
+  }
+
+  .mm-lbl.quest {
+    fill: #fef08a;
+  }
+
+  .mm-player-dot {
+    fill: #6effb4;
+    stroke: #07121e;
+    stroke-width: 1;
+    pointer-events: none;
+  }
+
+  .mm-quest-dot {
+    fill: #fbbf24;
+    stroke: #241904;
+    stroke-width: 1;
+    pointer-events: none;
+  }
+
+  .mm-quest-dot.recover {
+    fill: #f87171;
+  }
+
+  .mm-door {
+    stroke: #5fcebe;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+
+  .mm-door.active-door {
+    stroke: #96ffe0;
+    stroke-width: 3.4;
+  }
+
+  .mm-door.locked-door {
+    stroke: #ec564e;
+    stroke-width: 2.8;
+  }
+
+  .mm-stair {
+    font-size: 8px;
+    font-weight: 800;
+    text-anchor: middle;
+    pointer-events: none;
+  }
+
+  .mm-stair.up {
+    fill: #6ee8ff;
+  }
+
+  .mm-stair.down {
+    fill: #ffc654;
+  }
+
+  .mm-compass {
+    fill: #f2d972;
+    font-size: 8px;
+    font-weight: 800;
+    text-anchor: middle;
+    pointer-events: none;
+  }
+</style>
