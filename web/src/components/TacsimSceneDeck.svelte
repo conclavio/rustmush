@@ -200,10 +200,18 @@
       questShipCompartment: resolvedQuestShipTarget,
       stowageCargoKg: app.tacsim.trade.stowage.cargoKg,
       holotankData: app.picture.spaceHolotankData,
+      voyageTransit: activeVoyage
+        ? {
+            origin: activeVoyage.origin ?? null,
+            destination: activeVoyage.destination,
+            progress01: Math.max(0, Math.min(1, (activeVoyage.progressPermille ?? 0) / 1000)),
+          }
+        : null,
       orbitalMode: {
         active: showOrbitalCruise3D,
         departureStartedAtMs: app.tacsim.departureStartedAtMs,
         destination: activeVoyage?.destination ?? null,
+        progress01: Math.max(0, Math.min(1, (activeVoyage?.progressPermille ?? 0) / 1000)),
       },
     });
   });
@@ -368,6 +376,9 @@
   );
   const isDepartingStation = $derived(
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
+  );
+  const isFinalApproach = $derived(
+    !isDepartingStation && activeVoyage !== null && (activeVoyage.progressPermille ?? 0) >= 900,
   );
   const showOrbitalCruise3D = $derived(
     app.tacsim.isAboardShip && app.tacsim.orbitalCruiseView && !dockingActive,
@@ -985,8 +996,12 @@
         {#if showOrbitalCruise3D}
           <div class="orbital-transit-hud" role="status" aria-label="orbital transit view">
             <div class="ot-left">
-              <span class="ot-badge" class:departing={isDepartingStation}>
-                {#if isDepartingStation}Clearing station{:else}Orbital cruise{/if}
+              <span
+                class="ot-badge"
+                class:departing={isDepartingStation}
+                class:approaching={isFinalApproach}
+              >
+                {#if isDepartingStation}Clearing station{:else if isFinalApproach}Final approach{:else}Orbital cruise{/if}
               </span>
               <span class="ot-route">
                 → <strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
@@ -1842,6 +1857,12 @@
     color: #bbf7d0;
     background: rgb(12 88 54 / 62%);
     border-color: #34d399;
+  }
+
+  .ot-badge.approaching {
+    color: #fef08a;
+    background: rgb(116 74 12 / 68%);
+    border-color: #facc15;
   }
 
   .ot-route {

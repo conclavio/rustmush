@@ -1958,6 +1958,14 @@ namespace TacSim.Core
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string title = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : (aboard ? "ABOARD HULL" : "PILOT");
                     bool showVoyage = aboard && TradeState != null && TradeState.HasActiveVoyage;
+                    if (aboard)
+                    {
+                        ShipInterior?.ApplyVoyageTransitToHolotank(
+                            showVoyage,
+                            TradeState?.VoyageOrigin,
+                            TradeState?.VoyageDestination,
+                            showVoyage ? TradeState.GetVoyageProgress01() : 0f);
+                    }
                     string sub = showVoyage
                         ? TradeState.FormatCompactVoyageSubtitle()
                         : (aboard
@@ -2001,6 +2009,11 @@ namespace TacSim.Core
                         (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh);
                     Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime);
                     Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                    ShipInterior?.ApplyVoyageTransitToHolotank(
+                        hasVoyage,
+                        TradeState?.VoyageOrigin,
+                        TradeState?.VoyageDestination,
+                        hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     if (hasVoyage && SpaceStage != null)
                         SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
                     Hud.UnitFrames.UpdatePlayerFrame(
@@ -4011,6 +4024,7 @@ namespace TacSim.Core
                     : (!string.IsNullOrEmpty(TradeState?.SelectedDestinationPort) ? TradeState.SelectedDestinationPort : "Stickney Yards");
 
                 SpaceStage?.BeginStationDepartureSequence(origin, dest);
+                ShipInterior?.ApplyVoyageTransitToHolotank(true, origin, dest, TradeState?.GetVoyageProgress01() ?? 0f);
                 Audio?.PlayAirlockCycle();
                 Hud?.FloatingCallouts?.ShowCallout(
                     $"BERTH CLAMPS RELEASED — DEPARTING FOR {dest.ToUpperInvariant()}",
@@ -4043,6 +4057,7 @@ namespace TacSim.Core
             {
                 _playerChoseBridgeInteriorForCurrentVoyage = false;
                 SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                ShipInterior?.ApplyVoyageTransitToHolotank(false, string.Empty, string.Empty, 0f);
                 if (CameraRig != null)
                     CameraRig.AmbientOrbitalDriftEnabled = false;
                 if (allowCinematic && _isAboardShip)

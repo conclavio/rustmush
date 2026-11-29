@@ -23107,5 +23107,69 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave161_LiveHolotankCorridorTransitArcAndDestinationApproach()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave161Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+
+                // 1. Bridge Holo-Tank projects a live 3D Corridor Trajectory Arc when under way without tactical contacts
+                Assert.IsFalse(coord.ShipInterior.IsHoloShowingTransitArc);
+                coord.ShipInterior.ApplyVoyageTransitToHolotank(true, "Ceres Freeport", "Stickney Yards", 0.45f);
+                Assert.IsTrue(coord.ShipInterior.IsHoloShowingTransitArc, "Active transit without contacts must project 3D Corridor Trajectory Arc");
+                Assert.AreEqual(0.45f, coord.ShipInterior.HoloTransitProgress01, 0.001f);
+                StringAssert.Contains("Ceres Freeport", coord.ShipInterior.HoloTransitRouteLabel);
+                StringAssert.Contains("Stickney Yards", coord.ShipInterior.HoloTransitRouteLabel);
+
+                // Also overlays live ownship progress onto Solar System mode when sky.chart is loaded
+                var chartFrame = TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"" },
+                    ""bodies"": [
+                        { ""id"": ""ceres"", ""label"": ""Ceres"", ""x_au"": 2.7, ""y_au"": 0, ""here"": true },
+                        { ""id"": ""mars"", ""label"": ""Mars"", ""x_au"": 1.5, ""y_au"": 0.4, ""here"": false }
+                    ],
+                    ""routes"": [
+                        { ""to"": ""Stickney Yards"", ""venue"": ""stickney"", ""body"": ""mars"", ""legs"": [{ ""from"": ""ceres"", ""to"": ""mars"" }] }
+                    ]
+                }"));
+                coord.ShipInterior.ApplySolarChartFrame(chartFrame);
+                Assert.IsTrue(coord.ShipInterior.IsHoloShowingSolarSystem);
+                Assert.IsTrue(coord.ShipInterior.IsHoloShowingTransitArc, "Solar chart holotank must retain live ownship transit overlay while under way");
+
+                // Clearing voyage on arrival turns off transit arc
+                coord.ShipInterior.ApplyVoyageTransitToHolotank(false, string.Empty, string.Empty, 0f);
+                Assert.IsFalse(coord.ShipInterior.IsHoloShowingTransitArc);
+
+                // 2. Destination Station Final Approach activates at >= 90% transit and glides smoothly inward ahead of bow
+                coord.SpaceStage.SetOrbitalTransitCruise(true, "Stickney Yards", 0.55f);
+                Assert.IsTrue(coord.SpaceStage.IsInOrbitalCruiseMode);
+                Assert.IsFalse(coord.SpaceStage.IsDestinationApproachActive, "Mid-cruise (55%) must not trigger final approach");
+                Assert.IsFalse(coord.SpaceStage.ApproachStationVisible);
+
+                coord.SpaceStage.SetOrbitalTransitCruise(true, "Stickney Yards", 0.91f);
+                Assert.IsTrue(coord.SpaceStage.IsDestinationApproachActive, "Progress >= 90% must activate destination final approach");
+                Assert.IsTrue(coord.SpaceStage.ApproachStationVisible, "Destination station complex must appear ahead of the bow");
+                float farZ = coord.SpaceStage.DestinationStationOffsetZ;
+                Assert.Greater(farZ, 120f, "Destination station should start far ahead along +Z at 91%");
+
+                coord.SpaceStage.SetOrbitalTransitCruise(true, "Stickney Yards", 0.99f);
+                coord.SpaceStage.StepDepartureAndCruise(0.5f);
+                float nearZ = coord.SpaceStage.DestinationStationOffsetZ;
+                Assert.Less(nearZ, farZ - 100f, "Destination station must glide smoothly closer as transit nears 100%");
+                Assert.Greater(nearZ, 25f, "Destination station should remain cleanly ahead of bow before docking");
+
+                coord.SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                Assert.IsFalse(coord.SpaceStage.IsDestinationApproachActive);
+                Assert.IsFalse(coord.SpaceStage.ApproachStationVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
