@@ -3218,3 +3218,47 @@ fn buy_by_name_then_go_delivers_into_the_gate_hold() {
     assert_eq!(again, mush_market::BUY_NOTHING_WAITING);
     no_settlement_pages(&r.tw);
 }
+
+/// **Atomic one-step buy (`+market/buy <good> <amount> go` and `+market/buy #<listing>=<amount> go max=<minor>`)**:
+/// settles in a single command without a separate `+market/accept`, while enforcing `max=<minor>`
+/// price-slippage caps before quoting or spending credits.
+#[test]
+fn buy_immediate_go_by_name_and_listing_with_price_cap() {
+    let mut r = rig();
+    let listing = r.listing.expect("listed");
+
+    // 1. Atomic buy by good name: `+market/buy iron 3 go`
+    let bought_by_name = ok(&mut r.tw, r.pat, "+market/buy iron 3 go");
+    assert!(
+        bought_by_name.contains("Agreed. Contract #"),
+        "{bought_by_name}"
+    );
+    land(&mut r.tw, 0x52).expect("the draw lands");
+    assert_eq!(pool(&mut r.tw, &r.families, r.pat_hold), (3, 3));
+
+    // 2. Price cap refusal BEFORE spending anything: max=1 minor is below 2 units' total
+    let refused = err(
+        &mut r.tw,
+        r.pat,
+        &format!("+market/buy #{}=2 go max=1", listing.0),
+    );
+    assert!(
+        refused.contains("Price moved:"),
+        "expected price-cap refusal, got: {refused}"
+    );
+    assert_eq!(pool(&mut r.tw, &r.families, r.pat_hold), (3, 3));
+
+    // 3. Atomic buy by listing id within price cap: `+market/buy #<listing>=2 go max=100000`
+    let bought_by_id = ok(
+        &mut r.tw,
+        r.pat,
+        &format!("+market/buy #{}=2 go max=100000", listing.0),
+    );
+    assert!(
+        bought_by_id.contains("Agreed. Contract #"),
+        "{bought_by_id}"
+    );
+    land(&mut r.tw, 0x53).expect("the second draw lands");
+    assert_eq!(pool(&mut r.tw, &r.families, r.pat_hold), (5, 5));
+    no_settlement_pages(&r.tw);
+}

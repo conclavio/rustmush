@@ -51,6 +51,7 @@ namespace TacSim.Core
         private bool _connectInFlight;
         private bool _isAboardShip;
         private bool _hullIsDocked = true;
+        private bool _playerChoseBridgeInteriorForCurrentVoyage;
         private bool _awaitingInitialRoomSync;
         private bool _limboAutoEnterAttempted;
         private MushRoomView _lastRoomView;
@@ -63,6 +64,7 @@ namespace TacSim.Core
         private string _currentHullBadge = "NO CHARTER";
         private MushWsConnectionState _lastBadgeState = MushWsConnectionState.Disconnected;
         private float _lastAutoTradeRefreshAt = -10f;
+        private float _pendingPostTradeRefreshAt = -1f;
 
         private void Start()
         {
@@ -592,6 +594,18 @@ namespace TacSim.Core
                 Hud.Overlays.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.Overlays.OnToggleVehicleCameraViewRequested += ToggleGroundVehicleCameraMode;
                 Hud.Overlays.OnCycleArenaOpticsRequested += CycleArenaOpticsZoom;
+                Hud.Overlays.OnOpsDrawerToggled += _ => Hud?.SyncHelmBarMode();
+            }
+
+            if (SpaceStage != null)
+            {
+                SpaceStage.OnStationClearedLineOfSight += dest =>
+                {
+                    string lbl = string.IsNullOrWhiteSpace(dest)
+                        ? "STATION CLEARED — ORBITAL CRUISE"
+                        : $"STATION CLEARED — ORBITAL CRUISE TO {dest.ToUpperInvariant()}";
+                    Hud?.FloatingCallouts?.ShowCallout(lbl, new Color(0.38f, 0.90f, 1f, 1f), 2.8f);
+                };
             }
 
             if (Hud.SolarMap != null)
@@ -1027,6 +1041,16 @@ namespace TacSim.Core
                  _stageDirector.CurrentStage == TacSimActiveStage.ShipInteriorWalk))
             {
                 Sync3DPositionWithServer();
+            }
+
+            if (_pendingPostTradeRefreshAt > 0f && Time.unscaledTime >= _pendingPostTradeRefreshAt)
+            {
+                _pendingPostTradeRefreshAt = -1f;
+                if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
+                {
+                    _awaitingAppendedTradePage = false;
+                    _ws.SendPanelSubscribe("port.trade");
+                }
             }
 
             if (Hud != null && SpaceStage != null)
@@ -1940,7 +1964,7 @@ namespace TacSim.Core
                             ? $"Deck: {(ShipInterior?.ActiveCompartmentId ?? "airlock").ToUpperInvariant()}"
                             : (StationWorld?.Pack?.Name ?? "Ceres Freeport"));
                     string footer = showVoyage
-                        ? TradeState.FormatCompactVoyageEta()
+                        ? TradeState.FormatCompactVoyageEta(Time.unscaledTime)
                         : $"CREDITS: {creditsStr}";
                     Hud.UnitFrames.UpdatePlayerFrame(
                         aboard ? "SHIP" : "STN",
@@ -1967,11 +1991,18 @@ namespace TacSim.Core
                         ? TradeState.FormatCompactVoyageSubtitle()
                         : $"EMCON {emcon} | TAB: Cycle Contact";
                     int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
+                    string liveEta = hasVoyage ? TradeState.FormatCompactVoyageEta(Time.unscaledTime) : string.Empty;
                     string orbFooter = hasVoyage
                         ? (contactsCount > 0
-                            ? $"{TradeState.FormatCompactVoyageEta()} | TGT:{contactsCount}"
-                            : TradeState.FormatCompactVoyageEta())
+                            ? $"{liveEta} | TGT:{contactsCount}"
+                            : liveEta)
                         : $"CONTACTS: {contactsCount} | [M] CHART";
+                    bool isOrbitalCam = CameraRig != null &&
+                        (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh);
+                    Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime);
+                    Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                    if (hasVoyage && SpaceStage != null)
+                        SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
                     Hud.UnitFrames.UpdatePlayerFrame(
                         "ORB",
                         new Color(0.18f, 0.34f, 0.64f, 0.96f),
@@ -2311,6 +2342,7 @@ namespace TacSim.Core
         {
             _isAboardShip = false;
             _hullIsDocked = true;
+            _playerChoseBridgeInteriorForCurrentVoyage = false;
             _awaitingInitialRoomSync = true;
             _limboAutoEnterAttempted = false;
             _lastRoomView = null;
@@ -2331,6 +2363,7 @@ namespace TacSim.Core
             if (StationWorld != null) StationWorld.ResetSessionState();
             if (Wayfinder != null) Wayfinder.ClearRoute();
             if (TargetRing != null) TargetRing.ClearTarget();
+            if (CameraRig != null) CameraRig.AmbientOrbitalDriftEnabled = false;
             if (Player != null)
             {
                 Player.ClearSelectedTarget();
@@ -2961,6 +2994,91 @@ namespace TacSim.Core
             }
             if (hasValidName)
             {
+                // Direct 1-click vendor shop integration: interacting with a merchant NPC offers
+                // immediate 1-click buy buttons for their key/quest goods plus a direct shop shortcut
+                // so players never have to hunt for a separate console or type +market/accept.
+                if (TryResolveVendorShopInfo(displayName, out string vendorShopTitle, out string[] vendorGoods))
+                {
+                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade") &&
+                        (TradeState == null || TradeState.Listings.Count == 0))
+                    {
+                        _awaitingAppendedTradePage = false;
+                        _ws.SendPanelSubscribe("port.trade");
+                    }
+
+                    bool questWantsSellHere = false;
+                    int suggestedShopQty = 0;
+                    string questGoodSlug = string.Empty;
+                    if (Hud?.QuestJournal != null && TradeState != null &&
+                        Hud.QuestJournal.TryResolveContextualTradeNeed(TradeState, out var vqNeed, out _))
+                    {
+                        questGoodSlug = vqNeed.CommoditySlug ?? string.Empty;
+                        questWantsSellHere = vqNeed.WantsSell && !vqNeed.WantsBuy;
+                        if (vqNeed.WantsBuy && vqNeed.TargetQuantity > 0)
+                        {
+                            int held = TradeState.GetHoldCommodityQuantity(questGoodSlug);
+                            suggestedShopQty = Mathf.Max(1, vqNeed.TargetQuantity - held);
+                        }
+                    }
+
+                    // Surface up to 2 direct 1-click BUY buttons right inside the vendor modal when live asks are known.
+                    if (TradeState != null && TradeState.Listings.Count > 0 && !questWantsSellHere)
+                    {
+                        int addedDirectBuys = 0;
+                        var shownGoods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        // Prioritize active quest commodity if sold by this vendor/room, then the vendor's featured goods.
+                        var candidateGoods = new List<string>(4);
+                        if (!string.IsNullOrEmpty(questGoodSlug))
+                            candidateGoods.Add(questGoodSlug);
+                        for (int g = 0; g < vendorGoods.Length; g++)
+                        {
+                            if (!candidateGoods.Contains(vendorGoods[g]))
+                                candidateGoods.Add(vendorGoods[g]);
+                        }
+                        for (int g = 0; g < candidateGoods.Count && addedDirectBuys < 2; g++)
+                        {
+                            string slug = candidateGoods[g];
+                            if (shownGoods.Contains(slug)) continue;
+                            MarketListingRow askRow = FindBestVendorAskListing(TradeState.Listings, slug, displayName);
+                            if (askRow == null || askRow.Quantity <= 0) continue;
+                            shownGoods.Add(slug);
+
+                            bool isQuestGood = !string.IsNullOrEmpty(questGoodSlug) &&
+                                               string.Equals(slug, questGoodSlug, StringComparison.OrdinalIgnoreCase);
+                            int buyQty = isQuestGood && suggestedShopQty > 0
+                                ? Mathf.Min(askRow.Quantity, suggestedShopQty)
+                                : Mathf.Min(askRow.Quantity, DefaultQuickBuyQtyForGood(slug));
+                            if (buyQty <= 0) continue;
+
+                            long unitMinor = askRow.UnitPriceMinor > 0
+                                ? askRow.UnitPriceMinor
+                                : (long)Math.Round(askRow.UnitPriceMajor * 100m);
+                            string totalCostTxt = unitMinor > 0
+                                ? $"{(unitMinor * (long)buyQty / 100.0):0.00}cr"
+                                : askRow.UnitPriceText;
+                            string itemLbl = (askRow.ItemName ?? slug).ToUpperInvariant();
+                            string tag = isQuestGood ? "[QUEST BUY] " : "[BUY] ";
+                            var capturedAsk = askRow;
+                            int capturedBuyQty = buyQty;
+                            topics.Add(($"{tag}{capturedBuyQty} {itemLbl} ({totalCostTxt})", () =>
+                            {
+                                HandleMarketBuyRequested(capturedAsk, capturedBuyQty, maxFit: false);
+                            }));
+                            addedDirectBuys++;
+                        }
+                    }
+
+                    string capturedShopTitle = vendorShopTitle;
+                    var defaultShopFilter = questWantsSellHere
+                        ? TacSimHudController.ExchangeListingFilter.SellBids
+                        : TacSimHudController.ExchangeListingFilter.BuyAsks;
+                    int capturedSuggestedQty = suggestedShopQty;
+                    topics.Add(($"[SHOP] Buy & Sell — {capturedShopTitle}", () =>
+                    {
+                        OpenVendorShop(capturedShopTitle, defaultShopFilter, capturedSuggestedQty);
+                    }));
+                }
+
                 if (name.IndexOf("Ilse", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     topics.Add(("How do I enrol a Dray?", () => ExecutePlayerCommand($"say {name}, how do I enrol for a Co-op Dray?")));
@@ -3268,22 +3386,124 @@ namespace TacSim.Core
             _ws.SendPanelSubscribe("port.trade", p);
         }
 
+        private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)
+        {
+            shopTitle = string.Empty;
+            preferredGoods = Array.Empty<string>();
+            if (string.IsNullOrWhiteSpace(npcName)) return false;
+
+            if (npcName.IndexOf("Dov", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                npcName.IndexOf("Akintola", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                shopTitle = "CO-OP CHANDLERY (DOV AKINTOLA)";
+                preferredGoods = new[] { "provisions" };
+                return true;
+            }
+            if (npcName.IndexOf("Rosalind", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                npcName.IndexOf("Qureshi", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                shopTitle = "OCCATOR BUNKERING (ROSALIND QURESHI-MBEKI)";
+                preferredGoods = new[] { "propellant", "volatiles" };
+                return true;
+            }
+            if (npcName.IndexOf("Margit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                npcName.IndexOf("Søndergaard", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                npcName.IndexOf("Sondergaard", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                shopTitle = "FREEPORT EXCHANGE (MARGIT SØNDERGAARD-ACHEBE)";
+                preferredGoods = new[] { "metals", "propellant" };
+                return true;
+            }
+            if (npcName.IndexOf("Jonas", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                npcName.IndexOf("Achterberg", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                shopTitle = "KASEI METALS (JONAS ACHTERBERG-NKEMELU)";
+                preferredGoods = new[] { "propellant", "structural_alloys" };
+                return true;
+            }
+            if (npcName.IndexOf("Wren", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                npcName.IndexOf("Castillo", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                shopTitle = "STICKNEY YARDS SERVICE (WREN CASTILLO-HAUGEN)";
+                preferredGoods = new[] { "industrial_parts", "carbon_ore" };
+                return true;
+            }
+            if (npcName.IndexOf("Okonkwo", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                shopTitle = "YARD COMMISSARY (OKONKWO)";
+                preferredGoods = new[] { "provisions" };
+                return true;
+            }
+            return false;
+        }
+
+        private static int DefaultQuickBuyQtyForGood(string slug)
+        {
+            switch ((slug ?? string.Empty).Trim().ToLowerInvariant())
+            {
+                case "provisions": return 30;
+                case "propellant": return 70;
+                case "metals": return 60;
+                default: return 10;
+            }
+        }
+
+        private static MarketListingRow FindBestVendorAskListing(List<MarketListingRow> listings, string goodSlug, string npcName)
+        {
+            if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
+            string want = goodSlug.Trim().ToLowerInvariant();
+            MarketListingRow best = null;
+            for (int i = 0; i < listings.Count; i++)
+            {
+                var row = listings[i];
+                if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                string code = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                if (code.Contains(":")) code = code.Substring(code.LastIndexOf(':') + 1);
+                if (!string.Equals(code, want, StringComparison.OrdinalIgnoreCase)) continue;
+                if (best == null || row.UnitPriceMinor < best.UnitPriceMinor)
+                    best = row;
+            }
+            return best;
+        }
+
+        private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty)
+        {
+            _awaitingAppendedTradePage = false;
+            Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty);
+            TradeState.NotifyMarketRefreshRequested();
+            if (_ws == null || !_ws.IsConnected)
+                return;
+
+            FlushPendingRoomMovesBeforeAction();
+            if (_ws.HasAdvertisedPanel("port.trade"))
+            {
+                _ws.SendPanelSubscribe("port.trade");
+            }
+            else
+            {
+                _ws.SendLine("+credit");
+                _ws.SendLine("+ship");
+                _ws.SendLine("+market/list");
+            }
+        }
+
         private void HandleMarketBuyRequested(MarketListingRow row, int quantity, bool maxFit)
         {
             if (row == null) return;
             if (Audio != null) Audio.PlayMarketChime();
             long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
-            string quoteCmd = TradeState.BeginOneClickBuy(row.ListingId, quantity, Time.time, unitMinor);
-            if (string.IsNullOrEmpty(quoteCmd))
+            string atomicCmd = TradeState.FormatOneClickAtomicBuyCommand(row.ListingId, quantity, unitMinor);
+            if (string.IsNullOrEmpty(atomicCmd))
             {
                 Hud.AppendLogLine("<color=#FFAA55>[MARKET]</color> Cannot place 1-click buy without a known positive listing price; refresh the trade board first.");
                 return;
             }
-            ExecutePlayerCommand(quoteCmd);
+            ExecutePlayerCommand(atomicCmd);
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
             {
                 _awaitingAppendedTradePage = false;
                 _ws.SendPanelSubscribe("port.trade");
+                _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
             }
         }
 
@@ -3653,14 +3873,27 @@ namespace TacSim.Core
         private void SitAtBridgeHelm()
         {
             Player.IsSeatedAtHelm = true;
+            Hud?.SetFocusedInteractable(null);
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             if (ShipInterior.HelmSeatStandSpot != null)
                 Player.TeleportTo(ShipInterior.HelmSeatStandSpot.position, 0f);
 
-            CameraRigMode targetCam = _hullIsDocked ? CameraRigMode.ShipBridgeHolo : CameraRigMode.OrbitalExterior;
-            CameraRig.SetMode(targetCam);
+            bool underWay = !_hullIsDocked || (TradeState != null && TradeState.HasActiveVoyage);
+            CameraRigMode targetCam = (underWay && !_playerChoseBridgeInteriorForCurrentVoyage)
+                ? CameraRigMode.OrbitalExterior
+                : CameraRigMode.ShipBridgeHolo;
+            if (underWay && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
+            {
+                SpaceStage.SetOrbitalTransitCruise(true, TradeState?.VoyageDestination, TradeState?.GetVoyageProgress01() ?? 0f);
+            }
+            if (CameraRig != null)
+            {
+                CameraRig.AmbientOrbitalDriftEnabled = underWay && targetCam == CameraRigMode.OrbitalExterior;
+                CameraRig.SetMode(targetCam);
+            }
             _stageDirector?.ApplySoundscapeForCamera(targetCam, isAboardShip: true);
             Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+            Hud.UpdateVoyageTransitBar(TradeState, targetCam == CameraRigMode.OrbitalExterior || targetCam == CameraRigMode.OrbitalTacticalHigh, Time.unscaledTime);
             Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture);
 
             if (_ws != null && _ws.IsConnected)
@@ -3671,6 +3904,7 @@ namespace TacSim.Core
         {
             SpaceStage.StopDockingSession();
             Player.IsSeatedAtHelm = false;
+            if (CameraRig != null) CameraRig.AmbientOrbitalDriftEnabled = false;
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
             _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.ThirdPersonWalk, isAboardShip: true);
@@ -3679,8 +3913,100 @@ namespace TacSim.Core
 
         private void SetCameraMode(CameraRigMode mode)
         {
-            CameraRig.SetMode(mode);
+            bool underWay = !_hullIsDocked || (TradeState != null && TradeState.HasActiveVoyage);
+            if (underWay)
+            {
+                if (mode == CameraRigMode.ShipBridgeHolo)
+                    _playerChoseBridgeInteriorForCurrentVoyage = true;
+                else if (mode == CameraRigMode.OrbitalExterior || mode == CameraRigMode.OrbitalTacticalHigh)
+                    _playerChoseBridgeInteriorForCurrentVoyage = false;
+            }
+            if (CameraRig != null)
+            {
+                CameraRig.AmbientOrbitalDriftEnabled = underWay && mode == CameraRigMode.OrbitalExterior;
+                CameraRig.SetMode(mode);
+            }
             _stageDirector?.ApplySoundscapeForCamera(mode, _isAboardShip);
+            if (Player != null && Player.IsSeatedAtHelm)
+            {
+                Hud?.UpdateVoyageTransitBar(
+                    TradeState,
+                    mode == CameraRigMode.OrbitalExterior || mode == CameraRigMode.OrbitalTacticalHigh,
+                    Time.unscaledTime);
+            }
+        }
+
+        private void HandleVoyageTransition(bool prevDocked, bool nowDocked, bool prevUnderWay, bool nowUnderWay, bool allowCinematic)
+        {
+            bool launched = allowCinematic && _isAboardShip && ((prevDocked && !nowDocked) || (!prevUnderWay && nowUnderWay));
+            bool arrived = (prevUnderWay && !nowUnderWay) || (!prevDocked && nowDocked);
+
+            if (launched)
+            {
+                _playerChoseBridgeInteriorForCurrentVoyage = false;
+                string origin = !string.IsNullOrEmpty(TradeState?.VoyageOrigin)
+                    ? TradeState.VoyageOrigin
+                    : (!string.IsNullOrEmpty(TradeState?.AboardDockedPortHint) ? TradeState.AboardDockedPortHint : (Hud?.ActivePortHint ?? "Station"));
+                string dest = !string.IsNullOrEmpty(TradeState?.VoyageDestination)
+                    ? TradeState.VoyageDestination
+                    : (!string.IsNullOrEmpty(TradeState?.SelectedDestinationPort) ? TradeState.SelectedDestinationPort : "Stickney Yards");
+
+                SpaceStage?.BeginStationDepartureSequence(origin, dest);
+                Audio?.PlayAirlockCycle();
+                Hud?.FloatingCallouts?.ShowCallout(
+                    $"BERTH CLAMPS RELEASED — DEPARTING FOR {dest.ToUpperInvariant()}",
+                    new Color(0.40f, 0.96f, 0.72f, 1f),
+                    3.2f);
+
+                bool busyInOtherStage = (ArenaStage != null && ArenaStage.IsArenaActive) ||
+                    (SurfaceStage != null && SurfaceStage.IsExcursionActive) ||
+                    (SpaceStage != null && SpaceStage.IsDockingActive);
+                if (!busyInOtherStage)
+                {
+                    if (Player != null && !Player.IsSeatedAtHelm)
+                    {
+                        Player.IsSeatedAtHelm = true;
+                        Hud?.SetFocusedInteractable(null);
+                    }
+                    _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
+                    if (CameraRig != null)
+                    {
+                        CameraRig.SetOrbitalChasePose(44f, 16f, 34f);
+                        CameraRig.AmbientOrbitalDriftEnabled = true;
+                        CameraRig.SetMode(CameraRigMode.OrbitalExterior);
+                    }
+                    _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.OrbitalExterior, isAboardShip: true);
+                    Hud?.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                    Hud?.UpdateVoyageTransitBar(TradeState, isOrbitalCamera: true, Time.unscaledTime);
+                }
+            }
+            else if (arrived)
+            {
+                _playerChoseBridgeInteriorForCurrentVoyage = false;
+                SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);
+                if (CameraRig != null)
+                    CameraRig.AmbientOrbitalDriftEnabled = false;
+                if (allowCinematic && _isAboardShip)
+                {
+                    string portLbl = !string.IsNullOrEmpty(TradeState?.AboardDockedPortHint)
+                        ? TradeState.AboardDockedPortHint.ToUpperInvariant()
+                        : "PORT";
+                    Hud?.FloatingCallouts?.ShowCallout($"DOCKED AT {portLbl}", new Color(0.40f, 0.96f, 0.72f, 1f), 2.8f);
+                    if (Player != null && Player.IsSeatedAtHelm &&
+                        (SpaceStage == null || !SpaceStage.IsDockingActive) &&
+                        CameraRig != null &&
+                        (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh))
+                    {
+                        CameraRig.SetMode(CameraRigMode.ShipBridgeHolo);
+                        _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.ShipBridgeHolo, isAboardShip: true);
+                    }
+                    if (Player != null && Player.IsSeatedAtHelm)
+                    {
+                        Hud?.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                        Hud?.UpdateVoyageTransitBar(TradeState, isOrbitalCamera: false, Time.unscaledTime);
+                    }
+                }
+            }
         }
 
         private void HandleDockingTapeReady(string tapeCommand, bool isClampCandidate)
@@ -3820,11 +4146,20 @@ namespace TacSim.Core
                 {
                     if (rv.TacSim != null)
                     {
-                        _hullIsDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
+                        bool prevDocked = _hullIsDocked;
+                        bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
+                        bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
+                        _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
                             $"{_currentClockStr} | {_currentHullBadge}");
+                        HandleVoyageTransition(
+                            prevDocked,
+                            nowDocked,
+                            prevUnderWay: !prevDocked,
+                            nowUnderWay: nowUnderWay,
+                            allowCinematic: !firstSync && wasAboard);
                     }
                     else
                     {
@@ -4313,6 +4648,8 @@ namespace TacSim.Core
             if (_isAboardShip) ShipInterior.UpdateGaugeText(plainLine);
             else StationWorld.AppendBoardLine(plainLine);
 
+            bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;
+            bool prevDockedNar = _hullIsDocked;
             if (TradeState != null && TradeState.IngestServerLine(plainLine, Time.time, out var followUps) &&
                 followUps != null && _ws != null && _ws.IsConnected)
             {
@@ -4325,6 +4662,15 @@ namespace TacSim.Core
                         continue;
                     }
                     _ws.SendLine(nextCmd);
+                }
+            }
+            if (TradeState != null)
+            {
+                bool nowUnderWayNar = TradeState.HasActiveVoyage;
+                if (nowUnderWayNar != prevUnderWayNar)
+                {
+                    _hullIsDocked = !nowUnderWayNar;
+                    HandleVoyageTransition(prevDockedNar, _hullIsDocked, prevUnderWayNar, nowUnderWayNar, allowCinematic: true);
                 }
             }
         }
@@ -4388,9 +4734,20 @@ namespace TacSim.Core
                 {
                     bool append = _awaitingAppendedTradePage;
                     _awaitingAppendedTradePage = false;
+                    bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
+                    bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);
                     if (TradeState != null && TradeState.HasAuthoritativeBerthFeed && StationWorld != null)
                         StationWorld.ApplyBerthDockedHulls(TradeState.BerthDockedHulls);
+                    if (TradeState != null)
+                    {
+                        bool nowUnderWayFeed = TradeState.HasActiveVoyage;
+                        if (nowUnderWayFeed != prevUnderWayFeed)
+                        {
+                            _hullIsDocked = !nowUnderWayFeed;
+                            HandleVoyageTransition(prevDockedFeed, _hullIsDocked, prevUnderWayFeed, nowUnderWayFeed, allowCinematic: !_awaitingInitialRoomSync);
+                        }
+                    }
 
                     if (TradeState != null &&
                         TradeState.TryResolvePendingQuoteFromFeed(data, Time.time, out string acceptCmd, out string priceWarn))

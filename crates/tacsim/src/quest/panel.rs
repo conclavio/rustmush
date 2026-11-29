@@ -328,6 +328,47 @@ fn category_label(def: &QuestDef) -> &str {
     def.category.as_deref().unwrap_or("optional")
 }
 
+/// Guided Step 1 and Step 3 canonical keys used to focus Ceres quest markers
+/// for newcomers so they follow a clean linear path (enroll -> fuel & stores ->
+/// profitable metals haul to Stickney) before optional side quests on Ceres
+/// pull them into Stickney-sourced fittings or surface surveying.
+const GUIDED_STEP1_ENROLL: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
+const GUIDED_STEP3_METALS: &str = "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery";
+
+/// Returns `true` when an optional Ceres side quest should stay hidden from
+/// `!` room markers and the graphical `available` offer list until a pilot has
+/// finished their first Ceres -> Stickney freight run (`GUIDED_STEP3_METALS`).
+/// Direct CLI `+quest/offer` commands remain available for experienced pilots
+/// and integration suites.
+fn suppressed_for_new_player_focus(def: &QuestDef, snap: &QuestSnapshot) -> bool {
+    if def.is_guided() {
+        return false;
+    }
+    let completed_step3 = snap.own_rows.iter().any(|r| {
+        r.key.source == GUIDED_STEP3_METALS && r.completed.is_some() && r.closed.is_none()
+    });
+    if completed_step3 {
+        return false;
+    }
+    let completed_step1 = snap.own_rows.iter().any(|r| {
+        r.key.source == GUIDED_STEP1_ENROLL && r.completed.is_some() && r.closed.is_none()
+    });
+    match def.key.as_str() {
+        // Duplicates Guided Step 1 on Ilse at Ceres Registry.
+        "tacsim.quests.first_steps/quest.oduya_first_hull" => true,
+        // Requires buying `industrial_parts` at Stickney and selling at Ceres;
+        // confusing on Ceres before a pilot has ever visited Stickney.
+        "tacsim.quests.first_steps/quest.dov_fittings" => true,
+        // Surface surveying/mining pulls newcomers in a second direction before
+        // their first corridor run (Guided Steps 5-7 introduce mining cleanly).
+        "tacsim.quests.first_steps/quest.qureshi_first_readings"
+        | "tacsim.quests.survey_work/quest.qureshi_signed_work" => true,
+        // Passenger voyage to Stickney requires a ship first; hold until Step 1 done.
+        "tacsim.quests.safe_passage/quest.ma_safe_passage" => !completed_step1,
+        _ => false,
+    }
+}
+
 fn room_markers_for(
     w: &World,
     actor: ObjId,
@@ -359,6 +400,7 @@ fn room_markers_for(
 
         let mut offers: Vec<EligibleOffer> = definitions(w, npc)
             .into_iter()
+            .filter(|def| !suppressed_for_new_player_focus(def, snap))
             .filter_map(|def| check_offer_eligible(w, actor, npc, def, snap, at_station_fn))
             .collect();
         offers.sort_by(|a, b| {
@@ -1199,5 +1241,83 @@ mod tests {
         assert_eq!(payload["room_markers"][0]["marker"], "turn_in");
         assert_eq!(payload["room_markers"][0]["symbol"], "?");
         assert_eq!(payload["active"][0]["can_finish_now"], true);
+    }
+
+    #[test]
+    fn new_player_focus_hides_distracting_ceres_side_quests_until_step3_completed() {
+        let make_def = |key: &str, category: Option<&str>| QuestDef {
+            schema: 1,
+            key: key.to_owned(),
+            title: "Test".to_owned(),
+            introduction: String::new(),
+            destination: "ceres".to_owned(),
+            prerequisite: Prerequisite::Open,
+            choice: None,
+            checkpoints: Vec::new(),
+            completion: String::new(),
+            turn_in_npc: None,
+            turn_in_destination: None,
+            category: category.map(str::to_owned),
+            allow_restart: false,
+            reward_summary: None,
+        };
+        let empty = QuestSnapshot {
+            own_rows: Vec::new(),
+            survey_book: None,
+            bookings: Vec::new(),
+            commissions: Vec::new(),
+        };
+        let guided = make_def(GUIDED_STEP1_ENROLL, Some("guided"));
+        let dov = make_def("tacsim.quests.first_steps/quest.dov_fittings", None);
+        let qureshi = make_def(
+            "tacsim.quests.first_steps/quest.qureshi_first_readings",
+            None,
+        );
+        let oduya_dup = make_def("tacsim.quests.first_steps/quest.oduya_first_hull", None);
+        let ma_local = make_def("tacsim.quests.first_steps/quest.ma_connections", None);
+        let ma_pass = make_def("tacsim.quests.safe_passage/quest.ma_safe_passage", None);
+
+        assert!(!suppressed_for_new_player_focus(&guided, &empty));
+        assert!(suppressed_for_new_player_focus(&dov, &empty));
+        assert!(suppressed_for_new_player_focus(&qureshi, &empty));
+        assert!(suppressed_for_new_player_focus(&oduya_dup, &empty));
+        assert!(suppressed_for_new_player_focus(&ma_pass, &empty));
+        assert!(!suppressed_for_new_player_focus(&ma_local, &empty));
+
+        // Once Step 3 (Metals Down the Corridor) is complete, all optional side quests appear.
+        let step3_done = QuestSnapshot {
+            own_rows: vec![QuestRecord {
+                schema: 1,
+                key: QuestKey {
+                    source: GUIDED_STEP3_METALS.to_owned(),
+                    booking: None,
+                    actor: Some(ObjId(1)),
+                },
+                revision: 2,
+                actor: ObjId(1),
+                npc: ObjId(2),
+                passage: None,
+                prerequisite_receipt: None,
+                definition: make_def(GUIDED_STEP3_METALS, Some("guided")),
+                accepted: Stamp {
+                    at_ic: 1,
+                    at_utc: 1,
+                },
+                checks: Vec::new(),
+                completed: Some(Stamp {
+                    at_ic: 100,
+                    at_utc: 100,
+                }),
+                closed: None,
+                restart_count: 0,
+            }],
+            survey_book: None,
+            bookings: Vec::new(),
+            commissions: Vec::new(),
+        };
+        assert!(!suppressed_for_new_player_focus(&dov, &step3_done));
+        assert!(!suppressed_for_new_player_focus(&qureshi, &step3_done));
+        assert!(!suppressed_for_new_player_focus(&oduya_dup, &step3_done));
+        assert!(!suppressed_for_new_player_focus(&ma_pass, &step3_done));
     }
 }

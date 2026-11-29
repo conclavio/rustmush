@@ -142,11 +142,29 @@ namespace TacSim.Space
         public event Action<string> OnSpaceAlert;
         public event Action<string, bool> OnOrbitalTargetClicked; // (designator, isAsteroid)
         public event Action OnSpaceTelemetryChanged;
+        public event Action<string> OnStationClearedLineOfSight;
 
         private Transform _ceresBody;
         private Transform _mainDrivePlume;
         private Transform _particlePlumeInstance;
         private Transform _contactsContainer;
+        private Transform _departureStationAnchor;
+        private Transform _departureStationRing;
+        private Transform _transitDestBeacon;
+        private TextMeshPro _transitDestBeaconText;
+        private readonly List<Transform> _sceneryRocks = new List<Transform>();
+        private float _departureElapsedSec;
+        private float _cruisePulseClock;
+        private const float DepartureClearDurationSec = 10.5f;
+
+        public bool IsDepartureSequenceActive { get; private set; }
+        public bool IsInOrbitalCruiseMode { get; private set; }
+        public float DeparturePhaseProgress01 { get; private set; }
+        public bool DepartureStationVisible => _departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf;
+        public string DepartureOriginLabel { get; private set; } = string.Empty;
+        public string TransitDestinationLabel { get; private set; } = string.Empty;
+        public float DepartureStationOffsetZ =>
+            _departureStationAnchor != null ? (_departureStationAnchor.position.z - OrbitalStageOrigin.z) : 0f;
         private Transform _dockingCollarTarget;
         private readonly List<MeshRenderer> _gateRingRenderers = new List<MeshRenderer>();
         private readonly List<Transform> _dockingGateFrames = new List<Transform>();
@@ -285,6 +303,18 @@ namespace TacSim.Space
             _torpedoLabelTexts.Clear();
             _knownRockIds.Clear();
             _collectorDrones.Clear();
+            _sceneryRocks.Clear();
+            _departureStationAnchor = null;
+            _departureStationRing = null;
+            _transitDestBeacon = null;
+            _transitDestBeaconText = null;
+            IsDepartureSequenceActive = false;
+            IsInOrbitalCruiseMode = false;
+            DeparturePhaseProgress01 = 0f;
+            _departureElapsedSec = 0f;
+            _cruisePulseClock = 0f;
+            DepartureOriginLabel = string.Empty;
+            TransitDestinationLabel = string.Empty;
             _fireMounts.Clear();
             ActiveLock = null;
             SelectedRockId = string.Empty;
@@ -426,7 +456,10 @@ namespace TacSim.Space
                 var rc = rock.GetComponent<Collider>();
                 if (rc != null) { if (Application.isPlaying) Destroy(rc); else DestroyImmediate(rc); }
                 rock.name = $"DistantSceneryRock_{i}";
+                _sceneryRocks.Add(rock.transform);
             }
+
+            BuildDepartureStationAndTransitBeacon();
 
             var beamGo = new GameObject("OrbitalBeamVfx");
             beamGo.transform.SetParent(transform, false);
@@ -458,6 +491,214 @@ namespace TacSim.Space
             _activeTorpedoVisual.gameObject.SetActive(false);
 
             BuildLockAspectIndicator();
+        }
+
+        private void BuildDepartureStationAndTransitBeacon()
+        {
+            var stationGo = new GameObject("DepartureStationComplex");
+            stationGo.transform.SetParent(transform, false);
+            stationGo.transform.position = OrbitalStageOrigin + new Vector3(-24f, -3f, -14f);
+            _departureStationAnchor = stationGo.transform;
+
+            Material hullMat = UrpMaterialFactory.GetOpaque("DepStationHull", new Color(0.28f, 0.33f, 0.40f), 0.48f, 0.55f);
+            Material trussMat = UrpMaterialFactory.GetOpaque("DepStationTruss", new Color(0.18f, 0.22f, 0.28f), 0.55f, 0.62f);
+            Material amberMat = UrpMaterialFactory.GetEmissive("DepStationAmber", new Color(1.0f, 0.68f, 0.16f), new Color(1.0f, 0.72f, 0.20f) * 2.1f);
+            Material dockCyanMat = UrpMaterialFactory.GetEmissive("DepStationCyan", new Color(0.22f, 0.84f, 1.0f), new Color(0.28f, 0.90f, 1.0f) * 1.8f);
+
+            // Central axial hub spine & berth gantry arm reaching toward the departing ship
+            CreateDockBox(_departureStationAnchor, "AxialHub", Vector3.zero, new Vector3(14f, 14f, 44f), hullMat);
+            CreateDockBox(_departureStationAnchor, "BerthGantryArm", new Vector3(11.5f, 1.2f, 6f), new Vector3(13f, 3.2f, 4.6f), trussMat);
+            CreateDockBox(_departureStationAnchor, "BerthClampCollar", new Vector3(18.5f, 1.2f, 6f), new Vector3(2.2f, 4.8f, 5.4f), dockCyanMat);
+            CreateDockBox(_departureStationAnchor, "WarningBeaconPort", new Vector3(19.2f, 4.0f, 6f), new Vector3(0.9f, 0.9f, 0.9f), amberMat);
+            CreateDockBox(_departureStationAnchor, "WarningBeaconStbd", new Vector3(19.2f, -1.6f, 6f), new Vector3(0.9f, 0.9f, 0.9f), amberMat);
+
+            // Rotating centrifugal habitat ring around the station axis
+            var ringRoot = new GameObject("SpinHabitatRing");
+            ringRoot.transform.SetParent(_departureStationAnchor, false);
+            ringRoot.transform.localPosition = new Vector3(0f, 0f, -10f);
+            _departureStationRing = ringRoot.transform;
+            const int RingSegs = 8;
+            const float RingRadius = 26f;
+            for (int i = 0; i < RingSegs; i++)
+            {
+                float ang = (i / (float)RingSegs) * Mathf.PI * 2f;
+                Vector3 segPos = new Vector3(Mathf.Cos(ang) * RingRadius, Mathf.Sin(ang) * RingRadius, 0f);
+                var seg = CreateDockBox(_departureStationRing, $"RingHab_{i}", segPos, new Vector3(7.2f, 20.5f, 9.0f), hullMat);
+                seg.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+                if (i % 2 == 0)
+                {
+                    Vector3 spokePos = new Vector3(Mathf.Cos(ang) * (RingRadius * 0.5f), Mathf.Sin(ang) * (RingRadius * 0.5f), 0f);
+                    var spoke = CreateDockBox(_departureStationRing, $"RingSpoke_{i}", spokePos, new Vector3(RingRadius - 5f, 2.2f, 2.6f), trussMat);
+                    spoke.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+                    var winStrip = CreateDockBox(_departureStationRing, $"RingGlow_{i}", segPos + new Vector3(0f, 0f, 4.7f), new Vector3(1.1f, 14.0f, 0.4f), dockCyanMat);
+                    winStrip.transform.localRotation = Quaternion.Euler(0f, 0f, ang * Mathf.Rad2Deg);
+                }
+            }
+
+            stationGo.SetActive(false);
+
+            // Forward corridor destination heading callout (shown during departure & orbital cruise)
+            var beaconGo = new GameObject("TransitDestinationBeacon");
+            beaconGo.transform.SetParent(transform, false);
+            beaconGo.transform.position = OrbitalStageOrigin + new Vector3(0f, 10f, 118f);
+            var bb = beaconGo.AddComponent<WorldBillboard>();
+            var txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(beaconGo.transform, false);
+            _transitDestBeaconText = txtGo.AddComponent<TextMeshPro>();
+            _transitDestBeaconText.richText = false;
+            _transitDestBeaconText.fontSize = 18f;
+            _transitDestBeaconText.color = new Color(0.42f, 0.92f, 1.0f);
+            _transitDestBeaconText.alignment = TextAlignmentOptions.Center;
+            _transitDestBeaconText.textWrappingMode = TextWrappingModes.NoWrap;
+            _transitDestBeaconText.rectTransform.sizeDelta = new Vector2(110f, 10f);
+            bb.NameplateText = _transitDestBeaconText;
+            beaconGo.SetActive(false);
+            _transitDestBeacon = beaconGo.transform;
+        }
+
+        public void BeginStationDepartureSequence(string originPort, string destinationPort)
+        {
+            DepartureOriginLabel = string.IsNullOrWhiteSpace(originPort) ? "Station" : originPort.Trim();
+            TransitDestinationLabel = string.IsNullOrWhiteSpace(destinationPort) ? "Corridor" : destinationPort.Trim();
+            IsDepartureSequenceActive = true;
+            IsInOrbitalCruiseMode = true;
+            _departureElapsedSec = 0f;
+            DeparturePhaseProgress01 = 0f;
+
+            if (_departureStationAnchor != null)
+            {
+                _departureStationAnchor.position = OrbitalStageOrigin + new Vector3(-24f, -3f, -14f);
+                _departureStationAnchor.rotation = Quaternion.identity;
+                _departureStationAnchor.gameObject.SetActive(true);
+            }
+            if (_transitDestBeacon != null)
+            {
+                if (_transitDestBeaconText != null)
+                    _transitDestBeaconText.text = MushProtocolLiteEscape($"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}");
+                _transitDestBeacon.gameObject.SetActive(true);
+            }
+            UpdateDrivePlume();
+        }
+
+        public void SetOrbitalTransitCruise(bool underWay, string destinationPort, float progress01)
+        {
+            if (!underWay)
+            {
+                IsDepartureSequenceActive = false;
+                IsInOrbitalCruiseMode = false;
+                DeparturePhaseProgress01 = 0f;
+                _departureElapsedSec = 0f;
+                if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
+                if (_transitDestBeacon != null) _transitDestBeacon.gameObject.SetActive(false);
+                if (PlayerShipTransform != null)
+                    PlayerShipTransform.position = OrbitalStageOrigin;
+                UpdateDrivePlume();
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(destinationPort))
+                TransitDestinationLabel = destinationPort.Trim();
+            IsInOrbitalCruiseMode = true;
+            if (!IsDepartureSequenceActive && _departureStationAnchor != null)
+                _departureStationAnchor.gameObject.SetActive(false);
+            if (_transitDestBeacon != null)
+            {
+                int pct = Mathf.Clamp(Mathf.RoundToInt(progress01 * 100f), 0, 100);
+                string label = IsDepartureSequenceActive
+                    ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
+                    : $"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE ({pct}%)";
+                if (_transitDestBeaconText != null)
+                    _transitDestBeaconText.text = MushProtocolLiteEscape(label);
+                _transitDestBeacon.gameObject.SetActive(true);
+            }
+            UpdateDrivePlume();
+        }
+
+        public void StepDepartureAndCruise(float dt)
+        {
+            if (dt <= 0f) return;
+            _cruisePulseClock += dt;
+
+            if (IsDepartureSequenceActive)
+            {
+                _departureElapsedSec += dt;
+                DeparturePhaseProgress01 = Mathf.Clamp01(_departureElapsedSec / DepartureClearDurationSec);
+                float p = DeparturePhaseProgress01;
+                float ease = p * p * (1.25f - 0.25f * p);
+
+                if (_departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf)
+                {
+                    _departureStationAnchor.position = OrbitalStageOrigin + new Vector3(
+                        Mathf.Lerp(-24f, -112f, ease),
+                        Mathf.Lerp(-3f, -26f, ease),
+                        Mathf.Lerp(-14f, -440f, ease));
+                }
+                if (_departureStationRing != null)
+                {
+                    _departureStationRing.Rotate(Vector3.forward, dt * 11f, UnityEngine.Space.Self);
+                }
+                if (PlayerShipTransform != null)
+                {
+                    float vib = (1f - p * 0.65f) * 0.08f;
+                    PlayerShipTransform.position = OrbitalStageOrigin + new Vector3(
+                        Mathf.Sin(_cruisePulseClock * 21f) * vib,
+                        Mathf.Cos(_cruisePulseClock * 17f) * vib,
+                        0f);
+                }
+                if (_mainDrivePlume != null)
+                {
+                    _mainDrivePlume.gameObject.SetActive(true);
+                    float pulse = 0.92f + 0.14f * Mathf.Sin(_cruisePulseClock * 18f);
+                    _mainDrivePlume.localScale = new Vector3(1.9f * pulse, (4.2f + p * 2.1f) * pulse, 1.9f * pulse);
+                }
+                if (_particlePlumeInstance != null)
+                {
+                    _particlePlumeInstance.gameObject.SetActive(true);
+                    _particlePlumeInstance.localScale = Vector3.one * (1.15f + p * 0.35f);
+                }
+
+                if (DeparturePhaseProgress01 >= 1f)
+                {
+                    IsDepartureSequenceActive = false;
+                    if (_departureStationAnchor != null) _departureStationAnchor.gameObject.SetActive(false);
+                    if (PlayerShipTransform != null) PlayerShipTransform.position = OrbitalStageOrigin;
+                    if (_transitDestBeaconText != null)
+                        _transitDestBeaconText.text = MushProtocolLiteEscape($"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE");
+                    UpdateDrivePlume();
+                    OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
+                }
+            }
+            else if (IsInOrbitalCruiseMode)
+            {
+                // Keep a living, subtle fusion cruise burn & gentle deep-space parallax motion
+                if (_mainDrivePlume != null && ThrottlePermille <= 5f)
+                {
+                    _mainDrivePlume.gameObject.SetActive(true);
+                    float pulse = 0.94f + 0.08f * Mathf.Sin(_cruisePulseClock * 4.5f);
+                    _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
+                }
+                if (_particlePlumeInstance != null && ThrottlePermille <= 5f)
+                {
+                    _particlePlumeInstance.gameObject.SetActive(true);
+                    _particlePlumeInstance.localScale = Vector3.one * 0.82f;
+                }
+                for (int i = 0; i < _sceneryRocks.Count; i++)
+                {
+                    var rk = _sceneryRocks[i];
+                    if (rk == null) continue;
+                    Vector3 pos = rk.position;
+                    pos.z -= dt * (9.5f + (i % 3) * 3.5f);
+                    if (pos.z < OrbitalStageOrigin.z - 220f)
+                        pos.z = OrbitalStageOrigin.z + 240f;
+                    rk.position = pos;
+                    rk.Rotate(Vector3.up, dt * (3f + (i % 4)), UnityEngine.Space.Self);
+                }
+                if (PlayerShipTransform != null && ActiveDockingSession == null)
+                {
+                    float swayY = Mathf.Sin(_cruisePulseClock * 0.55f) * 0.32f;
+                    PlayerShipTransform.position = OrbitalStageOrigin + new Vector3(0f, swayY, 0f);
+                }
+            }
         }
 
         private void BuildLockAspectIndicator()
@@ -755,6 +996,9 @@ namespace TacSim.Space
             StopDockingSession();
             StopMiningLaser();
             ToggleDroneSortie(false);
+            SetOrbitalTransitCruise(false, string.Empty, 0f);
+            DepartureOriginLabel = string.Empty;
+            TransitDestinationLabel = string.Empty;
             _pendingDampenerToggle = false;
             _pendingAbort = false;
             GuidanceAssistEnabled = false;
@@ -1868,8 +2112,11 @@ namespace TacSim.Space
 
         private void UpdateDrivePlume()
         {
-            bool burning = ThrottlePermille > 5f;
-            float t = Mathf.Clamp01(ThrottlePermille / 1000f);
+            bool burning = ThrottlePermille > 5f || IsDepartureSequenceActive || IsInOrbitalCruiseMode;
+            float effectiveThrottle = ThrottlePermille > 5f
+                ? ThrottlePermille
+                : (IsDepartureSequenceActive ? 820f : (IsInOrbitalCruiseMode ? 360f : 0f));
+            float t = Mathf.Clamp01(effectiveThrottle / 1000f);
 
             if (_mainDrivePlume != null)
             {
@@ -1926,6 +2173,7 @@ namespace TacSim.Space
             if (_ceresBody != null)
                 _ceresBody.Rotate(Vector3.up, Time.deltaTime * 1.4f, UnityEngine.Space.World);
 
+            StepDepartureAndCruise(Time.deltaTime);
             UpdateOrbitalMiningAndWeaponAnimations();
 
             if (_tapeSubmittedAwaitingServer)

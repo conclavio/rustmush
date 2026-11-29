@@ -78,12 +78,16 @@ namespace TacSim.World
             @"under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^\.]+))?",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        private static readonly Regex ClearanceGrantedUnderWayRegex = new Regex(
+            @"is under way for\s+([^,;]+?),\s*arrival in\s+([0-9.]+)\s+IC\s+days",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         private static readonly Regex ShipClearedRegex = new Regex(
             @"cleared for\s+([^;\.]+?)(?:\.|;|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex ShipDockedOrSettledRegex = new Regex(
-            @":\s*(?:docked|settled)\s+at\s+",
+            @":\s*(?:docked|settled)\s+at\s+|\bdocks at\s+",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public List<GoodItemDef> GoodsCatalog { get; private set; }
@@ -122,12 +126,45 @@ namespace TacSim.World
         public bool IsVoyageUnderWay { get; private set; }
         public bool IsVoyageDeparting { get; private set; }
         public bool HasActiveVoyage => IsVoyageUnderWay || IsVoyageDeparting;
+        public string VoyageOrigin { get; private set; } = string.Empty;
         public string VoyageDestination { get; private set; } = string.Empty;
         public int VoyageLeg { get; private set; }
         public int VoyageTotalLegs { get; private set; }
         public string VoyageEtaIcDays { get; private set; } = string.Empty;
         public string VoyageEtaUtc { get; private set; } = string.Empty;
         public string VoyageSummary { get; private set; } = string.Empty;
+        public long VoyageEtaRealSeconds { get; private set; } = -1;
+        public int VoyageProgressPermille { get; private set; }
+        public float VoyageCapturedAtUnscaledTime { get; private set; } = -1f;
+
+        public long GetRemainingRealSeconds(float currentUnscaledTimeS)
+        {
+            if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
+                return -1;
+            if (VoyageCapturedAtUnscaledTime < 0f)
+                return VoyageEtaRealSeconds;
+            long elapsed = (long)Mathf.Max(0f, currentUnscaledTimeS - VoyageCapturedAtUnscaledTime);
+            return Math.Max(0L, VoyageEtaRealSeconds - elapsed);
+        }
+
+        public static string FormatRealCountdown(long seconds)
+        {
+            if (seconds < 0) return string.Empty;
+            long h = seconds / 3600L;
+            long m = (seconds % 3600L) / 60L;
+            long s = seconds % 60L;
+            return h > 0 ? $"{h:00}:{m:00}:{s:00}" : $"{m:00}:{s:00}";
+        }
+
+        public float GetVoyageProgress01()
+        {
+            if (!IsVoyageUnderWay) return 0f;
+            if (VoyageProgressPermille > 0)
+                return Mathf.Clamp01(VoyageProgressPermille / 1000f);
+            if (VoyageTotalLegs > 1 && VoyageLeg > 1)
+                return Mathf.Clamp01((VoyageLeg - 1f) / VoyageTotalLegs);
+            return 0.04f;
+        }
 
         public string FormatCompactVoyageSubtitle()
         {
@@ -146,10 +183,14 @@ namespace TacSim.World
             return string.Empty;
         }
 
-        public string FormatCompactVoyageEta()
+        public string FormatCompactVoyageEta(float currentUnscaledTimeS = -1f)
         {
             if (IsVoyageUnderWay)
             {
+                long liveSecs = currentUnscaledTimeS >= 0f ? GetRemainingRealSeconds(currentUnscaledTimeS) : VoyageEtaRealSeconds;
+                string liveClock = liveSecs >= 0 ? FormatRealCountdown(liveSecs) : string.Empty;
+                if (!string.IsNullOrEmpty(VoyageEtaIcDays) && !string.IsNullOrEmpty(liveClock))
+                    return $"ETA {VoyageEtaIcDays}d · {liveClock} real";
                 if (!string.IsNullOrEmpty(VoyageEtaIcDays) && !string.IsNullOrEmpty(VoyageEtaUtc))
                     return $"ETA {VoyageEtaIcDays}d · ~{VoyageEtaUtc}";
                 if (!string.IsNullOrEmpty(VoyageEtaIcDays))
@@ -167,12 +208,16 @@ namespace TacSim.World
         {
             IsVoyageUnderWay = false;
             IsVoyageDeparting = false;
+            VoyageOrigin = string.Empty;
             VoyageDestination = string.Empty;
             VoyageLeg = 0;
             VoyageTotalLegs = 0;
             VoyageEtaIcDays = string.Empty;
             VoyageEtaUtc = string.Empty;
             VoyageSummary = string.Empty;
+            VoyageEtaRealSeconds = -1;
+            VoyageProgressPermille = 0;
+            VoyageCapturedAtUnscaledTime = -1f;
         }
 
         // Pending correlated 1-click buy intent (matched strictly against structured open_quotes)
@@ -227,6 +272,39 @@ namespace TacSim.World
         public void NotifyMarketRefreshRequested()
         {
             _clearListingsOnNextRow = true;
+        }
+
+        /// <summary>
+        /// Builds the single-command atomic server buy line (`+market/buy #&lt;listing&gt;=&lt;qty&gt; go max=&lt;minor&gt;`)
+        /// so clicking Buy settles immediately without requiring `+market/accept` or a quote-poll race,
+        /// while still enforcing the displayed price ceiling server-side.
+        /// </summary>
+        public string FormatOneClickAtomicBuyCommand(ulong listingId, int quantity, long displayedUnitPriceMinor = 0)
+        {
+            int safeQty = Mathf.Max(1, quantity);
+            if (displayedUnitPriceMinor <= 0)
+            {
+                var found = Listings.Find(r => r.ListingId == listingId);
+                if (found != null)
+                {
+                    displayedUnitPriceMinor = found.UnitPriceMinor > 0
+                        ? found.UnitPriceMinor
+                        : (long)Math.Round(found.UnitPriceMajor * 100m);
+                }
+            }
+            if (displayedUnitPriceMinor <= 0)
+                return null;
+
+            long maxTotal;
+            try
+            {
+                maxTotal = checked(displayedUnitPriceMinor * safeQty);
+            }
+            catch (OverflowException)
+            {
+                maxTotal = long.MaxValue;
+            }
+            return $"+market/buy #{listingId}={safeQty} go max={maxTotal}";
         }
 
         public string BeginOneClickBuy(ulong listingId, int quantity, float currentTimeS, long displayedUnitPriceMinor = 0)
@@ -458,12 +536,19 @@ namespace TacSim.World
                 string vStatus = v.Str("status", string.Empty);
                 IsVoyageUnderWay = string.Equals(vStatus, "under_way", StringComparison.OrdinalIgnoreCase);
                 IsVoyageDeparting = string.Equals(vStatus, "departing", StringComparison.OrdinalIgnoreCase);
+                VoyageOrigin = v.Str("origin", string.Empty);
                 VoyageDestination = v.Str("destination", string.Empty);
                 VoyageLeg = v.Int("leg", 0);
                 VoyageTotalLegs = v.Int("legs", 0);
                 VoyageEtaIcDays = v.Str("eta_ic_days", string.Empty);
                 VoyageEtaUtc = v.Str("eta_utc", string.Empty);
                 VoyageSummary = v.Str("summary", string.Empty);
+                var etaRealNode = v["eta_real_seconds"];
+                VoyageEtaRealSeconds = (etaRealNode != null && !etaRealNode.IsNull)
+                    ? etaRealNode.AsLong(-1)
+                    : -1;
+                VoyageProgressPermille = Mathf.Clamp(v.Int("progress_permille", 0), 0, 1000);
+                VoyageCapturedAtUnscaledTime = Time.unscaledTime;
             }
             else if (shipObj.IsObject && shipObj.Bool("docked", false))
             {
@@ -718,6 +803,20 @@ namespace TacSim.World
                     ? $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d"
                     : $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d (~{VoyageEtaUtc})";
                 mutated = true;
+            }
+            else if (ClearanceGrantedUnderWayRegex.IsMatch(line))
+            {
+                Match cgm = ClearanceGrantedUnderWayRegex.Match(line);
+                IsVoyageUnderWay = true;
+                IsVoyageDeparting = false;
+                VoyageDestination = cgm.Groups[1].Value.Trim();
+                if (VoyageLeg <= 0) VoyageLeg = 1;
+                VoyageEtaIcDays = cgm.Groups[2].Value.Trim();
+                VoyageSummary = $"→ {VoyageDestination} · ETA {VoyageEtaIcDays}d";
+                mutated = true;
+                if (followUpCommands == null) followUpCommands = new List<string>();
+                if (!followUpCommands.Contains("ui:refresh_trade"))
+                    followUpCommands.Add("ui:refresh_trade");
             }
             else if (ShipClearedRegex.IsMatch(line) && line.IndexOf("cleared for ", StringComparison.OrdinalIgnoreCase) >= 0)
             {

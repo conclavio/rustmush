@@ -909,6 +909,32 @@
                       </div>
                       <div class="lact">
                         <span class="price">{row.unitPriceText}</span>
+                        {#if isTradeMatch && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
+                          {@const heldNow =
+                            questTradeNeed.commoditySlug === "propellant"
+                              ? Math.floor((st.propellantKg ?? 0) / 1000)
+                              : questTradeNeed.commoditySlug === "provisions"
+                                ? (st.provisionsCrewDays ?? 0)
+                                : (st.cargoLines ?? []).reduce(
+                                    (acc, l) =>
+                                      normalizeGoodSlug(l.good) === questTradeNeed.commoditySlug
+                                        ? acc + l.qty
+                                        : acc,
+                                    0,
+                                  )}
+                          {@const questRemQty = Math.min(
+                            row.quantity,
+                            Math.max(1, questTradeNeed.targetQuantity - heldNow),
+                          )}
+                          <button
+                            type="button"
+                            class="buybtn"
+                            title="One-click atomic purchase for your active quest"
+                            onclick={() => app.tacsim.buyListingAtomic(row, questRemQty)}
+                          >
+                            Buy {questRemQty} {row.unit} (Quest)
+                          </button>
+                        {/if}
                         <button
                           type="button"
                           class="buybtn"
@@ -2210,6 +2236,37 @@
         )}
         {@const npcHasQuest = npcQuestMarker !== null || npcOffer !== null || npcActive !== null}
         {@const npcOfferFirstStep = npcOffer?.checkpoints?.[0]?.title ?? ""}
+        {@const isVendorNpc =
+          npcNameLow.includes("dov") ||
+          npcNameLow.includes("akintola") ||
+          npcNameLow.includes("margit") ||
+          npcNameLow.includes("søndergaard") ||
+          npcNameLow.includes("sondergaard") ||
+          npcNameLow.includes("rosalind") ||
+          npcNameLow.includes("qureshi") ||
+          npcNameLow.includes("jonas") ||
+          npcNameLow.includes("achterberg") ||
+          npcNameLow.includes("wren") ||
+          npcNameLow.includes("castillo") ||
+          npcNameLow.includes("okonkwo")}
+        {@const vendorQuickAsk = isVendorNpc
+          ? (trade.asks.find(
+              (a) =>
+                questTradeNeed?.wantsBuy &&
+                matchesQuestTradeRow(questTradeNeed, a, false),
+            ) ??
+            trade.asks.find((a) => {
+              const g = normalizeGoodSlug(a.goodId);
+              if (npcNameLow.includes("dov") || npcNameLow.includes("okonkwo"))
+                return g === "provisions";
+              if (npcNameLow.includes("rosalind") || npcNameLow.includes("qureshi"))
+                return g === "propellant";
+              if (npcNameLow.includes("margit")) return g === "metals";
+              if (npcNameLow.includes("wren")) return g === "industrial_parts";
+              return false;
+            }) ??
+            null)
+          : null}
         <header class="mhead">
           <div>
             <h2>{npc.name.toUpperCase()}</h2>
@@ -2217,6 +2274,52 @@
           </div>
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
+        {#if isVendorNpc}
+          <div class="act-row">
+            {#if vendorQuickAsk && vendorQuickAsk.quantity > 0}
+              {@const vSlug = normalizeGoodSlug(vendorQuickAsk.goodId)}
+              {@const vQuestQty =
+                questTradeNeed?.wantsBuy &&
+                questTradeNeed.commoditySlug === vSlug &&
+                questTradeNeed.targetQuantity > 0
+                  ? Math.max(
+                      1,
+                      questTradeNeed.targetQuantity -
+                        (vSlug === "propellant"
+                          ? Math.floor((st.propellantKg ?? 0) / 1000)
+                          : vSlug === "provisions"
+                            ? (st.provisionsCrewDays ?? 0)
+                            : (st.cargoLines ?? []).reduce(
+                                (acc, l) =>
+                                  normalizeGoodSlug(l.good) === vSlug ? acc + l.qty : acc,
+                                0,
+                              )),
+                    )
+                  : vSlug === "provisions"
+                    ? 30
+                    : vSlug === "propellant"
+                      ? 70
+                      : vSlug === "metals"
+                        ? 60
+                        : 10}
+              {@const vBuyQty = Math.min(vendorQuickAsk.quantity, vQuestQty)}
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => app.tacsim.buyListingAtomic(vendorQuickAsk, vBuyQty)}
+              >
+                Buy {vBuyQty} {vendorQuickAsk.itemName} ({((vendorQuickAsk.unitPriceMinor * vBuyQty) / 100).toFixed(2)}cr)
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="sellbtn"
+              onclick={() => app.tacsim.openModal("trade")}
+            >
+              Open Shop (Buy & Sell)
+            </button>
+          </div>
+        {/if}
         {#if npcHasQuest}
           <div class="act-row">
             <button

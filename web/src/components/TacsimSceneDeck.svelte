@@ -38,6 +38,7 @@
     formatMountMeta,
     formatMountStateLabel,
   } from "$lib/tacsim/space-fire";
+  import { formatVoyageRealCountdown } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
   import TacsimPortModals from "./TacsimPortModals.svelte";
@@ -48,8 +49,20 @@
   let wrapEl: HTMLDivElement | undefined = $state();
   let stage = $state.raw<TacsimStage3D | null>(null);
   let resizing = $state(false);
+  let tacticalExpanded = $state(false);
+  let nowMs = $state(Date.now());
   let dragStartY = 0;
   let dragStartH = 380;
+
+  $effect(() => {
+    const active = app.tacsim.trade.voyage !== null || app.tacsim.departureStartedAtMs !== null;
+    if (!active) return;
+    nowMs = Date.now();
+    const id = setInterval(() => {
+      nowMs = Date.now();
+    }, 1000);
+    return () => clearInterval(id);
+  });
 
   function sendTacCmd(cmd: string): void {
     tacsimAudio.playForCommand(cmd);
@@ -104,10 +117,10 @@
     }
   }
 
-  // Mount / teardown Three.js stage when the 3D walk canvas is active
+  // Mount / teardown Three.js stage when the 3D walk or orbital cruise canvas is active
   $effect(() => {
     const c = canvasEl;
-    if (!c || !app.tacsim.view3dOpen || app.tacsim.seatedAtBridgeHelm) {
+    if (!c || !app.tacsim.view3dOpen || showBridgeVisor) {
       return;
     }
     const inst = new TacsimStage3D(c, {
@@ -187,6 +200,11 @@
       questShipCompartment: resolvedQuestShipTarget,
       stowageCargoKg: app.tacsim.trade.stowage.cargoKg,
       holotankData: app.picture.spaceHolotankData,
+      orbitalMode: {
+        active: showOrbitalCruise3D,
+        departureStartedAtMs: app.tacsim.departureStartedAtMs,
+        destination: activeVoyage?.destination ?? null,
+      },
     });
   });
 
@@ -343,6 +361,46 @@
   );
   const guidedTour = $derived(app.quests?.guidedTourProgress ?? null);
   const dockingActive = $derived(Boolean(app.picture?.spaceDockingData));
+  const activeVoyage = $derived(app.tacsim.trade.voyage);
+  const isUnderWay = $derived(
+    activeVoyage !== null ||
+      (app.tacsim.isAboardShip && !app.tacsim.ambient.docked && !app.tacsim.ambient.settledPad),
+  );
+  const isDepartingStation = $derived(
+    app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
+  );
+  const showOrbitalCruise3D = $derived(
+    app.tacsim.isAboardShip && app.tacsim.orbitalCruiseView && !dockingActive,
+  );
+  const showBridgeVisor = $derived(app.tacsim.seatedAtBridgeHelm && !showOrbitalCruise3D);
+  const showTacticalStrip = $derived(
+    tacticalExpanded ||
+      app.tacsim.spaceFire.mounts.length > 0 ||
+      app.tacsim.spaceFire.lock !== null,
+  );
+  const liveVoyageEtaText = $derived.by(() => {
+    const v = activeVoyage;
+    if (!v) return "";
+    if (v.status === "departing") return "Clearing berth";
+    let realClock = "";
+    if (typeof v.etaRealSeconds === "number" && v.etaRealSeconds >= 0) {
+      const elapsedS = v.capturedAtMs ? Math.max(0, Math.floor((nowMs - v.capturedAtMs) / 1000)) : 0;
+      realClock = formatVoyageRealCountdown(Math.max(0, v.etaRealSeconds - elapsedS));
+    }
+    if (v.etaIcDays && realClock) return `ETA ${v.etaIcDays}d · ${realClock} real`;
+    if (v.etaIcDays && v.etaUtc) return `ETA ${v.etaIcDays}d (~${v.etaUtc})`;
+    if (v.etaIcDays) return `ETA ${v.etaIcDays}d`;
+    return v.summary;
+  });
+  const liveVoyageProgressPct = $derived(
+    Math.min(100, Math.max(3, Math.round((activeVoyage?.progressPermille ?? 0) / 10))),
+  );
+  const primaryDestPort = $derived(
+    questDest?.portId || app.tacsim.selectedDestination || "stickney",
+  );
+  const primaryDestLabel = $derived(
+    PORT_LABELS[primaryDestPort.toLowerCase()] ?? primaryDestPort.toUpperCase(),
+  );
   const dockTargetMatchesQuest = $derived(
     Boolean(
       questDest &&
@@ -582,8 +640,8 @@
 
     {#if app.tacsim.isAboardShip && app.tacsim.ambient.hullName}
       <span class="hull-pill">
-        {#if app.tacsim.trade.voyage}
-          {app.tacsim.ambient.hullName} · {app.tacsim.trade.voyage.summary}
+        {#if activeVoyage}
+          {app.tacsim.ambient.hullName} · → {activeVoyage.destination}{liveVoyageEtaText ? ` · ${liveVoyageEtaText}` : ""}
         {:else}
           {app.tacsim.ambient.hullName} · {app.tacsim.ambient.docked ? "Docked" : "Under Way"}
         {/if}
@@ -670,10 +728,16 @@
   </div>
 
   {#if app.tacsim.view3dOpen}
-    {#if app.tacsim.seatedAtBridgeHelm}
+    {#if showBridgeVisor}
       <div class="helm-visor">
         <div class="visor-bar">
-          <span class="visor-title">Bridge Flight Visor · Orbital & 60 Hz Docking</span>
+          <span class="visor-title">
+            {#if isUnderWay && activeVoyage}
+              Bridge Visor · → {activeVoyage.destination} ({liveVoyageEtaText})
+            {:else}
+              Bridge Flight Deck · Docked
+            {/if}
+          </span>
           {#if questDest}
             <button
               type="button"
@@ -712,10 +776,38 @@
             </button>
           {/if}
           <div class="visor-btns">
-            <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}>0%</button>
-            <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 500")}>50%</button>
-            <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 1000")}>100%</button>
-            <button type="button" class="qbtn" onclick={() => handleAction("ui:open_sailing")}>Undock / Route</button>
+            {#if !isUnderWay}
+              <button
+                type="button"
+                class="qbtn accent"
+                onclick={() => {
+                  app.tacsim.selectedDestination = primaryDestPort;
+                  onCmd(`+ship/plan ${primaryDestPort}`);
+                }}
+              >
+                Plan {primaryDestLabel}
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                data-tone="ready"
+                onclick={() => {
+                  app.tacsim.selectedDestination = primaryDestPort;
+                  onCmd(`+ship/undock ${primaryDestPort}`);
+                }}
+              >
+                Depart → {primaryDestLabel}
+              </button>
+              <button type="button" class="qbtn" onclick={() => handleAction("ui:open_sailing")}>Routes</button>
+            {:else}
+              <button
+                type="button"
+                class="qbtn accent"
+                onclick={() => app.tacsim.setOrbitalCruiseView(true)}
+              >
+                Orbital View
+              </button>
+            {/if}
             <button
               type="button"
               class="qbtn"
@@ -724,7 +816,15 @@
             >
               {#if dockTargetMatchesQuest}[Q]{" "}{/if}60 Hz Dock ({app.tacsim.dockTarget})
             </button>
-            <button type="button" class="qbtn accent" onclick={() => app.tacsim.standFromBridgeHelm()}>
+            <button
+              type="button"
+              class="qbtn"
+              aria-expanded={showTacticalStrip}
+              onclick={() => (tacticalExpanded = !tacticalExpanded)}
+            >
+              Tactical {showTacticalStrip ? "▾" : "▸"}
+            </button>
+            <button type="button" class="qbtn" onclick={() => app.tacsim.standFromBridgeHelm()}>
               Stand From Helm
             </button>
           </div>
@@ -756,52 +856,57 @@
           </div>
         {/if}
 
-        <div class="visor-tac-strip" aria-label="space fire control and mounts">
-          <div class="visor-lock-row">
-            <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
-              {formatHeldLockSummary(app.tacsim.spaceFire)}
-            </span>
-            <div class="visor-btns">
-              <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
-              <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
-              <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button>
-              <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/torp")}>Launch Torpedo</button>
-              <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button>
-              <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button>
-              <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button>
-              <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}>Customs Submit</button>
+        {#if showTacticalStrip}
+          <div class="visor-tac-strip" aria-label="space fire control and mounts">
+            <div class="visor-lock-row">
+              <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
+                {formatHeldLockSummary(app.tacsim.spaceFire)}
+              </span>
+              <div class="visor-btns">
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}>0%</button>
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 500")}>50%</button>
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 1000")}>100%</button>
+                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
+                <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
+                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button>
+                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/torp")}>Launch Torpedo</button>
+                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button>
+                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button>
+                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button>
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}>Customs Submit</button>
+              </div>
             </div>
-          </div>
 
-          {#if app.tacsim.spaceFire.mounts.length > 0}
-            <div class="visor-mounts-row">
-              {#each app.tacsim.spaceFire.mounts as m (m.id)}
-                {@const effect = formatMountAtLockEffect(m)}
-                <div
-                  class="mount-chip"
-                  class:ready={m.state === "ready" && m.mode !== "defense"}
-                  class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
-                  class:down={m.state === "empty" || m.state === "down"}
-                >
-                  <span class="m-id">{m.id}</span>
-                  <span class="m-meta">{formatMountMeta(m)}</span>
-                  <span class="m-state">{formatMountStateLabel(m)}</span>
-                  {#if effect}
-                    <span class="m-effect">{effect}</span>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
+            {#if app.tacsim.spaceFire.mounts.length > 0}
+              <div class="visor-mounts-row">
+                {#each app.tacsim.spaceFire.mounts as m (m.id)}
+                  {@const effect = formatMountAtLockEffect(m)}
+                  <div
+                    class="mount-chip"
+                    class:ready={m.state === "ready" && m.mode !== "defense"}
+                    class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
+                    class:down={m.state === "empty" || m.state === "down"}
+                  >
+                    <span class="m-id">{m.id}</span>
+                    <span class="m-meta">{formatMountMeta(m)}</span>
+                    <span class="m-state">{formatMountStateLabel(m)}</span>
+                    {#if effect}
+                      <span class="m-effect">{effect}</span>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
 
         <div class="visor-canvas">
           <PictureView
             {app}
             headingDeg={0}
             autoShow={true}
-            waitingNote={app.tacsim.trade.voyage
-              ? `${app.tacsim.trade.voyage.summary} — awaiting orbital visor telemetry…`
+            waitingNote={activeVoyage
+              ? `${activeVoyage.summary}${liveVoyageEtaText ? ` (${liveVoyageEtaText})` : ""} — awaiting orbital visor telemetry…`
               : ""}
             prefill={(ln) => app.focusComposer(ln)}
           />
@@ -816,8 +921,58 @@
         <canvas bind:this={canvasEl} class="stage-canvas"></canvas>
 
         <div class="hud-hint">
-          WASD move · Shift sprint · Drag orbit · Scroll zoom · E / Click interact
+          {#if showOrbitalCruise3D}
+            Drag orbit · Scroll zoom
+          {:else}
+            WASD move · Shift sprint · Drag orbit · Scroll zoom · E / Click interact
+          {/if}
         </div>
+
+        {#if showOrbitalCruise3D}
+          <div class="orbital-transit-hud" role="status" aria-label="orbital transit view">
+            <div class="ot-left">
+              <span class="ot-badge" class:departing={isDepartingStation}>
+                {#if isDepartingStation}Clearing station{:else}Orbital cruise{/if}
+              </span>
+              <span class="ot-route">
+                → <strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
+                {#if activeVoyage && activeVoyage.legs > 0}
+                  <span class="ot-leg">Leg {activeVoyage.leg}/{activeVoyage.legs}</span>
+                {/if}
+                {#if liveVoyageEtaText}
+                  <span class="ot-eta">· {liveVoyageEtaText}</span>
+                {/if}
+              </span>
+              <div class="ot-progress-track">
+                <div class="ot-progress-fill" style="width: {liveVoyageProgressPct}%;"></div>
+              </div>
+            </div>
+            <div class="ot-actions">
+              <button
+                type="button"
+                class="qbtn"
+                onclick={() => app.tacsim.setOrbitalCruiseView(false)}
+              >
+                Bridge Interior
+              </button>
+              <button
+                type="button"
+                class="qbtn accent"
+                onclick={() => handleAction("ui:sit_helm")}
+              >
+                Bridge Visor
+              </button>
+            </div>
+          </div>
+        {:else if app.tacsim.isAboardShip && isUnderWay}
+          <button
+            type="button"
+            class="orbital-reenter-btn"
+            onclick={() => app.tacsim.setOrbitalCruiseView(true)}
+          >
+            Orbital Cruise View
+          </button>
+        {/if}
 
         {#if trackedQuest}
           {@const pillRecover = dockHoldReadiness?.tag === "[RECOVER RIG FIRST]"}
@@ -1569,5 +1724,116 @@
 
   .qhud-body .qhud-hold.recover {
     color: #fecaca;
+  }
+
+  .orbital-transit-hud {
+    position: absolute;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.7rem;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    padding: 0.5rem 0.85rem;
+    border-radius: 9px;
+    border: 1px solid rgb(72 196 255 / 45%);
+    background: rgb(6 14 26 / 88%);
+    backdrop-filter: blur(4px);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 50%);
+  }
+
+  .ot-left {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    min-width: 220px;
+    flex: 1 1 280px;
+  }
+
+  .ot-badge {
+    align-self: flex-start;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 0.06rem 0.45rem;
+    border-radius: 4px;
+    color: #9ceeff;
+    background: rgb(22 86 128 / 55%);
+    border: 1px solid rgb(82 204 255 / 55%);
+  }
+
+  .ot-badge.departing {
+    color: #bbf7d0;
+    background: rgb(12 88 54 / 62%);
+    border-color: #34d399;
+  }
+
+  .ot-route {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: #d9eeff;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .ot-leg {
+    color: #8eb5d4;
+    font-size: 0.72rem;
+  }
+
+  .ot-eta {
+    color: #fde68a;
+    font-weight: 600;
+  }
+
+  .ot-progress-track {
+    width: 100%;
+    max-width: 380px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgb(18 36 56 / 95%);
+    overflow: hidden;
+  }
+
+  .ot-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #22d3ee, #60a5fa);
+    transition: width 0.4s ease;
+  }
+
+  .ot-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.38rem;
+    flex: none;
+  }
+
+  .orbital-reenter-btn {
+    position: absolute;
+    left: 0.75rem;
+    bottom: 0.7rem;
+    z-index: 5;
+    padding: 0.28rem 0.72rem;
+    border-radius: 7px;
+    border: 1px solid #38bdf8;
+    background: rgb(8 26 44 / 90%);
+    color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 45%);
+  }
+
+  .orbital-reenter-btn:hover {
+    filter: brightness(1.15);
   }
 </style>

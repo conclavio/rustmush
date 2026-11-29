@@ -37,6 +37,7 @@ import {
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
+  formatOneClickAtomicBuyCommand,
   formatOneClickSellCommand,
   parseGoodsJson,
   PORT_TRADE_FEED,
@@ -98,6 +99,10 @@ export class TacsimPortStore {
   viewportHeightPx = $state<number>(380);
   /** Whether the pilot is currently seated in the Bridge Helm crash couch. */
   seatedAtBridgeHelm = $state<boolean>(false);
+  /** Whether the 3D viewport is showing exterior orbital departure / transit cruise. */
+  orbitalCruiseView = $state<boolean>(false);
+  /** Wall-clock timestamp (ms) when berth clamps released so the station recedes over ~10.5s. */
+  departureStartedAtMs = $state<number | null>(null);
 
   /** Active diegetic modal over the Scene screen. */
   activeModal = $state<TacsimModalKind>(null);
@@ -158,6 +163,7 @@ export class TacsimPortStore {
   #pendingQuote: PendingQuoteLatch | null = null;
   #awaitingAppendTradePage = false;
   #lastAutoTradeRefreshAt = 0;
+  #playerChoseBridgeInterior = false;
 
   constructor(hooks: TacsimTransportHooks) {
     this.#hooks = hooks;
@@ -281,6 +287,9 @@ export class TacsimPortStore {
 
   clear(): void {
     this.seatedAtBridgeHelm = false;
+    this.orbitalCruiseView = false;
+    this.departureStartedAtMs = null;
+    this.#playerChoseBridgeInterior = false;
     this.activeModal = null;
     this.focusedNpc = null;
     this.detailModal = null;
@@ -308,6 +317,8 @@ export class TacsimPortStore {
     this.#ensureSessionScope();
     const prevRoomId = this.roomView?.id ?? null;
     const wasAboard = this.isAboardShip;
+    const prevDocked = this.ambient.docked || this.ambient.settledPad;
+    const prevHasVoyage = this.trade.voyage !== null;
     this.roomView = view;
     this.roomRevision += 1;
     if (prevRoomId !== null && prevRoomId !== view.id) {
@@ -357,12 +368,24 @@ export class TacsimPortStore {
           this.#hooks.subscribePanel("space.cockpit");
         }
       }
+      const nowDocked = dec.docked || dec.settledPad;
+      const nowHasVoyage = !nowDocked || this.trade.voyage !== null;
+      this.#handleVoyageTransition(
+        prevDocked,
+        nowDocked,
+        prevHasVoyage || !prevDocked,
+        nowHasVoyage,
+        wasAboard,
+      );
       return;
     }
 
     // Otherwise Station / OOC room
     this.isAboardShip = false;
     this.seatedAtBridgeHelm = false;
+    this.orbitalCruiseView = false;
+    this.departureStartedAtMs = null;
+    this.#playerChoseBridgeInterior = false;
     this.serverShipCompartment = null;
 
     const { desiredPackId, entryId } = resolveStationPackAndEntry(view, dec, this.stationPack);
@@ -436,9 +459,16 @@ export class TacsimPortStore {
     const history = foldMarketHistoryLine(this.marketHistoryLines, line);
     if (history !== null) this.marketHistoryLines = history;
     const trimmed = line.trim();
+    const prevDocked = this.trade.hullDocked;
+    const prevHasVoyage = this.trade.voyage !== null;
     const uwMatch = /under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^.]+))?/i.exec(
       trimmed,
     );
+    const clrMatch = !uwMatch
+      ? /Clearance granted\.\s+.+?\s+is\s+under\s+way\s+for\s+([^.;]+?)(?:;\s*arrives\s+in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^.]+))?)?\.?$/i.exec(
+          trimmed,
+        )
+      : null;
     if (uwMatch) {
       const destination = (uwMatch[1] ?? "").trim();
       const leg = Number.parseInt(uwMatch[2] ?? "1", 10) || 1;
@@ -450,16 +480,64 @@ export class TacsimPortStore {
         hullDocked: false,
         voyage: {
           status: "under_way",
+          origin: this.trade.voyage?.origin ?? this.ambient.port ?? this.trade.hullPort ?? null,
           destination,
           leg,
           legs,
           etaIcDays,
           etaUtc,
+          etaRealSeconds: this.trade.voyage?.etaRealSeconds ?? null,
+          progressPermille: this.trade.voyage?.progressPermille ?? 0,
+          capturedAtMs: Date.now(),
           summary: `→ ${destination} (leg ${leg}/${legs}) · ETA ${etaIcDays}d${etaUtc ? ` (~${etaUtc})` : ""}`,
         },
       };
-    } else if (/:\s*(?:docked|settled)\s+at\s+/i.test(trimmed) && this.trade.voyage !== null) {
+      this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
+    } else if (clrMatch) {
+      const destination = (clrMatch[1] ?? "").trim();
+      const etaIcDays = (clrMatch[2] ?? "").trim();
+      const etaUtc = clrMatch[3] ? clrMatch[3].trim() : null;
+      this.trade = {
+        ...this.trade,
+        hullDocked: false,
+        voyage: {
+          status: "under_way",
+          origin: this.ambient.port ?? this.trade.hullPort ?? null,
+          destination,
+          leg: 1,
+          legs: 1,
+          etaIcDays,
+          etaUtc,
+          etaRealSeconds: null,
+          progressPermille: 0,
+          capturedAtMs: Date.now(),
+          summary: `→ ${destination}${etaIcDays ? ` · ETA ${etaIcDays}d` : ""}${etaUtc ? ` (~${etaUtc})` : ""}`,
+        },
+      };
+      this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
+    } else if (/berth clamps release/i.test(trimmed)) {
+      const dest = this.trade.voyage?.destination || this.selectedDestination || "Corridor";
+      this.trade = {
+        ...this.trade,
+        hullDocked: false,
+        voyage: this.trade.voyage ?? {
+          status: "departing",
+          origin: this.ambient.port ?? this.trade.hullPort ?? null,
+          destination: dest,
+          leg: 1,
+          legs: 1,
+          etaIcDays: "",
+          etaUtc: null,
+          etaRealSeconds: null,
+          progressPermille: 0,
+          capturedAtMs: Date.now(),
+          summary: `Departing → ${dest}`,
+        },
+      };
+      this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
+    } else if (/(?::\s*(?:docked|settled)\s+at\s+|\bdocks\s+at\s+)/i.test(trimmed) && this.trade.voyage !== null) {
       this.trade = { ...this.trade, hullDocked: true, voyage: null };
+      this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
     }
     if (this.activeModal !== null && trimmed.length > 0) {
       this.#pushModalLine(trimmed);
@@ -469,8 +547,22 @@ export class TacsimPortStore {
   observePortTrade(data: unknown): void {
     const append = this.#awaitingAppendTradePage;
     this.#awaitingAppendTradePage = false;
+    const prevHullId = this.trade.hullId;
+    const prevDocked = this.trade.hullDocked;
+    const prevHasVoyage = this.trade.voyage !== null;
     const updated = decodePortTradeFeed(data, this.goodsById, this.trade, append);
     this.trade = updated;
+    const nowHasVoyage = updated.voyage !== null;
+    if (nowHasVoyage !== prevHasVoyage || updated.hullDocked !== prevDocked) {
+      const hadKnownHullState = prevHullId !== null || this.roomRevision > 0;
+      this.#handleVoyageTransition(
+        prevDocked,
+        updated.hullDocked,
+        prevHasVoyage,
+        nowHasVoyage,
+        hadKnownHullState,
+      );
+    }
 
     const res = resolvePendingQuoteFromFeed(updated, this.#pendingQuote, Date.now());
     if (res.clearLatch) {
@@ -728,6 +820,7 @@ export class TacsimPortStore {
 
   sitAtBridgeHelm(): void {
     this.seatedAtBridgeHelm = true;
+    this.orbitalCruiseView = false;
     this.#hooks.sendCommand("+helm/station command");
     if (this.#hooks.hasPanel("space.cockpit")) {
       this.#hooks.subscribePanel("space.cockpit");
@@ -739,6 +832,45 @@ export class TacsimPortStore {
 
   standFromBridgeHelm(): void {
     this.seatedAtBridgeHelm = false;
+  }
+
+  setOrbitalCruiseView(enabled: boolean): void {
+    this.orbitalCruiseView = enabled;
+    this.#playerChoseBridgeInterior = !enabled;
+    if (enabled) {
+      this.seatedAtBridgeHelm = false;
+    }
+  }
+
+  #handleVoyageTransition(
+    wasDocked: boolean,
+    nowDocked: boolean,
+    hadVoyage: boolean,
+    hasVoyage: boolean,
+    allowDepartureCinematic: boolean,
+  ): void {
+    if (!this.isAboardShip) return;
+    const launched = allowDepartureCinematic && ((wasDocked && !nowDocked) || (!hadVoyage && hasVoyage));
+    const arrived = (hadVoyage && !hasVoyage) || (!wasDocked && nowDocked);
+
+    if (launched) {
+      this.#playerChoseBridgeInterior = false;
+      this.departureStartedAtMs = Date.now();
+      this.orbitalCruiseView = true;
+      this.seatedAtBridgeHelm = false;
+    } else if (arrived) {
+      this.#playerChoseBridgeInterior = false;
+      this.orbitalCruiseView = false;
+      this.departureStartedAtMs = null;
+    } else if (
+      hasVoyage &&
+      !nowDocked &&
+      !this.#playerChoseBridgeInterior &&
+      !this.orbitalCruiseView &&
+      !this.seatedAtBridgeHelm
+    ) {
+      this.orbitalCruiseView = true;
+    }
   }
 
   executeUiOrMushAction(action: string): void {
@@ -784,6 +916,15 @@ export class TacsimPortStore {
     this.#pendingQuote = started.latch;
     this.#pushModalLine(`> ${started.quoteCommand}`);
     this.#hooks.sendCommand(started.quoteCommand);
+    this.requestPortTrade();
+  }
+
+  buyListingAtomic(row: PortListingRow, qty: number): void {
+    const cmd = formatOneClickAtomicBuyCommand(row, qty);
+    if (!cmd) return;
+    this.#pushModalLine(`> ${cmd}`);
+    tacsimAudio.playMarketFillChime();
+    this.#hooks.sendCommand(cmd);
     this.requestPortTrade();
   }
 

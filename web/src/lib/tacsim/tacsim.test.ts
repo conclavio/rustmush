@@ -4385,4 +4385,141 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(store.trade.voyage?.etaUtc).toBe("21:15 UTC today");
     expect(sent).toHaveLength(0);
   });
+
+  it("Wave 159+ NPE: declutters Bridge visor, offers 1-click vendor atomic buy, and flips to 3D orbital departure/cruise view", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "space.holotank", "space.cockpit"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      hullName: "Drift Kestrel",
+      docked: true,
+      port: "Ceres Freeport",
+      settledPad: false,
+    };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport Exchange",
+      credits_minor: 2500000,
+      credits_text: "25000.00cr",
+      listings: [
+        {
+          id: 42,
+          side: "ask",
+          good: "tacsim:propellant",
+          item: "Propellant",
+          vendor: "Occator Water & Propellant",
+          venue: "ceres",
+          qty: 200,
+          unit: "t",
+          unit_price_minor: 4000,
+          unit_price_text: "40.00cr",
+        },
+      ],
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+      },
+    });
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, {
+      props: { app, onCmd: (c: string) => sent.push(c) },
+    });
+    await tick();
+
+    // 1. Bridge visor starts decluttered: Fire Beam hidden, Plan & Depart prominent
+    expect(screen.queryByRole("button", { name: /Fire Beam/i })).toBeNull();
+    const planBtn = screen.getByRole("button", { name: /Plan Stickney Yards/i });
+    const departBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
+    await fireEvent.click(planBtn);
+    await fireEvent.click(departBtn);
+    expect(sent).toContain("+ship/plan stickney");
+    expect(sent).toContain("+ship/undock stickney");
+
+    // Tactical toggle reveals weapon/thrust controls on demand
+    await fireEvent.click(screen.getByRole("button", { name: /Tactical ▸/i }));
+    await tick();
+    expect(screen.getByRole("button", { name: /Fire Beam/i })).toBeTruthy();
+
+    // 2. Direct vendor NPC modal offers atomic 1-click buy (+market/buy #42=70 go max=280000) & Open Shop
+    app.tacsim.openNpcModal({
+      id: "npc.rosalind",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator Water & Propellant desk.",
+      isNpc: true,
+    });
+    await tick();
+    const directBuyBtn = screen.getByRole("button", { name: /Buy 70 reaction mass \(2800\.00cr\)/i });
+    expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
+    await fireEvent.click(directBuyBtn);
+    await tick();
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=70 go max=280000"))).toBe(true);
+    app.tacsim.closeModal();
+
+    // 3. Departure flips automatically to 3D Orbital Departure & Cruise View with live real countdown
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          origin: "Ceres Freeport",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 2,
+          eta_ic_days: "14.2",
+          eta_utc: "18:30 UTC today",
+          eta_real_seconds: 3725,
+          progress_permille: 420,
+          summary: "→ Stickney Yards (leg 1/2) · ETA 14.2d (~18:30 UTC today)",
+        },
+      },
+    });
+    await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(true);
+    expect(app.tacsim.departureStartedAtMs).not.toBeNull();
+    const transitHud = screen.getByRole("status", { name: "orbital transit view" });
+    expect(transitHud.textContent).toMatch(/clearing station/i);
+    expect(transitHud.textContent).toContain("Stickney Yards");
+    expect(transitHud.textContent).toContain("01:02:05 real");
+
+    // 1-click return to Bridge Interior, then back to Orbital Cruise View
+    await fireEvent.click(screen.getByRole("button", { name: "Bridge Interior" }));
+    await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(false);
+    const reenterBtn = screen.getByRole("button", { name: "Orbital Cruise View" });
+    await fireEvent.click(reenterBtn);
+    await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(true);
+
+    deck.unmount();
+  });
 });

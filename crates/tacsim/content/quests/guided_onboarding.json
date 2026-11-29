@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.quests.guided_onboarding",
-    "version": 1,
+    "version": 2,
     "kind": "campaign_seed",
-    "digest": "ef76b1fe2ccf40a4fe5e3c70d823b045ebb2feee0a1bd801249fa7f6f8385c85",
+    "digest": "21cfcd7512b162253444f0c53f7ace515b0292bc6ec022a598525caea4d5fcb7",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
       { "id": "neighborhood.stickney_yards", "version": 4 }
@@ -96,37 +96,37 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 2/7 + Corridor readiness (+10 trust, +5 disposition with Ilse Oduya-Brandt)",
         "title": "Stock the Locker and Tanks",
-        "introduction": "A Dray cannot leave berth without crew provisions in the locker and propellant in the tanks. Visit the Co-op Chandlery to buy at least 10 days of provisions, then stop by the Exchange Hall to load at least 5 tonnes of propellant into your ship's tanks.",
+        "introduction": "A Dray cannot leave berth without enough provisions in the locker and propellant in the tanks for the full Ceres-to-Stickney crossing. Visit Dov Akintola at the Co-op Chandlery to load at least 30 days of provisions (300 cr), then visit the Exchange Hall to load at least 70 tonnes of propellant (2,800 cr) so your ship is fueled for departure at any orbital alignment.",
         "destination": "ceres",
         "checkpoints": [
           {
             "id": "buy_provisions",
-            "title": "Buy at least 10 provisions at Ceres Co-op Chandlery",
+            "title": "Buy at least 30 provisions at Ceres Co-op Chandlery",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c08_chandlery",
-            "instructions": "Go to the Co-op Chandlery (room.c08_chandlery). Run +market/list to find provisions, request a quote with +market/quote <listing>=10, and confirm with +market/accept. Then verify with +quest/check Ilse.",
+            "instructions": "Go to the Co-op Chandlery (room.c08_chandlery). Interact with Dov Akintola or the Chandlery terminal to buy 30 provisions in one click (or run +market/buy provisions 30 go). Then verify with +quest/check Ilse.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
               "commodity": "provisions",
-              "quantity": 10
+              "quantity": 30
             }
           },
           {
             "id": "buy_propellant",
-            "title": "Buy at least 5 tonnes of propellant at Ceres Exchange Hall",
+            "title": "Buy at least 70 tonnes of propellant at Ceres Exchange Hall",
             "room_pack": "neighborhood.ceres_freeport",
             "room_entry": "room.c07_exchange",
-            "instructions": "Go to the Exchange Hall (room.c07_exchange). Run +market/list to find propellant, request a quote with +market/quote <listing>=5, and confirm with +market/accept. Verify with +quest/check Ilse, then return to Ilse at the Registry & Co-op Desk for +quest/finish Ilse.",
+            "instructions": "Go to the Exchange Hall (room.c07_exchange). Interact with the Exchange vendor or terminal to buy 70 tonnes of propellant in one click (or run +market/buy propellant 70 go). Verify with +quest/check Ilse, then return to Ilse at the Registry & Co-op Desk for +quest/finish Ilse.",
             "objective": {
               "kind": "market_purchase",
               "market": "ceres",
               "commodity": "propellant",
-              "quantity": 5
+              "quantity": 70
             }
           }
         ],
-        "completion": "Provisions are stowed and your reaction mass tanks are topped off. Your Dray is ready for its first commercial run down the corridor."
+        "completion": "Provisions are stowed and your reaction mass tanks are fueled for the full crossing. Your Dray is ready for its first profitable corridor run."
       }
     },
     "quest.guide_03_metals_delivery": {
@@ -146,21 +146,21 @@
         "allow_restart": true,
         "reward_summary": "Guided Tour Step 3/7 + Stickney trade contact (+10 trust, +5 disposition with Jonas Achterberg-Nkemelu)",
         "title": "Metals Down the Corridor",
-        "introduction": "Time to fly your first freight haul. Buy at least 5 tonnes of metals at Ceres Exchange Hall, check your burn plan with +ship/plan stickney, fly to Stickney Yards at Phobos, and sell those metals to Kasei's bid at the Receiving Counter. Report to Jonas Achterberg-Nkemelu there when the sale settles.",
+        "introduction": "Time to fly your first profitable freight haul. Buy at least 60 tonnes of metals at Ceres Exchange Hall (12,000 cr; sells at Stickney for 16,800 cr so you clear a solid profit even after fuel and the Co-op lay). Board your Dray at the Berth Gallery, check your plan (+ship/plan stickney), depart for Stickney Yards, sell those metals to Kasei's bid at the Receiving Counter, and report to Jonas Achterberg-Nkemelu.",
         "destination": "ceres",
         "checkpoints": [
           {
             "id": "deliver_metals",
-            "title": "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+            "title": "Buy 60 tonnes of metals at Ceres and deliver them to Stickney Yards",
             "room_pack": "neighborhood.stickney_yards",
             "room_entry": "room.p07_receiving",
-            "instructions": "At Ceres Exchange Hall, buy at least 5 tonnes of metals (+market/list, +market/quote, +market/accept). Check +ship/plan stickney to confirm fuel and provisions, board your ship at the Berth Gallery, and launch with +ship/undock stickney. After docking at Stickney Yards, go to the Receiving Counter (room.p07_receiving), sell at least 5 tonnes of metals (+market/sell), verify with +quest/check Jonas, and turn in with +quest/finish Jonas.",
+            "instructions": "At Ceres Exchange Hall, interact with the Exchange vendor or terminal to buy at least 60 tonnes of metals (or run +market/buy metals 60 go). Board your ship at the Berth Gallery, sit at the Bridge Helm, confirm your route (+ship/plan stickney), and launch (+ship/undock stickney). After docking at Stickney Yards, go to the Receiving Counter (room.p07_receiving), sell at least 60 tonnes of metals (+market/sell), verify with +quest/check Jonas, and turn in with +quest/finish Jonas.",
             "objective": {
               "kind": "trade",
               "origin": "ceres",
               "destination": "stickney",
               "commodity": "metals",
-              "quantity": 5
+              "quantity": 60
             }
           }
         ],

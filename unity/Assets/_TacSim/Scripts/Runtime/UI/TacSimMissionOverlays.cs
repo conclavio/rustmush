@@ -99,6 +99,14 @@ namespace TacSim.UI
 
         // Slice 2: Orbital Ops Bar (Mining + Space Tactical) & Doc 49 (`CC.9`) Fire-Control Card
         private GameObject _orbitalOpsBar;
+        private Image _orbitalOpsBarBg;
+        private RectTransform _orbitalOpsBarRt;
+        private GameObject _zeroGMiningRow;
+        private GameObject _navalTacticalRow;
+        public bool IsOpsDrawerExpanded { get; private set; }
+        public bool IsZeroGMiningRowVisible => _zeroGMiningRow != null && _zeroGMiningRow.activeSelf;
+        public bool IsNavalTacticalRowVisible => _navalTacticalRow != null && _navalTacticalRow.activeSelf;
+        public event Action<bool> OnOpsDrawerToggled;
         private GameObject _orbitalQuestStrip;
         private Image _orbitalQuestStripImg;
         private Image _orbitalQuestAccentImg;
@@ -637,16 +645,81 @@ namespace TacSim.UI
                 _advanceBtnLabel.text = !string.IsNullOrEmpty(spot) ? $"SQUAD: ADV [{spot}]" : "SQUAD: ADVANCE";
         }
 
+        public void SetOpsDrawerExpanded(bool expanded)
+        {
+            if (IsOpsDrawerExpanded == expanded) return;
+            IsOpsDrawerExpanded = expanded;
+            RefreshOrbitalOpsVisibility();
+            OnOpsDrawerToggled?.Invoke(IsOpsDrawerExpanded);
+        }
+
+        public void ToggleOpsDrawer()
+        {
+            SetOpsDrawerExpanded(!IsOpsDrawerExpanded);
+        }
+
         public void SetHelmSeatedVisible(bool seatedAtHelm)
         {
             _seatedAtHelm = seatedAtHelm;
-            bool showHelm = seatedAtHelm &&
-                            (_surface == null || !_surface.IsExcursionActive) &&
-                            (_arena == null || !_arena.IsArenaActive);
-            if (_orbitalOpsBar != null)
-                _orbitalOpsBar.SetActive(showHelm);
+            if (!seatedAtHelm)
+                IsOpsDrawerExpanded = false;
+            RefreshOrbitalOpsVisibility();
             RefreshOrbitalQuestStrip();
             RefreshSpaceFireCard();
+        }
+
+        /// <summary>
+        /// Declutters the Bridge HUD for commercial/new-player flight by hiding the 8-button Zero-G
+        /// Mining row and 9-button Naval Combat row when no rocks, weapons, or hostile contacts are
+        /// active unless the pilot explicitly opens the OPS / TAC drawer.
+        /// </summary>
+        public void RefreshOrbitalOpsVisibility()
+        {
+            bool showHelm = _seatedAtHelm &&
+                            (_surface == null || !_surface.IsExcursionActive) &&
+                            (_arena == null || !_arena.IsArenaActive);
+            if (_orbitalOpsBar == null) return;
+            _orbitalOpsBar.SetActive(showHelm);
+            if (!showHelm) return;
+
+            bool hasRock = false;
+            bool hasHostile = false;
+            if (_space != null)
+            {
+                if (_space.HasClusterMiningTelemetry || !string.IsNullOrEmpty(_space.SelectedRockId))
+                    hasRock = true;
+                var blips = _space.RadarBlips;
+                if (blips != null)
+                {
+                    for (int i = 0; i < blips.Count; i++)
+                    {
+                        if (blips[i].IsRock) hasRock = true;
+                        if (blips[i].IsHostile || blips[i].IsTorpedo) hasHostile = true;
+                    }
+                }
+            }
+            bool hasWeaponsOrLock = _space != null &&
+                                    ((_space.FireMounts != null && _space.FireMounts.Count > 0) ||
+                                     (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)) ||
+                                     hasHostile);
+
+            bool showMining = IsOpsDrawerExpanded || hasRock;
+            bool showTac = IsOpsDrawerExpanded || hasWeaponsOrLock;
+
+            if (_zeroGMiningRow != null) _zeroGMiningRow.SetActive(showMining);
+            if (_navalTacticalRow != null) _navalTacticalRow.SetActive(showTac);
+
+            bool anyOpsRow = showMining || showTac;
+            if (_orbitalOpsBarBg != null)
+                _orbitalOpsBarBg.color = anyOpsRow ? new Color(0.03f, 0.08f, 0.14f, 0.92f) : Color.clear;
+            if (_orbitalOpsBarRt != null)
+            {
+                // Keep exact horizontal anchor (`452..-16`) and collapse vertical height cleanly when
+                // docked/unarmed so `_orbitalQuestStrip` docks directly above the Flight Deck bar.
+                float topY = anyOpsRow ? 204f : 124f;
+                _orbitalOpsBarRt.offsetMin = new Vector2(452f, 124f);
+                _orbitalOpsBarRt.offsetMax = new Vector2(-16f, topY);
+            }
         }
 
         public void UpdateOrbitalTargetReadout(
@@ -675,6 +748,7 @@ namespace TacSim.UI
                     : string.Empty;
                 _orbitalTargetLabel.text = $"ROCK: <b>{r}</b>{rState} | LOCK: <b>{c}</b>{bandTag}";
             }
+            RefreshOrbitalOpsVisibility();
             RefreshSpaceFireCard();
         }
 
@@ -684,8 +758,11 @@ namespace TacSim.UI
         {
             // Anchored strictly right of CommsDrawer (`x = 452..-16`) so zero overlap at 1920x1080 or narrow viewports.
             _orbitalOpsBar = CreatePanel(parent, "OrbitalMiningAndTacBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 124f), new Vector2(-16f, 204f), new Color(0.03f, 0.08f, 0.14f, 0.92f));
+            _orbitalOpsBarBg = _orbitalOpsBar.GetComponent<Image>();
+            _orbitalOpsBarRt = _orbitalOpsBar.GetComponent<RectTransform>();
 
             var rowMine = CreatePanel(_orbitalOpsBar.transform, "ZeroGMiningRow", new Vector2(0f, 0.5f), new Vector2(1f, 1f), new Vector2(8f, 2f), new Vector2(-8f, -4f), Color.clear);
+            _zeroGMiningRow = rowMine;
             var mHlg = rowMine.AddComponent<HorizontalLayoutGroup>();
             mHlg.spacing = 5f; mHlg.childControlWidth = true; mHlg.childControlHeight = true; mHlg.childForceExpandWidth = true;
 
@@ -702,6 +779,7 @@ namespace TacSim.UI
             CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
 
             var rowTac = CreatePanel(_orbitalOpsBar.transform, "NavalTacticalRow", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(8f, 4f), new Vector2(-8f, -2f), Color.clear);
+            _navalTacticalRow = rowTac;
             var tHlg = rowTac.AddComponent<HorizontalLayoutGroup>();
             tHlg.spacing = 4f; tHlg.childControlWidth = true; tHlg.childControlHeight = true; tHlg.childForceExpandWidth = true;
 

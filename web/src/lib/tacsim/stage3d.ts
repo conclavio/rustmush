@@ -471,12 +471,28 @@ export class TacsimStage3D {
 
   private readonly stationRoot = new THREE.Group();
   private readonly shipRoot = new THREE.Group();
+  private readonly orbitalRoot = new THREE.Group();
   private readonly actorsRoot = new THREE.Group();
   private readonly questWayfinderRoot = new THREE.Group();
   private questWayfinderSig = "";
   private questWayfinderTargetRoom: string | null = null;
   private questWayfinderHopCount = 0;
   private readonly shipOrigin = new THREE.Vector3(0, 160, 0);
+  private readonly orbitalOrigin = new THREE.Vector3(0, 340, 0);
+  private orbitalStageBuilt = false;
+  private orbitalModeActive = false;
+  private orbitalDepartureStartedAtMs: number | null = null;
+  private orbitalShipGroup: THREE.Group | null = null;
+  private orbitalPlumeMesh: THREE.Mesh | null = null;
+  private orbitalStationGroup: THREE.Group | null = null;
+  private orbitalStationRing: THREE.Group | null = null;
+  private orbitalGlobe: THREE.Mesh | null = null;
+  private readonly orbitalRocks: THREE.Mesh[] = [];
+  private orbitalCamYawRad = 0.72;
+  private orbitalCamPitchRad = 0.28;
+  private orbitalCamDist = 26;
+  private orbitalClockSec = 0;
+  private readonly interiorFog = new THREE.FogExp2(0x070b13, 0.0055);
 
   private readonly playerGroup = new THREE.Group();
   private playerLeftLeg!: THREE.Object3D;
@@ -591,7 +607,7 @@ export class TacsimStage3D {
     this.sharedPoolMats.add(this.cargoCrateMat);
 
     this.scene.background = new THREE.Color(0x06090f);
-    this.scene.fog = new THREE.FogExp2(0x070b13, 0.0055);
+    this.scene.fog = this.interiorFog;
 
     const amb = new THREE.AmbientLight(0x8aa4c4, 1.05);
     this.scene.add(amb);
@@ -600,11 +616,15 @@ export class TacsimStage3D {
 
     this.stationRoot.name = "StationWorld";
     this.shipRoot.name = "ShipInterior";
+    this.orbitalRoot.name = "OrbitalTransitStage";
     this.questWayfinderRoot.name = "QuestWayfinder3D";
     this.shipRoot.position.copy(this.shipOrigin);
     this.shipRoot.visible = false;
+    this.orbitalRoot.position.copy(this.orbitalOrigin);
+    this.orbitalRoot.visible = false;
     this.scene.add(this.stationRoot);
     this.scene.add(this.shipRoot);
+    this.scene.add(this.orbitalRoot);
     this.scene.add(this.actorsRoot);
     this.scene.add(this.questWayfinderRoot);
 
@@ -652,6 +672,7 @@ export class TacsimStage3D {
     this.clearAndDisposeGroup(this.questWayfinderRoot);
     this.clearAndDisposeGroup(this.stationRoot);
     this.clearAndDisposeGroup(this.shipRoot);
+    this.clearAndDisposeGroup(this.orbitalRoot);
     this.clearAndDisposeGroup(this.playerGroup);
     this.cargoCrateGeo.dispose();
     this.cargoCrateMat.dispose();
@@ -830,6 +851,11 @@ export class TacsimStage3D {
     questShipCompartment?: string | null;
     stowageCargoKg: number;
     holotankData: unknown;
+    orbitalMode?: {
+      active: boolean;
+      departureStartedAtMs: number | null;
+      destination: string | null;
+    };
   }): void {
     const {
       stationPack,
@@ -850,6 +876,7 @@ export class TacsimStage3D {
       questShipCompartment,
       stowageCargoKg,
       holotankData,
+      orbitalMode,
     } = params;
 
     const prevPackId = this.activeStationPack?.packId ?? null;
@@ -893,9 +920,35 @@ export class TacsimStage3D {
       this.activeShipTemplate = shipTemplate;
     }
 
+    const wantOrbital = Boolean(isAboardShip && orbitalMode?.active);
+    const orbitalChanged = wantOrbital !== this.orbitalModeActive;
+    this.orbitalModeActive = wantOrbital;
+    this.orbitalDepartureStartedAtMs = orbitalMode?.departureStartedAtMs ?? null;
+    if (wantOrbital && !this.orbitalStageBuilt) {
+      this.buildOrbitalTransitStage();
+    }
+    if (orbitalChanged) {
+      this.scene.fog = wantOrbital ? null : this.interiorFog;
+      this.camera.far = wantOrbital ? 1400 : 450;
+      this.camera.updateProjectionMatrix();
+      if (wantOrbital) {
+        this.orbitalCamYawRad = 0.72;
+        this.orbitalCamPitchRad = 0.26;
+        this.orbitalCamDist = 26;
+        if (this.focusedInteractable) {
+          this.focusedInteractable = null;
+          this.cb.onFocusedPromptChanged(null);
+        }
+      }
+    }
+
     this.isAboardShip = isAboardShip;
-    this.stationRoot.visible = !isAboardShip;
-    this.shipRoot.visible = isAboardShip;
+    this.orbitalRoot.visible = wantOrbital;
+    this.stationRoot.visible = !wantOrbital && !isAboardShip;
+    this.shipRoot.visible = !wantOrbital && isAboardShip;
+    this.actorsRoot.visible = !wantOrbital;
+    this.playerGroup.visible = !wantOrbital;
+    this.questWayfinderRoot.visible = !wantOrbital;
 
     const nowMs = performance.now();
     const roomEventArrived =
@@ -2927,6 +2980,238 @@ export class TacsimStage3D {
 
   // -- Frame Loop, Movement, Collision & Sync -------------------------------
 
+  private buildOrbitalTransitStage(): void {
+    this.orbitalStageBuilt = true;
+    this.orbitalRocks.length = 0;
+
+    // 1. Directional starlight for crisp exterior ship shading
+    const sun = new THREE.DirectionalLight(0xfff4e0, 2.1);
+    sun.position.set(140, 80, -110);
+    this.orbitalRoot.add(sun);
+
+    // 2. Sculpted Dray freighter exterior hull + glowing cyan fusion plume
+    const ship = new THREE.Group();
+    ship.name = "OrbitalPlayerShip";
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x7b8590, roughness: 0.48, metalness: 0.56 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x35404d, roughness: 0.52, metalness: 0.64 });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0xd98a2b,
+      emissive: 0x5c3008,
+      roughness: 0.42,
+      metalness: 0.35,
+    });
+    const navCyanMat = new THREE.MeshBasicMaterial({ color: 0x52e0ff });
+    const navRedMat = new THREE.MeshBasicMaterial({ color: 0xff5a52 });
+
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 16.5), hullMat);
+    ship.add(spine);
+    const bow = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.0, 4.2), trimMat);
+    bow.position.set(0, -0.1, 9.8);
+    ship.add(bow);
+    const bridgeDome = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.35, 3.8), trimMat);
+    bridgeDome.position.set(0, 1.85, 5.2);
+    ship.add(bridgeDome);
+    const visorGlow = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.38, 0.35), navCyanMat);
+    visorGlow.position.set(0, 2.02, 7.12);
+    ship.add(visorGlow);
+
+    // 4 flank cargo pods
+    for (const sx of [-2.45, 2.45]) {
+      for (const sz of [-2.2, 2.8]) {
+        const pod = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.1, 4.1), accentMat);
+        pod.position.set(sx, -0.15, sz);
+        ship.add(pod);
+      }
+    }
+    // Engine housing + bell
+    const engBlock = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.7, 3.2), trimMat);
+    engBlock.position.set(0, 0, -9.2);
+    ship.add(engBlock);
+    const bell = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.45, 2.1, 14), trimMat);
+    bell.rotation.x = Math.PI * 0.5;
+    bell.position.set(0, 0, -11.4);
+    ship.add(bell);
+
+    // Wingtip nav strobes
+    const portLight = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), navRedMat);
+    portLight.position.set(-3.45, 0.5, 4.5);
+    ship.add(portLight);
+    const stbdLight = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), navCyanMat);
+    stbdLight.position.set(3.45, 0.5, 4.5);
+    ship.add(stbdLight);
+
+    // Animated fusion drive plume
+    const plumeGeo = new THREE.ConeGeometry(1.35, 8.6, 14, 1, true);
+    const plumeMat = new THREE.MeshBasicMaterial({
+      color: 0x48ccff,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const plume = new THREE.Mesh(plumeGeo, plumeMat);
+    plume.rotation.x = -Math.PI * 0.5;
+    plume.position.set(0, 0, -16.6);
+    ship.add(plume);
+    this.orbitalPlumeMesh = plume;
+
+    this.orbitalShipGroup = ship;
+    this.orbitalRoot.add(ship);
+
+    // 3. Receding Departure Station Berth & Centrifugal Ring
+    const station = new THREE.Group();
+    station.name = "DepartureStationComplex";
+    const stHull = new THREE.MeshStandardMaterial({ color: 0x435061, roughness: 0.55, metalness: 0.52 });
+    const stTruss = new THREE.MeshStandardMaterial({ color: 0x2a3340, roughness: 0.6, metalness: 0.6 });
+    const stAmber = new THREE.MeshBasicMaterial({ color: 0xffb338 });
+    const stCyan = new THREE.MeshBasicMaterial({ color: 0x45d6ff });
+
+    const hub = new THREE.Mesh(new THREE.BoxGeometry(9.5, 9.5, 28), stHull);
+    station.add(hub);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(9.5, 2.2, 3.2), stTruss);
+    arm.position.set(8.0, 0.8, 4.0);
+    station.add(arm);
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 3.4, 3.8), stCyan);
+    collar.position.set(13.0, 0.8, 4.0);
+    station.add(collar);
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), stAmber);
+    beacon.position.set(13.4, 2.9, 4.0);
+    station.add(beacon);
+
+    const ring = new THREE.Group();
+    ring.position.set(0, 0, -6.5);
+    const ringRadius = 17.5;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(4.8, 13.5, 5.8), stHull);
+      seg.position.set(Math.cos(ang) * ringRadius, Math.sin(ang) * ringRadius, 0);
+      seg.rotation.z = ang;
+      ring.add(seg);
+      if (i % 2 === 0) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(ringRadius - 3.5, 1.5, 1.8), stTruss);
+        spoke.position.set(Math.cos(ang) * ringRadius * 0.5, Math.sin(ang) * ringRadius * 0.5, 0);
+        spoke.rotation.z = ang;
+        ring.add(spoke);
+      }
+    }
+    station.add(ring);
+    station.position.set(-18, -2.5, -10);
+    station.visible = false;
+    this.orbitalStationGroup = station;
+    this.orbitalStationRing = ring;
+    this.orbitalRoot.add(station);
+
+    // 4. Distant Planet Globe + Starfield + Drifting Belt Rocks
+    const globe = new THREE.Mesh(
+      new THREE.SphereGeometry(72, 24, 18),
+      new THREE.MeshStandardMaterial({ color: 0x5c5852, roughness: 0.88, metalness: 0.08 }),
+    );
+    globe.position.set(130, -45, 290);
+    this.orbitalGlobe = globe;
+    this.orbitalRoot.add(globe);
+
+    const starCount = 320;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const theta = ((i * 73.13) % 360) * (Math.PI / 180);
+      const phi = Math.acos(1 - 2 * (((i * 29.37) % 100) / 100));
+      const r = 460 + (i % 5) * 35;
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    const stars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0xdbeeff, size: 1.8, sizeAttenuation: true }),
+    );
+    this.orbitalRoot.add(stars);
+
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x4b4640, roughness: 0.9, metalness: 0.1 });
+    for (let i = 0; i < 8; i++) {
+      const ang = i * 0.785;
+      const dist = 78 + (i % 3) * 32;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6 + (i % 4) * 1.1, 0), rockMat);
+      rock.position.set(Math.cos(ang) * dist, ((i % 5) - 2) * 11, ((i * 55) % 280) - 120);
+      this.orbitalRoot.add(rock);
+      this.orbitalRocks.push(rock);
+    }
+  }
+
+  private stepOrbitalTransit(dt: number): void {
+    this.orbitalClockSec += dt;
+
+    const depStart = this.orbitalDepartureStartedAtMs;
+    const elapsedDepSec = depStart !== null ? Math.max(0, (Date.now() - depStart) / 1000) : 999;
+    const isDeparting = depStart !== null && elapsedDepSec < 10.5;
+    const depProg = isDeparting ? Math.min(1, elapsedDepSec / 10.5) : 1;
+
+    if (this.orbitalStationGroup) {
+      if (isDeparting) {
+        const ease = depProg * depProg * (1.25 - 0.25 * depProg);
+        this.orbitalStationGroup.visible = true;
+        this.orbitalStationGroup.position.set(
+          -18 + (-72) * ease,
+          -2.5 + (-18) * ease,
+          -10 + (-300) * ease,
+        );
+        if (this.orbitalStationRing) {
+          this.orbitalStationRing.rotation.z += dt * 0.24;
+        }
+      } else {
+        this.orbitalStationGroup.visible = false;
+      }
+    }
+
+    if (this.orbitalShipGroup) {
+      if (isDeparting) {
+        const vib = (1 - depProg * 0.65) * 0.06;
+        this.orbitalShipGroup.position.set(
+          Math.sin(this.orbitalClockSec * 22) * vib,
+          Math.cos(this.orbitalClockSec * 18) * vib,
+          0,
+        );
+      } else {
+        this.orbitalShipGroup.position.set(0, Math.sin(this.orbitalClockSec * 0.65) * 0.24, 0);
+      }
+    }
+
+    if (this.orbitalPlumeMesh) {
+      const baseScale = isDeparting ? 1.28 + depProg * 0.22 : 0.92;
+      const pulse = baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * 0.09;
+      this.orbitalPlumeMesh.scale.set(pulse, pulse * (isDeparting ? 1.35 : 1.0), pulse);
+    }
+
+    if (this.orbitalGlobe) {
+      this.orbitalGlobe.rotation.y += dt * 0.025;
+    }
+
+    for (let i = 0; i < this.orbitalRocks.length; i++) {
+      const rk = this.orbitalRocks[i]!;
+      rk.position.z -= dt * (11 + (i % 3) * 4);
+      if (rk.position.z < -160) rk.position.z = 180;
+      rk.rotation.y += dt * (0.25 + (i % 3) * 0.12);
+    }
+
+    // Gentle auto-orbit camera around ship (immediately yields when player drags)
+    if (!this.rmbOrbiting) {
+      this.orbitalCamYawRad = (this.orbitalCamYawRad + dt * 0.065) % (Math.PI * 2);
+    }
+    const target = this.tmpVecA.copy(this.orbitalOrigin);
+    if (this.orbitalShipGroup) {
+      target.add(this.orbitalShipGroup.position);
+    }
+    const hDist = Math.cos(this.orbitalCamPitchRad) * this.orbitalCamDist;
+    const vDist = Math.sin(this.orbitalCamPitchRad) * this.orbitalCamDist;
+    this.camera.position.set(
+      target.x + Math.sin(this.orbitalCamYawRad) * hDist,
+      target.y + vDist + 1.8,
+      target.z - Math.cos(this.orbitalCamYawRad) * hDist,
+    );
+    this.camera.lookAt(target);
+  }
+
   private readonly onFrame = (nowMs: number): void => {
     if (this.disposed || this.contextLost) {
       this.rafId = 0;
@@ -2936,14 +3221,18 @@ export class TacsimStage3D {
     const dt = Math.min(0.08, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
-    this.stepPlayerLocomotion(dt);
-    this.stepActors(dt);
-    if (this.holotankContactsGroup) {
-      this.holotankContactsGroup.rotation.y += dt * 0.28;
+    if (this.orbitalModeActive) {
+      this.stepOrbitalTransit(dt);
+    } else {
+      this.stepPlayerLocomotion(dt);
+      this.stepActors(dt);
+      if (this.holotankContactsGroup) {
+        this.holotankContactsGroup.rotation.y += dt * 0.28;
+      }
+      this.updateCameraTransform();
+      this.updateFocusedInteractable();
+      this.sync3DPositionWithServer(nowMs);
     }
-    this.updateCameraTransform();
-    this.updateFocusedInteractable();
-    this.sync3DPositionWithServer(nowMs);
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -3278,6 +3567,13 @@ export class TacsimStage3D {
       return;
     }
     if (ev.button === 0) {
+      if (this.orbitalModeActive) {
+        this.rmbOrbiting = true;
+        this.lastPointerX = ev.clientX;
+        this.lastPointerY = ev.clientY;
+        this.canvas.setPointerCapture?.(ev.pointerId);
+        return;
+      }
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const ndc = new THREE.Vector2(
@@ -3317,8 +3613,13 @@ export class TacsimStage3D {
     const dy = ev.clientY - this.lastPointerY;
     this.lastPointerX = ev.clientX;
     this.lastPointerY = ev.clientY;
-    this.camYawRad -= dx * 0.0065;
-    this.camPitchRad = Math.max(0.08, Math.min(1.18, this.camPitchRad + dy * 0.0055));
+    if (this.orbitalModeActive) {
+      this.orbitalCamYawRad += dx * 0.0065;
+      this.orbitalCamPitchRad = Math.max(-0.85, Math.min(1.15, this.orbitalCamPitchRad + dy * 0.0055));
+    } else {
+      this.camYawRad -= dx * 0.0065;
+      this.camPitchRad = Math.max(0.08, Math.min(1.18, this.camPitchRad + dy * 0.0055));
+    }
   };
 
   private readonly onPointerUp = (ev: PointerEvent): void => {
@@ -3331,7 +3632,11 @@ export class TacsimStage3D {
   private readonly onWheel = (ev: WheelEvent): void => {
     if (!this.supported || this.contextLost || this.cb.isUiBlockingInput()) return;
     ev.preventDefault();
-    this.camDist = Math.max(2.4, Math.min(11.5, this.camDist + Math.sign(ev.deltaY) * 0.55));
+    if (this.orbitalModeActive) {
+      this.orbitalCamDist = Math.max(12, Math.min(72, this.orbitalCamDist + Math.sign(ev.deltaY) * 2.2));
+    } else {
+      this.camDist = Math.max(2.4, Math.min(11.5, this.camDist + Math.sign(ev.deltaY) * 0.55));
+    }
   };
 
   private readonly onContextMenu = (ev: MouseEvent): void => {
