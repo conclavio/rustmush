@@ -408,6 +408,10 @@ namespace TacSim.UI
         private Text _exchangeQuestQtyBtnLbl;
         private Button _exchangeSailJumpBtn;
         private Text _exchangeSailJumpBtnLbl;
+        private Button _exchangeRefitClearBtn;
+        private Text _exchangeRefitClearBtnLbl;
+        private MarketListingRow _exchangeRefitClearRow;
+        private int _exchangeRefitClearQty;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
         private ExchangeQuestJumpMode _exchangeJumpMode;
         private string _exchangeTurnInCmd = string.Empty;
@@ -440,6 +444,14 @@ namespace TacSim.UI
         public Color ExchangeQuestBannerColorSnapshot => _exchangeQuestBannerImg != null ? _exchangeQuestBannerImg.color : Color.clear;
         public bool IsExchangeSailJumpVisible => _exchangeSailJumpBtn != null && _exchangeSailJumpBtn.gameObject.activeSelf;
         public string ExchangeSailJumpLabelSnapshot => _exchangeSailJumpBtnLbl != null ? _exchangeSailJumpBtnLbl.text : string.Empty;
+        public bool IsExchangeRefitClearVisible => _exchangeRefitClearBtn != null && _exchangeRefitClearBtn.gameObject.activeSelf;
+        public string ExchangeRefitClearLabelSnapshot => _exchangeRefitClearBtnLbl != null ? _exchangeRefitClearBtnLbl.text : string.Empty;
+        public bool TriggerExchangeRefitClearForTests()
+        {
+            if (_exchangeRefitClearRow == null || _exchangeRefitClearQty <= 0) return false;
+            OnMarketSellRequested?.Invoke(_exchangeRefitClearRow, _exchangeRefitClearQty, false);
+            return true;
+        }
         public bool IsSailingQuestBannerVisible => _sailingQuestBanner != null && _sailingQuestBanner.activeSelf;
         public string SailingQuestBannerText => _sailingQuestBannerText != null ? _sailingQuestBannerText.text : string.Empty;
         public string SailingPreflightSummarySnapshot { get; private set; } = string.Empty;
@@ -1440,6 +1452,15 @@ namespace TacSim.UI
             _exchangeQuestQtyBtn = CreateButton(_exchangeQuestBanner.transform, "SET QUEST QTY", new Color(0.64f, 0.46f, 0.12f), () => ApplyQuestTradeQuantity());
             SetRect(_exchangeQuestQtyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-168f, 3f), new Vector2(-6f, -3f));
             _exchangeQuestQtyBtnLbl = _exchangeQuestQtyBtn.GetComponentInChildren<Text>();
+            _exchangeRefitClearBtn = CreateButton(_exchangeQuestBanner.transform, "SELL LEFTOVER", new Color(0.56f, 0.34f, 0.10f), () =>
+            {
+                if (_exchangeRefitClearRow != null && _exchangeRefitClearQty > 0)
+                    OnMarketSellRequested?.Invoke(_exchangeRefitClearRow, _exchangeRefitClearQty, false);
+            });
+            SetRect(_exchangeRefitClearBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-236f, 3f), new Vector2(-6f, -3f));
+            _exchangeRefitClearBtnLbl = _exchangeRefitClearBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeRefitClearBtn);
+            _exchangeRefitClearBtn.gameObject.SetActive(false);
             _exchangeQuestBanner.SetActive(false);
 
             var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(0f, -46f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
@@ -4745,6 +4766,10 @@ namespace TacSim.UI
             _exchangeJumpMode = ExchangeQuestJumpMode.Sail;
             _exchangeTurnInCmd = string.Empty;
             _exchangeWayfinderRoomEntry = string.Empty;
+            _exchangeRefitClearRow = null;
+            _exchangeRefitClearQty = 0;
+            if (_exchangeRefitClearBtn != null)
+                _exchangeRefitClearBtn.gameObject.SetActive(false);
             Color exchangeBannerBg = new Color(0.24f, 0.18f, 0.05f, 0.96f);
             Color exchangeJumpBtnBg = new Color(0.14f, 0.50f, 0.32f);
             if (_exchangeQuestBanner != null)
@@ -4872,10 +4897,36 @@ namespace TacSim.UI
                     }
                     if (showRefitJump && _exchangeSailJumpBtnLbl != null)
                         _exchangeSailJumpBtnLbl.text = "WORKS & REFIT";
+                    if (!refitReadiness.Ready && _boundTradeState != null && _exchangeRefitClearBtn != null)
+                    {
+                        for (int bIdx = 0; bIdx < _boundTradeState.Listings.Count; bIdx++)
+                        {
+                            var cand = _boundTradeState.Listings[bIdx];
+                            if (!IsRefitClearBid(cand, refitReadiness) || !cand.IsFunded || cand.Quantity <= 0)
+                                continue;
+                            bool isProvBid = (cand.GoodCode ?? string.Empty).IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                             (cand.ItemName ?? string.Empty).IndexOf("provisions", StringComparison.OrdinalIgnoreCase) >= 0;
+                            int heldLeftover = isProvBid
+                                ? _boundTradeState.StoresCrewDays
+                                : Math.Max(_boundTradeState.GetHoldCommodityQuantity(cand.GoodCode), _boundTradeState.GetHoldCommodityQuantity(cand.ItemName));
+                            int sellQty = Mathf.Min(heldLeftover, cand.Quantity);
+                            if (sellQty <= 0) continue;
+                            _exchangeRefitClearRow = cand;
+                            _exchangeRefitClearQty = sellQty;
+                            long unitMinor = cand.UnitPriceMinor > 0 ? cand.UnitPriceMinor : (long)Math.Round(cand.UnitPriceMajor * 100m);
+                            string itemShort = (cand.ItemName ?? cand.GoodCode ?? "LOT").ToUpperInvariant();
+                            string revSuffix = unitMinor > 0 ? $" (+{(unitMinor * (long)sellQty / 100.0):0}cr)" : string.Empty;
+                            if (_exchangeRefitClearBtnLbl != null)
+                                _exchangeRefitClearBtnLbl.text = $"SELL {sellQty} {itemShort}{revSuffix}";
+                            _exchangeRefitClearBtn.gameObject.SetActive(true);
+                            break;
+                        }
+                    }
+                    bool hasDirectRefitClear = _exchangeRefitClearBtn != null && _exchangeRefitClearBtn.gameObject.activeSelf;
                     if (_exchangeQuestBannerText != null)
                     {
                         SetRect(_exchangeQuestBannerText.rectTransform, Vector2.zero, Vector2.one,
-                            new Vector2(12f, 0f), new Vector2(showRefitJump ? -184f : -12f, 0f));
+                            new Vector2(12f, 0f), new Vector2(showRefitJump ? -184f : (hasDirectRefitClear ? -244f : -12f), 0f));
                         string stepTag = ResolveActiveQuestStepTag();
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
                         if (refitReadiness.Ready)
@@ -5152,7 +5203,21 @@ namespace TacSim.UI
                 string vendorClause = MushProtocol.EscapeUnityRichText(rawVendor);
                 string safeItem = MushProtocol.EscapeUnityRichText((row.ItemName ?? string.Empty).ToUpperInvariant());
                 string safePrice = MushProtocol.EscapeUnityRichText(row.UnitPriceText);
-                slot.Description.text = $"{questPrefix}{badge}  <b>{safeItem}</b>{measureInfo}   —   <b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color>   <color=#99B8CC>[{vendorClause}]</color>";
+                string askGuidance = string.Empty;
+                if (!row.IsWantedBid)
+                {
+                    string venueForHint = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue) ? _boundTradeState.ActiveVenue : row.Venue;
+                    string marginHint = TacSimTradeAndShipState.FormatCorridorMarginHint(venueForHint, row.GoodCode, row.UnitPriceMinor);
+                    if (!string.IsNullOrEmpty(marginHint))
+                        askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
+                    if (!string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                    {
+                        int fitNow = ComputeFreeUnitsForGood(good);
+                        if (fitNow >= 0)
+                            askGuidance += $"  <color=#88CCDD>(Fits: {fitNow})</color>";
+                    }
+                }
+                slot.Description.text = $"{questPrefix}{badge}  <b>{safeItem}</b>{measureInfo}   —   <b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color>   <color=#99B8CC>[{vendorClause}]</color>{askGuidance}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
                 if (!row.IsWantedBid)
