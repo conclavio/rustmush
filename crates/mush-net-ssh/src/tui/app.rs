@@ -5184,29 +5184,38 @@ impl TuiApp {
                 .as_ref()
                 .and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
             let hold_ready = hold_info.as_ref().is_some_and(|(_, r)| *r);
+            let recover_rig = hold_info
+                .as_ref()
+                .is_some_and(|(txt, _)| txt.starts_with("[RECOVER RIG FIRST]"));
             if let Some((hold_txt, _)) = hold_info {
                 parts.push(hold_txt);
             }
-            let (quick_key, quick_label, quick_cmd, rank) =
-                if q.can_finish_now && !q.finish_cmd.is_empty() {
-                    (
-                        Some('f'),
-                        "f:Complete Now".to_string(),
-                        q.finish_cmd.clone(),
-                        0,
-                    )
-                } else if q.can_check_now && !q.check_cmd.is_empty() {
-                    (
-                        Some('f'),
-                        "f:Verify Step".to_string(),
-                        q.check_cmd.clone(),
-                        0,
-                    )
-                } else {
-                    (None, String::new(), String::new(), 2)
-                };
+            let (quick_key, quick_label, quick_cmd, rank) = if recover_rig {
+                (
+                    Some('f'),
+                    "f:Recover Rig (+tv/1 recover go)".to_string(),
+                    "+tv/1 recover go".to_string(),
+                    0,
+                )
+            } else if q.can_finish_now && !q.finish_cmd.is_empty() {
+                (
+                    Some('f'),
+                    "f:Complete Now".to_string(),
+                    q.finish_cmd.clone(),
+                    0,
+                )
+            } else if q.can_check_now && !q.check_cmd.is_empty() {
+                (
+                    Some('f'),
+                    "f:Verify Step".to_string(),
+                    q.check_cmd.clone(),
+                    0,
+                )
+            } else {
+                (None, String::new(), String::new(), 2)
+            };
             let status_line = parts.join(" | ");
-            let ready = q.can_finish_now || q.ready_to_finish || hold_ready;
+            let ready = !recover_rig && (q.can_finish_now || q.ready_to_finish || hold_ready);
             for npc_name in [q.turn_in_name.as_str(), q.giver_name.as_str()] {
                 if !npc_name.trim().is_empty() {
                     push_brief(
@@ -17097,5 +17106,123 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(fin_out.commands, vec!["+quest/finish #18=tok2"]);
         assert!(!app.port_walk.drawer_open());
+
+        // 4. Step 6 post-mine with ready_to_finish=true & can_finish_now=true but 0t carbon_ore stowed
+        //    -> LightRed [!] Recover Rig First + [f:Recover Rig (+tv/1 recover go)], suppresses premature turn-in
+        let draw_npc_buf =
+            |pw: &mut crate::tui::port_walk::PortWalkState| -> ratatui::buffer::Buffer {
+                let backend = ratatui::backend::TestBackend::new(140, 16);
+                let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+                terminal
+                    .draw(|f| pw.draw_drawer_box(f, f.area(), true))
+                    .expect("draw npc drawer");
+                terminal.backend().buffer().clone()
+            };
+        let find_fg = |b: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
+            for y in 0..b.area.height {
+                let row: String = (0..b.area.width).map(|x| b[(x, y)].symbol()).collect();
+                if let Some(col) = row.find(needle) {
+                    return Some(b[(col as u16, y)].fg);
+                }
+            }
+            None
+        };
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "commons",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": { "cargo_kg": 0, "tank_kg": 10000, "stores_days": 10, "items": [] }
+                }
+            }),
+        });
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(QUESTS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "schema": 1,
+                "room_markers": [{
+                    "npc_id": "#18",
+                    "npc_name": "Ilse Oduya-Brandt",
+                    "marker": "turn_in",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "quest_title": "Scan, Sound, and Mine a Landing Site"
+                }],
+                "active": [{
+                    "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                    "title": "Scan, Sound, and Mine a Landing Site",
+                    "giver_name": "Ilse Oduya-Brandt",
+                    "turn_in_name": "Ilse Oduya-Brandt",
+                    "ready_to_finish": true,
+                    "can_finish_now": true,
+                    "finish_cmd": "+quest/finish #18=tok6",
+                    "next_step": "Recover rig and report back",
+                    "checkpoints": [
+                        { "id": "scan_landing_site", "title": "Scan", "checked": true, "live_ready": true },
+                        { "id": "sound_mineral_pocket", "title": "Sound", "checked": true, "live_ready": true },
+                        { "id": "mine_carbon_ore", "title": "Mine 1t carbon_ore", "checked": true, "live_ready": true }
+                    ]
+                }],
+                "available": [],
+                "completed": []
+            }),
+        });
+        app.port_walk
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+        let rec_buf = draw_npc_buf(&mut app.port_walk);
+        let rec_txt: String = rec_buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(rec_txt.contains("[!] Recover Rig First"), "{rec_txt}");
+        assert!(
+            rec_txt.contains("[f:Recover Rig (+tv/1 recover go)]"),
+            "{rec_txt}"
+        );
+        assert!(rec_txt.contains("[RECOVER RIG FIRST]"), "{rec_txt}");
+        assert!(!rec_txt.contains("[?] Turn In Quest"), "{rec_txt}");
+        assert!(!rec_txt.contains("[f:Complete Now]"), "{rec_txt}");
+        assert_eq!(
+            find_fg(&rec_buf, "[!] Recover Rig First"),
+            Some(Color::LightRed)
+        );
+        assert_eq!(
+            find_fg(&rec_buf, "[RECOVER RIG FIRST]"),
+            Some(Color::LightRed)
+        );
+        let rec_out = app
+            .port_walk
+            .handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(rec_out.commands, vec!["+tv/1 recover go"]);
+
+        // Once 1t carbon_ore is stowed -> Green [?] Turn In Quest + [f:Complete Now] resumes
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(PORT_TRADE_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({
+                "enabled": true,
+                "venue": "ceres",
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 1000,
+                        "tank_kg": 10000,
+                        "stores_days": 10,
+                        "items": [{ "good": "tacsim:carbon_ore", "label": "Carbon Ore", "qty": 1 }]
+                    }
+                }
+            }),
+        });
+        app.port_walk
+            .open_drawer(PortDrawerKind::Npc, &[], &mut queries, now);
+        let ok_buf = draw_npc_buf(&mut app.port_walk);
+        let ok_txt: String = ok_buf.content.iter().map(|c| c.symbol()).collect();
+        assert!(ok_txt.contains("[?] Turn In Quest"), "{ok_txt}");
+        assert!(ok_txt.contains("[f:Complete Now]"), "{ok_txt}");
+        assert_eq!(find_fg(&ok_buf, "[?] Turn In Quest"), Some(Color::Green));
+        let ok_out = app
+            .port_walk
+            .handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(ok_out.commands, vec!["+quest/finish #18=tok6"]);
     }
 }

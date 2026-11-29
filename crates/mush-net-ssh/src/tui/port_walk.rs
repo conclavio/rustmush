@@ -1107,7 +1107,9 @@ impl PortWalkState {
             if let Some(b) = brief
                 && !b.status_line.is_empty()
             {
-                let col = if b.ready {
+                let col = if b.status_line.contains("[RECOVER RIG FIRST]") {
+                    Color::LightRed
+                } else if b.ready {
                     Color::Green
                 } else {
                     Color::LightYellow
@@ -6905,10 +6907,14 @@ impl PortWalkState {
                         .add_modifier(Modifier::BOLD),
                 )));
                 let npc_brief = self.selected_npc_quest_brief();
+                let recover_rig =
+                    npc_brief.is_some_and(|b| b.status_line.contains("[RECOVER RIG FIRST]"));
                 if let Some(m) = self.selected_npc_quest_marker() {
                     let (prefix, col) = match m.marker.as_str() {
                         "available" => ("[!] Quest Available", Color::Yellow),
+                        "turn_in" if recover_rig => ("[!] Recover Rig First", Color::LightRed),
                         "turn_in" => ("[?] Turn In Quest", Color::Green),
+                        _ if recover_rig => ("[!] Recover Rig First", Color::LightRed),
                         _ => ("[?] Quest In Progress", Color::Yellow),
                     };
                     let title_part = if m.quest_title.is_empty() {
@@ -6939,23 +6945,33 @@ impl PortWalkState {
                 } else if let Some(b) = npc_brief
                     && !b.quick_action_label.is_empty()
                 {
+                    let quick_col = if recover_rig {
+                        Color::LightRed
+                    } else if b.ready {
+                        Color::Green
+                    } else {
+                        Color::Yellow
+                    };
                     lines.push(Line::from(Span::styled(
                         truncate_str(&format!("[QUEST] [{}]", b.quick_action_label), inner_w),
-                        Style::default()
-                            .fg(if b.ready { Color::Green } else { Color::Yellow })
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
                     )));
                 }
                 if let Some(b) = npc_brief
                     && !b.status_line.is_empty()
                 {
+                    let status_style = if recover_rig {
+                        Style::default()
+                            .fg(Color::LightRed)
+                            .add_modifier(Modifier::BOLD)
+                    } else if b.ready {
+                        Style::default().fg(Color::Green)
+                    } else {
+                        Style::default().fg(Color::LightCyan)
+                    };
                     lines.push(Line::from(Span::styled(
                         truncate_str(&b.status_line, inner_w),
-                        Style::default().fg(if b.ready {
-                            Color::Green
-                        } else {
-                            Color::LightCyan
-                        }),
+                        status_style,
                     )));
                 }
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
