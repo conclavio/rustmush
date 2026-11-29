@@ -3112,10 +3112,35 @@ namespace TacSim.Core
 
                             bool isQuestGood = !string.IsNullOrEmpty(questGoodSlug) &&
                                                string.Equals(slug, questGoodSlug, StringComparison.OrdinalIgnoreCase);
-                            int buyQty = isQuestGood && suggestedShopQty > 0
-                                ? Mathf.Min(askRow.Quantity, suggestedShopQty)
-                                : Mathf.Min(askRow.Quantity, DefaultQuickBuyQtyForGood(slug));
-                            if (buyQty <= 0) continue;
+                            int baseTarget = isQuestGood && suggestedShopQty > 0
+                                ? suggestedShopQty
+                                : DefaultQuickBuyQtyForGood(slug);
+                            // If live sky.chart route burn for selected destination exceeds default fuel/stores, aim for the route!
+                            if (!isQuestGood && Hud?.SolarMap?.CurrentFrame != null &&
+                                (string.Equals(slug, "propellant", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(slug, "provisions", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                string targetPort = !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
+                                    ? TradeState.SelectedDestinationPort
+                                    : "stickney";
+                                var rChart = Hud.SolarMap.CurrentFrame.FindRouteForBodyOrPort(targetPort);
+                                var rPass = rChart?.Loaded ?? rChart?.Empty;
+                                if (rPass != null)
+                                {
+                                    if (string.Equals(slug, "propellant", StringComparison.OrdinalIgnoreCase) && rPass.BurnTonnes > 0)
+                                        baseTarget = Mathf.Max(baseTarget, Mathf.CeilToInt((float)rPass.BurnTonnes));
+                                    else if (string.Equals(slug, "provisions", StringComparison.OrdinalIgnoreCase) && rPass.CrewDays > 0)
+                                        baseTarget = Mathf.Max(baseTarget, Mathf.CeilToInt((float)rPass.CrewDays));
+                                }
+                            }
+                            int buyQty = TradeState.ComputeSmartQuickBuyQty(
+                                askRow,
+                                slug,
+                                baseTarget,
+                                isQuestGood && suggestedShopQty > 0,
+                                out bool isTopUp,
+                                out bool capacityFull);
+                            if (buyQty <= 0 || capacityFull) continue;
 
                             long unitMinor = askRow.UnitPriceMinor > 0
                                 ? askRow.UnitPriceMinor
@@ -3124,7 +3149,7 @@ namespace TacSim.Core
                                 ? $"{(unitMinor * (long)buyQty / 100.0):0.00}cr"
                                 : askRow.UnitPriceText;
                             string itemLbl = (askRow.ItemName ?? slug).ToUpperInvariant();
-                            string tag = isQuestGood ? "[QUEST BUY] " : "[BUY] ";
+                            string tag = isQuestGood ? "[QUEST BUY] " : (isTopUp ? "[TOP UP] +" : "[BUY] ");
                             var capturedAsk = askRow;
                             int capturedBuyQty = buyQty;
                             topics.Add(($"{tag}{capturedBuyQty} {itemLbl} ({totalCostTxt})", () =>

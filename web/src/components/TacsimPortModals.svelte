@@ -43,6 +43,7 @@
   import {
     buildNpcTopics,
     computeMaxFitQuantity,
+    computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
     type PortListingRow,
   } from "$lib/tacsim/trade";
@@ -437,6 +438,83 @@
   const storesPct = $derived(
     Math.min(100, Math.round((st.provisionsCrewDays / Math.max(1, st.provisionsMaxCrewDays)) * 100)),
   );
+
+  // Wave 163: Live sky.chart route fuel & provisions top-up suggestions for 1-click Exchange refuel
+  const routeSupplyTopUps = $derived.by(() => {
+    const routes = app.chart?.frame?.chart?.routes ?? [];
+    if (routes.length === 0 || trade.asks.length === 0) return [];
+    const targetPort = (questDestPort?.portId || app.tacsim.selectedDestination || "stickney").toLowerCase();
+    const matched = routes.find(
+      (r) =>
+        r.venue.toLowerCase() === targetPort ||
+        r.body.toLowerCase() === targetPort ||
+        r.to.toLowerCase().includes(targetPort),
+    );
+    const passage = matched?.loaded ?? matched?.empty ?? null;
+    if (!passage) return [];
+    const out: Array<{
+      slug: "propellant" | "provisions";
+      label: string;
+      destLabel: string;
+      ask: PortListingRow;
+      qty: number;
+      costText: string;
+    }> = [];
+    const destLabel = matched?.to || targetPort;
+    const haveFuelT = Math.floor(Math.max(0, st.propellantKg) / 1000);
+    const needFuelT = Math.ceil(passage.burn_t);
+    if (needFuelT > 0 && haveFuelT < needFuelT) {
+      const fuelAsk = trade.asks.find((a) => normalizeGoodSlug(a.goodId) === "propellant" && a.quantity > 0);
+      if (fuelAsk) {
+        const res = computeSmartVendorQuickBuy(
+          fuelAsk,
+          "propellant",
+          needFuelT,
+          false,
+          app.tacsim.goodsById,
+          st,
+          trade.creditsMinor,
+        );
+        if (res.qty > 0) {
+          out.push({
+            slug: "propellant",
+            label: `Top Up +${res.qty}t Fuel`,
+            destLabel,
+            ask: fuelAsk,
+            qty: res.qty,
+            costText: `${((fuelAsk.unitPriceMinor * res.qty) / 100).toFixed(2)}cr`,
+          });
+        }
+      }
+    }
+    const haveStoresD = Math.max(0, Math.floor(st.provisionsCrewDays));
+    const needStoresD = Math.ceil(passage.crew_days);
+    if (needStoresD > 0 && haveStoresD < needStoresD) {
+      const provAsk = trade.asks.find((a) => normalizeGoodSlug(a.goodId) === "provisions" && a.quantity > 0);
+      if (provAsk) {
+        const res = computeSmartVendorQuickBuy(
+          provAsk,
+          "provisions",
+          needStoresD,
+          false,
+          app.tacsim.goodsById,
+          st,
+          trade.creditsMinor,
+        );
+        if (res.qty > 0) {
+          out.push({
+            slug: "provisions",
+            label: `Top Up +${res.qty}d Provisions`,
+            destLabel,
+            ask: provAsk,
+            qty: res.qty,
+            costText: `${((provAsk.unitPriceMinor * res.qty) / 100).toFixed(2)}cr`,
+          });
+        }
+      }
+    }
+    return out;
+  });
 
   function resolveLotQty(row: PortListingRow): number {
     const preset = app.tacsim.selectedQtyPreset;
@@ -863,6 +941,26 @@
                 >
                   Open Quest Dialog
                 </button>
+              </div>
+            </div>
+          {/if}
+
+          {#if routeSupplyTopUps.length > 0}
+            <div class="quest-banner" role="status" aria-label="route supply top-up">
+              <div class="qb-text">
+                <span class="qtag">[ROUTE TOP-UP]</span>
+                <span>Stock up for {routeSupplyTopUps[0]!.destLabel}:</span>
+              </div>
+              <div class="act-row">
+                {#each routeSupplyTopUps as tu (tu.slug)}
+                  <button
+                    type="button"
+                    class="buybtn"
+                    onclick={() => app.tacsim.buyListingAtomic(tu.ask, tu.qty)}
+                  >
+                    {tu.label} ({tu.costText})
+                  </button>
+                {/each}
               </div>
             </div>
           {/if}
@@ -2317,40 +2415,56 @@
             {/if}
             {#if vendorQuickAsk && vendorQuickAsk.quantity > 0}
               {@const vSlug = normalizeGoodSlug(vendorQuickAsk.goodId)}
-              {@const vQuestQty =
+              {@const vIsQuestTarget = Boolean(
                 questTradeNeed?.wantsBuy &&
-                questTradeNeed.commoditySlug === vSlug &&
-                questTradeNeed.targetQuantity > 0
-                  ? Math.max(
-                      1,
-                      questTradeNeed.targetQuantity -
-                        (vSlug === "propellant"
-                          ? Math.floor((st.propellantKg ?? 0) / 1000)
-                          : vSlug === "provisions"
-                            ? (st.provisionsCrewDays ?? 0)
-                            : (st.cargoLines ?? []).reduce(
-                                (acc, l) =>
-                                  normalizeGoodSlug(l.good) === vSlug ? acc + l.qty : acc,
-                                0,
-                              )),
-                    )
-                  : vSlug === "provisions"
-                    ? 30
-                    : vSlug === "propellant"
-                      ? 70
-                      : vSlug === "metals"
-                        ? 60
-                        : vSlug === "industrial_parts"
-                          ? 35
-                          : 10}
-              {@const vBuyQty = Math.min(vendorQuickAsk.quantity, vQuestQty)}
-              <button
-                type="button"
-                class="buybtn"
-                onclick={() => app.tacsim.buyListingAtomic(vendorQuickAsk, vBuyQty)}
-              >
-                Buy {vBuyQty} {vendorQuickAsk.itemName} ({((vendorQuickAsk.unitPriceMinor * vBuyQty) / 100).toFixed(2)}cr)
-              </button>
+                  questTradeNeed.commoditySlug === vSlug &&
+                  questTradeNeed.targetQuantity > 0,
+              )}
+              {@const vDesiredQty = vIsQuestTarget && questTradeNeed
+                ? Math.max(
+                    1,
+                    questTradeNeed.targetQuantity -
+                      (vSlug === "propellant"
+                        ? Math.floor((st.propellantKg ?? 0) / 1000)
+                        : vSlug === "provisions"
+                          ? (st.provisionsCrewDays ?? 0)
+                          : (st.cargoLines ?? []).reduce(
+                              (acc, l) =>
+                                normalizeGoodSlug(l.good) === vSlug ? acc + l.qty : acc,
+                              0,
+                            )),
+                  )
+                : vSlug === "provisions"
+                  ? 30
+                  : vSlug === "propellant"
+                    ? 70
+                    : vSlug === "metals"
+                      ? 60
+                      : vSlug === "industrial_parts"
+                        ? 35
+                        : 10}
+              {@const vSmartBuy = computeSmartVendorQuickBuy(
+                vendorQuickAsk,
+                vSlug,
+                vDesiredQty,
+                vIsQuestTarget,
+                app.tacsim.goodsById,
+                st,
+                trade.creditsMinor,
+              )}
+              {#if vSmartBuy.qty > 0}
+                <button
+                  type="button"
+                  class="buybtn"
+                  onclick={() => app.tacsim.buyListingAtomic(vendorQuickAsk, vSmartBuy.qty)}
+                >
+                  {vSmartBuy.isTopUp ? `Top Up +${vSmartBuy.qty}` : `Buy ${vSmartBuy.qty}`} {vendorQuickAsk.itemName} ({((vendorQuickAsk.unitPriceMinor * vSmartBuy.qty) / 100).toFixed(2)}cr)
+                </button>
+              {:else if vSmartBuy.capacityFull}
+                <span class="muted" role="status" aria-label="vendor capacity full">
+                  {vSlug === "propellant" ? "Fuel tank full" : vSlug === "provisions" ? "Provisions locker full" : "Cargo hold full"}
+                </span>
+              {/if}
             {/if}
             <button
               type="button"
