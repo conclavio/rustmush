@@ -23171,5 +23171,140 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave162_OneClickQuestVerifyFinishChainIlseCharterAndMinimapRoomLabels()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave162Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.Hud.QuestJournal.OnCommandRequested += cmd => sent.Add(cmd);
+
+                // 1. 1-click "Verify & Turn In" chains +quest/check -> +quest/finish automatically
+                const string step1Key = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
+                const string step2Key = "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel";
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{
+                    ""schema"": 1,
+                    ""room_id"": ""#15"",
+                    ""room_name"": ""Co-op Registry"",
+                    ""active"": [
+                        {{
+                            ""key"": ""{step1Key}"",
+                            ""title"": ""First Berth: Enroll in the Belt Co-op"",
+                            ""category"": ""guided"",
+                            ""giver_id"": ""#55"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                            ""turn_in_id"": ""#55"", ""turn_in_name"": ""Ilse Oduya-Brandt"",
+                            ""turn_in_here"": true,
+                            ""can_check_now"": true, ""can_finish_now"": false,
+                            ""check_cmd"": ""+quest/check #55=tok1"",
+                            ""finish_cmd"": ""+quest/finish #55=tok1"",
+                            ""checkpoints"": [
+                                {{ ""id"": ""enroll"", ""title"": ""Enroll in Belt Co-op"", ""checked"": false, ""live_ready"": true }}
+                            ]
+                        }}
+                    ],
+                    ""available"": [],
+                    ""completed"": []
+                }}")));
+                Assert.IsTrue(coord.Hud.QuestJournal.OpenNpcQuestDialog("#55"));
+                Assert.AreEqual("VERIFY & TURN IN", coord.Hud.QuestJournal.DialogPrimaryLabelSnapshot);
+                Assert.IsTrue(coord.Hud.QuestJournal.TriggerPrimaryDialogAction());
+                Assert.AreEqual(1, sent.Count);
+                Assert.AreEqual("+quest/check #55=tok1", sent[0]);
+                Assert.AreEqual(step1Key, coord.Hud.QuestJournal.PendingAutoFinishQuestKey);
+
+                // Server acknowledges check -> can_finish_now: true -> client auto-submits +quest/finish!
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{
+                    ""schema"": 1,
+                    ""room_id"": ""#15"",
+                    ""room_name"": ""Co-op Registry"",
+                    ""active"": [
+                        {{
+                            ""key"": ""{step1Key}"",
+                            ""title"": ""First Berth: Enroll in the Belt Co-op"",
+                            ""category"": ""guided"",
+                            ""giver_id"": ""#55"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                            ""turn_in_id"": ""#55"", ""turn_in_name"": ""Ilse Oduya-Brandt"",
+                            ""turn_in_here"": true,
+                            ""can_check_now"": false, ""can_finish_now"": true, ""ready_to_finish"": true,
+                            ""check_cmd"": ""+quest/check #55=tok1"",
+                            ""finish_cmd"": ""+quest/finish #55=tok1"",
+                            ""checkpoints"": [
+                                {{ ""id"": ""enroll"", ""title"": ""Enroll in Belt Co-op"", ""checked"": true, ""live_ready"": true }}
+                            ]
+                        }}
+                    ],
+                    ""available"": [],
+                    ""completed"": []
+                }}")));
+                Assert.AreEqual(2, sent.Count);
+                Assert.AreEqual("+quest/finish #55=tok1", sent[1]);
+                Assert.IsFalse(coord.Hud.QuestJournal.IsQuestDialogOpen);
+
+                // Server confirms Step 1 completed and Ilse (#55) now offers Step 2 -> dialog auto-reopens onto Step 2!
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse($@"{{
+                    ""schema"": 1,
+                    ""room_id"": ""#15"",
+                    ""room_name"": ""Co-op Registry"",
+                    ""active"": [],
+                    ""available"": [
+                        {{
+                            ""key"": ""{step2Key}"",
+                            ""title"": ""Provisions and Reaction Mass"",
+                            ""category"": ""guided"",
+                            ""giver_id"": ""#55"", ""giver_name"": ""Ilse Oduya-Brandt"",
+                            ""turn_in_id"": ""#55"", ""turn_in_name"": ""Ilse Oduya-Brandt"",
+                            ""accept_cmd"": ""+quest/accept #55=tok2"",
+                            ""checkpoints"": []
+                        }}
+                    ],
+                    ""completed"": [
+                        {{ ""key"": ""{step1Key}"", ""title"": ""First Berth: Enroll in the Belt Co-op"" }}
+                    ]
+                }}")));
+                Assert.IsTrue(coord.Hud.QuestJournal.IsQuestDialogOpen, "Turning in a quest that unlocks a follow-up on the same NPC must auto-reopen onto the next step");
+                Assert.AreEqual(step2Key, coord.Hud.QuestJournal.DialogQuestKey);
+
+                // 2. Direct [CHARTER DRAY SHIP] button appears when speaking with Ilse while unenrolled
+                var ilseGo = new UnityEngine.GameObject("IlseMock");
+                ilseGo.transform.SetParent(rootGo.transform, false);
+                var wi = ilseGo.AddComponent<TacSim.World.WorldInteractable>();
+                wi.kind = TacSim.World.InteractableKind.NpcActor;
+                wi.actorId = "#55";
+                wi.commandOrKey = "Ilse Oduya-Brandt";
+                wi.promptTitle = "Talk to Ilse Oduya-Brandt";
+                var openNpcMethod = typeof(TacSim.Core.TacSimGameCoordinator).GetMethod(
+                    "OpenNpcConversationModal",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.IsNotNull(openNpcMethod);
+                openNpcMethod.Invoke(coord, new object[] { wi });
+                Assert.IsTrue(coord.Hud.IsModalOpen);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("CHARTER DRAY SHIP"),
+                    "Unenrolled player talking to Ilse must see and be able to click direct [CHARTER DRAY SHIP] button");
+                Assert.IsTrue(coord.Hud.IsModalOpen, "Clicking [CHARTER DRAY SHIP] must open the Co-op Enrollment prompt");
+                StringAssert.Contains("CO-OP", coord.Hud.DetailModalBodySnapshot.ToUpperInvariant());
+
+                // 3. Station Minimap renders crisp room short-code labels (ARR, EXCH, CO-OP, CHND, BERTH)
+                coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
+                coord.Hud.Minimap.SyncMinimap(
+                    TacSimActiveStage.StationWalk,
+                    coord.StationWorld.GetRoomSpawnPosition("room.c03_arrivals"),
+                    0f,
+                    rightCornerOccupied: false,
+                    forceRedraw: true);
+                Assert.Greater(coord.Hud.Minimap.LastStationMinimapLabelCount, 2, "Station minimap must label visible deck rooms");
+                Assert.AreEqual("ARR", coord.Hud.Minimap.GetStationMinimapRoomLabelForTests("room.c03_arrivals"));
+                Assert.AreEqual("EXCH", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(new AtlasRoomDef { EntryId = "room.c07_exchange", Name = "Exchange Hall" }));
+                Assert.AreEqual("CO-OP", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(new AtlasRoomDef { EntryId = "room.c05_registry", Name = "Co-op Registry" }));
+                Assert.AreEqual("BERTH", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(new AtlasRoomDef { EntryId = "room.c09_berth", Name = "Berth Gallery" }));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

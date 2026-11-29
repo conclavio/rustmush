@@ -2086,7 +2086,12 @@ export class QuestsStore {
   dialogOpen = $state(false);
   dialogNpcId = $state<string | null>(null);
   dialogQuestKey = $state<string | null>(null);
+  pendingAutoFinishKey = $state<string | null>(null);
+  pendingAutoChainCommand = $state<string | null>(null);
 
+  #pendingAutoFinishSteps = 0;
+  #pendingChainNpcId: string | null = null;
+  #pendingChainCompletedKey: string | null = null;
   #hydrated = false;
   #seenActive = new Set<string>();
   #seenActiveMeta = new Map<string, { title: string; allowRestart: boolean; giverName: string }>();
@@ -2337,6 +2342,59 @@ export class QuestsStore {
     } else if (this.trackedKey === null && this.active.length > 0) {
       this.trackedKey = pickDefaultTrackedKey(this.active);
     }
+
+    // Wave 162: 1-click "Verify & Turn In" auto-chain (+quest/check -> +quest/finish)
+    if (this.pendingAutoFinishKey) {
+      const chained = this.active.find((a) => a.key === this.pendingAutoFinishKey) ?? null;
+      if (!chained || needsRecoveryFor(chained) || this.#pendingAutoFinishSteps <= 0) {
+        this.pendingAutoFinishKey = null;
+        this.#pendingAutoFinishSteps = 0;
+      } else if (chained.canFinishNow && chained.finishCmd) {
+        this.#pendingAutoFinishSteps -= 1;
+        this.pendingAutoFinishKey = null;
+        this.#pendingChainCompletedKey = chained.key;
+        if (!this.#pendingChainNpcId) {
+          this.#pendingChainNpcId = chained.turnInId || null;
+        }
+        this.dialogOpen = false;
+        this.pendingAutoChainCommand = chained.finishCmd;
+      } else if (chained.canCheckNow && chained.checkCmd) {
+        this.#pendingAutoFinishSteps -= 1;
+        this.pendingAutoChainCommand = chained.checkCmd;
+      } else {
+        this.pendingAutoFinishKey = null;
+        this.#pendingAutoFinishSteps = 0;
+      }
+    }
+
+    // Wave 162: Same-NPC Next-Step handoff — if turning in a quest immediately unlocked a new
+    // offer from the same NPC in this room, reopen the Quest Dialog directly onto that offer!
+    if (
+      !this.pendingAutoChainCommand &&
+      this.#pendingChainNpcId &&
+      this.#pendingChainCompletedKey &&
+      nextCompletedKeys.has(this.#pendingChainCompletedKey) &&
+      !nextActiveKeys.has(this.#pendingChainCompletedKey)
+    ) {
+      const chainNpc = this.#pendingChainNpcId;
+      this.#pendingChainNpcId = null;
+      this.#pendingChainCompletedKey = null;
+      if (!this.logOpen) {
+        const npcOffers = this.available.filter((av) => av.giverId === chainNpc);
+        const followUp =
+          npcOffers.find(
+            (av) => av.category === "guided" || guidedStepNumber(av.key) !== null,
+          ) ??
+          npcOffers[0] ??
+          null;
+        if (followUp) {
+          this.dialogNpcId = chainNpc;
+          this.dialogQuestKey = followUp.key;
+          this.dialogOpen = true;
+        }
+      }
+    }
+
     return milestones;
   }
 
@@ -2441,9 +2499,37 @@ export class QuestsStore {
     this.logOpen = true;
   }
 
-  closeModals(): void {
+  armVerifyAndFinish(questKey: string, npcId?: string | null): void {
+    this.pendingAutoFinishKey = questKey || null;
+    this.#pendingAutoFinishSteps = questKey ? 4 : 0;
+    this.#pendingChainNpcId = npcId ?? this.dialogNpcId ?? null;
+    this.#pendingChainCompletedKey = null;
+    this.pendingAutoChainCommand = null;
+  }
+
+  armNextStepChain(completedQuestKey: string, npcId?: string | null): void {
+    this.pendingAutoFinishKey = null;
+    this.#pendingAutoFinishSteps = 0;
+    this.#pendingChainNpcId = npcId ?? this.dialogNpcId ?? null;
+    this.#pendingChainCompletedKey = completedQuestKey || null;
+  }
+
+  takePendingAutoChainCommand(): string | null {
+    const cmd = this.pendingAutoChainCommand;
+    this.pendingAutoChainCommand = null;
+    return cmd;
+  }
+
+  closeModals(preserveChain = false): void {
     this.dialogOpen = false;
     this.logOpen = false;
+    if (!preserveChain) {
+      this.pendingAutoFinishKey = null;
+      this.pendingAutoChainCommand = null;
+      this.#pendingAutoFinishSteps = 0;
+      this.#pendingChainNpcId = null;
+      this.#pendingChainCompletedKey = null;
+    }
   }
 
   reset(): void {
@@ -2459,6 +2545,11 @@ export class QuestsStore {
     this.dialogNpcId = null;
     this.dialogQuestKey = null;
     this.logOpen = false;
+    this.pendingAutoFinishKey = null;
+    this.pendingAutoChainCommand = null;
+    this.#pendingAutoFinishSteps = 0;
+    this.#pendingChainNpcId = null;
+    this.#pendingChainCompletedKey = null;
     this.#hydrated = false;
     this.#seenActive.clear();
     this.#seenActiveMeta.clear();
