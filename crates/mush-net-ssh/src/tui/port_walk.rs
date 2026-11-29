@@ -4297,10 +4297,24 @@ impl PortWalkState {
 
     /// Contextual one-key (`f`) quest quick-action hint surfaced in the
     /// `StationWalk` bottom legend while walking (matching Web & Unity
+    fn is_step7_missing_mined_ore(&self) -> bool {
+        let arrived_dest = self.is_docked_at_station_port()
+            && self.quest_dest_port.as_ref().is_some_and(|d| {
+                self.current_port_slug()
+                    .is_some_and(|p| p.eq_ignore_ascii_case(&d.port_id))
+            });
+        !arrived_dest
+            && self
+                .quest_sailing_preflight_readiness()
+                .is_some_and(|pf| !pf.cargo_ok && !pf.cargo_needs_buy)
+    }
+
     /// contextual quick-action buttons for Step 5 refit & Step 6 rig recovery).
     #[must_use]
     pub fn walk_quest_quick_action_label(&self) -> Option<&'static str> {
-        if self.quest_mining_ore_stowed() == Some(false) {
+        if self.quest_mining_ore_stowed() == Some(false)
+            || (self.aboard_ship && self.is_step7_missing_mined_ore())
+        {
             return Some("[!] f:Recover Rig (+tv/1 recover go)");
         }
         if self.is_docked_at_station_port() && self.origin_port_restock_desk().is_some() {
@@ -4351,7 +4365,9 @@ impl PortWalkState {
         now: Instant,
         out: &mut WalkKeyOutcome,
     ) {
-        if self.quest_mining_ore_stowed() == Some(false) {
+        if self.quest_mining_ore_stowed() == Some(false)
+            || (self.aboard_ship && self.is_step7_missing_mined_ore())
+        {
             out.commands.push("+tv/1 recover go".to_string());
             return;
         }
@@ -4555,15 +4571,53 @@ impl PortWalkState {
         } else if self.aboard_ship
             && let Some(dest) = &self.quest_dest_port
         {
+            let arrived_dest = self.is_docked_at_station_port()
+                && self
+                    .current_port_slug()
+                    .is_some_and(|p| p.eq_ignore_ascii_case(&dest.port_id));
             if needs_rig_recovery {
                 top.push_str(&format!(
                     "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_suffix}"
+                ));
+            } else if arrived_dest {
+                top.push_str(&format!(
+                    "  |  [QUEST ARRIVED] At {} (+ship/leave){step_suffix}",
+                    dest.port_label
                 ));
             } else if ore_hold_ready {
                 top.push_str(&format!(
                     "  |  [ORE HOLD READY] Dest: {}{step_suffix}",
                     dest.port_label
                 ));
+            } else if let Some(pf) = self.quest_sailing_preflight_readiness() {
+                if pf.ready {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [PRE-FLIGHT OK]",
+                        dest.port_label
+                    ));
+                } else if self.is_docked_at_station_port()
+                    && let Some((slug, _, _)) = self.origin_port_restock_desk()
+                {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Restock {slug} (+ship/leave)",
+                        dest.port_label
+                    ));
+                } else if self.is_docked_at_station_port() && !pf.cargo_ok && pf.cargo_needs_buy {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Buy {} (+ship/leave)",
+                        dest.port_label, pf.cargo_label
+                    ));
+                } else if !pf.cargo_ok && !pf.cargo_needs_buy {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD] Recover Rig (+tv/1 recover go)",
+                        dest.port_label
+                    ));
+                } else {
+                    top.push_str(&format!(
+                        "  |  [QUEST] Dest: {}{step_suffix} | [CHECK HOLD]",
+                        dest.port_label
+                    ));
+                }
             } else {
                 top.push_str(&format!(
                     "  |  [QUEST] Dest: {}{step_suffix}",
@@ -14705,5 +14759,121 @@ mod tests {
         );
         let out_arr = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_arr.commands, vec!["+ship/leave"]);
+    }
+
+    #[test]
+    fn ship_walk_hud_and_quick_action_guard_pre_undock_buy_restock_and_step7_missing_ore() {
+        let mut st = PortWalkState::new();
+        let now = Instant::now();
+        st.aboard_ship = true;
+        st.docked = true;
+        st.settled_pad = false;
+        st.active_location_key = "bridge".into();
+        st.current_venue = Some("ceres".into());
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Metals Down the Corridor".into(),
+                checkpoint_title: "Buy 5t metals at Ceres".into(),
+                commodity_slug: "metals".into(),
+                target_quantity: 5,
+                wants_buy: true,
+                wants_sell: true,
+                room_entry: "room.p07_receiving".into(),
+                room_name: "Receiving Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Metals Down the Corridor".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        // 1. Step 3 missing metals at Ceres -> HUD shows [CHECK HOLD] Buy metals (+ship/leave)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true, "venue": "ceres", "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        let (top_buy, _) = st.hud_lines("kitty");
+        assert!(
+            top_buy.contains("[CHECK HOLD] Buy metals (+ship/leave)"),
+            "expected Step 3 Buy metals HUD guard:\n{top_buy}"
+        );
+
+        // 2. Step 3 metals loaded but 0d provisions -> HUD shows Restock provisions (+ship/leave)
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true, "venue": "ceres", "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 5_000, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 0, "stores_limit_days": 120,
+                        "items": [{ "good": "tacsim:metals", "label": "Metals", "qty": 5 }]
+                    }
+                }
+            }),
+            now,
+        );
+        let (top_restock, _) = st.hud_lines("kitty");
+        assert!(
+            top_restock.contains("[CHECK HOLD] Restock provisions (+ship/leave)"),
+            "expected Step 3 Restock provisions HUD guard:\n{top_restock}"
+        );
+
+        // 3. Step 7 missing mined carbon_ore at Ceres -> HUD + quick action bind f:Recover Rig (+tv/1 recover go)
+        st.observe_quest_guidance(
+            Some(super::super::quests::QuestTradeNeed {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                checkpoint_title: "Sell 1t carbon_ore at Stickney Yards".into(),
+                commodity_slug: "carbon_ore".into(),
+                target_quantity: 1,
+                wants_buy: false,
+                wants_sell: true,
+                room_entry: "room.p11_service".into(),
+                room_name: "Service Counter".into(),
+            }),
+            Some(super::super::quests::QuestDestinationHint {
+                quest_title: "Deliver Your Mined Ore to Market".into(),
+                port_id: "stickney".into(),
+                port_label: "Stickney Yards".into(),
+            }),
+        );
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true, "venue": "ceres", "listings": [],
+                "ship": {
+                    "hull_id": "#99",
+                    "stowage": {
+                        "cargo_kg": 0, "cargo_limit_kg": 100_000,
+                        "tank_kg": 12_000, "tank_limit_kg": 80_000,
+                        "stores_days": 10, "stores_limit_days": 120,
+                        "items": []
+                    }
+                }
+            }),
+            now,
+        );
+        let (top_s7, _) = st.hud_lines("kitty");
+        assert!(
+            top_s7.contains("[CHECK HOLD] Recover Rig (+tv/1 recover go)"),
+            "expected Step 7 missing ore HUD guard:\n{top_s7}"
+        );
+        assert_eq!(
+            st.walk_quest_quick_action_label(),
+            Some("[!] f:Recover Rig (+tv/1 recover go)")
+        );
+        let out_s7 = st.handle_key(Key::Char('f'), false, false, &[], now);
+        assert_eq!(out_s7.commands, vec!["+tv/1 recover go"]);
     }
 }
