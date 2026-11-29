@@ -22700,5 +22700,194 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void PlaytestBatch_MarketScrollFilter_PlusHotkey_StationClearance_VoyageEta_MinimapDoors_BugReport_AndUpdater()
+        {
+            var rootGo = new UnityEngine.GameObject("PlaytestBatchTestRoot");
+            TacSimAssetCatalog mockCatalog = null;
+            UnityEngine.GameObject mockDisplay = null;
+            UnityEngine.GameObject mockPipe = null;
+            UnityEngine.GameObject mockDoor = null;
+            string tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tacsim_updater_test_" + System.Guid.NewGuid().ToString("N"));
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                // 1. Market scrollability, LayoutElement heights, visible Scrollbar & ALL/BUY/SELL filter pills
+                var tradeJson = new System.Text.StringBuilder();
+                tradeJson.Append(@"{""enabled"":true,""venue"":""occator"",""balance_text"":""24100.00cr"",""listings"":[");
+                for (int id = 12; id >= 1; id--)
+                {
+                    if (id < 12) tradeJson.Append(',');
+                    bool isBid = id >= 9;
+                    string good = id == 1 ? "propellant" : (id == 2 ? "provisions" : (isBid ? "jamming_pod" : "metals"));
+                    string label = id == 1 ? "reaction mass" : (id == 2 ? "voyage provisions" : (isBid ? $"Equipment #{id}" : $"Commodity #{id}"));
+                    tradeJson.Append($@"{{""id"":{id},""side"":""{(isBid ? "bid" : "ask")}"",""good"":""{good}"",""good_label"":""{label}"",""available_qty"":10,""unit_price_minor"":4000,""price_text"":""40.00cr"",""vendor_name"":""Occator Water & Propellant"",""funded"":true}}");
+                }
+                tradeJson.Append(@"],""ship"":{""hull_id"":""#77"",""hull_name"":""phoenix"",""docked"":false,""voyage"":{""status"":""under_way"",""destination"":""Stickney Yards"",""leg"":1,""legs"":2,""eta_ic_days"":""13.8"",""eta_utc"":""17:04 UTC today"",""summary"":""→ Stickney Yards (leg 1/2) · ETA 13.8d (~17:04 UTC today)""}}}");
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(tradeJson.ToString()));
+                coord.Hud.OpenTradeAndSailingModal("OCCATOR CHANDLERY", openSailingTab: false);
+
+                Assert.IsNotNull(coord.Hud.ListingsScrollRectForTests, "ListingsViewport must have a ScrollRect");
+                Assert.IsNotNull(coord.Hud.ListingsScrollbarForTests, "ListingsViewport must have a visible vertical Scrollbar");
+                Assert.AreSame(coord.Hud.ListingsScrollbarForTests, coord.Hud.ListingsScrollRectForTests.verticalScrollbar);
+                Assert.AreEqual(12, coord.Hud.VisibleExchangeListingCardCount, "ALL filter must render all 12 listings");
+                Assert.Greater(coord.Hud.ListingsScrollRectForTests.content.sizeDelta.y, 600f, "ListingsContent height must exceed viewport so ScrollRect scrolls to items #8..#1");
+                var firstCard = coord.Hud.ListingsScrollRectForTests.content.Find("Listing_12");
+                Assert.IsNotNull(firstCard);
+                var firstLe = firstCard.GetComponent<UnityEngine.UI.LayoutElement>();
+                Assert.IsNotNull(firstLe, "Every pooled listing card must carry a LayoutElement for deterministic vertical layout");
+                Assert.AreEqual(48f, firstLe.preferredHeight, 0.01f);
+
+                coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.BuyAsks);
+                Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "BUY (ASKS) filter must isolate items #8..#1 (propellant/provisions/metals)");
+                Assert.AreEqual(8UL, coord.Hud.FirstExchangeListingIdSnapshot);
+
+                coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.SellBids);
+                Assert.AreEqual(4, coord.Hud.VisibleExchangeListingCardCount, "SELL (BIDS) filter must isolate items #12..#9");
+                Assert.AreEqual(12UL, coord.Hud.FirstExchangeListingIdSnapshot);
+
+                coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.All);
+                Assert.AreEqual(12, coord.Hud.VisibleExchangeListingCardCount);
+
+                // 2. `+` key activates chat box even while Trade panel is open, places caret at end, and deduplicates same-frame `++`
+                coord.Hud.ChatInputForTests.DeactivateInputField();
+                coord.Hud.ChatInputForTests.SetTextWithoutNotify(string.Empty);
+                UnityEngine.Time.frameCount = 42;
+                Assert.IsTrue(coord.Hud.TryHandleChatActivationInput("+", plusKeyDown: true, slashKeyDown: false, atKeyDown: false, enterKeyDown: false));
+                Assert.IsTrue(coord.Hud.ChatInputForTests.isFocused, "`+` must focus the command input box");
+                Assert.AreEqual("+", coord.Hud.ChatInputForTests.text);
+                Assert.AreEqual(1, coord.Hud.ChatInputForTests.caretPosition, "Caret must sit after `+` so typing continues instead of overwriting");
+                // Simulate same-frame InputField duplicate `+` injection -> must collapse `++` back to `+`
+                coord.Hud.ChatInputForTests.text = "++";
+                Assert.AreEqual("+", coord.Hud.ChatInputForTests.text, "Same-frame duplicate `++` must be deduplicated to `+`");
+                coord.Hud.ChatInputForTests.DeactivateInputField();
+                coord.Hud.TryCloseTopmostModal(); // closes Trade panel
+
+                // 3. Voyage ETA hydration (both structured port.trade and `+ship` text fallback)
+                Assert.IsTrue(coord.TradeState.HasActiveVoyage);
+                Assert.AreEqual("Stickney Yards", coord.TradeState.VoyageDestination);
+                StringAssert.Contains("Stickney Yards", coord.TradeState.FormatCompactVoyageSubtitle());
+                StringAssert.Contains("13.8d", coord.TradeState.FormatCompactVoyageEta());
+                StringAssert.Contains("17:04 UTC today", coord.TradeState.FormatCompactVoyageEta());
+
+                // Also verify text-line fallback clears on dock and parses `+ship` under way line
+                coord.TradeState.IngestServerLine("phoenix (Dray): docked at Ceres Freeport (Berth Gallery).", 1f, out _);
+                Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Docking line must clear active voyage ETA");
+                coord.TradeState.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 2f, out _);
+                Assert.IsTrue(coord.TradeState.IsVoyageUnderWay);
+                Assert.AreEqual("11.4", coord.TradeState.VoyageEtaIcDays);
+                Assert.AreEqual("19:20 UTC today", coord.TradeState.VoyageEtaUtc);
+
+                // 4. Minimap doorway threshold indicators on station deck
+                coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
+                coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.StationWalk, coord.StationWorld.GetRoomSpawnPosition("room.c04_concourse"), 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.Greater(coord.Hud.Minimap.LastStationMinimapDoorCount, 0, "Station minimap must draw doorway threshold markers on shared exits");
+
+                // 5. Station 3D clearance: counter shifted away from north doorway, NPCs strictly outside counter, DeskDisplay lifted > counterTop, corner pipes clear of doorways
+                mockDisplay = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
+                mockPipe = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cylinder);
+                mockDoor = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
+                mockCatalog = UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+                mockCatalog.stationDisplayProp = mockDisplay;
+                mockCatalog.stationPipeProp = mockPipe;
+                mockCatalog.stationDoorFrame = mockDoor;
+
+                var stGo = new UnityEngine.GameObject("ClearanceTestStation");
+                stGo.transform.SetParent(rootGo.transform, false);
+                var st = stGo.AddComponent<StationWorldController>();
+                st.BuildStation(mockCatalog, "neighborhood.ceres_freeport");
+
+                Assert.IsTrue(st.TryGetRoomCounterFootprint("room.c07_exchange", out var c07), "Exchange Hall counter footprint must be recorded");
+                var exRoom = st.Pack.Rooms["room.c07_exchange"];
+                Assert.LessOrEqual(c07.CenterAtlasY, exRoom.MaxY - 4.0f, "Exchange counter must shift cleanly away from north Tycho doorway");
+
+                for (int nIdx = 0; nIdx < 3; nIdx++)
+                {
+                    UnityEngine.Vector3 npcPos = st.ComputeNpcStandSpotForTests("room.c07_exchange", nIdx);
+                    UnityEngine.Vector3 cWorld = st.AtlasToUnity(c07.CenterAtlasX, npcPos.y, c07.CenterAtlasY);
+                    float zDist = UnityEngine.Mathf.Abs(npcPos.z - cWorld.z);
+                    Assert.GreaterOrEqual(zDist, c07.HalfDepthY + 0.72f, $"NPC #{nIdx} must stand strictly outside the counter footprint (never clipped inside table)");
+                }
+
+                var deskDisp = st.transform.Find("DeskDisplay_feature.counter_c07");
+                Assert.IsNotNull(deskDisp, "Expected DeskDisplay_feature.counter_c07");
+                Assert.Greater(deskDisp.position.y, c07.TopWorldY + 0.04f, "DeskDisplay must be lifted above counter top to eliminate z-fighting");
+                Assert.IsNull(st.transform.Find("room.c07_exchange")?.Find("OverheadPipe_N"), "Center-doorway OverheadPipe_N must no longer be spawned");
+
+                // 6. Bug Report modal capture, context, redaction, and modal-stack priority
+                coord.Hud.AppendLogLine("Bearer secret_token_12345 failed on connect");
+                coord.Hud.BugReportModal.BeginCaptureAndOpen(() => new TacSim.UI.BugReportContextSnapshot
+                {
+                    Character = "nick",
+                    Room = "Exchange Hall",
+                    Stage = "StationWalk",
+                    RecentLogs = coord.Hud.GetRecentCommsLogLines(10)
+                });
+                Assert.IsTrue(coord.Hud.BugReportModal.IsOpen);
+                Assert.IsTrue(coord.Hud.HasHudCanvasModalOpen, "BugReportModal must count as open HUD modal so [F10] yields");
+                coord.Hud.BugReportModal.SelectCategory("ui");
+                coord.Hud.BugReportModal.DescriptionInputForTests.SetTextWithoutNotify("Market list did not scroll");
+                var bugPayload = coord.Hud.BugReportModal.BuildCurrentPayload();
+                string bugJson = MushAuthClient.BuildBugReportJson(bugPayload).ToJson();
+                StringAssert.Contains("\"category\":\"ui\"", bugJson);
+                StringAssert.Contains("\"screenshot_base64\":", bugJson);
+                StringAssert.DoesNotContain("secret_token_12345", bugJson, "Bug report logs must redact bearer tokens");
+                Assert.IsTrue(coord.Hud.TryCloseTopmostModal(), "ESC must close BugReportModal first");
+                Assert.IsFalse(coord.Hud.BugReportModal.IsOpen);
+
+                // 7. Auto-Updater version comparison, same-origin enforcement, SHA-256 verification, and Zip-Slip defense
+                var localInfo = TacSimBuildInfo.Parse(@"{""commit"":""0463442b8"",""target"":""windows-x64"",""version"":""0.1.0""}");
+                Assert.IsTrue(localInfo.HasStampedBuildInfo);
+                string downloadsJson = @"{""server_commit"":""99aa11bb2"",""clients"":[{""target"":""windows-x64"",""label"":""Windows (x64)"",""filename"":""RustMUSH_TacSim-windows-x64-99aa11bb2.zip"",""url"":""/downloads/clients/RustMUSH_TacSim-windows-x64-99aa11bb2.zip"",""commit"":""99aa11bb2"",""exact_match"":true,""size_bytes"":240000000,""sha256"":""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa""}]}";
+                var updNew = TacSimClientUpdater.EvaluateDownloadsJson("https://dev1.conclav.io", downloadsJson, localInfo);
+                Assert.IsTrue(updNew.CheckedOk);
+                Assert.IsTrue(updNew.HasUpdateAvailable, "Different remote commit must trigger update available");
+                Assert.AreEqual("https://dev1.conclav.io/downloads/clients/RustMUSH_TacSim-windows-x64-99aa11bb2.zip", updNew.LatestEntry.DownloadUrl);
+                coord.Hud.ShowClientUpdateAvailable(updNew);
+                Assert.IsTrue(coord.Hud.IsUpdateBannerVisibleForTests);
+                StringAssert.Contains("99aa11bb2", coord.Hud.UpdateBannerTextForTests);
+
+                var sameInfo = TacSimBuildInfo.Parse(@"{""commit"":""99aa11bb2"",""target"":""windows-x64"",""version"":""0.1.0""}");
+                var updSame = TacSimClientUpdater.EvaluateDownloadsJson("https://dev1.conclav.io", downloadsJson, sameInfo);
+                Assert.IsFalse(updSame.HasUpdateAvailable, "Matching local & remote commit must NOT trigger update banner");
+                Assert.AreEqual(string.Empty, TacSimClientUpdater.ResolveSameOriginDownloadUrl("https://dev1.conclav.io", "https://evil.example/payload.zip"), "Cross-origin archive URL must be rejected");
+
+                System.IO.Directory.CreateDirectory(tmpDir);
+                string sampleZip = System.IO.Path.Combine(tmpDir, "ok.zip");
+                using (var za = System.IO.Compression.ZipFile.Open(sampleZip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    var e = za.CreateEntry("sub/hello.txt");
+                    using (var sw = new System.IO.StreamWriter(e.Open())) sw.Write("rustmush");
+                }
+                string sha = TacSimClientUpdater.ComputeFileSha256Hex(sampleZip);
+                Assert.IsTrue(TacSimClientUpdater.VerifySha256Matches(sampleZip, sha));
+                Assert.IsFalse(TacSimClientUpdater.VerifySha256Matches(sampleZip, new string('0', 64)));
+                string outOk = System.IO.Path.Combine(tmpDir, "extracted");
+                TacSimClientUpdater.ExtractZipSafely(sampleZip, outOk);
+                Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(outOk, "sub", "hello.txt")));
+
+                string evilZip = System.IO.Path.Combine(tmpDir, "evil.zip");
+                using (var za = System.IO.Compression.ZipFile.Open(evilZip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    var e = za.CreateEntry("../escape.txt");
+                    using (var sw = new System.IO.StreamWriter(e.Open())) sw.Write("nope");
+                }
+                Assert.Throws<System.InvalidOperationException>(() => TacSimClientUpdater.ExtractZipSafely(evilZip, System.IO.Path.Combine(tmpDir, "evil_out")));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tmpDir))
+                    try { System.IO.Directory.Delete(tmpDir, recursive: true); } catch { }
+                if (mockCatalog != null) UnityEngine.Object.DestroyImmediate(mockCatalog);
+                if (mockDisplay != null) UnityEngine.Object.DestroyImmediate(mockDisplay);
+                if (mockPipe != null) UnityEngine.Object.DestroyImmediate(mockPipe);
+                if (mockDoor != null) UnityEngine.Object.DestroyImmediate(mockDoor);
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -313,6 +313,24 @@ foreach ($t in $Targets) {
         $_.Name -like "*_DoNotShip" -or $_.Name -like "*_BackUpThisFolder_*"
     } | Remove-Item -Recurse -Force
 
+    # Stamp StreamingAssets/build_info.json inside the built player so the in-game
+    # Bug Reporter and Auto-Updater know the exact commit & target of this archive.
+    $streamingDir = if ($t -eq "macOS") {
+        Join-Path $outExe "Contents\Resources\Data\StreamingAssets"
+    } else {
+        Join-Path $stageDir "RustMUSH_TacSim_Data\StreamingAssets"
+    }
+    New-Item -ItemType Directory -Force -Path $streamingDir | Out-Null
+    $buildInfoObj = [ordered]@{
+        commit        = $HeadShortSha
+        full_commit   = $HeadFullSha
+        built_at_utc  = $TimestampUtc
+        target        = $meta.Slug
+        version       = "0.1.0"
+        unity_version = $UnityVersion
+    }
+    Write-Utf8NoBom -Path (Join-Path $streamingDir "build_info.json") -Text (($buildInfoObj | ConvertTo-Json -Depth 4) + "`n")
+
     # Stamp a small build-manifest.json inside the archive beside the executable
     $innerManifest = [ordered]@{
         product       = "RustMUSH TacSim 3D Client"

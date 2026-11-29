@@ -360,11 +360,13 @@ namespace UnityEngine
     public enum KeyCode
     {
         None = 0, Backspace = 8, Tab = 9, Return = 13, Escape = 27, Space = 32,
+        Plus = 43, Slash = 47,
         Alpha0 = 48, Alpha1 = 49, Alpha2 = 50, Alpha3 = 51, Alpha4 = 52, Alpha5 = 53, Alpha6 = 54, Alpha7 = 55, Alpha8 = 56, Alpha9 = 57,
+        Equals = 61, At = 64,
         LeftBracket = 91, RightBracket = 93,
         A = 97, B = 98, C = 99, D = 100, E = 101, F = 102, G = 103, H = 104, I = 105, J = 106, K = 107, L = 108, M = 109,
         N = 110, O = 111, P = 112, Q = 113, R = 114, S = 115, T = 116, U = 117, V = 118, W = 119, X = 120, Y = 121, Z = 122,
-        KeypadEnter = 271, UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276,
+        KeypadPlus = 270, KeypadEnter = 271, UpArrow = 273, DownArrow = 274, RightArrow = 275, LeftArrow = 276,
         F1 = 282, F2 = 283, F3 = 284, F4 = 285, F5 = 286, F6 = 287, F7 = 288, F8 = 289, F9 = 290, F10 = 291, F11 = 292, F12 = 293,
         RightShift = 303, LeftShift = 304, RightControl = 305, LeftControl = 306, RightAlt = 307, LeftAlt = 308
     }
@@ -373,6 +375,7 @@ namespace UnityEngine
     {
         public static Vector3 mousePosition => Vector3.zero;
         public static Vector2 mouseScrollDelta => Vector2.zero;
+        public static string inputString => string.Empty;
         public static bool GetKey(KeyCode key) => false;
         public static bool GetKeyDown(KeyCode key) => false;
         public static bool GetKeyUp(KeyCode key) => false;
@@ -437,15 +440,27 @@ namespace UnityEngine
         public static float deltaTime { get; set; } = 0.016f;
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
+        public static int frameCount { get; set; }
     }
 
     public static class Application
     {
         public static bool isPlaying => false;
+        public static bool isEditor => true;
         public static string dataPath => string.Empty;
+        public static string streamingAssetsPath => string.Empty;
         public static string persistentDataPath => string.Empty;
+        public static string version => "0.1.0";
         public static int targetFrameRate { get; set; }
+        public static void OpenURL(string url) { }
         public static void Quit() { }
+    }
+
+    public class WaitForEndOfFrame { }
+
+    public static class ScreenCapture
+    {
+        public static Texture2D CaptureScreenshotAsTexture() => new Texture2D(16, 16);
     }
 
     public static class Debug
@@ -646,6 +661,7 @@ namespace UnityEngine
 
     public class RectTransform : Transform
     {
+        public enum Axis { Horizontal = 0, Vertical = 1 }
         public Vector2 anchorMin { get; set; }
         public Vector2 anchorMax { get; set; }
         public Vector2 anchoredPosition { get; set; }
@@ -654,6 +670,12 @@ namespace UnityEngine
         public Vector2 offsetMin { get; set; }
         public Vector2 offsetMax { get; set; }
         public Rect rect => new Rect(0f, 0f, sizeDelta.x, sizeDelta.y);
+        public void SetSizeWithCurrentAnchors(Axis axis, float size)
+        {
+            sizeDelta = axis == Axis.Horizontal
+                ? new Vector2(size, sizeDelta.y)
+                : new Vector2(sizeDelta.x, size);
+        }
     }
 
     public static class RectTransformUtility
@@ -854,13 +876,22 @@ namespace UnityEngine
     }
     public class Texture2D : Texture
     {
+        private Color32[] _pixels32;
         public Texture2D(int width, int height) { this.width = width; this.height = height; }
         public Texture2D(int width, int height, TextureFormat textureFormat, bool mipChain) : this(width, height) { }
         public Texture2D(int width, int height, TextureFormat textureFormat, bool mipChain, bool linear) : this(width, height) { }
         public static Texture2D whiteTexture { get; } = new Texture2D(4, 4);
         public void SetPixel(int x, int y, Color color) { }
-        public void SetPixels32(Color32[] colors) { }
+        public void SetPixels32(Color32[] colors) { _pixels32 = colors; }
+        public Color32[] GetPixels32() => _pixels32 ?? new Color32[Math.Max(1, width * height)];
+        public Color GetPixelBilinear(float u, float v) => Color.black;
         public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { }
+    }
+
+    public static class ImageConversion
+    {
+        public static byte[] EncodeToJPG(this Texture2D tex, int quality = 75) => new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 };
+        public static byte[] EncodeToPNG(this Texture2D tex) => new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
     }
 
     public class Sprite : Object
@@ -1261,6 +1292,9 @@ namespace UnityEngine
             public Color caretColor { get; set; }
             public Color selectionColor { get; set; }
             public bool customCaretColor { get; set; }
+            public int caretPosition { get; set; }
+            public int selectionAnchorPosition { get; set; }
+            public int selectionFocusPosition { get; set; }
             public bool isFocused => _isFocused;
             public UnityEvent<string> onValueChanged { get; } = new UnityEvent<string>();
             public UnityEvent<string> onEndEdit { get; } = new UnityEvent<string>();
@@ -1268,6 +1302,13 @@ namespace UnityEngine
             public void SetTextWithoutNotify(string input) => SetText(input, sendCallback: false);
             public void ActivateInputField() => _isFocused = true;
             public void DeactivateInputField() => _isFocused = false;
+            public void MoveTextEnd(bool shift)
+            {
+                int len = _text.Length;
+                caretPosition = len;
+                selectionFocusPosition = len;
+                if (!shift) selectionAnchorPosition = len;
+            }
             public override void Select() => _isFocused = true;
 
             private void SetText(string value, bool sendCallback)
@@ -1283,9 +1324,20 @@ namespace UnityEngine
             }
         }
 
+        public class Scrollbar : Selectable
+        {
+            public enum Direction { LeftToRight, RightToLeft, BottomToTop, TopToBottom }
+            public RectTransform handleRect { get; set; }
+            public Direction direction { get; set; }
+            public float value { get; set; }
+            public float size { get; set; } = 0.2f;
+            public int numberOfSteps { get; set; }
+        }
+
         public class ScrollRect : EventSystems.UIBehaviour
         {
             public enum MovementType { Unrestricted, Elastic, Clamped }
+            public enum ScrollbarVisibility { Permanent, AutoHide, AutoHideAndExpandViewport }
             public RectTransform content { get; set; }
             public RectTransform viewport { get; set; }
             public bool horizontal { get; set; }
@@ -1294,6 +1346,9 @@ namespace UnityEngine
             public float scrollSensitivity { get; set; } = 1f;
             public Vector2 normalizedPosition { get; set; }
             public float verticalNormalizedPosition { get; set; }
+            public Scrollbar verticalScrollbar { get; set; }
+            public ScrollbarVisibility verticalScrollbarVisibility { get; set; }
+            public float verticalScrollbarSpacing { get; set; }
         }
 
         public class Mask : EventSystems.UIBehaviour { public bool showMaskGraphic { get; set; } }
@@ -1386,6 +1441,12 @@ namespace UnityEngine
             public virtual void Dispose() { }
         }
         public class DownloadHandlerBuffer : DownloadHandler { }
+        public class DownloadHandlerFile : DownloadHandler
+        {
+            public bool removeFileOnAbort { get; set; }
+            public DownloadHandlerFile(string path) { }
+            public DownloadHandlerFile(string path, bool append) { }
+        }
         public class DownloadHandlerScript : DownloadHandler
         {
             public DownloadHandlerScript() { }
@@ -1422,6 +1483,8 @@ namespace UnityEngine
             public int redirectLimit { get; set; } = 32;
             public bool aborted { get; private set; }
             public long responseCode { get; set; } = 200;
+            public float downloadProgress { get; set; } = 1f;
+            public ulong downloadedBytes { get; set; }
             public Result result { get; set; } = Result.Success;
             public string error { get; set; }
 

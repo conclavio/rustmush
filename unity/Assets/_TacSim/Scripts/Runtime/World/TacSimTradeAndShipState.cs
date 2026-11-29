@@ -74,6 +74,18 @@ namespace TacSim.World
             @"(\d[\d,]*\.\d{2}\s*cr|\d[\d,]*\s*cr)\b",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        private static readonly Regex ShipUnderWayRegex = new Regex(
+            @"under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^\.]+))?",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex ShipClearedRegex = new Regex(
+            @"cleared for\s+([^;\.]+?)(?:\.|;|$)",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static readonly Regex ShipDockedOrSettledRegex = new Regex(
+            @":\s*(?:docked|settled)\s+at\s+",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         public List<GoodItemDef> GoodsCatalog { get; private set; }
         public List<MarketListingRow> Listings { get; } = new List<MarketListingRow>();
         public List<HoldCargoLot> CargoLots { get; } = new List<HoldCargoLot>();
@@ -105,6 +117,63 @@ namespace TacSim.World
         /// `+escort/post` takes exactly this word.
         /// </summary>
         public string ShipHullId { get; private set; } = string.Empty;
+
+        // Active voyage / passage ETA (hydrated from structured `port.trade` `ship.voyage` or `+ship` lines)
+        public bool IsVoyageUnderWay { get; private set; }
+        public bool IsVoyageDeparting { get; private set; }
+        public bool HasActiveVoyage => IsVoyageUnderWay || IsVoyageDeparting;
+        public string VoyageDestination { get; private set; } = string.Empty;
+        public int VoyageLeg { get; private set; }
+        public int VoyageTotalLegs { get; private set; }
+        public string VoyageEtaIcDays { get; private set; } = string.Empty;
+        public string VoyageEtaUtc { get; private set; } = string.Empty;
+        public string VoyageSummary { get; private set; } = string.Empty;
+
+        public string FormatCompactVoyageSubtitle()
+        {
+            if (IsVoyageUnderWay)
+            {
+                string dest = string.IsNullOrEmpty(VoyageDestination) ? "Corridor" : VoyageDestination;
+                return VoyageTotalLegs > 0
+                    ? $"→ {dest} (Leg {VoyageLeg}/{VoyageTotalLegs})"
+                    : $"→ {dest} (Under Way)";
+            }
+            if (IsVoyageDeparting)
+            {
+                string dest = string.IsNullOrEmpty(VoyageDestination) ? "Corridor" : VoyageDestination;
+                return $"Cleared → {dest}";
+            }
+            return string.Empty;
+        }
+
+        public string FormatCompactVoyageEta()
+        {
+            if (IsVoyageUnderWay)
+            {
+                if (!string.IsNullOrEmpty(VoyageEtaIcDays) && !string.IsNullOrEmpty(VoyageEtaUtc))
+                    return $"ETA {VoyageEtaIcDays}d · ~{VoyageEtaUtc}";
+                if (!string.IsNullOrEmpty(VoyageEtaIcDays))
+                    return $"ETA {VoyageEtaIcDays} IC days";
+                if (!string.IsNullOrEmpty(VoyageSummary))
+                    return VoyageSummary;
+                return "UNDER WAY";
+            }
+            if (IsVoyageDeparting)
+                return "DEPARTING";
+            return string.Empty;
+        }
+
+        private void ClearVoyageState()
+        {
+            IsVoyageUnderWay = false;
+            IsVoyageDeparting = false;
+            VoyageDestination = string.Empty;
+            VoyageLeg = 0;
+            VoyageTotalLegs = 0;
+            VoyageEtaIcDays = string.Empty;
+            VoyageEtaUtc = string.Empty;
+            VoyageSummary = string.Empty;
+        }
 
         // Pending correlated 1-click buy intent (matched strictly against structured open_quotes)
         private ulong? _pendingBuyListingId;
@@ -142,6 +211,7 @@ namespace TacSim.World
             StoresLimitCrewDays = 120;
             CreditsText = "— cr";
             ShipHullId = string.Empty;
+            ClearVoyageState();
             _clearListingsOnNextRow = false;
             _knownOpenQuoteIds.Clear();
             CancelPendingBuy();
@@ -382,6 +452,27 @@ namespace TacSim.World
 
             var shipObj = data["ship"];
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
+            if (shipObj.IsObject && shipObj["voyage"].IsObject)
+            {
+                var v = shipObj["voyage"];
+                string vStatus = v.Str("status", string.Empty);
+                IsVoyageUnderWay = string.Equals(vStatus, "under_way", StringComparison.OrdinalIgnoreCase);
+                IsVoyageDeparting = string.Equals(vStatus, "departing", StringComparison.OrdinalIgnoreCase);
+                VoyageDestination = v.Str("destination", string.Empty);
+                VoyageLeg = v.Int("leg", 0);
+                VoyageTotalLegs = v.Int("legs", 0);
+                VoyageEtaIcDays = v.Str("eta_ic_days", string.Empty);
+                VoyageEtaUtc = v.Str("eta_utc", string.Empty);
+                VoyageSummary = v.Str("summary", string.Empty);
+            }
+            else if (shipObj.IsObject && shipObj.Bool("docked", false))
+            {
+                ClearVoyageState();
+            }
+            else if (shipObj.IsObject && shipObj.ContainsKey("voyage") && shipObj["voyage"].IsNull)
+            {
+                ClearVoyageState();
+            }
             if (shipObj.IsObject && shipObj["stowage"].IsObject)
             {
                 var st = shipObj["stowage"];
@@ -611,6 +702,43 @@ namespace TacSim.World
             {
                 _clearListingsOnNextRow = true;
                 followUpCommands = new List<string> { "ui:refresh_trade" };
+            }
+
+            Match uwm = ShipUnderWayRegex.Match(line);
+            if (uwm.Success)
+            {
+                IsVoyageUnderWay = true;
+                IsVoyageDeparting = false;
+                VoyageDestination = uwm.Groups[1].Value.Trim();
+                VoyageLeg = ParseIntSafe(uwm.Groups[2].Value, 1);
+                VoyageTotalLegs = ParseIntSafe(uwm.Groups[3].Value, 1);
+                VoyageEtaIcDays = uwm.Groups[4].Value.Trim();
+                VoyageEtaUtc = uwm.Groups[5].Success ? uwm.Groups[5].Value.Trim() : string.Empty;
+                VoyageSummary = string.IsNullOrEmpty(VoyageEtaUtc)
+                    ? $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d"
+                    : $"→ {VoyageDestination} (leg {VoyageLeg}/{VoyageTotalLegs}) · ETA {VoyageEtaIcDays}d (~{VoyageEtaUtc})";
+                mutated = true;
+            }
+            else if (ShipClearedRegex.IsMatch(line) && line.IndexOf("cleared for ", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                Match cm2 = ShipClearedRegex.Match(line);
+                if (cm2.Success)
+                {
+                    IsVoyageUnderWay = false;
+                    IsVoyageDeparting = true;
+                    VoyageDestination = cm2.Groups[1].Value.Trim();
+                    VoyageLeg = 0;
+                    VoyageTotalLegs = 0;
+                    VoyageEtaIcDays = string.Empty;
+                    VoyageEtaUtc = string.Empty;
+                    VoyageSummary = $"Cleared for {VoyageDestination} — departing";
+                    mutated = true;
+                }
+            }
+            else if (ShipDockedOrSettledRegex.IsMatch(line) && HasActiveVoyage)
+            {
+                ClearVoyageState();
+                mutated = true;
             }
 
             Match hm = ShipHoldSummaryRegex.Match(line);

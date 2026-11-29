@@ -39,6 +39,10 @@ namespace TacSim.Core
         public event Action<string> OnCommandDispatched;
 
         private MushWsClient _ws;
+        private MushAuthSession _lastAuthSession;
+        private ClientUpdateCheckResult _latestUpdateCheck;
+        private string _latestUpdateServerUrl;
+        private bool _updateInstallInFlight;
         private TacSimContentSync _contentSync;
         private TacSimStageDirector _stageDirector;
 
@@ -64,6 +68,10 @@ namespace TacSim.Core
         {
             EnsureSubsystems();
             BindEvents();
+            if (Application.isPlaying && Hud != null)
+            {
+                TriggerClientUpdateCheck(Hud.CurrentServerUrlText);
+            }
         }
 
         public void EnsureSubsystems()
@@ -519,6 +527,15 @@ namespace TacSim.Core
             Hud.OnCycleTargetRequested += HandleCycleTarget;
             Hud.OnCycleOrbitalCameraRequested += HandleCycleOrbitalCamera;
             Hud.OnSpaceQuickFireRequested += HandleSpaceQuickFire;
+            Hud.OnBugReportRequested += () =>
+            {
+                Hud?.BugReportModal?.BeginCaptureAndOpen(CaptureBugReportContext);
+            };
+            if (Hud.BugReportModal != null)
+            {
+                Hud.BugReportModal.OnSubmitRequested += HandleBugReportSubmitted;
+            }
+            Hud.OnClientUpdateInstallRequested += HandleClientUpdateInstallRequested;
             Hud.OnNarrativeBacklogRequested += beforeSeq =>
             {
                 if (_ws != null && _ws.IsConnected)
@@ -1916,9 +1933,15 @@ namespace TacSim.Core
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string title = !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : (aboard ? "ABOARD HULL" : "PILOT");
-                    string sub = aboard
-                        ? $"Deck: {(ShipInterior?.ActiveCompartmentId ?? "airlock").ToUpperInvariant()}"
-                        : (StationWorld?.Pack?.Name ?? "Ceres Freeport");
+                    bool showVoyage = aboard && TradeState != null && TradeState.HasActiveVoyage;
+                    string sub = showVoyage
+                        ? TradeState.FormatCompactVoyageSubtitle()
+                        : (aboard
+                            ? $"Deck: {(ShipInterior?.ActiveCompartmentId ?? "airlock").ToUpperInvariant()}"
+                            : (StationWorld?.Pack?.Name ?? "Ceres Freeport"));
+                    string footer = showVoyage
+                        ? TradeState.FormatCompactVoyageEta()
+                        : $"CREDITS: {creditsStr}";
                     Hud.UnitFrames.UpdatePlayerFrame(
                         aboard ? "SHIP" : "STN",
                         aboard ? new Color(0.16f, 0.44f, 0.62f, 0.96f) : new Color(0.14f, 0.46f, 0.44f, 0.96f),
@@ -1930,7 +1953,7 @@ namespace TacSim.Core
                         tank / (float)tankCap,
                         $"FUEL {tank}/{tankCap} t",
                         new Color(0.90f, 0.56f, 0.18f, 0.95f),
-                        $"CREDITS: {creditsStr}");
+                        footer);
                     break;
                 }
                 case TacSimActiveStage.ShipHelmSeated:
@@ -1939,18 +1962,28 @@ namespace TacSim.Core
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string emcon = SpaceStage != null ? SpaceStage.EmconPosture.ToUpperInvariant() : "STD";
+                    bool hasVoyage = TradeState != null && TradeState.HasActiveVoyage;
+                    string orbSub = hasVoyage
+                        ? TradeState.FormatCompactVoyageSubtitle()
+                        : $"EMCON {emcon} | TAB: Cycle Contact";
+                    int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
+                    string orbFooter = hasVoyage
+                        ? (contactsCount > 0
+                            ? $"{TradeState.FormatCompactVoyageEta()} | TGT:{contactsCount}"
+                            : TradeState.FormatCompactVoyageEta())
+                        : $"CONTACTS: {contactsCount} | [M] CHART";
                     Hud.UnitFrames.UpdatePlayerFrame(
                         "ORB",
                         new Color(0.18f, 0.34f, 0.64f, 0.96f),
                         !string.IsNullOrEmpty(_currentHullBadge) ? _currentHullBadge : "HELM ACTIVE",
-                        $"EMCON {emcon} | TAB: Cycle Contact",
+                        orbSub,
                         throttleFrac,
                         $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%",
                         new Color(0.92f, 0.48f, 0.16f, 0.95f),
                         tank / (float)tankCap,
                         $"REACTION {tank}/{tankCap} t",
                         new Color(0.24f, 0.72f, 0.94f, 0.95f),
-                        $"CONTACTS: {(SpaceStage?.RadarBlips?.Count ?? 0)} | [M] CHART");
+                        orbFooter);
 
                     if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
@@ -2392,6 +2425,7 @@ namespace TacSim.Core
             try
             {
                 ResetSessionState();
+                _lastAuthSession = session;
 
                 string safeUrl = MushProtocol.EscapeUnityRichText(MushAuthClient.SanitizeUrlForDisplayOrStorage(session.BaseHttpUrl));
                 string safeChar = MushProtocol.EscapeUnityRichText(chosen.Name);
@@ -2407,6 +2441,8 @@ namespace TacSim.Core
                 Hud.SetConnectionBadge(_ws.State);
                 Hud.ShowLoginOverlay(false);
                 Hud.AppendLogLine($"<color=#66FFAA>[CONNECTED]</color> Attached as <b>{safeChar}</b> ({safeAcct}) on {safeUrl}.");
+                if (Application.isPlaying)
+                    TriggerClientUpdateCheck(session.BaseHttpUrl);
             }
             catch (Exception ex)
             {
@@ -2418,6 +2454,89 @@ namespace TacSim.Core
             finally
             {
                 _connectInFlight = false;
+            }
+        }
+
+        private BugReportContextSnapshot CaptureBugReportContext()
+        {
+            string pilotName = _ws != null && _ws.ActiveCharacter != null && !string.IsNullOrEmpty(_ws.ActiveCharacter.Name)
+                ? _ws.ActiveCharacter.Name
+                : (_lastAuthSession != null ? _lastAuthSession.Account : string.Empty);
+            string roomName = _lastRoomView != null && !string.IsNullOrEmpty(_lastRoomView.Name)
+                ? $"{_lastRoomView.Name} ({_lastRoomView.Id})"
+                : (!string.IsNullOrEmpty(_serverStationRoomEntry) ? _serverStationRoomEntry : (_serverShipCompartment ?? string.Empty));
+            return new BugReportContextSnapshot
+            {
+                Character = pilotName,
+                Room = roomName,
+                Stage = ActiveStage.ToString(),
+                RecentLogs = Hud != null ? Hud.GetRecentCommsLogLines(25) : new List<string>()
+            };
+        }
+
+        private async void HandleBugReportSubmitted(
+            MushAuthClient.BugReportPayload payload,
+            Action<bool, string> onDone)
+        {
+            var session = _lastAuthSession;
+            if (session == null || string.IsNullOrEmpty(session.Token))
+            {
+                onDone?.Invoke(false, "Sign in to a server session before submitting a bug report.");
+                return;
+            }
+            try
+            {
+                var res = await MushAuthClient.SubmitBugReportAsync(session.BaseHttpUrl, session.Token, payload);
+                string safeId = MushProtocol.EscapeUnityRichText(res.Id);
+                string shotPart = res.ScreenshotBytes > 0 ? $" (+{Mathf.Max(1, res.ScreenshotBytes / 1024)} KB screenshot)" : string.Empty;
+                Hud?.AppendLogLine($"<color=#66FFAA>[BUG REPORT]</color> Queued as <b>{safeId}</b>{shotPart}. Thank you!");
+                onDone?.Invoke(true, $"Submitted! Queued as {res.Id}{shotPart}.");
+            }
+            catch (Exception ex)
+            {
+                string redacted = MushAuthClient.RedactSensitiveTokens(ex.Message);
+                onDone?.Invoke(false, redacted);
+            }
+        }
+
+        private async void TriggerClientUpdateCheck(string serverUrl)
+        {
+            if (string.IsNullOrWhiteSpace(serverUrl)) return;
+            string normalized = MushAuthClient.NormalizeBaseUrl(serverUrl);
+            var result = await TacSimClientUpdater.CheckForUpdateAsync(normalized);
+            if (result == null || !result.CheckedOk)
+                return;
+            _latestUpdateCheck = result;
+            _latestUpdateServerUrl = normalized;
+            if (result.HasUpdateAvailable && Hud != null)
+            {
+                Hud.ShowClientUpdateAvailable(result);
+                if (!Hud.IsLoginOverlayVisible)
+                {
+                    Hud.AppendLogLine($"<color=#66FFBB>[UPDATER]</color> {MushProtocol.EscapeUnityRichText(result.FormatSummary())} — click <b>UPDATE!</b> in the top bar.");
+                }
+            }
+        }
+
+        private async void HandleClientUpdateInstallRequested()
+        {
+            if (_updateInstallInFlight || _latestUpdateCheck?.LatestEntry == null)
+                return;
+            _updateInstallInFlight = true;
+            try
+            {
+                Hud?.SetClientUpdateProgress(0.02f, "Starting client update...", inProgress: true);
+                var (startedSwap, msg) = await TacSimClientUpdater.DownloadAndApplyUpdateAsync(
+                    _latestUpdateCheck.LatestEntry,
+                    _latestUpdateServerUrl ?? Hud?.CurrentServerUrlText ?? string.Empty,
+                    (p, status) => Hud?.SetClientUpdateProgress(p, status, inProgress: true));
+                Hud?.SetClientUpdateProgress(startedSwap ? 1f : 0f, msg, inProgress: startedSwap);
+                if (!startedSwap && Hud != null && !Hud.IsLoginOverlayVisible)
+                    Hud.AppendLogLine($"<color=#FFCC66>[UPDATER]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+            }
+            finally
+            {
+                _updateInstallInFlight = false;
             }
         }
 

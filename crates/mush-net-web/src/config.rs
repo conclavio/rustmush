@@ -106,6 +106,15 @@ pub struct WebConfig {
     /// Public URL prefix under which `client_downloads_dir` is served by the
     /// reverse proxy or static file server (default `"/downloads/clients"`).
     pub client_downloads_url_base: String,
+    /// Optional directory where in-game bug reports (`POST /api/bug-reports`)
+    /// are persisted as `<id>.json` + optional `<id>.jpg`/`.png` files for
+    /// operator or automated agent polling. Auto-defaulted to
+    /// `<data_dir>/bug-reports` by `mush-gateway` and `mushd` when unset.
+    pub bug_reports_dir: Option<PathBuf>,
+    /// Optional secret bearer token granting operator poll/ack access to all
+    /// reports on `GET /api/bug-reports` and `POST /api/bug-reports/{id}/ack`
+    /// (can also be provided via `RUSTMUSH_BUG_POLL_TOKEN`). Never logged.
+    pub bug_reports_poll_token: Option<String>,
     /// Optional explicit commit SHA override for `/api/client-downloads` matching
     /// (primarily for tests; production reads the embedded `web/dist/.commit`).
     #[serde(skip)]
@@ -143,6 +152,8 @@ impl Default for WebConfig {
             metrics_enabled: false,
             client_downloads_dir: None,
             client_downloads_url_base: "/downloads/clients".to_string(),
+            bug_reports_dir: None,
+            bug_reports_poll_token: None,
             server_commit: None,
             asset_pack: None,
         }

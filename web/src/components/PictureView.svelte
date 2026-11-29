@@ -102,6 +102,8 @@
     headingDeg,
     frame = null,
     prefill,
+    autoShow = false,
+    waitingNote = "",
   }: {
     app: GameApp;
     headingDeg: number;
@@ -111,9 +113,15 @@
     /** The screen's prefill (`F1`–`F6`): the chat line opened with a line
      * for the pilot to finish. */
     prefill?: (line: string) => void;
+    /** When true (e.g. Bridge Flight Visor), show the picture immediately even if
+     * the user has never enabled the global picture toggle in localStorage. */
+    autoShow?: boolean;
+    /** Optional caller-supplied status text shown while awaiting the first rendered frame. */
+    waitingNote?: string;
   } = $props();
 
-  let wanted = $state(storageGet(PICTURE_PREF_KEY) === "on");
+  let userWanted = $state<boolean | null>(null);
+  const wanted = $derived(userWanted ?? (autoShow || storageGet(PICTURE_PREF_KEY) === "on"));
   let visible = $state(typeof document === "undefined" || document.visibilityState === "visible");
   let canvas: HTMLCanvasElement | undefined = $state();
   /** The look's swing: `-1` left, `0` still, `1` right. */
@@ -347,8 +355,9 @@
   });
 
   function toggle(): void {
-    wanted = !wanted;
-    storageSet(PICTURE_PREF_KEY, wanted ? "on" : "off");
+    const next = !wanted;
+    userWanted = next;
+    storageSet(PICTURE_PREF_KEY, next ? "on" : "off");
   }
 
   // Keep the store's `on` aligned with whether the picture is active. The
@@ -1620,7 +1629,13 @@
       {/if}
       {#if !drawnHere}
         <p class="muted waiting">
-          {localFailed !== null ? "Could not draw the picture." : "Waiting for the first picture…"}
+          {#if localFailed !== null}
+            Could not draw the picture.
+          {:else if waitingNote}
+            {waitingNote}
+          {:else}
+            Waiting for the first picture…
+          {/if}
         </p>
       {/if}
       <div

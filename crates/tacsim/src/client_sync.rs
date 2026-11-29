@@ -1809,6 +1809,16 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     reg.query_handler(PORT_TRADE_FEED, Arc::new(PortTradeQuery))?;
     drop(reg.panel_feed(CLIENT_CONTENT_FEED)?);
     reg.query_handler(CLIENT_CONTENT_FEED, Arc::new(ClientContentQuery::new()))?;
+    drop(reg.panel_feed(crate::space::HOLOTANK_FEED)?);
+    reg.query_handler(
+        crate::space::HOLOTANK_FEED,
+        Arc::new(crate::space::commands::SpaceHolotankQuery),
+    )?;
+    drop(reg.panel_feed(crate::space::SPACE_COCKPIT_FEED)?);
+    reg.query_handler(
+        crate::space::SPACE_COCKPIT_FEED,
+        Arc::new(crate::space::commands::SpaceCockpitQuery),
+    )?;
     Ok(())
 }
 
@@ -2205,6 +2215,7 @@ fn build_port_trade_frame(
         let stowage = ctx
             .filter(|_| may_view_stowage(w, actor, resolved.hull))
             .and_then(|c| hull_stowage_json(c, w, store, &view));
+        let voyage = crate::port::voyage::passage_summary_json(w, resolved.hull);
         Some(json!({
             "hull_id": resolved.hull.to_string(),
             "hull_name": name_of(w, resolved.hull),
@@ -2218,6 +2229,7 @@ fn build_port_trade_frame(
             "buyout_minor": buyout_minor,
             "buyout_text": money(w, Amount::from_minor(buyout_minor)),
             "stowage": stowage,
+            "voyage": voyage,
         }))
     });
 

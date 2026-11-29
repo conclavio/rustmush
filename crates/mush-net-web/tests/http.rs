@@ -958,3 +958,171 @@ async fn client_downloads_matches_server_commit_and_falls_back_to_latest() {
         "/downloads/clients/RustMUSH_TacSim-linux-x64-888888888.zip"
     );
 }
+
+#[tokio::test]
+async fn bug_reports_submit_list_screenshot_and_operator_ack() {
+    let dir =
+        std::env::temp_dir().join(format!("rustmush-bug-reports-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let hooks = Arc::new(MockWebHooks::new());
+    hooks.state().tokens.insert(
+        "tok-bob".to_owned(),
+        mush_net_web::TokenIdentity {
+            account: "bob".to_owned(),
+            characters: vec![],
+        },
+    );
+
+    let cfg = WebConfig {
+        bug_reports_dir: Some(dir.clone()),
+        bug_reports_poll_token: Some("op-secret-poll-token".into()),
+        ..test_config()
+    };
+    let addr = spawn_server(hooks, cfg).await;
+
+    let alice_tok = TOKEN.to_owned();
+    let bob_tok = "tok-bob".to_owned();
+
+    // 1. Unauthenticated submit -> 401
+    let unauth = client()
+        .post(format!("http://{addr}/api/bug-reports"))
+        .json(&serde_json::json!({ "description": "no token" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), 401);
+
+    // 2. Non-JPEG/PNG screenshot bytes -> 400
+    let bad_img = client()
+        .post(format!("http://{addr}/api/bug-reports"))
+        .bearer_auth(&alice_tok)
+        .json(&serde_json::json!({
+            "description": "bad image",
+            "screenshot_base64": "aGVsbG8=" // "hello"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_img.status(), 400);
+
+    // 3. Valid submit with JPEG header bytes (`FF D8 FF E0 00 10` => "/9j/4AAQ") -> 201 Created
+    let submit = client()
+        .post(format!("http://{addr}/api/bug-reports"))
+        .bearer_auth(&alice_tok)
+        .json(&serde_json::json!({
+            "description": "Market window did not scroll past #9",
+            "category": "ui",
+            "character": "Alice",
+            "room": "Exchange Hall",
+            "stage": "StationWalk",
+            "client_commit": "0463442b8",
+            "recent_logs": ["[SYS] opened exchange"],
+            "screenshot_base64": "/9j/4AAQ"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(submit.status(), 201);
+    let created: Value = submit.json().await.unwrap();
+    let report_id = created["id"].as_str().unwrap().to_owned();
+    assert!(report_id.starts_with("br_"));
+    assert_eq!(created["screenshot_bytes"], 6);
+
+    // 4. Alice sees her own report; Bob sees 0 reports and cannot fetch Alice's screenshot
+    let alice_list: Value = client()
+        .get(format!("http://{addr}/api/bug-reports"))
+        .bearer_auth(&alice_tok)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(alice_list["reports"].as_array().unwrap().len(), 1);
+    assert_eq!(alice_list["reports"][0]["id"], report_id);
+
+    let bob_list: Value = client()
+        .get(format!("http://{addr}/api/bug-reports"))
+        .bearer_auth(&bob_tok)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bob_list["reports"].as_array().unwrap().len(), 0);
+
+    let bob_shot = client()
+        .get(format!(
+            "http://{addr}/api/bug-reports/{report_id}/screenshot"
+        ))
+        .bearer_auth(&bob_tok)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bob_shot.status(), 404);
+
+    // 5. Player cannot ack; operator poll token can list, fetch screenshot, and ack
+    let alice_ack = client()
+        .post(format!("http://{addr}/api/bug-reports/{report_id}/ack"))
+        .bearer_auth(&alice_tok)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(alice_ack.status(), 403);
+
+    let op_shot = client()
+        .get(format!(
+            "http://{addr}/api/bug-reports/{report_id}/screenshot"
+        ))
+        .bearer_auth("op-secret-poll-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(op_shot.status(), 200);
+    assert_eq!(
+        op_shot
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+        Some("image/jpeg")
+    );
+    assert_eq!(
+        op_shot.bytes().await.unwrap().as_ref(),
+        &[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]
+    );
+
+    let op_ack = client()
+        .post(format!("http://{addr}/api/bug-reports/{report_id}/ack"))
+        .bearer_auth("op-secret-poll-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(op_ack.status(), 200);
+
+    // After ack, default open queue is empty while `?status=triaged` returns the report
+    let open_after: Value = client()
+        .get(format!("http://{addr}/api/bug-reports"))
+        .bearer_auth("op-secret-poll-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(open_after["reports"].as_array().unwrap().len(), 0);
+
+    let triaged_after: Value = client()
+        .get(format!("http://{addr}/api/bug-reports?status=triaged"))
+        .bearer_auth("op-secret-poll-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(triaged_after["reports"].as_array().unwrap().len(), 1);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

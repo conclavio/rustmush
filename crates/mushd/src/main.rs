@@ -539,6 +539,9 @@ async fn serve(config: Config, mut quarantine_spool: QuarantineSpool) -> Result<
     );
     web_config.features = features;
     web_config.panels = panels.clone();
+    if web_config.bug_reports_dir.is_none() {
+        web_config.bug_reports_dir = Some(data_dir.join("bug-reports"));
+    }
     // Doc 21 cut G.11: the hello names the pack the SSH side serves.
     web_config.asset_pack =
         mush_net_ssh::assets::AssetPack::shipped().map(mush_net_ssh::assets::AssetPack::hello_info);

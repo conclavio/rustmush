@@ -3,70 +3,76 @@
   "balance_minor": 2500000,
   "balance_text": "25000.00cr",
   "berth": {
-    "docked_count": 10,
+    "docked_count": 11,
     "docked_hulls": [
       {
-        "id": "#395",
+        "id": "#411",
         "mark": "FPC-D-0401",
         "name": "Salt Moth",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#414",
+        "id": "#430",
         "mark": "FPC-D-0402",
         "name": "Cold Comfort",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#433",
+        "id": "#449",
         "mark": "FPC-D-0403",
         "name": "Ninth Ledger",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#452",
+        "id": "#468",
         "mark": "FPC-D-0404",
         "name": "Patience Wen",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#471",
+        "id": "#487",
         "mark": "FPC-D-0405",
         "name": "Kirkwood Lamp",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#490",
+        "id": "#506",
         "mark": "FPC-D-0406",
         "name": "Long Division",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#509",
+        "id": "#525",
         "mark": "FPC-D-0407",
         "name": "Dry Season",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#528",
+        "id": "#544",
         "mark": "FPC-D-0408",
         "name": "Tally Ho",
         "unit": "tacsim.unit.dray"
       },
       {
-        "id": "#792",
+        "id": "#810",
         "mark": "TMA-LF-01",
         "name": "Tycho heavy lifter",
         "unit": "tacsim.unit.tycho_lifter"
       },
       {
-        "id": "#814",
+        "id": "#833",
         "mark": "VCC-01",
+        "name": "Dray-class bulk hauler",
+        "unit": "tacsim.unit.dray"
+      },
+      {
+        "id": "#869",
+        "mark": "VCC-03",
         "name": "Dray-class bulk hauler",
         "unit": "tacsim.unit.dray"
       }
     ],
-    "own_hull": "#395",
+    "own_hull": "#411",
     "own_hull_docked_here": true,
     "own_hull_name": "Salt Moth",
     "port_entry": "ceres_port"
@@ -79,7 +85,7 @@
       "good": "strategic_ore",
       "good_label": "strategic ore, run-of-mine",
       "grade": null,
-      "id": 72,
+      "id": 73,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -95,7 +101,7 @@
       "good": "carbon_ore",
       "good_label": "carbon ore, run-of-mine",
       "grade": null,
-      "id": 70,
+      "id": 71,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -111,7 +117,7 @@
       "good": "ammo_missile",
       "good_label": "anti-armor missiles, canistered",
       "grade": null,
-      "id": 69,
+      "id": 70,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -127,7 +133,7 @@
       "good": "ammo_he_105",
       "good_label": "105 mm HE rounds",
       "grade": null,
-      "id": 68,
+      "id": 69,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -143,7 +149,7 @@
       "good": "ammo_ball_762",
       "good_label": "7.62 mm ball, boxed",
       "grade": null,
-      "id": 67,
+      "id": 68,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -159,7 +165,7 @@
       "good": "ammo_ap_30",
       "good_label": "30 mm AP rounds",
       "grade": null,
-      "id": 66,
+      "id": 67,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -175,7 +181,7 @@
       "good": "provisions",
       "good_label": "voyage provisions",
       "grade": null,
-      "id": 65,
+      "id": 66,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -191,7 +197,7 @@
       "good": "propellant",
       "good_label": "reaction mass",
       "grade": null,
-      "id": 64,
+      "id": 65,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -207,7 +213,7 @@
       "good": "volatiles",
       "good_label": "water ice",
       "grade": null,
-      "id": 63,
+      "id": 64,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -223,7 +229,7 @@
       "good": "metals",
       "good_label": "metal concentrate",
       "grade": null,
-      "id": 62,
+      "id": 63,
       "is_exact_lot": false,
       "is_personal": false,
       "is_private": false,
@@ -398,15 +404,15 @@
   "open_quotes": [
     {
       "expires_at": 3972,
-      "good": "strategic_ore",
-      "listing_id": 72,
+      "good": "carbon_ore",
+      "listing_id": 71,
       "market": "ceres",
-      "price_text": "800.00cr",
+      "price_text": "60.00cr",
       "quantity": 2,
       "quote_id": 1,
-      "total_minor": 160000,
-      "total_text": "1600.00cr",
-      "unit_price_minor": 80000
+      "total_minor": 12000,
+      "total_text": "120.00cr",
+      "unit_price_minor": 6000
     }
   ],
   "port_name": "Ceres Freeport",
@@ -419,7 +425,7 @@
     "buyout_text": "90000.00cr",
     "class": "Dray",
     "docked": true,
-    "hull_id": "#395",
+    "hull_id": "#411",
     "hull_name": "Salt Moth",
     "mark": "FPC-D-0401",
     "port": "ceres_port",
@@ -441,7 +447,8 @@
       "tank_kg": 0,
       "tank_limit_kg": 80000
     },
-    "unit": "tacsim.unit.dray"
+    "unit": "tacsim.unit.dray",
+    "voyage": null
   },
   "simulator": null,
   "venue": "ceres"

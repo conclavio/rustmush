@@ -565,6 +565,107 @@ namespace TacSim.Net
             return PostAuthAsync(NormalizeBaseUrl(baseUrl), "/api/auth/register", body, DefaultAllowInsecureNonLoopback());
         }
 
+        public sealed class BugReportPayload
+        {
+            public string Description = string.Empty;
+            public string Category = "gameplay";
+            public string Character = string.Empty;
+            public string Room = string.Empty;
+            public string Stage = string.Empty;
+            public string ClientVersion = string.Empty;
+            public string ClientCommit = string.Empty;
+            public string Platform = "windows-x64";
+            public List<string> RecentLogs = new List<string>();
+            public byte[] ScreenshotJpegBytes;
+        }
+
+        public sealed class BugReportSubmitResult
+        {
+            public string Id = string.Empty;
+            public string Status = "open";
+            public int ScreenshotBytes;
+        }
+
+        public static JsonNode BuildBugReportJson(BugReportPayload payload)
+        {
+            var body = JsonNode.NewObject();
+            body["description"] = JsonNode.FromString(payload?.Description ?? string.Empty);
+            body["category"] = JsonNode.FromString(string.IsNullOrWhiteSpace(payload?.Category) ? "gameplay" : payload.Category);
+            body["character"] = JsonNode.FromString(payload?.Character ?? string.Empty);
+            body["room"] = JsonNode.FromString(payload?.Room ?? string.Empty);
+            body["stage"] = JsonNode.FromString(payload?.Stage ?? string.Empty);
+            body["client_version"] = JsonNode.FromString(payload?.ClientVersion ?? string.Empty);
+            body["client_commit"] = JsonNode.FromString(payload?.ClientCommit ?? string.Empty);
+            body["platform"] = JsonNode.FromString(payload?.Platform ?? "windows-x64");
+
+            var logs = JsonNode.NewArray();
+            if (payload?.RecentLogs != null)
+            {
+                int limit = Math.Min(payload.RecentLogs.Count, 40);
+                for (int i = 0; i < limit; i++)
+                {
+                    string line = RedactSensitiveTokens(payload.RecentLogs[i] ?? string.Empty);
+                    if (!string.IsNullOrWhiteSpace(line))
+                        logs.Add(JsonNode.FromString(line));
+                }
+            }
+            body["recent_logs"] = logs;
+
+            if (payload?.ScreenshotJpegBytes != null && payload.ScreenshotJpegBytes.Length > 0)
+            {
+                body["screenshot_base64"] = JsonNode.FromString(Convert.ToBase64String(payload.ScreenshotJpegBytes));
+            }
+            return body;
+        }
+
+        public static async Task<BugReportSubmitResult> SubmitBugReportAsync(
+            string baseUrl,
+            string bearerToken,
+            BugReportPayload payload)
+        {
+            if (string.IsNullOrWhiteSpace(bearerToken))
+                throw new InvalidOperationException("Not signed in — please log in before submitting a bug report.");
+            if (payload == null || string.IsNullOrWhiteSpace(payload.Description))
+                throw new InvalidOperationException("Please enter a short description of the bug.");
+
+            string normalized = NormalizeBaseUrl(baseUrl);
+            bool allowInsecure = DefaultAllowInsecureNonLoopback();
+            Uri endpointUri = BuildValidatedAuthEndpointUri(normalized, "/api/bug-reports", allowInsecure);
+            byte[] bytes = Encoding.UTF8.GetBytes(BuildBugReportJson(payload).ToJson());
+
+            using (var req = CreateAuthPostRequest(endpointUri, bytes, out BoundedDownloadHandler downloadHandler))
+            {
+                req.timeout = 25;
+                req.SetRequestHeader("Authorization", "Bearer " + bearerToken.Trim());
+                var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var op = req.SendWebRequest();
+                if (op.isDone)
+                    tcs.TrySetResult(true);
+                else
+                    op.completed += _ => tcs.TrySetResult(true);
+                await tcs.Task;
+
+                if (downloadHandler.Overflowed)
+                    throw new InvalidOperationException("Bug report response exceeded maximum allowed size.");
+
+                string text = req.downloadHandler != null ? req.downloadHandler.text : string.Empty;
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    string safeMsg = ExtractErrorMessageFromResponse(req.responseCode, text, req.error);
+                    throw new InvalidOperationException($"Bug report failed ({req.responseCode}): {safeMsg}");
+                }
+
+                JsonNode json = null;
+                try { json = JsonNode.Parse(text); } catch { }
+                return new BugReportSubmitResult
+                {
+                    Id = json != null && json.IsObject ? json.Str("id", "queued") : "queued",
+                    Status = json != null && json.IsObject ? json.Str("status", "open") : "open",
+                    ScreenshotBytes = json != null && json.IsObject ? json.Int("screenshot_bytes", payload.ScreenshotJpegBytes?.Length ?? 0) : (payload.ScreenshotJpegBytes?.Length ?? 0)
+                };
+            }
+        }
+
         private static async Task<MushAuthSession> PostAuthAsync(
             string baseHttpUrl,
             string endpoint,

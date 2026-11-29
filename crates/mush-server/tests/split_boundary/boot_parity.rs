@@ -317,6 +317,11 @@ fn expected_panels() -> Vec<&'static str> {
     panels.push("unit.looks");
     panels.push("port.trade");
     panels.push("tacsim.content");
+    // Space orbital holotank & cockpit panel query feeds, registered by
+    // `client_sync::register` right after `tacsim.content` so Bridge clients
+    // receive live telemetry immediately on subscribe/resync.
+    panels.push("space.holotank");
+    panels.push("space.cockpit");
     // 16b cut T.2: the arena's cockpit frame feed, registered by the TacSim LAYER
     // (module `tacsim`) rather than by the sheet (module `pilot`) — hence after
     // `tacsim.sheet` in registration order. It is registered whether or not

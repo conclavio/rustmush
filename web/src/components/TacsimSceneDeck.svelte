@@ -582,7 +582,11 @@
 
     {#if app.tacsim.isAboardShip && app.tacsim.ambient.hullName}
       <span class="hull-pill">
-        {app.tacsim.ambient.hullName} · {app.tacsim.ambient.docked ? "Docked" : "Under Way"}
+        {#if app.tacsim.trade.voyage}
+          {app.tacsim.ambient.hullName} · {app.tacsim.trade.voyage.summary}
+        {:else}
+          {app.tacsim.ambient.hullName} · {app.tacsim.ambient.docked ? "Docked" : "Under Way"}
+        {/if}
       </span>
     {:else if app.tacsim.ambient.ownHullName}
       <span class="hull-pill">
@@ -792,7 +796,15 @@
         </div>
 
         <div class="visor-canvas">
-          <PictureView {app} headingDeg={0} prefill={(ln) => app.focusComposer(ln)} />
+          <PictureView
+            {app}
+            headingDeg={0}
+            autoShow={true}
+            waitingNote={app.tacsim.trade.voyage
+              ? `${app.tacsim.trade.voyage.summary} — awaiting orbital visor telemetry…`
+              : ""}
+            prefill={(ln) => app.focusComposer(ln)}
+          />
         </div>
       </div>
     {:else}

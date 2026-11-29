@@ -347,6 +347,16 @@ export class TacsimPortStore {
         this.physicalLocationKey = shipComp;
       }
       if (this.view3dOpen) this.ensurePacksSynced();
+      // Hydrate bridge holotank & canopy panels immediately upon boarding or entering Bridge
+      // (instead of waiting until the pilot manually clicks `Take Bridge Helm`).
+      if (!wasAboard || shipComp === "bridge") {
+        if (this.#hooks.hasPanel("space.holotank")) {
+          this.#hooks.subscribePanel("space.holotank");
+        }
+        if (this.#hooks.hasPanel("space.cockpit")) {
+          this.#hooks.subscribePanel("space.cockpit");
+        }
+      }
       return;
     }
 
@@ -425,8 +435,34 @@ export class TacsimPortStore {
   observeSys(line: string): void {
     const history = foldMarketHistoryLine(this.marketHistoryLines, line);
     if (history !== null) this.marketHistoryLines = history;
-    if (this.activeModal !== null && line.trim().length > 0) {
-      this.#pushModalLine(line.trim());
+    const trimmed = line.trim();
+    const uwMatch = /under way for\s+([^,;]+?),\s*leg\s+(\d+)\s+of\s+(\d+);\s*arrives in\s+([0-9.]+)\s+IC\s+days(?:,\s*about\s+([^.]+))?/i.exec(
+      trimmed,
+    );
+    if (uwMatch) {
+      const destination = (uwMatch[1] ?? "").trim();
+      const leg = Number.parseInt(uwMatch[2] ?? "1", 10) || 1;
+      const legs = Number.parseInt(uwMatch[3] ?? "1", 10) || 1;
+      const etaIcDays = (uwMatch[4] ?? "").trim();
+      const etaUtc = uwMatch[5] ? uwMatch[5].trim() : null;
+      this.trade = {
+        ...this.trade,
+        hullDocked: false,
+        voyage: {
+          status: "under_way",
+          destination,
+          leg,
+          legs,
+          etaIcDays,
+          etaUtc,
+          summary: `→ ${destination} (leg ${leg}/${legs}) · ETA ${etaIcDays}d${etaUtc ? ` (~${etaUtc})` : ""}`,
+        },
+      };
+    } else if (/:\s*(?:docked|settled)\s+at\s+/i.test(trimmed) && this.trade.voyage !== null) {
+      this.trade = { ...this.trade, hullDocked: true, voyage: null };
+    }
+    if (this.activeModal !== null && trimmed.length > 0) {
+      this.#pushModalLine(trimmed);
     }
   }
 

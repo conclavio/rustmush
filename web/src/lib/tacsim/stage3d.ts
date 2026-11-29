@@ -144,6 +144,25 @@ export interface WorldInteractable3D {
   meshTargets: THREE.Object3D[];
 }
 
+/**
+ * Compute a safe walkable spawn offset relative to `shipOrigin` for any ship compartment.
+ * On the Bridge, places the player cleanly in the aft port walkway aisle clear of the
+ * central holotank pedestal (`X ∈ [-0.85, +0.85], Z ∈ [cz - 0.45, cz + 1.25]`) and helm couch.
+ */
+export function computeShipCompartmentSpawnOffset(comp: ShipCompartmentDef): {
+  x: number;
+  y: number;
+  z: number;
+} {
+  const floorY = comp.localCenter.y - comp.localSize.y * 0.5;
+  if (comp.id === "bridge") {
+    const safeX = -Math.min(1.65, Math.max(1.25, comp.localSize.x * 0.5 - 0.95));
+    const safeZ = comp.localCenter.z - Math.min(2.15, Math.max(1.35, comp.localSize.z * 0.32));
+    return { x: comp.localCenter.x + safeX, y: floorY, z: safeZ };
+  }
+  return { x: comp.localCenter.x, y: floorY, z: comp.localCenter.z };
+}
+
 export interface Stage3DCallbacks {
   onSendCommand: (cmd: string) => void;
   onInteractableTriggered: (wi: WorldInteractable3D) => void;
@@ -1151,29 +1170,60 @@ export class TacsimStage3D {
     rightArm: THREE.Group;
   } {
     const root = new THREE.Group();
-    const suitMat = new THREE.MeshStandardMaterial({ color: suitHex, roughness: 0.46, metalness: 0.35 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d232c, roughness: 0.58, metalness: 0.45 });
+    const suitMat = new THREE.MeshStandardMaterial({
+      color: suitHex,
+      emissive: suitHex,
+      emissiveIntensity: 0.14,
+      roughness: 0.42,
+      metalness: 0.32,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0xb6cadc,
+      roughness: 0.38,
+      metalness: 0.55,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x242c38, roughness: 0.55, metalness: 0.45 });
     const visorMat = new THREE.MeshStandardMaterial({
       color: visorHex,
       emissive: visorHex,
-      emissiveIntensity: 1.4,
-      roughness: 0.2,
+      emissiveIntensity: 1.8,
+      roughness: 0.18,
     });
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.26), suitMat);
-    torso.position.set(0, 1.14, 0);
+    // Subtle grounded shadow/locator ring so characters stand out clearly against dark station/ship deck plates
+    const footRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.24, 0.34, 18),
+      new THREE.MeshBasicMaterial({ color: visorHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+    );
+    footRing.rotation.x = -Math.PI * 0.5;
+    footRing.position.set(0, 0.02, 0);
+    root.add(footRing);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.28), suitMat);
+    torso.position.set(0, 1.15, 0);
     root.add(torso);
 
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.38, 0.14), darkMat);
-    pack.position.set(0, 1.16, -0.18);
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.31), trimMat);
+    chestPlate.position.set(0, 1.24, 0.01);
+    root.add(chestPlate);
+
+    const leftPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
+    leftPauldron.position.set(-0.29, 1.41, 0);
+    root.add(leftPauldron);
+    const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
+    rightPauldron.position.set(0.29, 1.41, 0);
+    root.add(rightPauldron);
+
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.40, 0.15), darkMat);
+    pack.position.set(0, 1.17, -0.19);
     root.add(pack);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), suitMat);
-    head.position.set(0, 1.60, 0);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), suitMat);
+    head.position.set(0, 1.62, 0);
     root.add(head);
 
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.08, 0.10), visorMat);
-    visor.position.set(0, 1.61, 0.11);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.11), visorMat);
+    visor.position.set(0, 1.63, 0.11);
     root.add(visor);
 
     const makeLimb = (hx: number, hy: number, w: number, len: number, mat: THREE.Material): THREE.Group => {
@@ -1186,10 +1236,10 @@ export class TacsimStage3D {
       return pivot;
     };
 
-    const leftLeg = makeLimb(-0.11, 0.84, 0.14, 0.84, darkMat);
-    const rightLeg = makeLimb(0.11, 0.84, 0.14, 0.84, darkMat);
-    const leftArm = makeLimb(-0.28, 1.38, 0.11, 0.62, suitMat);
-    const rightArm = makeLimb(0.28, 1.38, 0.11, 0.62, suitMat);
+    const leftLeg = makeLimb(-0.12, 0.85, 0.15, 0.85, darkMat);
+    const rightLeg = makeLimb(0.12, 0.85, 0.15, 0.85, darkMat);
+    const leftArm = makeLimb(-0.30, 1.38, 0.12, 0.62, suitMat);
+    const rightArm = makeLimb(0.30, 1.38, 0.12, 0.62, suitMat);
 
     return { root, leftLeg, rightLeg, leftArm, rightArm };
   }
@@ -1568,8 +1618,13 @@ export class TacsimStage3D {
       const maxX = Math.max(0.85, comp.localSize.x * 0.5 - 0.95);
       const maxZ = Math.max(0.85, comp.localSize.z * 0.5 - 1.1);
       const side = idx % 2 === 0 ? 1 : -1;
-      const xOff = Math.max(-maxX, Math.min(maxX, side * (1.35 + Math.floor(idx / 2) * 0.45)));
-      const zOff = Math.max(-maxZ, Math.min(maxZ, ((idx % 3) - 1) * 1.15));
+      // Keep Bridge crew strictly in the wide side aisles clear of the central holotank pedestal & helm couch
+      const minBridgeX = comp.id === "bridge" ? Math.min(maxX, 1.65) : 1.35;
+      const xOff = Math.max(-maxX, Math.min(maxX, side * (minBridgeX + Math.floor(idx / 2) * 0.45)));
+      const zOff =
+        comp.id === "bridge"
+          ? Math.max(-maxZ, Math.min(maxZ, -1.35 + (idx % 3) * 1.15))
+          : Math.max(-maxZ, Math.min(maxZ, ((idx % 3) - 1) * 1.15));
       return new THREE.Vector3(
         this.shipOrigin.x + comp.localCenter.x + xOff,
         this.shipOrigin.y + floorY,
@@ -2853,9 +2908,8 @@ export class TacsimStage3D {
     const tpl = this.activeShipTemplate;
     const comp = tpl ? resolveCompartmentDef(tpl, compId) : null;
     if (!comp) return this.shipOrigin.clone().add(new THREE.Vector3(0, -1.6, 13));
-    return this.shipOrigin.clone().add(
-      new THREE.Vector3(comp.localCenter.x, comp.localCenter.y - comp.localSize.y * 0.5, comp.localCenter.z),
-    );
+    const offset = computeShipCompartmentSpawnOffset(comp);
+    return this.shipOrigin.clone().add(new THREE.Vector3(offset.x, offset.y, offset.z));
   }
 
   private highlightStationRoom(entryId: string): void {
@@ -2942,8 +2996,10 @@ export class TacsimStage3D {
   }
 
   private tryMovePlayerAxis(dx: number, dz: number): void {
-    const nextX = this.playerGroup.position.x + dx;
-    const nextZ = this.playerGroup.position.z + dz;
+    const curX = this.playerGroup.position.x;
+    const curZ = this.playerGroup.position.z;
+    const nextX = curX + dx;
+    const nextZ = curZ + dz;
     const y = this.playerGroup.position.y;
     const r = 0.36;
     this.tmpVecA.set(nextX - r, y + 0.35, nextZ - r);
@@ -2951,7 +3007,24 @@ export class TacsimStage3D {
     this.tmpProbeBox.set(this.tmpVecA, this.tmpVecB);
     const list = this.isAboardShip ? this.shipWallObstacles : this.wallObstacles;
     for (const box of list) {
-      if (this.tmpProbeBox.intersectsBox(box)) return;
+      if (!this.tmpProbeBox.intersectsBox(box)) continue;
+      // Unstuck escape: if the player is already intersecting this collider before moving,
+      // allow steps that strictly move away from the collider's XZ center so they can never be trapped.
+      const alreadyInside =
+        curX + r > box.min.x &&
+        curX - r < box.max.x &&
+        curZ + r > box.min.z &&
+        curZ - r < box.max.z &&
+        y + 1.65 > box.min.y &&
+        y + 0.35 < box.max.y;
+      if (alreadyInside) {
+        const bx = (box.min.x + box.max.x) * 0.5;
+        const bz = (box.min.z + box.max.z) * 0.5;
+        const curDistSq = (curX - bx) * (curX - bx) + (curZ - bz) * (curZ - bz);
+        const nextDistSq = (nextX - bx) * (nextX - bx) + (nextZ - bz) * (nextZ - bz);
+        if (nextDistSq > curDistSq) continue;
+      }
+      return;
     }
     this.playerGroup.position.x = nextX;
     this.playerGroup.position.z = nextZ;
