@@ -196,7 +196,17 @@ namespace TacSim.UI
             int height = 0;
             try
             {
-                Texture2D raw = ScreenCapture.CaptureScreenshotAsTexture();
+                int sw = Screen.width;
+                int sh = Screen.height;
+                Texture2D raw = null;
+                if (sw > 0 && sh > 0)
+                {
+                    // Capture the rendered frame directly via CoreModule Texture2D.ReadPixels
+                    // at EndOfFrame so we do not depend on optional com.unity.modules.screencapture.
+                    raw = new Texture2D(sw, sh, TextureFormat.RGB24, mipChain: false);
+                    raw.ReadPixels(new Rect(0f, 0f, sw, sh), 0, 0, recalculateMipMaps: false);
+                    raw.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+                }
                 if (raw != null)
                 {
                     Texture2D scaled = DownscaleIfNeeded(raw, MaxScreenshotWidthPx);

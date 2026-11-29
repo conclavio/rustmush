@@ -440,7 +440,7 @@ namespace UnityEngine
         public static float deltaTime { get; set; } = 0.016f;
         public static float unscaledDeltaTime { get; set; } = 0.016f;
         public static float fixedDeltaTime { get; set; } = 0.02f;
-        public static int frameCount { get; set; }
+        public static int frameCount => 1;
     }
 
     public static class Application
@@ -457,11 +457,6 @@ namespace UnityEngine
     }
 
     public class WaitForEndOfFrame { }
-
-    public static class ScreenCapture
-    {
-        public static Texture2D CaptureScreenshotAsTexture() => new Texture2D(16, 16);
-    }
 
     public static class Debug
     {
@@ -885,6 +880,7 @@ namespace UnityEngine
         public void SetPixels32(Color32[] colors) { _pixels32 = colors; }
         public Color32[] GetPixels32() => _pixels32 ?? new Color32[Math.Max(1, width * height)];
         public Color GetPixelBilinear(float u, float v) => Color.black;
+        public void ReadPixels(Rect source, int destX, int destY, bool recalculateMipMaps = true) { }
         public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { }
     }
 
