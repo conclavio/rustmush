@@ -825,3 +825,40 @@ async fn a_picture_request_is_accepted_as_a_noop_and_sends_no_binary_frames() {
         }
     }
 }
+
+/// Regression: when a split gateway boots before the game server, its static
+/// `WebConfig` manifest starts empty; once the server handshakes and populates
+/// `WebHooks::hello_manifest`, subsequent WS connections receive the live
+/// features and panels (including `sky.chart`) without restarting the gateway.
+#[tokio::test]
+async fn hello_uses_live_manifest_from_hooks_over_static_boot_config() {
+    let hooks = Arc::new(MockWebHooks::new());
+    let mut cfg = test_config();
+    cfg.features.clear();
+    cfg.panels.clear();
+    let addr = spawn_server(hooks.clone(), cfg).await;
+
+    // Simulate the server handshaking after the web listener is already bound.
+    hooks.state().hello_manifest = Some((
+        vec!["tacsim".into(), "channels".into()],
+        vec!["sky.chart".into(), "tacsim.quests".into(), "who".into()],
+    ));
+
+    let (mut ws, _) = connect_ws(addr, "char=7").await.unwrap();
+    match recv_env(&mut ws).await.event {
+        OutputEvent::Hello {
+            features, panels, ..
+        } => {
+            assert_eq!(features, vec!["tacsim".to_string(), "channels".to_string()]);
+            assert_eq!(
+                panels,
+                vec![
+                    "sky.chart".to_string(),
+                    "tacsim.quests".to_string(),
+                    "who".to_string()
+                ]
+            );
+        }
+        other => panic!("expected hello, got {other:?}"),
+    }
+}

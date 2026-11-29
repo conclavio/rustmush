@@ -1295,5 +1295,57 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void MindTerminal_HidesLauncherPillAndYieldsZOrder_WhenSolarMapOrHudModalOpens()
+        {
+            using var ws = new MushWsClient();
+            var hudGo = new GameObject("TestHudForMindZOrder");
+            var termGo = new GameObject("TestMindZOrder");
+            try
+            {
+                var hud = hudGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                hud.BindWsClient(ws);
+                hud.ShowLoginOverlay(false);
+
+                var stateProp = typeof(MushWsClient).GetProperty("State", BindingFlags.Instance | BindingFlags.Public);
+                stateProp?.SetValue(ws, MushWsConnectionState.Online);
+
+                var term = termGo.AddComponent<TacSimMindTerminal>();
+                term.BuildTerminalUi();
+                term.BindClient(ws);
+                term.BindHud(hud);
+
+                // Online with no HUD modal open -> pill visible in TopStrip, canvas at 22.
+                term.SyncPresentationLayer();
+                Assert.IsTrue(term.IsLauncherPillVisible, "Launcher pill should be visible online with no HUD modal open");
+                Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
+
+                // Opening SolarMap (TacSimCanvas sortingOrder 20) hides pill & lowers MindTerminalCanvas < 20 so CLOSE [ESC] is unobstructed.
+                hud.SolarMap.SetOpen(true);
+                term.SyncPresentationLayer();
+                Assert.IsTrue(hud.HasHudCanvasModalOpen);
+                Assert.IsFalse(term.IsLauncherPillVisible, "[F10] launcher pill must hide while SolarMap is open");
+                Assert.Less(term.TerminalCanvas.sortingOrder, 20, "Closed MindTerminal canvas must drop below TacSimCanvas while HUD modal is open");
+
+                // Closing SolarMap restores launcher pill and z-order.
+                hud.SolarMap.SetOpen(false);
+                term.SyncPresentationLayer();
+                Assert.IsTrue(term.IsLauncherPillVisible, "Launcher pill must reappear after closing SolarMap");
+                Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
+
+                // Explicitly opening MindTerminal (F10) while SolarMap is open still brings MindTerminal above TacSimCanvas.
+                hud.SolarMap.SetOpen(true);
+                term.SetTerminalOpen(true);
+                Assert.IsTrue(term.IsTerminalOpen);
+                Assert.AreEqual(22, term.TerminalCanvas.sortingOrder);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(termGo);
+                UnityEngine.Object.DestroyImmediate(hudGo);
+            }
+        }
     }
 }

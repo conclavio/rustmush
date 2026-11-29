@@ -445,11 +445,14 @@ async fn pump(
 ) {
     let send_timeout = Duration::from_millis(cfg.send_timeout_ms.max(1));
 
+    let (features, panels) = hooks
+        .hello_manifest()
+        .unwrap_or_else(|| (cfg.features.clone(), cfg.panels.clone()));
     let hello = oob(OutputEvent::Hello {
         proto: PROTO_VERSION,
         server: cfg.server_name.clone(),
-        features: cfg.features.clone(),
-        panels: cfg.panels.clone(),
+        features,
+        panels,
         asset_pack: cfg.asset_pack.clone(),
     });
     if !send_env(socket, &hello, send_timeout).await {

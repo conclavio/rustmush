@@ -480,4 +480,16 @@ pub trait WebHooks: Send + Sync {
     fn metrics(&self) -> Arc<Metrics> {
         Arc::new(Metrics::new())
     }
+
+    /// Live `(features, panels)` manifest for the `hello` frame.
+    ///
+    /// Split gateways can boot into a server-restart gap before the first
+    /// `ToGateway::Hello` arrives, leaving the boot-time `WebConfig` snapshot
+    /// empty. Returning `Some((features, panels))` lets the transport advertise
+    /// the current manifest as soon as the server handshakes (and across server
+    /// restarts) without restarting the gateway. Default `None` falls back to
+    /// `WebConfig::{features, panels}`.
+    fn hello_manifest(&self) -> Option<(Vec<String>, Vec<String>)> {
+        None
+    }
 }

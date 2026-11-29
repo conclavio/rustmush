@@ -581,8 +581,25 @@ namespace TacSim.Core
             {
                 Hud.SolarMap.OnRefreshChartRequested += () =>
                 {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("sky.chart"))
+                    if (_ws == null || !_ws.IsConnected)
+                    {
+                        Hud.SolarMap.ApplyStatusMessage(
+                            "OFFLINE",
+                            "Not connected to server — sign in or wait for reconnect, then press <b>REFRESH SKY</b>.");
+                        return;
+                    }
+                    if (!_ws.HasAdvertisedPanel("sky.chart"))
+                    {
+                        Hud.SolarMap.ApplyStatusMessage(
+                            "SKY.CHART NOT ADVERTISED",
+                            "Server did not advertise the <i>sky.chart</i> panel feed in this session's hello manifest. Probing feed now — if unavailable, reconnect after gateway sync or click <b>WINDOW SCAN (+chart)</b>.");
                         _ws.SendPanelSubscribe("sky.chart");
+                        return;
+                    }
+                    Hud.SolarMap.ApplyStatusMessage(
+                        "QUERYING LIVE SKY CHART...",
+                        "Requesting live <i>sky.chart</i> ephemeris from server...");
+                    _ws.SendPanelSubscribe("sky.chart");
                 };
                 Hud.SolarMap.OnCommandRequested += ExecutePlayerCommand;
                 Hud.SolarMap.OnOpenSailingPlanRequested += destPort =>
@@ -923,8 +940,7 @@ namespace TacSim.Core
             _ws.OnHelloReceived += () =>
             {
                 _contentSync.RequestManifestOverWebSocket(_ws, Time.realtimeSinceStartup);
-                if (_ws.HasAdvertisedPanel("sky.chart"))
-                    _ws.SendPanelSubscribe("sky.chart");
+                // Note: `MushWsClient.SubscribeStandardPanels()` already subscribes to `sky.chart` on `hello`.
                 _ws.SendWhoQuery();
                 _ws.SendCommandsQuery();
                 _ws.SendNarrativeBacklogQuery(null, 30);
@@ -4286,6 +4302,16 @@ namespace TacSim.Core
                     {
                         Hud?.SolarMap?.ApplyChartFrame(chart);
                         ShipInterior?.ApplySolarChartFrame(chart);
+                    }
+                    else if (data != null && data.IsObject)
+                    {
+                        string why = data.Str("title", string.Empty);
+                        if (!string.IsNullOrWhiteSpace(why))
+                        {
+                            Hud?.SolarMap?.ApplyStatusMessage(
+                                "SKY CHART UNAVAILABLE",
+                                $"<b>Server sky.chart status:</b> {MushProtocol.EscapeUnityRichText(why)}");
+                        }
                     }
                     break;
                 }

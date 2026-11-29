@@ -80,6 +80,7 @@ namespace TacSim.UI
         private bool _dirty = true;
         private bool _needsRigRecovery;
         private bool _oreHoldReady;
+        private string _statusMessage;
         private float _pulsePhase;
         private float _nextAnimRedrawAt;
 
@@ -132,7 +133,7 @@ namespace TacSim.UI
             // Left pane: Interactive 512x512 Holo-Orrery viewport + toolbar
             var leftPane = CreatePanel(card.transform, "OrreryPane", new Vector2(0f, 0f), new Vector2(0.58f, 1f), new Vector2(16f, 14f), new Vector2(-8f, -52f), new Color(0.02f, 0.04f, 0.07f, 0.96f));
 
-            var toolbar = CreatePanel(leftPane.transform, "OrreryToolbar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -38f), new Vector2(-8f, -6f), Color.clear);
+            var toolbar = CreatePanel(leftPane.transform, "OrreryToolbar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -36f), new Vector2(-8f, -6f), Color.clear);
             var tbHlg = toolbar.AddComponent<HorizontalLayoutGroup>();
             tbHlg.spacing = 6f;
             tbHlg.childControlWidth = true;
@@ -145,17 +146,26 @@ namespace TacSim.UI
             CreateButton(toolbar.transform, "ZOOM -", new Color(0.14f, 0.26f, 0.38f), () => AdjustZoom(-0.25f));
             CreateButton(toolbar.transform, "ZOOM +", new Color(0.14f, 0.26f, 0.38f), () => AdjustZoom(+0.25f));
             CreateButton(toolbar.transform, "RESET", new Color(0.22f, 0.26f, 0.34f), ResetView);
-            _groundBtn = CreateButton(toolbar.transform, "GROUND [G]", new Color(0.14f, 0.44f, 0.38f), () => OnOpenGroundChartRequested?.Invoke());
+
+            // Dedicated quick-jump row so longer quest/ground labels (`GROUND [G]: CARBON`, `QUEST [3/7]: STICKNEY`) never wrap or clip.
+            var quickBar = CreatePanel(leftPane.transform, "OrreryQuickBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -68f), new Vector2(-8f, -40f), Color.clear);
+            var qbHlg = quickBar.AddComponent<HorizontalLayoutGroup>();
+            qbHlg.spacing = 6f;
+            qbHlg.childControlWidth = true;
+            qbHlg.childControlHeight = true;
+            qbHlg.childForceExpandWidth = true;
+
+            _groundBtn = CreateButton(quickBar.transform, "GROUND [G]", new Color(0.14f, 0.44f, 0.38f), () => OnOpenGroundChartRequested?.Invoke());
             _groundBtnImg = _groundBtn.GetComponent<Image>();
             _groundBtnLbl = _groundBtn.GetComponentInChildren<Text>();
-            _questFocusBtn = CreateButton(toolbar.transform, "QUEST", new Color(0.56f, 0.40f, 0.10f), () => FocusQuestDestinationPort());
+            _questFocusBtn = CreateButton(quickBar.transform, "QUEST", new Color(0.56f, 0.40f, 0.10f), () => FocusQuestDestinationPort());
             _questFocusBtnLbl = _questFocusBtn.GetComponentInChildren<Text>();
             _questFocusBtn.gameObject.SetActive(false);
 
             var viewportGo = new GameObject("OrreryViewport", typeof(RectTransform), typeof(RawImage));
             viewportGo.transform.SetParent(leftPane.transform, false);
             _orreryRect = viewportGo.GetComponent<RectTransform>();
-            SetRect(_orreryRect, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 28f), new Vector2(-8f, -44f));
+            SetRect(_orreryRect, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 28f), new Vector2(-8f, -74f));
 
             _orreryTex = new Texture2D(TexSize, TexSize, TextureFormat.RGBA32, false)
             {
@@ -412,6 +422,7 @@ namespace TacSim.UI
             IsArrivedAtQuestDestination = false;
             _needsRigRecovery = false;
             _oreHoldReady = false;
+            _statusMessage = null;
             QuestMiningBodyId = string.Empty;
             GroundChartQuestHighlighted = false;
             if (_groundBtnImg != null) _groundBtnImg.color = new Color(0.14f, 0.44f, 0.38f);
@@ -442,9 +453,22 @@ namespace TacSim.UI
             }
         }
 
+        public void ApplyStatusMessage(string headingSuffix, string dossierMessage)
+        {
+            _statusMessage = dossierMessage ?? string.Empty;
+            if (CurrentFrame == null)
+            {
+                if (_headingText != null && !string.IsNullOrEmpty(headingSuffix))
+                    _headingText.text = $"SOLAR SYSTEM HOLO-ORRERY  //  {headingSuffix}";
+                if (_dossierText != null && !string.IsNullOrEmpty(_statusMessage))
+                    _dossierText.text = _statusMessage;
+            }
+        }
+
         public void ApplyChartFrame(TacSimSolarChartFrame frame)
         {
             if (frame == null) return;
+            _statusMessage = null;
             CurrentFrame = frame;
 
             // Default selection: first cleared route's body/port, else the vantage body
@@ -791,7 +815,9 @@ namespace TacSim.UI
             if (_dossierText == null) return;
             if (CurrentFrame == null)
             {
-                _dossierText.text = "No live <i>sky.chart</i> frame yet — press <b>REFRESH SKY</b>.";
+                _dossierText.text = !string.IsNullOrEmpty(_statusMessage)
+                    ? _statusMessage
+                    : "No live <i>sky.chart</i> frame yet — press <b>REFRESH SKY</b>.";
                 return;
             }
             var body = CurrentFrame.FindBody(SelectedBodyId) ?? CurrentFrame.FindHereBody();
@@ -1251,6 +1277,9 @@ namespace TacSim.UI
             btn.onClick.AddListener(() => onClick?.Invoke());
 
             var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 9;
+            txt.resizeTextMaxSize = 12;
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
             return btn;
         }
