@@ -125,22 +125,32 @@ namespace TacSim.UI
             return null;
         }
 
+        /// <summary>
+        /// True when any modal hosted inside `TacSimCanvas` (sortingOrder 20) is open.
+        /// Used by `TacSimMindTerminal` so its top-right `[F10]` launcher pill never floats over
+        /// another modal's `CLOSE [ESC]` button.
+        /// </summary>
+        public bool HasHudCanvasModalOpen =>
+            (_modalPanel != null && _modalPanel.activeSelf) ||
+            (_tradePanel != null && _tradePanel.activeSelf) ||
+            (SolarMap != null && SolarMap.IsOpen) ||
+            (GroundChart != null && GroundChart.IsOpen) ||
+            (CharacterSheet != null && CharacterSheet.IsOpen) ||
+            (OpsDirectory != null && OpsDirectory.IsOpen) ||
+            (CommandPalette != null && CommandPalette.IsOpen) ||
+            (KeybindHelp != null && KeybindHelp.IsOpen) ||
+            (SocialModal != null && SocialModal.IsOpen) ||
+            (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
+            (SceneIntelModal != null && SceneIntelModal.IsOpen) ||
+            (DisplayOptions != null && DisplayOptions.IsOpen) ||
+            (Overlays != null && Overlays.IsLobbyModalOpen);
+
         public bool IsModalOpen
         {
             get
             {
                 var term = ResolveActiveMindTerminal();
-                return (_modalPanel != null && _modalPanel.activeSelf) ||
-                       (_tradePanel != null && _tradePanel.activeSelf) ||
-                       (CharacterSheet != null && CharacterSheet.IsOpen) ||
-                       (OpsDirectory != null && OpsDirectory.IsOpen) ||
-                       (CommandPalette != null && CommandPalette.IsOpen) ||
-                       (KeybindHelp != null && KeybindHelp.IsOpen) ||
-                       (SocialModal != null && SocialModal.IsOpen) ||
-                       (QuestJournal != null && QuestJournal.HasAnyModalOpen) ||
-                       (SceneIntelModal != null && SceneIntelModal.IsOpen) ||
-                       (GroundChart != null && GroundChart.IsOpen) ||
-                       (Overlays != null && Overlays.IsLobbyModalOpen) ||
+                return HasHudCanvasModalOpen ||
                        (term != null && term.IsTerminalOpen);
             }
         }

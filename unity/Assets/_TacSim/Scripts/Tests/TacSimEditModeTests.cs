@@ -22604,5 +22604,101 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void SolarMap_BlessedSkyChartFixture_ReasonFrame_RefreshStatus_AndTwoRowToolbarLayout()
+        {
+            var rootGo = new UnityEngine.GameObject("SolarMapRegressionRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                Assert.IsNotNull(coord.Hud?.SolarMap);
+
+                // Locate the real 50 KB blessed server fixture `web/src/lib/fixtures/chart/sky_chart.json`.
+                string fixturePath = null;
+                foreach (string start in new[] { UnityEngine.Application.dataPath, System.Environment.CurrentDirectory, System.AppContext.BaseDirectory })
+                {
+                    if (string.IsNullOrEmpty(start)) continue;
+                    var dir = new System.IO.DirectoryInfo(start);
+                    for (int depth = 0; depth < 8 && dir != null; depth++, dir = dir.Parent)
+                    {
+                        string cand = System.IO.Path.Combine(dir.FullName, "web", "src", "lib", "fixtures", "chart", "sky_chart.json");
+                        if (System.IO.File.Exists(cand))
+                        {
+                            fixturePath = cand;
+                            break;
+                        }
+                    }
+                    if (fixturePath != null) break;
+                }
+                Assert.IsNotNull(fixturePath, "Expected blessed web/src/lib/fixtures/chart/sky_chart.json in repo tree");
+                string rawFixtureJson = System.IO.File.ReadAllText(fixturePath);
+
+                // 1. Offline REFRESH SKY / SetOpen(true) updates dossier with clear guidance instead of doing nothing.
+                coord.Hud.SolarMap.SetOpen(true);
+                Assert.IsTrue(coord.Hud.HasHudCanvasModalOpen, "SolarMap must count as an open TacSimCanvas modal");
+                Assert.IsTrue(coord.Hud.IsModalOpen, "IsModalOpen must include SolarMap");
+                StringAssert.Contains("Not connected to server", coord.Hud.SolarMap.DossierSnapshot);
+
+                // 2. Verify two-row toolbar separation (`OrreryToolbar` + `OrreryQuickBar`) so `GROUND [G]:` and `QUEST [3/7]:` never clip.
+                var overlayField = typeof(TacSim.UI.TacSimSolarSystemMap).GetField("_overlay", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var overlayGo = overlayField?.GetValue(coord.Hud.SolarMap) as UnityEngine.GameObject;
+                Assert.IsNotNull(overlayGo);
+                var cardTr = overlayGo.transform.Find("SolarSystemMapCard");
+                var leftPaneTr = cardTr?.Find("OrreryPane");
+                var toolbarTr = leftPaneTr?.Find("OrreryToolbar");
+                var quickBarTr = leftPaneTr?.Find("OrreryQuickBar");
+                Assert.IsNotNull(toolbarTr, "OrreryToolbar row must exist");
+                Assert.IsNotNull(quickBarTr, "Dedicated OrreryQuickBar row must exist for GROUND [G] and QUEST buttons");
+                Assert.AreEqual(6, toolbarTr.childCount, "Top toolbar holds only the 6 compact view controls");
+                Assert.AreEqual(2, quickBarTr.childCount, "Quick bar gives full half-pane width to GROUND [G] and QUEST buttons");
+
+                // 3. Inject canonical `hello` via ws and verify `sky.chart` is subscribed ONCE (no duplicate burst).
+                var wsField = typeof(TacSimGameCoordinator).GetField("_ws", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var ws = wsField?.GetValue(coord) as MushWsClient;
+                Assert.IsNotNull(ws);
+                while (ws.TryDequeueOutbound(out _)) { }
+
+                ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(
+                    @"{""seq"":0,""ts"":1795919000000,""t"":""hello"",""d"":{""proto"":1,""server"":""dev1"",""features"":[""tacsim""],""panels"":[""sky.chart"",""tacsim.quests"",""who""]}}"));
+                ws.PumpMainThread();
+
+                int skySubCount = 0;
+                while (ws.TryDequeueOutbound(out string rawOut))
+                {
+                    if (rawOut.Contains("\"panel_subscribe\"") && rawOut.Contains("\"sky.chart\""))
+                        skySubCount++;
+                }
+                Assert.AreEqual(1, skySubCount, "hello must subscribe to sky.chart exactly once (no duplicate query)");
+
+                // 4. Server reason-frame (no `chart` block, only `title`) must surface in DossierSnapshot instead of staying silent.
+                ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(
+                    @"{""seq"":10,""ts"":1795919001000,""t"":""reply"",""d"":{""id"":1,""event"":{""t"":""panel"",""d"":{""feed"":""sky.chart"",""kind"":""keyframe"",""data"":{""schema"":{""id"":""sky.chart"",""shape"":""grid"",""version"":1},""title"":""No lane loaded."",""width"":0,""height"":0,""rows"":[],""legend"":[],""units"":[],""you"":null}}}}}"));
+                ws.PumpMainThread();
+                Assert.IsNull(coord.Hud.SolarMap.CurrentFrame);
+                StringAssert.Contains("No lane loaded.", coord.Hud.SolarMap.DossierSnapshot);
+
+                // 5. Real 50 KB blessed `sky_chart.json` wrapped in a real `Reply -> Panel` wire envelope must decode and populate the map.
+                string wireEnvelopeJson =
+                    @"{""seq"":11,""ts"":1795919002000,""t"":""reply"",""d"":{""id"":2,""event"":{""t"":""panel"",""d"":{""feed"":""sky.chart"",""kind"":""keyframe"",""data"":"
+                    + rawFixtureJson
+                    + @"}}}}";
+                var parsed = MushProtocol.ParseEnvelope(wireEnvelopeJson);
+                Assert.IsNotNull(parsed, "MushProtocol.ParseEnvelope must parse the full 50 KB sky.chart reply envelope");
+                ws.InjectSyntheticEnvelope(parsed);
+                ws.PumpMainThread();
+
+                Assert.IsNotNull(coord.Hud.SolarMap.CurrentFrame, "SolarMap must decode and apply the real blessed sky_chart.json fixture");
+                Assert.GreaterOrEqual(coord.Hud.SolarMap.CurrentFrame.Bodies.Count, 10, "Blessed sky_chart.json contains full solar system bodies");
+                Assert.GreaterOrEqual(coord.Hud.SolarMap.CurrentFrame.Routes.Count, 1, "Blessed sky_chart.json contains corridor routes");
+                Assert.IsFalse(string.IsNullOrEmpty(coord.Hud.SolarMap.FirstSidebarRouteLabelSnapshot), "Sidebar route list must populate");
+                StringAssert.DoesNotContain("No live", coord.Hud.SolarMap.DossierSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -42,6 +42,9 @@ pub struct MockState {
     /// The bit the mock's gateway generation sets on every connection id
     /// (doc 33 §4.3); zero for a gateway of no generation.
     pub conn_id_bit: u64,
+    /// Optional dynamic `(features, panels)` manifest overriding static
+    /// `WebConfig::{features, panels}` on `hello`.
+    pub hello_manifest: Option<(Vec<String>, Vec<String>)>,
     pub login_err: Option<LoginErr>,
     pub login_delay: Option<Duration>,
     pub logout_err: Option<LogoutErr>,
@@ -308,6 +311,10 @@ impl WebHooks for MockWebHooks {
 
     fn conn_id_bit(&self) -> u64 {
         self.state().conn_id_bit
+    }
+
+    fn hello_manifest(&self) -> Option<(Vec<String>, Vec<String>)> {
+        self.state().hello_manifest.clone()
     }
 }
 

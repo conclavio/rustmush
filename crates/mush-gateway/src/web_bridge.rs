@@ -193,8 +193,15 @@ pub struct WebBridge<A: AuthBackend + 'static> {
     store: Arc<dyn ObjectStore>,
     /// Panel feed ids for `hello` / `PanelSubscribe` checks
     /// (module-registered feeds plus the engine-side `"who"`), collected at
-    /// boot from the registry.
+    /// boot from the registry when no live split-gateway manifest cache is
+    /// attached.
     panels: Vec<String>,
+    /// Optional live manifest cache fed by the split-gateway IPC handshake
+    /// (`ToGateway::Hello`). When present, `hello_manifest()`, `PanelSubscribe`,
+    /// and `Query::Sheet` read this instead of the static boot-time `panels`
+    /// snapshot so a gateway that booted before `mush-server` (or survived a
+    /// server restart) advertises and authorizes live panels without restarting.
+    live_manifest: Option<crate::ManifestCache>,
     /// Live web connections by the **hash** of the token that authenticated
     /// them (never the raw token) plus the in-process revocation barrier, so
     /// `logout` and cross-generation revocations boot every live connection
@@ -246,11 +253,37 @@ impl<A: AuthBackend + 'static> WebBridge<A> {
             core: Arc::new(GameBridge::with_link(accounts, sessions, link, guard)),
             store,
             panels,
+            live_manifest: None,
             tokens: Arc::new(Mutex::new(TokenRegistry::default())),
             composing: Mutex::new(crate::composing::ComposingLimiter::default()),
             metrics: Arc::new(mush_net_web::Metrics::new()),
             conn_id_bit: 0,
         }
+    }
+
+    /// Attach the split gateway's live [`HelloManifest`](crate::HelloManifest)
+    /// cache so web `hello`, `PanelSubscribe`, and `Query::Sheet` track server
+    /// handshakes even after a boot-into-gap or server restart.
+    #[must_use]
+    pub(crate) fn with_live_manifest(mut self, manifest: crate::ManifestCache) -> WebBridge<A> {
+        self.live_manifest = Some(manifest);
+        self
+    }
+
+    fn has_panel(&self, feed: &str) -> bool {
+        if let Some(cache) = &self.live_manifest {
+            let m = locked(cache, "manifest cache");
+            return m.panels.iter().any(|p| p.as_str() == feed);
+        }
+        self.panels.iter().any(|p| p.as_str() == feed)
+    }
+
+    fn find_sheet_panel(&self) -> Option<String> {
+        if let Some(cache) = &self.live_manifest {
+            let m = locked(cache, "manifest cache");
+            return m.panels.iter().find(|p| p.ends_with(".sheet")).cloned();
+        }
+        self.panels.iter().find(|p| p.ends_with(".sheet")).cloned()
     }
 
     /// The bit every connection id the web transport allocates carries (doc
@@ -944,7 +977,7 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                     // so a future ruleset works with no bridge change. When no
                     // ruleset is loaded there is no such feed, so we keep the
                     // polite "unavailable" reply the web panel degrades to.
-                    match self.panels.iter().find(|p| p.ends_with(".sheet")) {
+                    match self.find_sheet_panel() {
                         Some(feed) => (SmolStr::new(feed), serde_json::json!({})),
                         None => {
                             self.direct_reply(
@@ -981,7 +1014,7 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                     serde_json::json!({ "section": section, "after": after }),
                 ),
                 Query::PanelSubscribe { feed, params } => {
-                    if !self.panels.iter().any(|p| p.as_str() == feed.as_str()) {
+                    if !self.has_panel(feed.as_str()) {
                         self.direct_error_reply(
                             conn_id,
                             id,
@@ -1172,6 +1205,13 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
 
     fn conn_id_bit(&self) -> u64 {
         self.conn_id_bit
+    }
+
+    fn hello_manifest(&self) -> Option<(Vec<String>, Vec<String>)> {
+        self.live_manifest.as_ref().map(|cache| {
+            let m = locked(cache, "manifest cache");
+            (m.features.clone(), m.panels.clone())
+        })
     }
 }
 
@@ -2245,6 +2285,155 @@ mod tests {
                 saw_disconnect,
                 "each booted session must receive Disconnect"
             );
+        }
+    }
+
+    /// Regression: a split gateway that boots before `mush-server` constructs
+    /// `WebBridge` with an empty static `panels` list. Once `ToGateway::Hello`
+    /// populates the shared `ManifestCache`, `hello_manifest()`,
+    /// `Query::PanelSubscribe`, and `Query::Sheet` must immediately reflect the
+    /// live server manifest without requiring a gateway restart.
+    #[tokio::test]
+    async fn live_manifest_populates_hello_panel_subscribe_and_sheet_after_boot_into_gap() {
+        struct LiveManifestLink {
+            tx: mpsc::UnboundedSender<ToServer>,
+        }
+
+        impl GatewayLink for LiveManifestLink {
+            fn to_server(&self, msg: ToServer) -> BoxFuture<'_, bool> {
+                let ok = self.tx.send(msg).is_ok();
+                Box::pin(async move { ok })
+            }
+            fn request(
+                &self,
+                req: mush_ipc::ServiceReq,
+            ) -> BoxFuture<'_, Option<mush_ipc::ServiceResp>> {
+                Box::pin(async move {
+                    match req {
+                        mush_ipc::ServiceReq::ConnectionReady { .. } => {
+                            Some(mush_ipc::ServiceResp::ConnectionReady(true))
+                        }
+                        mush_ipc::ServiceReq::Barrier => Some(mush_ipc::ServiceResp::Barrier),
+                        _ => None,
+                    }
+                })
+            }
+        }
+
+        let store: Arc<dyn ObjectStore> = Arc::new(InMemoryStore::new());
+        let token = "tok-live-manifest";
+        let now = unix_now_s();
+        store
+            .token_put(
+                token_hash(token),
+                TokenRecord {
+                    account: "nick".to_string(),
+                    created: now,
+                    expires: now + TOKEN_TTL_S,
+                },
+            )
+            .await
+            .unwrap();
+
+        let actor = ObjId(42);
+        let sessions = Arc::new(SessionManager::default());
+        let (tx_srv, mut rx_srv) = mpsc::unbounded_channel();
+        let link = Arc::new(LiveManifestLink { tx: tx_srv });
+        let manifest: crate::ManifestCache = Arc::new(Mutex::new(crate::HelloManifest::default()));
+        let bridge = WebBridge::with_link(
+            Arc::new(ResumeAuth { actor }),
+            Arc::clone(&sessions),
+            Arc::clone(&link) as Arc<dyn GatewayLink>,
+            Arc::new(IpGuard::new()),
+            Arc::clone(&store),
+            Vec::new(),
+        )
+        .with_live_manifest(Arc::clone(&manifest));
+
+        let (conn_tx, mut conn_rx) = mpsc::channel::<Arc<Envelope>>(16);
+        bridge
+            .connect_character(
+                NewWebConn {
+                    id: 91,
+                    addr: "127.0.0.1".parse().unwrap(),
+                    tx: conn_tx,
+                    closer: mush_net_web::ConnCloser::detached(),
+                },
+                token,
+                u64::from(actor.0),
+            )
+            .await
+            .expect("attach succeeds");
+
+        // Drain ConnUp frame and initial SessionInfo envelope.
+        while rx_srv.try_recv().is_ok() {}
+        while conn_rx.try_recv().is_ok() {}
+
+        // 1. Before the server Hello arrives, manifest is empty and `sky.chart` is refused.
+        assert_eq!(bridge.hello_manifest(), Some((Vec::new(), Vec::new())));
+        bridge
+            .request(
+                91,
+                1,
+                Query::PanelSubscribe {
+                    feed: SmolStr::new_static("sky.chart"),
+                    params: None,
+                },
+            )
+            .await;
+        let refused = conn_rx.try_recv().expect("direct error reply");
+        assert!(
+            matches!(refused.event, OutputEvent::Reply { id: 1, .. }),
+            "expected direct error Reply for unadvertised feed, got {:?}",
+            refused.event
+        );
+        assert!(
+            rx_srv.try_recv().is_err(),
+            "refused PanelSubscribe must not forward to server"
+        );
+
+        // 2. Server finishes booting and delivers `ToGateway::Hello` into the shared cache.
+        *manifest.lock().unwrap() = crate::HelloManifest {
+            features: vec!["tacsim".into(), "channels".into()],
+            panels: vec!["sky.chart".into(), "tacsim.sheet".into(), "who".into()],
+        };
+
+        assert_eq!(
+            bridge.hello_manifest(),
+            Some((
+                vec!["tacsim".to_string(), "channels".to_string()],
+                vec![
+                    "sky.chart".to_string(),
+                    "tacsim.sheet".to_string(),
+                    "who".to_string(),
+                ],
+            ))
+        );
+
+        // 3. `PanelSubscribe("sky.chart")` and `Query::Sheet` now forward to server immediately.
+        bridge
+            .request(
+                91,
+                2,
+                Query::PanelSubscribe {
+                    feed: SmolStr::new_static("sky.chart"),
+                    params: None,
+                },
+            )
+            .await;
+        bridge.request(91, 3, Query::Sheet).await;
+
+        match rx_srv.try_recv().expect("sky.chart query forwarded") {
+            ToServer::Inbound(WireInbound::Query { id: 2, name, .. }) => {
+                assert_eq!(name.as_str(), "sky.chart");
+            }
+            other => panic!("expected sky.chart Query, got {other:?}"),
+        }
+        match rx_srv.try_recv().expect("sheet query forwarded") {
+            ToServer::Inbound(WireInbound::Query { id: 3, name, .. }) => {
+                assert_eq!(name.as_str(), "tacsim.sheet");
+            }
+            other => panic!("expected tacsim.sheet Query, got {other:?}"),
         }
     }
 }

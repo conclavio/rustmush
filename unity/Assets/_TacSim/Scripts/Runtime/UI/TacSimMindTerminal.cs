@@ -201,6 +201,7 @@ namespace TacSim.UI
         public TacSimHudController BoundHud => _explicitHud;
         public Canvas TerminalCanvas => _canvas;
         public RectTransform LauncherPillRect => _launcherPill != null ? _launcherPill.GetComponent<RectTransform>() : null;
+        public bool IsLauncherPillVisible => _launcherPill != null && _launcherPill.activeSelf;
 
         private MushWsClient _ws;
         private TacSimHudController _explicitHud;
@@ -1678,10 +1679,43 @@ namespace TacSim.UI
             if (!open && _followingTraceUnitId > 0)
                 StopFollowingMindTrace();
             _windowRoot.SetActive(open);
-            if (_canvas != null)
-                _canvas.sortingOrder = open ? SortingOrderActiveOnline : (IsLoginOverlayBlocking() ? SortingOrderHiddenBehindLogin : SortingOrderActiveOnline);
+            SyncPresentationLayer();
             if (open)
                 SwitchTab(ActiveTab, autoRefresh: true);
+        }
+
+        private bool IsHudCanvasModalBlockingLauncher()
+        {
+            var hud = ResolveActiveHud();
+            return hud != null && hud.HasHudCanvasModalOpen;
+        }
+
+        /// <summary>
+        /// Keeps the Mind Terminal canvas and `[F10]` launcher pill behind login screens and
+        /// yields to open `TacSimCanvas` modals (`SolarMap`, `GroundChart`, `TradePanel`, etc.)
+        /// when the Mind Terminal window itself is closed so the pill never overlaps `CLOSE [ESC]`.
+        /// </summary>
+        public void SyncPresentationLayer()
+        {
+            bool loginBlocking = IsLoginOverlayBlocking();
+            bool hudModalBlocking = !IsTerminalOpen && IsHudCanvasModalBlockingLauncher();
+            bool online = _ws != null && _ws.State == MushWsConnectionState.Online && !loginBlocking;
+
+            if (_canvas != null)
+            {
+                int desiredOrder = (loginBlocking || hudModalBlocking)
+                    ? SortingOrderHiddenBehindLogin
+                    : SortingOrderActiveOnline;
+                if (_canvas.sortingOrder != desiredOrder)
+                    _canvas.sortingOrder = desiredOrder;
+            }
+
+            if (loginBlocking && IsTerminalOpen)
+                SetTerminalOpen(false);
+
+            bool showLauncher = online && !hudModalBlocking;
+            if (_launcherPill != null && _launcherPill.activeSelf != showLauncher)
+                _launcherPill.SetActive(showLauncher);
         }
 
         public bool TryHandleHotkeyToggle()
@@ -1723,21 +1757,7 @@ namespace TacSim.UI
         private void Update()
         {
             PruneExpiredPendingRequests(Time.realtimeSinceStartup);
-            bool loginBlocking = IsLoginOverlayBlocking();
-            bool online = _ws != null && _ws.State == MushWsConnectionState.Online && !loginBlocking;
-
-            if (_canvas != null)
-            {
-                int desiredOrder = loginBlocking ? SortingOrderHiddenBehindLogin : SortingOrderActiveOnline;
-                if (_canvas.sortingOrder != desiredOrder)
-                    _canvas.sortingOrder = desiredOrder;
-            }
-
-            if (loginBlocking && IsTerminalOpen)
-                SetTerminalOpen(false);
-
-            if (_launcherPill != null && _launcherPill.activeSelf != online)
-                _launcherPill.SetActive(online);
+            SyncPresentationLayer();
 
             if (Input.GetKeyDown(KeyCode.F10))
             {

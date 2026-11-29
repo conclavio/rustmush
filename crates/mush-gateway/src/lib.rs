@@ -1036,18 +1036,19 @@ async fn siteban_refresh_loop(mirror: SitebanMirror) {
 
 /// The web `hello` manifest the server advertises in its [`ToGateway::Hello`]:
 /// the per-module `features` (comsys as `"channels"`) and the panel-feed
-/// `panels` (module feeds plus `"who"`). Captured at the handshake and cached
-/// so [`serve`] can build the web client's `WebConfig`; a fresh Hello on a
-/// server RESTART re-delivers it and updates the cached copy.
+/// `panels` (module feeds plus `"who"`). Captured at the handshake and shared
+/// live with [`WebBridge`] so every web `hello`, `PanelSubscribe`, and `Sheet`
+/// query sees the latest manifest even when the gateway booted into a server
+/// gap before the first handshake or across a server restart.
 #[derive(Clone, Debug, Default)]
-struct HelloManifest {
-    features: Vec<String>,
-    panels: Vec<String>,
+pub(crate) struct HelloManifest {
+    pub(crate) features: Vec<String>,
+    pub(crate) panels: Vec<String>,
 }
 
 /// The shared, restart-surviving cache of the latest [`HelloManifest`] the
 /// server delivered.
-type ManifestCache = Arc<Mutex<HelloManifest>>;
+pub(crate) type ManifestCache = Arc<Mutex<HelloManifest>>;
 
 /// The gateway-side [`GatewayLink`]: serializes every gateway → server message
 /// onto the CURRENT boundary socket (via the swappable `BoundaryHandle`) and
@@ -1649,10 +1650,9 @@ async fn gateway_reader(
                 panels,
             } => {
                 // A steady-state Hello (a freshly (re)started server re-greets
-                // over its new boundary): refresh the cached manifest so it
-                // tracks the current server. The already-running web listener
-                // keeps its boot-time WebConfig snapshot; the cache update keeps
-                // the gateway's view current for any later read.
+                // over its new boundary): refresh the shared manifest cache so
+                // every subsequent web `hello`, `PanelSubscribe`, and `Sheet`
+                // query reads the current server's features and panels.
                 tracing::info!(
                     proto,
                     min_proto,
@@ -2662,9 +2662,10 @@ pub async fn serve(config: Config, opts: GatewayOptions) -> Result<(), String> {
     // that fails: the listeners bind below, a player who connects is told the
     // server is restarting, and the keeper heals the gap when the server
     // answers. A version-skewed server is the same gap, with its marker
-    // logged here and on every retry. (One known cost of a boot into the gap:
-    // the web `hello` manifest below is copied from the cache at boot, so it
-    // stays empty for web clients until the gateway is next restarted.)
+    // logged here and on every retry. The web bridge reads the shared
+    // `manifest` cache live, so healing a boot-into-gap populates `hello`,
+    // `PanelSubscribe`, and `Sheet` automatically without restarting the
+    // gateway.
     let endpoint = config.ipc_endpoint().map_err(|e| e.to_string())?;
     let first_wired =
         match connect_and_wire(&endpoint, &sessions, INITIAL_CONNECT_TIMEOUT, &env).await {
@@ -2825,6 +2826,7 @@ pub async fn serve(config: Config, opts: GatewayOptions) -> Result<(), String> {
                                 Arc::clone(&store),
                                 panels,
                             )
+                            .with_live_manifest(Arc::clone(&manifest))
                             .with_metrics(Arc::clone(&metrics))
                             .with_conn_id_bit(conn_id_bit)
                             .with_drain(Arc::clone(&drain)),
