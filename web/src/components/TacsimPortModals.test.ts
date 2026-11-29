@@ -2612,4 +2612,92 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(openQuestDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
     r2.unmount();
   });
+
+  it("shows 1-click Clear Hold at Exchange and Refit Dray-P actions inside Ilse's NPC Talk modal during Step 5", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[4],
+          title: "Refit to a Dray-P Prospector",
+          giver_id: "#18",
+          giver_name: "Ilse Oduya-Brandt",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_room_entry: "room.c05_registry",
+          next_step: "Empty cargo & provisions, then run +coop/refit prospector",
+          checkpoints: [
+            {
+              id: "refit_dray_prospector",
+              title: "Refit hull to Dray-P Prospector",
+              instructions: "Run +coop/refit prospector at Ceres Registry.",
+              room_entry: "room.c05_registry",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+
+    // 1. With 10d provisions still stowed -> [REFIT CHECK] + Clear Hold at Exchange button opens Exchange
+    const onCmd = vi.fn();
+    const blockedApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (blockedApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (blockedApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app: blockedApp, onCmd } });
+    const status1 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status1.textContent).toContain("[REFIT CHECK]");
+    expect(status1.textContent).toContain("Stores 10d");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear Hold at Exchange" }));
+    expect(blockedApp.tacsim.activeModal).toBe("trade");
+    r1.unmount();
+
+    // 2. Once cargo & stores are empty -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
+    const readyApp = makeApp(quests, "rig", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 0,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (readyApp.tacsim as unknown as { activeModal: string; focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).activeModal = "npc";
+    (readyApp.tacsim as unknown as { focusedNpc: { id: string; name: string; bio: string; isNpc: boolean } }).focusedNpc = {
+      id: "#18",
+      name: "Ilse Oduya-Brandt",
+      bio: "Registry steward",
+      isNpc: true,
+    };
+
+    const r2 = render(TacsimPortModals, { props: { app: readyApp, onCmd } });
+    const status2 = screen.getByRole("status", { name: "npc quest status" });
+    expect(status2.textContent).toContain("[READY]");
+    expect(status2.textContent).toContain("Stores empty");
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Refit Dray-P (+coop/refit prospector)" }),
+    );
+    expect(onCmd).toHaveBeenCalledWith("+coop/refit prospector");
+    r2.unmount();
+  });
 });

@@ -2278,6 +2278,27 @@
               >
                 Open Exchange
               </button>
+            {:else if npcActiveHold?.kind === "refit"}
+              {#if !npcActiveHold.ready}
+                <button
+                  type="button"
+                  class="qbtn-gold"
+                  onclick={() => (app.tacsim.activeModal = "trade")}
+                >
+                  Clear Hold at Exchange
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="buybtn"
+                  onclick={() => {
+                    onCmd("+coop/refit prospector");
+                    app.tacsim.closeModal();
+                  }}
+                >
+                  Refit Dray-P (+coop/refit prospector)
+                </button>
+              {/if}
             {/if}
           </div>
           {#if npcActive && (npcActive.nextStep || npcActiveHold || npcActivePreflight)}
