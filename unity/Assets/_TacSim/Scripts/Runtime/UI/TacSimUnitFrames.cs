@@ -14,6 +14,8 @@ namespace TacSim.UI
         public bool IsTargetVisible => _targetRoot != null && _targetRoot.activeSelf;
         public bool IsFrameRootVisible => _root != null && _root.activeSelf;
         public string PlayerTitleText => _playerTitle != null ? _playerTitle.text : string.Empty;
+        public string PlayerSubtitleText => _playerSubtitle != null ? _playerSubtitle.text : string.Empty;
+        public string PlayerFooterText => _playerFooter != null ? _playerFooter.text : string.Empty;
         public string TargetCrestText => _targetCrestText != null ? _targetCrestText.text : string.Empty;
         public string TargetTitleText => _targetTitle != null ? _targetTitle.text : string.Empty;
         public string TargetSubtitleText => _targetSubtitle != null ? _targetSubtitle.text : string.Empty;
@@ -76,10 +78,10 @@ namespace TacSim.UI
                 _root = null;
             }
 
-            _root = CreatePanel(hudRoot, "MmorpgUnitFrames", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -158f), new Vector2(526f, -72f), Color.clear);
+            _root = CreatePanel(hudRoot, "MmorpgUnitFrames", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -158f), new Vector2(562f, -72f), Color.clear);
 
-            // 1. Player / Hull Unit Frame (250 x 86)
-            var pCard = CreatePanel(_root.transform, "PlayerUnitFrame", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(250f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.90f));
+            // 1. Player / Hull Unit Frame (286 x 86)
+            var pCard = CreatePanel(_root.transform, "PlayerUnitFrame", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(286f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.90f));
 
             var pCrest = CreatePanel(pCard.transform, "StageCrest", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(6f, -34f), new Vector2(52f, -6f), new Color(0.14f, 0.42f, 0.56f, 0.96f));
             _playerCrestBg = pCrest.GetComponent<Image>();
@@ -87,19 +89,28 @@ namespace TacSim.UI
             SetRect(_playerCrestText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _playerTitle = CreateText(pCard.transform, "PILOT", 13, FontStyle.Bold, TextAnchor.UpperLeft, new Color(0.90f, 0.96f, 1f));
+            _playerTitle.resizeTextForBestFit = true;
+            _playerTitle.resizeTextMinSize = 10;
+            _playerTitle.resizeTextMaxSize = 13;
             SetRect(_playerTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(58f, -22f), new Vector2(-8f, -4f));
 
             _playerSubtitle = CreateText(pCard.transform, "Ceres Freeport", 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.62f, 0.80f, 0.92f));
+            _playerSubtitle.resizeTextForBestFit = true;
+            _playerSubtitle.resizeTextMinSize = 9;
+            _playerSubtitle.resizeTextMaxSize = 11;
             SetRect(_playerSubtitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(58f, -36f), new Vector2(-8f, -21f));
 
             BuildResourceBar(pCard.transform, "Bar1", -52f, -38f, new Color(0.18f, 0.66f, 0.88f, 0.95f), out _bar1Fill, out _bar1Text);
             BuildResourceBar(pCard.transform, "Bar2", -68f, -54f, new Color(0.86f, 0.54f, 0.16f, 0.95f), out _bar2Fill, out _bar2Text);
 
             _playerFooter = CreateText(pCard.transform, "CREDITS: —", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.96f, 0.72f));
+            _playerFooter.resizeTextForBestFit = true;
+            _playerFooter.resizeTextMinSize = 9;
+            _playerFooter.resizeTextMaxSize = 11;
             SetRect(_playerFooter.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 2f), new Vector2(-8f, 17f));
 
             // 2. Target Unit Frame (252 x 86, docked cleanly to the right of Player Frame)
-            _targetRoot = CreatePanel(_root.transform, "TargetUnitFrame", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(258f, 0f), new Vector2(510f, 0f), new Color(0.05f, 0.06f, 0.10f, 0.92f));
+            _targetRoot = CreatePanel(_root.transform, "TargetUnitFrame", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(294f, 0f), new Vector2(546f, 0f), new Color(0.05f, 0.06f, 0.10f, 0.92f));
 
             var tCrest = CreatePanel(_targetRoot.transform, "TargetCrest", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(6f, -34f), new Vector2(56f, -6f), new Color(0.54f, 0.24f, 0.16f, 0.96f));
             _targetCrestBg = tCrest.GetComponent<Image>();

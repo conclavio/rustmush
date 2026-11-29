@@ -792,34 +792,93 @@ fn ship_thrust_permille(ship: &SpaceShipState) -> u32 {
     accel_vec_thrust_permille(vec, super::view::drive_mmps2(ship))
 }
 
+/// Build the authoritative `(space.holotank, space.cockpit)` keyframe pair for `hull`,
+/// preferring an active local combat bubble and falling back to Tier-1 telemetry (free-flight,
+/// asteroid cluster, corridor passage, or docked port canopy).
+#[must_use]
+pub(crate) fn space_panel_pair_for_hull(
+    w: &World,
+    hull: ObjId,
+) -> Option<(serde_json::Value, serde_json::Value)> {
+    let book = w.module_state::<SpaceBubbleBook>();
+    book.and_then(|b| b.active_for_hull(hull))
+        .map(|active| {
+            let own_ship_id = active.carrier_ship_id_for(hull);
+            let mut cockpit = active.bubble.cockpit_feed(own_ship_id);
+            if let Some(obs) = active.bubble.ships.get(own_ship_id)
+                && let Some(feed) = cockpit.as_object_mut()
+            {
+                feed.insert(
+                    "thrust_permille".into(),
+                    serde_json::json!(ship_thrust_permille(obs)),
+                );
+            }
+            // Doc 49 unit CC.9: her mounts and her lock, the rows `+tac/status` prints.
+            if let Some(picture) = super::view::fire_picture(&active.bubble, own_ship_id)
+                && let Some(feed) = cockpit.as_object_mut()
+            {
+                feed.insert("fire".into(), super::view::fire_feed(&picture));
+            }
+            (active.bubble.holotank_feed(own_ship_id), cockpit)
+        })
+        .or_else(|| build_tier1_space_panel_payloads(w, hull))
+}
+
+/// Pulled query handler for `space.holotank` so clients entering a ship bridge hydrate
+/// the holotank immediately without waiting for a combat tick or command side-effect.
+pub(crate) struct SpaceHolotankQuery;
+
+impl mush_core::QueryHandler for SpaceHolotankQuery {
+    fn query(
+        &self,
+        w: &World,
+        actor: ObjId,
+        _params: &serde_json::Value,
+    ) -> Result<OutputEvent, mush_proto::RichText> {
+        let data = hull_aboard_for_actor(w, actor)
+            .and_then(|hull| space_panel_pair_for_hull(w, hull))
+            .map_or_else(|| serde_json::json!({ "active": false }), |(holo, _)| holo);
+        Ok(OutputEvent::Panel {
+            feed: HOLOTANK_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        })
+    }
+}
+
+/// Pulled query handler for `space.cockpit` so clients taking bridge helm or entering
+/// a ship bridge hydrate the canopy/visor view immediately (including corridor transit).
+pub(crate) struct SpaceCockpitQuery;
+
+impl mush_core::QueryHandler for SpaceCockpitQuery {
+    fn query(
+        &self,
+        w: &World,
+        actor: ObjId,
+        _params: &serde_json::Value,
+    ) -> Result<OutputEvent, mush_proto::RichText> {
+        let data = hull_aboard_for_actor(w, actor)
+            .and_then(|hull| space_panel_pair_for_hull(w, hull))
+            .map_or_else(
+                || serde_json::json!({ "active": false }),
+                |(_, cockpit)| cockpit,
+            );
+        Ok(OutputEvent::Panel {
+            feed: SPACE_COCKPIT_FEED.into(),
+            kind: PanelFrameKind::Keyframe,
+            data,
+        })
+    }
+}
+
 /// Emit viewer-filtered `space.holotank`, `space.cockpit`, and `space.docking` panel frames to
 /// every crew member aboard `hull` (`SF.R13`, `SF.R16`, `D-35-10`, `D-35-14`, `D-35-15`).
 pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
     let (bubble_payloads, docking_payload) = {
-        let book = ctx.w.module_state::<SpaceBubbleBook>();
-        let bubble_pair = book
-            .and_then(|b| b.active_for_hull(hull))
-            .map(|active| {
-                let own_ship_id = active.carrier_ship_id_for(hull);
-                let mut cockpit = active.bubble.cockpit_feed(own_ship_id);
-                if let Some(obs) = active.bubble.ships.get(own_ship_id)
-                    && let Some(feed) = cockpit.as_object_mut()
-                {
-                    feed.insert(
-                        "thrust_permille".into(),
-                        serde_json::json!(ship_thrust_permille(obs)),
-                    );
-                }
-                // Doc 49 unit CC.9: her mounts and her lock, the rows `+tac/status` prints.
-                if let Some(picture) = super::view::fire_picture(&active.bubble, own_ship_id)
-                    && let Some(feed) = cockpit.as_object_mut()
-                {
-                    feed.insert("fire".into(), super::view::fire_feed(&picture));
-                }
-                (active.bubble.holotank_feed(own_ship_id), cockpit)
-            })
-            .or_else(|| build_tier1_space_panel_payloads(ctx.w, hull));
-        let dock_json = book
+        let bubble_pair = space_panel_pair_for_hull(ctx.w, hull);
+        let dock_json = ctx
+            .w
+            .module_state::<SpaceBubbleBook>()
             .and_then(|b| b.docking_sessions.get(&hull))
             .map(build_docking_panel_payload);
         (bubble_pair, dock_json)
@@ -896,44 +955,110 @@ pub(crate) fn push_docking_closed_panel(
     }
 }
 
+fn body_slug_for_port_word(word: &str) -> &str {
+    let low = word.trim();
+    if low.eq_ignore_ascii_case("stickney") || low.eq_ignore_ascii_case("stickney yards") {
+        return "phobos";
+    }
+    if low.eq_ignore_ascii_case("deimos") || low.eq_ignore_ascii_case("voltaire anchorage") {
+        return "deimos";
+    }
+    if low.eq_ignore_ascii_case("luna") || low.eq_ignore_ascii_case("aitken highport") {
+        return "luna";
+    }
+    if low.eq_ignore_ascii_case("titan") || low.eq_ignore_ascii_case("ligeia terminal") {
+        return "titan";
+    }
+    if low.eq_ignore_ascii_case("rheasilvia") || low.eq_ignore_ascii_case("rheasilvia commons") {
+        return "vesta";
+    }
+    if low.eq_ignore_ascii_case("isidis") || low.eq_ignore_ascii_case("isidis concession") {
+        return "mars";
+    }
+    if low.eq_ignore_ascii_case("ceres")
+        || low.eq_ignore_ascii_case("ceres freeport")
+        || low.eq_ignore_ascii_case("commons")
+        || low.eq_ignore_ascii_case("kerwan")
+        || low.eq_ignore_ascii_case("ahuna")
+        || low.eq_ignore_ascii_case("juling")
+        || low.eq_ignore_ascii_case("occator")
+        || low.eq_ignore_ascii_case("urvara")
+    {
+        return "ceres";
+    }
+    low
+}
+
+fn resolve_sky_body_pos_km(w: &World, slug: &str, now_ic: i64) -> Option<[i64; 3]> {
+    let store = w.module_state::<crate::store::TacsimStore>()?;
+    let lane = mush_core::CanonicalId::new(crate::definitions::content::LANE_PACK).ok()?;
+    let version = store.applied_in(w, &lane)?;
+    let (sky, _) = crate::port::voyage::lane_sky_of(w, version).ok()?;
+    let body_slug = body_slug_for_port_word(slug);
+    let cid = mush_core::CanonicalId::new(body_slug.to_ascii_lowercase()).ok()?;
+    let p = sky.position_km(&cid, now_ic)?;
+    Some([p.x, p.y, p.z])
+}
+
 pub(crate) fn build_tier1_space_panel_payloads(
     w: &World,
     hull: ObjId,
 ) -> Option<(serde_json::Value, serde_json::Value)> {
-    let book = w.module_state::<SpaceBubbleBook>()?;
+    let book = w.module_state::<SpaceBubbleBook>();
     let now_ic = w.world_ic_now().at;
-    let (site_id, speed_mps, observer_pos_km) = if let Some(ff) = book.free_flight_for_hull(hull) {
+    let (site_id, speed_mps, observer_pos_km) = if let Some(ff) =
+        book.and_then(|b| b.free_flight_for_hull(hull))
+    {
         let vx = i128::from(ff.vel_mps[0]);
         let vy = i128::from(ff.vel_mps[1]);
         let vz = i128::from(ff.vel_mps[2]);
         let spd = super::weapons::isqrt_i128(vx * vx + vy * vy + vz * vz) as i64;
         (ff.target_place.as_str().to_owned(), spd, ff.pos_km)
-    } else {
-        let cs = book.cluster_sessions.get(&hull)?;
+    } else if let Some(cs) = book.and_then(|b| b.cluster_sessions.get(&hull)) {
         let vx = i128::from(cs.ship_vel_mmps[0]);
         let vy = i128::from(cs.ship_vel_mmps[1]);
         let vz = i128::from(cs.ship_vel_mmps[2]);
         let spd = (super::weapons::isqrt_i128(vx * vx + vy * vy + vz * vz) / 1_000) as i64;
         let anchor_body = super::mining::cluster_by_id(w, &cs.cluster)
             .map_or_else(|| "ceres".to_owned(), |c| c.anchor_body.as_str().to_owned());
-        let base_pos_km = w
-            .module_state::<crate::store::TacsimStore>()
-            .and_then(|s| {
-                let lane =
-                    mush_core::CanonicalId::new(crate::definitions::content::LANE_PACK).ok()?;
-                let version = s.applied_in(w, &lane)?;
-                let (sky, _) = crate::port::voyage::lane_sky_of(w, version).ok()?;
-                let cid = mush_core::CanonicalId::new(&anchor_body).ok()?;
-                let p = sky.position_km(&cid, now_ic)?;
-                Some([p.x, p.y, p.z])
-            })
-            .unwrap_or([414_000_000, 0, 0]);
+        let base_pos_km =
+            resolve_sky_body_pos_km(w, &anchor_body, now_ic).unwrap_or([414_000_000, 0, 0]);
         let pos_km = [
             base_pos_km[0].saturating_add(cs.ship_pos_m[0] / 1_000),
             base_pos_km[1].saturating_add(cs.ship_pos_m[1] / 1_000),
             base_pos_km[2].saturating_add(cs.ship_pos_m[2] / 1_000),
         ];
         (anchor_body, spd, pos_km)
+    } else if let Some(journey) = w
+        .module_state::<JourneyBook>()
+        .and_then(|jb| jb.get(hull))
+        .filter(|j| j.state().is_under_way())
+    {
+        let (origin_host, dest_host) = journey.route().endpoints();
+        let origin_name = display_name(w, origin_host);
+        let dest_name = display_name(w, dest_host);
+        let p0 = resolve_sky_body_pos_km(w, &origin_name, now_ic).unwrap_or([414_000_000, 0, 0]);
+        let p1 = resolve_sky_body_pos_km(w, &dest_name, now_ic).unwrap_or([228_000_000, 0, 0]);
+        let legs_len = journey.route().legs().len().max(1);
+        let cur = usize::try_from(journey.cursor())
+            .unwrap_or(0)
+            .min(legs_len.saturating_sub(1));
+        let frac = ((cur as f64) + 0.35) / (legs_len as f64);
+        let t = frac.clamp(0.08, 0.92);
+        let pos_km = [
+            p0[0] + (((p1[0] - p0[0]) as f64) * t) as i64,
+            p0[1] + (((p1[1] - p0[1]) as f64) * t) as i64,
+            p0[2] + (((p1[2] - p0[2]) as f64) * t) as i64,
+        ];
+        (dest_name, 12_500, pos_km)
+    } else if let crate::port::ship::Berth::Docked { def, .. } =
+        crate::port::ship::berth_of(w, hull)
+    {
+        let venue_word = def.venue.as_str().to_owned();
+        let pos_km = resolve_sky_body_pos_km(w, &venue_word, now_ic).unwrap_or([414_000_000, 0, 0]);
+        (venue_word, 0, pos_km)
+    } else {
+        return None;
     };
 
     let callsign = display_name(w, hull);
@@ -951,7 +1076,7 @@ pub(crate) fn build_tier1_space_panel_payloads(
     let mut holotank_contacts = Vec::new();
     let mut holotank_range_km = 250.0_f64;
     let mut mining_json = serde_json::Value::Null;
-    if let Some(cs) = book.cluster_sessions.get(&hull) {
+    if let Some(cs) = book.and_then(|b| b.cluster_sessions.get(&hull)) {
         let [sx, sy, sz] = cs.ship_pos_m;
         let [svx, svy, svz] = cs.ship_vel_mmps;
         holotank_range_km = 8.0;
@@ -1080,7 +1205,7 @@ pub(crate) fn build_tier1_space_panel_payloads(
         });
     // Doc 48e kernel G16: the point-defence ring is her rotaries' envelope, none without one.
     holotank["pdc_range_km"] = serde_json::json!(pdc_ring_km(&tier1_ship));
-    if let Some(ledger) = book.propellant_ledger(hull) {
+    if let Some(ledger) = book.and_then(|b| b.propellant_ledger(hull)) {
         let live_kg = ledger.effective_live_kg(ledger.last_vault_tank_t);
         tier1_ship.propellant_kg =
             u32::try_from(live_kg.min(u64::from(u32::MAX))).unwrap_or(u32::MAX);
@@ -1102,16 +1227,15 @@ pub(crate) fn build_tier1_space_panel_payloads(
         .map_or(100, |pct| i64::from(pct).clamp(0, 100));
     let tier1_dv_mps = tier1_ship.delta_v_mps;
     let mut heat_permille = tier1_ship.heat_permille;
-    if let Some(cs) = book.cluster_sessions.get(&hull)
+    if let Some(cs) = book.and_then(|b| b.cluster_sessions.get(&hull))
         && cs.frontier_bloom_heat > 0
     {
         heat_permille = heat_permille.max(cs.frontier_bloom_heat.saturating_mul(10).min(1_000));
     }
-    let thrust_permille = if let Some(ff) = book.free_flight_for_hull(hull) {
+    let thrust_permille = if let Some(ff) = book.and_then(|b| b.free_flight_for_hull(hull)) {
         accel_vec_thrust_permille(ff.thrust_mmps2, super::view::drive_mmps2(&tier1_ship))
     } else if book
-        .cluster_sessions
-        .get(&hull)
+        .and_then(|b| b.cluster_sessions.get(&hull))
         .is_some_and(|cs| cs.approaching_rock.is_some())
     {
         350
@@ -1629,6 +1753,7 @@ fn helm_station(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 
     mush_sim::commands::assign_station(ctx, hull, &station_id, assignee)?;
+    push_space_panels(ctx, hull);
     Ok(())
 }
 

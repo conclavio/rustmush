@@ -90,6 +90,7 @@ namespace TacSim.UI
                 "<b>[N]</b> 3D Wayfinder Directory & Room Roster\n" +
                 "<b>[O]</b> Social, Online WHO, IC Mail & Channels\n" +
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> RP Scene & Signal Intel\n" +
+                "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)\n" +
                 "<b>[F9]</b> Cinematic HUD  <b>[F10]</b> Minds  <b>[F11]</b> Fullscreen");
 
             BuildKeybindCard(

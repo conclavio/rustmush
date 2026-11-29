@@ -68,6 +68,7 @@ import {
 } from "./space-fire";
 import {
   computeQuestWayfinderPoints,
+  computeShipCompartmentSpawnOffset,
   computeShipQuestWayfinderPoints,
   formatActorInteractPrompt,
   TacsimStage3D,
@@ -4314,5 +4315,74 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+tv/1 recover go");
     deck.unmount();
+  });
+
+  it("spawns Bridge player clear of holotank pedestal, auto-subscribes Bridge space feeds, and renders voyage ETA", async () => {
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const bridge = dray.compartments.get("bridge")!;
+    const spawn = computeShipCompartmentSpawnOffset(bridge);
+    // Bridge holotank pedestal occupies X in [-0.85, +0.85], Z in [cz - 0.45, cz + 1.25]
+    const insideHolotank =
+      Math.abs(spawn.x - 0) < 0.85 + 0.36 &&
+      spawn.z > bridge.localCenter.z - 0.45 - 0.36 &&
+      spawn.z < bridge.localCenter.z + 1.25 + 0.36;
+    expect(insideHolotank).toBe(false);
+
+    // Auto-subscribing to space.holotank and space.cockpit on Bridge entry (before clicking Take Bridge Helm)
+    const subscribed: string[] = [];
+    const sent: string[] = [];
+    const store = new TacsimPortStore({
+      sendCommand: (line) => sent.push(line),
+      hasPanel: (feed) => feed === "space.holotank" || feed === "space.cockpit" || feed === PORT_TRADE_FEED,
+      subscribePanel: (feed) => {
+        subscribed.push(feed);
+        return true;
+      },
+      selfCharacterId: () => "#10",
+    });
+
+    store.observeRoom({
+      id: "#414",
+      name: "phoenix — Bridge",
+      desc: [{ text: "Two acceleration couches face a curve of flat displays." }],
+      exits: [],
+      contents: [],
+      ambient: {},
+    });
+    expect(store.isAboardShip).toBe(true);
+    expect(store.serverShipCompartment).toBe("bridge");
+    expect(subscribed).toContain("space.holotank");
+    expect(subscribed).toContain("space.cockpit");
+
+    // Structured voyage ETA decoded from port.trade AND fallback parsed from `+ship` line
+    store.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#414",
+        hull_name: "phoenix",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 2,
+          eta_ic_days: "13.8",
+          eta_utc: "17:04 UTC today",
+          summary: "→ Stickney Yards (leg 1/2) · ETA 13.8d (~17:04 UTC today)",
+        },
+      },
+    });
+    expect(store.trade.voyage?.destination).toBe("Stickney Yards");
+    expect(store.trade.voyage?.etaIcDays).toBe("13.8");
+    expect(store.trade.voyage?.etaUtc).toBe("17:04 UTC today");
+
+    store.observeSys("phoenix (Dray): docked at Ceres Freeport (Berth Gallery).");
+    expect(store.trade.voyage).toBeNull();
+    store.observeSys("phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 4.2 IC days, about 21:15 UTC today.");
+    expect(store.trade.voyage?.destination).toBe("Stickney Yards");
+    expect(store.trade.voyage?.leg).toBe(2);
+    expect(store.trade.voyage?.etaIcDays).toBe("4.2");
+    expect(store.trade.voyage?.etaUtc).toBe("21:15 UTC today");
+    expect(sent).toHaveLength(0);
   });
 });

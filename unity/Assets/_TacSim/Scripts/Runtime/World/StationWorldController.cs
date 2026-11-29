@@ -89,6 +89,47 @@ namespace TacSim.World
         private WorldInteractable _airlockBoardInteractable;
         private string _builtGeometrySignature;
 
+        public readonly struct StationCounterFootprint
+        {
+            public readonly string RoomId;
+            public readonly float CenterAtlasX;
+            public readonly float CenterAtlasY;
+            public readonly float HalfWidthX;
+            public readonly float HalfDepthY;
+            public readonly float TopWorldY;
+
+            public StationCounterFootprint(string roomId, float cx, float cy, float halfW, float halfD, float topY)
+            {
+                RoomId = roomId;
+                CenterAtlasX = cx;
+                CenterAtlasY = cy;
+                HalfWidthX = halfW;
+                HalfDepthY = halfD;
+                TopWorldY = topY;
+            }
+        }
+
+        private readonly Dictionary<string, StationCounterFootprint> _roomCounters = new Dictionary<string, StationCounterFootprint>(StringComparer.Ordinal);
+        private readonly List<(int floor, float yWall, float centerX, AtlasExitDef exit)> _builtHorizontalDoors = new List<(int, float, float, AtlasExitDef)>();
+        private readonly List<(int floor, float xWall, float centerY, AtlasExitDef exit)> _builtVerticalDoors = new List<(int, float, float, AtlasExitDef)>();
+
+        public bool TryGetRoomCounterFootprint(string roomId, out StationCounterFootprint footprint)
+        {
+            if (string.IsNullOrEmpty(roomId))
+            {
+                footprint = default;
+                return false;
+            }
+            return _roomCounters.TryGetValue(roomId, out footprint);
+        }
+
+        public Vector3 ComputeNpcStandSpotForTests(string roomEntryId, int idx)
+        {
+            if (Pack == null || string.IsNullOrEmpty(roomEntryId) || !Pack.Rooms.TryGetValue(roomEntryId, out var room))
+                return Vector3.zero;
+            return ComputeNpcStandSpot(room, Pack.GetFloorElevationY(room.FloorIndex), idx);
+        }
+
         public int DoorwaySignCount { get; private set; }
         public int ExteriorTrafficShuttleCount => _exteriorTraffic.Count;
 
@@ -117,7 +158,20 @@ namespace TacSim.World
                     return AtlasToUnity(c.x + 5f, elev + 0.15f, c.y + 4f);
                 if (roomEntryId == "room.simulator_lobby")
                     return AtlasToUnity(c.x - 2f, elev + 0.15f, c.y);
-                return AtlasToUnity(c.x, elev + 0.15f, c.y);
+                float sx = c.x;
+                float sy = c.y;
+                if (_roomCounters.TryGetValue(roomEntryId, out var counter) &&
+                    Mathf.Abs(sx - counter.CenterAtlasX) <= counter.HalfWidthX + 0.75f &&
+                    Mathf.Abs(sy - counter.CenterAtlasY) <= counter.HalfDepthY + 0.85f)
+                {
+                    float offset = counter.HalfDepthY + 1.45f;
+                    float southY = counter.CenterAtlasY - offset;
+                    float northY = counter.CenterAtlasY + offset;
+                    sy = (counter.CenterAtlasY >= room.Center2D.y && southY >= room.MinY + 1.1f)
+                        ? southY
+                        : (northY <= room.MaxY - 1.1f ? northY : southY);
+                }
+                return AtlasToUnity(sx, elev + 0.15f, sy);
             }
             return new Vector3(0f, 6.15f, 0f);
         }
@@ -488,6 +542,9 @@ namespace TacSim.World
             _spawnedActorsRoomEntry = null;
             _berthDrones.Clear();
             _exteriorTraffic.Clear();
+            _roomCounters.Clear();
+            _builtHorizontalDoors.Clear();
+            _builtVerticalDoors.Clear();
             DoorwaySignCount = 0;
             _cradleHullSigns.Clear();
             _cradleHullObjects.Clear();
@@ -550,13 +607,16 @@ namespace TacSim.World
                 }
             }
 
+            _builtHorizontalDoors.AddRange(horizontalDoors);
+            _builtVerticalDoors.AddRange(verticalDoors);
+
             foreach (var kv in Pack.Rooms)
             {
                 BuildRoomGeometry(kv.Value, horizontalDoors, verticalDoors, interFloorExits);
             }
 
             BuildPortalTriggers(horizontalDoors, verticalDoors, interFloorExits, nonAdjacentExits);
-            BuildCountersAndServiceDesks();
+            BuildCountersAndServiceDesks(horizontalDoors, verticalDoors);
             BuildOocSimulatorCentreProps();
             if (LoadedPackId != "neighborhood.ooc_area")
             {
@@ -743,7 +803,7 @@ namespace TacSim.World
             }
 
             // Heavy Station Kit & Gllow3D architectural dressing per room role
-            DressRoomInterior(root, room, elev, height);
+            DressRoomInterior(root, room, elev, height, hDoors, vDoors);
         }
 
         private bool TryGetUpperStairOpening(AtlasRoomDef room, List<AtlasExitDef> interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1)
@@ -846,7 +906,47 @@ namespace TacSim.World
             }
         }
 
-        private void DressRoomInterior(Transform root, AtlasRoomDef room, float elev, float height)
+        private static bool IsPointClearOfRoomDoors(
+            int floor,
+            float atlasX,
+            float atlasY,
+            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors,
+            float minClearanceM)
+        {
+            float minSq = minClearanceM * minClearanceM;
+            if (hDoors != null)
+            {
+                for (int i = 0; i < hDoors.Count; i++)
+                {
+                    var d = hDoors[i];
+                    if (d.floor != floor) continue;
+                    float dx = atlasX - d.centerX;
+                    float dy = atlasY - d.yWall;
+                    if (dx * dx + dy * dy < minSq) return false;
+                }
+            }
+            if (vDoors != null)
+            {
+                for (int i = 0; i < vDoors.Count; i++)
+                {
+                    var d = vDoors[i];
+                    if (d.floor != floor) continue;
+                    float dx = atlasX - d.xWall;
+                    float dy = atlasY - d.centerY;
+                    if (dx * dx + dy * dy < minSq) return false;
+                }
+            }
+            return true;
+        }
+
+        private void DressRoomInterior(
+            Transform root,
+            AtlasRoomDef room,
+            float elev,
+            float height,
+            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors)
         {
             if (Catalog == null) return;
 
@@ -860,21 +960,36 @@ namespace TacSim.World
                 PrefabFittingHelper.SpawnGrounded(Catalog.stationSupportProp, root, "Rib_NE", AtlasToUnity(room.MaxX - inset, elev, room.MaxY - inset), Quaternion.Euler(0f, -135f, 0f), height - 0.2f, 2.2f, false);
             }
 
-            // 2. Overhead utility pipe conduits
+            // 2. Vertical utility pipe risers tucked strictly in corners clear of every doorway (never hanging in doorway paths!)
             if (Catalog.stationPipeProp != null)
             {
                 float pipeY = elev + height - 0.45f;
-                PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, root, "OverheadPipe_N", AtlasToUnity(room.Center2D.x, pipeY, room.MaxY - 0.75f), Quaternion.identity, 6.2f, false, scaleUpToTarget: false);
+                float cornerInsetX = Mathf.Min(1.25f, room.Size2D.x * 0.14f);
+                float cornerInsetY = Mathf.Min(0.85f, room.Size2D.y * 0.14f);
+                float nwX = room.MinX + cornerInsetX;
+                float nwY = room.MaxY - cornerInsetY;
+                if (IsPointClearOfRoomDoors(room.FloorIndex, nwX, nwY, hDoors, vDoors, 3.4f))
+                {
+                    PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, root, "OverheadPipe_NW", AtlasToUnity(nwX, pipeY, nwY), Quaternion.identity, 2.4f, false, scaleUpToTarget: false);
+                }
                 if (room.EntryId == "room.c02_pressure" || room.EntryId == "room.c14_dockmaster" || room.EntryId == "room.c15_maintenance")
                 {
-                    PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, root, "OverheadPipe_S", AtlasToUnity(room.Center2D.x, pipeY, room.MinY + 0.85f), Quaternion.identity, 6.2f, false, scaleUpToTarget: false);
+                    float seX = room.MaxX - cornerInsetX;
+                    float seY = room.MinY + cornerInsetY;
+                    if (IsPointClearOfRoomDoors(room.FloorIndex, seX, seY, hDoors, vDoors, 3.4f))
+                    {
+                        PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, root, "OverheadPipe_SE", AtlasToUnity(seX, pipeY, seY), Quaternion.identity, 2.4f, false, scaleUpToTarget: false);
+                    }
                 }
             }
 
-            // 3. Wall power console near NE corner
+            // 3. Wall power console near NE corner (only if clear of doorways)
             if (Catalog.stationPowerConsoleProp != null && !room.Restricted)
             {
-                PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(room.MaxX - 1.4f, elev, room.MaxY - 0.7f), Quaternion.Euler(0f, 180f, 0f), 2.0f, 2.2f, false);
+                float pwx = room.MaxX - 1.4f;
+                float pwy = room.MaxY - 0.7f;
+                if (IsPointClearOfRoomDoors(room.FloorIndex, pwx, pwy, hDoors, vDoors, 2.8f))
+                    PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, root, "WallPowerUnit", AtlasToUnity(pwx, elev, pwy), Quaternion.Euler(0f, 180f, 0f), 2.0f, 2.2f, false);
             }
 
             // 4. Room-specific commercial set dressing
@@ -892,12 +1007,14 @@ namespace TacSim.World
                     break;
 
                 case "room.c04_concourse":
-                    // Central concourse holo-directory pillar
+                    // Central concourse holo-directory pillar (display lifted cleanly above plinth to prevent z-fighting)
                     Material pillarMat = UrpMaterialFactory.GetOpaque("ConcourseKiosk", new Color(0.14f, 0.20f, 0.28f), 0.55f, 0.5f);
+                    Material plinthMat = UrpMaterialFactory.GetOpaque("ConcourseKioskPlinth", new Color(0.08f, 0.11f, 0.16f), 0.45f, 0.6f);
                     Vector3 kioskPos = AtlasToUnity(room.Center2D.x, elev, room.Center2D.y);
                     CreateBox(root, "DirectoryBase", kioskPos + Vector3.up * 0.55f, new Vector3(1.8f, 1.1f, 1.8f), pillarMat, true);
+                    CreateBox(root, "DirectoryMountPlinth", kioskPos + Vector3.up * 1.125f, new Vector3(1.1f, 0.05f, 1.1f), plinthMat, false);
                     if (Catalog.stationDisplayProp != null)
-                        PrefabFittingHelper.SpawnGrounded(Catalog.stationDisplayProp, root, "ConcourseHoloDisplay", kioskPos + Vector3.up * 1.1f, Quaternion.identity, 1.1f, 1.6f, false);
+                        PrefabFittingHelper.SpawnGrounded(Catalog.stationDisplayProp, root, "ConcourseHoloDisplay", kioskPos + Vector3.up * 1.175f, Quaternion.identity, 1.1f, 1.6f, false);
                     break;
 
                 case "room.c07_exchange":
@@ -1366,21 +1483,8 @@ namespace TacSim.World
             trig.OnPortalCrossed = (p, target, cmd) => OnPortalCrossed?.Invoke(p, target, cmd);
 
             bool isStairOrLadder = ex.Mode == "stair" || ex.Mode == "ladder";
-            bool hasCommercialDoorPrefab = !isStairOrLadder && Catalog != null &&
-                                           ((ex.Locked && Catalog.stationLockedDoor != null) ||
-                                            (!ex.Locked && Catalog.stationDoorFrame != null));
 
-            if (!isStairOrLadder && !hasCommercialDoorPrefab)
-            {
-                Material postMat = ex.Locked
-                    ? UrpMaterialFactory.GetEmissive("LockedDoorGlow", new Color(0.55f, 0.14f, 0.12f), new Color(1.0f, 0.25f, 0.18f) * 1.1f)
-                    : frameMat;
-                Vector3 stripOffset = horizontal ? new Vector3(boxSize.x * 0.5f, 0f, 0f) : new Vector3(0f, 0f, boxSize.z * 0.5f);
-                CreateBox(go.transform, "DoorPost_A", pos - stripOffset, new Vector3(0.14f, boxSize.y, 0.14f), postMat, false);
-                CreateBox(go.transform, "DoorPost_B", pos + stripOffset, new Vector3(0.14f, boxSize.y, 0.14f), postMat, false);
-            }
-
-            // DOTTEAM Heavy Station Kit portal arch / locked bulkhead door dressing (auto-aligned flush in wall plane!)
+            // Symmetric flanking doorway jambs strictly outside the 4.0m walkthrough opening (no center struts narrowing doorways!)
             if (!isStairOrLadder)
             {
                 Vector3 floorCenter = new Vector3(pos.x, pos.y - boxSize.y * 0.5f, pos.z);
@@ -1391,11 +1495,32 @@ namespace TacSim.World
                     Material sealedMat = UrpMaterialFactory.GetOpaque("SealedBulkheadLeaf", new Color(0.24f, 0.20f, 0.20f), new Color(0.24f, 0.20f, 0.20f).r, 0.65f);
                     CreateBox(go.transform, "SealedBulkheadBlocker", floorCenter + Vector3.up * 1.6f, blockerSize, sealedMat, withCollider: true);
                     if (Catalog != null && Catalog.stationLockedDoor != null)
+                    {
                         SpawnAlignedDoorwayPrefab(Catalog.stationLockedDoor, go.transform, "LockedBulkheadDoor", floorCenter, horizontal, 3.1f, 4.2f, keepColliders: true);
+                    }
+                    else
+                    {
+                        Material lockedPostMat = UrpMaterialFactory.GetEmissive("LockedDoorGlow", new Color(0.55f, 0.14f, 0.12f), new Color(1.0f, 0.25f, 0.18f) * 1.1f);
+                        Vector3 stripOffset = horizontal ? new Vector3(boxSize.x * 0.5f + 0.12f, 0f, 0f) : new Vector3(0f, 0f, boxSize.z * 0.5f + 0.12f);
+                        CreateBox(go.transform, "DoorPost_A", pos - stripOffset, new Vector3(0.18f, boxSize.y, 0.18f), lockedPostMat, false);
+                        CreateBox(go.transform, "DoorPost_B", pos + stripOffset, new Vector3(0.18f, boxSize.y, 0.18f), lockedPostMat, false);
+                    }
                 }
-                else if (Catalog != null && Catalog.stationDoorFrame != null)
+                else
                 {
-                    SpawnAlignedDoorwayPrefab(Catalog.stationDoorFrame, go.transform, "HeavyPortalArch", floorCenter, horizontal, 3.35f, 5.4f, keepColliders: false);
+                    Material jambMat = UrpMaterialFactory.GetOpaque("DoorwayJambFrame", new Color(0.20f, 0.25f, 0.31f), 0.55f, 0.55f);
+                    float halfOpening = Mathf.Max(2.05f, (horizontal ? boxSize.x : boxSize.z) * 0.5f + 0.10f);
+                    Vector3 jambOffset = horizontal ? new Vector3(halfOpening, 0f, 0f) : new Vector3(0f, 0f, halfOpening);
+                    Vector3 jambSize = horizontal ? new Vector3(0.24f, boxSize.y + 0.2f, 0.42f) : new Vector3(0.42f, boxSize.y + 0.2f, 0.24f);
+                    Vector3 lintelSize = horizontal ? new Vector3(halfOpening * 2f + 0.24f, 0.24f, 0.44f) : new Vector3(0.44f, 0.24f, halfOpening * 2f + 0.24f);
+                    Vector3 trimOffset = horizontal ? new Vector3(halfOpening - 0.13f, 0f, 0f) : new Vector3(0f, 0f, halfOpening - 0.13f);
+                    Vector3 trimSize = horizontal ? new Vector3(0.04f, boxSize.y - 0.2f, 0.44f) : new Vector3(0.44f, boxSize.y - 0.2f, 0.04f);
+
+                    CreateBox(go.transform, "DoorJamb_A", pos - jambOffset, jambSize, jambMat, false);
+                    CreateBox(go.transform, "DoorJamb_B", pos + jambOffset, jambSize, jambMat, false);
+                    CreateBox(go.transform, "DoorHeaderBeam", new Vector3(pos.x, floorCenter.y + boxSize.y + 0.12f, pos.z), lintelSize, jambMat, false);
+                    CreateBox(go.transform, "DoorTrim_A", pos - trimOffset, trimSize, frameMat, false);
+                    CreateBox(go.transform, "DoorTrim_B", pos + trimOffset, trimSize, frameMat, false);
                 }
 
                 SpawnDoorwayDestinationLintels(go.transform, ex, pos, boxSize, axisAToB, horizontal);
@@ -1476,28 +1601,99 @@ namespace TacSim.World
             }
         }
 
-        private void BuildCountersAndServiceDesks()
+        private void BuildCountersAndServiceDesks(
+            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors)
         {
             Material counterMat = UrpMaterialFactory.GetOpaque("Counter", new Color(0.26f, 0.22f, 0.19f), 0.55f, 0.35f);
+            Material displayPlinthMat = UrpMaterialFactory.GetOpaque("CounterDisplayPlinth", new Color(0.09f, 0.12f, 0.16f), 0.45f, 0.6f);
             var roomsWithCounter = new HashSet<string>(StringComparer.Ordinal);
+            const float counterDepth = 1.05f;
+            const float deskDisplayLiftM = 0.065f;
+            const float deskConsoleLiftM = 0.025f;
+
             foreach (var feat in Pack.Features)
             {
                 if (feat.FeatureKind != "counter") continue;
                 roomsWithCounter.Add(feat.RoomId);
                 float elev = Pack.GetFloorElevationY(feat.FloorIndex);
-                Vector3 a = AtlasToUnity(feat.PointA.x, elev + feat.HeightM * 0.5f, feat.PointA.y);
-                Vector3 b = AtlasToUnity(feat.PointB.x, elev + feat.HeightM * 0.5f, feat.PointB.y);
-                Vector3 mid = (a + b) * 0.5f;
-                float len = Vector3.Distance(a, b);
-                var counterGo = CreateBox(transform, $"Counter_{feat.EntryId}", mid, new Vector3(Mathf.Max(1.5f, len * 0.45f), feat.HeightM, 1.05f), counterMat, true);
+                float rawMidX = (feat.PointA.x + feat.PointB.x) * 0.5f;
+                float rawMidY = (feat.PointA.y + feat.PointB.y) * 0.5f;
+                float rawLen = Vector2.Distance(feat.PointA, feat.PointB);
+                float counterLen = Mathf.Clamp(rawLen * 0.42f, 2.2f, 10.5f);
+
+                float placedX = rawMidX;
+                float placedY = rawMidY;
+                if (Pack.Rooms.TryGetValue(feat.RoomId, out var room))
+                {
+                    float maxAllowedLen = Mathf.Max(2.2f, room.Size2D.x - 6.0f);
+                    counterLen = Mathf.Min(counterLen, maxAllowedLen);
+                    float halfW = counterLen * 0.5f;
+                    float minX = room.MinX + halfW + 2.6f;
+                    float maxX = room.MaxX - halfW - 2.6f;
+                    placedX = minX <= maxX ? Mathf.Clamp(rawMidX, minX, maxX) : room.Center2D.x;
+
+                    // Keep wide walking clearance (>= 4.6m center-to-door-wall) away from north/south doorways
+                    // so counters never crowd doorway thresholds and clerks still have clean standing room behind them.
+                    bool hasNorthDoor = false;
+                    bool hasSouthDoor = false;
+                    if (hDoors != null)
+                    {
+                        for (int i = 0; i < hDoors.Count; i++)
+                        {
+                            var d = hDoors[i];
+                            if (d.floor != room.FloorIndex) continue;
+                            bool overlapsX = d.centerX >= (placedX - halfW - 2.8f) && d.centerX <= (placedX + halfW + 2.8f);
+                            if (!overlapsX) continue;
+                            if (Mathf.Abs(d.yWall - room.MaxY) < 0.35f) hasNorthDoor = true;
+                            if (Mathf.Abs(d.yWall - room.MinY) < 0.35f) hasSouthDoor = true;
+                        }
+                    }
+
+                    float northDoorClearY = hasNorthDoor ? room.MaxY - Mathf.Min(5.0f, room.Size2D.y * 0.30f) : room.MaxY - 2.2f;
+                    float southDoorClearY = hasSouthDoor ? room.MinY + Mathf.Min(5.0f, room.Size2D.y * 0.30f) : room.MinY + 2.2f;
+                    if (southDoorClearY <= northDoorClearY)
+                        placedY = Mathf.Clamp(rawMidY, southDoorClearY, northDoorClearY);
+                    else
+                        placedY = room.Center2D.y;
+
+                    // Also keep clear of west/east vertical doorways if the counter approaches either end wall.
+                    if (vDoors != null)
+                    {
+                        for (int i = 0; i < vDoors.Count; i++)
+                        {
+                            var d = vDoors[i];
+                            if (d.floor != room.FloorIndex) continue;
+                            if (Mathf.Abs(placedY - d.centerY) > 2.6f) continue;
+                            if (Mathf.Abs(d.xWall - room.MinX) < 0.35f && (placedX - halfW) < room.MinX + 3.2f)
+                                placedX = Mathf.Min(maxX, room.MinX + halfW + 3.2f);
+                            if (Mathf.Abs(d.xWall - room.MaxX) < 0.35f && (placedX + halfW) > room.MaxX - 3.2f)
+                                placedX = Mathf.Max(minX, room.MaxX - halfW - 3.2f);
+                        }
+                    }
+                }
+
+                Vector3 mid = AtlasToUnity(placedX, elev + feat.HeightM * 0.5f, placedY);
+                var counterGo = CreateBox(transform, $"Counter_{feat.EntryId}", mid, new Vector3(counterLen, feat.HeightM, counterDepth), counterMat, true);
+                _roomCounters[feat.RoomId] = new StationCounterFootprint(
+                    feat.RoomId,
+                    placedX,
+                    placedY,
+                    counterLen * 0.5f,
+                    counterDepth * 0.5f,
+                    elev + feat.HeightM);
 
                 if (Catalog != null)
                 {
                     Vector3 counterTop = new Vector3(mid.x, elev + feat.HeightM, mid.z);
                     if (Catalog.stationConsoleProp != null)
-                        SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, transform, $"DeskConsole_{feat.EntryId}", counterTop + new Vector3(-0.45f, 0f, 0f), inwardYawDeg: 180f, targetHeightM: 0.68f, maxDimensionM: 1.1f);
+                        SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, transform, $"DeskConsole_{feat.EntryId}", counterTop + new Vector3(-0.65f, deskConsoleLiftM, 0f), inwardYawDeg: 180f, targetHeightM: 0.68f, maxDimensionM: 1.1f);
                     if (Catalog.stationDisplayProp != null)
-                        SpawnWallAlignedConsoleProp(Catalog.stationDisplayProp, transform, $"DeskDisplay_{feat.EntryId}", counterTop + new Vector3(0.55f, 0f, 0f), inwardYawDeg: 180f, targetHeightM: 0.58f, maxDimensionM: 0.95f);
+                    {
+                        // Raised dark aluminum plinth + 6.5cm Y lift eliminates coplanar depth-buffer z-fighting against counter top!
+                        CreateBox(transform, $"DeskDisplayPlinth_{feat.EntryId}", counterTop + new Vector3(0.65f, 0.022f, 0f), new Vector3(0.76f, 0.044f, 0.46f), displayPlinthMat, false);
+                        SpawnWallAlignedConsoleProp(Catalog.stationDisplayProp, transform, $"DeskDisplay_{feat.EntryId}", counterTop + new Vector3(0.65f, deskDisplayLiftM, 0f), inwardYawDeg: 180f, targetHeightM: 0.58f, maxDimensionM: 0.95f);
+                    }
                 }
 
                 AttachServiceDeskInteractable(counterGo, feat.RoomId);
@@ -1511,8 +1707,37 @@ namespace TacSim.World
 
                 var r = kv.Value;
                 float elev = Pack.GetFloorElevationY(r.FloorIndex);
-                Vector3 deskPos = AtlasToUnity(r.Center2D.x, elev + 0.55f, r.MaxY - 2.4f);
-                var counterGo = CreateBox(transform, $"PortDesk_{r.EntryId}", deskPos, new Vector3(3.4f, 1.1f, 1.05f), counterMat, true);
+                float deskLen = Mathf.Min(3.4f, Mathf.Max(2.2f, r.Size2D.x - 5.2f));
+                float deskX = r.Center2D.x;
+                float deskY = r.MaxY - 2.6f;
+
+                bool northDoorBlocks = false;
+                if (hDoors != null)
+                {
+                    for (int i = 0; i < hDoors.Count; i++)
+                    {
+                        var d = hDoors[i];
+                        if (d.floor == r.FloorIndex &&
+                            Mathf.Abs(d.yWall - r.MaxY) < 0.35f &&
+                            Mathf.Abs(d.centerX - deskX) < deskLen * 0.5f + 2.8f)
+                        {
+                            northDoorBlocks = true;
+                            break;
+                        }
+                    }
+                }
+                if (northDoorBlocks)
+                    deskY = Mathf.Clamp(r.MaxY - Mathf.Min(4.8f, r.Size2D.y * 0.32f), r.MinY + 2.6f, r.MaxY - 2.6f);
+
+                Vector3 deskPos = AtlasToUnity(deskX, elev + 0.55f, deskY);
+                var counterGo = CreateBox(transform, $"PortDesk_{r.EntryId}", deskPos, new Vector3(deskLen, 1.1f, counterDepth), counterMat, true);
+                _roomCounters[r.EntryId] = new StationCounterFootprint(
+                    r.EntryId,
+                    deskX,
+                    deskY,
+                    deskLen * 0.5f,
+                    counterDepth * 0.5f,
+                    elev + 1.1f);
                 AttachServiceDeskInteractable(counterGo, r.EntryId);
             }
 
@@ -2727,26 +2952,39 @@ namespace TacSim.World
 
         private Vector3 ComputeNpcStandSpot(AtlasRoomDef room, float elev, int idx)
         {
-            float safeMinX = room.MinX + 1.75f;
-            float safeMaxX = room.MaxX - 1.75f;
-            float safeMinY = room.MinY + 1.65f;
-            float safeMaxY = room.MaxY - 1.85f; // keep clear of north-wall StatusBoardRoot
+            float safeMinX = room.MinX + 1.45f;
+            float safeMaxX = room.MaxX - 1.45f;
+            float safeMinY = room.MinY + 1.10f;
+            float safeMaxY = room.MaxY - 1.10f;
 
-            // Stand behind the room's authored counter if one exists!
-            foreach (var f in Pack.Features)
+            // Stand cleanly outside the room's actual placed counter footprint (never clipped inside!).
+            if (_roomCounters.TryGetValue(room.EntryId, out var counter))
             {
-                if (f.FeatureKind == "counter" && f.RoomId == room.EntryId)
-                {
-                    float x0 = Mathf.Max(safeMinX, Mathf.Min(f.PointA.x, f.PointB.x) + 1.4f);
-                    float x1 = Mathf.Min(safeMaxX, Mathf.Max(f.PointA.x, f.PointB.x) - 1.4f);
-                    // Bias first clerk toward east half of counter so they don't stand directly in front of the west-side StatusBoard!
-                    float t = idx == 0 ? 0.68f : (((idx * 37) % 100) / 100f);
-                    float cx = x1 > x0 ? Mathf.Lerp(x0, x1, t) : room.Center2D.x;
-                    float behindY = f.PointA.y > room.Center2D.y ? f.PointA.y + 1.05f : f.PointA.y - 1.05f;
-                    behindY = safeMinY < safeMaxY ? Mathf.Clamp(behindY, safeMinY, safeMaxY) : room.Center2D.y;
-                    return AtlasToUnity(cx, elev, behindY);
-                }
+                float spanHalf = Mathf.Max(0.45f, counter.HalfWidthX - 0.85f);
+                float[] offsets = { 0.52f, -0.52f, 0.0f, 0.82f, -0.82f };
+                float frac = idx < offsets.Length ? offsets[idx] : ((((idx * 37) % 100) / 50f) - 1f) * 0.85f;
+                float cx = Mathf.Clamp(counter.CenterAtlasX + frac * spanHalf, safeMinX, safeMaxX);
+
+                // Stand >= HalfDepthY + 0.78m away from counter center so capsule (r=0.38m) clears counter edge with margin.
+                float minClearDist = counter.HalfDepthY + 0.78f;
+                float northY = counter.CenterAtlasY + minClearDist;
+                float southY = counter.CenterAtlasY - minClearDist;
+                bool preferNorth = counter.CenterAtlasY >= room.Center2D.y;
+
+                bool northFits = northY <= safeMaxY &&
+                                 IsPointClearOfRoomDoors(room.FloorIndex, cx, northY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
+                bool southFits = southY >= safeMinY &&
+                                 IsPointClearOfRoomDoors(room.FloorIndex, cx, southY, _builtHorizontalDoors, _builtVerticalDoors, 1.85f);
+
+                float standY;
+                if (preferNorth)
+                    standY = northFits ? northY : (southFits ? southY : (northY <= room.MaxY - 0.65f ? northY : southY));
+                else
+                    standY = southFits ? southY : (northFits ? northY : (southY >= room.MinY + 0.65f ? southY : northY));
+
+                return AtlasToUnity(cx, elev, standY);
             }
+
             Vector2 c = room.Center2D;
             float angle = idx * 1.35f;
             float rx = safeMinX < safeMaxX ? Mathf.Clamp(c.x + Mathf.Cos(angle) * 2.8f, safeMinX, safeMaxX) : c.x;

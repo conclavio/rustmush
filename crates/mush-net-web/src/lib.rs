@@ -72,6 +72,7 @@
 mod app;
 mod assets;
 mod auth;
+mod bug_reports;
 mod config;
 mod downloads;
 mod hooks;

@@ -52,6 +52,8 @@ namespace TacSim.UI
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
         public int LastStationMinimapQuestFloorDelta { get; private set; }
+        public int LastStationMinimapDoorCount { get; private set; }
+        public int LastStationMinimapStairCount { get; private set; }
         public string QuestObjectiveRoomEntry { get; private set; } = string.Empty;
         public bool LastShipMinimapHasQuestBeacon { get; private set; }
         public string QuestShipCompartment { get; private set; } = string.Empty;
@@ -483,6 +485,8 @@ namespace TacSim.UI
             _stationRoomHitRects.Clear();
             LastStationMinimapHasQuestBeacon = false;
             LastStationMinimapQuestFloorDelta = 0;
+            LastStationMinimapDoorCount = 0;
+            LastStationMinimapStairCount = 0;
 
             var pack = _station?.Pack;
             if (pack == null || pack.Rooms.Count == 0)
@@ -588,6 +592,9 @@ namespace TacSim.UI
                 DrawRectOutlineUv(u0, u1, border);
             }
 
+            // Draw doorway gap/threshold indicators on shared room walls and stair markers for inter-floor exits
+            DrawStationMinimapExits(pack, AtlasToUv);
+
             // Draw glowing gold quest objective beacon on inspected deck
             AtlasRoomDef beaconRoom = null;
             if (questRoom != null && questRoom.FloorIndex == InspectedStationFloor)
@@ -615,6 +622,147 @@ namespace TacSim.UI
                 Vector2 pUv = AtlasToUv(pax, pay);
                 DrawHeadingArrowUv(pUv, playerYawDeg, new Color32(110, 255, 180, 255));
             }
+        }
+
+        private void DrawStationMinimapExits(AtlasNeighborhoodPack pack, Func<float, float, Vector2> atlasToUv)
+        {
+            if (pack == null || pack.Exits == null || pack.Exits.Count == 0)
+                return;
+
+            var drawnPairs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Color32 openDoorColor = new Color32(120, 248, 212, 255);
+            Color32 openGapColor = new Color32(18, 42, 62, 255);
+            Color32 lockedDoorColor = new Color32(236, 86, 78, 255);
+            Color32 jambColor = new Color32(215, 248, 255, 255);
+
+            for (int i = 0; i < pack.Exits.Count; i++)
+            {
+                var ex = pack.Exits[i];
+                if (ex == null || ex.Hidden) continue;
+                if (!pack.Rooms.TryGetValue(ex.FromRoom, out var rA) || !pack.Rooms.TryGetValue(ex.ToRoom, out var rB))
+                    continue;
+
+                // Inter-floor stair/ladder chevron on the inspected deck
+                if (rA.FloorIndex != rB.FloorIndex)
+                {
+                    if (ex.Locked) continue;
+                    AtlasRoomDef onFloor = rA.FloorIndex == InspectedStationFloor
+                        ? rA
+                        : (rB.FloorIndex == InspectedStationFloor ? rB : null);
+                    if (onFloor == null) continue;
+                    AtlasRoomDef otherFloor = ReferenceEquals(onFloor, rA) ? rB : rA;
+                    bool goesUp = otherFloor.FloorIndex > onFloor.FloorIndex;
+                    float ax = ex.HasExplicitPortal ? ex.PortalA.x : (onFloor.MinX + onFloor.Size2D.x * 0.22f);
+                    float ay = ex.HasExplicitPortal ? ex.PortalA.z : (onFloor.MaxY - onFloor.Size2D.y * 0.22f);
+                    ax = Mathf.Clamp(ax, onFloor.MinX + 2.5f, onFloor.MaxX - 2.5f);
+                    ay = Mathf.Clamp(ay, onFloor.MinY + 2.5f, onFloor.MaxY - 2.5f);
+                    Vector2 sUv = atlasToUv(ax, ay);
+                    if (sUv.x >= 0.02f && sUv.x <= 0.98f && sUv.y >= 0.02f && sUv.y <= 0.98f)
+                    {
+                        DrawStairChevronPx(UvToPx(sUv), goesUp);
+                        LastStationMinimapStairCount++;
+                    }
+                    continue;
+                }
+
+                if (rA.FloorIndex != InspectedStationFloor)
+                    continue;
+
+                string pairKey = string.Compare(rA.EntryId, rB.EntryId, StringComparison.OrdinalIgnoreCase) <= 0
+                    ? rA.EntryId + "|" + rB.EntryId
+                    : rB.EntryId + "|" + rA.EntryId;
+                if (!drawnPairs.Add(pairKey))
+                    continue;
+
+                // Shared horizontal wall (Y constant) -> doorway sits on horizontal border
+                if (Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f || Mathf.Abs(rB.MaxY - rA.MinY) < 0.25f)
+                {
+                    float yShared = Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f ? rA.MaxY : rA.MinY;
+                    float xMin = Mathf.Max(rA.MinX, rB.MinX);
+                    float xMax = Mathf.Min(rA.MaxX, rB.MaxX);
+                    if (xMax - xMin < 2.2f) continue;
+                    float cx = ex.HasExplicitPortal ? Mathf.Clamp(ex.PortalA.x, xMin + 1.5f, xMax - 1.5f) : (xMin + xMax) * 0.5f;
+                    Vector2 dUv = atlasToUv(cx, yShared);
+                    if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
+                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: true, ex.Locked, openDoorColor, openGapColor, lockedDoorColor, jambColor);
+                    LastStationMinimapDoorCount++;
+                }
+                // Shared vertical wall (X constant) -> doorway sits on vertical border
+                else if (Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f || Mathf.Abs(rB.MaxX - rA.MinX) < 0.25f)
+                {
+                    float xShared = Mathf.Abs(rA.MaxX - rB.MinX) < 0.25f ? rA.MaxX : rA.MinX;
+                    float yMin = Mathf.Max(rA.MinY, rB.MinY);
+                    float yMax = Mathf.Min(rA.MaxY, rB.MaxY);
+                    if (yMax - yMin < 2.2f) continue;
+                    float cy = ex.HasExplicitPortal ? Mathf.Clamp(ex.PortalA.z, yMin + 1.5f, yMax - 1.5f) : (yMin + yMax) * 0.5f;
+                    Vector2 dUv = atlasToUv(xShared, cy);
+                    if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
+                    DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: false, ex.Locked, openDoorColor, openGapColor, lockedDoorColor, jambColor);
+                    LastStationMinimapDoorCount++;
+                }
+            }
+        }
+
+        private void DrawDoorwayThresholdPx(
+            Vector2 center,
+            bool isHorizontalWall,
+            bool locked,
+            Color32 openBar,
+            Color32 gapFill,
+            Color32 lockedBar,
+            Color32 jambCol)
+        {
+            int cx = Mathf.RoundToInt(center.x);
+            int cy = Mathf.RoundToInt(center.y);
+            const int halfSpan = 5;
+            Color32 barCol = locked ? lockedBar : openBar;
+
+            if (isHorizontalWall)
+            {
+                // Carve open threshold through horizontal wall border
+                for (int dx = -halfSpan; dx <= halfSpan; dx++)
+                {
+                    Plot(cx + dx, cy - 1, gapFill);
+                    Plot(cx + dx, cy, barCol);
+                    Plot(cx + dx, cy + 1, gapFill);
+                }
+                // Crisp vertical jamb ticks flanking the opening
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    Plot(cx - halfSpan - 1, cy + dy, jambCol);
+                    Plot(cx + halfSpan + 1, cy + dy, jambCol);
+                }
+            }
+            else
+            {
+                // Carve open threshold through vertical wall border
+                for (int dy = -halfSpan; dy <= halfSpan; dy++)
+                {
+                    Plot(cx - 1, cy + dy, gapFill);
+                    Plot(cx, cy + dy, barCol);
+                    Plot(cx + 1, cy + dy, gapFill);
+                }
+                // Crisp horizontal jamb ticks flanking the opening
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    Plot(cx + dx, cy - halfSpan - 1, jambCol);
+                    Plot(cx + dx, cy + halfSpan + 1, jambCol);
+                }
+            }
+        }
+
+        private void DrawStairChevronPx(Vector2 center, bool goesUp)
+        {
+            int cx = Mathf.RoundToInt(center.x);
+            int cy = Mathf.RoundToInt(center.y);
+            Color32 col = goesUp ? new Color32(110, 232, 255, 255) : new Color32(255, 198, 84, 255);
+            int dir = goesUp ? 1 : -1;
+            // Draw small ▲ / ▼ chevron
+            Plot(cx, cy + dir * 2, col);
+            for (int dx = -1; dx <= 1; dx++) Plot(cx + dx, cy + dir, col);
+            for (int dx = -2; dx <= 2; dx++) Plot(cx + dx, cy, col);
+            Plot(cx - 3, cy - dir, col);
+            Plot(cx + 3, cy - dir, col);
         }
 
         private void DrawQuestBeaconPx(Vector2 center, bool isTurnIn, bool isRecoverRig = false, bool isOreReady = false)

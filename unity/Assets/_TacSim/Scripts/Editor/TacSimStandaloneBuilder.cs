@@ -282,10 +282,75 @@ namespace TacSim.Editor
                 _stagedDuringExecuteBuild = false;
             }
             if (report != null)
+            {
                 Debug.Log($"[TacSim Builder] Build finished: result={report.summary.result} errors={report.summary.totalErrors} warnings={report.summary.totalWarnings}");
+                if (report.summary.result == BuildResult.Succeeded)
+                    StampStandaloneBuildInfo(target, outputFilePath);
+            }
             else
                 Debug.LogError("[TacSim Builder] BuildPipeline.BuildPlayer returned null BuildReport.");
             return report;
+        }
+
+        private static void StampStandaloneBuildInfo(BuildTarget target, string outputFilePath)
+        {
+            try
+            {
+                string slug = target == BuildTarget.StandaloneLinux64
+                    ? "linux-x64"
+                    : (target == BuildTarget.StandaloneOSX ? "macos-universal" : "windows-x64");
+                string dataDir = target == BuildTarget.StandaloneOSX
+                    ? Path.Combine(outputFilePath, "Contents", "Resources", "Data")
+                    : Path.Combine(
+                        Path.GetDirectoryName(outputFilePath) ?? string.Empty,
+                        Path.GetFileNameWithoutExtension(outputFilePath) + "_Data");
+                string streamingDir = Path.Combine(dataDir, "StreamingAssets");
+                Directory.CreateDirectory(streamingDir);
+
+                string fullCommit = TryReadGitOutput("rev-parse HEAD");
+                string shortCommit = TryReadGitOutput("rev-parse --short=9 HEAD");
+                string builtAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+                string ver = string.IsNullOrEmpty(Application.version) ? "0.1.0" : Application.version;
+                string json = "{\n" +
+                    $"  \"commit\": \"{shortCommit}\",\n" +
+                    $"  \"full_commit\": \"{fullCommit}\",\n" +
+                    $"  \"built_at_utc\": \"{builtAt}\",\n" +
+                    $"  \"target\": \"{slug}\",\n" +
+                    $"  \"version\": \"{ver}\"\n" +
+                    "}\n";
+                File.WriteAllText(Path.Combine(streamingDir, "build_info.json"), json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[TacSim Builder] Could not stamp build_info.json: {ex.Message}");
+            }
+        }
+
+        private static string TryReadGitOutput(string args)
+        {
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "git",
+                    Arguments = args,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    CreateNoWindow = true,
+                    WorkingDirectory = Path.GetFullPath(Path.Combine(Application.dataPath, ".."))
+                };
+                using (var proc = System.Diagnostics.Process.Start(psi))
+                {
+                    if (proc == null) return string.Empty;
+                    string text = proc.StandardOutput.ReadToEnd().Trim();
+                    proc.WaitForExit(3000);
+                    return proc.ExitCode == 0 ? text : string.Empty;
+                }
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         public static int StageEmbeddedFallbackPacks()

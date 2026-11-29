@@ -55,6 +55,16 @@ export interface BerthGallerySnapshot {
   ownHullDockedHere: boolean;
 }
 
+export interface PortVoyageSnapshot {
+  status: "under_way" | "departing";
+  destination: string;
+  leg: number;
+  legs: number;
+  etaIcDays: string;
+  etaUtc: string | null;
+  summary: string;
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;
@@ -72,6 +82,7 @@ export interface PortTradeSnapshot {
   hullName: string | null;
   hullDocked: boolean;
   hullPort: string | null;
+  voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   simulator: {
     matchState: string;
@@ -213,6 +224,7 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     hullName: null,
     hullDocked: true,
     hullPort: null,
+    voyage: null,
     berth: null,
     simulator: null,
   };
@@ -466,6 +478,30 @@ export function decodePortTradeFeed(
     nextAfterId = hasMore && maxId > 0 ? maxId : null;
   }
 
+  let voyage: PortVoyageSnapshot | null = previous.voyage;
+  if (hullObj) {
+    const vObj = asObj(hullObj["voyage"]);
+    if (vObj) {
+      const rawStatus = asStr(vObj["status"]);
+      const status = rawStatus === "departing" ? "departing" : "under_way";
+      const destination = asStr(vObj["destination"]);
+      const leg = Math.trunc(asNum(vObj["leg"], 0));
+      const legs = Math.trunc(asNum(vObj["legs"], 0));
+      const etaIcDays = asStr(vObj["eta_ic_days"]);
+      const etaUtc = asStr(vObj["eta_utc"]) || null;
+      const summary =
+        asStr(vObj["summary"]) ||
+        (status === "departing"
+          ? `Cleared for ${destination}`
+          : `→ ${destination}${legs > 0 ? ` (${leg}/${legs})` : ""}${etaIcDays ? ` · ETA ${etaIcDays}d` : ""}${etaUtc ? ` (~${etaUtc})` : ""}`);
+      voyage = { status, destination, leg, legs, etaIcDays, etaUtc, summary };
+    } else if (asBool(hullObj["docked"], false) || ("voyage" in hullObj && hullObj["voyage"] === null)) {
+      voyage = null;
+    }
+  } else if (shipCleared) {
+    voyage = null;
+  }
+
   return {
     venueId,
     venueLabel,
@@ -494,6 +530,7 @@ export function decodePortTradeFeed(
       : shipCleared
         ? null
         : previous.hullPort,
+    voyage,
     berth,
     simulator,
   };

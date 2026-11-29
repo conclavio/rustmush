@@ -796,6 +796,46 @@ pub(crate) fn ship_passage_line(w: &World, passage: &Passage) -> String {
     }
 }
 
+/// Structured passage/ETA summary for `port.trade` `ship.voyage` so HUD surfaces can
+/// show destination, leg progress, and IC/real-time arrival ETA without scraping text.
+#[must_use]
+pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json::Value> {
+    match passage_of(w, hull)? {
+        Passage::Departing { port } => Some(serde_json::json!({
+            "status": "departing",
+            "destination": port,
+            "summary": format!("Cleared for {port} — departing"),
+        })),
+        Passage::UnderWay {
+            port,
+            n,
+            m,
+            arrival_at,
+            astern,
+        } => {
+            let remaining = arrival_at.map_or(0, |at| at.saturating_sub(w.world_ic_now().at));
+            let ic_days_text = ic_days(remaining);
+            let eta_utc = arrival_at
+                .and_then(|at| eta(w, at))
+                .map(|(hhmm, day)| format!("{hhmm} UTC {day}"));
+            let summary = match &eta_utc {
+                Some(utc) => format!("→ {port} (leg {n}/{m}) · ETA {ic_days_text}d (~{utc})"),
+                None => format!("→ {port} (leg {n}/{m}) · ETA {ic_days_text}d"),
+            };
+            Some(serde_json::json!({
+                "status": "under_way",
+                "destination": port,
+                "leg": n,
+                "legs": m,
+                "eta_ic_days": ic_days_text,
+                "eta_utc": eta_utc,
+                "astern": astern,
+                "summary": summary,
+            }))
+        }
+    }
+}
+
 /// The hull room's status line for a hull on passage (`{name}`, `{mark}` left
 /// for the caller).
 #[must_use]

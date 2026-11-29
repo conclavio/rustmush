@@ -86,15 +86,49 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
         .layer(DefaultBodyLimit::max(AUTH_BODY_LIMIT_BYTES));
     let (auth_routes, limiter_gc) = rate_limit(auth_routes, &state.config);
 
+    let bug_report_submit = Router::new()
+        .route(
+            "/api/bug-reports",
+            post(crate::bug_reports::submit_bug_report),
+        )
+        .layer(DefaultBodyLimit::max(
+            crate::bug_reports::BUG_REPORT_BODY_LIMIT_BYTES,
+        ));
+    let (bug_report_submit, bug_limiter_gc) = rate_limit(bug_report_submit, &state.config);
+    let combined_limiter_gc: Option<LimiterGc> = match (limiter_gc, bug_limiter_gc) {
+        (Some(a), Some(b)) => Some(Box::new(move || {
+            a();
+            b();
+        })),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+
     let mut http_ops = Router::new()
         .route("/healthz", get(healthz))
-        .route("/api/client-downloads", get(downloads::client_downloads));
+        .route("/api/client-downloads", get(downloads::client_downloads))
+        .route(
+            "/api/bug-reports",
+            get(crate::bug_reports::list_bug_reports),
+        )
+        .route(
+            "/api/bug-reports/{id}/screenshot",
+            get(crate::bug_reports::get_bug_report_screenshot),
+        )
+        .route(
+            "/api/bug-reports/{id}/ack",
+            post(crate::bug_reports::ack_bug_report),
+        );
     if metrics_enabled {
         // Gated behind `web.metrics_enabled` (opt-in, default off). Public-safe:
         // non-sensitive aggregates only (see `metrics.rs`).
         http_ops = http_ops.route("/metrics", get(metrics_endpoint));
     }
-    let mut non_upgrade = auth_routes.merge(http_ops).fallback(assets::static_handler);
+    let mut non_upgrade = auth_routes
+        .merge(bug_report_submit)
+        .merge(http_ops)
+        .fallback(assets::static_handler);
     let req_timeout = Duration::from_millis(state.config.request_timeout_ms);
     if !req_timeout.is_zero() {
         non_upgrade =
@@ -117,7 +151,7 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
     )
     .layer(TraceLayer::new_for_http().make_span_with(scrubbed_span))
     .with_state(state);
-    (app, limiter_gc)
+    (app, combined_limiter_gc)
 }
 
 async fn request_timeout(
