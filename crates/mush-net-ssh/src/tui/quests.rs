@@ -2135,10 +2135,9 @@ impl QuestsSnapshot {
             && !need.wants_buy
             && need.commodity_slug == "carbon_ore"
         {
-            let at_dest = current_port.is_some_and(|p| {
-                let low = p.trim().to_ascii_lowercase();
-                low == dest.port_id || low.contains(&dest.port_id)
-            });
+            let at_dest = current_port
+                .and_then(Self::normalize_origin_restock_port)
+                .is_some_and(|p| p == dest.port_id);
             if !at_dest && st.commodity_qty(&need.commodity_slug) < need.target_quantity.max(1) {
                 return Some(QuestSuggestedAction {
                     label: "Recover Rig / Load Ore (+tv/1 recover go)".into(),
@@ -2160,6 +2159,24 @@ impl QuestsSnapshot {
             });
         }
         if let Some(dest) = active_dest {
+            let at_dest = current_port
+                .and_then(Self::normalize_origin_restock_port)
+                .is_some_and(|p| p == dest.port_id);
+            if at_dest {
+                if single
+                    .active_trade_need(Some(&q.key))
+                    .is_some_and(|n| n.wants_sell)
+                {
+                    return Some(QuestSuggestedAction {
+                        label: "Sell Cargo (+market/list)".into(),
+                        command: "+market/list".into(),
+                    });
+                }
+                return Some(QuestSuggestedAction {
+                    label: "Check Progress (+quest)".into(),
+                    command: "+quest".into(),
+                });
+            }
             return Some(QuestSuggestedAction {
                 label: format!("Plan {}", dest.port_label),
                 command: format!("+ship/plan {}", dest.port_id),
@@ -2319,6 +2336,16 @@ impl QuestsSnapshot {
             return None;
         }
         let dest_label = if let Some(dest) = single.active_destination_port(Some(&q.key)) {
+            let is_surface_mining = single.surface_mining_status(Some(&q.key)).is_some();
+            let wants_sell = single
+                .active_trade_need(Some(&q.key))
+                .is_some_and(|n| n.wants_sell);
+            let at_dest = current_port
+                .and_then(Self::normalize_origin_restock_port)
+                .is_some_and(|p| p == dest.port_id);
+            if !is_surface_mining && wants_sell && at_dest {
+                return None;
+            }
             dest.port_label
         } else if !q.ready_to_finish
             && !q.can_finish_now
@@ -9323,6 +9350,96 @@ mod tests {
             QuestsSnapshot::origin_port_restock_need(&snap.active[0], &dry, "Ceres Freeport")
                 .is_some(),
             "Ceres Freeport station must still resolve Co-op Chandlery restock desk"
+        );
+    }
+
+    #[test]
+    fn destination_arrived_delivery_switches_suggested_action_to_sell_and_hides_preflight() {
+        let snap3 = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[2],
+                "title": "Metals Down the Corridor",
+                "next_room_entry": "room.p07_receiving",
+                "checkpoints": [{
+                    "id": "deliver_metals",
+                    "title": "Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards",
+                    "instructions": "Buy 5t metals, +ship/plan stickney, then +market/sell at Stickney.",
+                    "room_entry": "room.p07_receiving",
+                    "checked": false,
+                    "live_ready": false
+                }]
+            }]
+        }));
+        let q3 = &snap3.active[0];
+        let metals_stowed = QuestStowageTelemetry {
+            cargo_kg: 5_000,
+            propellant_kg: 2_000,
+            provisions_days: 0,
+            cargo_lots: vec![("tacsim:metals".into(), "Metals".into(), 5)],
+        };
+        // Origin (Ceres) with 0d provisions -> Stock Provisions + preflight warning
+        let at_origin = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q3,
+            Some(&metals_stowed),
+            Some("ceres"),
+        )
+        .expect("origin action");
+        assert_eq!(at_origin.command, "+market/list");
+        assert!(at_origin.label.contains("Stock Provisions"));
+        assert!(
+            QuestsSnapshot::preflight_readiness_line_for_port(q3, &metals_stowed, Some("ceres"))
+                .is_some()
+        );
+        // Arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+        let at_dest = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q3,
+            Some(&metals_stowed),
+            Some("stickney"),
+        )
+        .expect("dest sell action");
+        assert_eq!(at_dest.label, "Sell Cargo (+market/list)");
+        assert_eq!(at_dest.command, "+market/list");
+        assert!(
+            QuestsSnapshot::preflight_readiness_line_for_port(q3, &metals_stowed, Some("stickney"))
+                .is_none()
+        );
+
+        // Step 7 carbon_ore at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+        let snap7 = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": GUIDED_TOUR_KEYS[6],
+                "title": "Deliver Your Mined Ore to Market",
+                "next_room_entry": "room.p11_service",
+                "checkpoints": [{
+                    "id": "sell_carbon_ore",
+                    "title": "Sell at least 1 tonne of carbon ore at Stickney Yards",
+                    "instructions": "Fly +ship/plan stickney and +market/sell carbon_ore.",
+                    "room_entry": "room.p11_service",
+                    "checked": false,
+                    "live_ready": false
+                }]
+            }]
+        }));
+        let q7 = &snap7.active[0];
+        let ore_stowed = QuestStowageTelemetry {
+            cargo_kg: 1_000,
+            propellant_kg: 10_000,
+            provisions_days: 5,
+            cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 1)],
+        };
+        let s7_dest = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            q7,
+            Some(&ore_stowed),
+            Some("stickney"),
+        )
+        .expect("step7 dest sell");
+        assert_eq!(s7_dest.label, "Sell Cargo (+market/list)");
+        assert_eq!(s7_dest.command, "+market/list");
+        assert!(
+            QuestsSnapshot::preflight_readiness_line_for_port(q7, &ore_stowed, Some("stickney"))
+                .is_none()
         );
     }
 }
