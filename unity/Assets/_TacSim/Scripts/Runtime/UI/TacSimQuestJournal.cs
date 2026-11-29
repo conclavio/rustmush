@@ -1027,6 +1027,10 @@ namespace TacSim.UI
             string destLabel = string.Empty;
             if (TryGetDestinationPortForQuest(q, out var dest) && !string.IsNullOrEmpty(dest.PortLabel))
             {
+                bool isSurfaceMining = TryGetSurfaceMiningStatusForQuest(q, out _);
+                bool wantsSell = TryGetFirstTradeNeedForQuest(q, out var destNeed) && destNeed.WantsSell;
+                if (!isSurfaceMining && wantsSell && IsQuestAtDestinationPort(q))
+                    return false;
                 destLabel = dest.PortLabel;
             }
             else if (!q.ReadyToFinish &&
@@ -4067,6 +4071,13 @@ namespace TacSim.UI
                         ? "Stock Provisions (+market/list)"
                         : "Stock Propellant (+market/list)";
                     command = "+market/list";
+                    return true;
+                }
+                if (atDestPort)
+                {
+                    bool wantsSell = TryGetFirstTradeNeedForQuest(active, out var sellNeed) && sellNeed.WantsSell;
+                    label = wantsSell ? "Sell Cargo (+market/list)" : "Check Progress (+quest)";
+                    command = wantsSell ? "+market/list" : "+quest";
                     return true;
                 }
             }

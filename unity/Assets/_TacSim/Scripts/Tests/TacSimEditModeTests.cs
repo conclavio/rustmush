@@ -22423,5 +22423,111 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void DestinationArrivedDelivery_SwitchesSuggestedCommandToSellAndHidesPreflight()
+        {
+            var rootGo = new UnityEngine.GameObject("DestArrivedSuggestedRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var tradeState = coord.TradeState;
+                var hud = coord.Hud;
+
+                // 1. Step 3 with 5t metals & 0d provisions at Ceres (origin) -> Stock Provisions + preflight active
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 2000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5 tonnes of metals at Ceres and deliver them to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals, +ship/plan stickney, then +market/sell at Stickney."",
+                            ""room_entry"": ""room.p07_receiving"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var q3 = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(q3, out string origLbl, out string origCmd));
+                StringAssert.Contains("Stock Provisions", origLbl);
+                Assert.AreEqual("+market/list", origCmd);
+                Assert.IsTrue(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q3, out _, out bool origReady));
+                Assert.IsFalse(origReady);
+
+                // 2. Arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale departure preflight
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 2000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(q3, out string destLbl, out string destCmd));
+                Assert.AreEqual("Sell Cargo (+market/list)", destLbl);
+                Assert.AreEqual("+market/list", destCmd);
+                Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q3, out _, out _));
+
+                // 3. Step 7 mined carbon_ore arrived at Stickney Yards -> Sell Cargo (+market/list) and no stale preflight
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"", ""aboard_docked_port"": """", ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 1000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 5, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 1 }]
+                        }
+                    }
+                }"));
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_07_sell_mined_ore"",
+                        ""title"": ""Deliver Your Mined Ore to Market"",
+                        ""next_room_entry"": ""room.p11_service"",
+                        ""checkpoints"": [{
+                            ""id"": ""sell_carbon_ore"",
+                            ""title"": ""Sell at least 1 tonne of carbon ore at Stickney Yards"",
+                            ""instructions"": ""Fly +ship/plan stickney and +market/sell carbon_ore."",
+                            ""room_entry"": ""room.p11_service"",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                var q7 = hud.QuestJournal.GetTrackedActiveQuest();
+                Assert.IsTrue(hud.QuestJournal.TryGetStowageAwareSuggestedCommand(q7, out string s7Lbl, out string s7Cmd));
+                Assert.AreEqual("Sell Cargo (+market/list)", s7Lbl);
+                Assert.AreEqual("+market/list", s7Cmd);
+                Assert.IsFalse(hud.QuestJournal.TryGetQuestPreflightReadinessSummary(q7, out _, out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
