@@ -271,6 +271,7 @@ namespace TacSim.UI
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
         public bool IsHelmTransitProgressVisible => _helmTransitProgressRoot != null && _helmTransitProgressRoot.activeSelf;
+        public bool IsHelmPreflightLowFuelWarning { get; private set; }
 
         // Tabbed Comms / Combat Log, Search Filter, Timestamps, Narrative Scrollback & Command History
         private RectTransform _commsPanelRect;
@@ -1186,6 +1187,7 @@ namespace TacSim.UI
 
             if (underWay)
             {
+                IsHelmPreflightLowFuelWarning = false;
                 string dest = string.IsNullOrEmpty(trade.VoyageDestination) ? "Corridor" : trade.VoyageDestination;
                 string eta = trade.FormatCompactVoyageEta(unscaledTimeS);
                 int pct = Mathf.RoundToInt(trade.GetVoyageProgress01() * 100f);
@@ -1213,17 +1215,49 @@ namespace TacSim.UI
                 if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
                     destCode = qDest.PortId;
                 string destShort = destCode.ToUpperInvariant();
+
+                SolarChartPassage routePassage = null;
+                var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+                if (route != null)
+                    routePassage = route.Loaded ?? route.Empty;
+
+                int needFuelT = routePassage != null && routePassage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)routePassage.BurnTonnes) : 0;
+                int needStoresD = routePassage != null && routePassage.CrewDays > 0.0 ? Mathf.CeilToInt((float)routePassage.CrewDays) : 0;
+                bool lowFuel = trade != null && needFuelT > 0 && trade.TankTonnes < needFuelT;
+                bool lowStores = trade != null && needStoresD > 0 && trade.StoresCrewDays < needStoresD;
+                IsHelmPreflightLowFuelWarning = lowFuel || lowStores;
+
                 if (_helmPrimarySummaryText != null)
                 {
-                    string holdTxt = trade != null
-                        ? $"HOLD {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t · FUEL {trade.TankTonnes}/{trade.TankLimitTonnes}t · STORES {trade.StoresCrewDays}d"
-                        : "DOCKED AT BERTH";
-                    _helmPrimarySummaryText.text = $"<color=#66EEAA>DOCKED</color>  ·  {holdTxt}";
+                    if (trade != null && (lowFuel || lowStores))
+                    {
+                        var missingParts = new List<string>(2);
+                        if (lowFuel)
+                            missingParts.Add($"FUEL {trade.TankTonnes}/{needFuelT}t (need +{needFuelT - trade.TankTonnes}t)");
+                        if (lowStores)
+                            missingParts.Add($"STORES {trade.StoresCrewDays}/{needStoresD}d (need +{needStoresD - trade.StoresCrewDays}d)");
+                        _helmPrimarySummaryText.text = $"<color=#FFAA44>CHECK SUPPLIES → {destShort}</color>  ·  {string.Join(" · ", missingParts)}";
+                    }
+                    else if (trade != null && needFuelT > 0)
+                    {
+                        string transitNote = routePassage != null && routePassage.TotalSeconds > 0.0
+                            ? $" · ~{routePassage.TotalSeconds / 86400.0:0.0}d"
+                            : string.Empty;
+                        _helmPrimarySummaryText.text = $"<color=#66EEAA>READY → {destShort}</color>  ·  FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}";
+                    }
+                    else
+                    {
+                        string holdTxt = trade != null
+                            ? $"HOLD {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t · FUEL {trade.TankTonnes}/{trade.TankLimitTonnes}t · STORES {trade.StoresCrewDays}d"
+                            : "DOCKED AT BERTH";
+                        _helmPrimarySummaryText.text = $"<color=#66EEAA>DOCKED</color>  ·  {holdTxt}";
+                    }
                 }
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
                 if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = $"PLAN: {destShort}";
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(true);
-                if (_helmDepartPrimaryLbl != null) _helmDepartPrimaryLbl.text = $"DEPART -> {destShort}";
+                if (_helmDepartPrimaryLbl != null)
+                    _helmDepartPrimaryLbl.text = IsHelmPreflightLowFuelWarning ? $"LOW FUEL -> {destShort}" : $"DEPART -> {destShort}";
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);
             }
         }

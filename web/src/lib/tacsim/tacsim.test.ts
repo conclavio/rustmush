@@ -4522,4 +4522,105 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave 160: direct 1-click vendor sell in NPC modal and live sky.chart route fuel preflight warning", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      hullName: "Drift Kestrel",
+      docked: true,
+      port: "Ceres Freeport",
+      settledPad: false,
+    };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "stickney",
+      venue_label: "Stickney Receiving",
+      listings: [
+        {
+          id: 91,
+          side: "bid",
+          good: "tacsim:metals",
+          good_label: "Metal Concentrate",
+          vendor: "Kasei Metals",
+          venue: "stickney",
+          available_qty: 4000,
+          unit: "t",
+          unit_price_minor: 28000,
+          price_text: "280.00cr",
+        },
+      ],
+      ship: {
+        hull_id: "#88",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 60000,
+          cargo_limit_kg: 100000,
+          tank_kg: 12000,
+          tank_limit_kg: 80000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [{ good: "tacsim:metals", label: "Metal Concentrate", qty: 60 }],
+        },
+      },
+    });
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    app.chart.applyKeyframe(realSkyChart);
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, {
+      props: { app, onCmd: (c: string) => sent.push(c) },
+    });
+    await tick();
+
+    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 54t and offers Step Ashore
+    const preflightPill = screen.getByRole("status", { name: "live route fuel preflight" });
+    expect(preflightPill.textContent).toContain("Low fuel 12/54t (+42t)");
+    expect(preflightPill.textContent).toContain("Low stores 10/21d");
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (Refuel)" }));
+    expect(sent).toContain("+ship/leave");
+
+    // 2. Direct 1-click vendor SELL inside Jonas's NPC modal
+    app.tacsim.openNpcModal({
+      id: "npc.achterberg",
+      name: "Jonas Achterberg-Nkemelu",
+      bio: "Kasei Metals receiving clerk.",
+      isNpc: true,
+    });
+    await tick();
+    const sellBtn = screen.getByRole("button", { name: /Sell 60 Metal Concentrate \(\+16800\.00cr\)/i });
+    await fireEvent.click(sellBtn);
+    await tick();
+    expect(socket.sent.some((raw) => raw.includes("+market/sell 91=60"))).toBe(true);
+
+    deck.unmount();
+  });
 });

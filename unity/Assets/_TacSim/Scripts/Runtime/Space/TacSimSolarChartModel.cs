@@ -316,7 +316,14 @@ namespace TacSim.Space
             for (int i = 0; i < Routes.Count; i++)
             {
                 if (string.Equals(Routes[i].To, bodyOrPort, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Routes[i].Venue, bodyOrPort, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(Routes[i].Body, bodyOrPort, StringComparison.OrdinalIgnoreCase))
+                    return Routes[i];
+            }
+            for (int i = 0; i < Routes.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(Routes[i].To) &&
+                    Routes[i].To.IndexOf(bodyOrPort, StringComparison.OrdinalIgnoreCase) >= 0)
                     return Routes[i];
             }
             return null;

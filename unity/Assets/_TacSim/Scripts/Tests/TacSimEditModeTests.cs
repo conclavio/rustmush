@@ -23012,5 +23012,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave160_DirectOneClickVendorSellAndLiveRouteFuelPreflight()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave160Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var sent = new System.Collections.Generic.List<string>();
+                coord.OnCommandDispatched += cmd => sent.Add(cmd);
+
+                // 1. Live sky.chart route fuel & stores preflight check on docked Bridge Flight Deck
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#88"",
+                        ""hull_name"": ""Drift Kestrel"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 60000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 12000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 60 }]
+                        }
+                    },
+                    ""listings"": [
+                        { ""id"": 91, ""side"": ""bid"", ""good"": ""tacsim:metals"", ""item"": ""Metal Concentrate"", ""vendor"": ""Kasei Metals"", ""venue"": ""stickney"", ""qty"": 4000, ""unit"": ""t"", ""unit_price_minor"": 28000, ""unit_price_text"": ""280.00cr"" }
+                    ]
+                }"));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                var chartFrame = TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"" },
+                    ""bodies"": [
+                        { ""id"": ""ceres"", ""label"": ""Ceres"", ""x_au"": 2.7, ""y_au"": 0, ""here"": true },
+                        { ""id"": ""mars"", ""label"": ""Mars"", ""x_au"": 1.5, ""y_au"": 0.4, ""here"": false }
+                    ],
+                    ""routes"": [
+                        {
+                            ""to"": ""Stickney Yards"",
+                            ""venue"": ""stickney"",
+                            ""body"": ""mars"",
+                            ""loaded"": { ""total_s"": 1226880, ""burn_t"": 51.0, ""crew_days"": 19.0 },
+                            ""legs"": []
+                        }
+                    ]
+                }"));
+                coord.Hud.SolarMap.ApplyChartFrame(chartFrame);
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
+
+                Assert.IsTrue(coord.Hud.IsHelmPreflightLowFuelWarning, "12t fuel vs 51t route burn must trigger low-fuel warning");
+                StringAssert.Contains("51t", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("+39t", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("10/19d", coord.Hud.HelmPrimarySummarySnapshot);
+
+                // Top up fuel & stores to full Step 2 load -> warning clears and shows READY
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#88"",
+                        ""hull_name"": ""Drift Kestrel"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 60000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 70000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""tacsim:metals"", ""label"": ""Metal Concentrate"", ""qty"": 60 }]
+                        }
+                    }
+                }"));
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 6f);
+                Assert.IsFalse(coord.Hud.IsHelmPreflightLowFuelWarning, "70t fuel & 30d stores must satisfy 51t / 19d route");
+                StringAssert.Contains("READY", coord.Hud.HelmPrimarySummarySnapshot);
+
+                // 2. One-click sell settles directly without a redundant confirmation modal
+                var bidRow = coord.TradeState.Listings.Find(r => r.ListingId == 91);
+                Assert.IsNotNull(bidRow);
+                coord.Hud.OnMarketSellRequested += (r, q, all) => { }; // ensure event exists
+                var sellMethod = typeof(TacSim.Core.TacSimGameCoordinator).GetMethod(
+                    "HandleMarketSellRequested",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.IsNotNull(sellMethod);
+                sellMethod.Invoke(coord, new object[] { bidRow, 60, false });
+                CollectionAssert.Contains(sent, "+market/sell 91=60");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

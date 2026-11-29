@@ -3021,6 +3021,60 @@ namespace TacSim.Core
                         }
                     }
 
+                    // Surface up to 2 direct 1-click SELL buttons when the pilot holds cargo a local Bid buys
+                    // (prioritizing active quest delivery cargo so turning up at Stickney/Ceres is 1-click!).
+                    if (TradeState != null && TradeState.Listings.Count > 0)
+                    {
+                        int addedDirectSells = 0;
+                        var shownSellGoods = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var sellCandidates = new List<string>(4);
+                        if (!string.IsNullOrEmpty(questGoodSlug) && questWantsSellHere)
+                            sellCandidates.Add(questGoodSlug);
+                        if (TradeState.CargoLots != null)
+                        {
+                            for (int c = 0; c < TradeState.CargoLots.Count; c++)
+                            {
+                                var lot = TradeState.CargoLots[c];
+                                if (lot == null || lot.Quantity <= 0 || string.IsNullOrEmpty(lot.GoodId)) continue;
+                                string lotSlug = lot.GoodId.Trim().ToLowerInvariant();
+                                if (lotSlug.Contains(":")) lotSlug = lotSlug.Substring(lotSlug.LastIndexOf(':') + 1);
+                                if (!string.IsNullOrEmpty(lotSlug) && !sellCandidates.Contains(lotSlug))
+                                    sellCandidates.Add(lotSlug);
+                            }
+                        }
+                        for (int s = 0; s < sellCandidates.Count && addedDirectSells < 2; s++)
+                        {
+                            string slug = sellCandidates[s];
+                            if (shownSellGoods.Contains(slug)) continue;
+                            int heldQty = TradeState.GetHoldCommodityQuantity(slug);
+                            if (heldQty <= 0) continue;
+                            MarketListingRow bidRow = FindBestVendorBidListing(TradeState.Listings, slug);
+                            if (bidRow == null || bidRow.Quantity <= 0) continue;
+                            shownSellGoods.Add(slug);
+
+                            int sellQty = Mathf.Min(heldQty, bidRow.Quantity);
+                            if (sellQty <= 0) continue;
+                            long unitMinor = bidRow.UnitPriceMinor > 0
+                                ? bidRow.UnitPriceMinor
+                                : (long)Math.Round(bidRow.UnitPriceMajor * 100m);
+                            string totalRevTxt = unitMinor > 0
+                                ? $"+{(unitMinor * (long)sellQty / 100.0):0.00}cr"
+                                : bidRow.UnitPriceText;
+                            string itemLbl = (bidRow.ItemName ?? slug).ToUpperInvariant();
+                            bool isQuestSell = !string.IsNullOrEmpty(questGoodSlug) &&
+                                               questWantsSellHere &&
+                                               string.Equals(slug, questGoodSlug, StringComparison.OrdinalIgnoreCase);
+                            string tag = isQuestSell ? "[QUEST SELL] " : "[SELL] ";
+                            var capturedBid = bidRow;
+                            int capturedSellQty = sellQty;
+                            topics.Add(($"{tag}{capturedSellQty} {itemLbl} ({totalRevTxt})", () =>
+                            {
+                                HandleMarketSellRequested(capturedBid, capturedSellQty, sellAll: false);
+                            }));
+                            addedDirectSells++;
+                        }
+                    }
+
                     // Surface up to 2 direct 1-click BUY buttons right inside the vendor modal when live asks are known.
                     if (TradeState != null && TradeState.Listings.Count > 0 && !questWantsSellHere)
                     {
@@ -3444,8 +3498,27 @@ namespace TacSim.Core
                 case "provisions": return 30;
                 case "propellant": return 70;
                 case "metals": return 60;
+                case "industrial_parts": return 35;
                 default: return 10;
             }
+        }
+
+        private static MarketListingRow FindBestVendorBidListing(List<MarketListingRow> listings, string goodSlug)
+        {
+            if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
+            string want = goodSlug.Trim().ToLowerInvariant();
+            MarketListingRow best = null;
+            for (int i = 0; i < listings.Count; i++)
+            {
+                var row = listings[i];
+                if (row == null || !row.IsWantedBid || row.Quantity <= 0) continue;
+                string code = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
+                if (code.Contains(":")) code = code.Substring(code.LastIndexOf(':') + 1);
+                if (!string.Equals(code, want, StringComparison.OrdinalIgnoreCase)) continue;
+                if (best == null || row.UnitPriceMinor > best.UnitPriceMinor)
+                    best = row;
+            }
+            return best;
         }
 
         private static MarketListingRow FindBestVendorAskListing(List<MarketListingRow> listings, string goodSlug, string npcName)
@@ -3510,29 +3583,15 @@ namespace TacSim.Core
         private void HandleMarketSellRequested(MarketListingRow row, int quantity, bool sellAll)
         {
             if (row == null) return;
-            Audio?.PlayUiClick();
+            if (Audio != null) Audio.PlayMarketChime();
             string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, quantity, sellAll);
-            string safeItem = MushProtocol.EscapeUnityRichText(row.ItemName);
-            string safeBuyer = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(row.VendorName) ? row.Venue : row.VendorName);
-            string safePrice = MushProtocol.EscapeUnityRichText(row.UnitPriceText);
-            string qtyWord = sellAll ? "ALL available hold stock" : $"{Mathf.Max(1, quantity)} unit(s)";
-
-            Hud.ShowDetailModal(
-                "CONFIRM MARKET SALE",
-                $"Sell <b>{qtyWord}</b> of <b>{safeItem}</b> into Bid <b>#{row.ListingId}</b> ({safeBuyer}) at <b>{safePrice}</b> per unit?\n\nCommand: <b>{MushProtocol.EscapeUnityRichText(sellCmd)}</b>",
-                new List<(string, Action)>
-                {
-                    ("CONFIRM SALE", () =>
-                    {
-                        ExecutePlayerCommand(sellCmd);
-                        if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-                        {
-                            _awaitingAppendedTradePage = false;
-                            _ws.SendPanelSubscribe("port.trade");
-                        }
-                    }),
-                    ("BACK TO EXCHANGE", () => OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false))
-                });
+            ExecutePlayerCommand(sellCmd);
+            if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
+            {
+                _awaitingAppendedTradePage = false;
+                _ws.SendPanelSubscribe("port.trade");
+                _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
+            }
         }
 
         public void SendRawWireCommand(string cmd)
