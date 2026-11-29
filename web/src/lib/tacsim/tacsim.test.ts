@@ -4081,4 +4081,106 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(openDialog).toHaveBeenCalledWith("side.ceres_assay_receipt");
     deck.unmount();
   });
+
+  it("guards docked ship compartments with Step Ashore actions for Step 5 refit, origin cargo procurement, and arrived turn-in", async () => {
+    // 1. Unit checks across bridge, hold, airlock, bay, and seated helm
+    for (const [reason, expectedLabel, expectedTone] of [
+      ["clear_hold", "[!] Step Ashore (Clear Hold)", "warn"],
+      ["buy_cargo", "[!] Step Ashore (Buy Cargo)", "warn"],
+      ["refit", "[Q] Step Ashore (Refit Dray-P)", "ready"],
+      ["arrived", "[Q] Step Ashore (+ship/leave)", "ready"],
+    ] as const) {
+      for (const comp of ["bridge", "hold", "airlock", "bay"]) {
+        const acts = contextualQuickActions(comp, true, false, "ceres", "neighborhood.ceres_freeport", {
+          dockedAtStationPort: true,
+          stepAshoreReason: reason,
+        });
+        expect(acts[0]).toMatchObject({
+          label: expectedLabel,
+          action: "+ship/leave",
+          tone: expectedTone,
+        });
+      }
+      const helmActs = contextualQuickActions("bridge", true, true, "ceres", "neighborhood.ceres_freeport", {
+        dockedAtStationPort: true,
+        stepAshoreReason: reason,
+      });
+      expect(helmActs[1]).toMatchObject({
+        label: expectedLabel,
+        action: "+ship/leave",
+        tone: expectedTone,
+      });
+    }
+
+    // 2. Live TacsimSceneDeck docked aboard Bridge at Ceres during Step 5 refit:
+    //    stores > 0 -> [!] Step Ashore (Clear Hold); empty hold -> [Q] Step Ashore (Refit Dray-P)
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    const cmds: string[] = [];
+    app.tacsim.view3dOpen = false;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      docked: true,
+      settledPad: false,
+      port: "ceres",
+      hullName: "Starling",
+    };
+    app.tacsim.trade.hullId = "#99";
+    app.tacsim.trade.hullPort = "ceres";
+    app.tacsim.trade.stowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 100000,
+      propellantKg: 10000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+          title: "Refit to a Dray-P Prospector",
+          next_room_entry: "room.c05_registry",
+          next_step: "Empty cargo and provisions, then run +coop/refit prospector",
+          checkpoints: [
+            {
+              id: "refit_dray_prospector",
+              title: "Refit hull to Dray-P Prospector",
+              instructions: "Run +coop/refit prospector at Ceres Registry.",
+              room_entry: "room.c05_registry",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+    const clearBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(clearBtn.textContent?.trim()).toBe("[!] Step Ashore (Clear Hold)");
+    expect(clearBtn.getAttribute("data-tone")).toBe("warn");
+    clearBtn.click();
+    expect(cmds).toContain("+ship/leave");
+
+    // Empty provisions -> flips live to emerald [Q] Step Ashore (Refit Dray-P)
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 0 };
+    await tick();
+    const refitBtn = deck.container.querySelector(".quick-actions .qbtn") as HTMLButtonElement;
+    expect(refitBtn.textContent?.trim()).toBe("[Q] Step Ashore (Refit Dray-P)");
+    expect(refitBtn.getAttribute("data-tone")).toBe("ready");
+    deck.unmount();
+  });
 });

@@ -29,6 +29,7 @@
   import {
     normalizePortVenueTarget,
     resolveLocalStationQuestTarget,
+    type DockedStepAshoreReason,
     type QuickActionQuestContext,
   } from "$lib/tacsim/spatial";
   import {
@@ -463,25 +464,57 @@
       app.tacsim.ambient?.port ??
       app.tacsim.trade?.hullPort ??
       null;
+    const rawSug = trackedQuest ? extractQuestSuggestedAction(trackedQuest) : null;
+    const rawCmdLow = (rawSug?.command ?? "").toLowerCase();
     const sug = trackedQuest
       ? extractQuestSuggestedAction(trackedQuest, liveStowage, currentPort)
       : null;
     const cmdLow = (sug?.command ?? "").toLowerCase();
-    const wantsEnroll = cmdLow.startsWith("+coop/enroll");
-    const wantsRefit = cmdLow.startsWith("+coop/refit");
+    const wantsEnroll = rawCmdLow.startsWith("+coop/enroll") || cmdLow.startsWith("+coop/enroll");
+    const wantsRefit = rawCmdLow.startsWith("+coop/refit") || cmdLow.startsWith("+coop/refit");
     const refitCheck = wantsRefit && liveStowage ? evaluateRefitHoldReadiness(liveStowage) : null;
+    const refitHoldBlocked = Boolean(refitCheck && !refitCheck.ready);
     const activeTrade = app.quests
       ? extractActiveTradeNeed(app.quests.active, app.quests.trackedKey)
       : null;
+    const needsOriginRestock = Boolean(helmOriginRestock || helmPreExpeditionRestock);
+    let stepAshoreReason: DockedStepAshoreReason | null = null;
+    if (dockedAtStationPort && !questRecoverRigFirst && !needsOriginRestock) {
+      const dockedTarget =
+        resolvedQuestShipTarget ??
+        (app.quests
+          ? resolveQuestShipTargetCompartment(
+              app.quests.active,
+              app.quests.trackedKey,
+              normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort),
+              false,
+              app.quests.nextGuidedOffer,
+              liveStowage,
+            )
+          : null);
+      if (wantsRefit) {
+        stepAshoreReason = refitHoldBlocked ? "clear_hold" : "refit";
+      } else if (
+        app.quests &&
+        liveStowage &&
+        dockedTarget === "airlock" &&
+        needsOriginPortProcurement(app.quests.active, app.quests.trackedKey, liveStowage)
+      ) {
+        stepAshoreReason = "buy_cargo";
+      } else if (arrivedAtQuestDest || dockedTarget === "airlock") {
+        stepAshoreReason = "arrived";
+      }
+    }
     return {
       wantsEnroll,
       wantsRefit,
-      refitHoldBlocked: Boolean(refitCheck && !refitCheck.ready),
+      refitHoldBlocked,
       wantsMiningLaunch: Boolean(questMining && !questMining.mineDone),
       needsRigRecovery: questRecoverRigFirst,
       oreHoldReady: questOreHoldReady,
-      needsOriginRestock: Boolean(helmOriginRestock || helmPreExpeditionRestock),
+      needsOriginRestock,
       dockedAtStationPort,
+      stepAshoreReason,
       wantsTrade: Boolean(activeTrade && !questRecoverRigFirst),
       wantsSailing: Boolean(questDest && !arrivedAtQuestDest && !questRecoverRigFirst),
       hasVehicleBay: app.tacsim.shipTemplate.compartments.has("bay"),
