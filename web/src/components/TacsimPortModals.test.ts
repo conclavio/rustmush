@@ -1909,5 +1909,100 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const statusClear = screen.getByRole("status", { name: "npc quest status" });
     expect(statusClear.textContent).toContain("[READY]");
     expect(statusClear.textContent).toContain("Cargo empty");
+    expect(statusClear.classList.contains("ready")).toBe(true);
+  });
+
+  it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_markers: [
+        {
+          npc_id: "#31",
+          npc_name: "Rosalind Qureshi-Mbeki",
+          marker: "turn_in",
+          symbol: "?",
+          quest_key: GUIDED_TOUR_KEYS[5],
+          quest_title: "Scan, Sound, and Mine a Landing Site",
+        },
+      ],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[5],
+          title: "Scan, Sound, and Mine a Landing Site",
+          giver_id: "#31",
+          giver_name: "Rosalind Qureshi-Mbeki",
+          turn_in_id: "#31",
+          turn_in_name: "Rosalind Qureshi-Mbeki",
+          next_step: "Recover rig and return to Ceres Exchange",
+          ready_to_finish: true,
+          can_finish_now: true,
+          finish_cmd: "+quest/finish #31=tok6",
+          checkpoints: [
+            { id: "scan_landing_site", title: "Scan", checked: true, live_ready: true },
+            { id: "sound_mineral_pocket", title: "Sound", checked: true, live_ready: true },
+            { id: "mine_carbon_ore", title: "Mine 1t carbon_ore", checked: true, live_ready: true },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const emptyOreStowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+    const stowedOreStowage = {
+      ...emptyOreStowage,
+      cargoKg: 1000,
+      cargoLines: [{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1, unit: "t", massKg: 1000 }],
+    };
+
+    // 1. 0t ore stowed -> suppresses [?] Complete Now & [?] Turn In Quest; shows crimson Recover Rig CTA & .recover strip
+    const onCmd = vi.fn();
+    const blockedApp = makeApp(quests, "trade", emptyOreStowage);
+    const bt = blockedApp.tacsim as unknown as {
+      activeModal: string;
+      focusedNpc: { id: string; name: string; bio: string };
+    };
+    bt.activeModal = "npc";
+    bt.focusedNpc = { id: "#31", name: "Rosalind Qureshi-Mbeki", bio: "Prospecting factor" };
+    const rBlocked = render(TacsimPortModals, { props: { app: blockedApp, onCmd } });
+    expect(screen.queryByRole("button", { name: /Complete Now/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Turn In Quest/i })).toBeNull();
+    const statusRec = screen.getByRole("status", { name: "npc quest status" });
+    expect(statusRec.classList.contains("recover")).toBe(true);
+    expect(statusRec.classList.contains("ready")).toBe(false);
+    expect(statusRec.textContent).toContain("[RECOVER RIG FIRST]");
+    const recBtn = screen.getByRole("button", { name: /Recover Rig \(\+tv\/1 recover go\)/i });
+    expect(recBtn.classList.contains("recover")).toBe(true);
+    await fireEvent.click(recBtn);
+    expect(onCmd).toHaveBeenCalledWith("+tv/1 recover go");
+    rBlocked.unmount();
+
+    // 2. 1t carbon_ore stowed -> emerald .ready strip + [?] Complete Now (+quest/finish)
+    const onCmdReady = vi.fn();
+    const readyApp = makeApp(quests, "trade", stowedOreStowage);
+    const rt = readyApp.tacsim as unknown as {
+      activeModal: string;
+      focusedNpc: { id: string; name: string; bio: string };
+    };
+    rt.activeModal = "npc";
+    rt.focusedNpc = { id: "#31", name: "Rosalind Qureshi-Mbeki", bio: "Prospecting factor" };
+    render(TacsimPortModals, { props: { app: readyApp, onCmd: onCmdReady } });
+    const statusReady = screen.getByRole("status", { name: "npc quest status" });
+    expect(statusReady.classList.contains("ready")).toBe(true);
+    expect(statusReady.classList.contains("recover")).toBe(false);
+    const completeBtn = screen.getByRole("button", { name: /Complete Now/i });
+    await fireEvent.click(completeBtn);
+    expect(onCmdReady).toHaveBeenCalledWith("+quest/finish #31=tok6");
   });
 });
