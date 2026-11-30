@@ -262,6 +262,7 @@ namespace TacSim.UI
         private Text _helmPlanPrimaryLbl;
         private Button _helmDepartPrimaryBtn;
         private Text _helmDepartPrimaryLbl;
+        private Button _helmStepAshoreArrivalBtn;
         private Button _helmCameraToggleBtn;
         private Text _helmCameraToggleLbl;
         private Button _helmOpsToggleBtn;
@@ -270,8 +271,23 @@ namespace TacSim.UI
         public bool IsHelmPrimaryFlightMode => _helmPrimaryRow != null && _helmPrimaryRow.activeSelf;
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
+        public bool IsHelmArrivalHandoffVisible => _helmStepAshoreArrivalBtn != null && _helmStepAshoreArrivalBtn.gameObject.activeSelf;
         public bool IsHelmTransitProgressVisible => _helmTransitProgressRoot != null && _helmTransitProgressRoot.activeSelf;
         public bool IsHelmPreflightLowFuelWarning { get; private set; }
+
+        // Cold-arrival orientation welcome banner (Ceres Freeport Arrivals only, 0 active & 0 completed quests)
+        private GameObject _arrivalWelcomeCard;
+        private Button _arrivalWelcomeStartBtn;
+        private bool _arrivalWelcomeDismissed;
+        private string _arrivalWelcomeNpcId = string.Empty;
+        private string _arrivalWelcomeQuestKey = string.Empty;
+        public bool IsArrivalWelcomeVisibleForTests => _arrivalWelcomeCard != null && _arrivalWelcomeCard.activeSelf;
+        public void TriggerArrivalWelcomeStartForTests() => HandleArrivalWelcomeStartClicked();
+        public void DismissArrivalWelcomeForTests()
+        {
+            _arrivalWelcomeDismissed = true;
+            if (_arrivalWelcomeCard != null) _arrivalWelcomeCard.SetActive(false);
+        }
 
         // Tabbed Comms / Combat Log, Search Filter, Timestamps, Narrative Scrollback & Command History
         private RectTransform _commsPanelRect;
@@ -955,6 +971,19 @@ namespace TacSim.UI
             SetRect(_interactSubText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(12f, 6f), new Vector2(-12f, 0f));
             _interactBanner.SetActive(false);
 
+            // 2b. Cold-Arrival Welcome Banner (Ceres Arrivals, fresh pilot with 0 active/completed quests)
+            _arrivalWelcomeCard = CreatePanel(_hudRoot.transform, "ArrivalWelcomeCard", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-280f, 126f), new Vector2(280f, 186f), new Color(0.04f, 0.11f, 0.17f, 0.94f));
+            var awText = CreateText(_arrivalWelcomeCard.transform, "<b>WELCOME TO CERES FREEPORT</b>\nStart the optional 7-step Guided Tour with Maren Halvorsen, or explore freely.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.95f, 1f));
+            awText.supportRichText = true;
+            SetRect(awText.rectTransform, new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(12f, 4f), new Vector2(-6f, -4f));
+            _arrivalWelcomeStartBtn = CreateButton(_arrivalWelcomeCard.transform, "START TOUR", new Color(0.14f, 0.54f, 0.34f), HandleArrivalWelcomeStartClicked);
+            SetRect(_arrivalWelcomeStartBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0.16f), new Vector2(0.84f, 0.84f), Vector2.zero, Vector2.zero);
+            ConfigureTopStripButtonLabel(_arrivalWelcomeStartBtn);
+            var awDismissBtn = CreateButton(_arrivalWelcomeCard.transform, "DISMISS", new Color(0.20f, 0.26f, 0.34f), DismissArrivalWelcomeForTests);
+            SetRect(awDismissBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0.16f), new Vector2(0.98f, 0.84f), Vector2.zero, Vector2.zero);
+            ConfigureTopStripButtonLabel(awDismissBtn);
+            _arrivalWelcomeCard.SetActive(false);
+
             // 3. Bottom-Right Diegetic Quick Action Strip + Seated Bridge Flight Strip
             // Anchored strictly to the right of CommsDrawer (`x = 452 .. -16`) so narrow aspect ratios (e.g. 1100x756) never overlap!
             _quickActionsStripPanel = CreatePanel(_hudRoot.transform, "QuickActionStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 64f), new Color(0.04f, 0.07f, 0.11f, 0.86f));
@@ -1113,6 +1142,14 @@ namespace TacSim.UI
             _helmDepartPrimaryLbl = _helmDepartPrimaryBtn.GetComponentInChildren<Text>();
             ConfigureTopStripButtonLabel(_helmDepartPrimaryBtn);
 
+            _helmStepAshoreArrivalBtn = CreateButton(primaryBtnStrip.transform, "STEP ASHORE", new Color(0.14f, 0.62f, 0.42f), () =>
+            {
+                _boundTradeState?.ClearRecentArrival();
+                OnCommandSubmitted?.Invoke("+ship/leave");
+            });
+            ConfigureTopStripButtonLabel(_helmStepAshoreArrivalBtn);
+            _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
+
             _helmCameraToggleBtn = CreateButton(primaryBtnStrip.transform, "ORBITAL VIEW", new Color(0.16f, 0.36f, 0.52f), () =>
             {
                 OnCameraModeRequested?.Invoke(_helmShowingOrbitalCam ? CameraRigMode.ShipBridgeHolo : CameraRigMode.OrbitalExterior);
@@ -1205,10 +1242,12 @@ namespace TacSim.UI
                 }
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
+                if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(true);
             }
             else
             {
+                bool hasRecentArrival = trade != null && !string.IsNullOrEmpty(trade.RecentArrivalPort);
                 string destCode = trade != null && !string.IsNullOrEmpty(trade.SelectedDestinationPort)
                     ? trade.SelectedDestinationPort
                     : "stickney";
@@ -1225,11 +1264,15 @@ namespace TacSim.UI
                 int needStoresD = routePassage != null && routePassage.CrewDays > 0.0 ? Mathf.CeilToInt((float)routePassage.CrewDays) : 0;
                 bool lowFuel = trade != null && needFuelT > 0 && trade.TankTonnes < needFuelT;
                 bool lowStores = trade != null && needStoresD > 0 && trade.StoresCrewDays < needStoresD;
-                IsHelmPreflightLowFuelWarning = lowFuel || lowStores;
+                IsHelmPreflightLowFuelWarning = !hasRecentArrival && (lowFuel || lowStores);
 
                 if (_helmPrimarySummaryText != null)
                 {
-                    if (trade != null && (lowFuel || lowStores))
+                    if (hasRecentArrival)
+                    {
+                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED AT {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort.ToUpperInvariant())}</b></color>  ·  Step ashore to trade or turn in";
+                    }
+                    else if (trade != null && (lowFuel || lowStores))
                     {
                         var missingParts = new List<string>(2);
                         if (lowFuel)
@@ -1253,6 +1296,7 @@ namespace TacSim.UI
                         _helmPrimarySummaryText.text = $"<color=#66EEAA>DOCKED</color>  ·  {holdTxt}";
                     }
                 }
+                if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(hasRecentArrival);
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
                 if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = $"PLAN: {destShort}";
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(true);
@@ -2148,6 +2192,61 @@ namespace TacSim.UI
                 if (_roomQuestBannerBtn != null)
                     _roomQuestBannerBtn.gameObject.SetActive(false);
             }
+            RefreshArrivalWelcomeCard();
+        }
+
+        private void HandleArrivalWelcomeStartClicked()
+        {
+            _arrivalWelcomeDismissed = true;
+            if (_arrivalWelcomeCard != null) _arrivalWelcomeCard.SetActive(false);
+            if (QuestJournal == null) return;
+            if (!string.IsNullOrEmpty(_arrivalWelcomeNpcId))
+                QuestJournal.OpenNpcQuestDialog(_arrivalWelcomeNpcId);
+            else if (!string.IsNullOrEmpty(_arrivalWelcomeQuestKey))
+                QuestJournal.OpenQuestDialogByKey(_arrivalWelcomeQuestKey);
+            else
+                QuestJournal.ToggleOpen();
+        }
+
+        private void RefreshArrivalWelcomeCard()
+        {
+            if (_arrivalWelcomeCard == null) return;
+            if (_isCinematicHudActive || _arrivalWelcomeDismissed || QuestJournal == null)
+            {
+                _arrivalWelcomeCard.SetActive(false);
+                return;
+            }
+            bool inArrivals = string.Equals(_lastQuickActionKey, "room.c03_arrivals", StringComparison.OrdinalIgnoreCase);
+            if (!inArrivals || QuestJournal.ActiveQuestCount > 0 || QuestJournal.CompletedQuestCount > 0)
+            {
+                _arrivalWelcomeCard.SetActive(false);
+                return;
+            }
+
+            _arrivalWelcomeNpcId = string.Empty;
+            _arrivalWelcomeQuestKey = string.Empty;
+            if (QuestJournal.TryGetTopRoomQuestAction(out _, out _, out _, out string npcId, out string questKey, out bool isTurnIn) && !isTurnIn)
+            {
+                _arrivalWelcomeNpcId = npcId ?? string.Empty;
+                _arrivalWelcomeQuestKey = questKey ?? string.Empty;
+            }
+            else if (QuestJournal.LatestPanel?.Available != null)
+            {
+                for (int i = 0; i < QuestJournal.LatestPanel.Available.Count; i++)
+                {
+                    var av = QuestJournal.LatestPanel.Available[i];
+                    if (av == null) continue;
+                    if (!string.IsNullOrEmpty(av.AcceptCmd) || (!string.IsNullOrEmpty(av.Key) && av.Key.IndexOf("guide_01", StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        _arrivalWelcomeNpcId = av.GiverId ?? string.Empty;
+                        _arrivalWelcomeQuestKey = av.Key ?? string.Empty;
+                        break;
+                    }
+                }
+            }
+
+            bool hasOffer = !string.IsNullOrEmpty(_arrivalWelcomeNpcId) || !string.IsNullOrEmpty(_arrivalWelcomeQuestKey);
+            _arrivalWelcomeCard.SetActive(hasOffer);
         }
 
         /// <summary>
@@ -3248,6 +3347,7 @@ namespace TacSim.UI
             {
                 if (_interactBanner != null)
                     _interactBanner.SetActive(false);
+                RefreshArrivalWelcomeCard();
                 SyncHelmBarMode();
                 bool hasStepAshoreNow = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow != DockedStepAshoreReason.None;
                 bool sailQ = !needsRigRecoveryNow && !originRestockBlockedNow && !hasStepAshoreNow && (questWantsSailing || questWantsMining || oreHoldReadyNow);
@@ -3405,6 +3505,7 @@ namespace TacSim.UI
                         else
                             AddQuickBtn("Cycle Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"));
                     }
+                    AddQuickBtn("Go to Bridge", () => OnCommandSubmitted?.Invoke("action:goto_bridge"));
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     break;
                 case "interior:hold":
@@ -3492,6 +3593,7 @@ namespace TacSim.UI
                     AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
                     break;
             }
+            RefreshArrivalWelcomeCard();
         }
 
         public void UpdateHelmStatus(float throttlePermille, string emconPosture)

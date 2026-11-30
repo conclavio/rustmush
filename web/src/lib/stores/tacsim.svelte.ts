@@ -92,6 +92,18 @@ function asObj(v: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function formatArrivalPortDisplayName(raw: string | null | undefined): string | null {
+  if (!raw || !raw.trim()) return null;
+  const low = raw.trim().toLowerCase();
+  if (low === "ceres" || low.includes("ceres")) return "Ceres Freeport";
+  if (low === "stickney" || low.includes("stickney")) return "Stickney Yards";
+  if (low === "luna" || low.includes("aitken")) return "Aitken Highport";
+  if (low === "deimos" || low.includes("voltaire")) return "Voltaire Anchorage";
+  if (low === "titan" || low.includes("ligeia")) return "Ligeia Terminal";
+  if (low === "isidis" || low.includes("isidis")) return "Isidis Concession";
+  return raw.trim();
+}
+
 export class TacsimPortStore {
   /** Whether the 3D Scene Viewport split is open on Screen 1. */
   view3dOpen = $state<boolean>(storageGet(SCENE_3D_PREF_KEY) === "1");
@@ -103,6 +115,8 @@ export class TacsimPortStore {
   orbitalCruiseView = $state<boolean>(false);
   /** Wall-clock timestamp (ms) when berth clamps released so the station recedes over ~10.5s. */
   departureStartedAtMs = $state<number | null>(null);
+  /** Dismissible port name set when an active voyage transitions `under_way -> docked`. */
+  recentArrivalPort = $state<string | null>(null);
 
   /** Active diegetic modal over the Scene screen. */
   activeModal = $state<TacsimModalKind>(null);
@@ -157,6 +171,7 @@ export class TacsimPortStore {
   #desiredStationPackId = "neighborhood.ceres_freeport";
   #desiredShipUnitId = "tacsim.unit.dray";
   #activeSessionScopeKey: string | null = null;
+  #lastVoyageDestination: string | null = null;
   #packQueue: string[] = [];
   #packDrainTimer: ReturnType<typeof setTimeout> | null = null;
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -307,6 +322,8 @@ export class TacsimPortStore {
     this.actorSpeech = {};
     this.actorComposing = {};
     this.focusedPrompt = null;
+    this.recentArrivalPort = null;
+    this.#lastVoyageDestination = null;
     this.#activeSessionScopeKey = null;
     this.#pendingQuote = null;
     this.#awaitingAppendTradePage = false;
@@ -385,6 +402,7 @@ export class TacsimPortStore {
     this.seatedAtBridgeHelm = false;
     this.orbitalCruiseView = false;
     this.departureStartedAtMs = null;
+    this.recentArrivalPort = null;
     this.#playerChoseBridgeInterior = false;
     this.serverShipCompartment = null;
 
@@ -550,7 +568,13 @@ export class TacsimPortStore {
     const prevHullId = this.trade.hullId;
     const prevDocked = this.trade.hullDocked;
     const prevHasVoyage = this.trade.voyage !== null;
+    if (this.trade.voyage?.destination) {
+      this.#lastVoyageDestination = this.trade.voyage.destination;
+    }
     const updated = decodePortTradeFeed(data, this.goodsById, this.trade, append);
+    if (updated.voyage?.destination) {
+      this.#lastVoyageDestination = updated.voyage.destination;
+    }
     this.trade = updated;
     const nowHasVoyage = updated.voyage !== null;
     if (nowHasVoyage !== prevHasVoyage || updated.hullDocked !== prevDocked) {
@@ -842,6 +866,10 @@ export class TacsimPortStore {
     }
   }
 
+  dismissRecentArrival(): void {
+    this.recentArrivalPort = null;
+  }
+
   #handleVoyageTransition(
     wasDocked: boolean,
     nowDocked: boolean,
@@ -850,6 +878,9 @@ export class TacsimPortStore {
     allowDepartureCinematic: boolean,
   ): void {
     if (!this.isAboardShip) return;
+    if (this.trade.voyage?.destination) {
+      this.#lastVoyageDestination = this.trade.voyage.destination;
+    }
     const launched = allowDepartureCinematic && ((wasDocked && !nowDocked) || (!hadVoyage && hasVoyage));
     const arrived = (hadVoyage && !hasVoyage) || (!wasDocked && nowDocked);
 
@@ -858,10 +889,19 @@ export class TacsimPortStore {
       this.departureStartedAtMs = Date.now();
       this.orbitalCruiseView = true;
       this.seatedAtBridgeHelm = false;
+      this.recentArrivalPort = null;
     } else if (arrived) {
       this.#playerChoseBridgeInterior = false;
       this.orbitalCruiseView = false;
       this.departureStartedAtMs = null;
+      if (!this.ambient.settledPad) {
+        const portName = formatArrivalPortDisplayName(
+          this.trade.hullPort ?? this.ambient.port ?? this.#lastVoyageDestination,
+        );
+        if (portName) {
+          this.recentArrivalPort = portName;
+        }
+      }
     } else if (
       hasVoyage &&
       !nowDocked &&
@@ -875,6 +915,12 @@ export class TacsimPortStore {
 
   executeUiOrMushAction(action: string): void {
     if (!action) return;
+    if (action === "ui:goto_bridge") {
+      const fromComp = this.physicalLocationKey ?? this.serverShipCompartment ?? "airlock";
+      const hops = findShipExitPath(this.shipTemplate, fromComp, "bridge");
+      this.#hooks.sendCommand(hops[0]?.command ?? "bridge");
+      return;
+    }
     if (action === "ui:open_coop") {
       this.openModal("coop");
       return;

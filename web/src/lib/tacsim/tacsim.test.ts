@@ -5110,4 +5110,124 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+license/buy go");
     deck.unmount();
   });
+
+  it("Wave 166: renders Ceres arrival welcome card, post-transit docked arrival handoff, and airlock Go to Bridge shortcut", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.serverStationRoomEntry = "room.c03_arrivals";
+    app.tacsim.physicalLocationKey = "room.c03_arrivals";
+    socket.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "tacsim.quests",
+          kind: "keyframe",
+          data: {
+            schema: 1,
+            room_markers: [
+              {
+                npc_id: "#11",
+                npc_name: "Maren Halvorsen",
+                marker: "available",
+                symbol: "!",
+                quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                quest_title: "Charter a Hull",
+              },
+            ],
+            active: [],
+            available: [
+              {
+                key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                title: "Charter a Hull",
+                giver_id: "#11",
+                giver_name: "Maren Halvorsen",
+                giver_here: true,
+              },
+            ],
+            completed: [],
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
+    await tick();
+
+    // 1. Cold arrival in room.c03_arrivals renders Welcome to Ceres Freeport card
+    const welcomeCard = screen.getByRole("region", { name: "Ceres arrival welcome" });
+    expect(welcomeCard.textContent).toContain("Welcome to Ceres Freeport");
+    await fireEvent.click(screen.getByRole("button", { name: "Start Guided Tour" }));
+    await tick();
+    expect(screen.queryByRole("region", { name: "Ceres arrival welcome" })).toBeNull();
+    expect(app.quests.dialogOpen).toBe(true);
+    app.quests.dialogOpen = false;
+
+    // 2. Aboard ship in airlock -> 1-click Go to Bridge dispatches exact first BFS hop
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "airlock";
+    app.tacsim.physicalLocationKey = "airlock";
+    await tick();
+    const expectedHops = findShipExitPath(app.tacsim.shipTemplate, "airlock", "bridge");
+    expect(expectedHops.length).toBeGreaterThan(0);
+    const goBridgeBtn = screen.getByRole("button", { name: "Go to Bridge" });
+    await fireEvent.click(goBridgeBtn);
+    expect(sent).toContain(expectedHops[0]!.command);
+
+    // 3. Transitioning under_way -> docked triggers emerald voyage arrival handoff with 1-click Step Ashore
+    sent.length = 0;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 2,
+          eta_ic_days: "4.0",
+          progress_permille: 600,
+        },
+      },
+    });
+    await tick();
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: { hull_id: "#77", docked: true, port: "stickney", voyage: null },
+    });
+    await tick();
+    const handoff = screen.getByRole("status", { name: "voyage arrival handoff" });
+    expect(handoff.textContent).toContain("Docked at Stickney Yards");
+    await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
+    await tick();
+    expect(sent).toContain("+ship/leave");
+    expect(screen.queryByRole("status", { name: "voyage arrival handoff" })).toBeNull();
+    deck.unmount();
+  });
 });
