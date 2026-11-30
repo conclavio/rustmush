@@ -151,7 +151,8 @@ fn at_the_picket(rig: &Rig, hull: ObjId) -> Option<AtThePicket> {
 /// bubble opens on her.
 pub(crate) fn sail_and_lose_the_link(rig: &mut Rig, pilot: ObjId, hull: ObjId) -> i64 {
     crate::excursions::set_rate(&mut rig.tw, 3_600);
-    let ticket = crate::excursions::file_and_launch(rig, pilot, hull, "+ship/undock stickney");
+    let ticket =
+        crate::excursions::file_and_launch(rig, pilot, hull, "+ship/undock stickney via=kirkwood");
     let boundary = ticket.plan.depart_ic + i64::from(ticket.plan.legs[0].secs);
     drop_link(rig, pilot);
     wait_out_the_grace(rig);

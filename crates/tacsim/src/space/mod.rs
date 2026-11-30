@@ -657,13 +657,13 @@ mod tests {
         )
         .expect("ship from tactical unit");
 
-        // Canonical `dray.json` logistics (`D-35-1`, `35a` §1 row 2 & §6 row `SF.16/19`):
+        // Canonical `dray.json` logistics (`D-35-1`, `35a` §1 row 2 & §6 row `SF.16/19`, Wave 168 1g torch):
         assert_eq!(ship.dry_mass_t, 240);
         assert_eq!(ship.payload_ceiling_kg, 181_000);
         assert_eq!(ship.propellant_cap_kg, 80_000);
-        assert_eq!(ship.rated_accel_mg, 50);
-        assert!((ship.rated_accel_mps2() - 0.490_332_5).abs() < 1e-4);
-        assert_eq!(ship.exhaust_kms, 6_000);
+        assert_eq!(ship.rated_accel_mg, 1_000);
+        assert!((ship.rated_accel_mps2() - 9.806_65).abs() < 1e-3);
+        assert_eq!(ship.exhaust_kms, 26_833);
 
         // Inflict combat damage to rear drive armor and drive internals, plus a DriveDegraded crit.
         if let Some(drive_sec) = ship.sections.get_mut(&ShipSectionId::Drive) {
@@ -700,7 +700,7 @@ mod tests {
         .expect("dray_p ship");
         assert_eq!(dray_p_ship.dry_mass_t, 240);
         assert_eq!(dray_p_ship.propellant_cap_kg, 80_000);
-        assert_eq!(dray_p_ship.rated_accel_mg, 50);
+        assert_eq!(dray_p_ship.rated_accel_mg, 1_000);
 
         let (halcyon_unit, halcyon_spec) =
             instantiate_stock_space_unit(ObjId(4203), "tacsim.unit.halcyon")
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(halcyon_ship.dry_mass_t, 4_000);
         assert_eq!(halcyon_ship.payload_ceiling_kg, 1_920_000);
         assert_eq!(halcyon_ship.propellant_cap_kg, 1_800_000);
-        assert_eq!(halcyon_ship.rated_accel_mg, 50);
+        assert_eq!(halcyon_ship.rated_accel_mg, 2_000);
         assert_eq!(
             halcyon_ship.sections[&ShipSectionId::Hull].internals,
             12_000

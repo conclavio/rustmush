@@ -271,8 +271,9 @@
             "class": "coast_hauler",
             "law": {
               "flip": {
-                "accel_mg": 50,
-                "exhaust_kms": 6000
+                "accel_mg": 1000,
+                "exhaust_kms": 26833,
+                "landing_accel_mg": 50
               }
             }
           },
@@ -423,7 +424,7 @@
     }
   },
   "manifest": {
-    "digest": "ba16cb70b9fe835580fcf780b9ff2f67ed779fe8af25ee132065e1dd533e5aad",
+    "digest": "393aa335e9a7d0c446b2b4f72a179c9aa02b5f81e2688b0341fe5b3694987c84",
     "id": "tacsim.pack.tycho_lifter",
     "kind": "rules_definition",
     "requires": [
@@ -432,6 +433,6 @@
         "version": 1
       }
     ],
-    "version": 2
+    "version": 3
   }
 }

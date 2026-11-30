@@ -357,14 +357,14 @@
         "  Kerwan Floor: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open.",
-        "  Aitken Highport: 370 h 40 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 42 t, 16 crew-days); empty 370 h 40 min and 42 t; the direct chord 2.808 AU would be 388 h 18 min and 44 t.",
+        "  Aitken Highport: 85 h 53 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 44 t, 4 crew-days); empty 85 h 53 min and 44 t; the direct chord 2.808 AU would be 86 h 49 min and 44 t.",
         "  Occator Rim: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
         "    Registry survey: unavailable.",
         "    Tenure: 12 open; 4 held by Occator Water & Propellant.",
-        "  Rheasilvia Commons: 496 h 1 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 55 t, 21 crew-days); empty 496 h 1 min and 55 t; the direct chord 4.718 AU would be 503 h 22 min and 55 t.",
+        "  Rheasilvia Commons: 112 h 12 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 55 t, 5 crew-days); empty 112 h 12 min and 55 t; the direct chord 4.718 AU would be 112 h 33 min and 55 t.",
         "    Registry survey: unavailable.",
         "    Tenure: 16 commons.",
-        "  Stickney Yards: 488 h 22 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 54 t, 21 crew-days); empty 488 h 22 min and 54 t; the direct chord 3.699 AU would be 445 h 40 min and 50 t.",
+        "  Stickney Yards: 99 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 50 t, 5 crew-days); empty 99 h 0 min and 50 t; the direct chord 3.699 AU would be 99 h 39 min and 50 t.",
         "  Urvara Reach: 1 h 0 min at this load (0 t aboard the an empty tacsim.unit.dray: burn 1 t, 1 crew-days); empty 1 h 0 min and 1 t.",
         "    Registry survey: unavailable.",
         "    Tenure: 16 open."
@@ -387,29 +387,29 @@
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
         "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Aitken Highport from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 370 h 40 min, burn 42 t, 16 crew-days.",
-        "  Cabeus Works bids metals: list 270, posts 270 (+0 permille; reach 370 h 40 min now against a median of 400 h 29 min).",
-        "  Lunar Habitat Board bids volatiles: list 195, posts 195 (+0 permille; reach 370 h 40 min now against a median of 400 h 29 min).",
-        "  Lunar Habitat Board bids carbon_feedstock: list 380, posts 380 (+0 permille; reach 705 h 15 min now against a median of 736 h 5 min).",
-        "  Crisium Instruments bids strategic_ore: list 650, posts 650 (+0 permille; reach 370 h 40 min now against a median of 400 h 29 min).",
-        "  Crisium Instruments bids metals: list 260, posts 260 (+0 permille; reach 370 h 40 min now against a median of 400 h 29 min).",
-        "  emergency bids (at 1500 permille of the median): none due; reach is 925 permille of the median.",
-        "  fastest: 0000-03-15 (in 73 IC days): 325 h 59 min, burn 38 t (-44 h 40 min and -4 t against now).",
-        "  worst: 0000-10-17 (in 289 IC days): 456 h 37 min, burn 51 t (+85 h 57 min and +9 t against now).",
+        "  now (0000-01-01): 85 h 53 min, burn 44 t, 4 crew-days.",
+        "  Cabeus Works bids metals: list 270, posts 270 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  Lunar Habitat Board bids volatiles: list 195, posts 195 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  Lunar Habitat Board bids carbon_feedstock: list 380, posts 380 (+0 permille; reach 156 h 12 min now against a median of 164 h 31 min).",
+        "  Crisium Instruments bids strategic_ore: list 650, posts 650 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  Crisium Instruments bids metals: list 260, posts 260 (+0 permille; reach 85 h 53 min now against a median of 89 h 30 min).",
+        "  emergency bids (at 1500 permille of the median): none due; reach is 959 permille of the median.",
+        "  fastest: 0000-03-27 (in 85 IC days): 72 h 49 min, burn 38 t (-13 h 3 min and -6 t against now).",
+        "  worst: 0000-11-05 (in 308 IC days): 101 h 59 min, burn 51 t (+16 h 5 min and +7 t against now).",
         "The window for Occator Rim from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
         "  worst: 0001-01-01 (in 365 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
         "The window for Rheasilvia Commons from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 496 h 1 min, burn 55 t, 21 crew-days.",
-        "  fastest: 0001-01-01 (in 365 IC days): 422 h 33 min, burn 48 t (-73 h 27 min and -7 t against now).",
-        "  worst: 0000-01-01 (in 0 IC days): 496 h 1 min, burn 55 t (+under a minute and +0 t against now).",
+        "  now (0000-01-01): 112 h 12 min, burn 55 t, 5 crew-days.",
+        "  fastest: 0001-01-01 (in 365 IC days): 96 h 10 min, burn 48 t (-16 h 1 min and -7 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 112 h 12 min, burn 55 t (+under a minute and +0 t against now).",
         "The window for Stickney Yards from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
-        "  now (0000-01-01): 488 h 22 min, burn 54 t, 21 crew-days.",
-        "  Kasei Metals bids metals: list 280, posts 281 (+4 permille; reach 488 h 22 min now against a median of 480 h 39 min).",
-        "  Kasei Metals bids volatiles: list 200, posts 200 (+4 permille; reach 488 h 22 min now against a median of 480 h 39 min).",
-        "  Stickney Yards bids strategic_ore: list 700, posts 702 (+4 permille; reach 488 h 22 min now against a median of 480 h 39 min).",
-        "  Stickney Yards bids carbon_ore: list 60, posts 60 (+4 permille; reach 488 h 22 min now against a median of 480 h 39 min).",
+        "  now (0000-01-01): 99 h 0 min, burn 50 t, 5 crew-days.",
+        "  Kasei Metals bids metals: list 280, posts 285 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Kasei Metals bids volatiles: list 200, posts 203 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Stickney Yards bids strategic_ore: list 700, posts 713 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
+        "  Stickney Yards bids carbon_ore: list 60, posts 61 (+19 permille; reach 99 h 0 min now against a median of 92 h 50 min).",
         "  Stickney Yards bids structural_alloys: list 460, posts 460 (no port supplies it).",
         "  Stickney Yards bids tacsim.part.weapon.cannon_105: list 16800, posts 16800 (no port supplies it).",
         "  Stickney Yards bids tacsim.part.weapon.autocannon_30: list 7200, posts 7200 (no port supplies it).",
@@ -424,9 +424,9 @@
         "  Stickney Yards bids tacsim.part.plant.vehicle_mk1: list 13200, posts 13200 (no port supplies it).",
         "  Stickney Yards bids tacsim.part.plant.walker_mk1: list 15600, posts 15600 (no port supplies it).",
         "  Stickney Yards bids tacsim.part.plant.hauler_mk1: list 18000, posts 18000 (no port supplies it).",
-        "  emergency bids (at 1500 permille of the median): none due; reach is 1016 permille of the median.",
-        "  fastest: 0000-09-06 (in 248 IC days): 341 h 4 min, burn 39 t (-147 h 18 min and -15 t against now).",
-        "  worst: 0000-01-01 (in 0 IC days): 488 h 22 min, burn 54 t (+under a minute and +0 t against now).",
+        "  emergency bids (at 1500 permille of the median): none due; reach is 1066 permille of the median.",
+        "  fastest: 0000-09-29 (in 271 IC days): 62 h 2 min, burn 33 t (-36 h 57 min and -17 t against now).",
+        "  worst: 0000-01-01 (in 0 IC days): 99 h 0 min, burn 50 t (+under a minute and +0 t against now).",
         "The window for Urvara Reach from Ceres Freeport, the an empty tacsim.unit.dray at 0 t, scanned a day at a time over the next 365 IC days:",
         "  now (0000-01-01): 1 h 0 min, burn 1 t, 1 crew-days.",
         "  fastest: 0000-01-01 (in 0 IC days): 1 h 0 min, burn 1 t (+under a minute and +0 t against now).",
@@ -529,12 +529,12 @@
         "direct": {
           "burn_t": 44,
           "km": 420011046,
-          "total_s": 1397881
+          "total_s": 312576
         },
         "empty": {
-          "burn_t": 42,
-          "crew_days": 16,
-          "total_s": 1334402
+          "burn_t": 44,
+          "crew_days": 4,
+          "total_s": 309205
         },
         "legs": [
           {
@@ -543,9 +543,9 @@
           }
         ],
         "loaded": {
-          "burn_t": 42,
-          "crew_days": 16,
-          "total_s": 1334402
+          "burn_t": 44,
+          "crew_days": 4,
+          "total_s": 309205
         },
         "to": "Aitken Highport",
         "venue": "luna"
@@ -577,12 +577,12 @@
         "direct": {
           "burn_t": 55,
           "km": 705854726,
-          "total_s": 1812164
+          "total_s": 405213
         },
         "empty": {
           "burn_t": 55,
-          "crew_days": 21,
-          "total_s": 1785666
+          "crew_days": 5,
+          "total_s": 403931
         },
         "legs": [
           {
@@ -592,8 +592,8 @@
         ],
         "loaded": {
           "burn_t": 55,
-          "crew_days": 21,
-          "total_s": 1785666
+          "crew_days": 5,
+          "total_s": 403931
         },
         "to": "Rheasilvia Commons",
         "venue": "rheasilvia"
@@ -603,27 +603,23 @@
         "direct": {
           "burn_t": 50,
           "km": 553311127,
-          "total_s": 1604444
+          "total_s": 358765
         },
         "empty": {
-          "burn_t": 54,
-          "crew_days": 21,
-          "total_s": 1758173
+          "burn_t": 50,
+          "crew_days": 5,
+          "total_s": 356451
         },
         "legs": [
           {
             "from": "ceres",
-            "to": "kirkwood"
-          },
-          {
-            "from": "kirkwood",
             "to": "phobos"
           }
         ],
         "loaded": {
-          "burn_t": 54,
-          "crew_days": 21,
-          "total_s": 1758173
+          "burn_t": 50,
+          "crew_days": 5,
+          "total_s": 356451
         },
         "to": "Stickney Yards",
         "venue": "stickney"
@@ -759,24 +755,24 @@
       {
         "cheapest": {
           "burn_t": 38,
-          "offset_days": 73,
-          "total_s": 1173587
+          "offset_days": 85,
+          "total_s": 262192
         },
         "fastest": {
           "burn_t": 38,
-          "offset_days": 73,
-          "total_s": 1173587
+          "offset_days": 85,
+          "total_s": 262192
         },
         "now": {
-          "burn_t": 42,
-          "crew_days": 16,
-          "total_s": 1334402
+          "burn_t": 44,
+          "crew_days": 4,
+          "total_s": 309205
         },
         "to": "Aitken Highport",
         "worst": {
           "burn_t": 51,
-          "offset_days": 289,
-          "total_s": 1643878
+          "offset_days": 308,
+          "total_s": 367159
         }
       },
       {
@@ -806,46 +802,46 @@
         "cheapest": {
           "burn_t": 48,
           "offset_days": 365,
-          "total_s": 1521227
+          "total_s": 346232
         },
         "fastest": {
           "burn_t": 48,
           "offset_days": 365,
-          "total_s": 1521227
+          "total_s": 346232
         },
         "now": {
           "burn_t": 55,
-          "crew_days": 21,
-          "total_s": 1785666
+          "crew_days": 5,
+          "total_s": 403931
         },
         "to": "Rheasilvia Commons",
         "worst": {
           "burn_t": 55,
           "offset_days": 0,
-          "total_s": 1785666
+          "total_s": 403931
         }
       },
       {
         "cheapest": {
-          "burn_t": 39,
-          "offset_days": 248,
-          "total_s": 1227878
+          "burn_t": 33,
+          "offset_days": 271,
+          "total_s": 223373
         },
         "fastest": {
-          "burn_t": 39,
-          "offset_days": 248,
-          "total_s": 1227878
+          "burn_t": 33,
+          "offset_days": 271,
+          "total_s": 223373
         },
         "now": {
-          "burn_t": 54,
-          "crew_days": 21,
-          "total_s": 1758173
+          "burn_t": 50,
+          "crew_days": 5,
+          "total_s": 356451
         },
         "to": "Stickney Yards",
         "worst": {
-          "burn_t": 54,
+          "burn_t": 50,
           "offset_days": 0,
-          "total_s": 1758173
+          "total_s": 356451
         }
       },
       {

@@ -338,6 +338,14 @@ fn stores_priced_empty(
     stores_priced(ctx, hull, here, to, 0).map(|(stores, _)| stores)
 }
 
+/// Wave 168: commercial NPC hauling houses fly Ceres → Stickney via Kirkwood Depot (the
+/// regulated customs corridor), while independent captains default to the direct playtest route.
+fn house_via(from_venue: &str, to_venue: &str) -> Option<CanonicalId> {
+    (from_venue == "ceres" && to_venue == "stickney")
+        .then(|| CanonicalId::new("kirkwood_depot").ok())
+        .flatten()
+}
+
 /// **The passage's fuel and stores** with `extra_kg` more aboard than she holds, priced at this
 /// port's asks, minor units, and its crew-days; or why it cannot be flown. The burn is the least
 /// fixed point of "the burn with its own fuel aboard" (the executor's `fill`), three passes, and
@@ -362,6 +370,7 @@ fn stores_priced(
         .good(&propellant)
         .and_then(|g| g.mass_kg_per_unit())
         .unwrap_or(crate::port::burn::PROPELLANT_KG_PER_UNIT);
+    let via = house_via(def.venue.as_str(), to.as_str());
     let mut burn = 0_u64;
     let mut days = 0_u32;
     for _ in 0..3 {
@@ -371,6 +380,7 @@ fn stores_priced(
             to.as_str(),
             1,
             extra_kg.saturating_add(burn.saturating_mul(fuel_kg)),
+            via.as_ref(),
         )?;
         burn = b;
         days = d;
@@ -742,6 +752,10 @@ fn plan(ctx: &Ctx<'_>, hull: ObjId, helm: ObjId, choice: &Choice) -> Option<Orde
             on_short: OnShort::Partial,
         });
     }
+    let from_venue = match crate::port::ship::berth_of(ctx.w, hull) {
+        crate::port::ship::Berth::Docked { def, .. } => def.venue.as_str(),
+        _ => "",
+    };
     whats.push(What::Depart {
         to: choice.to.clone(),
         not_before: NotBefore::Now,
@@ -749,7 +763,7 @@ fn plan(ctx: &Ctx<'_>, hull: ObjId, helm: ObjId, choice: &Choice) -> Option<Orde
         on_fail: OnShort::Hold,
         crew: Vec::new(),
         throttle_permille: None,
-        via: None,
+        via: house_via(from_venue, choice.to.as_str()),
     });
     if let Some(good) = &choice.good {
         whats.push(What::Sell {

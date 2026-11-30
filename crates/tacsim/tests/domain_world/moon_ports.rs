@@ -341,7 +341,10 @@ fn a8_the_lane_carries_five_ports_and_six_direct_routes() {
                     (v("luna"), vec![v("ceres_aitken")]),
                     (v("occator"), vec![v("ceres_occator")]),
                     (v("rheasilvia"), vec![v("ceres_rheasilvia")]),
-                    (v("stickney"), vec![v(LANE_ROUTE_OUT)]),
+                    (
+                        v("stickney"),
+                        vec![v("ceres_stickney_direct"), v(LANE_ROUTE_OUT)],
+                    ),
                     // Doc 32 cut S.1: and the 512 site.
                     (v("urvara"), vec![v("ceres_urvara")])
                 ]
@@ -365,7 +368,10 @@ fn a8_the_lane_carries_five_ports_and_six_direct_routes() {
             (
                 v("stickney"),
                 vec![
-                    (v("ceres"), vec![v(LANE_ROUTE_BACK)]),
+                    (
+                        v("ceres"),
+                        vec![v("stickney_ceres_direct"), v(LANE_ROUTE_BACK)],
+                    ),
                     (v("isidis"), vec![v("stickney_isidis")])
                 ]
             ),
@@ -404,8 +410,8 @@ fn a8_the_lane_carries_five_ports_and_six_direct_routes() {
             .expect("the lane parses")
             .entries()
             .len(),
-        69,
-        "the sixty-nine entries (thirty-six at cut A.8; doc 20 cut SM.2's twenty-four; doc 32 cut S.1's four; doc 50 cut KC.0's regions; doc 50 cut OP.1's four)"
+        71,
+        "the seventy-one entries (thirty-six at cut A.8; doc 20 cut SM.2's twenty-four; doc 32 cut S.1's four; doc 50 cut KC.0's regions; doc 50 cut OP.1's four; Wave 168's two direct Ceres↔Stickney routes)"
     );
     // The Titan bunkers (L8): reaction mass for sixty-odd fills, provisions at the
     // Company's price.

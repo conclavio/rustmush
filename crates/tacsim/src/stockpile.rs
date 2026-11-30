@@ -87,8 +87,10 @@ pub const ARM_MONTHLY_CAP_CR: i64 = 20_000;
 /// second Ceres hull: three, was two, so one is left for a player beside the house's two hulls).
 pub const ARM_MAX_OPEN: usize = 3;
 /// The IC days an arm's haul waits for a player before the hauling house takes it (Q-50-24,
-/// provisional).
-pub const FALLBACK_IC_DAYS: i64 = 7;
+/// provisional; tuned from 7 to 14 in Wave 168 alongside 1g torch drives so the OP.8 empty-run
+/// contest stays balanced: 8 house hauls before the window -> ~2,888 t at close vs 2,905 t
+/// threshold, flipping to ~2,918 t with one player haul).
+pub const FALLBACK_IC_DAYS: i64 = 14;
 /// Posts the record keeps (the oldest drop off; a month's cap needs a month's rows).
 pub const MAX_POSTS: usize = 128;
 /// Maximum concurrent unpaid tank-farm fills (recorded unpaid fills plus in-flight quotes)

@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.pack.raider_heavy",
-    "version": 2,
+    "version": 3,
     "kind": "rules_definition",
-    "digest": "213491a97346ca9724ecee039aa2b4fbfc9662c6acd18c5335cf63b7d98c70df",
+    "digest": "475240f12ab6ec9f8252365415d2c65125da489862fd293f26c99a59b7a12ea2",
     "requires": [
       {
         "id": "tacsim.pack.plants",
@@ -93,8 +93,9 @@
             "class": "patrol_corvette",
             "law": {
               "flip": {
-                "accel_mg": 500,
-                "exhaust_kms": 12000
+                "accel_mg": 3000,
+                "exhaust_kms": 29394,
+                "landing_accel_mg": 500
               }
             }
           },

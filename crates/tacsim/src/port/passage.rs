@@ -251,11 +251,9 @@ pub fn landing_twr_permille(
     payload_kg: u64,
     surface_mg: u32,
 ) -> Option<u64> {
-    let DriveLaw::Flip { accel_mg, .. } = drive.law else {
-        return None;
-    };
+    let landing_mg = drive.law.landing_accel_mg()?;
     let rated = u128::from(dry_kg).checked_add(u128::from(drive.payload_ceiling_kg))?;
-    let thrust = u128::from(accel_mg)
+    let thrust = u128::from(landing_mg)
         .checked_mul(rated)?
         .checked_mul(u128::from(drive.throttle_permille))?;
     let weight = u128::from(dry_kg)
@@ -269,7 +267,7 @@ pub fn landing_twr_permille(
 
 /// **The least throttle, permille, at which [`landing_twr_permille`] reaches
 /// [`LANDING_TWR_PERMILLE`]** (doc 20 cut SM.2): `max(MIN_THROTTLE_PERMILLE,
-/// ⌈1200 × (dry + payload) × surface_mg / (accel_mg × (dry + ceiling))⌉)` in
+/// ⌈1200 × (dry + payload) × surface_mg / (landing_mg × (dry + ceiling))⌉)` in
 /// checked `u128` — exact against the floored TWR (`⌊N·t/D⌋ ≥ 1200 ⇔ t ≥
 /// ⌈1200·D/N⌉`). `None` for a coast drive, a zero divisor, or a floor above
 /// [`MAX_THROTTLE_PERMILLE`] (the hull cannot land there at this load).
@@ -280,10 +278,8 @@ pub fn least_landing_throttle(
     payload_kg: u64,
     surface_mg: u32,
 ) -> Option<u32> {
-    let DriveLaw::Flip { accel_mg, .. } = drive.law else {
-        return None;
-    };
-    let per_throttle = u128::from(accel_mg)
+    let landing_mg = drive.law.landing_accel_mg()?;
+    let per_throttle = u128::from(landing_mg)
         .checked_mul(u128::from(dry_kg).checked_add(u128::from(drive.payload_ceiling_kg))?)?;
     if per_throttle == 0 {
         return None;
@@ -789,7 +785,10 @@ pub(crate) fn plan_passage_with_rev(
             route: route.to_string(),
         });
     };
-    if entry.drive_class != drive.class {
+    let class_allowed = entry.drive_class == drive.class
+        || (entry.drive_class.as_str() == "coast_hauler"
+            && matches!(drive.class.as_str(), "relief_cruiser" | "patrol_corvette"));
+    if !class_allowed {
         return Err(PlanError::UnknownDriveClass {
             route: route.to_string(),
             expected: entry.drive_class.to_string(),
@@ -1624,6 +1623,7 @@ mod tests {
             law: DriveLaw::Flip {
                 accel_mg: 50,
                 exhaust_kms: 6_000,
+                landing_accel_mg: None,
             },
             payload_ceiling_kg: 181_000,
             throttle_permille: DEFAULT_THROTTLE_PERMILLE,
@@ -2111,5 +2111,142 @@ mod tests {
         )
         .expect("Stickney space undock plans cleanly");
         assert!(stickney_plan.burn_t > 0);
+    }
+
+    #[test]
+    fn wave168_epstein_torch_landing_accel_mg_and_direct_ceres_stickney() {
+        let pack = crate::pack::load_pack(crate::definitions::content::LANE_JSON)
+            .expect("the shipped lane loads");
+        let sky = Sky::from_pack(&pack, &crate::config::EphemerisConfig::default());
+        let epoch = match pack.entry(&cid("ceres")) {
+            Some(PackEntry::Body(def)) => def.epoch_ic.expect("epoch"),
+            _ => panic!("ceres body"),
+        };
+
+        let dray_1g = HullDrive {
+            class: cid("coast_hauler"),
+            law: DriveLaw::Flip {
+                accel_mg: 1_000,
+                exhaust_kms: 26_833,
+                landing_accel_mg: Some(50),
+            },
+            payload_ceiling_kg: 181_000,
+            throttle_permille: DEFAULT_THROTTLE_PERMILLE,
+        };
+        let cruiser_2g = HullDrive {
+            class: cid("relief_cruiser"),
+            law: DriveLaw::Flip {
+                accel_mg: 2_000,
+                exhaust_kms: 37_947,
+                landing_accel_mg: Some(50),
+            },
+            payload_ceiling_kg: 1_920_000,
+            throttle_permille: DEFAULT_THROTTLE_PERMILLE,
+        };
+        let corvette_3g = HullDrive {
+            class: cid("patrol_corvette"),
+            law: DriveLaw::Flip {
+                accel_mg: 3_000,
+                exhaust_kms: 29_394,
+                landing_accel_mg: Some(500),
+            },
+            payload_ceiling_kg: 181_000,
+            throttle_permille: DEFAULT_THROTTLE_PERMILLE,
+        };
+
+        // 1. landing_accel_mg = 50 preserves gravity-well gating: lands on Ceres (28 mg),
+        //    refused on Titan (138 mg), Luna (165 mg), and Mars (379 mg) even at 1g / 2g vacuum torch!
+        assert!(least_landing_throttle(&dray_1g, 240_000, 181_000, 28).is_some());
+        assert_eq!(
+            least_landing_throttle(&dray_1g, 240_000, 181_000, 138),
+            None
+        );
+        assert_eq!(
+            least_landing_throttle(&dray_1g, 240_000, 181_000, 165),
+            None
+        );
+        assert_eq!(
+            least_landing_throttle(&dray_1g, 240_000, 181_000, 379),
+            None
+        );
+        assert_eq!(
+            least_landing_throttle(&cruiser_2g, 4_000_000, 1_920_000, 165),
+            None
+        );
+        // Corvette landing_accel_mg = 500 still clears Mars (379 mg * 1.2 = 455 mg <= 500 mg)
+        assert!(least_landing_throttle(&corvette_3g, 240_000, 181_000, 379).is_some());
+
+        // 2. Direct Ceres <-> Stickney route is chosen by default over Kirkwood waypoint,
+        //    cutting epoch transit to ~3.1 real hours (~270k IC s) while keeping fuel within 80 t tank.
+        let routes = [cid("ceres_stickney_direct"), cid("ceres_stickney")];
+        let direct = choose_route(
+            &sky,
+            &pack,
+            &routes,
+            &dray_1g,
+            240_000,
+            153_176,
+            1,
+            epoch,
+            RoutePolicy::Fastest,
+            None,
+        )
+        .expect("direct route plans");
+        assert_eq!(direct.route.as_str(), "ceres_stickney_direct");
+        assert_eq!(direct.legs.len(), 1);
+        assert!(
+            direct.total_s < 400_000,
+            "1g direct Ceres->Stickney must take under ~4.6 real hrs (got {} IC s)",
+            direct.total_s
+        );
+        assert!(
+            direct.burn_t <= 60,
+            "matched exhaust_kms=26833 must keep burn well inside 80 t tank (got {} t)",
+            direct.burn_t
+        );
+
+        // 3. Explicit via=kirkwood_depot still flies the 2-leg Kirkwood route
+        let via_kw = choose_route(
+            &sky,
+            &pack,
+            &routes,
+            &dray_1g,
+            240_000,
+            153_176,
+            1,
+            epoch,
+            RoutePolicy::Fastest,
+            Some(&cid("kirkwood_depot")),
+        )
+        .expect("via kirkwood plans");
+        assert_eq!(via_kw.route.as_str(), "ceres_stickney");
+        assert_eq!(via_kw.legs.len(), 2);
+        assert!(via_kw.total_s > direct.total_s);
+
+        // 4. Cruiser (2g) and Corvette (3g) also plan on the corridor and run strictly faster than Dray (1g)
+        let cruiser_plan = plan_passage(
+            &sky,
+            &pack,
+            &cid("ceres_stickney_direct"),
+            &cruiser_2g,
+            4_000_000,
+            1_000_000,
+            8,
+            epoch,
+        )
+        .expect("2g Halcyon cruiser plans on corridor");
+        let corvette_plan = plan_passage(
+            &sky,
+            &pack,
+            &cid("ceres_stickney_direct"),
+            &corvette_3g,
+            240_000,
+            80_000,
+            2,
+            epoch,
+        )
+        .expect("3g corvette plans on corridor");
+        assert!(cruiser_plan.total_s < direct.total_s);
+        assert!(corvette_plan.total_s < cruiser_plan.total_s);
     }
 }

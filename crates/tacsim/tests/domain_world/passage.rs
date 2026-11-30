@@ -149,7 +149,8 @@ fn plan_passage_reproduces_the_slice_figures() {
     // hold is `base_s` itself.
     // Doc 32 cut S.1: twenty-two with Urvara Reach's two.
     // Doc 50 cut OP.1: twenty-four with the Isidis hop's two.
-    assert_eq!(routes.len(), 24, "the lane's routes: {routes:?}");
+    // Wave 168: twenty-six with the direct Ceres↔Stickney pair.
+    assert_eq!(routes.len(), 26, "the lane's routes: {routes:?}");
     for route in routes.iter().map(String::as_str) {
         for (a, b, base) in body_pairs(&pack, route) {
             if a == b {
@@ -183,10 +184,10 @@ fn plan_passage_reproduces_the_slice_figures() {
         depart,
     )
     .expect("the outbound plan");
-    assert_eq!(secs(&out), vec![321_547, 1_256_295]);
-    assert_eq!(out.total_s, 1_577_842);
+    assert_eq!(secs(&out), vec![71_900, 280_916]);
+    assert_eq!(out.total_s, 352_816);
     assert_eq!(out.burn_t, 51);
-    assert_eq!(out.crew_days, 19);
+    assert_eq!(out.crew_days, 5);
     assert_eq!(out.law.as_str(), "flip");
     assert_eq!(out.route.as_str(), LANE_ROUTE_OUT);
     assert_eq!(out.depart_ic, depart);
@@ -212,10 +213,10 @@ fn plan_passage_reproduces_the_slice_figures() {
         depart,
     )
     .expect("the return plan");
-    assert_eq!(secs(&back), vec![1_195_643, 306_023]);
-    assert_eq!(back.total_s, 1_501_666);
+    assert_eq!(secs(&back), vec![267_354, 68_429]);
+    assert_eq!(back.total_s, 335_783);
     assert_eq!(back.burn_t, 48);
-    assert_eq!(back.crew_days, 18);
+    assert_eq!(back.crew_days, 5);
 
     // The rail: the ceiling plans, one kilogram past it refuses.
     let ceiling = drive.payload_ceiling_kg;
@@ -541,7 +542,7 @@ fn a8_sibling_moons_are_measured_in_the_parents_frame() {
     let sun_frame = moving
         .distance_km(&deimos, epoch, &phobos, epoch + plan.total_s)
         .expect("a chord");
-    assert!(sun_frame > 200_000, "{sun_frame} km");
+    assert!(sun_frame > 50_000, "{sun_frame} km");
     // The shipped figures do not move.
     let out = plan_passage(
         &still,
@@ -554,7 +555,7 @@ fn a8_sibling_moons_are_measured_in_the_parents_frame() {
         epoch,
     )
     .expect("the outbound plan");
-    assert_eq!(secs(&out), vec![321_547, 1_256_295]);
+    assert_eq!(secs(&out), vec![71_900, 280_916]);
     assert_eq!(out.burn_t, 51);
 }
 

@@ -270,7 +270,7 @@ fn declining_one_path_allows_the_other_and_real_trade_rewards_only_once() {
     // This is the fourth interplanetary leg after the passenger journey.
     // Buy and draw real propellant at Kasei's local exchange before returning.
     let fuel =
-        onboarding_trade::buy_quantity(&mut rig, actor, "stickney_port", "kasei", "propellant", 60);
+        onboarding_trade::buy_quantity(&mut rig, actor, "stickney_port", "kasei", "propellant", 45);
     assert!(fuel.drawn_at.is_some() && fuel.settled.is_some());
     rig = reboot(rig, &[actor]);
     pump(&mut rig);

@@ -4585,7 +4585,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           cargo_limit_kg: 100000,
           tank_kg: 12000,
           tank_limit_kg: 80000,
-          stores_days: 10,
+          stores_days: 3,
           stores_limit_days: 120,
           items: [{ good: "tacsim:metals", label: "Metal Concentrate", qty: 60 }],
         },
@@ -4602,10 +4602,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
 
-    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 54t and offers Step Ashore
+    // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 50t and stores (3d) < 5d
     const preflightPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(preflightPill.textContent).toContain("Low fuel 12/54t (+42t)");
-    expect(preflightPill.textContent).toContain("Low stores 10/21d");
+    expect(preflightPill.textContent).toContain("Low fuel 12/50t (+38t)");
+    expect(preflightPill.textContent).toContain("Low stores 3/5d");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (Refuel)" }));
     expect(sent).toContain("+ship/leave");
 
@@ -4920,14 +4920,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
 
-    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 54t Stickney burn -> +34t)
+    // 2. Exchange modal shows live sky.chart Route Top-Up banner (20t vs 50t direct Stickney burn -> +30t)
     app.tacsim.openModal("trade");
     await tick();
     const banner = screen.getByRole("status", { name: "route supply top-up" });
-    expect(banner.textContent).toContain("Top Up +34t Fuel");
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up \+34t Fuel/i }));
+    expect(banner.textContent).toContain("Top Up +30t Fuel");
+    await fireEvent.click(screen.getByRole("button", { name: /Top Up \+30t Fuel/i }));
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=34 go max=136000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30 go max=120000"))).toBe(true);
 
     // 3. Full 80/80t tank suppresses impossible buy button and shows Fuel tank full
     app.tacsim.observePortTrade({

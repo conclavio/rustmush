@@ -497,6 +497,7 @@ pub fn apply_unit_spec_to_space_ship(ship: &mut SpaceShipState, spec: &UnitSpec)
                 DriveLaw::Flip {
                     accel_mg,
                     exhaust_kms,
+                    ..
                 } => {
                     ship.base_rated_accel_mg = accel_mg;
                     ship.rated_accel_mg = accel_mg;

@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.pack.halcyon",
-    "version": 2,
+    "version": 3,
     "kind": "rules_definition",
-    "digest": "5d3ae5e898742e7fcc2d9db499020538dda7a8540b6deea885c32c89f90fb4c3",
+    "digest": "15e38aa7317978a49ad7cf14c7ec5d477beed4b6ce50943a43f3f0cb4eae2852",
     "requires": [
       {
         "id": "tacsim.pack.plants",
@@ -208,11 +208,12 @@
           "occupant_allowance_kg": 100,
           "payload_ceiling_kg": 1920000,
           "drive": {
-            "class": "coast_hauler",
+            "class": "relief_cruiser",
             "law": {
               "flip": {
-                "accel_mg": 50,
-                "exhaust_kms": 6000
+                "accel_mg": 2000,
+                "exhaust_kms": 37947,
+                "landing_accel_mg": 50
               }
             }
           }

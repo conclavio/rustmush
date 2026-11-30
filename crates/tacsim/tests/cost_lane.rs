@@ -4042,9 +4042,9 @@ fn cohort_lane(hulls: u32, rigs: u32, levers: &Levers) -> String {
     })
 }
 
-/// The shipped lane's digest (`tests/lane.rs`' `LANE_DIGEST`, lane v15 since doc 20 cut SM.12b).
+/// The shipped lane's digest (`tests/lane.rs`' `LANE_DIGEST`, lane v55 since Wave 168).
 const SHIPPED_LANE_DIGEST: &str =
-    "beb80901461134b9a995631908ea54948073ecc33d46edc32fa52b0f68fdff09";
+    "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55";
 
 /// **C7 — the cohort lane is the shipped lane but its levers** (O-21; the brief's L9.2): the
 /// 32-hull, 64-rig variant parses and verifies, carries `manifest.version == LANE_VERSION`, and
@@ -4055,7 +4055,7 @@ const SHIPPED_LANE_DIGEST: &str =
 #[test]
 fn sm12c_the_cohort_lane_is_the_shipped_lane_but_its_levers() {
     let _lock = shared();
-    assert_eq!(LANE_VERSION, 54);
+    assert_eq!(LANE_VERSION, 55);
     assert_eq!(
         load_pack(LANE_JSON)
             .expect("the lane")
