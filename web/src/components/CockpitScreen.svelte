@@ -58,6 +58,7 @@
   } from "$lib/picture";
   import PictureView from "./PictureView.svelte";
   import DollView from "./DollView.svelte";
+  import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
   import { lookFor } from "$lib/look";
   import { detachmentLines } from "$lib/detachment";
 
@@ -103,6 +104,66 @@
   /** Doc 22 cut U.4: the pilot's own unit's look — static art keyed by the
    * frame's own `unit_type`, never a lookup into another store. */
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
+
+  // Wave 191: Unified WoW-style bottom Ground Combat numbered action bar (`[1]`–`[8]`, click-to-prefill)
+  const combatActionSlots = $derived.by((): ContextActionSlot[] => {
+    if (frame === null) return [];
+    const weaponsFree = frame.weapons_free !== false;
+    return [
+      {
+        id: "combat.fire",
+        label: "Fire Main",
+        title: "fire",
+        tone: "danger",
+        onTrigger: () => app.focusComposer("fire"),
+      },
+      {
+        id: "combat.volley",
+        label: "Fire All",
+        title: "fire all",
+        tone: "danger",
+        onTrigger: () => app.focusComposer("fire all"),
+      },
+      {
+        id: "combat.lock",
+        label: "Lock Nearest",
+        title: "lock nearest",
+        tone: "quest",
+        onTrigger: () => app.focusComposer("lock nearest"),
+      },
+      {
+        id: "combat.scan",
+        label: "Sensor Sweep",
+        title: "scan",
+        onTrigger: () => app.focusComposer("scan"),
+      },
+      {
+        id: "combat.emcon",
+        label: "ECM / EMCON",
+        title: "emcon",
+        onTrigger: () => app.focusComposer("emcon"),
+      },
+      {
+        id: "combat.gate",
+        label: weaponsFree ? "Weapons Hold" : "Weapons Free",
+        title: weaponsFree ? "fire hold" : "fire free",
+        tone: "warn",
+        onTrigger: () => app.focusComposer(weaponsFree ? "fire hold" : "fire free"),
+      },
+      {
+        id: "combat.stop",
+        label: "All Stop",
+        title: "speed 0",
+        onTrigger: () => app.focusComposer("speed 0"),
+      },
+      {
+        id: "combat.exit",
+        label: "Exit Pod",
+        title: "exit",
+        onTrigger: () => app.focusComposer("exit"),
+      },
+    ];
+  });
 
   /** The drawn size of one cell: big enough to see, small enough that a 256
    * cell window still fits a phone. */
@@ -758,6 +819,12 @@
         {/if}
       </section>
     </div>
+    <ContextActionBar
+      context="Ground Combat"
+      slots={combatActionSlots}
+      ariaLabel="ground combat action bar"
+      compact={true}
+    />
   {/if}
 </div>
 

@@ -129,6 +129,57 @@ namespace TacSim.UI
         private const int MaxPooledSpaceMountRows = 8;
         private readonly List<PooledSpaceMountRow> _spaceMountRowPool = new List<PooledSpaceMountRow>(MaxPooledSpaceMountRows);
 
+        // Wave 191: Unified WoW-style Context-Swapping Bottom Numbered Action Bar (`[1]`–`[8]`) slot tables
+        private readonly List<Action> _spaceHelmSlotActions = new List<Action>(8);
+        private readonly List<string> _spaceHelmSlotLabels = new List<string>(8);
+        private readonly List<Action> _surfaceSlotActions = new List<Action>(8);
+        private readonly List<string> _surfaceSlotLabels = new List<string>(8);
+        private readonly List<Action> _arenaSlotActions = new List<Action>(8);
+        private readonly List<string> _arenaSlotLabels = new List<string>(8);
+
+        public bool IsSpaceHelmActionBarActive => _seatedAtHelm && _orbitalOpsBar != null && _orbitalOpsBar.activeSelf;
+        public bool IsSurfaceActionBarActive => _surfaceHudRoot != null && _surfaceHudRoot.activeSelf;
+        public bool IsArenaActionBarActive => _arenaBattleHudRoot != null && _arenaBattleHudRoot.activeSelf;
+
+        public bool TriggerSpaceHelmActionSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _spaceHelmSlotActions.Count) return false;
+            _spaceHelmSlotActions[slotIndex]?.Invoke();
+            return true;
+        }
+
+        public bool TriggerSurfaceActionSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _surfaceSlotActions.Count) return false;
+            // Slot 7 (index 6) dynamically triggers Return Port when ore is stowed and ready!
+            if (slotIndex == 6 && IsSurfaceReturnPortButtonVisible && !string.IsNullOrEmpty(_surfReturnPortId))
+            {
+                OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
+                return true;
+            }
+            _surfaceSlotActions[slotIndex]?.Invoke();
+            return true;
+        }
+
+        public bool TriggerArenaActionSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _arenaSlotActions.Count) return false;
+            _arenaSlotActions[slotIndex]?.Invoke();
+            return true;
+        }
+
+        public string GetOverlayActionSlotLabel(string context, int slotIndex)
+        {
+            List<string> labels = context == "Space Helm" ? _spaceHelmSlotLabels
+                : context == "Surface Rig" ? _surfaceSlotLabels
+                : context == "Ground Combat" ? _arenaSlotLabels
+                : null;
+            if (labels == null || slotIndex < 0 || slotIndex >= labels.Count) return string.Empty;
+            if (context == "Surface Rig" && slotIndex == 6 && IsSurfaceReturnPortButtonVisible && _surfReturnPortBtnLbl != null)
+                return _surfReturnPortBtnLbl.text ?? string.Empty;
+            return labels[slotIndex] ?? string.Empty;
+        }
+
         // Slice 3: Surface Rover HUD
         private GameObject _surfaceHudRoot;
         private Text _surfaceHeaderText;
@@ -457,6 +508,12 @@ namespace TacSim.UI
             _postureButtons.Clear();
             _combatFeedLines.Clear();
             _ruleChipPool.Clear();
+            _spaceHelmSlotActions.Clear();
+            _spaceHelmSlotLabels.Clear();
+            _surfaceSlotActions.Clear();
+            _surfaceSlotLabels.Clear();
+            _arenaSlotActions.Clear();
+            _arenaSlotLabels.Clear();
 
             if (gameplayHudRoot == null) return;
 
@@ -783,14 +840,15 @@ namespace TacSim.UI
             var tHlg = rowTac.AddComponent<HorizontalLayoutGroup>();
             tHlg.spacing = 4f; tHlg.childControlWidth = true; tHlg.childControlHeight = true; tHlg.childForceExpandWidth = true;
 
-            CreateBtn(rowTac.transform, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
-            CreateBtn(rowTac.transform, "TAC STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+tac/status"));
-            CreateBtn(rowTac.transform, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam"));
-            CreateBtn(rowTac.transform, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun"));
-            CreateBtn(rowTac.transform, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp"));
-            CreateBtn(rowTac.transform, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense"));
-            CreateBtn(rowTac.transform, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
-            CreateBtn(rowTac.transform, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
+            CreateStancePill(rowTac.transform, "Space Helm", new Color(0.18f, 0.42f, 0.72f, 0.96f), new Color(0.92f, 0.97f, 1f));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 1, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 2, "TAC STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+tac/status"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 4, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 6, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 7, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
+            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
             CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
 
             // Compact quest navigation & Step 6 surface-mining strip docked right above Orbital Ops Bar
@@ -1331,22 +1389,24 @@ namespace TacSim.UI
             aHlg.spacing = 5f; aHlg.padding = new RectOffset(8, 8, 6, 6);
             aHlg.childControlWidth = true; aHlg.childControlHeight = true; aHlg.childForceExpandWidth = true;
 
-            _surfScanBtnBg = CreateBtn(actionBar.transform, "SCAN 9 FIELDS", new Color(0.14f, 0.44f, 0.54f), () => OnCommandRequested?.Invoke("surface:scan")).GetComponent<Image>();
-            _surfSoundBtnBg = CreateBtn(actionBar.transform, "SOUND POCKETS", new Color(0.52f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("surface:sound")).GetComponent<Image>();
-            _surfMineBtnBg = CreateBtn(actionBar.transform, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine")).GetComponent<Image>();
-            CreateBtn(actionBar.transform, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnCommandRequested?.Invoke("surface:claim_stake"));
-            CreateBtn(actionBar.transform, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload"));
-            _surfRecoverBtnBg = CreateBtn(actionBar.transform, "RECOVER RAMP", new Color(0.28f, 0.28f, 0.44f), () => OnCommandRequested?.Invoke("surface:recover")).GetComponent<Image>();
+            CreateStancePill(actionBar.transform, "Surface Rig", new Color(0.10f, 0.50f, 0.36f, 0.96f), new Color(0.92f, 1f, 0.96f));
+            _surfScanBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 1, "SCAN 9 FIELDS", new Color(0.14f, 0.44f, 0.54f), () => OnCommandRequested?.Invoke("surface:scan")).GetComponent<Image>();
+            _surfSoundBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 2, "SOUND POCKETS", new Color(0.52f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("surface:sound")).GetComponent<Image>();
+            _surfMineBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 3, "CORE / DRILL", new Color(0.14f, 0.52f, 0.34f), () => OnCommandRequested?.Invoke("surface:mine")).GetComponent<Image>();
+            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 4, "STAKE CLAIM", new Color(0.32f, 0.42f, 0.18f), () => OnCommandRequested?.Invoke("surface:claim_stake"));
+            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 5, "UNLOAD HOPPER", new Color(0.22f, 0.40f, 0.48f), () => OnCommandRequested?.Invoke("surface:unload"));
+            _surfRecoverBtnBg = RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 6, "RECOVER RAMP", new Color(0.28f, 0.28f, 0.44f), () => OnCommandRequested?.Invoke("surface:recover")).GetComponent<Image>();
             _surfReturnPortBtn = CreateBtn(actionBar.transform, "RETURN: CERES", new Color(0.18f, 0.54f, 0.32f), () =>
             {
                 if (!string.IsNullOrEmpty(_surfReturnPortId))
                     OnCommandRequested?.Invoke($"+ship/plan {_surfReturnPortId}");
             });
+            AttachSlotKeycapBadge(_surfReturnPortBtn, 7, new Color(0.42f, 0.98f, 0.70f, 0.98f));
             _surfReturnPortBtnLbl = _surfReturnPortBtn.GetComponentInChildren<Text>();
             _surfReturnPortBtn.gameObject.SetActive(false);
-            CreateBtn(actionBar.transform, "PLANET CHART [G]", new Color(0.14f, 0.38f, 0.44f), () => OnOpenGroundChartRequested?.Invoke());
+            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 7, "PLANET CHART [G]", new Color(0.14f, 0.38f, 0.44f), () => OnOpenGroundChartRequested?.Invoke());
             CreateBtn(actionBar.transform, "CAB / CHASE CAM", new Color(0.24f, 0.32f, 0.42f), () => OnToggleVehicleCameraViewRequested?.Invoke());
-            CreateBtn(actionBar.transform, "RETURN TO BAY", new Color(0.48f, 0.18f, 0.20f), () =>
+            RegisterOverlayActionSlot(actionBar.transform, _surfaceSlotActions, _surfaceSlotLabels, 8, "RETURN TO BAY", new Color(0.48f, 0.18f, 0.20f), () =>
             {
                 OnExitSurfaceExcursionRequested?.Invoke();
             });
@@ -2123,16 +2183,17 @@ namespace TacSim.UI
             var hHlg = helmRow.AddComponent<HorizontalLayoutGroup>();
             hHlg.spacing = 5f; hHlg.childControlWidth = true; hHlg.childControlHeight = true; hHlg.childForceExpandWidth = true;
 
-            CreateBtn(helmRow.transform, "STARTUP", new Color(0.16f, 0.42f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
-            CreateBtn(helmRow.transform, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
-            CreateBtn(helmRow.transform, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
-            _emconBtn = CreateBtn(helmRow.transform, "EMCON: ON", new Color(0.22f, 0.28f, 0.44f), () =>
+            CreateStancePill(helmRow.transform, "Ground Combat", new Color(0.68f, 0.18f, 0.20f, 0.96f), new Color(1f, 0.94f, 0.94f));
+            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 1, "STARTUP", new Color(0.16f, 0.42f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
+            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 2, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
+            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 3, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
+            _emconBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 4, "EMCON: ON", new Color(0.22f, 0.28f, 0.44f), () =>
             {
                 bool silent = _arena != null && _arena.State.EmconSilent;
                 OnArenaCockpitVerbRequested?.Invoke(silent ? "emcon on" : "emcon off");
             });
             _emconBtnLabel = _emconBtn.GetComponentInChildren<Text>();
-            CreateBtn(helmRow.transform, "HOLD/FREE", new Color(0.32f, 0.26f, 0.42f), () =>
+            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 5, "HOLD/FREE", new Color(0.32f, 0.26f, 0.42f), () =>
             {
                 bool free = _arena != null && _arena.State.WeaponsFree;
                 OnArenaCockpitVerbRequested?.Invoke(free ? "fire hold" : "fire free");
@@ -2142,8 +2203,8 @@ namespace TacSim.UI
             var sHlg = squadRow.AddComponent<HorizontalLayoutGroup>();
             sHlg.spacing = 5f; sHlg.childControlWidth = true; sHlg.childControlHeight = true; sHlg.childForceExpandWidth = true;
 
-            CreateBtn(squadRow.transform, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage"));
-            _advanceBtn = CreateBtn(squadRow.transform, "SQUAD: ADVANCE", new Color(0.46f, 0.34f, 0.14f), () =>
+            RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage"));
+            _advanceBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 7, "SQUAD: ADVANCE", new Color(0.46f, 0.34f, 0.14f), () =>
             {
                 string advCmd = ResolveSquadAdvanceCommand();
                 if (!string.IsNullOrEmpty(advCmd))
@@ -2155,7 +2216,7 @@ namespace TacSim.UI
             var opticsBtn = CreateBtn(squadRow.transform, "OPTICS 1x [Q]", new Color(0.20f, 0.30f, 0.44f), () => OnCycleArenaOpticsRequested?.Invoke());
             _opticsBtnBg = opticsBtn.GetComponent<Image>();
             _opticsBtnLabel = opticsBtn.GetComponentInChildren<Text>();
-            CreateBtn(squadRow.transform, "EXIT POD", new Color(0.48f, 0.16f, 0.18f), () => OnArenaCockpitVerbRequested?.Invoke("exit"));
+            RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 8, "EXIT POD", new Color(0.48f, 0.16f, 0.18f), () => OnArenaCockpitVerbRequested?.Invoke("exit"));
 
             // Detachment Command Deck (stacked cleanly above ArenaSquadOrderBar, visible only when server projects `detachment`)
             _detachmentBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaDetachmentBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 114f), new Vector2(-446f, 184f), new Color(0.03f, 0.07f, 0.13f, 0.94f));
@@ -3368,6 +3429,44 @@ namespace TacSim.UI
             var txt = CreateTxt(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
             return btn;
+        }
+
+        private void CreateStancePill(Transform parent, string stanceTitle, Color bg, Color fg)
+        {
+            var go = new GameObject("StancePill_" + stanceTitle, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.color = bg;
+            img.raycastTarget = false;
+            var le = go.GetComponent<LayoutElement>();
+            le.minWidth = 88f;
+            le.preferredWidth = 98f;
+            le.flexibleWidth = 0f;
+            var txt = CreateTxt(go.transform, stanceTitle, 10, FontStyle.Bold, TextAnchor.MiddleCenter, fg);
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 1f), new Vector2(-4f, -1f));
+        }
+
+        private Button RegisterOverlayActionSlot(
+            Transform parent,
+            List<Action> slotActions,
+            List<string> slotLabels,
+            int slotNumber,
+            string label,
+            Color bg,
+            Action onClick)
+        {
+            var btn = CreateBtn(parent, label, bg, onClick);
+            slotActions.Add(onClick);
+            slotLabels.Add(label);
+            AttachSlotKeycapBadge(btn, slotNumber, new Color(0.58f, 0.92f, 1f, 0.95f));
+            return btn;
+        }
+
+        private void AttachSlotKeycapBadge(Button btn, int slotNumber, Color badgeColor)
+        {
+            if (btn == null || slotNumber < 1 || slotNumber > 9) return;
+            var badge = CreateTxt(btn.transform, slotNumber.ToString(), 10, FontStyle.Bold, TextAnchor.UpperLeft, badgeColor);
+            SetRect(badge.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(4f, -15f), new Vector2(18f, -1f));
         }
 
         private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)

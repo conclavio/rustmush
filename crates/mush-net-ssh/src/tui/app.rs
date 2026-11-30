@@ -39,6 +39,9 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
+use super::action_bar::{
+    self, ActionBarContext, ActionBarInput, ActionSlotCommand, ContextActionBar,
+};
 use super::cockpit_text;
 use super::keys::{Arrow, Key, KeyParser};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
@@ -3879,6 +3882,12 @@ impl TuiApp {
                 r.extend_queries(queries);
                 return true;
             }
+            if let Key::Char(c) = key
+                && let Some(slot) = action_bar::shift_digit_to_slot(c)
+                && self.trigger_context_action_slot(slot, r)
+            {
+                return true;
+            }
             let out = self.port_walk.handle_key(
                 key,
                 self.pixel.keyboard_pushed(),
@@ -3934,6 +3943,14 @@ impl TuiApp {
         }
         if self.pixel.kind() == PictureKind::Replay && self.pixel_replay_key(key, r) {
             return true;
+        }
+        if let Key::Char(c) = key
+            && let Some(slot) = action_bar::shift_digit_to_slot(c)
+        {
+            let reserve_arena_weapon = self.pixel.kind() == PictureKind::Cockpit && slot <= 4;
+            if !reserve_arena_weapon && self.trigger_context_action_slot(slot, r) {
+                return true;
+            }
         }
         let used = self.pixel.key(key, Instant::now());
         r.extend_submits(self.pixel.take_orders());
@@ -4079,6 +4096,174 @@ impl TuiApp {
         }
     }
 
+    /// Wave 191: Build the unified WoW-style context-swapping numbered bottom action bar (`[1]`–`[8]`)
+    /// for the active gameplay stance (`Station Walk`, `Ship Deck`, `Space Helm`, `Surface Rig`, `Ground Combat`).
+    #[must_use]
+    pub fn context_action_bar(&self) -> Option<ContextActionBar> {
+        let context = if self.pixel.shown().is_some() {
+            match self.pixel.kind() {
+                PictureKind::StationWalk => {
+                    if self.port_walk.is_aboard_ship() {
+                        Some(ActionBarContext::ShipDeck)
+                    } else {
+                        Some(ActionBarContext::StationWalk)
+                    }
+                }
+                PictureKind::SpaceCockpit | PictureKind::Holotank | PictureKind::Docking => {
+                    Some(ActionBarContext::SpaceHelm)
+                }
+                PictureKind::Cockpit => Some(ActionBarContext::GroundCombat),
+                _ => None,
+            }
+        } else if self.active == QUARRY_SCREEN {
+            Some(ActionBarContext::SurfaceRig)
+        } else if self.active == COCKPIT_SCREEN
+            && self
+                .panels
+                .get(COCKPIT_FEED)
+                .is_some_and(|v| v.get("seated").and_then(Value::as_bool) != Some(false))
+        {
+            Some(ActionBarContext::GroundCombat)
+        } else if self.active == ScreenId(1)
+            && self.room.as_ref().is_some_and(|rm| {
+                rm.ambient.contains_key("atlas") || rm.ambient.contains_key("tacsim")
+            })
+        {
+            if self.port_walk.seated_at_helm() {
+                Some(ActionBarContext::SpaceHelm)
+            } else if self.port_walk.is_aboard_ship() {
+                Some(ActionBarContext::ShipDeck)
+            } else {
+                Some(ActionBarContext::StationWalk)
+            }
+        } else {
+            None
+        }?;
+
+        let tracked_key = self.quests_overlay.tracked_key.as_deref();
+        let stowage = self.port_walk.quest_stowage_telemetry();
+        let qm = self.quests_snap.surface_mining_status(tracked_key);
+        let ore_stowed = qm
+            .as_ref()
+            .zip(stowage.as_ref())
+            .is_some_and(|(m, st)| st.commodity_qty(&m.target_ore_slug) > 0);
+        let needs_rig_recovery = qm.as_ref().is_some_and(|m| m.mine_done && !ore_stowed);
+        let quest_mining_step = qm.as_ref().and_then(|m| {
+            if !m.scan_done {
+                Some("scan")
+            } else if !m.sound_done {
+                Some("sound")
+            } else if !m.mine_done {
+                Some("mine")
+            } else {
+                None
+            }
+        });
+        let low_supplies = self.port_walk.has_stowage_loaded()
+            && (self.port_walk.stowage().reaction_kg <= 0
+                || self.port_walk.stowage().stores_days <= 0);
+        let dest_hint = self.port_walk.quest_dest_hint();
+        let dest_port = dest_hint.map_or_else(
+            || {
+                if self
+                    .port_walk
+                    .docked_port_slug()
+                    .is_some_and(|p| p.eq_ignore_ascii_case("stickney"))
+                {
+                    "ceres"
+                } else {
+                    "stickney"
+                }
+            },
+            |h| h.port_id.as_str(),
+        );
+        let dest_label = dest_hint.map_or(dest_port, |h| h.port_label.as_str());
+        let weapons_free = self
+            .panels
+            .get(COCKPIT_FEED)
+            .and_then(|v| v.get("fire_gate"))
+            .and_then(Value::as_str)
+            .is_none_or(|g| !g.eq_ignore_ascii_case("hold"));
+
+        ContextActionBar::build(&ActionBarInput {
+            context: Some(context),
+            dest_port,
+            dest_label,
+            rig_slot: self.quarry_rig().unwrap_or(1),
+            under_way: false,
+            needs_rig_recovery,
+            ore_stowed,
+            low_supplies,
+            has_local_payday: false,
+            weapons_free,
+            quarry_ground_mode: self.panels.quarry().mode == QuarryMode::Ground,
+            quest_mining_step,
+        })
+    }
+
+    /// Wave 191: Execute or prefill a 1-based (`1..=8`) slot on the active context action bar.
+    pub fn trigger_context_action_slot(&mut self, one_based: u8, r: &mut InputResult) -> bool {
+        let Some(bar) = self.context_action_bar() else {
+            return false;
+        };
+        let Some(slot) = bar.slot(one_based) else {
+            return false;
+        };
+        match slot.command.clone() {
+            ActionSlotCommand::Prefill(cmd) => {
+                if self.pixel.shown().is_some() {
+                    self.port_walk.stop_motion();
+                    self.pixel.chat_opened(Instant::now());
+                    r.extend_submits(self.pixel.take_orders());
+                    r.extend_submits(self.port_walk.take_orders());
+                }
+                self.enter_input(Some(cmd));
+                true
+            }
+            ActionSlotCommand::OpenWalkDrawer(kind) => {
+                let mut queries = Vec::new();
+                self.port_walk.open_drawer(
+                    kind,
+                    &self.manifest.panels,
+                    &mut queries,
+                    Instant::now(),
+                );
+                r.extend_queries(queries);
+                r.extend_submits(self.port_walk.take_orders());
+                if self.pixel.kind() == PictureKind::StationWalk {
+                    self.pixel.invalidate_last_sent();
+                }
+                true
+            }
+            ActionSlotCommand::OpenQuests => {
+                self.open_quests(r);
+                true
+            }
+            ActionSlotCommand::SwitchScreen(id) => {
+                self.switch_screen(id, r);
+                true
+            }
+            ActionSlotCommand::StandFromHelm => {
+                self.port_walk.set_seated_at_helm(false);
+                r.push_submit("+helm/station off".to_string());
+                if self.pixel.shown().is_some() {
+                    self.pixel.switch_kind_live(PictureKind::StationWalk);
+                }
+                true
+            }
+            ActionSlotCommand::ToggleQuarryGround => {
+                let mut view = self.panels.quarry().clone();
+                view.mode = if view.mode == QuarryMode::Ground {
+                    QuarryMode::Site
+                } else {
+                    QuarryMode::Ground
+                };
+                self.panels.set_quarry(view);
+                true
+            }
+        }
+    }
+
     fn draw_workshop(&self, frame: &mut Frame<'_>, area: Rect) {
         if self.answering.is_some() || self.input_mode != InputMode::Normal {
             return;
@@ -4134,6 +4319,13 @@ impl TuiApp {
             Key::Char(c) if self.caps.width < FLOOR_COLS => {
                 self.mode = Mode::Input;
                 self.line.set(&c.to_string());
+            }
+            Key::Char(c) if action_bar::shift_digit_to_slot(c).is_some() => {
+                if let Some(slot) = action_bar::shift_digit_to_slot(c)
+                    && !self.trigger_context_action_slot(slot, r)
+                {
+                    r.redraw = false;
+                }
             }
             Key::Alt(c @ '0'..='9') => self.switch_screen(c as u8 - b'0', r),
             // Doc 19 cut A.3b: Alt+letter, bound by nothing on this screen, is a
@@ -7251,6 +7443,20 @@ impl TuiApp {
         } else {
             body_area
         };
+        let body_area = if self.mode == Mode::Nav
+            && self.active != COCKPIT_SCREEN
+            && body_area.height >= 8
+            && let Some(action_bar) = self.context_action_bar()
+        {
+            let [top_body, bar_row] =
+                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(body_area);
+            let line =
+                action_bar.render_line(usize::from(bar_row.width), self.caps.utf8, self.caps.color);
+            frame.render_widget(Paragraph::new(line), bar_row);
+            top_body
+        } else {
+            body_area
+        };
         self.draw_body(frame, body_area);
         // 17g cut C3b: an open market or action form, inside the screen.
         self.market.draw(frame, body_area);
@@ -7613,11 +7819,24 @@ impl TuiApp {
         frame.render_widget(Paragraph::new(Line::from(status_spans)), areas.status);
         let ctx = self.render_ctx();
         let held = cockpit.clone().unwrap_or(Value::Null);
-        let tail_limit = usize::from(areas.panel.height).max(1);
+        let panel_area = if !chatting
+            && areas.panel.height >= 4
+            && let Some(action_bar) = self.context_action_bar()
+        {
+            let [top_panel, bar_row] =
+                Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(areas.panel);
+            let line =
+                action_bar.render_line(usize::from(bar_row.width), self.caps.utf8, self.caps.color);
+            frame.render_widget(Paragraph::new(line), bar_row);
+            top_panel
+        } else {
+            areas.panel
+        };
+        let tail_limit = usize::from(panel_area.height).max(1);
         if self.pixel.kind() == PictureKind::StationWalk {
             let utf8 = self.caps.utf8;
             self.port_walk
-                .draw_bottom_panel(frame, areas.panel, utf8, &|w| {
+                .draw_bottom_panel(frame, panel_area, utf8, &|w| {
                     self.scrollback_tail_rows(w, tail_limit)
                 });
         } else if self.pixel.kind() == PictureKind::Replay {
@@ -7638,7 +7857,7 @@ impl TuiApp {
             );
             cockpit_text::draw_replay_panel(
                 frame,
-                areas.panel,
+                panel_area,
                 &[("MATCH", &status), ("SHOTS", &shots), ("WRECKS", &wrecks)],
                 &|w| self.scrollback_tail_rows(w, tail_limit),
             );
@@ -7651,14 +7870,14 @@ impl TuiApp {
                 .panels
                 .get(mush_pixel::space_cockpit::SPACE_COCKPIT_FEED)
                 .cloned();
-            cockpit_text::draw_space_panel(frame, areas.panel, space.as_ref(), &|w| {
+            cockpit_text::draw_space_panel(frame, panel_area, space.as_ref(), &|w| {
                 self.scrollback_tail_rows(w, tail_limit)
             });
         } else if self.pixel.kind() == PictureKind::Chart {
             let sky = self.panels.get(CHART_FEED).cloned().unwrap_or(Value::Null);
             cockpit_text::draw_chart_panel(
                 frame,
-                areas.panel,
+                panel_area,
                 &|w, h| {
                     render_chart_table_rows(
                         &sky,
@@ -7673,7 +7892,7 @@ impl TuiApp {
         } else {
             cockpit_text::draw_panel(
                 frame,
-                areas.panel,
+                panel_area,
                 &cockpit_text::Panel {
                     cockpit: cockpit.as_ref(),
                     camera_mdeg,
@@ -19186,5 +19405,57 @@ mod tests {
                 && !sell_txt.contains("[CHECK BEFORE UNDOCK]"),
             "expected Step 3 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
         );
+    }
+
+    #[test]
+    fn wave191_unified_context_action_bar_swaps_stances_and_triggers_shift_digits() {
+        let mut app = app();
+        app.set_manifest(TuiManifest {
+            panels: vec![
+                PORT_TRADE_FEED.into(),
+                TACSIM_CONTENT_FEED.into(),
+                SITE_MAP_FEED.into(),
+                BODY_GROUND_FEED.into(),
+                TV_STATUS_FEED.into(),
+            ],
+            ..TuiManifest::default()
+        });
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#10".into(),
+            name: "Concourse".into(),
+            desc: RichText::plain("Ceres Freeport concourse."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "atlas".into(),
+                serde_json::json!({
+                    "entry": "room.c04_concourse",
+                    "pack": "neighborhood.ceres_freeport",
+                    "venue": "ceres"
+                }),
+            )]),
+        }));
+        app.switch_screen(1, &mut InputResult::default());
+        let walk_bar = app.context_action_bar().expect("station walk action bar");
+        assert_eq!(walk_bar.context, ActionBarContext::StationWalk);
+        assert_eq!(walk_bar.slots.len(), 8);
+
+        // Shift+5 ('%') on Station Walk prefills `+ship/board` into input box (D-I-18 safe)
+        let mut r = InputResult::default();
+        app.handle_key(Key::Char('%'), &mut r);
+        assert_eq!(app.mode, Mode::Input);
+        assert_eq!(app.shown_input(), "+ship/board");
+        app.handle_key(Key::Esc, &mut r);
+        assert_eq!(app.mode, Mode::Nav);
+
+        // Switching to Quarry (`Alt+q`) swaps bottom action bar cleanly to Surface Rig
+        app.handle_key(Key::Alt('q'), &mut r);
+        assert_eq!(app.active_screen(), QUARRY_SCREEN);
+        let rig_bar = app.context_action_bar().expect("surface rig action bar");
+        assert_eq!(rig_bar.context, ActionBarContext::SurfaceRig);
+        app.handle_key(Key::Char('!'), &mut r); // Shift+1 -> Scan
+        assert_eq!(app.mode, Mode::Input);
+        assert_eq!(app.shown_input(), "+tv/1 scan go");
     }
 }

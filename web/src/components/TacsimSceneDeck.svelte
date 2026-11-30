@@ -49,6 +49,10 @@
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
   import TacsimPortModals from "./TacsimPortModals.svelte";
+  import ContextActionBar, {
+    type ActionBarContext,
+    type ContextActionSlot,
+  } from "./ContextActionBar.svelte";
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
 
@@ -752,6 +756,137 @@
     };
   });
   const effectiveQuickActions = $derived(app.tacsim.quickActionsWithQuest(quickActionQuestCtx));
+  // Wave 191: Unified WoW-style Context-Swapping Numbered Bottom Action Bar (`[1]`–`[8]`)
+  const sceneActionBarContext = $derived<ActionBarContext>(
+    app.tacsim.view3dOpen && (showBridgeVisor || showOrbitalCruise3D)
+      ? "Space Helm"
+      : app.tacsim.isAboardShip
+        ? "Ship Deck"
+        : "Station Walk",
+  );
+  const sceneActionBarSlots = $derived.by((): ContextActionSlot[] => {
+    if (app.tacsim.view3dOpen && showBridgeVisor) {
+      const slots: ContextActionSlot[] = [];
+      if (!isUnderWay) {
+        if (liveRoutePreflight && !liveRoutePreflight.ready) {
+          slots.push({
+            id: "helm.refuel",
+            label: "Step Ashore (Refuel)",
+            title: "+ship/leave",
+            tone: "warn",
+            onTrigger: () => onCmd("+ship/leave"),
+          });
+        }
+        slots.push({
+          id: "helm.plan",
+          label: `Plan ${primaryDestLabel}`,
+          title: `+ship/plan ${primaryDestPort}`,
+          accent: true,
+          onTrigger: () => {
+            app.tacsim.selectedDestination = primaryDestPort;
+            onCmd(`+ship/plan ${primaryDestPort}`);
+          },
+        });
+        slots.push({
+          id: "helm.depart",
+          label:
+            liveRoutePreflight && !liveRoutePreflight.ready
+              ? `${liveRoutePreflight.lowFuel ? "Low Fuel" : "Low Stores"} → ${primaryDestLabel}`
+              : `Depart → ${primaryDestLabel}`,
+          title: `+ship/undock ${primaryDestPort}`,
+          tone: liveRoutePreflight && !liveRoutePreflight.ready ? "warn" : "ready",
+          onTrigger: () => {
+            app.tacsim.selectedDestination = primaryDestPort;
+            onCmd(`+ship/undock ${primaryDestPort}`);
+          },
+        });
+        slots.push({
+          id: "helm.routes",
+          label: "Routes",
+          title: "Open Sailing Plan modal",
+          onTrigger: () => handleAction("ui:open_sailing"),
+        });
+      } else {
+        slots.push({
+          id: "helm.orbital_view",
+          label: "Orbital View",
+          title: "Switch to 3D orbital cruise view",
+          accent: true,
+          onTrigger: () => app.tacsim.setOrbitalCruiseView(true),
+        });
+      }
+      slots.push({
+        id: "helm.dock",
+        label: `${dockTargetMatchesQuest ? "[Q] " : ""}60 Hz Dock (${app.tacsim.dockTarget})`,
+        title: "Open 60 Hz docking approach",
+        extraClass: dockTargetMatchesQuest ? "quest-dock" : undefined,
+        tone: dockTargetMatchesQuest ? "quest" : "default",
+        onTrigger: () => handleAction("ui:dock_destination"),
+      });
+      slots.push({
+        id: "helm.tactical",
+        label: `Tactical ${showTacticalStrip ? "▾" : "▸"}`,
+        title: "Toggle space tactical fire control strip",
+        ariaExpanded: showTacticalStrip,
+        onTrigger: () => (tacticalExpanded = !tacticalExpanded),
+      });
+      slots.push({
+        id: "helm.stand",
+        label: "Stand From Helm",
+        title: "Leave bridge helm seat",
+        onTrigger: () => app.tacsim.standFromBridgeHelm(),
+      });
+      return slots;
+    }
+    if (app.tacsim.view3dOpen && showOrbitalCruise3D) {
+      return [
+        {
+          id: "ui:sit_helm",
+          label: isUnderWay ? "Bridge Visor" : "Take Bridge Helm",
+          title: "Open Bridge Flight Visor",
+          accent: true,
+          onTrigger: () => handleAction("ui:sit_helm"),
+        },
+        {
+          id: "cruise.interior",
+          label: "Bridge Interior",
+          title: "Return to walkable ship interior",
+          onTrigger: () => app.tacsim.setOrbitalCruiseView(false),
+        },
+        {
+          id: "cruise.orders",
+          label: "Orders",
+          title: "+ship/orders",
+          onTrigger: () => onCmd("+ship/orders"),
+        },
+        {
+          id: "cruise.routes",
+          label: "Routes",
+          title: "Open Sailing Plan modal",
+          onTrigger: () => handleAction("ui:open_sailing"),
+        },
+        {
+          id: "cruise.dock",
+          label: `60 Hz Dock (${app.tacsim.dockTarget})`,
+          title: "Open 60 Hz docking approach",
+          onTrigger: () => handleAction("ui:dock_destination"),
+        },
+        {
+          id: "cruise.stand",
+          label: "Stand From Helm",
+          title: "Leave bridge helm seat",
+          onTrigger: () => app.tacsim.standFromBridgeHelm(),
+        },
+      ];
+    }
+    return effectiveQuickActions.map((qa) => ({
+      id: qa.action === "ui:sit_helm" || qa.action === "seat:helm" ? "ui:sit_helm" : `${qa.action}:${qa.label}`,
+      label: qa.label,
+      tone: qa.tone ?? "default",
+      accent: qa.accent,
+      onTrigger: () => handleAction(qa.action),
+    }));
+  });
   const currentStationRoomEntry = $derived(
     (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
       app.tacsim.serverStationRoomEntry,
@@ -1012,20 +1147,6 @@
         <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
       </button>
     {/if}
-
-    <div class="quick-actions">
-      {#each effectiveQuickActions as qa (qa.label)}
-        <button
-          type="button"
-          class="qbtn"
-          class:accent={qa.accent}
-          data-tone={qa.tone ?? "default"}
-          onclick={() => handleAction(qa.action)}
-        >
-          {qa.label}
-        </button>
-      {/each}
-    </div>
   </div>
 
   {#if berthReadiness}
@@ -1141,73 +1262,6 @@
               <span class="qdest-tag">[QUEST]</span>{" "}Mine {questMining.targetOreSlug}{#if helmPreExpeditionRestock}{questStepTag} · [CHECK HOLD] · +ship/leave{:else}{" "}· Ground Chart{questStepTag}{/if}
             </button>
           {/if}
-          <div class="visor-btns">
-            {#if !isUnderWay}
-              {#if liveRoutePreflight && !liveRoutePreflight.ready}
-                <button
-                  type="button"
-                  class="qbtn"
-                  data-tone="warn"
-                  onclick={() => onCmd("+ship/leave")}
-                >
-                  Step Ashore (Refuel)
-                </button>
-              {/if}
-              <button
-                type="button"
-                class="qbtn accent"
-                onclick={() => {
-                  app.tacsim.selectedDestination = primaryDestPort;
-                  onCmd(`+ship/plan ${primaryDestPort}`);
-                }}
-              >
-                Plan {primaryDestLabel}
-              </button>
-              <button
-                type="button"
-                class="qbtn"
-                data-tone={liveRoutePreflight && !liveRoutePreflight.ready ? "warn" : "ready"}
-                onclick={() => {
-                  app.tacsim.selectedDestination = primaryDestPort;
-                  onCmd(`+ship/undock ${primaryDestPort}`);
-                }}
-              >
-                {#if liveRoutePreflight && !liveRoutePreflight.ready}
-                  {liveRoutePreflight.lowFuel ? "Low Fuel" : "Low Stores"} → {primaryDestLabel}
-                {:else}
-                  Depart → {primaryDestLabel}
-                {/if}
-              </button>
-              <button type="button" class="qbtn" onclick={() => handleAction("ui:open_sailing")}>Routes</button>
-            {:else}
-              <button
-                type="button"
-                class="qbtn accent"
-                onclick={() => app.tacsim.setOrbitalCruiseView(true)}
-              >
-                Orbital View
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="qbtn"
-              class:quest-dock={dockTargetMatchesQuest}
-              onclick={() => handleAction("ui:dock_destination")}
-            >
-              {#if dockTargetMatchesQuest}[Q]{" "}{/if}60 Hz Dock ({app.tacsim.dockTarget})
-            </button>
-            <button
-              type="button"
-              class="qbtn"
-              aria-expanded={showTacticalStrip}
-              onclick={() => (tacticalExpanded = !tacticalExpanded)}
-            >
-              Tactical {showTacticalStrip ? "▾" : "▸"}
-            </button>
-            <button type="button" class="qbtn" onclick={() => app.tacsim.standFromBridgeHelm()}>
-              Stand From Helm
-            </button>
-          </div>
         </div>
         {#if dockingActive && questDest}
           <div
@@ -1413,22 +1467,6 @@
                   aria-label="50% flip turnover midpoint"
                 ></span>
               </div>
-            </div>
-            <div class="ot-actions">
-              <button
-                type="button"
-                class="qbtn"
-                onclick={() => app.tacsim.setOrbitalCruiseView(false)}
-              >
-                Bridge Interior
-              </button>
-              <button
-                type="button"
-                class="qbtn accent"
-                onclick={() => handleAction("ui:sit_helm")}
-              >
-                Bridge Visor
-              </button>
             </div>
           </div>
         {:else if app.tacsim.isAboardShip && isUnderWay}
@@ -1660,6 +1698,12 @@
     {/if}
   {/if}
 
+  <ContextActionBar
+    context={sceneActionBarContext}
+    slots={sceneActionBarSlots}
+    ariaLabel="unified context action bar"
+  />
+
   <TacsimPortModals {app} {onCmd} />
 {/if}
 
@@ -1762,13 +1806,6 @@
     color: #fca5a5;
   }
 
-  .quick-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem;
-    margin-left: auto;
-  }
-
   .qbtn {
     background: var(--bg);
     border: 1px solid var(--border);
@@ -1784,20 +1821,6 @@
     border-color: var(--accent);
   }
 
-  .qbtn.accent {
-    background: #164866;
-    border-color: #3ca6e0;
-    color: #effaff;
-    font-weight: 600;
-  }
-
-  .qbtn[data-tone="quest"] {
-    background: rgba(217, 165, 32, 0.22);
-    border-color: #facc15;
-    color: #fef08a;
-    font-weight: 600;
-  }
-
   .qbtn[data-tone="ready"] {
     background: rgba(6, 78, 59, 0.45);
     border-color: #34d399;
@@ -1810,13 +1833,6 @@
     border-color: #f59e0b;
     color: #fde68a;
     font-weight: 600;
-  }
-
-  .qbtn[data-tone="recover"] {
-    background: rgba(127, 29, 29, 0.48);
-    border-color: #f87171;
-    color: #fecaca;
-    font-weight: 700;
   }
 
   .stage-wrap {
@@ -1992,13 +2008,6 @@
     border-color: #c44a62;
     color: #ffeef2;
     font-weight: 600;
-  }
-
-  .qbtn.quest-dock {
-    background: #332609;
-    border-color: #eab308;
-    color: #ffe270;
-    font-weight: 700;
   }
 
   .quest-dock-banner {
@@ -2447,13 +2456,6 @@
 
   .ot-flip-marker.passed {
     background: rgb(255 255 255 / 92%);
-  }
-
-  .ot-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.38rem;
-    flex: none;
   }
 
   .cabin-transit-dock {

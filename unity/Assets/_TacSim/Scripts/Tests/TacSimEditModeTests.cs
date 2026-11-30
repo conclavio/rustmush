@@ -25821,5 +25821,67 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave191_UnifiedContextSwappingActionBarAcrossWalkDeckHelmSurfaceAndCombat()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave191UnifiedActionBarTestRoot");
+            try
+            {
+                var tradeState = new TacSimTradeAndShipState();
+                var surfaceGo = new UnityEngine.GameObject("Wave191SurfaceStage");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                surface.BuildSurfaceStage(null, "occator_rim");
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.BindTradeState(tradeState);
+                hud.Overlays.BindControllers(surface, null, null);
+                hud.ShowLoginOverlay(false);
+
+                var cmds = new List<string>();
+                hud.OnCommandSubmitted += c => cmds.Add(c);
+                hud.Overlays.OnCommandRequested += c => cmds.Add(c);
+                hud.Overlays.OnArenaCockpitVerbRequested += c => cmds.Add(c);
+
+                // 1. Station Walk stance
+                hud.SetWalkQuickActionsVisible(true);
+                hud.RefreshContextualQuickActions("room.c04_concourse", isSeatedAtHelm: false);
+                Assert.AreEqual("Station Walk", hud.ActiveActionBarContext);
+                Assert.AreEqual("Station Walk", hud.WalkContextBadgeLabelSnapshot);
+
+                // 2. Ship Deck stance
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                Assert.AreEqual("Ship Deck", hud.ActiveActionBarContext);
+                Assert.AreEqual("Ship Deck", hud.WalkContextBadgeLabelSnapshot);
+
+                // 3. Space Helm stance -> slot 1 triggers +tac/scan cleanly
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                hud.Overlays.SetOpsDrawerExpanded(true);
+                Assert.AreEqual("Space Helm", hud.ActiveActionBarContext);
+                Assert.IsTrue(hud.TriggerContextActionSlot(0));
+                Assert.IsTrue(cmds.Contains("+tac/scan"), "Space Helm slot [1] must trigger +tac/scan");
+
+                // 4. Surface Rig stance -> slot 1 triggers surface:scan cleanly
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                surface.EnterSurfaceMode();
+                hud.Overlays.RefreshSurfaceHud();
+                Assert.AreEqual("Surface Rig", hud.ActiveActionBarContext);
+                Assert.IsTrue(hud.TriggerContextActionSlot(0));
+                Assert.IsTrue(cmds.Contains("surface:scan"), "Surface Rig slot [1] must trigger surface:scan");
+                surface.ExitSurfaceMode();
+                hud.Overlays.RefreshSurfaceHud();
+
+                // 5. Ground Combat overlay slot [1] triggers startup cleanly
+                Assert.AreEqual("STARTUP", hud.Overlays.GetOverlayActionSlotLabel("Ground Combat", 0));
+                Assert.IsTrue(hud.Overlays.TriggerArenaActionSlot(0));
+                Assert.IsTrue(cmds.Contains("startup"), "Ground Combat slot [1] must trigger startup");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

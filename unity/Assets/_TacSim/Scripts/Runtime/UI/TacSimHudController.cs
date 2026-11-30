@@ -246,8 +246,10 @@ namespace TacSim.UI
         private Text _interactTitleText;
         private Text _interactSubText;
 
-        // Contextual Quick Actions strip (WoW/EQ 1-9 Action Hotbar) & Bridge Helm Flight Deck bar
+        // Contextual Quick Actions strip (WoW/EQ 1-8 Unified Action Hotbar) & Bridge Helm Flight Deck bar
         private GameObject _quickActionsStripPanel;
+        private Image _quickActionsContextBadgeBg;
+        private Text _quickActionsContextBadgeText;
         private Transform _quickActionsContainer;
         private readonly List<Action> _quickSlotActions = new List<Action>();
         private GameObject _helmFlightBar;
@@ -1091,17 +1093,23 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(awDismissBtn);
             _arrivalWelcomeCard.SetActive(false);
 
-            // 3. Bottom-Right Diegetic Quick Action Strip + Seated Bridge Flight Strip
+            // 3. Bottom-Right Diegetic Unified Context Action Strip + Seated Bridge Flight Strip
             // Anchored strictly to the right of CommsDrawer (`x = 452 .. -16`) so narrow aspect ratios (e.g. 1100x756) never overlap!
-            _quickActionsStripPanel = CreatePanel(_hudRoot.transform, "QuickActionStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 64f), new Color(0.04f, 0.07f, 0.11f, 0.86f));
-            var hlg = _quickActionsStripPanel.AddComponent<HorizontalLayoutGroup>();
+            _quickActionsStripPanel = CreatePanel(_hudRoot.transform, "QuickActionStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 64f), new Color(0.04f, 0.07f, 0.11f, 0.90f));
+            var badgeGo = CreatePanel(_quickActionsStripPanel.transform, "ContextStanceBadge", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(8f, 8f), new Vector2(116f, -8f), new Color(0.10f, 0.42f, 0.58f, 0.96f));
+            _quickActionsContextBadgeBg = badgeGo.GetComponent<Image>();
+            _quickActionsContextBadgeText = CreateText(badgeGo.transform, "Station Walk", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.98f, 1f));
+            SetRect(_quickActionsContextBadgeText.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, 0f));
+
+            var slotsRow = CreatePanel(_quickActionsStripPanel.transform, "QuickActionSlots", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(124f, 0f), Vector2.zero, Color.clear);
+            var hlg = slotsRow.AddComponent<HorizontalLayoutGroup>();
             hlg.spacing = 7f;
-            hlg.padding = new RectOffset(10, 10, 7, 7);
+            hlg.padding = new RectOffset(0, 10, 7, 7);
             hlg.childAlignment = TextAnchor.MiddleCenter;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
-            _quickActionsContainer = _quickActionsStripPanel.transform;
+            _quickActionsContainer = slotsRow.transform;
 
             BuildHelmFlightDeckBar(_hudRoot.transform);
 
@@ -2803,14 +2811,14 @@ namespace TacSim.UI
                 {
                     KeybindHelp?.TriggerMacroSlot(3);
                 }
-                else if (IsWalkQuickActionsVisible && _quickSlotActions.Count > 0)
+                else
                 {
-                    for (int s = 0; s < _quickSlotActions.Count && s < 9; s++)
+                    for (int s = 0; s < 9; s++)
                     {
                         if (Input.GetKeyDown(KeyCode.Alpha1 + s))
                         {
-                            TriggerQuickActionSlot(s);
-                            break;
+                            if (TriggerContextActionSlot(s))
+                                break;
                         }
                     }
                 }
@@ -3731,6 +3739,45 @@ namespace TacSim.UI
 
         public bool IsWalkQuickActionsVisible => _quickActionsStripPanel != null && _quickActionsStripPanel.activeSelf;
 
+        /// <summary>
+        /// Wave 191: Unified WoW-style active stance badge across Station Walk, Ship Deck, Space Helm,
+        /// Surface Rig, and Ground Combat.
+        /// </summary>
+        public string ActiveActionBarContext
+        {
+            get
+            {
+                if (Overlays != null && Overlays.IsArenaActionBarActive) return "Ground Combat";
+                if (Overlays != null && Overlays.IsSurfaceActionBarActive) return "Surface Rig";
+                if ((_lastQuickActionSeated ?? false) || (Overlays != null && Overlays.IsSpaceHelmActionBarActive)) return "Space Helm";
+                string k = _lastQuickActionKey ?? string.Empty;
+                if (k.StartsWith("interior:", StringComparison.OrdinalIgnoreCase)) return "Ship Deck";
+                return "Station Walk";
+            }
+        }
+
+        public string WalkContextBadgeLabelSnapshot => _quickActionsContextBadgeText != null ? _quickActionsContextBadgeText.text : string.Empty;
+
+        /// <summary>
+        /// Wave 191: Unified `[1]`–`[8]` hotkey trigger routing cleanly to whichever stance bar is currently active.
+        /// </summary>
+        public bool TriggerContextActionSlot(int slotIndex)
+        {
+            if (slotIndex < 0) return false;
+            if (Overlays != null && Overlays.IsSurfaceActionBarActive)
+                return Overlays.TriggerSurfaceActionSlot(slotIndex);
+            if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
+                return Overlays.TriggerSpaceHelmActionSlot(slotIndex);
+            if (Overlays != null && Overlays.IsArenaActionBarActive)
+                return Overlays.TriggerArenaActionSlot(slotIndex);
+            if (IsWalkQuickActionsVisible && slotIndex < _quickSlotActions.Count)
+            {
+                TriggerQuickActionSlot(slotIndex);
+                return true;
+            }
+            return false;
+        }
+
         public void SetWalkQuickActionsVisible(bool visible)
         {
             if (_quickActionsStripPanel != null && _quickActionsStripPanel.activeSelf != visible)
@@ -3802,6 +3849,14 @@ namespace TacSim.UI
                 DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
             _quickSlotActions.Clear();
             HighlightedQuestQuickActionCount = 0;
+
+            bool isShipDeck = normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase);
+            if (_quickActionsContextBadgeText != null)
+                _quickActionsContextBadgeText.text = isShipDeck ? "Ship Deck" : "Station Walk";
+            if (_quickActionsContextBadgeBg != null)
+                _quickActionsContextBadgeBg.color = isShipDeck
+                    ? new Color(0.60f, 0.40f, 0.08f, 0.96f)
+                    : new Color(0.10f, 0.42f, 0.58f, 0.96f);
 
             if (_helmFlightBar != null)
                 _helmFlightBar.SetActive(isSeatedAtHelm);
