@@ -2491,6 +2491,35 @@ export interface QuickActionQuestContext {
   wantsTrade?: boolean;
   wantsSailing?: boolean;
   hasVehicleBay?: boolean;
+  /** Estimated gross credit payout (whole credits) for cargo sellable at the currently docked station port. */
+  dockedLocalCargoSellCr?: number;
+  /** Live `sky.chart` supply deficit when aboard & docked at a station port without a quest override. */
+  dockedRouteSupplyDeficit?: { kind: "fuel" | "stores"; addAmount: number } | null;
+}
+
+function dockedCommercialStepAshoreAction(questCtx?: QuickActionQuestContext): QuickActionItem | null {
+  if (!questCtx) return null;
+  if ((questCtx.dockedLocalCargoSellCr ?? 0) > 0) {
+    return {
+      label: `Step Ashore — Sell ~${questCtx.dockedLocalCargoSellCr}cr`,
+      action: "+ship/leave",
+      accent: true,
+      tone: "ready",
+    };
+  }
+  if (questCtx.dockedRouteSupplyDeficit && questCtx.dockedRouteSupplyDeficit.addAmount > 0) {
+    const def = questCtx.dockedRouteSupplyDeficit;
+    return {
+      label:
+        def.kind === "fuel"
+          ? `Step Ashore (Refuel +${def.addAmount}t)`
+          : `Step Ashore (Restock +${def.addAmount}d)`,
+      action: "+ship/leave",
+      accent: true,
+      tone: "warn",
+    };
+  }
+  return null;
 }
 
 function stepAshoreQuickAction(reason: DockedStepAshoreReason): QuickActionItem {
@@ -2662,7 +2691,9 @@ export function contextualQuickActions(
           { label: "Hold Manifest", action: "+ship/hold" },
         ];
       }
+      const bridgeCommercial = dockedCommercialStepAshoreAction(questCtx);
       return [
+        ...(bridgeCommercial ? [bridgeCommercial] : []),
         { label: "Take Bridge Helm", action: "ui:sit_helm", accent: true },
         {
           label: questCtx?.wantsSailing ? "[Q] Sailing Plan" : "Sailing Plan",
@@ -2691,8 +2722,11 @@ export function contextualQuickActions(
           { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
       }
+      const airlockCommercial = !questCtx?.needsRigRecovery
+        ? dockedCommercialStepAshoreAction(questCtx)
+        : null;
       return [
-        { label: "Disembark Ashore", action: "+ship/leave", accent: true },
+        airlockCommercial ?? { label: "Disembark Ashore", action: "+ship/leave", accent: true },
         { label: "Go to Bridge", action: "ui:goto_bridge", accent: true },
         { label: "Ship Status", action: "+ship" },
         { label: "Sailing Plan", action: "ui:open_sailing" },
@@ -2792,6 +2826,15 @@ export function contextualQuickActions(
           { label: "[Q] Sailing Plan", action: "ui:open_sailing", accent: true, tone: "ready" },
           { label: "Hold Manifest", action: "+ship/hold" },
           { label: "Ship Status", action: "+ship" },
+        ];
+      }
+      const holdCommercial = dockedCommercialStepAshoreAction(questCtx);
+      if (holdCommercial) {
+        return [
+          holdCommercial,
+          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Ship Status", action: "+ship" },
+          { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
       }
     }

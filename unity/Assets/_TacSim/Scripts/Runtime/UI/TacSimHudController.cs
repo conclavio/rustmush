@@ -836,6 +836,9 @@ namespace TacSim.UI
             _lastQuickActionBerthLowSupplies = null;
             _lastQuickActionBerthLowFuel = null;
             _lastQuickActionBerthReady = null;
+            _lastQuickActionInteriorSellCr = -1;
+            _lastQuickActionInteriorFuelAdd = -1;
+            _lastQuickActionInteriorStoresAdd = -1;
             BerthBoardingSummarySnapshot = string.Empty;
             IsBerthLowSuppliesWarning = false;
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
@@ -3410,8 +3413,69 @@ namespace TacSim.UI
         private bool? _lastQuickActionBerthLowSupplies;
         private bool? _lastQuickActionBerthLowFuel;
         private bool? _lastQuickActionBerthReady;
+        private int _lastQuickActionInteriorSellCr = -1;
+        private int _lastQuickActionInteriorFuelAdd = -1;
+        private int _lastQuickActionInteriorStoresAdd = -1;
         private string _questBreadcrumbLabel = string.Empty;
         private string _questBreadcrumbCommand = string.Empty;
+
+        private void ComputeDockedInteriorCommercialCues(
+            out int localSellCr,
+            out int routeFuelAdd,
+            out int routeStoresAdd)
+        {
+            localSellCr = 0;
+            routeFuelAdd = 0;
+            routeStoresAdd = 0;
+            if (_boundTradeState == null ||
+                string.IsNullOrEmpty(_boundTradeState.ShipHullId) ||
+                _boundTradeState.HasActiveVoyage)
+            {
+                return;
+            }
+            string dockedPort = (_boundTradeState.AboardDockedPortHint ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(dockedPort) || TacSimQuestJournal.IsSurfaceLandingPadPort(dockedPort))
+                return;
+            bool isStation =
+                string.Equals(dockedPort, "ceres", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(dockedPort, "stickney", StringComparison.OrdinalIgnoreCase);
+            if (!isStation) return;
+
+            ComputeStep6MiningReadiness(out bool needsRigRecovery, out _);
+            if (needsRigRecovery) return;
+            var activeQuest = QuestJournal?.GetTrackedActiveQuest();
+            if (activeQuest != null &&
+                QuestJournal.TryGetSuggestedCommand(activeQuest, out _, out string sugCmd) &&
+                sugCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (_boundTradeState.TryEstimateDestinationCargoPayout(dockedPort, out var localPayout) &&
+                localPayout.EstimatedGrossMinor > 0)
+            {
+                localSellCr = (int)(localPayout.EstimatedGrossMinor / 100);
+                return;
+            }
+
+            string destCode = !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                ? _boundTradeState.SelectedDestinationPort
+                : "stickney";
+            if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
+                destCode = qDest.PortId;
+            if (string.Equals(destCode, dockedPort, StringComparison.OrdinalIgnoreCase))
+                destCode = string.Equals(dockedPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
+
+            var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+            var passage = route != null ? (route.Loaded ?? route.Empty) : null;
+            if (passage == null) return;
+            int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
+            int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
+            if (needFuelT > 0 && _boundTradeState.TankTonnes < needFuelT)
+                routeFuelAdd = needFuelT - _boundTradeState.TankTonnes;
+            else if (needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD)
+                routeStoresAdd = needStoresD - _boundTradeState.StoresCrewDays;
+        }
 
         public string BerthBoardingSummarySnapshot { get; private set; } = string.Empty;
         public bool IsBerthLowSuppliesWarning { get; private set; }
@@ -3686,6 +3750,10 @@ namespace TacSim.UI
                 out bool berthLowFuelNow,
                 out bool berthReadyNow,
                 out string berthSummaryNow);
+            ComputeDockedInteriorCommercialCues(
+                out int interiorSellCrNow,
+                out int interiorFuelAddNow,
+                out int interiorStoresAddNow);
             BerthBoardingSummarySnapshot = berthSummaryNow;
             IsBerthLowSuppliesWarning = berthLowSuppliesNow;
             if (_lastQuickActionKey == normalizedKey &&
@@ -3700,6 +3768,9 @@ namespace TacSim.UI
                 _lastQuickActionBerthLowSupplies == berthLowSuppliesNow &&
                 _lastQuickActionBerthLowFuel == berthLowFuelNow &&
                 _lastQuickActionBerthReady == berthReadyNow &&
+                _lastQuickActionInteriorSellCr == interiorSellCrNow &&
+                _lastQuickActionInteriorFuelAdd == interiorFuelAddNow &&
+                _lastQuickActionInteriorStoresAdd == interiorStoresAddNow &&
                 string.Equals(_lastQuickActionSecondaryTurnInKey ?? string.Empty, secondaryKeyNow, StringComparison.Ordinal))
             {
                 if (_helmFlightBar != null)
@@ -3720,6 +3791,9 @@ namespace TacSim.UI
             _lastQuickActionBerthLowSupplies = berthLowSuppliesNow;
             _lastQuickActionBerthLowFuel = berthLowFuelNow;
             _lastQuickActionBerthReady = berthReadyNow;
+            _lastQuickActionInteriorSellCr = interiorSellCrNow;
+            _lastQuickActionInteriorFuelAdd = interiorFuelAddNow;
+            _lastQuickActionInteriorStoresAdd = interiorStoresAddNow;
 
             for (int i = _quickActionsContainer.childCount - 1; i >= 0; i--)
                 DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
@@ -3907,6 +3981,12 @@ namespace TacSim.UI
                             AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                         else if (!needsRigRecoveryNow && stepAshoreReasonNow != DockedStepAshoreReason.None)
                             AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
+                        else if (!needsRigRecoveryNow && interiorSellCrNow > 0)
+                            AddQuickBtn($"Step Ashore — Sell ~{interiorSellCrNow}cr", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
+                        else if (!needsRigRecoveryNow && interiorFuelAddNow > 0)
+                            AddQuickBtn($"Step Ashore (Refuel +{interiorFuelAddNow}t)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
+                        else if (!needsRigRecoveryNow && interiorStoresAddNow > 0)
+                            AddQuickBtn($"Step Ashore (Restock +{interiorStoresAddNow}d)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
                         else
                             AddQuickBtn("Cycle Ashore", () => OnCommandSubmitted?.Invoke("+ship/leave"));
                     }
@@ -3920,6 +4000,12 @@ namespace TacSim.UI
                         AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
                     else if (!needsRigRecoveryNow && !oreHoldReadyNow && dockedStationBeforeSurfaceNow)
                         AddQuickBtn("[Q] Sailing Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && interiorSellCrNow > 0)
+                        AddQuickBtn($"Step Ashore — Sell ~{interiorSellCrNow}cr", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
+                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && interiorFuelAddNow > 0)
+                        AddQuickBtn($"Step Ashore (Refuel +{interiorFuelAddNow}t)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
+                    else if (!needsRigRecoveryNow && !oreHoldReadyNow && interiorStoresAddNow > 0)
+                        AddQuickBtn($"Step Ashore (Restock +{interiorStoresAddNow}d)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
                     AddQuickBtn("Hold Load Cells", () => OnCommandSubmitted?.Invoke("+ship/hold"));
                     AddQuickBtn(questWantsTrade ? "[Q] Trade Summary" : "Trade Summary", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     if (needsRigRecoveryNow)
@@ -3979,6 +4065,12 @@ namespace TacSim.UI
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                     else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
                         AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
+                    else if (!oreHoldReadyNow && interiorSellCrNow > 0)
+                        AddQuickBtn($"Step Ashore — Sell ~{interiorSellCrNow}cr", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Ready);
+                    else if (!oreHoldReadyNow && interiorFuelAddNow > 0)
+                        AddQuickBtn($"Step Ashore (Refuel +{interiorFuelAddNow}t)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
+                    else if (!oreHoldReadyNow && interiorStoresAddNow > 0)
+                        AddQuickBtn($"Step Ashore (Restock +{interiorStoresAddNow}d)", () => OnCommandSubmitted?.Invoke("+ship/leave"), tone: QuickActionTone.Warn);
                     bool bridgeFlightQ = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow == DockedStepAshoreReason.None && (questWantsSailing || questWantsMining);
                     AddQuickBtn(bridgeFlightQ ? "[Q] Take Helm" : "Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"), bridgeFlightQ);
                     AddQuickBtn((bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None), (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None) ? QuickActionTone.Ready : QuickActionTone.Default);
@@ -4844,6 +4936,10 @@ namespace TacSim.UI
                     out bool curBerthLowFuel,
                     out bool curBerthReady,
                     out string curBerthSummary);
+                ComputeDockedInteriorCommercialCues(
+                    out int curIntSellCr,
+                    out int curIntFuelAdd,
+                    out int curIntStoresAdd);
                 BerthBoardingSummarySnapshot = curBerthSummary;
                 IsBerthLowSuppliesWarning = curBerthLowSupplies;
                 if (_lastQuickActionRefitBlocked != ComputeRegistryRefitHoldBlocked() ||
@@ -4854,7 +4950,10 @@ namespace TacSim.UI
                     _lastQuickActionStepAshoreReason != curStepAshore ||
                     _lastQuickActionBerthLowSupplies != curBerthLowSupplies ||
                     _lastQuickActionBerthLowFuel != curBerthLowFuel ||
-                    _lastQuickActionBerthReady != curBerthReady)
+                    _lastQuickActionBerthReady != curBerthReady ||
+                    _lastQuickActionInteriorSellCr != curIntSellCr ||
+                    _lastQuickActionInteriorFuelAdd != curIntFuelAdd ||
+                    _lastQuickActionInteriorStoresAdd != curIntStoresAdd)
                 {
                     RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
                 }

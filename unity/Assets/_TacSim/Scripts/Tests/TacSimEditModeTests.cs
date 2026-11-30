@@ -25213,5 +25213,97 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave185_ShipInteriorDockedCargoPaydayAndLowFuelRefuelQuickActions()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave185Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                // 1. Aboard ship docked at Stickney with 30t Metals + 10t Water Ice -> Airlock & Hold show emerald Step Ashore — Sell ~9900cr
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""stickney"",
+                    ""ship"": {
+                        ""hull_id"": ""#105"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""stickney"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
+                Assert.AreEqual("Step Ashore — Sell ~9900cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
+                CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
+
+                coord.Hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                Assert.AreEqual("Step Ashore — Sell ~9900cr", coord.Hud.GetQuickActionLabelForTests(0));
+
+                // 2. Aboard ship docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows Step Ashore (Refuel +40t)
+                emitted.Clear();
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#105"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                Assert.AreEqual("Step Ashore (Refuel +40t)", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
+                CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
+
+                // 3. Refueled to 55t -> Bridge auto-refreshes back to normal Take Helm first action
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#105"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 55000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                Assert.AreEqual("Take Helm", coord.Hud.GetQuickActionLabelForTests(0));
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
