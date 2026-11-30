@@ -3355,7 +3355,15 @@ namespace TacSim.UI
                     if (needsRigRecoveryNow)
                         AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
-                    AddQuickBtn(questWantsLease ? "[Q] Lease Rig Preview" : "Lease Rig Preview", () => OnCommandSubmitted?.Invoke("+tv/lease"), questWantsLease);
+                    if (questWantsMining || questWantsLease)
+                    {
+                        AddQuickBtn("[Q] Buy License", () => OnCommandSubmitted?.Invoke("+license/buy go"), isQuestHighlight: true);
+                        AddQuickBtn("[Q] Lease Rig", () => OnCommandSubmitted?.Invoke("+tv/lease go"), isQuestHighlight: true);
+                    }
+                    else
+                    {
+                        AddQuickBtn("Lease Rig Preview", () => OnCommandSubmitted?.Invoke("+tv/lease"), false);
+                    }
                     AddQuickBtn("Credits", () => OnCommandSubmitted?.Invoke("+credit"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
                     break;

@@ -5025,4 +5025,89 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(minimap.classList.contains("collapsed")).toBe(true);
     deck.unmount();
   });
+
+  it("Wave 165: Rosalind NPC modal and Vehicle Bay offer 1-click Buy Mining License (+license/buy go) and Lease Surface Rig (+tv/lease go)", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    socket.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "tacsim.quests",
+          kind: "keyframe",
+          data: {
+            schema: 1,
+            active: [
+              {
+                key: "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                title: "Scan, Sound, and Mine a Landing Site",
+                giver_id: "#31",
+                giver_name: "Rosalind Qureshi-Mbeki",
+                turn_in_id: "#31",
+                turn_in_name: "Rosalind Qureshi-Mbeki",
+                checkpoints: [
+                  { id: "scan_site", title: "Scan landing site", instructions: "+tv/1 scan go", checked: false, live_ready: false },
+                  { id: "sound_pocket", title: "Sound pocket", instructions: "+tv/1 sound go", checked: false, live_ready: false },
+                  { id: "mine_carbon_ore", title: "Mine carbon_ore", instructions: "+tv/1 mine go", checked: false, live_ready: false },
+                ],
+              },
+            ],
+            available: [],
+            completed: [],
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
+    await tick();
+
+    // 1. Rosalind's NPC modal surfaces direct 1-click Prospector Prep actions
+    app.tacsim.openNpcModal({
+      id: "#31",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator Water & Propellant desk.",
+      isNpc: true,
+    });
+    await tick();
+
+    const buyLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
+    const leaseRig = screen.getByRole("button", { name: /Lease Surface Rig \(\+tv\/lease go\)/i });
+    await fireEvent.click(buyLic);
+    await fireEvent.click(leaseRig);
+    expect(sent).toContain("+license/buy go");
+    expect(sent).toContain("+tv/lease go");
+
+    // 2. Vehicle Bay modal also surfaces 1-click Buy Mining License (+license/buy go)
+    sent.length = 0;
+    app.tacsim.openModal("rig");
+    await tick();
+    const bayLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
+    await fireEvent.click(bayLic);
+    expect(sent).toContain("+license/buy go");
+    deck.unmount();
+  });
 });
