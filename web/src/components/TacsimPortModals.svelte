@@ -2685,7 +2685,7 @@
             </button>
           </div>
         {/if}
-        {#if (npcNameLow.includes("qureshi") || npcNameLow.includes("rosalind")) && ((questMining && !questMining.mineDone) || app.tacsim.shipTemplate.compartments.has("bay"))}
+        {#if (npcNameLow.includes("qureshi") || npcNameLow.includes("rosalind")) && ((questMining && !questMining.mineDone) || Boolean(app.tacsim.shipTemplate?.compartments?.has("bay")))}
           <div class="act-row" aria-label="prospector prep actions">
             <button
               type="button"
