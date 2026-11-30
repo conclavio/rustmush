@@ -3112,6 +3112,33 @@ namespace TacSim.Core
                             if (!candidateGoods.Contains(vendorGoods[g]))
                                 candidateGoods.Add(vendorGoods[g]);
                         }
+                        // Wave 175: Resolve live sky.chart route fuel/stores needs once so both quest fuel/stores
+                        // top-ups AND fuel-safe commercial cargo buys protect the pilot's corridor burn!
+                        int routeNeedFuelT = 0;
+                        int routeNeedStoresD = 0;
+                        if (Hud?.SolarMap?.CurrentFrame != null)
+                        {
+                            string targetPort = !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
+                                ? TradeState.SelectedDestinationPort
+                                : "stickney";
+                            if (Hud.QuestJournal != null &&
+                                Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) &&
+                                !string.IsNullOrEmpty(qDestForVendor.PortId))
+                            {
+                                targetPort = qDestForVendor.PortId;
+                            }
+                            var rChart = Hud.SolarMap.CurrentFrame.FindRouteForBodyOrPort(targetPort);
+                            var rPass = rChart?.Loaded ?? rChart?.Empty;
+                            if (rPass != null)
+                            {
+                                if (rPass.BurnTonnes > 0)
+                                    routeNeedFuelT = Mathf.CeilToInt((float)rPass.BurnTonnes);
+                                if (rPass.CrewDays > 0)
+                                    routeNeedStoresD = Mathf.CeilToInt((float)rPass.CrewDays);
+                            }
+                        }
+                        long vendorFuelReserveMinor = TradeState.EstimateRouteSupplyReserveMinor(routeNeedFuelT, routeNeedStoresD);
+
                         for (int g = 0; g < candidateGoods.Count && addedDirectBuys < 2; g++)
                         {
                             string slug = candidateGoods[g];
@@ -3122,34 +3149,52 @@ namespace TacSim.Core
 
                             bool isQuestGood = !string.IsNullOrEmpty(questGoodSlug) &&
                                                string.Equals(slug, questGoodSlug, StringComparison.OrdinalIgnoreCase);
+                            bool isPropellant = string.Equals(slug, "propellant", StringComparison.OrdinalIgnoreCase);
+                            bool isProvisions = string.Equals(slug, "provisions", StringComparison.OrdinalIgnoreCase);
                             int baseTarget = isQuestGood && suggestedShopQty > 0
                                 ? suggestedShopQty
                                 : DefaultQuickBuyQtyForGood(slug);
-                            // If live sky.chart route burn for selected destination exceeds default fuel/stores, aim for the route!
-                            if (!isQuestGood && Hud?.SolarMap?.CurrentFrame != null &&
-                                (string.Equals(slug, "propellant", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(slug, "provisions", StringComparison.OrdinalIgnoreCase)))
+                            bool routeBoosted = false;
+                            if (isPropellant && routeNeedFuelT > 0)
                             {
-                                string targetPort = !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
-                                    ? TradeState.SelectedDestinationPort
-                                    : "stickney";
-                                var rChart = Hud.SolarMap.CurrentFrame.FindRouteForBodyOrPort(targetPort);
-                                var rPass = rChart?.Loaded ?? rChart?.Empty;
-                                if (rPass != null)
+                                if (isQuestGood && suggestedShopQty > 0)
                                 {
-                                    if (string.Equals(slug, "propellant", StringComparison.OrdinalIgnoreCase) && rPass.BurnTonnes > 0)
-                                        baseTarget = Mathf.Max(baseTarget, Mathf.CeilToInt((float)rPass.BurnTonnes));
-                                    else if (string.Equals(slug, "provisions", StringComparison.OrdinalIgnoreCase) && rPass.CrewDays > 0)
-                                        baseTarget = Mathf.Max(baseTarget, Mathf.CeilToInt((float)rPass.CrewDays));
+                                    int haveFuel = Mathf.Max(0, TradeState.TankTonnes);
+                                    int targetTotal = Mathf.Max(suggestedShopQty, routeNeedFuelT);
+                                    if (routeNeedFuelT > suggestedShopQty)
+                                        routeBoosted = true;
+                                    baseTarget = Mathf.Max(1, targetTotal - haveFuel);
+                                }
+                                else
+                                {
+                                    baseTarget = Mathf.Max(baseTarget, routeNeedFuelT);
                                 }
                             }
-                            int buyQty = TradeState.ComputeSmartQuickBuyQty(
+                            else if (isProvisions && routeNeedStoresD > 0)
+                            {
+                                if (isQuestGood && suggestedShopQty > 0)
+                                {
+                                    int haveStores = Mathf.Max(0, TradeState.StoresCrewDays);
+                                    int targetTotal = Mathf.Max(suggestedShopQty, routeNeedStoresD);
+                                    if (routeNeedStoresD > suggestedShopQty)
+                                        routeBoosted = true;
+                                    baseTarget = Mathf.Max(1, targetTotal - haveStores);
+                                }
+                                else
+                                {
+                                    baseTarget = Mathf.Max(baseTarget, routeNeedStoresD);
+                                }
+                            }
+
+                            int buyQty = TradeState.ComputeFuelSafeVendorQuickBuyQty(
                                 askRow,
                                 slug,
                                 baseTarget,
                                 isQuestGood && suggestedShopQty > 0,
+                                vendorFuelReserveMinor,
                                 out bool isTopUp,
-                                out bool capacityFull);
+                                out bool capacityFull,
+                                out bool fuelReserveApplied);
                             if (buyQty <= 0 || capacityFull) continue;
 
                             long unitMinor = askRow.UnitPriceMinor > 0
@@ -3159,10 +3204,13 @@ namespace TacSim.Core
                                 ? $"{(unitMinor * (long)buyQty / 100.0):0.00}cr"
                                 : askRow.UnitPriceText;
                             string itemLbl = (askRow.ItemName ?? slug).ToUpperInvariant();
-                            string tag = isQuestGood ? "[QUEST BUY] " : (isTopUp ? "[TOP UP] +" : "[BUY] ");
+                            string tag = routeBoosted
+                                ? "[QUEST + ROUTE] "
+                                : (isQuestGood ? "[QUEST BUY] " : (isTopUp ? "[TOP UP] +" : "[BUY] "));
+                            string reserveTag = fuelReserveApplied ? " · fuel reserved" : string.Empty;
                             var capturedAsk = askRow;
                             int capturedBuyQty = buyQty;
-                            topics.Add(($"{tag}{capturedBuyQty} {itemLbl} ({totalCostTxt})", () =>
+                            topics.Add(($"{tag}{capturedBuyQty} {itemLbl}{reserveTag} ({totalCostTxt})", () =>
                             {
                                 HandleMarketBuyRequested(capturedAsk, capturedBuyQty, maxFit: false);
                             }));
@@ -3620,16 +3668,21 @@ namespace TacSim.Core
         private static MarketListingRow FindBestVendorBidListing(List<MarketListingRow> listings, string goodSlug)
         {
             if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
-            string want = goodSlug.Trim().ToLowerInvariant();
+            string want = TacSimTradeAndShipState.CanonicalGoodSlug(goodSlug);
+            if (string.IsNullOrEmpty(want)) return null;
             MarketListingRow best = null;
             for (int i = 0; i < listings.Count; i++)
             {
                 var row = listings[i];
-                if (row == null || !row.IsWantedBid || row.Quantity <= 0) continue;
-                string code = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                if (code.Contains(":")) code = code.Substring(code.LastIndexOf(':') + 1);
-                if (!string.Equals(code, want, StringComparison.OrdinalIgnoreCase)) continue;
-                if (best == null || row.UnitPriceMinor > best.UnitPriceMinor)
+                if (row == null || !row.IsWantedBid || !row.IsFunded || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                    continue;
+                string code = TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(code))
+                    code = TacSimTradeAndShipState.CanonicalGoodSlug(row.ItemName);
+                if (!string.Equals(code, want, StringComparison.Ordinal)) continue;
+                if (best == null ||
+                    row.UnitPriceMinor > best.UnitPriceMinor ||
+                    (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
                     best = row;
             }
             return best;
@@ -3638,16 +3691,21 @@ namespace TacSim.Core
         private static MarketListingRow FindBestVendorAskListing(List<MarketListingRow> listings, string goodSlug, string npcName)
         {
             if (listings == null || string.IsNullOrWhiteSpace(goodSlug)) return null;
-            string want = goodSlug.Trim().ToLowerInvariant();
+            string want = TacSimTradeAndShipState.CanonicalGoodSlug(goodSlug);
+            if (string.IsNullOrEmpty(want)) return null;
             MarketListingRow best = null;
             for (int i = 0; i < listings.Count; i++)
             {
                 var row = listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
-                string code = (row.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
-                if (code.Contains(":")) code = code.Substring(code.LastIndexOf(':') + 1);
-                if (!string.Equals(code, want, StringComparison.OrdinalIgnoreCase)) continue;
-                if (best == null || row.UnitPriceMinor < best.UnitPriceMinor)
+                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                    continue;
+                string code = TacSimTradeAndShipState.CanonicalGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(code))
+                    code = TacSimTradeAndShipState.CanonicalGoodSlug(row.ItemName);
+                if (!string.Equals(code, want, StringComparison.Ordinal)) continue;
+                if (best == null ||
+                    row.UnitPriceMinor < best.UnitPriceMinor ||
+                    (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
                     best = row;
             }
             return best;

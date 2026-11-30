@@ -524,6 +524,8 @@ namespace TacSim.World
             return found;
         }
 
+        public static string CanonicalGoodSlug(string raw) => CanonicalCargoGoodSlug(raw);
+
         private static string CanonicalCargoGoodSlug(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
@@ -1390,6 +1392,48 @@ namespace TacSim.World
             {
                 int affordable = (int)Math.Min(int.MaxValue, CreditsMinor / unitMinor);
                 qty = Mathf.Min(qty, affordable);
+            }
+            return Mathf.Max(0, qty);
+        }
+
+        /// <summary>
+        /// Wave 175: Computes a fuel-safe 1-click vendor buy quantity for commercial cargo,
+        /// holding back `routeReserveMinor` credits needed for missing route fuel/provisions
+        /// so clicking Buy at a merchant never drains fuel money.
+        /// </summary>
+        public int ComputeFuelSafeVendorQuickBuyQty(
+            MarketListingRow askRow,
+            string goodSlug,
+            int desiredQty,
+            bool isQuestTarget,
+            long routeReserveMinor,
+            out bool isTopUp,
+            out bool capacityFull,
+            out bool fuelReserveApplied)
+        {
+            fuelReserveApplied = false;
+            int qty = ComputeSmartQuickBuyQty(askRow, goodSlug, desiredQty, isQuestTarget, out isTopUp, out capacityFull);
+            if (qty <= 0 || capacityFull || askRow == null)
+                return qty;
+
+            string slug = CanonicalCargoGoodSlug(goodSlug);
+            if (string.IsNullOrEmpty(slug))
+                slug = CanonicalCargoGoodSlug(askRow.GoodCode);
+            if (slug == "propellant" || slug == "provisions" || CreditsMinor <= 0 || routeReserveMinor <= 0)
+                return qty;
+
+            long unitMinor = askRow.UnitPriceMinor > 0
+                ? askRow.UnitPriceMinor
+                : (long)Math.Round(askRow.UnitPriceMajor * 100m);
+            if (unitMinor <= 0)
+                return qty;
+
+            long spendable = Math.Max(0L, CreditsMinor - routeReserveMinor);
+            if (!isQuestTarget || spendable >= unitMinor)
+            {
+                fuelReserveApplied = true;
+                int fuelSafeAfford = (int)Math.Min(int.MaxValue, spendable / unitMinor);
+                qty = Mathf.Min(qty, Mathf.Max(0, fuelSafeAfford));
             }
             return Mathf.Max(0, qty);
         }

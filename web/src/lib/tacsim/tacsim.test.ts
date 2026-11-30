@@ -55,6 +55,7 @@ import {
   computeProfitableCorridorLoad,
   computeRouteSupplyTopUps,
   computeSellableCargoOffers,
+  computeVendorQuickBuyPlan,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
@@ -63,6 +64,8 @@ import {
   formatRealTransitDuration,
   getCorridorMarginHint,
   parseGoodsJson,
+  pickBestFundedVendorBid,
+  pickCheapestVendorAsk,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
   supportsKirkwoodViaOption,
@@ -6435,6 +6438,318 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.queryByRole("status", { name: "route supply top-up" })).toBeNull();
+    deck.unmount();
+  });
+
+  it("Wave 175: route-aware Step 2 vendor quick-buy, fuel-safe commercial cargo buy, and funded highest-bid vendor sell", async () => {
+    const goodsById = parseGoodsJson(readRepoContent("market/goods.json"));
+    const routes = [
+      {
+        venue: "stickney",
+        body: "phobos",
+        to: "Stickney Yards",
+        loaded: { burn_t: 50, crew_days: 5 },
+        empty: { burn_t: 45, crew_days: 5 },
+      },
+    ];
+    const asks = [
+      {
+        listingId: 41,
+        side: "ask" as const,
+        goodId: "propellant",
+        itemName: "Reaction Mass",
+        vendorName: "Pricy Depot",
+        venue: "ceres",
+        quantity: 200,
+        unit: "t",
+        unitPriceMinor: 6000,
+        unitPriceText: "60.00cr",
+        funded: true,
+      },
+      {
+        listingId: 42,
+        side: "ask" as const,
+        goodId: "propellant",
+        itemName: "Reaction Mass",
+        vendorName: "Occator Depot",
+        venue: "ceres",
+        quantity: 200,
+        unit: "t",
+        unitPriceMinor: 4000,
+        unitPriceText: "40.00cr",
+        funded: true,
+      },
+      {
+        listingId: 201,
+        side: "ask" as const,
+        goodId: "metals",
+        itemName: "Metals",
+        vendorName: "Freeport Exchange",
+        venue: "ceres",
+        quantity: 80,
+        unit: "t",
+        unitPriceMinor: 20000,
+        unitPriceText: "200.00cr",
+        funded: true,
+      },
+    ];
+    const bids = [
+      {
+        listingId: 500,
+        side: "bid" as const,
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Broke Broker",
+        venue: "stickney",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 35000,
+        unitPriceText: "350.00cr",
+        funded: false,
+      },
+      {
+        listingId: 501,
+        side: "bid" as const,
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Kasei Metals",
+        venue: "stickney",
+        quantity: 60,
+        unit: "t",
+        unitPriceMinor: 28000,
+        unitPriceText: "280.00cr",
+        funded: true,
+      },
+      {
+        listingId: 502,
+        side: "bid" as const,
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Lowball",
+        venue: "stickney",
+        quantity: 60,
+        unit: "t",
+        unitPriceMinor: 25000,
+        unitPriceText: "250.00cr",
+        funded: true,
+      },
+    ];
+    const stowageLowFuel = {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+
+    // 1. Pure helpers: cheapest ask, funded highest bid, Step 2 route-boosted propellant, and fuel-safe cargo
+    expect(pickCheapestVendorAsk(asks, "propellant")?.listingId).toBe(42);
+    const bestBid = pickBestFundedVendorBid(bids, {
+      ...stowageLowFuel,
+      cargoKg: 30_000,
+      cargoLines: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, unit: "t", massKg: 30_000 }],
+    });
+    expect(bestBid?.bid.listingId).toBe(501);
+    expect(bestBid?.qty).toBe(30);
+
+    const fuelBoost = computeVendorQuickBuyPlan({
+      ask: asks[1]!,
+      slug: "propellant",
+      isQuestTarget: true,
+      questTargetQty: 10,
+      routes,
+      targetPort: "stickney",
+      asks,
+      goodsById,
+      stowage: stowageLowFuel,
+      creditsMinor: 560_000,
+    });
+    expect(fuelBoost.routeBoosted).toBe(true);
+    expect(fuelBoost.qty).toBe(40);
+    expect(fuelBoost.buttonLabel).toBe("Top Up +40 Reaction Mass · Route-Ready (1600.00cr)");
+
+    const fuelSafeCargo = computeVendorQuickBuyPlan({
+      ask: asks[2]!,
+      slug: "metals",
+      isQuestTarget: false,
+      questTargetQty: 0,
+      routes,
+      targetPort: "stickney",
+      asks,
+      goodsById,
+      stowage: stowageLowFuel,
+      creditsMinor: 560_000,
+    });
+    expect(fuelSafeCargo.qty).toBe(20);
+    expect(fuelSafeCargo.reservedFuelMinor).toBe(160_000);
+    expect(fuelSafeCargo.buttonLabel).toBe("Buy 20 Metals · fuel reserved (4000.00cr)");
+
+    // 2. Rendered NPC Vendor modal: Rosalind boosts Step 2 fuel, Margit reserves fuel credits, Jonas sells to funded bid #501
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_02_fuel_and_provisions",
+          title: "Fuel & Provisions",
+          checkpoints: [
+            {
+              id: "buy_propellant",
+              title: "Buy 10 tonnes of propellant",
+              instructions: "Buy 10 propellant from Rosalind or the Exchange.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 560_000,
+      listings: [
+        { id: 41, side: "ask", good: "propellant", good_label: "Reaction Mass", vendor_name: "Pricy Depot", available_qty: 200, unit_price_minor: 6000, price_text: "60.00cr", funded: true },
+        { id: 42, side: "ask", good: "propellant", good_label: "Reaction Mass", vendor_name: "Occator Depot", available_qty: 200, unit_price_minor: 4000, price_text: "40.00cr", funded: true },
+        { id: 201, side: "ask", good: "metals", good_label: "Metals", vendor_name: "Freeport Exchange", available_qty: 80, unit_price_minor: 20000, price_text: "200.00cr", funded: true },
+      ],
+      ship: {
+        hull_id: "#95",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.openNpcModal({
+      id: "npc.rosalind",
+      name: "Rosalind Qureshi-Mbeki",
+      bio: "Occator Water & Propellant desk.",
+      isNpc: true,
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    const rosalindBefore = socket.sent.length;
+    const rosalindBtn = screen.getByRole("button", { name: /Top Up \+40 Reaction Mass · Route-Ready \(1600\.00cr\)/i });
+    await fireEvent.click(rosalindBtn);
+    await tick();
+    expect(socket.sent.slice(rosalindBefore).some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+
+    // Clear quest -> Margit reserves 1600cr for fuel and offers Buy 20 Metals · fuel reserved (4000.00cr)
+    app.quests.applyFrame({ schema: 1, active: [], available: [], completed: [] });
+    app.tacsim.openNpcModal({
+      id: "npc.margit",
+      name: "Margit Søndergaard",
+      bio: "Metals consignment factor.",
+      isNpc: true,
+    });
+    await tick();
+
+    const margitBefore = socket.sent.length;
+    const margitBtn = screen.getByRole("button", { name: /Buy 20 Metals · fuel reserved \(4000\.00cr\)/i });
+    await fireEvent.click(margitBtn);
+    await tick();
+    expect(socket.sent.slice(margitBefore).some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
+
+    // Stickney arrival -> Jonas skips unfunded bid #500 and sells to funded bid #501
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "stickney",
+      venue_label: "Stickney Yards",
+      balance_minor: 500_000,
+      listings: [
+        { id: 500, side: "bid", good: "metals", good_label: "Metal Concentrate", vendor_name: "Broke Broker", available_qty: 50, unit_price_minor: 35000, price_text: "350.00cr", funded: false },
+        { id: 501, side: "bid", good: "metals", good_label: "Metal Concentrate", vendor_name: "Kasei Metals", available_qty: 60, unit_price_minor: 28000, price_text: "280.00cr", funded: true },
+      ],
+      ship: {
+        hull_id: "#95",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "stickney",
+        stowage: {
+          cargo_kg: 30_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 36_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 50_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [{ good: "metal_concentrate", label: "Metal Concentrate", qty: 30, unit: "t", mass_kg: 30_000 }],
+        },
+      },
+    });
+    app.tacsim.openNpcModal({
+      id: "npc.jonas",
+      name: "Jonas Achterberg-Nkemelu",
+      bio: "Kasei Receiving.",
+      isNpc: true,
+    });
+    await tick();
+
+    const jonasBefore = socket.sent.length;
+    const sellBtn = screen.getByRole("button", { name: /Sell 30 Metal Concentrate \(\+8400\.00cr\)/i });
+    await fireEvent.click(sellBtn);
+    await tick();
+    expect(socket.sent.slice(jonasBefore).some((raw) => raw.includes("+market/sell 501=30"))).toBe(true);
     deck.unmount();
   });
 });

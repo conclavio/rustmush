@@ -24343,5 +24343,153 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave175_RouteAwareVendorQuickBuyFuelSafeCargoAndFundedBidSell()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave175Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.OnCommandDispatched += emitted.Add;
+
+                // 1. Live sky.chart route Ceres -> Stickney requires 50t fuel, 5d stores
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+
+                // 2. Active Step 2 quest asks for only 10t propellant, tank has 10t, Stickney route needs 50t ->
+                //    Rosalind modal must boost to [QUEST + ROUTE] 40 REACTION MASS from cheapest ask (#42 @ 40cr)!
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_02_fuel_and_provisions"",
+                        ""title"": ""Fuel & Provisions"",
+                        ""checkpoints"": [{
+                            ""id"": ""buy_propellant"",
+                            ""title"": ""Buy 10 tonnes of propellant"",
+                            ""instructions"": ""Buy 10 propellant from Rosalind or the Exchange."",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""5600.00cr"",
+                    ""credits_minor"": 560000,
+                    ""listings"": [
+                        { ""id"": 41, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Pricy Depot"", ""available_qty"": 200, ""unit_price_minor"": 6000, ""price_text"": ""60.00cr"", ""funded"": true },
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator Depot"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#95"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 0, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                var openNpcMethod = typeof(TacSim.Core.TacSimGameCoordinator).GetMethod(
+                    "OpenNpcConversationModal",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.IsNotNull(openNpcMethod);
+
+                void OpenVendorModal(string actorId, string npcName)
+                {
+                    var go = new UnityEngine.GameObject("NpcMock_" + actorId);
+                    go.transform.SetParent(rootGo.transform, false);
+                    var wi = go.AddComponent<TacSim.World.WorldInteractable>();
+                    wi.kind = TacSim.World.InteractableKind.NpcActor;
+                    wi.actorId = actorId;
+                    wi.commandOrKey = npcName;
+                    wi.promptTitle = "Talk to " + npcName;
+                    openNpcMethod.Invoke(coord, new object[] { wi });
+                }
+
+                OpenVendorModal("#31", "Rosalind Qureshi-Mbeki");
+                Assert.IsTrue(
+                    coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"),
+                    "Rosalind must boost Step 2 10t fuel quest to cover the 50t Stickney route (+40t)");
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
+
+                // 3. No active quest: talking to Margit with 10/50t fuel (1600cr fuel reserve) & 5600cr liquid
+                //    must hold back 1600cr for fuel -> offers [BUY] 20 METALS · fuel reserved (4000.00cr)!
+                emitted.Clear();
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                OpenVendorModal("#32", "Margit Søndergaard");
+                Assert.IsTrue(
+                    coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"),
+                    "Margit commercial cargo quick-buy must reserve 1600cr for missing route fuel");
+                CollectionAssert.AreEqual(new[] { "+market/buy #201=20 go max=400000" }, emitted);
+
+                // 4. Vendor quick-sell at Stickney skips unfunded higher bid (#500) and picks highest funded bid (#501)
+                emitted.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""stickney"",
+                    ""balance_text"": ""5000.00cr"",
+                    ""credits_minor"": 500000,
+                    ""listings"": [
+                        { ""id"": 500, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Broke Broker"", ""available_qty"": 50, ""unit_price_minor"": 35000, ""price_text"": ""350.00cr"", ""funded"": false },
+                        { ""id"": 501, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Kasei Metals"", ""available_qty"": 60, ""unit_price_minor"": 28000, ""price_text"": ""280.00cr"", ""funded"": true },
+                        { ""id"": 502, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Lowball"", ""available_qty"": 60, ""unit_price_minor"": 25000, ""price_text"": ""250.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#95"", ""docked"": true, ""port"": ""stickney"",
+                        ""stowage"": {
+                            ""cargo_kg"": 30000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 36000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metal_concentrate"", ""label"": ""Metal Concentrate"", ""qty"": 30 }
+                            ]
+                        }
+                    }
+                }"));
+                OpenVendorModal("#44", "Jonas Achterberg-Nkemelu");
+                Assert.IsTrue(
+                    coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"),
+                    "Vendor quick-sell must skip unfunded higher bid #500 and select funded 280cr bid #501");
+                CollectionAssert.AreEqual(new[] { "+market/sell 501=30" }, emitted);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
