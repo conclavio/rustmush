@@ -24972,5 +24972,87 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave182_GroundChartPassageBurnGuardRealHopEtaAndUndock()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave182Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.GroundChart.OnCommandRequested += emitted.Add;
+
+                coord.Hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres: metals"",
+                    ""width"": 56, ""height"": 28, ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"", ""name"": ""Ceres"", ""family"": ""metals"", ""family_word"": ""metals"",
+                        ""families"": [""metals"", ""volatiles"", ""carbon"", ""strategic""],
+                        ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10500, ""lon_mdeg"": 316200, ""tenure"": ""16 open"", ""passage"": ""passage 6 h 0 min at this load, burn 12 t"", ""here"": false, ""best_line"": ""Your readings: none."" },
+                            { ""letter"": ""C"", ""site"": ""Freeport Commons"", ""venue"": ""commons"", ""lat_mdeg"": 20300, ""lon_mdeg"": 240400, ""tenure"": ""16 commons"", ""passage"": """", ""here"": true, ""best_line"": ""Your readings: none."" }
+                        ]
+                    }
+                }"));
+
+                // 1. Ship has 5t fuel against Ahuna's 12t passage burn -> amber Low Fuel — Undock & dossier deficit + ~15m real ETA
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#102"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 5000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.Hud.GroundChart.SelectSite("ahuna", "A");
+
+                Assert.IsTrue(coord.Hud.GroundChart.IsSelectedSiteLowSupplies);
+                Assert.AreEqual("Low Fuel — Undock", coord.Hud.GroundChart.UndockSiteLabelSnapshot);
+                Assert.Greater(coord.Hud.GroundChart.UndockSiteColorSnapshot.r, coord.Hud.GroundChart.UndockSiteColorSnapshot.g);
+                StringAssert.Contains("~15m real", coord.Hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("Check Supplies:", coord.Hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("Low fuel 5/12t (+7t)", coord.Hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("Fuel 5/80t · Stores 10d", coord.Hud.GroundChart.DossierTextSnapshot);
+
+                coord.Hud.GroundChart.DispatchUndockToSite();
+                CollectionAssert.AreEqual(new[] { "+ship/undock ahuna" }, emitted);
+
+                // 2. Refueling to 20t auto-refreshes dossier & Undock button via HandleTradeStateChanged
+                emitted.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#102"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 20000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                Assert.IsFalse(coord.Hud.GroundChart.IsSelectedSiteLowSupplies);
+                Assert.AreEqual("Undock to Site", coord.Hud.GroundChart.UndockSiteLabelSnapshot);
+                Assert.Greater(coord.Hud.GroundChart.UndockSiteColorSnapshot.g, coord.Hud.GroundChart.UndockSiteColorSnapshot.r);
+                StringAssert.Contains("Ready to Hop:", coord.Hud.GroundChart.DossierTextSnapshot);
+                StringAssert.Contains("burn 12t", coord.Hud.GroundChart.DossierTextSnapshot);
+
+                // 3. Selecting the site where the hull is already settled disables Undock dispatch and shows At Site
+                coord.Hud.GroundChart.SelectSite("commons", "C");
+                Assert.IsFalse(coord.Hud.GroundChart.IsSelectedSiteLowSupplies);
+                Assert.AreEqual("At Site", coord.Hud.GroundChart.UndockSiteLabelSnapshot);
+                StringAssert.Contains("Settled at this site", coord.Hud.GroundChart.DossierTextSnapshot);
+                coord.Hud.GroundChart.DispatchUndockToSite();
+                Assert.AreEqual(0, emitted.Count, "Undock must not dispatch for a site where the hull is already settled");
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -15,6 +15,7 @@
     groundPoint,
     groundPrintRows,
     icNow,
+    parseGroundPassage,
     placedRows,
     rigPrefill,
     siteCellOf,
@@ -224,6 +225,44 @@
       }
     }
     return [...direct, ...recommended, ...rest];
+  });
+
+  const groundShipPreflight = $derived.by(() => {
+    if (q.mode !== "ground" || !groundBlock || !liveStowage) return null;
+    const targetSite =
+      recommendedQuestSite ??
+      orderedGroundSites.find((s) => !s.here && Boolean(parseGroundPassage(s.passage))) ??
+      orderedGroundSites.find((s) => !s.here) ??
+      null;
+    const telemetry = targetSite ? parseGroundPassage(targetSite.passage) : null;
+    const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000);
+    const tankMaxT = Math.round(Math.max(0, liveStowage.propellantMaxKg ?? 0) / 1000);
+    const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
+    const cargoT = Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000);
+    const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
+    const needFuelT = Math.max(1, telemetry?.burnTonnes ?? 1);
+    const lowFuel = haveFuelT < needFuelT;
+    const lowStores = haveStoresD < 1;
+    const settledPad = Boolean(app.tacsim?.ambient?.settledPad);
+    const aboardDocked = Boolean(
+      app.tacsim?.isAboardShip && app.tacsim?.ambient?.docked && !settledPad,
+    );
+    return {
+      targetSite,
+      telemetry,
+      haveFuelT,
+      tankMaxT,
+      haveStoresD,
+      cargoT,
+      cargoMaxT,
+      needFuelT,
+      needFuelAdd: Math.max(0, needFuelT - haveFuelT),
+      lowFuel,
+      lowStores,
+      ready: !lowFuel && !lowStores,
+      settledPad,
+      aboardDocked,
+    };
   });
 
   function selectQuestWash(): void {
@@ -458,6 +497,59 @@
       {#if !ground || !groundBlock}
         <p class="muted pad">{ground?.grid.title || "No ground chart yet: r asks the server."}</p>
       {:else}
+        {#if groundShipPreflight}
+          <div
+            class="ground-ship-bar"
+            class:warn={!groundShipPreflight.ready}
+            class:ready={groundShipPreflight.ready}
+            role="status"
+            aria-label="ground chart ship readiness"
+          >
+            <div class="gsb-copy">
+              <span class="gsb-badge">{groundShipPreflight.ready ? "Ready to Hop" : "Check Supplies"}</span>
+              <span class="gsb-vitals">
+                Fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.tankMaxT > 0}/{groundShipPreflight.tankMaxT}{/if}t · Stores {groundShipPreflight.haveStoresD}d · Hold {groundShipPreflight.cargoT}{#if groundShipPreflight.cargoMaxT > 0}/{groundShipPreflight.cargoMaxT}{/if}t
+              </span>
+              {#if groundShipPreflight.targetSite}
+                <span class="gsb-target">
+                  → <strong>{groundShipPreflight.targetSite.site}</strong>:{" "}
+                  {#if !groundShipPreflight.ready}
+                    {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
+                  {:else}
+                    burn {groundShipPreflight.needFuelT}t{#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}
+                  {/if}
+                </span>
+              {/if}
+            </div>
+            <div class="gsb-btns">
+              {#if !groundShipPreflight.ready && !groundShipPreflight.settledPad}
+                <button
+                  type="button"
+                  class="gsb-btn warn"
+                  onclick={() => prefill(groundShipPreflight.aboardDocked ? "+ship/leave" : "+market/list")}
+                >
+                  {groundShipPreflight.aboardDocked ? "Step Ashore (Refuel)" : "Restock Supplies"}
+                </button>
+              {/if}
+              {#if groundShipPreflight.targetSite}
+                <button
+                  type="button"
+                  class="gsb-btn"
+                  class:warn={!groundShipPreflight.ready}
+                  class:ready={groundShipPreflight.ready}
+                  title={`Prefill +ship/undock ${groundShipPreflight.targetSite.venue}`}
+                  onclick={() => prefill(`+ship/undock ${groundShipPreflight.targetSite!.venue}`)}
+                >
+                  {#if !groundShipPreflight.ready}
+                    {groundShipPreflight.lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock"}
+                  {:else}
+                    Undock: {groundShipPreflight.targetSite.site}
+                  {/if}
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
         <h2>{ground.grid.title}</h2>
         {#if flat}
           <pre class="flat" aria-label="the flat ground chart">{flatRows.join("\n")}</pre>
@@ -577,6 +669,14 @@
         <ul>
           {#each orderedGroundSites as s (s.letter)}
             {@const isQuestSite = isHighlightedQuestSite(s)}
+            {@const siteTel = parseGroundPassage(s.passage)}
+            {@const siteLowFuel = Boolean(
+              !s.here &&
+                liveStowage &&
+                siteTel &&
+                siteTel.burnTonnes > 0 &&
+                Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) < siteTel.burnTonnes,
+            )}
             <li>
               <button
                 type="button"
@@ -586,7 +686,22 @@
               >
                 {#if isQuestSite}<span class="qm-badge">[QUEST]</span>{" "}{/if}{s.letter} {s.site}{s.passage ? `: ${s.passage}` : ""}
               </button>
-              <div class="sub">{s.best_line}</div>
+              <div class="sub site-sub-row">
+                <span>
+                  {s.best_line}{#if siteTel?.realEta}{" "}· {siteTel.realEta}{/if}{#if siteLowFuel}{" "}· <span class="site-low-fuel">Low fuel ({Math.floor(Math.max(0, liveStowage?.propellantKg ?? 0) / 1000)}/{siteTel?.burnTonnes}t)</span>{/if}
+                </span>
+                {#if !s.here && s.venue}
+                  <button
+                    type="button"
+                    class="site-undock-btn"
+                    class:warn={siteLowFuel}
+                    title={`Prefill +ship/undock ${s.venue}`}
+                    onclick={() => prefill(`+ship/undock ${s.venue}`)}
+                  >
+                    {siteLowFuel ? "Low Fuel" : "Undock"}
+                  </button>
+                {/if}
+              </div>
             </li>
           {/each}
         </ul>
@@ -864,5 +979,99 @@
   }
   .qm-prep-btn:hover {
     background: rgba(132, 96, 20, 0.85);
+  }
+  .ground-ship-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.65rem;
+    margin-bottom: 0.45rem;
+    padding: 0.35rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.5);
+    background: rgba(10, 34, 30, 0.72);
+    color: #dcfce7;
+    font-family: var(--mono, monospace);
+    font-size: 0.74rem;
+  }
+  .ground-ship-bar.warn {
+    border-color: rgba(251, 191, 36, 0.6);
+    background: rgba(46, 28, 8, 0.78);
+    color: #fef3c7;
+  }
+  .gsb-copy {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+  .gsb-badge {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.06rem 0.4rem;
+    border-radius: 4px;
+    color: #052e16;
+    background: #34d399;
+  }
+  .ground-ship-bar.warn .gsb-badge {
+    color: #451a03;
+    background: #fbbf24;
+  }
+  .gsb-vitals {
+    color: #bae6fd;
+  }
+  .gsb-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex: none;
+  }
+  .gsb-btn {
+    padding: 0.14rem 0.52rem;
+    border-radius: 4px;
+    border: 1px solid #34d399;
+    background: #0d6e4c;
+    color: #e6fff5;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .gsb-btn.warn {
+    border-color: #fbbf24;
+    background: #78350f;
+    color: #fef3c7;
+  }
+  .site-sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+  }
+  .site-low-fuel {
+    color: #fbbf24;
+    font-weight: 700;
+  }
+  .site-undock-btn {
+    padding: 0.08rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    background: rgba(13, 110, 76, 0.5);
+    color: #dcfce7;
+    font: inherit;
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
+    flex: none;
+  }
+  .site-undock-btn.warn {
+    border-color: rgba(251, 191, 36, 0.65);
+    background: rgba(120, 53, 15, 0.65);
+    color: #fef3c7;
   }
 </style>
