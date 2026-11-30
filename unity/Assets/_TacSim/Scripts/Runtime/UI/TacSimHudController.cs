@@ -894,6 +894,7 @@ namespace TacSim.UI
             QuestJournal?.BindSolarMap(SolarMap);
             OpsDirectory?.BindQuestJournal(QuestJournal);
             CharacterSheet?.BindQuestJournal(QuestJournal);
+            CharacterSheet?.BindSolarMap(SolarMap);
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 _lastListingsSignature = null;
