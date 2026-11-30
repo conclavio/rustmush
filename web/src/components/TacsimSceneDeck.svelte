@@ -39,7 +39,7 @@
     formatMountMeta,
     formatMountStateLabel,
   } from "$lib/tacsim/space-fire";
-  import { formatVoyageRealCountdown } from "$lib/tacsim/trade";
+  import { classifyFlipBurnPhase, formatVoyageRealCountdown } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
@@ -420,9 +420,10 @@
   const isDepartingStation = $derived(
     app.tacsim.departureStartedAtMs !== null && nowMs - app.tacsim.departureStartedAtMs < 10_500,
   );
-  const isFinalApproach = $derived(
-    !isDepartingStation && activeVoyage !== null && (activeVoyage.progressPermille ?? 0) >= 900,
+  const voyageFlipPhase = $derived(
+    classifyFlipBurnPhase(isDepartingStation, (activeVoyage?.progressPermille ?? 0) / 1000),
   );
+  const isFinalApproach = $derived(voyageFlipPhase.phase === "approach");
   const showOrbitalCruise3D = $derived(
     app.tacsim.isAboardShip && app.tacsim.orbitalCruiseView && !dockingActive,
   );
@@ -816,7 +817,7 @@
         <div class="visor-bar">
           <span class="visor-title">
             {#if isUnderWay && activeVoyage}
-              Bridge Visor · → {activeVoyage.destination} ({liveVoyageEtaText})
+              Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText})
             {:else}
               Bridge Flight Deck · Docked
             {/if}
@@ -1084,13 +1085,19 @@
         {#if showOrbitalCruise3D}
           <div class="orbital-transit-hud" role="status" aria-label="orbital transit view">
             <div class="ot-left">
-              <span
-                class="ot-badge"
-                class:departing={isDepartingStation}
-                class:approaching={isFinalApproach}
-              >
-                {#if isDepartingStation}Clearing station{:else if isFinalApproach}Final approach{:else}Orbital cruise{/if}
-              </span>
+              <div class="ot-badge-row">
+                <span
+                  class="ot-badge"
+                  class:departing={voyageFlipPhase.phase === "departing"}
+                  class:flip={voyageFlipPhase.phase === "flip"}
+                  class:brake={voyageFlipPhase.phase === "brake"}
+                  class:approaching={voyageFlipPhase.phase === "approach"}
+                  data-phase={voyageFlipPhase.phase}
+                >
+                  {voyageFlipPhase.label}
+                </span>
+                <span class="ot-pct">{liveVoyageProgressPct}%</span>
+              </div>
               <span class="ot-route">
                 → <strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
                 {#if activeVoyage && activeVoyage.legs > 0}
@@ -1100,8 +1107,23 @@
                   <span class="ot-eta">· {liveVoyageEtaText}</span>
                 {/if}
               </span>
-              <div class="ot-progress-track">
-                <div class="ot-progress-fill" style="width: {liveVoyageProgressPct}%;"></div>
+              <div
+                class="ot-progress-track"
+                aria-label="transit flip-and-burn progress ({voyageFlipPhase.label}, {liveVoyageProgressPct}%)"
+              >
+                <div
+                  class="ot-progress-fill"
+                  class:flip={voyageFlipPhase.phase === "flip"}
+                  class:brake={voyageFlipPhase.phase === "brake"}
+                  class:approaching={voyageFlipPhase.phase === "approach"}
+                  style="width: {liveVoyageProgressPct}%;"
+                ></div>
+                <span
+                  class="ot-flip-marker"
+                  class:passed={liveVoyageProgressPct >= 50}
+                  title="50% Midpoint Flip Turnover (180° braking burn)"
+                  aria-label="50% flip turnover midpoint"
+                ></span>
               </div>
             </div>
             <div class="ot-actions">
@@ -1991,6 +2013,19 @@
     flex: 1 1 280px;
   }
 
+  .ot-badge-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .ot-pct {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #93c5fd;
+  }
+
   .ot-badge {
     align-self: flex-start;
     font-family: var(--font-mono);
@@ -2009,6 +2044,18 @@
     color: #bbf7d0;
     background: rgb(12 88 54 / 62%);
     border-color: #34d399;
+  }
+
+  .ot-badge.flip {
+    color: #fde68a;
+    background: rgb(133 77 14 / 70%);
+    border-color: #f59e0b;
+  }
+
+  .ot-badge.brake {
+    color: #fed7aa;
+    background: rgb(124 45 18 / 66%);
+    border-color: #fb923c;
   }
 
   .ot-badge.approaching {
@@ -2038,9 +2085,10 @@
   }
 
   .ot-progress-track {
+    position: relative;
     width: 100%;
     max-width: 380px;
-    height: 6px;
+    height: 7px;
     border-radius: 999px;
     background: rgb(18 36 56 / 95%);
     overflow: hidden;
@@ -2051,6 +2099,34 @@
     border-radius: 999px;
     background: linear-gradient(90deg, #22d3ee, #60a5fa);
     transition: width 0.4s ease;
+  }
+
+  .ot-progress-fill.flip {
+    background: linear-gradient(90deg, #38bdf8, #f59e0b);
+  }
+
+  .ot-progress-fill.brake {
+    background: linear-gradient(90deg, #22d3ee 0%, #f59e0b 50%, #fb923c 100%);
+  }
+
+  .ot-progress-fill.approaching {
+    background: linear-gradient(90deg, #22d3ee 0%, #fb923c 60%, #34d399 100%);
+  }
+
+  .ot-flip-marker {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    transform: translateX(-50%);
+    background: rgb(250 204 21 / 85%);
+    box-shadow: 0 0 4px rgb(250 204 21 / 75%);
+    pointer-events: none;
+  }
+
+  .ot-flip-marker.passed {
+    background: rgb(255 255 255 / 92%);
   }
 
   .ot-actions {

@@ -36,6 +36,16 @@ namespace TacSim.Space
         public string Facet = "front";       // "front" | "left" | "right" | "rear" | "top"
     }
 
+    public enum OrbitalBurnPhase
+    {
+        Idle = 0,
+        Departing = 1,
+        AccelBurn = 2,
+        FlipTurnover = 3,
+        BrakingBurn = 4,
+        FinalApproach = 5
+    }
+
     public readonly struct OrbitalRadarBlip
     {
         public readonly string Id;
@@ -164,6 +174,8 @@ namespace TacSim.Space
         public bool IsDepartureSequenceActive { get; private set; }
         public bool IsInOrbitalCruiseMode { get; private set; }
         public bool IsDestinationApproachActive { get; private set; }
+        public OrbitalBurnPhase CurrentOrbitalBurnPhase { get; private set; } = OrbitalBurnPhase.Idle;
+        public float CurrentOrbitalShipYawDeg { get; private set; }
         public float DeparturePhaseProgress01 { get; private set; }
         public bool DepartureStationVisible => _departureStationAnchor != null && _departureStationAnchor.gameObject.activeSelf;
         public bool ApproachStationVisible => _approachStationAnchor != null && _approachStationAnchor.gameObject.activeSelf;
@@ -602,6 +614,67 @@ namespace TacSim.Space
             _transitDestBeacon = beaconGo.transform;
         }
 
+        /// <summary>
+        /// Wave 169: Classifies a brachistochrone flip-and-burn corridor transit into its flight phase,
+        /// hull turnover yaw (0 deg prograde accel -> 180 deg retrograde braking burn), and drive plume scale.
+        /// </summary>
+        public static void ComputeFlipBurnTelemetry(
+            bool isDeparting,
+            float progress01,
+            out OrbitalBurnPhase phase,
+            out float yawDeg,
+            out float plumeScaleMul)
+        {
+            float p = Mathf.Clamp01(float.IsNaN(progress01) ? 0f : progress01);
+            if (isDeparting)
+            {
+                phase = OrbitalBurnPhase.Departing;
+                yawDeg = 0f;
+                plumeScaleMul = 1.28f;
+                return;
+            }
+            if (p < 0.47f)
+            {
+                phase = OrbitalBurnPhase.AccelBurn;
+                yawDeg = 0f;
+                plumeScaleMul = 0.96f;
+                return;
+            }
+            if (p < 0.53f)
+            {
+                float t = (p - 0.47f) / 0.06f;
+                float smooth = t * t * (3f - 2f * t);
+                float distFromMid = Mathf.Abs(t - 0.5f) * 2f;
+                phase = OrbitalBurnPhase.FlipTurnover;
+                yawDeg = Mathf.Round(smooth * 1800f) * 0.1f;
+                plumeScaleMul = 0.20f + distFromMid * 0.65f;
+                return;
+            }
+            if (p < FinalApproachStartProgress01)
+            {
+                phase = OrbitalBurnPhase.BrakingBurn;
+                yawDeg = 180f;
+                plumeScaleMul = 1.04f;
+                return;
+            }
+            phase = OrbitalBurnPhase.FinalApproach;
+            yawDeg = 180f;
+            plumeScaleMul = 0.58f;
+        }
+
+        public static string FormatOrbitalBurnPhaseTag(OrbitalBurnPhase phase)
+        {
+            switch (phase)
+            {
+                case OrbitalBurnPhase.Departing: return "CLEARING BERTH";
+                case OrbitalBurnPhase.AccelBurn: return "ACCEL BURN";
+                case OrbitalBurnPhase.FlipTurnover: return "FLIP TURNOVER";
+                case OrbitalBurnPhase.BrakingBurn: return "BRAKING BURN";
+                case OrbitalBurnPhase.FinalApproach: return "FINAL APPROACH";
+                default: return "ORBITAL CRUISE";
+            }
+        }
+
         public void BeginStationDepartureSequence(string originPort, string destinationPort)
         {
             DepartureOriginLabel = string.IsNullOrWhiteSpace(originPort) ? "Station" : originPort.Trim();
@@ -609,9 +682,13 @@ namespace TacSim.Space
             IsDepartureSequenceActive = true;
             IsInOrbitalCruiseMode = true;
             IsDestinationApproachActive = false;
+            CurrentOrbitalBurnPhase = OrbitalBurnPhase.Departing;
+            CurrentOrbitalShipYawDeg = 0f;
             _departureElapsedSec = 0f;
             DeparturePhaseProgress01 = 0f;
             _transitProgress01 = 0f;
+            if (PlayerShipTransform != null)
+                PlayerShipTransform.rotation = Quaternion.identity;
 
             if (_approachStationAnchor != null)
                 _approachStationAnchor.gameObject.SetActive(false);
@@ -637,6 +714,8 @@ namespace TacSim.Space
                 IsDepartureSequenceActive = false;
                 IsInOrbitalCruiseMode = false;
                 IsDestinationApproachActive = false;
+                CurrentOrbitalBurnPhase = OrbitalBurnPhase.Idle;
+                CurrentOrbitalShipYawDeg = 0f;
                 DeparturePhaseProgress01 = 0f;
                 _departureElapsedSec = 0f;
                 _transitProgress01 = 0f;
@@ -644,7 +723,10 @@ namespace TacSim.Space
                 if (_approachStationAnchor != null) _approachStationAnchor.gameObject.SetActive(false);
                 if (_transitDestBeacon != null) _transitDestBeacon.gameObject.SetActive(false);
                 if (PlayerShipTransform != null)
+                {
                     PlayerShipTransform.position = OrbitalStageOrigin;
+                    PlayerShipTransform.rotation = Quaternion.identity;
+                }
                 UpdateDrivePlume();
                 return;
             }
@@ -653,18 +735,24 @@ namespace TacSim.Space
                 TransitDestinationLabel = destinationPort.Trim();
             _transitProgress01 = Mathf.Clamp01(progress01);
             IsInOrbitalCruiseMode = true;
-            IsDestinationApproachActive = !IsDepartureSequenceActive && _transitProgress01 >= FinalApproachStartProgress01;
+            ComputeFlipBurnTelemetry(IsDepartureSequenceActive, _transitProgress01, out var phase, out float yawDeg, out _);
+            CurrentOrbitalBurnPhase = phase;
+            CurrentOrbitalShipYawDeg = yawDeg;
+            if (PlayerShipTransform != null)
+                PlayerShipTransform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+            IsDestinationApproachActive = phase == OrbitalBurnPhase.FinalApproach;
             if (!IsDepartureSequenceActive && _departureStationAnchor != null)
                 _departureStationAnchor.gameObject.SetActive(false);
             SyncDestinationApproachStationPose();
             if (_transitDestBeacon != null)
             {
                 int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
+                string phaseTag = FormatOrbitalBurnPhaseTag(phase);
                 string label = IsDepartureSequenceActive
                     ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
                     : (IsDestinationApproachActive
                         ? $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK ({pct}%)"
-                        : $"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE ({pct}%)");
+                        : $"-> {TransitDestinationLabel.ToUpperInvariant()} · {phaseTag} ({pct}%)");
                 if (_transitDestBeaconText != null)
                     _transitDestBeaconText.text = MushProtocolLiteEscape(label);
                 _transitDestBeacon.gameObject.SetActive(true);
@@ -754,6 +842,13 @@ namespace TacSim.Space
             }
             else if (IsInOrbitalCruiseMode)
             {
+                ComputeFlipBurnTelemetry(false, _transitProgress01, out var phase, out float yawDeg, out float plumeScaleMul);
+                CurrentOrbitalBurnPhase = phase;
+                CurrentOrbitalShipYawDeg = yawDeg;
+                IsDestinationApproachActive = phase == OrbitalBurnPhase.FinalApproach;
+                if (PlayerShipTransform != null)
+                    PlayerShipTransform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+
                 bool approaching = IsDestinationApproachActive;
                 if (approaching)
                 {
@@ -762,12 +857,12 @@ namespace TacSim.Space
                         _approachStationRing.Rotate(Vector3.forward, -dt * 9.5f, UnityEngine.Space.Self);
                 }
 
-                // Keep a living, subtle fusion cruise burn (softened on braking approach) & gentle deep-space parallax motion
-                float plumeScaleMul = approaching ? 0.65f : 1.0f;
+                // Keep a living brachistochrone torch burn (throttled through midpoint flip, softened on approach)
+                float pulseAmp = phase == OrbitalBurnPhase.FlipTurnover ? 0.03f : 0.08f;
                 if (_mainDrivePlume != null && ThrottlePermille <= 5f)
                 {
                     _mainDrivePlume.gameObject.SetActive(true);
-                    float pulse = (0.94f + 0.08f * Mathf.Sin(_cruisePulseClock * 4.5f)) * plumeScaleMul;
+                    float pulse = Mathf.Max(0.15f, (0.94f + pulseAmp * Mathf.Sin(_cruisePulseClock * 4.5f)) * plumeScaleMul);
                     _mainDrivePlume.localScale = new Vector3(1.55f * pulse, 3.1f * pulse, 1.55f * pulse);
                 }
                 if (_particlePlumeInstance != null && ThrottlePermille <= 5f)

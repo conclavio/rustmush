@@ -258,6 +258,8 @@ namespace TacSim.UI
         private Text _helmPrimarySummaryText;
         private GameObject _helmTransitProgressRoot;
         private RectTransform _helmTransitProgressFillRt;
+        private Image _helmTransitProgressFillImg;
+        private Image _helmTransitFlipMarkerImg;
         private Button _helmPlanPrimaryBtn;
         private Text _helmPlanPrimaryLbl;
         private Button _helmDepartPrimaryBtn;
@@ -273,6 +275,7 @@ namespace TacSim.UI
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
         public bool IsHelmArrivalHandoffVisible => _helmStepAshoreArrivalBtn != null && _helmStepAshoreArrivalBtn.gameObject.activeSelf;
         public bool IsHelmTransitProgressVisible => _helmTransitProgressRoot != null && _helmTransitProgressRoot.activeSelf;
+        public bool HasHelmTransitFlipMarker => _helmTransitFlipMarkerImg != null;
         public bool IsHelmPreflightLowFuelWarning { get; private set; }
 
         // Cold-arrival orientation welcome banner (Ceres Freeport Arrivals only, 0 active & 0 completed quests)
@@ -1137,6 +1140,9 @@ namespace TacSim.UI
             _helmTransitProgressRoot = CreatePanel(_helmPrimaryRow.transform, "TransitProgressBar", new Vector2(0f, 0.06f), new Vector2(0.53f, 0.28f), new Vector2(2f, 0f), new Vector2(-6f, 0f), new Color(0.07f, 0.14f, 0.22f, 0.95f));
             var progFill = CreatePanel(_helmTransitProgressRoot.transform, "Fill", Vector2.zero, new Vector2(0.05f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.86f, 1f, 0.95f));
             _helmTransitProgressFillRt = progFill.GetComponent<RectTransform>();
+            _helmTransitProgressFillImg = progFill.GetComponent<Image>();
+            var flipTick = CreatePanel(_helmTransitProgressRoot.transform, "FlipMidpointTick", new Vector2(0.495f, 0f), new Vector2(0.505f, 1f), Vector2.zero, Vector2.zero, new Color(1f, 0.84f, 0.22f, 0.92f));
+            _helmTransitFlipMarkerImg = flipTick.GetComponent<Image>();
             _helmTransitProgressRoot.SetActive(false);
 
             var primaryBtnStrip = CreatePanel(_helmPrimaryRow.transform, "PrimaryFlightBtns", new Vector2(0.55f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), Vector2.zero, Color.clear);
@@ -1239,18 +1245,46 @@ namespace TacSim.UI
                 IsHelmPreflightLowFuelWarning = false;
                 string dest = string.IsNullOrEmpty(trade.VoyageDestination) ? "Corridor" : trade.VoyageDestination;
                 string eta = trade.FormatCompactVoyageEta(unscaledTimeS);
-                int pct = Mathf.RoundToInt(trade.GetVoyageProgress01() * 100f);
+                float prog01 = trade.GetVoyageProgress01();
+                int pct = Mathf.RoundToInt(prog01 * 100f);
                 string legTag = trade.VoyageTotalLegs > 0 ? $"Leg {trade.VoyageLeg}/{trade.VoyageTotalLegs} · " : string.Empty;
+                SpaceFlightController.ComputeFlipBurnTelemetry(trade.IsVoyageDeparting, prog01, out var burnPhase, out _, out _);
+                string phaseTag = SpaceFlightController.FormatOrbitalBurnPhaseTag(burnPhase);
+                string phaseHex = burnPhase == OrbitalBurnPhase.Departing
+                    ? "#66EEAA"
+                    : burnPhase == OrbitalBurnPhase.FlipTurnover
+                        ? "#FFCC44"
+                        : burnPhase == OrbitalBurnPhase.BrakingBurn
+                            ? "#FF9955"
+                            : burnPhase == OrbitalBurnPhase.FinalApproach
+                                ? "#55FFAA"
+                                : "#66DDFF";
                 if (_helmPrimarySummaryText != null)
                 {
-                    _helmPrimarySummaryText.text = trade.IsVoyageDeparting
-                        ? $"<color=#66EEAA>CLEARING BERTH</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>"
-                        : $"<color=#66DDFF>UNDER WAY</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>";
+                    _helmPrimarySummaryText.text = burnPhase == OrbitalBurnPhase.Departing
+                        ? $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>"
+                        : $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>";
                 }
                 if (_helmTransitProgressFillRt != null)
                 {
-                    float frac = Mathf.Clamp(trade.GetVoyageProgress01(), 0.03f, 1f);
+                    float frac = Mathf.Clamp(prog01, 0.03f, 1f);
                     _helmTransitProgressFillRt.anchorMax = new Vector2(frac, 1f);
+                }
+                if (_helmTransitProgressFillImg != null)
+                {
+                    _helmTransitProgressFillImg.color = burnPhase == OrbitalBurnPhase.FlipTurnover
+                        ? new Color(0.98f, 0.72f, 0.16f, 0.96f)
+                        : burnPhase == OrbitalBurnPhase.BrakingBurn
+                            ? new Color(0.98f, 0.56f, 0.24f, 0.95f)
+                            : burnPhase == OrbitalBurnPhase.FinalApproach
+                                ? new Color(0.24f, 0.90f, 0.58f, 0.95f)
+                                : new Color(0.24f, 0.86f, 1f, 0.95f);
+                }
+                if (_helmTransitFlipMarkerImg != null)
+                {
+                    _helmTransitFlipMarkerImg.color = prog01 >= 0.5f
+                        ? new Color(1f, 1f, 1f, 0.92f)
+                        : new Color(1f, 0.84f, 0.22f, 0.92f);
                 }
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
