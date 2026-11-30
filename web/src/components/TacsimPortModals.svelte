@@ -2207,7 +2207,7 @@
                   <span>{dest.body}</span>
                   {#if rt}
                     <span class="dest-telemetry" class:ready={rt.ready} class:warn={!rt.ready}>
-                      {rt.realEta} · {rt.burnT}t · {rt.crewDays}d · {rt.ready ? "READY" : rt.lowFuel ? "LOW FUEL" : "LOW STORES"}
+                      {rt.realEta} · {rt.burnT}t · {rt.crewDays}d · {rt.ready ? "READY" : (rt.lowFuel ? "Low fuel" : "Low stores").toUpperCase()}
                     </span>
                   {/if}
                 </button>
