@@ -23871,5 +23871,99 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave171_FuelSafeProfitableCorridorCargoLoaderAndRefitSuppression()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave171Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                // Ensure shared EditMode scene QuestJournal starts clean regardless of earlier tests
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                // 1. Live sky.chart says Stickney needs 50t fuel, 5d stores; ship has 20t fuel (needs +30t @ 40cr = 1200cr reserve) and 5d stores.
+                //    Player has 5200.00cr liquid -> reserving 1200cr leaves 4000cr -> loads exactly 20t Metals @ 200cr (Est. +1600cr profit)!
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""5200.00cr"",
+                    ""credits_minor"": 520000,
+                    ""listings"": [
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 0, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 5, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+
+                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Fuel-safe corridor cargo loader must appear when profitable cargo fits");
+                StringAssert.Contains("[CORRIDOR CARGO]", coord.Hud.ExchangeProfitLoadTextSnapshot);
+                StringAssert.Contains("20 Metals", coord.Hud.ExchangeProfitLoadTextSnapshot);
+                StringAssert.Contains("Est. +1600cr profit", coord.Hud.ExchangeProfitLoadTextSnapshot);
+                StringAssert.Contains("reserving 1200cr for fuel/stores", coord.Hud.ExchangeProfitLoadTextSnapshot);
+                StringAssert.Contains("LOAD 20 METALS (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
+
+                Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
+                CollectionAssert.AreEqual(new[] { "+market/buy #201=20 go max=400000" }, emitted);
+
+                // 2. Step 5 Refit Dray-P suppresses [CORRIDOR CARGO] so players emptying their hold are never tempted to buy cargo
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit Your Dray into a Prospector"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_p"",
+                            ""title"": ""Refit your Dray into a Dray-P prospector"",
+                            ""instructions"": ""Empty cargo & provisions, then run +coop/refit prospector."",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.IsFalse(coord.Hud.IsExchangeProfitLoadVisible, "Corridor cargo loader must stay hidden during Step 5 refit hold-clear");
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

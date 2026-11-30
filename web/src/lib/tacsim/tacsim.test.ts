@@ -52,6 +52,7 @@ import {
   beginOneClickBuy,
   classifyFlipBurnPhase,
   computeMaxFitQuantity,
+  computeProfitableCorridorLoad,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
@@ -5641,6 +5642,173 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /File Sailing Plan \(\+ship\/plan stickney via=kirkwood\)/i }));
     await fireEvent.click(screen.getByRole("button", { name: /Clear & Undock \(\+ship\/undock stickney via=kirkwood\)/i }));
     expect(sent).toEqual(["+ship/plan stickney via=kirkwood", "+ship/undock stickney via=kirkwood"]);
+    deck.unmount();
+  });
+
+  it("Wave 171: fuel-safe profitable corridor cargo loader reserves route fuel credits and suppresses during Step 5 refit", async () => {
+    // 1. Pure calculator checks: reserves fuel credits and never strands player
+    const goods = parseGoodsJson(readRepoContent("market/goods.json"));
+    const baseStow = {
+      cargoKg: 0,
+      cargoMaxKg: 100000,
+      cargoL: 0,
+      cargoMaxL: 120000,
+      propellantKg: 20000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 5,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+      items: [],
+    };
+    const ceresAsk = {
+      listingId: 201,
+      side: "ask" as const,
+      goodId: "tacsim:metals",
+      itemName: "Metals",
+      quantity: 80,
+      unit: "t",
+      unitPriceMinor: 20000,
+      unitPriceText: "200.00cr",
+      venue: "ceres",
+      vendorName: "Freeport Exchange",
+      isPersonal: false,
+      funded: true,
+    };
+    const plan = computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 520000, 120000);
+    expect(plan).not.toBeNull();
+    expect(plan!.qty).toBe(20);
+    expect(plan!.totalCostMinor).toBe(400000);
+    expect(plan!.estProfitMinor).toBe(160000);
+    expect(plan!.destLabel).toBe("Stickney Yards");
+    expect(computeProfitableCorridorLoad("ceres", [ceresAsk], goods, baseStow, 100000, 120000)).toBeNull();
+
+    // 2. Live Exchange modal with sky_chart.json reserves 1200cr for +30t Stickney fuel and offers Load 20 Metals
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport Exchange",
+      balance_minor: 520000,
+      listings: [
+        {
+          id: 42,
+          side: "ask",
+          good: "propellant",
+          good_label: "Reaction Mass",
+          vendor_name: "Occator",
+          available_qty: 200,
+          unit_price_minor: 4000,
+          price_text: "40.00cr",
+          funded: true,
+        },
+        {
+          id: 201,
+          side: "ask",
+          good: "metals",
+          good_label: "Metals",
+          vendor_name: "Freeport Exchange",
+          available_qty: 80,
+          unit_price_minor: 20000,
+          price_text: "200.00cr",
+          funded: true,
+        },
+      ],
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100000,
+          cargo_l: 0,
+          cargo_limit_l: 120000,
+          tank_kg: 20000,
+          tank_limit_kg: 80000,
+          stores_days: 5,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.openModal("trade");
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    const profitBanner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
+    expect(profitBanner.textContent).toContain("[CORRIDOR CARGO]");
+    expect(profitBanner.textContent).toContain("20 Metals → Stickney Yards");
+    expect(profitBanner.textContent).toContain("Est. +1600cr profit");
+    expect(profitBanner.textContent).toContain("reserving 1200cr for fuel/stores");
+
+    const loadBtn = screen.getByRole("button", { name: /Load 20 Metals \(4000\.00cr\)/i });
+    await fireEvent.click(loadBtn);
+    await tick();
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
+
+    // 3. Step 5 Refit Dray-P suppresses [CORRIDOR CARGO]
+    socket.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "tacsim.quests",
+          kind: "keyframe",
+          data: {
+            schema: 1,
+            active: [
+              {
+                key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                title: "Refit Your Dray into a Prospector",
+                checkpoints: [
+                  {
+                    id: "refit_dray_p",
+                    title: "Refit Dray into Dray-P",
+                    instructions: "Empty cargo and run +coop/refit prospector.",
+                    checked: false,
+                    live_ready: false,
+                  },
+                ],
+              },
+            ],
+            available: [],
+            completed: [],
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+    await tick();
+    expect(screen.queryByRole("status", { name: "profitable corridor cargo loader" })).toBeNull();
     deck.unmount();
   });
 });

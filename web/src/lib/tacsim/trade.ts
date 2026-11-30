@@ -909,6 +909,83 @@ export function classifyFlipBurnPhase(
   };
 }
 
+export interface ProfitableCorridorLoadPlan {
+  ask: PortListingRow;
+  qty: number;
+  destLabel: string;
+  totalCostMinor: number;
+  estProfitMinor: number;
+  unitProfitCr: number;
+  reservedFuelMinor: number;
+}
+
+/**
+ * Wave 171: Computes a fuel-safe profitable corridor cargo load that fits the ship's remaining
+ * hold mass & volume while reserving credits for any missing route fuel & provisions top-up.
+ */
+export function computeProfitableCorridorLoad(
+  venue: string | null | undefined,
+  asks: readonly PortListingRow[],
+  goodsById: ReadonlyMap<string, GoodItemDef>,
+  stowage: StowageSnapshot,
+  creditsMinor: number,
+  routeReserveMinor = 0,
+): ProfitableCorridorLoadPlan | null {
+  if (!venue || asks.length === 0 || creditsMinor <= 0) return null;
+  const v = venue.trim().toLowerCase();
+  const isCeres = v.includes("ceres") || v.includes("occator") || v.includes("freeport");
+  const isStickney = v.includes("stickney") || v.includes("phobos");
+  if (!isCeres && !isStickney) return null;
+
+  const reserved = Math.max(0, Math.trunc(routeReserveMinor));
+  const spendableMinor = Math.max(0, creditsMinor - reserved);
+  if (spendableMinor <= 0) return null;
+
+  let best: ProfitableCorridorLoadPlan | null = null;
+  for (const ask of asks) {
+    if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+    const g = ask.goodId
+      .trim()
+      .toLowerCase()
+      .replace(/^tacsim:/, "")
+      .replace(/[\s-]+/g, "_");
+    let refBidMinor = 0;
+    let destLabel = "";
+    if (isCeres && (g === "metals" || g === "metal_concentrate" || g === "refined_metals")) {
+      refBidMinor = 28000;
+      destLabel = "Stickney Yards";
+    } else if (isStickney && g === "industrial_parts") {
+      refBidMinor = 60000;
+      destLabel = "Ceres Freeport";
+    } else {
+      continue;
+    }
+    const unitMarginMinor = refBidMinor - ask.unitPriceMinor;
+    if (unitMarginMinor <= 0) continue;
+
+    const fitUnits = computeRemainingFitUnits(ask, goodsById, stowage);
+    if (fitUnits === null || fitUnits <= 0) continue;
+    const affordUnits = Math.floor(spendableMinor / ask.unitPriceMinor);
+    const qty = Math.min(ask.quantity, fitUnits, affordUnits);
+    if (qty <= 0) continue;
+
+    const totalCostMinor = qty * ask.unitPriceMinor;
+    const estProfitMinor = qty * unitMarginMinor;
+    if (!best || estProfitMinor > best.estProfitMinor) {
+      best = {
+        ask,
+        qty,
+        destLabel,
+        totalCostMinor,
+        estProfitMinor,
+        unitProfitCr: Math.floor(unitMarginMinor / 100),
+        reservedFuelMinor: reserved,
+      };
+    }
+  }
+  return best;
+}
+
 export function supportsKirkwoodViaOption(
   originPort: string | null | undefined,
   destPort: string | null | undefined,

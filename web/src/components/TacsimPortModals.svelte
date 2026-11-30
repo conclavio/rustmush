@@ -43,6 +43,7 @@
   import {
     buildNpcTopics,
     computeMaxFitQuantity,
+    computeProfitableCorridorLoad,
     computeRemainingFitUnits,
     computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
@@ -558,6 +559,23 @@
       }
     }
     return out;
+  });
+
+  // Wave 171: Fuel-safe profitable corridor cargo load (reserves credits for missing route fuel/stores, suppressed during Step 5 refit)
+  const profitableCorridorLoad = $derived.by(() => {
+    if (refitHoldReadiness && questCoopAction?.kind === "refit") return null;
+    const reserveMinor = routeSupplyTopUps.reduce(
+      (sum, tu) => sum + Math.max(0, tu.ask.unitPriceMinor * tu.qty),
+      0,
+    );
+    return computeProfitableCorridorLoad(
+      trade.venueId || currentVenueId,
+      trade.asks,
+      app.tacsim.goodsById,
+      st,
+      trade.creditsMinor,
+      reserveMinor,
+    );
   });
 
   const routeTelemetryByPort = $derived.by(() => {
@@ -1087,6 +1105,31 @@
                   </button>
                 {/each}
               </div>
+            </div>
+          {/if}
+
+          {#if profitableCorridorLoad}
+            <div class="quest-banner ready" role="status" aria-label="profitable corridor cargo loader">
+              <div class="qb-text">
+                <span class="qtag">[CORRIDOR CARGO]</span>
+                <strong>
+                  {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} → {profitableCorridorLoad.destLabel}
+                </strong>
+                <span class="muted">
+                  Est. +{Math.floor(profitableCorridorLoad.estProfitMinor / 100)}cr profit (+{profitableCorridorLoad.unitProfitCr}cr/t){#if profitableCorridorLoad.reservedFuelMinor > 0}{" "}· reserving {(profitableCorridorLoad.reservedFuelMinor / 100).toFixed(0)}cr for fuel/stores{/if}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() =>
+                  app.tacsim.buyListingAtomic(
+                    profitableCorridorLoad.ask,
+                    profitableCorridorLoad.qty,
+                  )}
+              >
+                Load {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} ({(profitableCorridorLoad.totalCostMinor / 100).toFixed(2)}cr)
+              </button>
             </div>
           {/if}
 
