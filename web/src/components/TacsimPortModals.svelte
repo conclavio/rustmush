@@ -56,6 +56,7 @@
     getCorridorMarginHint,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
+    suggestUniqueHullName,
     supportsKirkwoodViaOption,
     type PortListingRow,
   } from "$lib/tacsim/trade";
@@ -643,10 +644,30 @@
     npcSayDraft = "";
   }
 
+  let hullRollSeq = 0;
+
+  function rollHullName(): void {
+    const prev = hullNameDraft.trim();
+    let next = suggestUniqueHullName(Date.now() + ++hullRollSeq * 137);
+    if (next === prev) {
+      next = suggestUniqueHullName(Date.now() + ++hullRollSeq * 271);
+    }
+    hullNameDraft = next;
+  }
+
   function submitCoopEnroll(): void {
     const chosen = hullNameDraft.trim() || app.tacsim.coopSuggestedHull;
     onCmd(`+coop/enroll ${chosen}`);
   }
+
+  const activeCharterHullName = $derived(
+    app.tacsim.ambient?.ownHullName ||
+      trade.hullName ||
+      (trade.hullId ? `Hull ${trade.hullId}` : ""),
+  );
+  const showPostEnrollCharterCard = $derived(
+    Boolean(activeCharterHullName) && questCoopAction?.kind !== "enroll",
+  );
 
   const simSlots = $derived(
     trade.simulator?.slots && trade.simulator.slots.length > 0
@@ -2571,6 +2592,66 @@
             </div>
           </div>
         {/if}
+        {#if showPostEnrollCharterCard}
+          <div class="coop-charter-card ready" role="status" aria-label="active charter hull status">
+            <div class="cc-copy">
+              <span class="cc-badge">Active Charter</span>
+              <strong>{activeCharterHullName}</strong>
+              {#if st}
+                <span class="cc-vitals">
+                  · Fuel {Math.floor(Math.max(0, st.propellantKg ?? 0) / 1000)}/{Math.round(Math.max(0, st.propellantMaxKg ?? 0) / 1000)}t · Stores {Math.max(0, Math.floor(st.provisionsCrewDays ?? 0))}d · Hold {Math.floor(Math.max(0, st.cargoKg ?? 0) / 1000)}/{Math.round(Math.max(0, st.cargoMaxKg ?? 0) / 1000)}t
+                </span>
+              {/if}
+            </div>
+            <div class="cc-btns">
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => {
+                  app.tacsim.activeModal = "trade";
+                  app.tacsim.requestPortTrade?.();
+                }}
+              >
+                Open Exchange (Fuel &amp; Cargo)
+              </button>
+              {#if !app.tacsim.isAboardShip}
+                <button
+                  type="button"
+                  class="ghost"
+                  onclick={() => {
+                    app.tacsim.closeModal();
+                    onCmd("+ship/board");
+                  }}
+                >
+                  Board Ship (+ship/board)
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  class="ghost"
+                  onclick={() => {
+                    app.tacsim.activeModal = "sailing";
+                  }}
+                >
+                  Sailing Plan
+                </button>
+              {/if}
+            </div>
+          </div>
+        {:else}
+          <div class="coop-charter-card specs" role="region" aria-label="starter dray charter specs">
+            <div class="cc-copy">
+              <span class="cc-badge">Starter Dray</span>
+              <strong>Dray Bulk Hauler</strong>
+              <span class="cc-vitals">
+                · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)
+              </span>
+            </div>
+            <div class="cc-sub">
+              0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.
+            </div>
+          </div>
+        {/if}
         <p class="prose">
           The Co-op stakes a Stickney-built Dray bulk hauler and your initial hold; it takes its lay
           from settled cargo sales until buyout. Choose a unique hull registry name:
@@ -2582,6 +2663,14 @@
             bind:value={hullNameDraft}
             placeholder="Hull registry name..."
           />
+          <button
+            type="button"
+            class="ghost"
+            aria-label="roll suggested hull name"
+            onclick={rollHullName}
+          >
+            Roll Name
+          </button>
           <button type="button" class="buybtn" onclick={submitCoopEnroll}>
             Enroll Charter Hull
           </button>
@@ -3989,5 +4078,68 @@
   .fits-hint {
     color: #7dd3fc;
     font-weight: 600;
+  }
+
+  .coop-charter-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: 7px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(12, 34, 54, 0.65);
+    color: #e0f2fe;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+
+  .coop-charter-card.ready {
+    border-color: rgba(52, 211, 153, 0.55);
+    background: rgba(10, 44, 34, 0.72);
+    color: #dcfce7;
+  }
+
+  .cc-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.42rem;
+  }
+
+  .cc-badge {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.06rem 0.42rem;
+    border-radius: 4px;
+    color: #082f49;
+    background: #38bdf8;
+  }
+
+  .coop-charter-card.ready .cc-badge {
+    color: #052e16;
+    background: #34d399;
+  }
+
+  .cc-vitals {
+    color: #bae6fd;
+  }
+
+  .coop-charter-card.ready .cc-vitals {
+    color: #a7f3d0;
+  }
+
+  .cc-sub {
+    color: var(--fg-muted);
+    font-size: 0.71rem;
+  }
+
+  .cc-btns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
   }
 </style>

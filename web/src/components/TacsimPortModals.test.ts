@@ -2931,4 +2931,61 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(app7Ready.tacsim.selectedDestination).toBe("stickney");
     r6.unmount();
   });
+
+  it("Wave 183: Co-op Charter Desk shows Starter Dray specs + Roll Name before enrolling and Active Charter next-step CTAs after", async () => {
+    const onCmd = vi.fn();
+    const quests = new QuestsStore();
+
+    // 1. First-time pilot without a hull -> Starter Dray specs card + 1-click Roll Name
+    const unenrolled = makeApp(quests, "coop");
+    (unenrolled.tacsim.ambient as unknown as { ownHullName: string | null; hullName: string | null }).ownHullName = null;
+    (unenrolled.tacsim.ambient as unknown as { ownHullName: string | null; hullName: string | null }).hullName = null;
+    const r1 = render(TacsimPortModals, { props: { app: unenrolled, onCmd } });
+
+    const specsCard = screen.getByRole("region", { name: "starter dray charter specs" });
+    expect(specsCard.textContent).toContain("Starter Dray");
+    expect(specsCard.textContent).toContain("100t cargo hold");
+    expect(specsCard.textContent).toContain("80t propellant tank");
+    expect(specsCard.textContent).toContain("1.0g torch drive");
+    expect(specsCard.textContent).toContain("~4h Ceres ↔ Stickney");
+
+    const nameInput = screen.getByRole("textbox", { name: "charter hull name" }) as HTMLInputElement;
+    const initialName = nameInput.value;
+    await fireEvent.click(screen.getByRole("button", { name: "roll suggested hull name" }));
+    expect(nameInput.value).not.toBe(initialName);
+    const rolledName = nameInput.value;
+
+    await fireEvent.click(screen.getByRole("button", { name: "Enroll Charter Hull" }));
+    expect(onCmd).toHaveBeenCalledWith(`+coop/enroll ${rolledName}`);
+    r1.unmount();
+
+    // 2. Already enrolled pilot -> Active Charter vitals strip + 1-click Open Exchange & Board Ship CTAs
+    onCmd.mockClear();
+    const enrolled = makeApp(quests, "coop", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 55_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    (enrolled.tacsim.ambient as unknown as { ownHullName: string }).ownHullName = "Drift Kestrel";
+    (enrolled.tacsim as unknown as { isAboardShip: boolean }).isAboardShip = false;
+    const r2 = render(TacsimPortModals, { props: { app: enrolled, onCmd } });
+
+    const charterCard = screen.getByRole("status", { name: "active charter hull status" });
+    expect(charterCard.textContent).toContain("Active Charter");
+    expect(charterCard.textContent).toContain("Drift Kestrel");
+    expect(charterCard.textContent).toContain("Fuel 55/80t · Stores 10d · Hold 0/100t");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Board Ship \(\+ship\/board\)/i }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/board");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Open Exchange \(Fuel & Cargo\)/i }));
+    expect(enrolled.tacsim.activeModal).toBe("trade");
+    r2.unmount();
+  });
 });

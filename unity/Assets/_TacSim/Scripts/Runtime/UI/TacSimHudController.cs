@@ -2855,7 +2855,15 @@ namespace TacSim.UI
             OnComposingChanged?.Invoke(active);
         }
 
+        public bool IsTradePanelOpen => _tradePanel != null && _tradePanel.activeSelf;
+
         public string GetModalInputValue() => _npcSayInput != null ? _npcSayInput.text.Trim() : string.Empty;
+
+        public void SetModalInputValue(string value)
+        {
+            if (_npcSayInput != null)
+                _npcSayInput.text = value ?? string.Empty;
+        }
 
         public void SubmitNpcInput()
         {

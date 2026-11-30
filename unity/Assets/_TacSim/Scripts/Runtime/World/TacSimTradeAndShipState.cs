@@ -174,6 +174,7 @@ namespace TacSim.World
         /// `+escort/post` takes exactly this word.
         /// </summary>
         public string ShipHullId { get; private set; } = string.Empty;
+        public string ShipHullName { get; private set; } = string.Empty;
 
         // Active voyage / passage ETA (hydrated from structured `port.trade` `ship.voyage` or `+ship` lines)
         public bool IsVoyageUnderWay { get; private set; }
@@ -835,6 +836,7 @@ namespace TacSim.World
             CreditsText = "— cr";
             CreditsMinor = 0;
             ShipHullId = string.Empty;
+            ShipHullName = string.Empty;
             RecentArrivalPort = string.Empty;
             ClearVoyageState();
             _clearListingsOnNextRow = false;
@@ -1122,6 +1124,7 @@ namespace TacSim.World
             bool prevActiveVoyage = HasActiveVoyage;
             string prevVoyageDest = VoyageDestination;
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
+            ShipHullName = shipObj.IsObject ? shipObj.Str("hull_name", string.Empty).Trim() : string.Empty;
             if (shipObj.IsObject && shipObj["voyage"].IsObject)
             {
                 var v = shipObj["voyage"];
