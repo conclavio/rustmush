@@ -98,7 +98,8 @@ pub mod report;
 /// 16b cut F.1: **the stock-tank reset** — doc 16 §3.3's *at every `Idle`
 /// transition each is reset to its `UnitSpec` by one `UnitMutationPlan`*.
 pub mod reset;
-/// Wave 196: **onboard ship Engineering combat simulator bay & async tournaments**.
+// Wave 196: onboard ship Engineering combat simulator bay & async tournaments
+// (documented by its own inner module doc so intra-doc links stay in `ship_sim`'s scope).
 pub mod ship_sim;
 pub mod sim;
 // 16b cut AH.1 (16c N18): the first-time hints — five fixed lines, each said

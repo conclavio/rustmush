@@ -1010,7 +1010,7 @@ pub fn show_tournament(ctx: &mut Ctx<'_>, filter: &str) -> Result<(), SimError> 
     let relay_note = engineering_hull_of(ctx.w, actor)
         .map(|(view, _)| relay_status(ctx.w, view.hull()).1)
         .unwrap_or_else(|| {
-            "OOC Simulator Centre terminal — full Co-op async leaderboard".to_owned()
+            "OOC Simulator Center terminal — full Co-op async leaderboard".to_owned()
         });
 
     let trimmed = filter.trim();
@@ -1135,7 +1135,7 @@ pub fn handle_sim(
             ctx.out.sys_to_actor(
                 ctx.actor,
                 NOTICE_CATEGORY,
-                "Onboard simulator bays keep live debrief summaries in `SIM HISTORY` and verified tournament scores in `SIM TOURNAMENT`. Full multi-gigabyte replay tapes are archived at the OOC Simulator Centre.",
+                "Onboard simulator bays keep live debrief summaries in `SIM HISTORY` and verified tournament scores in `SIM TOURNAMENT`. Full multi-gigabyte replay tapes are archived at the OOC Simulator Center.",
             );
             Ok(())
         }
