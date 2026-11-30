@@ -6752,4 +6752,198 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(socket.sent.slice(jonasBefore).some((raw) => raw.includes("+market/sell 501=30"))).toBe(true);
     deck.unmount();
   });
+
+  it("Wave 176: Bridge Flight Deck shows real ETA, Cargo payout / Hold empty, Low-Fuel Depart guard, and Arrival Payday handoff", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      tacsimMode: "ship",
+      hullId: "#96",
+      hullName: "Drift Kestrel",
+      port: "ceres",
+      docked: true,
+    };
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+      stickneyRoute.loaded.total_s = 356_451;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+
+    // 1. Low fuel (20/50t) -> Depart button switches to warn tone "Low Fuel → Stickney Yards"
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500_000,
+      listings: [],
+      ship: {
+        hull_id: "#96",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 20_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    const lowFuelDepartBtn = screen.getByRole("button", { name: /Low Fuel → Stickney Yards/i });
+    expect(lowFuelDepartBtn.getAttribute("data-tone")).toBe("warn");
+
+    // 2. Fueled (55/50t) with empty hold -> Ready pill shows real ETA + Hold empty
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#96",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    await tick();
+
+    const emptyReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
+    expect(emptyReadyPill.textContent).toContain("Ready · Fuel 55/50t · Stores 10/5d");
+    expect(emptyReadyPill.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(emptyReadyPill.textContent).toContain("Hold empty");
+    const readyDepartBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
+    expect(readyDepartBtn.getAttribute("data-tone")).toBe("ready");
+
+    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~9900cr
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#96",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 48_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30_000 },
+            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10_000 },
+          ],
+        },
+      },
+    });
+    await tick();
+
+    const loadedReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
+    expect(loadedReadyPill.textContent).toContain("Cargo ~9900cr");
+    expect(loadedReadyPill.textContent).not.toContain("Hold empty");
+
+    // 4. Transitioning under_way -> docked at Stickney suppresses outbound preflight and shows Arrival Payday handoff
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#96",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          eta_ic_days: "4.1",
+          progress_permille: 600,
+        },
+      },
+    });
+    await tick();
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#96",
+        docked: true,
+        port: "stickney",
+        voyage: null,
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 48_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 5,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30_000 },
+            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10_000 },
+          ],
+        },
+      },
+    });
+    await tick();
+
+    expect(screen.queryByRole("status", { name: "live route fuel preflight" })).toBeNull();
+    const arrivalStrip = screen.getByRole("status", { name: "voyage arrival handoff" });
+    expect(arrivalStrip.textContent).toContain("Docked at Stickney Yards");
+    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~9900cr) ashore");
+    deck.unmount();
+  });
 });

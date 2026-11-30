@@ -275,6 +275,11 @@ namespace TacSim.UI
         public bool IsHelmPrimaryFlightMode => _helmPrimaryRow != null && _helmPrimaryRow.activeSelf;
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
+        public string HelmDepartPrimaryLabelSnapshot => _helmDepartPrimaryLbl != null ? _helmDepartPrimaryLbl.text : string.Empty;
+        public Color HelmDepartPrimaryColorSnapshot =>
+            _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.GetComponent<Image>() != null
+                ? _helmDepartPrimaryBtn.GetComponent<Image>().color
+                : Color.clear;
         public bool IsHelmArrivalHandoffVisible => _helmStepAshoreArrivalBtn != null && _helmStepAshoreArrivalBtn.gameObject.activeSelf;
         public bool IsHelmResupplyAshoreVisible => _helmResupplyAshoreBtn != null && _helmResupplyAshoreBtn.gameObject.activeSelf;
         public string HelmResupplyAshoreLabelSnapshot => _helmResupplyAshoreLbl != null ? _helmResupplyAshoreLbl.text : string.Empty;
@@ -1387,7 +1392,10 @@ namespace TacSim.UI
                 {
                     if (hasRecentArrival)
                     {
-                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED AT {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort.ToUpperInvariant())}</b></color>  ·  Step ashore to trade or turn in";
+                        string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
+                            ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
+                            : "Step ashore to trade or turn in";
+                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED AT {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort.ToUpperInvariant())}</b></color>  ·  {arrivalSub}";
                     }
                     else if (trade != null && (lowFuel || lowStores))
                     {
@@ -1400,12 +1408,23 @@ namespace TacSim.UI
                     }
                     else if (trade != null && needFuelT > 0)
                     {
+                        string realEta = routePassage != null && routePassage.TotalSeconds > 0.0
+                            ? TacSimTradeAndShipState.FormatRealTransitDuration(routePassage.TotalSeconds)
+                            : string.Empty;
                         string transitNote = routePassage != null && routePassage.TotalSeconds > 0.0
-                            ? $" · ~{routePassage.TotalSeconds / 86400.0:0.0}d"
+                            ? (!string.IsNullOrEmpty(realEta)
+                                ? $" · {realEta} (~{routePassage.TotalSeconds / 86400.0:0.0}d)"
+                                : $" · ~{routePassage.TotalSeconds / 86400.0:0.0}d")
                             : string.Empty;
-                        string cargoNote = trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout)
+                        bool hasCargoPayout = trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout);
+                        bool isEmptyCorridorHold = !hasCargoPayout && trade.HoldMassTonnes <= 0 &&
+                            (string.Equals(destCode, "stickney", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(destCode, "ceres", StringComparison.OrdinalIgnoreCase)) &&
+                            !(QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var qmEmpty) && !qmEmpty.MineDone) &&
+                            !(QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(trade, out _));
+                        string cargoNote = hasCargoPayout
                             ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
-                            : string.Empty;
+                            : (isEmptyCorridorHold ? " · <color=#BBD4E6>Hold empty</color>" : string.Empty);
                         _helmPrimarySummaryText.text = $"<color=#66EEAA>READY → {destShort}</color>  ·  FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
                     }
                     else
@@ -1420,9 +1439,23 @@ namespace TacSim.UI
                 if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(IsHelmPreflightLowFuelWarning);
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
                 if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = $"PLAN: {destShort}";
-                if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(true);
+                if (_helmDepartPrimaryBtn != null)
+                {
+                    _helmDepartPrimaryBtn.gameObject.SetActive(true);
+                    var departImg = _helmDepartPrimaryBtn.GetComponent<Image>();
+                    if (departImg != null)
+                    {
+                        departImg.color = IsHelmPreflightLowFuelWarning
+                            ? new Color(0.58f, 0.34f, 0.08f)
+                            : new Color(0.14f, 0.56f, 0.34f);
+                    }
+                }
                 if (_helmDepartPrimaryLbl != null)
-                    _helmDepartPrimaryLbl.text = IsHelmPreflightLowFuelWarning ? $"LOW FUEL -> {destShort}" : $"DEPART -> {destShort}";
+                {
+                    _helmDepartPrimaryLbl.text = IsHelmPreflightLowFuelWarning
+                        ? (lowFuel ? $"Low fuel -> {destShort}".ToUpperInvariant() : $"Low stores -> {destShort}".ToUpperInvariant())
+                        : $"Depart -> {destShort}".ToUpperInvariant();
+                }
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);
             }
         }

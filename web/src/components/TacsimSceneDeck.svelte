@@ -39,7 +39,12 @@
     formatMountMeta,
     formatMountStateLabel,
   } from "$lib/tacsim/space-fire";
-  import { classifyFlipBurnPhase, formatVoyageRealCountdown } from "$lib/tacsim/trade";
+  import {
+    classifyFlipBurnPhase,
+    estimateDestinationCargoPayout,
+    formatRealTransitDuration,
+    formatVoyageRealCountdown,
+  } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
@@ -457,7 +462,7 @@
     PORT_LABELS[primaryDestPort.toLowerCase()] ?? primaryDestPort.toUpperCase(),
   );
   const liveRoutePreflight = $derived.by(() => {
-    if (isUnderWay || !liveStowage) return null;
+    if (isUnderWay || recentArrivalPort || !liveStowage) return null;
     const routes = app.chart?.frame?.chart?.routes ?? [];
     const targetLow = primaryDestPort.toLowerCase();
     const matched = routes.find(
@@ -482,6 +487,7 @@
       lowFuel,
       lowStores,
       ready: !lowFuel && !lowStores,
+      realEta: passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "",
       transitDays: passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null,
     };
   });
@@ -611,6 +617,27 @@
     const p = normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort);
     return p === "ceres" || p === "stickney";
   });
+  const bridgeCargoPayout = $derived(
+    !isUnderWay && !recentArrivalPort && liveStowage
+      ? estimateDestinationCargoPayout(primaryDestPort, liveStowage)
+      : null,
+  );
+  const arrivalCargoPayout = $derived(
+    recentArrivalPort && liveStowage
+      ? estimateDestinationCargoPayout(recentArrivalPort, liveStowage)
+      : null,
+  );
+  const isBridgeHoldEmptyForCorridor = $derived(
+    Boolean(
+      !isUnderWay &&
+        !recentArrivalPort &&
+        dockedAtStationPort &&
+        liveStowage &&
+        (liveStowage.cargoKg ?? 0) <= 0 &&
+        !bridgeCargoPayout &&
+        !questMining,
+    ),
+  );
 
   const quickActionQuestCtx = $derived.by((): QuickActionQuestContext => {
     const currentEntry =
@@ -831,7 +858,7 @@
               aria-label="live route fuel preflight"
             >
               {#if liveRoutePreflight.ready}
-                Ready · Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.transitDays} · ~{liveRoutePreflight.transitDays}d{/if}
+                Ready · Fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t · Stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{#if liveRoutePreflight.realEta}{" "}· {liveRoutePreflight.realEta}{/if}{#if liveRoutePreflight.transitDays}{" "}(~{liveRoutePreflight.transitDays}d){/if}{#if bridgeCargoPayout}{" "}· Cargo ~{Math.floor(bridgeCargoPayout.estGrossMinor / 100)}cr{:else if isBridgeHoldEmptyForCorridor}{" "}· Hold empty{/if}
               {:else}
                 {#if liveRoutePreflight.lowFuel}Low fuel {liveRoutePreflight.haveFuelT}/{liveRoutePreflight.needFuelT}t (+{liveRoutePreflight.needFuelT - liveRoutePreflight.haveFuelT}t){/if}{#if liveRoutePreflight.lowFuel && liveRoutePreflight.lowStores} · {/if}{#if liveRoutePreflight.lowStores}Low stores {liveRoutePreflight.haveStoresD}/{liveRoutePreflight.needStoresD}d{/if}
               {/if}
@@ -899,13 +926,17 @@
               <button
                 type="button"
                 class="qbtn"
-                data-tone="ready"
+                data-tone={liveRoutePreflight && !liveRoutePreflight.ready ? "warn" : "ready"}
                 onclick={() => {
                   app.tacsim.selectedDestination = primaryDestPort;
                   onCmd(`+ship/undock ${primaryDestPort}`);
                 }}
               >
-                Depart → {primaryDestLabel}
+                {#if liveRoutePreflight && !liveRoutePreflight.ready}
+                  {liveRoutePreflight.lowFuel ? "Low Fuel" : "Low Stores"} → {primaryDestLabel}
+                {:else}
+                  Depart → {primaryDestLabel}
+                {/if}
               </button>
               <button type="button" class="qbtn" onclick={() => handleAction("ui:open_sailing")}>Routes</button>
             {:else}
@@ -970,7 +1001,13 @@
             <div class="ah-copy">
               <span class="ah-badge">Arrived</span>
               <strong>Docked at {recentArrivalPort}</strong>
-              <span class="ah-sub">{trackedQuest?.nextStep || "Step ashore to trade or turn in."}</span>
+              <span class="ah-sub">
+                {#if arrivalCargoPayout}
+                  Sell {arrivalCargoPayout.itemSummary} (~{Math.floor(arrivalCargoPayout.estGrossMinor / 100)}cr) ashore{#if trackedQuest?.nextStep} · {trackedQuest.nextStep}{/if}
+                {:else}
+                  {trackedQuest?.nextStep || "Step ashore to trade or turn in."}
+                {/if}
+              </span>
             </div>
             <div class="ah-btns">
               <button
@@ -1156,7 +1193,13 @@
             <div class="ah-copy">
               <span class="ah-badge">Arrived</span>
               <strong>Docked at {recentArrivalPort}</strong>
-              <span class="ah-sub">{trackedQuest?.nextStep || "Step ashore to trade or turn in."}</span>
+              <span class="ah-sub">
+                {#if arrivalCargoPayout}
+                  Sell {arrivalCargoPayout.itemSummary} (~{Math.floor(arrivalCargoPayout.estGrossMinor / 100)}cr) ashore{#if trackedQuest?.nextStep} · {trackedQuest.nextStep}{/if}
+                {:else}
+                  {trackedQuest?.nextStep || "Step ashore to trade or turn in."}
+                {/if}
+              </span>
             </div>
             <div class="ah-btns">
               <button
