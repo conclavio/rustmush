@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using TacSim.Net;
 using TacSim.Space;
 using TacSim.World;
@@ -756,8 +757,12 @@ namespace TacSim.UI
                 string bodyId = !string.IsNullOrEmpty(r.Body) ? r.Body : r.To;
                 string portId = !string.IsNullOrEmpty(r.Venue) ? r.Venue : r.To;
                 bool isQuest = IsQuestDestinationRoute(r);
+                string realEta = r.Loaded != null && r.Loaded.TotalSeconds > 0.0
+                    ? TacSimTradeAndShipState.FormatRealTransitDuration(r.Loaded.TotalSeconds)
+                    : string.Empty;
+                string realSuffix = !string.IsNullOrEmpty(realEta) ? $" · {realEta}" : string.Empty;
                 string summary = r.Loaded != null
-                    ? $"{r.To.ToUpperInvariant()}  ({TacSimSolarChartFrame.FormatHours(r.Loaded.TotalSeconds)}, {r.Loaded.BurnTonnes:0.#}t)"
+                    ? $"{r.To.ToUpperInvariant()}  ({TacSimSolarChartFrame.FormatHours(r.Loaded.TotalSeconds)}{realSuffix}, {r.Loaded.BurnTonnes:0.#}t)"
                     : $"{r.To.ToUpperInvariant()}  (overweight)";
                 bool isSel = string.Equals(SelectedPortId, portId, StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(SelectedPortId, r.To, StringComparison.OrdinalIgnoreCase);
@@ -931,7 +936,49 @@ namespace TacSim.UI
                     }
                 }
             }
-            _dossierText.text = questHeader + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            // Wave 177: Real wall-clock ETA, live ship fuel/stores readiness, and destination cargo payout
+            string liveRouteBlock = string.Empty;
+            if (route != null)
+            {
+                var passage = route.Loaded ?? route.Empty;
+                if (passage != null && (passage.TotalSeconds > 0.0 || passage.BurnTonnes > 0.0))
+                {
+                    var rsb = new StringBuilder(180);
+                    string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
+                    int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
+                    int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
+                    int legCount = Math.Max(1, route.Legs.Count);
+                    if (!string.IsNullOrEmpty(realEta))
+                    {
+                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {realEta} ({legCount} {(legCount == 1 ? "leg" : "legs")} · {needFuelT}t fuel · {needStoresD}d stores)\n");
+                    }
+                    if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+                    {
+                        bool lowFuel = needFuelT > 0 && _boundTradeState.TankTonnes < needFuelT;
+                        bool lowStores = needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD;
+                        if (!lowFuel && !lowStores)
+                        {
+                            rsb.Append($"<color=#55EE99><b>[SHIP READY]</b></color> Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
+                        }
+                        else
+                        {
+                            var shortParts = new List<string>(2);
+                            if (lowFuel)
+                                shortParts.Add($"Fuel {_boundTradeState.TankTonnes}/{needFuelT}t (+{needFuelT - _boundTradeState.TankTonnes}t)");
+                            if (lowStores)
+                                shortParts.Add($"Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d (+{needStoresD - _boundTradeState.StoresCrewDays}d)");
+                            rsb.Append($"<color=#FFAA44><b>[LOW SUPPLIES]</b></color> {string.Join(" · ", shortParts)}\n");
+                        }
+                        string portKey = !string.IsNullOrEmpty(route.Venue) ? route.Venue : route.To;
+                        if (_boundTradeState.TryEstimateDestinationCargoPayout(portKey, out var payout))
+                        {
+                            rsb.Append($"<color=#FFEE88><b>Cargo payout:</b></color> {MushProtocol.EscapeUnityRichText(payout.ItemSummary)} → Est. ~{payout.EstimatedGrossMinor / 100}cr at {MushProtocol.EscapeUnityRichText(payout.DestinationLabel)}\n");
+                        }
+                    }
+                    liveRouteBlock = rsb.ToString();
+                }
+            }
+            _dossierText.text = questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
             if (_departBtn != null) _departBtn.interactable = hasPort;
