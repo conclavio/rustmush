@@ -25514,5 +25514,102 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave188_OpsDirectoryActiveOpsLiveCorridorSupplyCargoPaydayAndVoyageEta()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave188Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                // 1. At Ceres with low fuel (10/50t) -> Ops Directory Active Ops tab surfaces Check Supplies + real ETA
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#108"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.Hud.OpsDirectory.SetOpen(true);
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                StringAssert.Contains("Check Supplies → Stickney Yards:", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Low fuel 10/50t (+40t)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+
+                // 2. Arrived at Stickney carrying 30t Metals + 10t Water Ice -> Local Cargo Payday surfaced
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""stickney"",
+                    ""ship"": {
+                        ""hull_id"": ""#108"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""stickney"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                StringAssert.Contains("Local Cargo Payday:", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~9900cr) at Exchange", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+
+                // 3. Under Way -> Voyage Under Way with hauling payout
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#108"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""eta_real_s"": 14852, ""progress_permille"": 350, ""summary"": ""Under way""
+                        },
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 9, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                StringAssert.Contains("Voyage Under Way → Stickney Yards", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

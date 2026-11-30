@@ -820,6 +820,82 @@
     };
   });
 
+  const minimapStatusCue = $derived.by(() => {
+    if (showOrbitalCruise3D || isUnderWay || recentArrivalPort || !liveStowage) return null;
+    if (resolvedQuestStationTarget || resolvedQuestShipTarget) return null;
+    if (quickActionQuestCtx.wantsRefit || questRecoverRigFirst) return null;
+    const curPort = app.tacsim.isAboardShip
+      ? normalizePortVenueTarget(app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort)
+      : inferStationPortFromRoomEntry(currentStationRoomEntry) ??
+        normalizePortVenueTarget(app.tacsim.trade?.venueId ?? app.tacsim.ambient?.port);
+    if (curPort && (curPort === "ceres" || curPort === "stickney")) {
+      const localPayout = estimateDestinationCargoPayout(curPort, liveStowage);
+      if (localPayout && localPayout.estGrossMinor > 0) {
+        const cr = Math.floor(localPayout.estGrossMinor / 100);
+        return {
+          text: app.tacsim.isAboardShip
+            ? `Sell ~${cr}cr ashore`
+            : `Sell ~${cr}cr at Exchange`,
+          tone: "ready" as const,
+          action: app.tacsim.isAboardShip ? "+ship/leave" : "ui:open_trade",
+          title: app.tacsim.isAboardShip
+            ? `Step ashore (+ship/leave) to sell ${localPayout.itemSummary}`
+            : `Open Exchange to sell ${localPayout.itemSummary}`,
+        };
+      }
+    }
+    const destPort =
+      curPort && primaryDestPort.toLowerCase() === curPort
+        ? curPort === "stickney"
+          ? "ceres"
+          : "stickney"
+        : primaryDestPort;
+    const targetLow = destPort.toLowerCase();
+    const routes = app.chart?.frame?.chart?.routes ?? [];
+    const matched = routes.find(
+      (r) =>
+        r.venue.toLowerCase() === targetLow ||
+        r.body.toLowerCase() === targetLow ||
+        r.to.toLowerCase().includes(targetLow),
+    );
+    const passage = matched?.loaded ?? matched?.empty ?? null;
+    if (!passage || (passage.burn_t <= 0 && passage.crew_days <= 0)) return null;
+    const needFuelT = Math.ceil(passage.burn_t);
+    const needStoresD = Math.ceil(passage.crew_days);
+    const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000);
+    const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
+    if (needFuelT > 0 && haveFuelT < needFuelT) {
+      const addT = needFuelT - haveFuelT;
+      return {
+        text: app.tacsim.isAboardShip
+          ? `Low Fuel +${addT}t · Ashore`
+          : `Low Fuel +${addT}t → Exchange`,
+        tone: "warn" as const,
+        action: app.tacsim.isAboardShip ? "+ship/leave" : "ui:open_trade",
+        title: `Need +${addT}t propellant for ${PORT_LABELS[targetLow] ?? destPort}`,
+      };
+    }
+    if (needStoresD > 0 && haveStoresD < needStoresD) {
+      const addD = needStoresD - haveStoresD;
+      return {
+        text: app.tacsim.isAboardShip
+          ? `Low Stores +${addD}d · Ashore`
+          : `Low Stores +${addD}d → Exchange`,
+        tone: "warn" as const,
+        action: app.tacsim.isAboardShip ? "+ship/leave" : "ui:open_trade",
+        title: `Need +${addD}d provisions for ${PORT_LABELS[targetLow] ?? destPort}`,
+      };
+    }
+    const realEta = passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
+    const shortDest = PORT_LABELS[targetLow] ?? destPort;
+    return {
+      text: realEta ? `Ready → ${shortDest} (${realEta})` : `Ready → ${shortDest}`,
+      tone: "ready" as const,
+      action: "ui:open_sailing",
+      title: `Open Sailing Plan for ${shortDest}`,
+    };
+  });
+
   function planQuestDestination(): void {
     if (!questDest) return;
     app.tacsim.selectedDestination = questDest.portId;
@@ -1279,6 +1355,7 @@
             questShipCompartment={resolvedQuestShipTarget}
             questIsTurnIn={Boolean(trackedQuest?.canFinishNow || trackedQuest?.readyToFinish)}
             questRecoverRig={questRecoverRigFirst}
+            statusCue={minimapStatusCue}
             onCmd={handleAction}
           />
         {/if}

@@ -893,6 +893,7 @@ namespace TacSim.UI
             SolarMap?.BindQuestJournal(QuestJournal);
             QuestJournal?.BindSolarMap(SolarMap);
             OpsDirectory?.BindQuestJournal(QuestJournal);
+            OpsDirectory?.BindSolarMap(SolarMap);
             CharacterSheet?.BindQuestJournal(QuestJournal);
             CharacterSheet?.BindSolarMap(SolarMap);
             QuestJournal.OnQuestsPanelUpdated += () =>

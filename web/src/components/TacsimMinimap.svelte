@@ -23,6 +23,7 @@
     questShipCompartment = null,
     questIsTurnIn = false,
     questRecoverRig = false,
+    statusCue = null,
     onCmd,
   }: {
     stationPack: AtlasNeighborhoodPack;
@@ -34,6 +35,12 @@
     questShipCompartment?: string | null;
     questIsTurnIn?: boolean;
     questRecoverRig?: boolean;
+    statusCue?: {
+      text: string;
+      tone: "ready" | "warn" | "info";
+      action?: string;
+      title?: string;
+    } | null;
     onCmd: (cmd: string) => void;
   } = $props();
 
@@ -258,6 +265,34 @@
         </svg>
       {/if}
     </div>
+    {#if statusCue}
+      <div class="mm-cue-wrap">
+        {#if statusCue.action}
+          <button
+            type="button"
+            class="mm-cue"
+            class:ready={statusCue.tone === "ready"}
+            class:warn={statusCue.tone === "warn"}
+            aria-label="minimap corridor status cue"
+            title={statusCue.title ?? statusCue.text}
+            onclick={() => onCmd(statusCue.action!)}
+          >
+            {statusCue.text}
+          </button>
+        {:else}
+          <span
+            class="mm-cue"
+            class:ready={statusCue.tone === "ready"}
+            class:warn={statusCue.tone === "warn"}
+            role="status"
+            aria-label="minimap corridor status cue"
+            title={statusCue.title ?? statusCue.text}
+          >
+            {statusCue.text}
+          </span>
+        {/if}
+      </div>
+    {/if}
   {/if}
 </aside>
 
@@ -457,5 +492,46 @@
     font-weight: 800;
     text-anchor: middle;
     pointer-events: none;
+  }
+
+  .mm-cue-wrap {
+    padding: 0 0.24rem 0.26rem;
+  }
+
+  .mm-cue {
+    display: block;
+    width: 100%;
+    padding: 0.16rem 0.34rem;
+    border-radius: 4px;
+    border: 1px solid rgb(56 189 248 / 45%);
+    background: rgb(10 28 46 / 92%);
+    color: #bae6fd;
+    font: inherit;
+    font-size: 0.62rem;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  button.mm-cue {
+    cursor: pointer;
+  }
+
+  button.mm-cue:hover {
+    filter: brightness(1.14);
+  }
+
+  .mm-cue.ready {
+    border-color: rgb(52 211 153 / 58%);
+    background: rgb(10 42 32 / 92%);
+    color: #a7f3d0;
+  }
+
+  .mm-cue.warn {
+    border-color: rgb(251 191 36 / 62%);
+    background: rgb(52 32 8 / 92%);
+    color: #fef3c7;
   }
 </style>

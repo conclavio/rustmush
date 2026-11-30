@@ -7529,4 +7529,151 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave 188: Station & Ship Minimap surfaces live cargo payday, low-fuel Exchange shortcut, and ready corridor cue", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.serverStationRoomEntry = "room.c04_concourse";
+    app.tacsim.physicalLocationKey = "room.c04_concourse";
+
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+      stickneyRoute.loaded.total_s = 356_451;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+
+    // 1. Ashore at Ceres with low fuel (10/50t) -> amber Low Fuel +40t → Exchange opens Exchange modal on click
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#108",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    const cmds: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    const cueLow = screen.getByLabelText("minimap corridor status cue");
+    expect(cueLow.classList.contains("warn")).toBe(true);
+    expect(cueLow.textContent).toContain("Low Fuel +40t → Exchange");
+    await fireEvent.click(cueLow);
+    await tick();
+    expect(app.tacsim.activeModal).toBe("trade");
+    app.tacsim.closeModal();
+    await tick();
+
+    // 2. Fueled to 55t -> emerald Ready → Stickney Yards (~4h 08m real) opens Sailing modal on click
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#108",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    await tick();
+    const cueReady = screen.getByLabelText("minimap corridor status cue");
+    expect(cueReady.classList.contains("ready")).toBe(true);
+    expect(cueReady.textContent).toContain("Ready → Stickney Yards (~4h 08m real)");
+    await fireEvent.click(cueReady);
+    await tick();
+    expect(app.tacsim.activeModal).toBe("sailing");
+    app.tacsim.closeModal();
+    await tick();
+
+    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~9900cr ashore emits +ship/leave
+    app.tacsim.isAboardShip = true;
+    app.tacsim.ambient.docked = true;
+    app.tacsim.ambient.port = "stickney";
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#108",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "stickney",
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "Metals", qty: 30 },
+            { good: "water_ice", label: "Water Ice", qty: 10 },
+          ],
+        },
+      },
+    });
+    await tick();
+    const cueSell = screen.getByLabelText("minimap corridor status cue");
+    expect(cueSell.classList.contains("ready")).toBe(true);
+    expect(cueSell.textContent).toContain("Sell ~9900cr ashore");
+    await fireEvent.click(cueSell);
+    expect(cmds).toContain("+ship/leave");
+
+    deck.unmount();
+  });
 });
