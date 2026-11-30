@@ -23602,5 +23602,83 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave167_CorridorMarginHintsFitsHoldAndOneClickRefitHoldClear()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave167Root");
+            try
+            {
+                // 1. Pure corridor margin reference hints across Ceres <-> Stickney
+                Assert.AreEqual("→ Stickney (~280cr bid, +80cr/t ref)",
+                    TacSimTradeAndShipState.FormatCorridorMarginHint("ceres", "tacsim:metals", 20000));
+                Assert.AreEqual("→ Stickney (mill bid)",
+                    TacSimTradeAndShipState.FormatCorridorMarginHint("ceres", "carbon_ore", 10000));
+                Assert.AreEqual("→ Ceres (~600cr bid, +80cr/t ref)",
+                    TacSimTradeAndShipState.FormatCorridorMarginHint("stickney", "industrial_parts", 52000));
+                Assert.AreEqual(string.Empty,
+                    TacSimTradeAndShipState.FormatCorridorMarginHint("ceres", "propellant", 4000));
+
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                // 2. Exchange Ask row at Ceres includes corridor margin hint + live (Fits: N) hold capacity
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""25000.00cr"",
+                    ""credits_minor"": 2500000,
+                    ""listings"": [
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true },
+                        { ""id"": 202, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Mill"", ""available_qty"": 40, ""unit_price_minor"": 18000, ""price_text"": ""180.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 6000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 0, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 5 }]
+                        }
+                    }
+                }"));
+                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                StringAssert.Contains("→ Stickney (~280cr bid, +80cr/t ref)", coord.Hud.FirstExchangeListingTextSnapshot);
+                StringAssert.Contains("(Fits:", coord.Hud.FirstExchangeListingTextSnapshot);
+
+                // 3. Active Step 5 Refit Dray-P with 5t leftover metals -> [REFIT PREP] banner surfaces 1-click SELL 5 METALS (+900cr) while keeping SailJump hidden
+                MarketListingRow soldRow = null;
+                int soldQty = 0;
+                coord.Hud.OnMarketSellRequested += (r, q, _) => { soldRow = r; soldQty = q; };
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit Your Dray into a Prospector"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_p"",
+                            ""title"": ""Refit your Dray into a Dray-P prospector"",
+                            ""instructions"": ""Empty cargo & provisions, then run +coop/refit prospector."",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                Assert.IsFalse(coord.Hud.IsExchangeSailJumpVisible, "Sail/Works jump button stays hidden while hold is not clear");
+                Assert.IsTrue(coord.Hud.IsExchangeRefitClearVisible, "Refit prep banner must surface 1-click SELL LEFTOVER when a matching funded bid exists");
+                StringAssert.Contains("SELL 5 METALS (+900cr)", coord.Hud.ExchangeRefitClearLabelSnapshot);
+                Assert.IsTrue(coord.Hud.TriggerExchangeRefitClearForTests());
+                Assert.IsNotNull(soldRow);
+                Assert.AreEqual(202UL, soldRow.ListingId);
+                Assert.AreEqual(5, soldQty);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

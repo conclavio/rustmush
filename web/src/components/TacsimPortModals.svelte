@@ -43,8 +43,10 @@
   import {
     buildNpcTopics,
     computeMaxFitQuantity,
+    computeRemainingFitUnits,
     computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
+    getCorridorMarginHint,
     type PortListingRow,
   } from "$lib/tacsim/trade";
 
@@ -412,6 +414,44 @@
     const n = normalizeGoodSlug(row.itemName ?? "");
     return (g.length > 0 && refitClearSlugs.has(g)) || (n.length > 0 && refitClearSlugs.has(n));
   }
+  const refitClearActions = $derived.by(
+    (): Array<{ bid: PortListingRow; qty: number; revText: string }> => {
+      if (!refitHoldReadiness || refitHoldReadiness.ready || refitClearSlugs.size === 0) {
+        return [];
+      }
+      const heldBySlug = new Map<string, number>();
+      if (!refitHoldReadiness.provisionsEmpty && st.provisionsCrewDays > 0) {
+        heldBySlug.set("provisions", st.provisionsCrewDays);
+      }
+      for (const line of st.cargoLines ?? []) {
+        if (line.qty <= 0) continue;
+        const g = normalizeGoodSlug(line.good);
+        const l = normalizeGoodSlug(line.label);
+        if (g) heldBySlug.set(g, (heldBySlug.get(g) ?? 0) + line.qty);
+        if (l && l !== g) heldBySlug.set(l, (heldBySlug.get(l) ?? 0) + line.qty);
+      }
+      const seen = new Set<string>();
+      const out: Array<{ bid: PortListingRow; qty: number; revText: string }> = [];
+      for (const bid of trade.bids) {
+        if (out.length >= 2) break;
+        if (bid.quantity <= 0 || !isRefitClearBid(bid)) continue;
+        const g = normalizeGoodSlug(bid.goodId ?? "");
+        const n = normalizeGoodSlug(bid.itemName ?? "");
+        const slug = g && heldBySlug.has(g) ? g : n;
+        if (!slug || seen.has(slug)) continue;
+        const held = heldBySlug.get(slug) ?? 0;
+        const qty = Math.min(held, bid.quantity);
+        if (qty <= 0) continue;
+        seen.add(slug);
+        const revText =
+          bid.unitPriceMinor > 0
+            ? `+${((bid.unitPriceMinor * qty) / 100).toFixed(0)}cr`
+            : bid.unitPriceText;
+        out.push({ bid, qty, revText });
+      }
+      return out;
+    },
+  );
   const orderedBids = $derived(
     questTradeNeed
       ? [
@@ -818,6 +858,18 @@
                 >
                   Co-op Desk (+coop/refit)
                 </button>
+              {:else if refitClearActions.length > 0}
+                <div class="qb-text">
+                  {#each refitClearActions as entry (entry.bid.listingId)}
+                    <button
+                      type="button"
+                      class="sellbtn"
+                      onclick={() => app.tacsim.sellListing(entry.bid, entry.qty, false)}
+                    >
+                      Sell Leftover {entry.qty} {entry.bid.itemName} ({entry.revText})
+                    </button>
+                  {/each}
+                </div>
               {/if}
             </div>
           {:else if originRestockNeed && (isPreExpeditionMining || isBetweenStepsCrossPort)}
@@ -998,12 +1050,26 @@
                     {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
                     {@const isRestockMatch = !isTradeMatch && isRestockAsk(row)}
                     {@const isQuestMatch = isTradeMatch || isRestockMatch}
+                    {@const marginHint = getCorridorMarginHint(
+                      currentVenueId || trade.venueId || trade.venueLabel,
+                      row.goodId,
+                      row.unitPriceMinor,
+                    )}
+                    {@const fitsNow =
+                      app.tacsim.activeHullRef || trade.hullId
+                        ? computeRemainingFitUnits(row, app.tacsim.goodsById, st)
+                        : null}
                     <div class="lrow" class:quest-match={isQuestMatch}>
                       <div class="lmeta">
                         <strong>
                           {#if isRestockMatch}<span class="qtag">[RESTOCK]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
                         </strong>
-                        <span class="muted">#{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail</span>
+                        <span class="muted">
+                          #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint">Fits: {fitsNow} {row.unit}</span>{/if}
+                        </span>
+                        {#if marginHint}
+                          <span class="corridor-margin-badge">{marginHint}</span>
+                        {/if}
                       </div>
                       <div class="lact">
                         <span class="price">{row.unitPriceText}</span>
@@ -1501,16 +1567,27 @@
                   <span class="muted">— {questCoopAction.questTitle}</span>
                 </div>
                 {#if refitHoldReadiness && !refitHoldReadiness.ready}
-                  <button
-                    type="button"
-                    class="qbtn-gold"
-                    onclick={() => {
-                      tradeSubView = "book";
-                      onCmd("+market/list");
-                    }}
-                  >
-                    Clear Hold at Exchange
-                  </button>
+                  <div class="qb-text">
+                    {#each refitClearActions as entry (entry.bid.listingId)}
+                      <button
+                        type="button"
+                        class="sellbtn"
+                        onclick={() => app.tacsim.sellListing(entry.bid, entry.qty, false)}
+                      >
+                        Sell Leftover {entry.qty} {entry.bid.itemName} ({entry.revText})
+                      </button>
+                    {/each}
+                    <button
+                      type="button"
+                      class="qbtn-gold"
+                      onclick={() => {
+                        tradeSubView = "book";
+                        onCmd("+market/list");
+                      }}
+                    >
+                      Clear Hold at Exchange
+                    </button>
+                  </div>
                 {:else}
                   <button
                     type="button"
@@ -3568,5 +3645,24 @@
 
   .refit-check-strip.recover .qtag {
     color: #fca5a5;
+  }
+
+  .corridor-margin-badge {
+    display: inline-block;
+    width: fit-content;
+    margin-top: 0.14rem;
+    padding: 0.04rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    background: rgba(12, 64, 45, 0.56);
+    color: #6ee7b7;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    font-weight: 600;
+  }
+
+  .fits-hint {
+    color: #7dd3fc;
+    font-weight: 600;
   }
 </style>

@@ -54,6 +54,7 @@ import {
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
+  getCorridorMarginHint,
   parseGoodsJson,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
@@ -5228,6 +5229,133 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(sent).toContain("+ship/leave");
     expect(screen.queryByRole("status", { name: "voyage arrival handoff" })).toBeNull();
+    deck.unmount();
+  });
+
+  it("Wave 167: shows corridor margin + Fits badges on Exchange Asks and 1-click Sell Leftover in Step 5 refit banner", async () => {
+    // 1. Pure corridor margin hints
+    expect(getCorridorMarginHint("ceres", "tacsim:metals", 20000)).toBe(
+      "→ Stickney (~280cr bid, +80cr/t ref)",
+    );
+    expect(getCorridorMarginHint("stickney", "industrial_parts", 52000)).toBe(
+      "→ Ceres (~600cr bid, +80cr/t ref)",
+    );
+    expect(getCorridorMarginHint("ceres", "propellant", 4000)).toBeNull();
+
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => (ws = new FakeSocket(u)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport Exchange",
+      balance_minor: 2500000,
+      listings: [
+        {
+          id: 201,
+          side: "ask",
+          good: "metals",
+          good_label: "Metals",
+          vendor_name: "Freeport Exchange",
+          available_qty: 50,
+          unit_price_minor: 20000,
+          price_text: "200.00cr",
+        },
+        {
+          id: 202,
+          side: "bid",
+          good: "metals",
+          good_label: "Metals",
+          vendor_name: "Freeport Mill",
+          available_qty: 40,
+          unit_price_minor: 18000,
+          price_text: "180.00cr",
+        },
+      ],
+      ship: {
+        hull_id: "#77",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 5000,
+          cargo_limit_kg: 100000,
+          cargo_l: 6000,
+          cargo_limit_l: 120000,
+          tank_kg: 40000,
+          tank_limit_kg: 80000,
+          stores_days: 0,
+          stores_limit_days: 120,
+          items: [{ good: "metals", label: "Metals", qty: 5 }],
+        },
+      },
+    });
+    socket.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "tacsim.quests",
+          kind: "keyframe",
+          data: {
+            schema: 1,
+            active: [
+              {
+                key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                title: "Refit Your Dray into a Prospector",
+                checkpoints: [
+                  {
+                    id: "refit_dray_p",
+                    title: "Refit Dray into Dray-P",
+                    instructions: "Empty cargo and run +coop/refit prospector.",
+                    checked: false,
+                    live_ready: false,
+                  },
+                ],
+              },
+            ],
+            available: [],
+            completed: [],
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
+    app.tacsim.openModal("trade");
+    await tick();
+
+    // 2. Port Asks column shows corridor margin badge + live Fits hint
+    expect(document.body.textContent).toContain("→ Stickney (~280cr bid, +80cr/t ref)");
+    expect(document.body.textContent).toContain("Fits:");
+
+    // 3. Step 5 [REFIT PREP] banner surfaces direct 1-click Sell Leftover button
+    const sellLeftoverBtn = screen.getByRole("button", {
+      name: /Sell Leftover 5 Metals \(\+900cr\)/i,
+    });
+    await fireEvent.click(sellLeftoverBtn);
+    await tick();
+    expect(socket.sent.some((raw) => raw.includes("+market/sell 202=5"))).toBe(true);
     deck.unmount();
   });
 });

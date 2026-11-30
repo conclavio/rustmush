@@ -601,6 +601,74 @@ export function computeMaxFitQuantity(
   return Math.max(1, cap);
 }
 
+/**
+ * Computes exact remaining hold/tank/locker capacity in units for a listing (may be 0 when full).
+ */
+export function computeRemainingFitUnits(
+  row: PortListingRow,
+  goodsById: ReadonlyMap<string, GoodItemDef>,
+  stowage: StowageSnapshot,
+): number | null {
+  const good =
+    goodsById.get(row.goodId) ?? goodsById.get(row.goodId.replace(/^tacsim:/i, ""));
+  if (!good) return null;
+  if (good.stowage === "stow.propellant") {
+    const remKg = Math.max(0, stowage.propellantMaxKg - stowage.propellantKg);
+    return good.massKgPerUnit > 0 ? Math.floor(remKg / good.massKgPerUnit) : 0;
+  }
+  if (good.stowage === "stow.provisions") {
+    return Math.max(0, Math.floor(stowage.provisionsMaxCrewDays - stowage.provisionsCrewDays));
+  }
+  const remKg = Math.max(0, stowage.cargoMaxKg - stowage.cargoKg);
+  const remL = Math.max(0, stowage.cargoMaxL - stowage.cargoL);
+  const byMass = good.massKgPerUnit > 0 ? Math.floor(remKg / good.massKgPerUnit) : Number.MAX_SAFE_INTEGER;
+  const byVol = good.volumeLPerUnit > 0 ? Math.floor(remL / good.volumeLPerUnit) : Number.MAX_SAFE_INTEGER;
+  const cap = Math.min(byMass, byVol);
+  return Number.isFinite(cap) && cap < Number.MAX_SAFE_INTEGER ? Math.max(0, cap) : null;
+}
+
+/**
+ * Honest reference corridor margin badge for Exchange Ask listings so new traders
+ * can immediately identify profitable Ceres <-> Stickney trade cargo.
+ */
+export function getCorridorMarginHint(
+  venue: string | null | undefined,
+  goodId: string | null | undefined,
+  askUnitPriceMinor = 0,
+): string | null {
+  if (!venue || !goodId) return null;
+  const v = venue.trim().toLowerCase();
+  const g = goodId
+    .trim()
+    .toLowerCase()
+    .replace(/^tacsim:/, "")
+    .replace(/[\s-]+/g, "_");
+  const isCeres = v.includes("ceres") || v.includes("occator") || v.includes("freeport");
+  const isStickney = v.includes("stickney") || v.includes("phobos");
+
+  if (isCeres) {
+    if (g === "metals" || g === "metal_concentrate" || g === "refined_metals") {
+      if (askUnitPriceMinor > 0 && askUnitPriceMinor < 28000) {
+        const deltaCr = Math.floor((28000 - askUnitPriceMinor) / 100);
+        return `→ Stickney (~280cr bid, +${deltaCr}cr/t ref)`;
+      }
+      return "→ Stickney (~280cr bid ref)";
+    }
+    if (g === "carbon_ore") {
+      return "→ Stickney (mill bid)";
+    }
+  } else if (isStickney) {
+    if (g === "industrial_parts") {
+      if (askUnitPriceMinor > 0 && askUnitPriceMinor < 60000) {
+        const deltaCr = Math.floor((60000 - askUnitPriceMinor) / 100);
+        return `→ Ceres (~600cr bid, +${deltaCr}cr/t ref)`;
+      }
+      return "→ Ceres (~600cr bid ref)";
+    }
+  }
+  return null;
+}
+
 export interface SmartVendorQuickBuyResult {
   qty: number;
   isTopUp: boolean;

@@ -159,6 +159,52 @@ namespace TacSim.World
             return rawPort.Trim();
         }
 
+        /// <summary>
+        /// Honest corridor reference margin hint for Exchange Ask listings so new traders
+        /// can immediately spot profitable Ceres &lt;-&gt; Stickney trade cargo.
+        /// </summary>
+        public static string FormatCorridorMarginHint(string venue, string goodSlug, long askUnitPriceMinor = 0)
+        {
+            if (string.IsNullOrWhiteSpace(venue) || string.IsNullOrWhiteSpace(goodSlug))
+                return string.Empty;
+            string v = venue.Trim().ToLowerInvariant();
+            string g = goodSlug.Trim().ToLowerInvariant();
+            int colon = g.LastIndexOf(':');
+            if (colon >= 0) g = g.Substring(colon + 1);
+            g = g.Replace(' ', '_').Replace('-', '_');
+
+            bool isCeres = v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport");
+            bool isStickney = v.Contains("stickney") || v.Contains("phobos");
+
+            if (isCeres)
+            {
+                if (g == "metals" || g == "metal_concentrate" || g == "refined_metals")
+                {
+                    if (askUnitPriceMinor > 0 && askUnitPriceMinor < 28000)
+                    {
+                        long deltaCr = (28000 - askUnitPriceMinor) / 100;
+                        return $"→ Stickney (~280cr bid, +{deltaCr}cr/t ref)";
+                    }
+                    return "→ Stickney (~280cr bid ref)";
+                }
+                if (g == "carbon_ore")
+                    return "→ Stickney (mill bid)";
+            }
+            else if (isStickney)
+            {
+                if (g == "industrial_parts")
+                {
+                    if (askUnitPriceMinor > 0 && askUnitPriceMinor < 60000)
+                    {
+                        long deltaCr = (60000 - askUnitPriceMinor) / 100;
+                        return $"→ Ceres (~600cr bid, +{deltaCr}cr/t ref)";
+                    }
+                    return "→ Ceres (~600cr bid ref)";
+                }
+            }
+            return string.Empty;
+        }
+
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
         {
             if (!IsVoyageUnderWay || VoyageEtaRealSeconds < 0)
