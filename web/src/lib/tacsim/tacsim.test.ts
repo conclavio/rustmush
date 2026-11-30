@@ -53,6 +53,7 @@ import {
   classifyFlipBurnPhase,
   computeMaxFitQuantity,
   computeProfitableCorridorLoad,
+  computeRouteSupplyTopUps,
   computeSellableCargoOffers,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
@@ -6215,6 +6216,225 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const preflightAshore = screen.getByRole("status", { name: "selected route preflight summary" });
     expect(preflightAshore.textContent).toContain("Hold empty — load cargo at Exchange before departing");
     expect(screen.getByRole("button", { name: /Open Exchange \(Top Up\)/i })).toBeTruthy();
+    deck.unmount();
+  });
+
+  it("Wave 174: computeRouteSupplyTopUps & Exchange [ROUTE TOP-UP] telemetry + 1-click Top Up All + Step 5 refit suppression", async () => {
+    const goodsById = parseGoodsJson(readRepoContent("market/goods.json"));
+    const routes = [
+      {
+        venue: "stickney",
+        body: "phobos",
+        to: "Stickney Yards",
+        loaded: { burn_t: 50, crew_days: 5 },
+        empty: { burn_t: 45, crew_days: 5 },
+      },
+    ];
+    const asks = [
+      {
+        listingId: 41,
+        side: "ask" as const,
+        goodId: "propellant",
+        itemName: "Reaction Mass",
+        vendorName: "Pricy Depot",
+        venue: "ceres",
+        quantity: 200,
+        unit: "t",
+        unitPriceMinor: 6000,
+        unitPriceText: "60.00cr",
+        funded: true,
+      },
+      {
+        listingId: 42,
+        side: "ask" as const,
+        goodId: "propellant",
+        itemName: "Reaction Mass",
+        vendorName: "Occator Depot",
+        venue: "ceres",
+        quantity: 200,
+        unit: "t",
+        unitPriceMinor: 4000,
+        unitPriceText: "40.00cr",
+        funded: true,
+      },
+      {
+        listingId: 43,
+        side: "ask" as const,
+        goodId: "provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Luxury Stores",
+        venue: "ceres",
+        quantity: 50,
+        unit: "d",
+        unitPriceMinor: 2000,
+        unitPriceText: "20.00cr",
+        funded: true,
+      },
+      {
+        listingId: 44,
+        side: "ask" as const,
+        goodId: "provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Chandlery",
+        venue: "ceres",
+        quantity: 50,
+        unit: "d",
+        unitPriceMinor: 1000,
+        unitPriceText: "10.00cr",
+        funded: true,
+      },
+    ];
+    const shortStowage = {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 10_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 2,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    };
+
+    // 1. Pure helper picks cheapest asks, reports have/need, and sets canBuyAll when affordable
+    const plan = computeRouteSupplyTopUps(routes, asks, goodsById, shortStowage, 500_000, "stickney");
+    expect(plan).not.toBeNull();
+    expect(plan?.destLabel).toBe("Stickney Yards");
+    expect(plan?.canBuyAll).toBe(true);
+    expect(plan?.totalCostMinor).toBe(163_000);
+    expect(plan?.totalCostText).toBe("1630.00cr");
+    expect(plan?.items.map((it) => [it.slug, it.ask.listingId, it.haveQty, it.needQty, it.qty])).toEqual([
+      ["propellant", 42, 10, 50, 40],
+      ["provisions", 44, 2, 5, 3],
+    ]);
+
+    // Tight liquid credits (1610cr < 1630cr) hides Top Up All while keeping individual buttons
+    const tightPlan = computeRouteSupplyTopUps(routes, asks, goodsById, shortStowage, 161_000, "stickney");
+    expect(tightPlan?.canBuyAll).toBe(false);
+    expect(tightPlan?.items).toHaveLength(2);
+
+    // Full supplies return null
+    expect(
+      computeRouteSupplyTopUps(
+        routes,
+        asks,
+        goodsById,
+        { ...shortStowage, propellantKg: 55_000, provisionsCrewDays: 10 },
+        500_000,
+        "stickney",
+      ),
+    ).toBeNull();
+
+    // 2. Rendered Exchange modal shows Fuel 10/50t (+40t) · Stores 2/5d (+3d) & 1-click Top Up All
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500_000,
+      listings: [
+        { id: 41, side: "ask", good: "propellant", good_label: "Reaction Mass", vendor_name: "Pricy Depot", available_qty: 200, unit_price_minor: 6000, price_text: "60.00cr", funded: true },
+        { id: 42, side: "ask", good: "propellant", good_label: "Reaction Mass", vendor_name: "Occator Depot", available_qty: 200, unit_price_minor: 4000, price_text: "40.00cr", funded: true },
+        { id: 44, side: "ask", good: "provisions", good_label: "Voyage Provisions", vendor_name: "Chandlery", available_qty: 50, unit_price_minor: 1000, price_text: "10.00cr", funded: true },
+      ],
+      ship: {
+        hull_id: "#92",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 2,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.openModal("trade");
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    const banner = screen.getByRole("status", { name: "route supply top-up" });
+    expect(banner.textContent).toContain("[ROUTE TOP-UP]");
+    expect(banner.textContent).toContain("Stickney Yards:");
+    expect(banner.textContent).toContain("Fuel 10/50t (+40t)");
+    expect(banner.textContent).toContain("Stores 2/5d (+3d)");
+
+    const beforeCount = socket.sent.length;
+    const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    await fireEvent.click(buyAllBtn);
+    await tick();
+    const afterSent = socket.sent.slice(beforeCount);
+    expect(afterSent.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(afterSent.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(true);
+
+    // 3. Step 5 Refit suppresses [ROUTE TOP-UP] cleanly
+    app.quests.applyFrame({
+      schema: 1,
+      active: [
+        {
+          key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+          title: "Refit Your Dray into a Prospector",
+          checkpoints: [
+            {
+              id: "refit_dray_p",
+              title: "Refit Dray-P",
+              instructions: "Empty hold and run +coop/refit prospector.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+    await tick();
+    expect(screen.queryByRole("status", { name: "route supply top-up" })).toBeNull();
     deck.unmount();
   });
 });

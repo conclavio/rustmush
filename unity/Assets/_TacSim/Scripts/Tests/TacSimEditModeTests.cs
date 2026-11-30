@@ -24183,5 +24183,165 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave174_ExchangeRouteTopUpParityWithBuyAllAndNonOverlappingStack()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave174Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                // 1. Live sky.chart route Ceres -> Stickney (50t burn, 5d stores)
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+
+                // 2. Ship has 10t fuel (needs +40t), 2d stores (needs +3d), 5t volatiles (matching funded bid #505),
+                //    and board has both expensive and cheaper asks for propellant/provisions plus profitable metals ask.
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""6000.00cr"",
+                    ""credits_minor"": 600000,
+                    ""listings"": [
+                        { ""id"": 41, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Pricy Depot"", ""available_qty"": 200, ""unit_price_minor"": 6000, ""price_text"": ""60.00cr"", ""funded"": true },
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator Depot"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
+                        { ""id"": 43, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Voyage Provisions"", ""vendor_name"": ""Luxury Stores"", ""available_qty"": 50, ""unit_price_minor"": 2000, ""price_text"": ""20.00cr"", ""funded"": true },
+                        { ""id"": 44, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Voyage Provisions"", ""vendor_name"": ""Chandlery"", ""available_qty"": 50, ""unit_price_minor"": 1000, ""price_text"": ""10.00cr"", ""funded"": true },
+                        { ""id"": 201, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metals"", ""vendor_name"": ""Freeport Exchange"", ""available_qty"": 80, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""funded"": true },
+                        { ""id"": 505, ""side"": ""bid"", ""good"": ""volatiles"", ""good_label"": ""Water Ice"", ""vendor_name"": ""Ceres Ice"", ""available_qty"": 10, ""unit_price_minor"": 12000, ""price_text"": ""120.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#92"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 6000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 2, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 5 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                Assert.IsTrue(coord.TradeState.TryComputeRouteSupplyTopUps(50, 5, "Stickney Yards", out var plan));
+                Assert.IsTrue(plan.HasFuel);
+                Assert.AreEqual(42UL, plan.Fuel.Ask.ListingId, "Must select cheapest propellant ask");
+                Assert.AreEqual(40, plan.Fuel.BuyQuantity);
+                Assert.AreEqual(160000L, plan.Fuel.CostMinor);
+                Assert.IsTrue(plan.HasStores);
+                Assert.AreEqual(44UL, plan.Stores.Ask.ListingId, "Must select cheapest provisions ask");
+                Assert.AreEqual(3, plan.Stores.BuyQuantity);
+                Assert.AreEqual(3000L, plan.Stores.CostMinor);
+                Assert.IsTrue(plan.CanBuyAll);
+                Assert.AreEqual(163000L, plan.TotalCostMinor);
+
+                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+
+                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible, "[ROUTE TOP-UP] banner must appear on Unity Exchange when fuel/stores are short");
+                StringAssert.Contains("[ROUTE TOP-UP]", coord.Hud.ExchangeRouteTopUpTextSnapshot);
+                StringAssert.Contains("Stickney Yards", coord.Hud.ExchangeRouteTopUpTextSnapshot);
+                StringAssert.Contains("Fuel 10/50t (+40t)", coord.Hud.ExchangeRouteTopUpTextSnapshot);
+                StringAssert.Contains("Stores 2/5d (+3d)", coord.Hud.ExchangeRouteTopUpTextSnapshot);
+                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpAllVisible);
+                StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
+                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpFuelVisible);
+                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpStoresVisible);
+
+                // Verify clean 3-tier vertical stacking: [ROUTE TOP-UP] > [SELL CARGO] > [CORRIDOR CARGO]
+                Assert.IsTrue(coord.Hud.IsExchangeSellCargoVisible);
+                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible);
+                Assert.Greater(
+                    coord.Hud.ExchangeRouteTopUpBannerRectForTests.offsetMin.y,
+                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMax.y,
+                    "[ROUTE TOP-UP] must sit cleanly above [SELL CARGO] without overlap");
+                Assert.Greater(
+                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMin.y,
+                    coord.Hud.ExchangeProfitLoadBannerRectForTests.offsetMax.y,
+                    "[SELL CARGO] must sit cleanly above [CORRIDOR CARGO] without overlap");
+
+                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
+                CollectionAssert.AreEqual(
+                    new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
+                    emitted);
+
+                // 3. When liquid credits cannot cover both supplies combined (1610cr < 1630cr), Top Up All hides
+                //    while individual Fuel/Stores top-up buttons remain usable.
+                emitted.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""1610.00cr"",
+                    ""credits_minor"": 161000,
+                    ""listings"": [
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator Depot"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
+                        { ""id"": 44, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Voyage Provisions"", ""vendor_name"": ""Chandlery"", ""available_qty"": 50, ""unit_price_minor"": 1000, ""price_text"": ""10.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#92"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 0, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 2, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible);
+                Assert.IsFalse(coord.Hud.IsExchangeRouteTopUpAllVisible, "Top Up All must hide when combined cost exceeds liquid credits");
+                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
+                CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
+
+                // 4. Step 5 Refit Dray-P suppresses [ROUTE TOP-UP] so refit hold-clearing stays unconflicted
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit Your Dray into a Prospector"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_p"",
+                            ""title"": ""Refit your Dray into a Dray-P prospector"",
+                            ""instructions"": ""Empty cargo & provisions, then run +coop/refit prospector."",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.IsFalse(coord.Hud.IsExchangeRouteTopUpVisible, "[ROUTE TOP-UP] must suppress during Step 5 refit hold-clear");
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -1074,6 +1074,155 @@ export function estimateDestinationCargoPayout(
   };
 }
 
+export interface RouteSupplyTopUpItem {
+  slug: "propellant" | "provisions";
+  haveQty: number;
+  needQty: number;
+  qty: number;
+  unit: "t" | "d";
+  label: string;
+  destLabel: string;
+  ask: PortListingRow;
+  costMinor: number;
+  costText: string;
+}
+
+export interface RouteSupplyTopUpPlan {
+  destLabel: string;
+  items: RouteSupplyTopUpItem[];
+  canBuyAll: boolean;
+  totalCostMinor: number;
+  totalCostText: string;
+}
+
+export interface ChartRouteSupplyInput {
+  venue: string;
+  body: string;
+  to: string;
+  loaded?: { burn_t: number; crew_days: number } | null;
+  empty?: { burn_t: number; crew_days: number } | null;
+}
+
+/**
+ * Wave 174: Computes exact route propellant & provisions top-ups from live `sky.chart` telemetry,
+ * picking the cheapest in-stock port ask for each consumable, reporting `have/need` progress,
+ * and surfacing a 1-click "Top Up All" plan whenever both supplies are short and affordable.
+ */
+export function computeRouteSupplyTopUps(
+  routes: readonly ChartRouteSupplyInput[],
+  asks: readonly PortListingRow[],
+  goodsById: ReadonlyMap<string, GoodItemDef>,
+  stowage: StowageSnapshot,
+  creditsMinor: number,
+  targetPort: string | null | undefined,
+): RouteSupplyTopUpPlan | null {
+  if (routes.length === 0 || asks.length === 0) return null;
+  const target = (targetPort || "stickney").trim().toLowerCase();
+  const matched = routes.find(
+    (r) =>
+      r.venue.toLowerCase() === target ||
+      r.body.toLowerCase() === target ||
+      r.to.toLowerCase().includes(target),
+  );
+  const passage = matched?.loaded ?? matched?.empty ?? null;
+  if (!passage) return null;
+
+  const pickCheapestAsk = (wantSlug: "propellant" | "provisions"): PortListingRow | null => {
+    let best: PortListingRow | null = null;
+    for (const ask of asks) {
+      if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+      const slug = canonicalCargoGoodSlug(ask.goodId) || canonicalCargoGoodSlug(ask.itemName);
+      if (slug !== wantSlug) continue;
+      if (
+        !best ||
+        ask.unitPriceMinor < best.unitPriceMinor ||
+        (ask.unitPriceMinor === best.unitPriceMinor && ask.listingId < best.listingId)
+      ) {
+        best = ask;
+      }
+    }
+    return best;
+  };
+
+  const destLabel = matched?.to || target;
+  const items: RouteSupplyTopUpItem[] = [];
+
+  const haveFuelT = Math.floor(Math.max(0, stowage.propellantKg) / 1000);
+  const needFuelT = Math.ceil(passage.burn_t);
+  if (needFuelT > 0 && haveFuelT < needFuelT) {
+    const fuelAsk = pickCheapestAsk("propellant");
+    if (fuelAsk) {
+      const res = computeSmartVendorQuickBuy(
+        fuelAsk,
+        "propellant",
+        needFuelT,
+        false,
+        goodsById,
+        stowage,
+        creditsMinor,
+      );
+      if (res.qty > 0) {
+        const costMinor = fuelAsk.unitPriceMinor * res.qty;
+        items.push({
+          slug: "propellant",
+          haveQty: haveFuelT,
+          needQty: needFuelT,
+          qty: res.qty,
+          unit: "t",
+          label: `Top Up +${res.qty}t Fuel`,
+          destLabel,
+          ask: fuelAsk,
+          costMinor,
+          costText: `${(costMinor / 100).toFixed(2)}cr`,
+        });
+      }
+    }
+  }
+
+  const haveStoresD = Math.max(0, Math.floor(stowage.provisionsCrewDays));
+  const needStoresD = Math.ceil(passage.crew_days);
+  if (needStoresD > 0 && haveStoresD < needStoresD) {
+    const provAsk = pickCheapestAsk("provisions");
+    if (provAsk) {
+      const res = computeSmartVendorQuickBuy(
+        provAsk,
+        "provisions",
+        needStoresD,
+        false,
+        goodsById,
+        stowage,
+        creditsMinor,
+      );
+      if (res.qty > 0) {
+        const costMinor = provAsk.unitPriceMinor * res.qty;
+        items.push({
+          slug: "provisions",
+          haveQty: haveStoresD,
+          needQty: needStoresD,
+          qty: res.qty,
+          unit: "d",
+          label: `Top Up +${res.qty}d Provisions`,
+          destLabel,
+          ask: provAsk,
+          costMinor,
+          costText: `${(costMinor / 100).toFixed(2)}cr`,
+        });
+      }
+    }
+  }
+
+  if (items.length === 0) return null;
+  const totalCostMinor = items.reduce((sum, it) => sum + it.costMinor, 0);
+  const canBuyAll = items.length >= 2 && (creditsMinor <= 0 || totalCostMinor <= creditsMinor);
+  return {
+    destLabel,
+    items,
+    canBuyAll,
+    totalCostMinor,
+    totalCostText: `${(totalCostMinor / 100).toFixed(2)}cr`,
+  };
+}
+
 export interface ProfitableCorridorLoadPlan {
   ask: PortListingRow;
   qty: number;
