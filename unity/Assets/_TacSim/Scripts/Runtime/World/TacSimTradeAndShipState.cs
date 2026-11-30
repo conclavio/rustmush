@@ -33,6 +33,17 @@ namespace TacSim.World
         public int Quantity;
     }
 
+    public struct ProfitableCorridorLoadPlan
+    {
+        public MarketListingRow Ask;
+        public int Quantity;
+        public string DestinationLabel;
+        public long TotalCostMinor;
+        public long EstimatedProfitMinor;
+        public long UnitProfitCr;
+        public long ReservedFuelMinor;
+    }
+
     /// <summary>
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
@@ -248,6 +259,131 @@ namespace TacSim.World
             if (hours <= 0) return $"~{Math.Max(1, mins)}m real";
             if (mins == 0) return $"~{hours}h real";
             return $"~{hours}h {mins:00}m real";
+        }
+
+        /// <summary>
+        /// Wave 171: Estimates minor-unit credits to hold back for missing route fuel &amp; provisions
+        /// so the 1-click corridor cargo loader never spends a new player's fuel money on cargo.
+        /// </summary>
+        public long EstimateRouteSupplyReserveMinor(int needFuelTonnes, int needStoresDays)
+        {
+            long reserve = 0;
+            int missingFuel = Math.Max(0, needFuelTonnes - TankTonnes);
+            if (missingFuel > 0)
+            {
+                int roomFuel = TankLimitTonnes > 0 ? Math.Max(0, TankLimitTonnes - TankTonnes) : missingFuel;
+                int buyFuel = Math.Min(missingFuel, roomFuel);
+                long bestFuelPrice = 0;
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
+                    string g = NormalizeGoodSlug(row.GoodCode);
+                    if (g == "propellant" && (bestFuelPrice == 0 || row.UnitPriceMinor < bestFuelPrice))
+                        bestFuelPrice = row.UnitPriceMinor;
+                }
+                if (bestFuelPrice > 0 && buyFuel > 0)
+                    reserve += bestFuelPrice * buyFuel;
+            }
+
+            int missingStores = Math.Max(0, needStoresDays - StoresCrewDays);
+            if (missingStores > 0)
+            {
+                int roomStores = StoresLimitCrewDays > 0 ? Math.Max(0, StoresLimitCrewDays - StoresCrewDays) : missingStores;
+                int buyStores = Math.Min(missingStores, roomStores);
+                long bestStoresPrice = 0;
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
+                    string g = NormalizeGoodSlug(row.GoodCode);
+                    if (g == "provisions" && (bestStoresPrice == 0 || row.UnitPriceMinor < bestStoresPrice))
+                        bestStoresPrice = row.UnitPriceMinor;
+                }
+                if (bestStoresPrice > 0 && buyStores > 0)
+                    reserve += bestStoresPrice * buyStores;
+            }
+            return reserve;
+        }
+
+        /// <summary>
+        /// Wave 171: Computes the best fuel-safe profitable corridor cargo load for the current port,
+        /// clamped to remaining hold mass/volume and liquid credits minus `routeReserveMinor`.
+        /// </summary>
+        public bool TryComputeProfitableCorridorLoad(long routeReserveMinor, out ProfitableCorridorLoadPlan plan)
+        {
+            plan = default;
+            string venue = !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : AboardDockedPortHint;
+            if (string.IsNullOrWhiteSpace(venue) || Listings.Count == 0 || CreditsMinor <= 0)
+                return false;
+
+            string v = venue.Trim().ToLowerInvariant();
+            bool isCeres = v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport");
+            bool isStickney = v.Contains("stickney") || v.Contains("phobos");
+            if (!isCeres && !isStickney) return false;
+
+            long reserved = Math.Max(0L, routeReserveMinor);
+            long spendable = Math.Max(0L, CreditsMinor - reserved);
+            if (spendable <= 0) return false;
+
+            int freeKg = Math.Max(0, (HoldMassLimitTonnes - HoldMassTonnes) * 1000);
+            int freeL = Math.Max(0, Mathf.RoundToInt((HoldVolumeLimitM3 - HoldVolumeM3) * 1000f));
+            if (freeKg <= 0 || freeL <= 0) return false;
+
+            bool found = false;
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var row = Listings[i];
+                if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
+                string g = NormalizeGoodSlug(row.GoodCode);
+                long refBidMinor = 0;
+                string destLabel = string.Empty;
+                if (isCeres && (g == "metals" || g == "metal_concentrate" || g == "refined_metals"))
+                {
+                    refBidMinor = 28000;
+                    destLabel = "Stickney Yards";
+                }
+                else if (isStickney && g == "industrial_parts")
+                {
+                    refBidMinor = 60000;
+                    destLabel = "Ceres Freeport";
+                }
+                else
+                {
+                    continue;
+                }
+
+                long unitMargin = refBidMinor - row.UnitPriceMinor;
+                if (unitMargin <= 0) continue;
+
+                var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
+                int massPerUnit = goodDef != null && goodDef.MassKgPerUnit > 0 ? goodDef.MassKgPerUnit : 1000;
+                int volPerUnit = goodDef != null && goodDef.VolumeLPerUnit > 0 ? goodDef.VolumeLPerUnit : 1200;
+                int fitUnits = Math.Min(freeKg / massPerUnit, freeL / volPerUnit);
+                if (fitUnits <= 0) continue;
+
+                int affordUnits = (int)Math.Min(int.MaxValue, spendable / row.UnitPriceMinor);
+                int qty = Math.Min(row.Quantity, Math.Min(fitUnits, affordUnits));
+                if (qty <= 0) continue;
+
+                long totalCost = row.UnitPriceMinor * qty;
+                long estProfit = unitMargin * qty;
+                if (!found || estProfit > plan.EstimatedProfitMinor)
+                {
+                    found = true;
+                    plan = new ProfitableCorridorLoadPlan
+                    {
+                        Ask = row,
+                        Quantity = qty,
+                        DestinationLabel = destLabel,
+                        TotalCostMinor = totalCost,
+                        EstimatedProfitMinor = estProfit,
+                        UnitProfitCr = unitMargin / 100,
+                        ReservedFuelMinor = reserved
+                    };
+                }
+            }
+            return found;
         }
 
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)

@@ -415,6 +415,13 @@ namespace TacSim.UI
         private Text _exchangeRefitClearBtnLbl;
         private MarketListingRow _exchangeRefitClearRow;
         private int _exchangeRefitClearQty;
+        private GameObject _exchangeProfitLoadBanner;
+        private RectTransform _exchangeProfitLoadBannerRt;
+        private Text _exchangeProfitLoadText;
+        private Button _exchangeProfitLoadBtn;
+        private Text _exchangeProfitLoadBtnLbl;
+        private bool _hasExchangeProfitLoadPlan;
+        private ProfitableCorridorLoadPlan _exchangeProfitLoadPlan;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
         private ExchangeQuestJumpMode _exchangeJumpMode;
         private string _exchangeTurnInCmd = string.Empty;
@@ -458,6 +465,10 @@ namespace TacSim.UI
             OnMarketSellRequested?.Invoke(_exchangeRefitClearRow, _exchangeRefitClearQty, false);
             return true;
         }
+        public bool IsExchangeProfitLoadVisible => _exchangeProfitLoadBanner != null && _exchangeProfitLoadBanner.activeSelf;
+        public string ExchangeProfitLoadTextSnapshot => _exchangeProfitLoadText != null ? _exchangeProfitLoadText.text : string.Empty;
+        public string ExchangeProfitLoadButtonLabelSnapshot => _exchangeProfitLoadBtnLbl != null ? _exchangeProfitLoadBtnLbl.text : string.Empty;
+        public bool TriggerExchangeProfitLoadForTests() => TriggerExchangeProfitLoadBuy();
         public bool IsSailingQuestBannerVisible => _sailingQuestBanner != null && _sailingQuestBanner.activeSelf;
         public string SailingQuestBannerText => _sailingQuestBannerText != null ? _sailingQuestBannerText.text : string.Empty;
         public string SailingOutputSnapshot => _sailingPlanOutputText != null ? _sailingPlanOutputText.text : string.Empty;
@@ -1505,6 +1516,22 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_exchangeRefitClearBtn);
             _exchangeRefitClearBtn.gameObject.SetActive(false);
             _exchangeQuestBanner.SetActive(false);
+
+            // Wave 171: Fuel-safe profitable corridor cargo loader strip (reserves credits for missing route fuel/stores)
+            _exchangeProfitLoadBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeProfitLoadBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.06f, 0.22f, 0.16f, 0.96f));
+            _exchangeProfitLoadBannerRt = _exchangeProfitLoadBanner.GetComponent<RectTransform>();
+            CreatePanel(_exchangeProfitLoadBanner.transform, "ProfitAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.28f, 0.94f, 0.62f, 1f));
+            _exchangeProfitLoadText = CreateText(_exchangeProfitLoadBanner.transform, "[CORRIDOR CARGO]", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.84f, 0.98f, 0.90f));
+            _exchangeProfitLoadText.supportRichText = true;
+            _exchangeProfitLoadText.resizeTextForBestFit = true;
+            _exchangeProfitLoadText.resizeTextMinSize = 9;
+            _exchangeProfitLoadText.resizeTextMaxSize = 12;
+            SetRect(_exchangeProfitLoadText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-248f, 0f));
+            _exchangeProfitLoadBtn = CreateButton(_exchangeProfitLoadBanner.transform, "LOAD CARGO", new Color(0.14f, 0.56f, 0.36f), () => TriggerExchangeProfitLoadBuy());
+            SetRect(_exchangeProfitLoadBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 3f), new Vector2(-6f, -3f));
+            _exchangeProfitLoadBtnLbl = _exchangeProfitLoadBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeProfitLoadBtn);
+            _exchangeProfitLoadBanner.SetActive(false);
 
             var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(0f, -46f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
             _listingsViewportRect = listViewport.GetComponent<RectTransform>();
@@ -4610,6 +4637,19 @@ namespace TacSim.UI
             return Mathf.Max(0, Mathf.Min(byMass, byVol));
         }
 
+        private bool TriggerExchangeProfitLoadBuy()
+        {
+            if (!_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null || _exchangeProfitLoadPlan.Quantity <= 0)
+                return false;
+            string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                _exchangeProfitLoadPlan.Ask.ListingId,
+                _exchangeProfitLoadPlan.Quantity,
+                _exchangeProfitLoadPlan.Ask.UnitPriceMinor);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandSubmitted?.Invoke(cmd);
+            return true;
+        }
+
         public bool ApplyQuestTradeQuantity()
         {
             if (_boundTradeState == null || QuestJournal == null)
@@ -4663,6 +4703,7 @@ namespace TacSim.UI
               .Append(_boundTradeState.TankLimitTonnes).Append('|')
               .Append(_boundTradeState.StoresCrewDays).Append('/')
               .Append(_boundTradeState.StoresLimitCrewDays).Append('|')
+              .Append(_boundTradeState.CreditsMinor).Append('|')
               .Append(_boundTradeState.NextAfterListingId ?? 0UL).Append('|')
               .Append(_boundTradeState.ActiveVenue ?? string.Empty).Append('|')
               .Append(_boundTradeState.AboardDockedPortHint ?? string.Empty).Append('|')
@@ -5134,8 +5175,62 @@ namespace TacSim.UI
                     if (jImg != null) jImg.color = exchangeJumpBtnBg;
                 }
             }
+
+            // Wave 171: Update fuel-safe profitable corridor cargo loader banner (suppressed during Step 5 Refit hold-clearing)
+            _hasExchangeProfitLoadPlan = false;
+            _exchangeProfitLoadPlan = default;
+            if (!hasRefitPrep && _boundTradeState != null && _exchangeProfitLoadBanner != null)
+            {
+                string destCode = !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                    ? _boundTradeState.SelectedDestinationPort
+                    : "stickney";
+                if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDestForLoad) && !string.IsNullOrEmpty(qDestForLoad.PortId))
+                    destCode = qDestForLoad.PortId;
+                var chartRoute = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+                var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
+                int needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)chartPassage.BurnTonnes) : 0;
+                int needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0 ? Mathf.CeilToInt((float)chartPassage.CrewDays) : 0;
+                long reserveMinor = _boundTradeState.EstimateRouteSupplyReserveMinor(needFuelT, needStoresD);
+
+                if (_boundTradeState.TryComputeProfitableCorridorLoad(reserveMinor, out var profitPlan))
+                {
+                    _hasExchangeProfitLoadPlan = true;
+                    _exchangeProfitLoadPlan = profitPlan;
+                    long estProfitCr = profitPlan.EstimatedProfitMinor / 100;
+                    string itemShort = string.IsNullOrEmpty(profitPlan.Ask.ItemName)
+                        ? profitPlan.Ask.GoodCode
+                        : profitPlan.Ask.ItemName;
+                    string reserveNote = profitPlan.ReservedFuelMinor > 0
+                        ? $" · reserving {profitPlan.ReservedFuelMinor / 100}cr for fuel/stores"
+                        : string.Empty;
+                    if (_exchangeProfitLoadText != null)
+                    {
+                        _exchangeProfitLoadText.text =
+                            $"<color=#55EE99><b>[CORRIDOR CARGO]</b></color> <b>{profitPlan.Quantity} {MushProtocol.EscapeUnityRichText(itemShort)}</b> → {MushProtocol.EscapeUnityRichText(profitPlan.DestinationLabel)}  <color=#FFEE88>(Est. +{estProfitCr}cr profit{reserveNote})</color>";
+                    }
+                    if (_exchangeProfitLoadBtnLbl != null)
+                    {
+                        _exchangeProfitLoadBtnLbl.text =
+                            $"LOAD {profitPlan.Quantity} {itemShort.ToUpperInvariant()} ({profitPlan.TotalCostMinor / 100.0:0.00}cr)";
+                    }
+                    if (_exchangeProfitLoadBannerRt != null)
+                    {
+                        float topOff = showBanner ? -78f : -42f;
+                        _exchangeProfitLoadBannerRt.offsetMax = new Vector2(0f, topOff);
+                        _exchangeProfitLoadBannerRt.offsetMin = new Vector2(0f, topOff - 32f);
+                    }
+                }
+            }
+            if (_exchangeProfitLoadBanner != null)
+                _exchangeProfitLoadBanner.SetActive(_hasExchangeProfitLoadPlan);
+
             if (_listingsViewportRect != null)
-                _listingsViewportRect.offsetMax = new Vector2(0f, showBanner ? -80f : -46f);
+            {
+                float vpTop = showBanner
+                    ? (_hasExchangeProfitLoadPlan ? -114f : -80f)
+                    : (_hasExchangeProfitLoadPlan ? -78f : -46f);
+                _listingsViewportRect.offsetMax = new Vector2(0f, vpTop);
+            }
 
             HighlightedQuestListingCount = 0;
             FirstExchangeListingIdSnapshot = 0;
