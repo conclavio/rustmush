@@ -5069,6 +5069,8 @@ namespace TacSim.Core
                         Hud?.SolarMap?.ApplyChartFrame(chart);
                         ShipInterior?.ApplySolarChartFrame(chart);
                         Hud?.QuestJournal?.RefreshForChartUpdate();
+                        if (Hud?.CharacterSheet != null && Hud.CharacterSheet.IsOpen)
+                            Hud.CharacterSheet.RefreshContents();
                         Hud?.RefreshTradeTerminal();
                     }
                     else if (data != null && data.IsObject)

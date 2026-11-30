@@ -25403,5 +25403,116 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave187_CharacterSheetLiveCorridorReadinessAndVoyageEtaWithoutQuest()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave187Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                // 1. Sandbox captain (no quest) with low fuel (10/50t) & low stores (2/5d) + 30t Metals/10t Water Ice ->
+                //    Ship & Cargo tab shows Corridor Readiness -> Stickney Yards with exact deficits, real ETA, & Cargo ~9900cr
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#107"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 2, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.CharacterSheet.SetOpen(true);
+                coord.Hud.CharacterSheet.SelectTab(TacSim.UI.CharacterSheetTab.ShipCargo);
+                StringAssert.Contains("Corridor Readiness → Stickney Yards:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Low fuel 10/50t (+40t)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Low stores 2/5d (+3d)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Cargo ~9900cr", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+
+                // 2. Fueled & stocked -> Corridor Ready -> Stickney Yards
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#107"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("Corridor Ready → Stickney Yards:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Fuel 55/50t · Stores 10/5d", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+
+                // 3. Under Way -> Voyage Under Way with hauling manifest payday
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#107"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""eta_real_s"": 14852, ""progress_permille"": 350, ""summary"": ""Under way""
+                        },
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 9, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.CharacterSheet.RefreshContents();
+                StringAssert.Contains("Voyage Under Way:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Stickney Yards", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -455,4 +455,94 @@ describe("SheetPanel guided corridor tour summary", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (+ship/leave)" }));
     expect(focusComposer).toHaveBeenCalledWith("+ship/leave");
   });
+
+  it("Wave 187: SheetPanel renders live vessel corridor readiness and active voyage ETA even without quests", () => {
+    const chartFrame = {
+      chart: {
+        vantage: { body: "ceres", port: "ceres" },
+        routes: [
+          {
+            to: "Stickney Yards",
+            venue: "stickney",
+            body: "phobos",
+            loaded: { burn_t: 50, crew_days: 5, total_s: 356_451 },
+            empty: { burn_t: 45, crew_days: 5, total_s: 356_451 },
+          },
+        ],
+      },
+    };
+    const makeApp = (propellantKg: number, provisionsCrewDays: number, voyage: unknown = null) =>
+      ({
+        sheet: { loaded: true, unavailable: false, approval: null, schema: { sections: [] }, data: {} },
+        quests: new QuestsStore(),
+        chart: { frame: chartFrame },
+        tacsim: {
+          isAboardShip: false,
+          selectedDestination: "stickney",
+          ambient: {
+            ownHullName: "Drift Kestrel",
+            port: "ceres",
+            docked: !voyage,
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 40_000,
+              cargoMaxKg: 100_000,
+              propellantKg,
+              propellantMaxKg: 80_000,
+              provisionsCrewDays,
+              cargoLines: [
+                { good: "metals", label: "Metals", qty: 30 },
+                { good: "water_ice", label: "Water Ice", qty: 10 },
+              ],
+            },
+          },
+          trade: { hullId: "#107", hullName: "Drift Kestrel", voyage },
+        },
+        refreshSheet: vi.fn(),
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    const rLow = render(SheetPanel, { props: { app: makeApp(10_000, 2) } });
+    const vcLow = screen.getByLabelText("sheet vessel corridor telemetry");
+    expect(vcLow.classList.contains("warn")).toBe(true);
+    expect(vcLow.textContent).toContain("Drift Kestrel");
+    expect(vcLow.textContent).toContain("Check Supplies");
+    expect(vcLow.textContent).toContain("Low fuel 10/50t (+40t)");
+    expect(vcLow.textContent).toContain("Low stores 2/5d (+3d)");
+    expect(vcLow.textContent).toContain("~4h 08m real");
+    expect(vcLow.textContent).toContain("Cargo ~9900cr");
+    rLow.unmount();
+
+    const rOk = render(SheetPanel, { props: { app: makeApp(55_000, 10) } });
+    const vcOk = screen.getByLabelText("sheet vessel corridor telemetry");
+    expect(vcOk.classList.contains("ready")).toBe(true);
+    expect(vcOk.textContent).toContain("Corridor Ready");
+    expect(vcOk.textContent).toContain("Fuel 55/50t · Stores 10/5d");
+    expect(vcOk.textContent).toContain("~4h 08m real");
+    expect(vcOk.textContent).toContain("Cargo ~9900cr");
+    rOk.unmount();
+
+    const rVoy = render(SheetPanel, {
+      props: {
+        app: makeApp(40_000, 9, {
+          status: "under_way",
+          origin: "Ceres Freeport",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          etaIcDays: "4.1",
+          etaRealSeconds: 14_852,
+          capturedAtMs: Date.now(),
+          progressPermille: 350,
+          summary: "Under way",
+        }),
+      },
+    });
+    const vcVoy = screen.getByLabelText("sheet vessel corridor telemetry");
+    expect(vcVoy.classList.contains("voyage")).toBe(true);
+    expect(vcVoy.textContent).toContain("Under Way");
+    expect(vcVoy.textContent).toContain("Stickney Yards");
+    expect(vcVoy.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    rVoy.unmount();
+  });
 });

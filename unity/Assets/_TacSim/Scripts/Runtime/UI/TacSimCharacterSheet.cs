@@ -85,6 +85,12 @@ namespace TacSim.UI
         private SurfaceMiningController _surface;
         private OocArenaController _arena;
         private TacSimQuestJournal _questJournal;
+        private TacSimSolarSystemMap _solarMap;
+
+        public void BindSolarMap(TacSimSolarSystemMap map)
+        {
+            _solarMap = map;
+        }
 
         private string _pilotName = "Unattached Pilot";
         private string _locationName = "Ceres Freeport";
@@ -851,6 +857,91 @@ namespace TacSim.UI
                                 MushProtocol.EscapeUnityRichText(nextDest.PortLabel),
                                 MushProtocol.EscapeUnityRichText(nextDest.PortId),
                                 MushProtocol.EscapeUnityRichText(nextOffer.GiverLabel));
+                        }
+                    }
+                }
+                if (_trade != null && !string.IsNullOrEmpty(_trade.ShipHullId))
+                {
+                    if (_trade.HasActiveVoyage)
+                    {
+                        string destName = !string.IsNullOrWhiteSpace(_trade.VoyageDestination)
+                            ? _trade.VoyageDestination
+                            : "Destination";
+                        string etaTxt = _trade.FormatCompactVoyageEta();
+                        string etaPart = !string.IsNullOrEmpty(etaTxt) ? $" · {MushProtocol.EscapeUnityRichText(etaTxt)}" : string.Empty;
+                        string haulPart = _trade.TryEstimateDestinationCargoPayout(destName, out var haulPayout)
+                            ? $" · <color=#FFEE88>Hauling {MushProtocol.EscapeUnityRichText(haulPayout.ItemSummary)} (~{haulPayout.EstimatedGrossMinor / 100}cr)</color>"
+                            : string.Empty;
+                        sb.AppendFormat("<color=#66EEFF><b>Voyage Under Way:</b></color> → <b>{0}</b>{1}{2}\n\n",
+                            MushProtocol.EscapeUnityRichText(destName),
+                            etaPart,
+                            haulPart);
+                    }
+                    else
+                    {
+                        string curPort = !string.IsNullOrEmpty(_trade.AboardDockedPortHint)
+                            ? _trade.AboardDockedPortHint
+                            : _trade.ActiveVenue;
+                        string destCode = !string.IsNullOrWhiteSpace(_trade.SelectedDestinationPort)
+                            ? _trade.SelectedDestinationPort
+                            : "stickney";
+                        if (_questJournal != null &&
+                            _questJournal.TryGetActiveDestinationPort(out var qDest) &&
+                            !string.IsNullOrEmpty(qDest.PortId))
+                        {
+                            destCode = qDest.PortId;
+                        }
+                        if (!string.IsNullOrEmpty(curPort) &&
+                            string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
+                        {
+                            destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
+                        }
+                        var route = _solarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+                        var passage = route != null ? (route.Loaded ?? route.Empty) : null;
+                        if (passage != null && (passage.BurnTonnes > 0.0 || passage.CrewDays > 0.0))
+                        {
+                            string destLabel = !string.IsNullOrWhiteSpace(route.To)
+                                ? route.To
+                                : TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
+                            int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
+                            int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
+                            int haveFuelT = _trade.TankTonnes;
+                            int haveStoresD = _trade.StoresCrewDays;
+                            bool lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+                            bool lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+                            string realEta = passage.TotalSeconds > 0.0
+                                ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
+                                : string.Empty;
+                            string etaPart = passage.TotalSeconds > 0.0
+                                ? (!string.IsNullOrEmpty(realEta)
+                                    ? $" · {realEta} (~{passage.TotalSeconds / 86400.0:0.0}d)"
+                                    : $" · ~{passage.TotalSeconds / 86400.0:0.0}d")
+                                : string.Empty;
+                            string cargoPart = _trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout)
+                                ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
+                                : string.Empty;
+                            if (lowFuel || lowStores)
+                            {
+                                var defs = new List<string>(2);
+                                if (lowFuel) defs.Add($"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)");
+                                if (lowStores) defs.Add($"Low stores {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)");
+                                sb.AppendFormat("<color=#FFBB44><b>Corridor Readiness → {0}:</b></color> {1}{2}{3}\n\n",
+                                    MushProtocol.EscapeUnityRichText(destLabel),
+                                    string.Join(" · ", defs),
+                                    etaPart,
+                                    cargoPart);
+                            }
+                            else
+                            {
+                                sb.AppendFormat("<color=#66EEAA><b>Corridor Ready → {0}:</b></color> Fuel {1}/{2}t · Stores {3}/{4}d{5}{6}\n\n",
+                                    MushProtocol.EscapeUnityRichText(destLabel),
+                                    haveFuelT,
+                                    needFuelT,
+                                    haveStoresD,
+                                    needStoresD,
+                                    etaPart,
+                                    cargoPart);
+                            }
                         }
                     }
                 }
