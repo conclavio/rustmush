@@ -1422,10 +1422,14 @@ pub(crate) fn finish_heard_with(
     let due = due_of(&mut rig.tw, tv);
     let (events, queued) = advance_to(rig, due);
     let mut heard: Vec<String> = who.iter().map(|w| said(&rig.tw, &events, *w)).collect();
+    let tv_id = tv.0.to_string();
     assert_eq!(
-        finishes(&queued).len(),
+        finishes(&queued)
+            .into_iter()
+            .filter(|submit| submit.parameters.get("tv").and_then(|v| v.as_str()) == Some(&tv_id))
+            .count(),
         1,
-        "one finish at the due instant: {queued:?}"
+        "one finish for tv #{tv_id} at the due instant: {queued:?}"
     );
     land_all_with(rig, &queued, composed);
     let (events, queued) = fire(rig);

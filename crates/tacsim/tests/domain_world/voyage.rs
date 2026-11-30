@@ -1837,10 +1837,7 @@ fn ic9_an_absent_pilot_reads_the_passage_on_reconnect() {
         &mut rig,
         pending.plan.depart_ic + i64::from(pending.plan.legs[0].secs),
     );
-    let _ = to_ic(
-        &mut rig,
-        pending.plan.depart_ic + i64::from(pending.plan.total_s),
-    );
+    let _ = to_ic(&mut rig, pending.plan.depart_ic + pending.plan.total_s);
     let queued = pending_notices(rig.tw.world(), pilot);
     let has = |needle: &str| queued.iter().filter(|line| line.contains(needle)).count();
     assert_eq!(
@@ -12117,10 +12114,10 @@ fn sfr24_one_docking_kinematics_and_ephemeris_canopy() {
                 && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED
             {
                 if let Some(bodies) = data["bodies"].as_array() {
-                    if let Some(nep) = bodies.iter().find(|b| b["id"].as_str() == Some("neptune")) {
-                        if nep["distance_km"] != nep_0["distance_km"] {
-                            saw_distance_change = true;
-                        }
+                    if let Some(nep) = bodies.iter().find(|b| b["id"].as_str() == Some("neptune"))
+                        && nep["distance_km"] != nep_0["distance_km"]
+                    {
+                        saw_distance_change = true;
                     }
                     if let Some(init_bodies) = cockpit_0["bodies"].as_array() {
                         for b in bodies {

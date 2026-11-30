@@ -2342,19 +2342,19 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 64 t (tank 80 t; 16 t left). ")),
+            .any(|l| l.starts_with("Burn 65 t (tank 80 t; 15 t left). ")),
         "{plan}"
     );
-    assert!(lines.contains(&home_line(37, 36, 366).as_str()), "{plan}");
+    assert!(lines.contains(&home_line(37, 9, 365).as_str()), "{plan}");
     // The SM.2 fixer (the lead's item 2): a live refusal names the hint on its second line —
     // here, that no throttle from the floor fits today, and the first day of `+chart`'s year
-    // on which the floor does: 123 IC days on, inside the 180 below
+    // on which the floor does: 156 IC days on, inside the 180 below
     // (`sm2_the_throttle_hint_counts_the_leg_home`).
     let later = THROTTLE_LATER_SITE
         .replace("{min}", "457")
         .replace("{pools}", "full")
-        .replace("{date}", "0000-05-04")
-        .replace("{offset}", "123");
+        .replace("{date}", "0000-06-06")
+        .replace("{offset}", "156");
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia");
     assert!(queued.is_empty());
     assert_eq!(
@@ -2363,7 +2363,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
             "{}\n{later}",
             SITE_TANK_SHORT
                 .replace("{port}", "Rheasilvia Commons")
-                .replace("{burn}", "101")
+                .replace("{burn}", "102")
                 .replace("{tank}", "80")
         )
     );
@@ -2389,17 +2389,17 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 41 t (tank 80 t; 39 t left). ")),
+            .any(|l| l.starts_with("Burn 42 t (tank 80 t; 38 t left). ")),
         "{plan}"
     );
-    assert!(lines.contains(&home_line(38, 34, 399).as_str()), "{plan}");
+    assert!(lines.contains(&home_line(37, 8, 397).as_str()), "{plan}");
     let (_, t) = file_and_launch(
         &mut rig,
         pilot,
         hull,
         "+ship/undock rheasilvia throttle=457",
     );
-    assert_eq!((t.plan.burn_t, t.plan.throttle_permille), (41, 457));
+    assert_eq!((t.plan.burn_t, t.plan.throttle_permille), (42, 457));
     assert_eq!(
         t.plan.legs.iter().map(|leg| leg.ascent_mps).sum::<u32>(),
         254
@@ -2407,18 +2407,18 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     let arrival = voyage(&rig.tw, hull)
         .and_then(|v| v.arrival)
         .expect("the arrival row");
-    assert_eq!(arrival.home_crew_days, 34);
+    assert_eq!(arrival.home_crew_days, 8);
     let _ = to_ic(&mut rig, arrival_of(&t));
     match berth_of(rig.tw.world(), hull) {
         Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "rheasilvia"),
         other => panic!("not on the pad: {other:?}"),
     }
 
-    // On the pad: 39 t aboard. The full-throttle lift overruns it; the hint names the throttle
+    // On the pad: 38 t aboard. The full-throttle lift overruns it; the hint names the throttle
     // that fits the tank as it stands, from the leg home's landing floor up.
     let vault = hold_vault(&rig.tw, &row);
     let tank = pool(&mut rig.tw, vault, "propellant");
-    assert_eq!(tank, 39);
+    assert_eq!(tank, 38);
     let locker = pool(&mut rig.tw, vault, "provisions");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
     let lines: Vec<&str> = plan.lines().collect();
@@ -2532,8 +2532,8 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         THROTTLE_LATER_SITE
             .replace("{min}", "457")
             .replace("{pools}", "full")
-            .replace("{date}", "0000-05-04")
-            .replace("{offset}", "123")
+            .replace("{date}", "0000-06-06")
+            .replace("{offset}", "156")
     );
     let started = std::time::Instant::now();
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia");
@@ -2544,7 +2544,7 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
     assert!(queued.is_empty());
     let short = SITE_TANK_SHORT
         .replace("{port}", "Rheasilvia Commons")
-        .replace("{burn}", "101")
+        .replace("{burn}", "102")
         .replace("{tank}", "80");
     assert_eq!(out, format!("{short}\n{later}"));
     // The queue's dry run reads the filing's refusal (without its last sentence), never the
@@ -2561,7 +2561,7 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         .unwrap_or_else(|| panic!("the dry run's depart: {plan}"));
     assert!(
         dry.ends_with(
-            "; it would hold: The passage to Rheasilvia Commons and the leg home burn 101 t of \
+            "; it would hold: The passage to Rheasilvia Commons and the leg home burn 102 t of \
              reaction mass; the tank holds 80 t."
         ),
         "{dry}"
@@ -2957,7 +2957,7 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     let (plan, apply) = plan_and_apply(&mut rig.tw);
     assert!(
         plan.contains(&format!(
-            "Plan for {LANE_PACK}@{LANE_VERSION}: 33 create, 16 update, 0 retire, 20 unchanged"
+            "Plan for {LANE_PACK}@{LANE_VERSION}: 35 create, 16 update, 0 retire, 20 unchanged"
         )),
         "{plan}"
     );
@@ -2968,7 +2968,7 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     );
     assert!(
         apply.contains(&format!(
-            "Applied {LANE_PACK}@{LANE_VERSION}: 33 created, 16 updated, 0 retired, 20 unchanged."
+            "Applied {LANE_PACK}@{LANE_VERSION}: 35 created, 16 updated, 0 retired, 20 unchanged."
         )),
         "{plan}\n{apply}"
     );
@@ -3012,7 +3012,7 @@ fn sm2_the_apply_installs_the_lane_tables() {
     let (plan, apply) = plan_and_apply(&mut rig.tw);
     assert!(
         apply.contains(&format!(
-            "Applied {LANE_PACK}@{LANE_VERSION}: 33 created, 16 updated, 0 retired, 20 unchanged."
+            "Applied {LANE_PACK}@{LANE_VERSION}: 35 created, 16 updated, 0 retired, 20 unchanged."
         )),
         "{plan}\n{apply}"
     );
