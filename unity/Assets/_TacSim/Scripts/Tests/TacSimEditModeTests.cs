@@ -25054,5 +25054,65 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave183_CoopCharterDeskStarterSpecsRollNameAndPostEnrolCta()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave183Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.OnCommandDispatched += emitted.Add;
+
+                // 1. Unenrolled pilot -> Starter Dray specs card + Roll Name updates input cleanly
+                coord.ExecutePlayerCommand("ui:open_coop_enrol");
+                StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("1.0g torch drive", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("~4h Ceres", coord.Hud.DetailModalBodySnapshot);
+
+                string initialName = coord.Hud.GetModalInputValue();
+                Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Roll Name"));
+                string rolledName = coord.Hud.GetModalInputValue();
+                Assert.AreNotEqual(initialName, rolledName, "Roll Name must generate a fresh distinct hull name");
+
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Enroll Charter Hull"));
+                CollectionAssert.AreEqual(new[] { $"+coop/enroll {rolledName}" }, emitted);
+
+                // 2. Enrolled pilot -> Active Charter vitals block + 1-click Open Exchange & Board Ship CTAs
+                emitted.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#103"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 55000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.ExecutePlayerCommand("ui:open_coop_enrol");
+                StringAssert.Contains("Active Charter: Drift Kestrel", coord.Hud.DetailModalBodySnapshot);
+                StringAssert.Contains("Fuel 55/80t · Stores 10d · Hold 0/100t", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Board Ship (+ship/board)"));
+                CollectionAssert.AreEqual(new[] { "+ship/board" }, emitted);
+
+                coord.ExecutePlayerCommand("ui:open_coop_enrol");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Open Exchange (Fuel & Cargo)"));
+                Assert.IsTrue(coord.Hud.IsTradePanelOpen, "Open Exchange CTA must open the Trade Terminal");
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

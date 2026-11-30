@@ -3300,11 +3300,14 @@ namespace TacSim.Core
                 npcName: hasValidName ? name : null);
         }
 
+        private static int _hullNameRollCounter;
+
         private static string SuggestUniqueHullName()
         {
             string[] prefixes = { "Drift", "Quiet", "Cinder", "Pale", "Copper", "Vesta", "Tether", "Iron" };
             string[] nouns = { "Lantern", "Kestrel", "Barge", "Moth", "Spindle", "Compass", "Anchor", "Cairn" };
-            int seed = Environment.TickCount & int.MaxValue;
+            int step = System.Threading.Interlocked.Increment(ref _hullNameRollCounter);
+            int seed = ((Environment.TickCount & 0x7FFFF) + step * 137) & int.MaxValue;
             return $"{prefixes[seed % prefixes.Length]} {nouns[(seed / 13) % nouns.Length]} {(seed % 89) + 10}";
         }
 
@@ -3436,9 +3439,11 @@ namespace TacSim.Core
             string suggested = SuggestUniqueHullName();
             string questBanner = string.Empty;
             var actions = new List<(string, Action)>();
+            bool questWantsEnroll = false;
             if (Hud?.QuestJournal != null &&
-                Hud.QuestJournal.TryGetActiveCoopAction(out string qTitle, out string qLbl, out _))
+                Hud.QuestJournal.TryGetActiveCoopAction(out string qTitle, out string qLbl, out string qCmd))
             {
+                questWantsEnroll = !string.IsNullOrEmpty(qCmd) && qCmd.StartsWith("+coop/enroll", StringComparison.OrdinalIgnoreCase);
                 questBanner = $"<color=#FFDD44><b>[QUEST] {MushProtocol.EscapeUnityRichText(qLbl.ToUpperInvariant())} — {MushProtocol.EscapeUnityRichText(qTitle)}</b></color>\n";
                 if (Hud.QuestJournal.TryGetRefitHoldReadiness(TradeState, out var refitReadiness))
                 {
@@ -3471,6 +3476,39 @@ namespace TacSim.Core
                     }
                 }
             }
+
+            bool hasCharterHull = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullId);
+            string charterBlock;
+            if (hasCharterHull && !questWantsEnroll)
+            {
+                string hullLabel = !string.IsNullOrWhiteSpace(TradeState.ShipHullName)
+                    ? TradeState.ShipHullName
+                    : $"Hull {TradeState.ShipHullId}";
+                string safeHull = MushProtocol.EscapeUnityRichText(hullLabel);
+                charterBlock =
+                    $"<color=#66EEAA><b>Active Charter: {safeHull}</b></color> · Fuel {TradeState.TankTonnes}/{TradeState.TankLimitTonnes}t · Stores {TradeState.StoresCrewDays}d · Hold {TradeState.HoldMassTonnes}/{TradeState.HoldMassLimitTonnes}t\n\n";
+                actions.Add(("Open Exchange (Fuel & Cargo)", () => ExecutePlayerCommand("ui:open_exchange")));
+                if (string.IsNullOrEmpty(TradeState.AboardDockedPortHint))
+                {
+                    actions.Add(("Board Ship (+ship/board)", () =>
+                    {
+                        Hud.CloseDetailModal(cancelServerRequest: false);
+                        ExecutePlayerCommand("+ship/board");
+                    }));
+                }
+                else
+                {
+                    actions.Add(("Sailing Plan", () => ExecutePlayerCommand("ui:open_sailing")));
+                }
+            }
+            else
+            {
+                charterBlock =
+                    "<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)\n" +
+                    "<color=#AADDFF>0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.</color>\n\n";
+                actions.Add(("Roll Name", () => Hud.SetModalInputValue(SuggestUniqueHullName())));
+            }
+
             actions.Add(("Read Terms (+coop)", () => ExecutePlayerCommand("+coop")));
             actions.Add(("Enroll Charter Hull", () =>
             {
@@ -3483,7 +3521,7 @@ namespace TacSim.Core
             actions.Add(("Account Statement", () => ExecutePlayerCommand("+coop/statement")));
             Hud.ShowDetailModal(
                 "CO-OP FIRST CAPTAIN DESK",
-                $"{questBanner}The Co-op stakes the Dray hull and your first hold; it takes its lay from settled sales until buyout.\n\nEnter your hull's registry name below (must be unique on the server) and click <b>Enroll Charter Hull</b>:",
+                $"{questBanner}{charterBlock}The Co-op stakes the Dray hull and your first hold; it takes its lay from settled sales until buyout.\n\nEnter your hull's registry name below (must be unique on the server) and click <b>Enroll Charter Hull</b>:",
                 actions,
                 commandPrefix: "+coop/enroll",
                 defaultInputValue: suggested);
