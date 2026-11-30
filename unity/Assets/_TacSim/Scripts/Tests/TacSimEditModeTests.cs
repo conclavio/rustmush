@@ -25956,5 +25956,70 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave193_FluidCharacterRiggingArticulatesKneesElbowsPelvisCounterTwistAndTurnBank()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave193RiggingTestRoot");
+            try
+            {
+                var spawner = rootGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                spawner.BuildPlayerVisual(null, PlayerAvatarPreset.StellarTrooperMale);
+
+                // 1. Articulated 2-segment fallback rig builds hips -> torso -> head + knees + elbows
+                Assert.IsTrue(spawner.HasActiveVisual);
+                Assert.IsTrue(spawner.HasArticulatedFallbackRig, "Fallback rig must include articulated hips, torso, head, knees, and elbows");
+
+                // 2. Walking + turning + accelerating drives pelvic counter-twist, turn bank, accel lean, knee/elbow flex, and heel-toe ankle roll
+                float maxKnee = 0f;
+                float maxElbow = 0f;
+                float maxPelvisYaw = 0f;
+                float minAnkle = 0f;
+                float maxAnkle = 0f;
+                for (int i = 0; i < 20; i++)
+                {
+                    spawner.UpdateLocomotion(
+                        planarSpeedMps: 4.6f,
+                        isSprinting: false,
+                        isSeated: false,
+                        dt: 0.05f,
+                        turnRateDegPerSec: 120f,
+                        forwardAccelMps2: 6.5f,
+                        targetHeadLookYawDeg: 10f);
+                    maxKnee = UnityEngine.Mathf.Max(maxKnee, UnityEngine.Mathf.Max(spawner.CurrentLeftKneeFlexDeg, spawner.CurrentRightKneeFlexDeg));
+                    maxElbow = UnityEngine.Mathf.Max(maxElbow, UnityEngine.Mathf.Max(spawner.CurrentLeftElbowFlexDeg, spawner.CurrentRightElbowFlexDeg));
+                    maxPelvisYaw = UnityEngine.Mathf.Max(maxPelvisYaw, UnityEngine.Mathf.Abs(spawner.CurrentPelvisYawDeg));
+                    minAnkle = UnityEngine.Mathf.Min(minAnkle, UnityEngine.Mathf.Min(spawner.CurrentLeftAnklePitchDeg, spawner.CurrentRightAnklePitchDeg));
+                    maxAnkle = UnityEngine.Mathf.Max(maxAnkle, UnityEngine.Mathf.Max(spawner.CurrentLeftAnklePitchDeg, spawner.CurrentRightAnklePitchDeg));
+                }
+
+                Assert.Greater(maxKnee, 22f, "Walking stride must bend swing knees fluidly");
+                Assert.Greater(maxElbow, 18f, "Walking stride must flex forearms with phase lag");
+                Assert.Greater(maxPelvisYaw, 3f, "Walking stride must articulate pelvic yaw");
+                Assert.Less(minAnkle, -4f, "Walking stride must dorsiflex foot during swing/heel-strike");
+                Assert.Greater(maxAnkle, 6f, "Walking stride must plantarflex foot at rear toe-off");
+                Assert.Less(spawner.CurrentTurnBankDeg, -1.5f, "Turning right must bank character smoothly into the turn");
+                Assert.Greater(spawner.CurrentAccelPitchDeg, 1.0f, "Accelerating forward must pitch torso subtly forward");
+                Assert.AreEqual(
+                    -spawner.CurrentPelvisYawDeg * 1.25f,
+                    spawner.CurrentChestCounterTwistDeg,
+                    0.05f,
+                    "Chest must counter-rotate opposite to pelvis yaw");
+
+                // 3. Coming to rest decays bank/pitch back toward neutral while advancing idle breathing phase
+                float breathBefore = spawner.CurrentIdleBreathPhase;
+                for (int i = 0; i < 25; i++)
+                {
+                    spawner.UpdateLocomotion(0f, false, false, 0.05f, 0f, 0f, 0f);
+                }
+                Assert.Less(UnityEngine.Mathf.Abs(spawner.CurrentTurnBankDeg), 0.35f, "Turn bank must damp smoothly to zero at idle");
+                Assert.Less(UnityEngine.Mathf.Abs(spawner.CurrentAccelPitchDeg), 0.35f, "Acceleration pitch must damp smoothly to zero at idle");
+                Assert.Greater(spawner.CurrentIdleBreathPhase, breathBefore + 1.0f, "Idle breathing phase must remain alive while standing");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -288,10 +288,22 @@ namespace TacSim.Editor
             SetMuscleSinusoid(clip, "Left Lower Leg Stretch", -kneeSwingAmp, periodSec, Mathf.PI * 0.5f, dcOffset: 0.92f - kneeSwingAmp);
             SetMuscleSinusoid(clip, "Right Lower Leg Stretch", -kneeSwingAmp, periodSec, Mathf.PI * 1.5f, dcOffset: 0.92f - kneeSwingAmp);
 
+            // Wave 193: Heel-strike dorsiflexion -> rear toe-off plantarflexion + double-frequency bob + counter-twist
+            SetMuscleSinusoid(clip, "Left Foot Up-Down", 0.24f, periodSec, Mathf.PI * 0.85f, dcOffset: -0.04f);
+            SetMuscleSinusoid(clip, "Right Foot Up-Down", 0.24f, periodSec, Mathf.PI * 1.85f, dcOffset: -0.04f);
+            SetMuscleSinusoid(clip, "RootT.y", strideAngle > 34f ? 0.032f : 0.020f, periodSec, Mathf.PI * 0.5f, dcOffset: 0.96f, cycles: 2);
+            SetMuscleSinusoid(clip, "RootT.x", 0.018f, periodSec, 0f, dcOffset: 0f);
+            SetMuscleConstant(clip, "Spine Front-Back", strideAngle > 34f ? -0.14f : -0.06f, periodSec);
+            SetMuscleSinusoid(clip, "Spine Twist Left-Right", 0.14f, periodSec, 0f, dcOffset: 0f);
+            SetMuscleSinusoid(clip, "Chest Twist Left-Right", 0.18f, periodSec, 0f, dcOffset: 0f);
+            SetMuscleSinusoid(clip, "Head Twist Left-Right", -0.26f, periodSec, 0f, dcOffset: 0f);
+
             SetMuscleConstant(clip, "Left Arm Down-Up", -0.50f, periodSec);
             SetMuscleConstant(clip, "Right Arm Down-Up", -0.50f, periodSec);
-            SetMuscleConstant(clip, "Left Forearm Stretch", 0.55f, periodSec);
-            SetMuscleConstant(clip, "Right Forearm Stretch", 0.55f, periodSec);
+            SetMuscleSinusoid(clip, "Left Shoulder Front-Back", 0.12f, periodSec, Mathf.PI, dcOffset: 0f);
+            SetMuscleSinusoid(clip, "Right Shoulder Front-Back", 0.12f, periodSec, 0f, dcOffset: 0f);
+            SetMuscleSinusoid(clip, "Left Forearm Stretch", 0.18f, periodSec, Mathf.PI - 0.38f, dcOffset: 0.56f);
+            SetMuscleSinusoid(clip, "Right Forearm Stretch", 0.18f, periodSec, -0.38f, dcOffset: 0.56f);
             SetMuscleSinusoid(clip, "Left Arm Front-Back", normArm, periodSec, Mathf.PI);
             SetMuscleSinusoid(clip, "Right Arm Front-Back", normArm, periodSec, 0f);
 
@@ -330,14 +342,14 @@ namespace TacSim.Editor
             SetMuscleConstant(clip, "RootQ.w", 1f, duration);
         }
 
-        private static void SetMuscleSinusoid(AnimationClip clip, string muscleName, float amplitude, float duration, float phaseOffset, float dcOffset = 0f)
+        private static void SetMuscleSinusoid(AnimationClip clip, string muscleName, float amplitude, float duration, float phaseOffset, float dcOffset = 0f, int cycles = 1)
         {
             var curve = new AnimationCurve();
-            int samples = 9;
+            int samples = Math.Max(9, 8 * cycles + 1);
             for (int i = 0; i <= samples; i++)
             {
                 float t = (i / (float)samples) * duration;
-                float rad = (i / (float)samples) * Mathf.PI * 2f + phaseOffset;
+                float rad = (i / (float)samples) * Mathf.PI * 2f * cycles + phaseOffset;
                 curve.AddKey(new Keyframe(t, dcOffset + Mathf.Sin(rad) * amplitude));
             }
             clip.SetCurve(string.Empty, typeof(Animator), muscleName, curve);

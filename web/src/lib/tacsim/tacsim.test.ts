@@ -79,10 +79,13 @@ import {
   formatMountStateLabel,
 } from "./space-fire";
 import {
+  applyFluidLocomotionPose,
   computeQuestWayfinderPoints,
   computeShipCompartmentSpawnOffset,
   computeShipQuestWayfinderPoints,
+  createArticulatedSuitRig,
   formatActorInteractPrompt,
+  lerpAngleShortestRad,
   TacsimStage3D,
 } from "./stage3d";
 
@@ -7985,5 +7988,68 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rigBar.textContent).toContain("Surface Rig");
     expect(rigBar.querySelectorAll("button[data-slot]").length).toBe(8);
     quarry.unmount();
+  });
+
+  it("Wave 193: Fluid 2-segment articulated Web 3D suit rig drives knee flexion, phase-lagged elbows, pelvic counter-twist, turn banking, and shortest-arc turning", () => {
+    const rig = createArticulatedSuitRig(0x365a82, 0x33ddff);
+    expect(rig.hips).toBeTruthy();
+    expect(rig.torso).toBeTruthy();
+    expect(rig.head).toBeTruthy();
+    expect(rig.leftKnee).toBeTruthy();
+    expect(rig.rightKnee).toBeTruthy();
+    expect(rig.leftElbow).toBeTruthy();
+    expect(rig.rightElbow).toBeTruthy();
+
+    // 1. Shortest-arc yaw interpolation never snaps the long way around +/-PI
+    const wrapped = lerpAngleShortestRad(Math.PI - 0.1, -Math.PI + 0.1, 0.5);
+    expect(Math.abs(wrapped)).toBeGreaterThan(Math.PI - 0.12);
+
+    // 2. Active stride + turn + acceleration drives knees, elbows, opposing torso twist, turn bank, and head stabilization
+    let maxKnee = 0;
+    let maxElbow = 0;
+    let minHipY = Infinity;
+    let maxHipY = -Infinity;
+    for (let i = 0; i < 16; i++) {
+      applyFluidLocomotionPose(rig, {
+        walkPhase: (i / 16) * Math.PI * 2,
+        idlePhase: i * 0.15,
+        locoBlend: 1,
+        sprintBlend: 0.4,
+        turnRateRadPerSec: 2.2,
+        forwardAccelMps2: 7.5,
+      });
+      maxKnee = Math.max(maxKnee, rig.leftKnee.rotation.x, rig.rightKnee.rotation.x);
+      maxElbow = Math.max(maxElbow, Math.abs(rig.leftElbow.rotation.x), Math.abs(rig.rightElbow.rotation.x));
+      minHipY = Math.min(minHipY, rig.hips.position.y);
+      maxHipY = Math.max(maxHipY, rig.hips.position.y);
+    }
+    expect(maxKnee).toBeGreaterThan(0.5);
+    expect(maxElbow).toBeGreaterThan(0.45);
+    expect(maxHipY - minHipY).toBeGreaterThan(0.02);
+
+    // Peak phase check: torso yaw opposes pelvis yaw & turn banking rolls smoothly into turn
+    applyFluidLocomotionPose(rig, {
+      walkPhase: Math.PI * 0.5,
+      idlePhase: 0,
+      locoBlend: 1,
+      sprintBlend: 0,
+      turnRateRadPerSec: 2.0,
+      forwardAccelMps2: 6.0,
+    });
+    expect(rig.hips.rotation.y).toBeGreaterThan(0.05);
+    expect(rig.torso.rotation.y).toBeCloseTo(-rig.hips.rotation.y * 1.25, 4);
+    expect(rig.torso.rotation.z).toBeLessThan(-0.02);
+
+    // 3. Standing idle gently breathes without leg swing
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: Math.PI * 0.5,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+    });
+    expect(rig.leftLeg.rotation.x).toBeCloseTo(0, 5);
+    expect(rig.hips.position.y).toBeGreaterThan(rig.hipsRestY);
   });
 });
