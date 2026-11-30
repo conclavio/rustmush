@@ -1713,29 +1713,39 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 0.4rem;
-    padding: 0.3rem 0.75rem;
-    border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--bg-panel) 88%, #0c2238 12%);
+    padding: 0.32rem 0.75rem;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.32);
+    background: linear-gradient(180deg, rgba(13, 27, 44, 0.96), rgba(7, 16, 27, 0.98));
+    box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.14);
     flex: none;
   }
 
   .btn3d {
-    background: var(--bg-input);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    color: var(--fg-muted);
+    background: linear-gradient(180deg, rgba(20, 38, 58, 0.95), rgba(11, 22, 35, 0.98));
+    border: 1px solid rgba(74, 134, 184, 0.52);
+    border-radius: 2px;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+    color: #bddcf2;
     font: inherit;
     font-family: var(--font-mono);
     font-size: 0.74rem;
     font-weight: 700;
-    padding: 0.16rem 0.55rem;
+    padding: 0.2rem 0.62rem;
     cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.14);
+    transition: filter 110ms ease, border-color 110ms ease;
+  }
+
+  .btn3d:hover {
+    filter: brightness(1.14);
+    border-color: rgba(96, 198, 252, 0.8);
   }
 
   .btn3d.on {
-    background: #144a6e;
-    border-color: #3da8e8;
-    color: #e8f7ff;
+    background: linear-gradient(180deg, #1b5c86, #103b59);
+    border-color: #4cc2ff;
+    color: #eef9ff;
+    box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.3);
   }
 
   .hull-pill {

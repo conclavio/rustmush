@@ -3537,9 +3537,10 @@
   }
 
   .tac-modal {
-    background: var(--bg-panel);
-    border: 1px solid var(--border);
-    border-radius: 10px;
+    background: linear-gradient(180deg, rgba(12, 24, 38, 0.98), rgba(7, 14, 24, 0.99));
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    border-radius: 3px;
+    clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
     padding: 1rem 1.2rem;
     width: min(34rem, calc(100vw - 2rem));
     max-height: 86vh;
@@ -3547,7 +3548,10 @@
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
-    box-shadow: 0 12px 36px rgb(0 0 0 / 55%);
+    box-shadow:
+      0 14px 40px rgb(0 0 0 / 68%),
+      inset 0 1px 0 rgba(125, 211, 252, 0.24),
+      inset 0 -1px 0 rgba(15, 32, 52, 0.9);
   }
 
   .tac-modal.wide {
@@ -3585,20 +3589,30 @@
   }
 
   .tbtn {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(16, 30, 46, 0.96), rgba(9, 18, 29, 0.98));
+    border: 1px solid rgba(71, 120, 165, 0.45);
+    border-radius: 2px;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
     color: var(--fg-muted);
     font: inherit;
     font-size: 0.8rem;
-    padding: 0.25rem 0.65rem;
+    font-weight: 600;
+    padding: 0.28rem 0.72rem;
     cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(148, 210, 255, 0.12);
+    transition: border-color 110ms ease, filter 110ms ease;
+  }
+
+  .tbtn:hover {
+    border-color: rgba(56, 189, 248, 0.7);
+    color: #e6f6ff;
   }
 
   .tbtn.active {
-    background: #154566;
-    border-color: #3da4e0;
-    color: #fff;
+    background: linear-gradient(180deg, #1b5a82, #103b57);
+    border-color: #4cc2ff;
+    color: #f0faff;
+    box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.3);
   }
 
   .gauges {
@@ -3722,33 +3736,45 @@
   }
 
   .buybtn, .sellbtn, .ghost {
-    border-radius: 6px;
+    border-radius: 2px;
+    clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
     font: inherit;
     font-size: 0.78rem;
-    padding: 0.28rem 0.65rem;
+    font-weight: 700;
+    padding: 0.3rem 0.72rem;
     cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    transition: filter 110ms ease, transform 80ms ease;
+  }
+
+  .buybtn:hover, .sellbtn:hover, .ghost:hover {
+    filter: brightness(1.14);
+  }
+
+  .buybtn:active, .sellbtn:active, .ghost:active {
+    transform: translateY(1px);
   }
 
   .buybtn {
-    background: #165942;
-    border: 1px solid #35b884;
+    background: linear-gradient(180deg, #1c7053, #114734);
+    border: 1px solid #3dd69b;
     color: #eafff5;
   }
 
   .sellbtn {
-    background: #5c3818;
-    border: 1px solid #d4883a;
+    background: linear-gradient(180deg, #75461d, #4b2c12);
+    border: 1px solid #e59946;
     color: #fff5e8;
   }
 
   .ghost {
-    background: none;
-    border: 1px solid var(--border);
-    color: var(--fg-muted);
+    background: linear-gradient(180deg, rgba(19, 34, 52, 0.9), rgba(11, 20, 32, 0.94));
+    border: 1px solid rgba(78, 130, 178, 0.5);
+    color: #c2dff5;
   }
 
   .ghost.sm {
-    padding: 0.22rem 0.45rem;
+    padding: 0.22rem 0.48rem;
   }
 
   .muted {

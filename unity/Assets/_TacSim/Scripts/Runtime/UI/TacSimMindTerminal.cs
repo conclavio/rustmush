@@ -2614,10 +2614,9 @@ namespace TacSim.UI
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            img.color = bg;
-            img.raycastTarget = bg.a > 0.01f;
             SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
+            var img = go.GetComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg);
             return go;
         }
 
@@ -2642,11 +2641,8 @@ namespace TacSim.UI
             var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
-            img.color = bg;
-            img.raycastTarget = true;
-
             var btn = go.GetComponent<Button>();
-            btn.targetGraphic = img;
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: false);
             btn.onClick.AddListener(() => onClick?.Invoke());
 
             var txt = CreateTxt(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);

@@ -49,7 +49,11 @@ namespace TacSim.Editor
             // Slice 3 & OOC Red vs Blue Arena: Slava Z Rovers, Tanks & Biped Mechs
             "Slava Z/3D ModelsCharactersRobots/Mech Constructor Spiders and Tanks.unitypackage",
             "Slava Z/3D ModelsCharactersRobots/Mech Constructor Light and Medium Robots.unitypackage",
-            "Slava Z/3D ModelsVehiclesAir/Sci-Fi Vehicle Constructor.unitypackage"
+            "Slava Z/3D ModelsVehiclesAir/Sci-Fi Vehicle Constructor.unitypackage",
+
+            // Wave 192: Sci-Fi 9-Slice UI Interface Packs (Devion Games Space Gui Pack + Carbon Concept Space Steel GUI)
+            "Devion Games/Textures MaterialsGUI Skins/Space Gui Pack.unitypackage",
+            "Carbon Concept/Textures MaterialsIcons UI/Space Steel GUI.unitypackage"
         };
 
         private static readonly string[] NestedUrpUpgradePatterns =
@@ -103,6 +107,7 @@ namespace TacSim.Editor
             int upgradedMats = UpgradeStandardMaterialsToUrpLit();
             RepairIdaFaberHairMaterials();
             EnsureIdaFaberHumanoidRigs();
+            ConfigureSciFiUiSprites();
 
             var controller = HumanoidAnimatorBuilder.BuildOrRefreshController();
             var catalog = PopulateOrRefreshCatalog(controller);
@@ -157,6 +162,7 @@ namespace TacSim.Editor
             int upgradedMats = UpgradeStandardMaterialsToUrpLit();
             RepairIdaFaberHairMaterials();
             EnsureIdaFaberHumanoidRigs();
+            ConfigureSciFiUiSprites();
 
             var controller = HumanoidAnimatorBuilder.BuildOrRefreshController();
             var catalog = PopulateOrRefreshCatalog(controller);
@@ -495,6 +501,51 @@ namespace TacSim.Editor
                         }
                     }
                 }
+            }
+        }
+
+        public static void ConfigureSciFiUiSprites()
+        {
+            var uiSpriteSpecs = new (string path, Vector4 border)[]
+            {
+                ("Assets/Space Gui Pack/Space UI Sliced/Base Window 1.png", new Vector4(24f, 24f, 24f, 24f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Base Window 2.png", new Vector4(20f, 20f, 20f, 20f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Button 1.png", new Vector4(16f, 16f, 16f, 16f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Button 2.png", new Vector4(16f, 16f, 16f, 16f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Slot 1.png", new Vector4(12f, 12f, 12f, 12f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Input 2.png", new Vector4(14f, 14f, 14f, 14f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Bar.png", new Vector4(8f, 4f, 8f, 4f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Small_panel.png", new Vector4(20f, 20f, 20f, 20f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png", new Vector4(18f, 18f, 18f, 18f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/small_main_but.png", new Vector4(14f, 14f, 14f, 14f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/big_main_but.png", new Vector4(16f, 16f, 16f, 16f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/but_HeavyFrame.png", new Vector4(14f, 14f, 14f, 14f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png", new Vector4(16f, 16f, 16f, 16f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png", new Vector4(8f, 4f, 8f, 4f)),
+            };
+
+            foreach (var spec in uiSpriteSpecs)
+            {
+                var importer = AssetImporter.GetAtPath(spec.path) as TextureImporter;
+                if (importer == null) continue;
+                bool dirty = false;
+                if (importer.textureType != TextureImporterType.Sprite)
+                {
+                    importer.textureType = TextureImporterType.Sprite;
+                    dirty = true;
+                }
+                if (importer.spriteImportMode != SpriteImportMode.Single)
+                {
+                    importer.spriteImportMode = SpriteImportMode.Single;
+                    dirty = true;
+                }
+                if (importer.spriteBorder == Vector4.zero)
+                {
+                    importer.spriteBorder = spec.border;
+                    dirty = true;
+                }
+                if (dirty)
+                    importer.SaveAndReimport();
             }
         }
 
