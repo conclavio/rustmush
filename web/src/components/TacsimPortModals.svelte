@@ -45,9 +45,11 @@
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
     computeRemainingFitUnits,
+    computeSellableCargoOffers,
     computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
     formatCorridorPlanCommand,
+    formatOneClickSellCommand,
     formatRealTransitDuration,
     getCorridorMarginHint,
     supportsKirkwoodViaOption,
@@ -457,6 +459,14 @@
       return out;
     },
   );
+  // Wave 172: 1-click `[SELL CARGO]` payday strip for held non-consumable cargo with funded Port Bids
+  // (suppressed while Step 5 Refit hold-clearing banner is active to avoid duplicate sell prompts).
+  const sellableCargoOffers = $derived.by(() => {
+    if (refitClearActions.length > 0) return [];
+    return computeSellableCargoOffers(trade.bids, st);
+  });
+  const sellableBidIds = $derived(new Set(sellableCargoOffers.map((o) => o.bid.listingId)));
+
   const orderedBids = $derived(
     questTradeNeed
       ? [
@@ -468,7 +478,12 @@
             ...trade.bids.filter((r) => isRefitClearBid(r)),
             ...trade.bids.filter((r) => !isRefitClearBid(r)),
           ]
-        : trade.bids,
+        : sellableBidIds.size > 0
+          ? [
+              ...trade.bids.filter((r) => sellableBidIds.has(r.listingId)),
+              ...trade.bids.filter((r) => !sellableBidIds.has(r.listingId)),
+            ]
+          : trade.bids,
   );
   const bayHullTarget = $derived(
     app.tacsim.activeHullRef ||
@@ -1102,6 +1117,38 @@
                     onclick={() => app.tacsim.buyListingAtomic(tu.ask, tu.qty)}
                   >
                     {tu.label} ({tu.costText})
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
+          {#if sellableCargoOffers.length > 0}
+            <div class="quest-banner sell-payday" role="status" aria-label="sell cargo payday">
+              <div class="qb-text">
+                <span class="qtag">[SELL CARGO]</span>
+                <strong>
+                  {sellableCargoOffers[0]!.sellQty} {sellableCargoOffers[0]!.unit} {sellableCargoOffers[0]!.bid.itemName} → {sellableCargoOffers[0]!.bid.vendorName}
+                </strong>
+                <span class="muted">
+                  +{(sellableCargoOffers[0]!.grossMinor / 100).toFixed(2)}cr ({sellableCargoOffers[0]!.bid.unitPriceText}){#if !sellableCargoOffers[0]!.sellAll}{" "}· bid cap {sellableCargoOffers[0]!.sellQty}/{sellableCargoOffers[0]!.heldQty} {sellableCargoOffers[0]!.unit}{/if}
+                </span>
+              </div>
+              <div class="act-row">
+                {#each sellableCargoOffers.slice(0, 2) as offer (offer.bid.listingId)}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() =>
+                      onCmd(
+                        formatOneClickSellCommand(
+                          offer.bid.listingId,
+                          offer.sellQty,
+                          offer.sellAll,
+                        ),
+                      )}
+                  >
+                    Sell {offer.sellQty} {offer.unit} {offer.bid.itemName} (+{(offer.grossMinor / 100).toFixed(2)}cr)
                   </button>
                 {/each}
               </div>
@@ -3750,6 +3797,16 @@
     border-color: rgba(52, 211, 153, 0.72);
     background: rgba(16, 74, 52, 0.52);
     color: #d1fae5;
+  }
+
+  .quest-banner.sell-payday {
+    border-color: rgba(245, 193, 66, 0.85);
+    background: rgba(74, 52, 12, 0.78);
+    color: #fef3c7;
+  }
+
+  .quest-banner.sell-payday .qtag {
+    color: #fbbf24;
   }
 
   .qb-text {

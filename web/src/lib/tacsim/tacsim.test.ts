@@ -53,6 +53,7 @@ import {
   classifyFlipBurnPhase,
   computeMaxFitQuantity,
   computeProfitableCorridorLoad,
+  computeSellableCargoOffers,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
@@ -5809,6 +5810,243 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     );
     await tick();
     expect(screen.queryByRole("status", { name: "profitable corridor cargo loader" })).toBeNull();
+    deck.unmount();
+  });
+
+  it("Wave 172: computeSellableCargoOffers & Exchange [SELL CARGO] payday strip match funded bids and emit 1-click sell", async () => {
+    // 1. Pure matcher: skips unfunded bids & consumables, picks highest-paying funded bid, clamps partial bids
+    const bids = [
+      {
+        listingId: 500,
+        side: "bid" as const,
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Broke Broker",
+        venue: "stickney",
+        quantity: 50,
+        unit: "t",
+        unitPriceMinor: 35000,
+        unitPriceText: "350.00cr",
+        funded: false,
+      },
+      {
+        listingId: 501,
+        side: "bid" as const,
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Kasei Metals",
+        venue: "stickney",
+        quantity: 60,
+        unit: "t",
+        unitPriceMinor: 28000,
+        unitPriceText: "280.00cr",
+        funded: true,
+      },
+      {
+        listingId: 502,
+        side: "bid" as const,
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Lowball Scrap",
+        venue: "stickney",
+        quantity: 60,
+        unit: "t",
+        unitPriceMinor: 25000,
+        unitPriceText: "250.00cr",
+        funded: true,
+      },
+      {
+        listingId: 503,
+        side: "bid" as const,
+        goodId: "volatiles",
+        itemName: "Water Ice",
+        vendorName: "Stickney Ice",
+        venue: "stickney",
+        quantity: 6,
+        unit: "t",
+        unitPriceMinor: 15000,
+        unitPriceText: "150.00cr",
+        funded: true,
+      },
+      {
+        listingId: 504,
+        side: "bid" as const,
+        goodId: "propellant",
+        itemName: "Reaction Mass",
+        vendorName: "Tank Buyer",
+        venue: "stickney",
+        quantity: 80,
+        unit: "t",
+        unitPriceMinor: 9000,
+        unitPriceText: "90.00cr",
+        funded: true,
+      },
+    ];
+    const stowage = {
+      cargoKg: 40000,
+      cargoMaxKg: 100000,
+      cargoL: 48000,
+      cargoMaxL: 120000,
+      propellantKg: 40000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "metal concentrate", qty: 30, unit: "t", massKg: 30000 },
+        { good: "volatiles", label: "water ice", qty: 10, unit: "t", massKg: 10000 },
+        { good: "propellant", label: "reaction mass", qty: 40, unit: "t", massKg: 40000 },
+      ],
+    };
+    const offers = computeSellableCargoOffers(bids, stowage);
+    expect(offers).toHaveLength(2);
+    expect(offers[0]?.bid.listingId).toBe(501);
+    expect(offers[0]?.sellQty).toBe(30);
+    expect(offers[0]?.grossMinor).toBe(840000);
+    expect(offers[0]?.sellAll).toBe(true);
+    expect(offers[1]?.bid.listingId).toBe(503);
+    expect(offers[1]?.sellQty).toBe(6);
+    expect(offers[1]?.grossMinor).toBe(90000);
+    expect(offers[1]?.sellAll).toBe(false);
+
+    // 2. Live Exchange modal at Stickney renders [SELL CARGO] payday strip & emits `+market/sell` on click
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "stickney",
+      venue_label: "Stickney Yards Exchange",
+      balance_minor: 600000,
+      listings: [
+        {
+          id: 501,
+          side: "bid",
+          good: "metals",
+          good_label: "Metal Concentrate",
+          vendor_name: "Kasei Metals",
+          available_qty: 60,
+          unit_price_minor: 28000,
+          price_text: "280.00cr",
+          funded: true,
+        },
+        {
+          id: 503,
+          side: "bid",
+          good: "volatiles",
+          good_label: "Water Ice",
+          vendor_name: "Stickney Ice",
+          available_qty: 6,
+          unit_price_minor: 15000,
+          price_text: "150.00cr",
+          funded: true,
+        },
+        {
+          id: 600,
+          side: "ask",
+          good: "industrial_parts",
+          good_label: "Yard Fittings",
+          vendor_name: "Stickney Yards",
+          available_qty: 40,
+          unit_price_minor: 52000,
+          price_text: "520.00cr",
+          funded: true,
+        },
+      ],
+      ship: {
+        hull_id: "#88",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "stickney",
+        stowage: {
+          cargo_kg: 40000,
+          cargo_limit_kg: 100000,
+          cargo_l: 48000,
+          cargo_limit_l: 120000,
+          tank_kg: 40000,
+          tank_limit_kg: 80000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30000 },
+            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10000 },
+          ],
+        },
+      },
+    });
+    const emitted: string[] = [];
+    app.tacsim.openModal("trade");
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (cmd: string) => emitted.push(cmd) } });
+    await tick();
+
+    const sellBanner = screen.getByRole("status", { name: "sell cargo payday" });
+    expect(sellBanner.textContent).toContain("[SELL CARGO]");
+    expect(sellBanner.textContent).toContain("30 t Metal Concentrate → Kasei Metals");
+    expect(sellBanner.textContent).toContain("+8400.00cr");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Sell 30 t Metal Concentrate \(\+8400\.00cr\)/i }),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Sell 6 t Water Ice \(\+900\.00cr\)/i }),
+    );
+    expect(emitted).toEqual(["+market/sell 501=all", "+market/sell 503=6"]);
+
+    // 3. Step 5 Refit Dray-P suppresses [SELL CARGO] while refit clear banner owns hold clearing
+    socket.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: "tacsim.quests",
+          kind: "keyframe",
+          data: {
+            schema: 1,
+            active: [
+              {
+                key: "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                title: "Refit Your Dray into a Prospector",
+                checkpoints: [
+                  {
+                    id: "refit_dray_p",
+                    title: "Refit Dray into Dray-P",
+                    instructions: "Empty cargo and run +coop/refit prospector.",
+                    checked: false,
+                    live_ready: false,
+                  },
+                ],
+              },
+            ],
+            available: [],
+            completed: [],
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+    await tick();
+    expect(screen.queryByRole("status", { name: "sell cargo payday" })).toBeNull();
     deck.unmount();
   });
 });

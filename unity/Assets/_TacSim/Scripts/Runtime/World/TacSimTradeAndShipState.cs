@@ -44,6 +44,16 @@ namespace TacSim.World
         public long ReservedFuelMinor;
     }
 
+    public struct SellableCargoOffer
+    {
+        public MarketListingRow Bid;
+        public int HeldQuantity;
+        public int SellQuantity;
+        public string Unit;
+        public long GrossMinor;
+        public bool SellAll;
+    }
+
     /// <summary>
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
@@ -384,6 +394,115 @@ namespace TacSim.World
                 }
             }
             return found;
+        }
+
+        private static string CanonicalCargoGoodSlug(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            string s = raw.Trim().ToLowerInvariant();
+            int colon = s.LastIndexOf(':');
+            if (colon >= 0 && colon < s.Length - 1)
+                s = s.Substring(colon + 1);
+            int comma = s.IndexOf(',');
+            if (comma >= 0)
+                s = s.Substring(0, comma).Trim();
+            s = s.Replace('-', '_').Replace(' ', '_');
+            while (s.Contains("__"))
+                s = s.Replace("__", "_");
+            if (s == "metal_concentrate" || s == "refined_metals") return "metals";
+            if (s == "water_ice") return "volatiles";
+            if (s == "yard_fittings") return "industrial_parts";
+            if (s == "structural_alloy_stock") return "structural_alloys";
+            if (s == "reaction_mass") return "propellant";
+            if (s == "voyage_provisions") return "provisions";
+            return s;
+        }
+
+        /// <summary>
+        /// Wave 172: Matches held non-consumable cargo lots against funded Port Bids at the current
+        /// venue so arriving traders get a 1-click `[SELL CARGO]` payday strip without hunting the
+        /// Wanted/Bids filter. Picks the highest-paying funded bid per held good, sorted by largest gross.
+        /// </summary>
+        public List<SellableCargoOffer> ComputeSellableCargoOffers()
+        {
+            var results = new List<SellableCargoOffer>();
+            if (CargoLots == null || CargoLots.Count == 0 || Listings == null || Listings.Count == 0)
+                return results;
+
+            var heldBySlug = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                var lot = CargoLots[i];
+                if (lot == null || lot.Quantity <= 0) continue;
+                string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                if (string.IsNullOrEmpty(slug))
+                    slug = CanonicalCargoGoodSlug(lot.Label);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
+                    continue;
+                heldBySlug.TryGetValue(slug, out int existingQty);
+                heldBySlug[slug] = existingQty + lot.Quantity;
+            }
+            if (heldBySlug.Count == 0) return results;
+
+            var bestBySlug = new Dictionary<string, SellableCargoOffer>(StringComparer.Ordinal);
+            for (int i = 0; i < Listings.Count; i++)
+            {
+                var bid = Listings[i];
+                if (bid == null || !bid.IsWantedBid || !bid.IsFunded || bid.Quantity <= 0 || bid.UnitPriceMinor <= 0)
+                    continue;
+                string slug = CanonicalCargoGoodSlug(bid.GoodCode);
+                if (string.IsNullOrEmpty(slug))
+                    slug = CanonicalCargoGoodSlug(bid.ItemName);
+                if (string.IsNullOrEmpty(slug) || !heldBySlug.TryGetValue(slug, out int heldQty) || heldQty <= 0)
+                    continue;
+
+                int sellQty = Math.Min(heldQty, bid.Quantity);
+                if (sellQty <= 0) continue;
+                long grossMinor = bid.UnitPriceMinor * sellQty;
+                var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(bid.GoodCode) ? bid.GoodCode : bid.ItemName);
+                string unit = goodDef != null && !string.IsNullOrEmpty(goodDef.LedgerUnit) ? goodDef.LedgerUnit : "t";
+
+                var candidate = new SellableCargoOffer
+                {
+                    Bid = bid,
+                    HeldQuantity = heldQty,
+                    SellQuantity = sellQty,
+                    Unit = unit,
+                    GrossMinor = grossMinor,
+                    SellAll = sellQty >= heldQty
+                };
+
+                if (!bestBySlug.TryGetValue(slug, out var current) ||
+                    bid.UnitPriceMinor > current.Bid.UnitPriceMinor ||
+                    (bid.UnitPriceMinor == current.Bid.UnitPriceMinor &&
+                     (sellQty > current.SellQuantity ||
+                      (sellQty == current.SellQuantity && bid.ListingId < current.Bid.ListingId))))
+                {
+                    bestBySlug[slug] = candidate;
+                }
+            }
+
+            foreach (var kv in bestBySlug)
+                results.Add(kv.Value);
+
+            results.Sort((a, b) =>
+            {
+                int cmp = b.GrossMinor.CompareTo(a.GrossMinor);
+                return cmp != 0 ? cmp : a.Bid.ListingId.CompareTo(b.Bid.ListingId);
+            });
+            return results;
+        }
+
+        public bool TryGetBestSellableCargoOffer(out SellableCargoOffer offer)
+        {
+            var offers = ComputeSellableCargoOffers();
+            if (offers.Count > 0)
+            {
+                offer = offers[0];
+                return true;
+            }
+            offer = default;
+            return false;
         }
 
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)

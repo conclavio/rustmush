@@ -422,6 +422,14 @@ namespace TacSim.UI
         private Text _exchangeProfitLoadBtnLbl;
         private bool _hasExchangeProfitLoadPlan;
         private ProfitableCorridorLoadPlan _exchangeProfitLoadPlan;
+
+        private GameObject _exchangeSellCargoBanner;
+        private RectTransform _exchangeSellCargoBannerRt;
+        private Text _exchangeSellCargoText;
+        private Button _exchangeSellCargoBtn;
+        private Text _exchangeSellCargoBtnLbl;
+        private bool _hasExchangeSellCargoOffer;
+        private SellableCargoOffer _exchangeSellCargoOffer;
         private enum ExchangeQuestJumpMode { Sail, RefitYard, TurnInNow, TurnInWayfinder, RecoverRig }
         private ExchangeQuestJumpMode _exchangeJumpMode;
         private string _exchangeTurnInCmd = string.Empty;
@@ -468,6 +476,12 @@ namespace TacSim.UI
         public bool IsExchangeProfitLoadVisible => _exchangeProfitLoadBanner != null && _exchangeProfitLoadBanner.activeSelf;
         public string ExchangeProfitLoadTextSnapshot => _exchangeProfitLoadText != null ? _exchangeProfitLoadText.text : string.Empty;
         public string ExchangeProfitLoadButtonLabelSnapshot => _exchangeProfitLoadBtnLbl != null ? _exchangeProfitLoadBtnLbl.text : string.Empty;
+        public RectTransform ExchangeProfitLoadBannerRectForTests => _exchangeProfitLoadBannerRt;
+
+        public bool IsExchangeSellCargoVisible => _exchangeSellCargoBanner != null && _exchangeSellCargoBanner.activeSelf;
+        public string ExchangeSellCargoTextSnapshot => _exchangeSellCargoText != null ? _exchangeSellCargoText.text : string.Empty;
+        public string ExchangeSellCargoButtonLabelSnapshot => _exchangeSellCargoBtnLbl != null ? _exchangeSellCargoBtnLbl.text : string.Empty;
+        public RectTransform ExchangeSellCargoBannerRectForTests => _exchangeSellCargoBannerRt;
         public bool TriggerExchangeProfitLoadForTests() => TriggerExchangeProfitLoadBuy();
         public bool IsSailingQuestBannerVisible => _sailingQuestBanner != null && _sailingQuestBanner.activeSelf;
         public string SailingQuestBannerText => _sailingQuestBannerText != null ? _sailingQuestBannerText.text : string.Empty;
@@ -1516,6 +1530,22 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_exchangeRefitClearBtn);
             _exchangeRefitClearBtn.gameObject.SetActive(false);
             _exchangeQuestBanner.SetActive(false);
+
+            // Wave 172: 1-click arrival `[SELL CARGO]` payday strip for held cargo matching funded Port Bids
+            _exchangeSellCargoBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeSellCargoBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.24f, 0.17f, 0.05f, 0.96f));
+            _exchangeSellCargoBannerRt = _exchangeSellCargoBanner.GetComponent<RectTransform>();
+            CreatePanel(_exchangeSellCargoBanner.transform, "SellCargoAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.98f, 0.76f, 0.22f, 1f));
+            _exchangeSellCargoText = CreateText(_exchangeSellCargoBanner.transform, "[SELL CARGO]", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.95f, 0.78f));
+            _exchangeSellCargoText.supportRichText = true;
+            _exchangeSellCargoText.resizeTextForBestFit = true;
+            _exchangeSellCargoText.resizeTextMinSize = 9;
+            _exchangeSellCargoText.resizeTextMaxSize = 12;
+            SetRect(_exchangeSellCargoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-248f, 0f));
+            _exchangeSellCargoBtn = CreateButton(_exchangeSellCargoBanner.transform, "SELL CARGO", new Color(0.68f, 0.46f, 0.10f), () => TriggerExchangeSellCargo());
+            SetRect(_exchangeSellCargoBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 3f), new Vector2(-6f, -3f));
+            _exchangeSellCargoBtnLbl = _exchangeSellCargoBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeSellCargoBtn);
+            _exchangeSellCargoBanner.SetActive(false);
 
             // Wave 171: Fuel-safe profitable corridor cargo loader strip (reserves credits for missing route fuel/stores)
             _exchangeProfitLoadBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeProfitLoadBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.06f, 0.22f, 0.16f, 0.96f));
@@ -4650,6 +4680,17 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool TriggerExchangeSellCargo()
+        {
+            if (!_hasExchangeSellCargoOffer || _exchangeSellCargoOffer.Bid == null || _exchangeSellCargoOffer.SellQuantity <= 0)
+                return false;
+            OnMarketSellRequested?.Invoke(
+                _exchangeSellCargoOffer.Bid,
+                _exchangeSellCargoOffer.SellQuantity,
+                _exchangeSellCargoOffer.SellAll);
+            return true;
+        }
+
         public bool ApplyQuestTradeQuantity()
         {
             if (_boundTradeState == null || QuestJournal == null)
@@ -5176,6 +5217,47 @@ namespace TacSim.UI
                 }
             }
 
+            // Wave 172: Update 1-click `[SELL CARGO]` arrival payday banner (suppressed during Step 5 Refit hold-clearing)
+            _hasExchangeSellCargoOffer = false;
+            _exchangeSellCargoOffer = default;
+            float bannerCursorTop = showBanner ? -78f : -42f;
+            if (!hasRefitPrep && _boundTradeState != null && _exchangeSellCargoBanner != null)
+            {
+                if (_boundTradeState.TryGetBestSellableCargoOffer(out var sellOffer))
+                {
+                    _hasExchangeSellCargoOffer = true;
+                    _exchangeSellCargoOffer = sellOffer;
+                    string itemShort = string.IsNullOrEmpty(sellOffer.Bid.ItemName)
+                        ? sellOffer.Bid.GoodCode
+                        : sellOffer.Bid.ItemName;
+                    string vendorPart = string.IsNullOrEmpty(sellOffer.Bid.VendorName)
+                        ? string.Empty
+                        : $" → {MushProtocol.EscapeUnityRichText(sellOffer.Bid.VendorName)}";
+                    string capPart = sellOffer.SellAll
+                        ? string.Empty
+                        : $" · bid cap {sellOffer.SellQuantity}/{sellOffer.HeldQuantity} {sellOffer.Unit}";
+                    string grossTxt = $"{sellOffer.GrossMinor / 100.0:0.00}cr";
+                    if (_exchangeSellCargoText != null)
+                    {
+                        _exchangeSellCargoText.text =
+                            $"<color=#FFCC44><b>[SELL CARGO]</b></color> <b>{sellOffer.SellQuantity} {sellOffer.Unit} {MushProtocol.EscapeUnityRichText(itemShort)}</b>{vendorPart}  <color=#88FFAA>(+{grossTxt}{capPart})</color>";
+                    }
+                    if (_exchangeSellCargoBtnLbl != null)
+                    {
+                        _exchangeSellCargoBtnLbl.text =
+                            $"SELL {sellOffer.SellQuantity} {sellOffer.Unit} (+{grossTxt})";
+                    }
+                    if (_exchangeSellCargoBannerRt != null)
+                    {
+                        _exchangeSellCargoBannerRt.offsetMax = new Vector2(0f, bannerCursorTop);
+                        _exchangeSellCargoBannerRt.offsetMin = new Vector2(0f, bannerCursorTop - 32f);
+                    }
+                    bannerCursorTop -= 36f;
+                }
+            }
+            if (_exchangeSellCargoBanner != null)
+                _exchangeSellCargoBanner.SetActive(_hasExchangeSellCargoOffer);
+
             // Wave 171: Update fuel-safe profitable corridor cargo loader banner (suppressed during Step 5 Refit hold-clearing)
             _hasExchangeProfitLoadPlan = false;
             _exchangeProfitLoadPlan = default;
@@ -5215,10 +5297,10 @@ namespace TacSim.UI
                     }
                     if (_exchangeProfitLoadBannerRt != null)
                     {
-                        float topOff = showBanner ? -78f : -42f;
-                        _exchangeProfitLoadBannerRt.offsetMax = new Vector2(0f, topOff);
-                        _exchangeProfitLoadBannerRt.offsetMin = new Vector2(0f, topOff - 32f);
+                        _exchangeProfitLoadBannerRt.offsetMax = new Vector2(0f, bannerCursorTop);
+                        _exchangeProfitLoadBannerRt.offsetMin = new Vector2(0f, bannerCursorTop - 32f);
                     }
+                    bannerCursorTop -= 36f;
                 }
             }
             if (_exchangeProfitLoadBanner != null)
@@ -5226,10 +5308,7 @@ namespace TacSim.UI
 
             if (_listingsViewportRect != null)
             {
-                float vpTop = showBanner
-                    ? (_hasExchangeProfitLoadPlan ? -114f : -80f)
-                    : (_hasExchangeProfitLoadPlan ? -78f : -46f);
-                _listingsViewportRect.offsetMax = new Vector2(0f, vpTop);
+                _listingsViewportRect.offsetMax = new Vector2(0f, bannerCursorTop - 4f);
             }
 
             HighlightedQuestListingCount = 0;

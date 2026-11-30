@@ -909,6 +909,97 @@ export function classifyFlipBurnPhase(
   };
 }
 
+export interface SellableCargoOffer {
+  bid: PortListingRow;
+  heldQty: number;
+  sellQty: number;
+  unit: string;
+  grossMinor: number;
+  sellAll: boolean;
+}
+
+function canonicalCargoGoodSlug(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^tacsim:/, "")
+    .replace(/,.*$/, "")
+    .replace(/[\s-]+/g, "_");
+  if (cleaned === "metal_concentrate" || cleaned === "refined_metals") return "metals";
+  if (cleaned === "water_ice") return "volatiles";
+  if (cleaned === "yard_fittings") return "industrial_parts";
+  if (cleaned === "structural_alloy_stock") return "structural_alloys";
+  if (cleaned === "reaction_mass") return "propellant";
+  if (cleaned === "voyage_provisions") return "provisions";
+  return cleaned;
+}
+
+/**
+ * Wave 172: Matches held non-consumable cargo lots against funded Port Bids at the current
+ * venue so arriving traders get a 1-click `[SELL CARGO]` payday strip without hunting the
+ * Port Bids table. Picks the highest-paying funded bid per held good, sorted by largest gross.
+ */
+export function computeSellableCargoOffers(
+  bids: readonly PortListingRow[],
+  stowage: StowageSnapshot,
+): SellableCargoOffer[] {
+  const cargoLines = stowage.cargoLines ?? [];
+  if (bids.length === 0 || cargoLines.length === 0) return [];
+
+  const heldBySlug = new Map<string, { qty: number; unit: string }>();
+  for (const line of cargoLines) {
+    const qty = Math.floor(line.qty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    const prev = heldBySlug.get(slug);
+    heldBySlug.set(slug, {
+      qty: (prev?.qty ?? 0) + qty,
+      unit: prev?.unit || line.unit || "t",
+    });
+  }
+  if (heldBySlug.size === 0) return [];
+
+  const bestBySlug = new Map<string, SellableCargoOffer>();
+  for (const bid of bids) {
+    if (bid.side !== "bid" || !bid.funded || bid.quantity <= 0 || bid.unitPriceMinor <= 0) {
+      continue;
+    }
+    const slug = canonicalCargoGoodSlug(bid.goodId) || canonicalCargoGoodSlug(bid.itemName);
+    if (!slug) continue;
+    const held = heldBySlug.get(slug);
+    if (!held || held.qty <= 0) continue;
+
+    const sellQty = Math.min(held.qty, Math.floor(bid.quantity));
+    if (sellQty <= 0) continue;
+    const grossMinor = sellQty * bid.unitPriceMinor;
+    const candidate: SellableCargoOffer = {
+      bid,
+      heldQty: held.qty,
+      sellQty,
+      unit: bid.unit || held.unit || "t",
+      grossMinor,
+      sellAll: sellQty >= held.qty,
+    };
+
+    const existing = bestBySlug.get(slug);
+    if (
+      !existing ||
+      bid.unitPriceMinor > existing.bid.unitPriceMinor ||
+      (bid.unitPriceMinor === existing.bid.unitPriceMinor &&
+        (sellQty > existing.sellQty ||
+          (sellQty === existing.sellQty && bid.listingId < existing.bid.listingId)))
+    ) {
+      bestBySlug.set(slug, candidate);
+    }
+  }
+
+  return [...bestBySlug.values()].sort(
+    (a, b) => b.grossMinor - a.grossMinor || a.bid.listingId - b.bid.listingId,
+  );
+}
+
 export interface ProfitableCorridorLoadPlan {
   ask: PortListingRow;
   qty: number;
