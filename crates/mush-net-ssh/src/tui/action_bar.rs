@@ -89,6 +89,8 @@ pub struct ActionBarSlot {
 pub struct ContextActionBar {
     pub context: ActionBarContext,
     pub slots: Vec<ActionBarSlot>,
+    pub focus_summary: Option<String>,
+    pub active_slot: Option<u8>,
 }
 
 /// Live gameplay inputs needed to build the context action bar.
@@ -106,6 +108,8 @@ pub struct ActionBarInput<'a> {
     pub weapons_free: bool,
     pub quarry_ground_mode: bool,
     pub quest_mining_step: Option<&'a str>,
+    pub focus_summary: Option<&'a str>,
+    pub active_slot: Option<u8>,
 }
 
 /// Map Shift+1..8 characters (`!`, `@`, `#`, `$`, `%`, `^`, `&`, `*`) to 1-based slot index `1..=8`.
@@ -515,7 +519,16 @@ impl ContextActionBar {
             ],
         };
 
-        Some(Self { context, slots })
+        Some(Self {
+            context,
+            slots,
+            focus_summary: input
+                .focus_summary
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned),
+            active_slot: input.active_slot,
+        })
     }
 
     /// Look up a 1-based slot (`1..=8`).
@@ -545,6 +558,29 @@ impl ContextActionBar {
         let mut spans = vec![Span::styled(badge_text.clone(), badge_style)];
         let mut used = badge_text.chars().count();
 
+        if let Some(focus) = self.focus_summary.as_deref() {
+            let trimmed: String = focus.chars().take(24).collect();
+            let pill = if utf8 {
+                format!(" ⟨{trimmed}⟩")
+            } else {
+                format!(" <{trimmed}>")
+            };
+            let pill_len = pill.chars().count();
+            if used + pill_len + 18 < width {
+                spans.push(Span::styled(
+                    pill,
+                    if mono {
+                        Style::default().add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                            .fg(Color::LightCyan)
+                            .add_modifier(Modifier::BOLD)
+                    },
+                ));
+                used += pill_len;
+            }
+        }
+
         let hint = " (Shift+1-8)";
         if used + hint.len() + 20 < width {
             spans.push(Span::styled(
@@ -559,8 +595,13 @@ impl ContextActionBar {
         }
 
         for s in &self.slots {
+            let is_active = self.active_slot == Some(s.slot);
             let keycap = if mono {
-                format!("[{}]", s.slot)
+                if is_active {
+                    format!("*{}*", s.slot)
+                } else {
+                    format!("[{}]", s.slot)
+                }
             } else {
                 format!(" {} ", s.slot)
             };
@@ -584,7 +625,17 @@ impl ContextActionBar {
                 ActionSlotTone::Default => Color::Cyan,
             };
             let key_style = if mono {
-                Style::default().add_modifier(Modifier::BOLD)
+                let st = Style::default().add_modifier(Modifier::BOLD);
+                if is_active {
+                    st.add_modifier(Modifier::REVERSED)
+                } else {
+                    st
+                }
+            } else if is_active {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::White)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
                     .fg(Color::Black)
@@ -592,7 +643,15 @@ impl ContextActionBar {
                     .add_modifier(Modifier::BOLD)
             };
             let lbl_style = if mono {
+                if is_active {
+                    Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+                } else {
+                    Style::default()
+                }
+            } else if is_active {
                 Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
             } else if matches!(s.tone, ActionSlotTone::Default) {
                 Style::default().fg(Color::White)
             } else {
@@ -687,5 +746,30 @@ mod tests {
             .collect();
         assert!(ascii_text.contains("[Station Walk]"));
         assert!(ascii_text.contains("[1]"));
+
+        // Wave 194: focus telemetry pill & active keypress slot pulse
+        let focused = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::GroundCombat),
+            weapons_free: true,
+            focus_summary: Some("Lock: B1 140m"),
+            active_slot: Some(1),
+            ..Default::default()
+        })
+        .expect("focused combat bar");
+        let focused_utf8: String = focused
+            .render_line(140, true, ColorDepth::TrueColor)
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert!(focused_utf8.contains("⟨Lock: B1 140m⟩"));
+        let focused_ascii: String = focused
+            .render_line(140, false, ColorDepth::None)
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert!(focused_ascii.contains("<Lock: B1 140m>"));
+        assert!(focused_ascii.contains("*1*"));
     }
 }

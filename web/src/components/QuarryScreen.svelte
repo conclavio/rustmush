@@ -279,6 +279,20 @@
     app.refreshQuarry();
   }
 
+  const quarryActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "recover" } => {
+    if (questMiningHoldState === "recover") {
+      return { text: "Hopper Loaded · Recover Rig (+tv/1 recover go)", tone: "recover" };
+    }
+    if (questMiningHoldState === "stowed" && questReturnDest) {
+      return { text: `Ore Stowed · Return → ${questReturnDest.portLabel}`, tone: "ready" };
+    }
+    if (q.mode === "ground") {
+      return { text: `Ground Chart · ${(q.family || "carbon").toUpperCase()} Wash`, tone: "quest" };
+    }
+    const siteLabel = block?.site || "Surface Site";
+    return { text: `Site: ${siteLabel} · Rig #${q.selectedRig ?? 1}`, tone: "default" };
+  });
+
   // Wave 191: Unified WoW-style bottom Surface Rig numbered action bar (`[1]`–`[8]`, click-to-prefill)
   const quarryActionSlots = $derived.by((): ContextActionSlot[] => {
     const rig = q.selectedRig ?? 1;
@@ -829,6 +843,8 @@
 <ContextActionBar
   context="Surface Rig"
   slots={quarryActionSlots}
+  focusSummary={quarryActionBarFocus.text}
+  focusTone={quarryActionBarFocus.tone}
   ariaLabel="surface rig action bar"
   compact={true}
 />
