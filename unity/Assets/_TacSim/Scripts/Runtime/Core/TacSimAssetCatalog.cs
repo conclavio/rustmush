@@ -75,6 +75,8 @@ namespace TacSim.Core
         public GameObject shipBlastDoorPrefab;
         public GameObject shipHelmSeatPrefab;
         public GameObject shipVentMistPrefab;
+        public GameObject crewBunkPrefab;
+        public GameObject crewTablePrefab;
 
         [Header("MSGDI Space Hulls, Berths, Drones & Asteroids")]
         public GameObject drayExteriorHullPrefab;
@@ -87,6 +89,9 @@ namespace TacSim.Core
         public GameObject ceresPlanetPrefab;
         public GameObject marsPlanetPrefab;
         public GameObject moonPlanetPrefab;
+        public Texture2D ceresSurfaceTex;
+        public Texture2D marsSurfaceTex;
+        public Texture2D moonSurfaceTex;
         public GameObject thrusterPlumePrefab;
 
         [Header("Slice 2: Zero-G Mining, Corvette & Space Combat VFX")]
@@ -338,28 +343,38 @@ namespace TacSim.Core
                 }
             }
 
-            // Wave 192: Sci-Fi UI 9-slice sprites from Devion Games Space Gui Pack / Carbon Concept Space Steel GUI
-            uiPanelSprite = LoadSpriteIfNull(uiPanelSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Base Window 1.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Small_panel.png");
-            uiCardSprite = LoadSpriteIfNull(uiCardSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Base Window 2.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png");
-            uiButtonSprite = LoadSpriteIfNull(uiButtonSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Button 1.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/small_main_but.png");
-            uiButtonAccentSprite = LoadSpriteIfNull(uiButtonAccentSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Button 2.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/big_main_but.png");
-            uiSlotSprite = LoadSpriteIfNull(uiSlotSprite,
+            // Crew compartment furniture (Heavy Station Kit Dugout) & URP planet albedo textures
+            crewBunkPrefab = LoadIfNull(crewBunkPrefab, "Assets/Heavy Station Kit/DUGOUT/Prefabs/Type S Props/DSP_II_Bed.prefab");
+            crewTablePrefab = LoadIfNull(crewTablePrefab, "Assets/Heavy Station Kit/DUGOUT/Prefabs/Type S Props/DSP_II_Table_1.prefab");
+            if (ceresSurfaceTex == null)
+                ceresSurfaceTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Solar System Planets/Texturemap/Dwarf Planets/Ceres_Tex.png");
+            if (marsSurfaceTex == null)
+                marsSurfaceTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Solar System Planets/Texturemap/Solar System/Mars_Tex.png");
+            if (moonSurfaceTex == null)
+                moonSurfaceTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Solar System Planets/Texturemap/Solar System/Moon_Tex.png");
+
+            // Wave 192 / 195: Edge-to-edge 9-slice Sci-Fi UI sprites (zero transparent outer padding or protruding icons)
+            uiPanelSprite = LoadPreferredSprite(uiPanelSprite,
                 "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/but_HeavyFrame.png");
-            uiInputSprite = LoadSpriteIfNull(uiInputSprite,
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png");
+            uiCardSprite = LoadPreferredSprite(uiCardSprite,
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png",
+                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png");
+            uiButtonSprite = LoadPreferredSprite(uiButtonSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Button 3.png",
+                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png");
+            uiButtonAccentSprite = LoadPreferredSprite(uiButtonAccentSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Button 3.png",
+                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png");
+            uiSlotSprite = LoadPreferredSprite(uiSlotSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Frame 1.png",
+                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png");
+            uiInputSprite = LoadPreferredSprite(uiInputSprite,
                 "Assets/Space Gui Pack/Space UI Sliced/Input 2.png",
                 "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png");
-            uiBarFillSprite = LoadSpriteIfNull(uiBarFillSprite,
-                "Assets/Space Gui Pack/Space UI Sliced/Bar.png",
-                "Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png");
+            uiBarFillSprite = LoadPreferredSprite(uiBarFillSprite,
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png",
+                "Assets/Space Gui Pack/Space UI Sliced/Bar Green.png");
 #endif
         }
 
@@ -370,12 +385,13 @@ namespace TacSim.Core
             return UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
         }
 
-        private static Sprite LoadSpriteIfNull(Sprite current, string primaryPath, string fallbackPath)
+        private static Sprite LoadPreferredSprite(Sprite current, string primaryPath, string fallbackPath)
         {
-            if (current != null) return current;
             var s = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(primaryPath);
             if (s != null) return s;
-            return UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(fallbackPath);
+            var fb = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(fallbackPath);
+            if (fb != null) return fb;
+            return current;
         }
 #endif
 

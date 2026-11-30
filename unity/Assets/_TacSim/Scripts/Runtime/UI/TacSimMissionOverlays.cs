@@ -771,10 +771,10 @@ namespace TacSim.UI
                 _orbitalOpsBarBg.color = anyOpsRow ? new Color(0.03f, 0.08f, 0.14f, 0.92f) : Color.clear;
             if (_orbitalOpsBarRt != null)
             {
-                // Keep exact horizontal anchor (`452..-16`) and collapse vertical height cleanly when
-                // docked/unarmed so `_orbitalQuestStrip` docks directly above the Flight Deck bar.
-                float topY = anyOpsRow ? 204f : 124f;
-                _orbitalOpsBarRt.offsetMin = new Vector2(452f, 124f);
+                // Keep exact horizontal anchor (`452..-16`) cleanly above HelmFlightDeckBar (`96..144`)
+                // and collapse vertical height cleanly when docked/unarmed so `_orbitalQuestStrip` docks cleanly above.
+                float topY = anyOpsRow ? 228f : 148f;
+                _orbitalOpsBarRt.offsetMin = new Vector2(452f, 148f);
                 _orbitalOpsBarRt.offsetMax = new Vector2(-16f, topY);
             }
         }
@@ -813,8 +813,8 @@ namespace TacSim.UI
 
         private void BuildSlice2OrbitalOpsBar(Transform parent)
         {
-            // Anchored strictly right of CommsDrawer (`x = 452..-16`) so zero overlap at 1920x1080 or narrow viewports.
-            _orbitalOpsBar = CreatePanel(parent, "OrbitalMiningAndTacBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 124f), new Vector2(-16f, 204f), new Color(0.03f, 0.08f, 0.14f, 0.92f));
+            // Anchored strictly right of CommsDrawer (`x = 452..-16`) and above HelmFlightDeckBar (`y = 96..144`).
+            _orbitalOpsBar = CreatePanel(parent, "OrbitalMiningAndTacBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 148f), new Vector2(-16f, 228f), new Color(0.03f, 0.08f, 0.14f, 0.92f));
             _orbitalOpsBarBg = _orbitalOpsBar.GetComponent<Image>();
             _orbitalOpsBarRt = _orbitalOpsBar.GetComponent<RectTransform>();
 
@@ -834,6 +834,13 @@ namespace TacSim.UI
             CreateBtn(rowMine.transform, "MINING LASER", new Color(0.12f, 0.50f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_laser"));
             CreateBtn(rowMine.transform, "DRONE SORTIE", new Color(0.46f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("space:mine_drones"));
             CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
+            var collapseOpsBtn = CreateBtn(rowMine.transform, "▾ HIDE OPS", new Color(0.60f, 0.22f, 0.20f), () =>
+            {
+                SetOpsDrawerExpanded(false);
+                OnCommandRequested?.Invoke("ui:sync_helm_bar");
+            });
+            var collapseOpsLe = collapseOpsBtn.gameObject.AddComponent<LayoutElement>();
+            collapseOpsLe.flexibleWidth = 1.35f;
 
             var rowTac = CreatePanel(_orbitalOpsBar.transform, "NavalTacticalRow", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(8f, 4f), new Vector2(-8f, -2f), Color.clear);
             _navalTacticalRow = rowTac;

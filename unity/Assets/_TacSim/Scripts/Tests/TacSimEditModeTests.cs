@@ -26073,5 +26073,141 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave195_PlaytestPolish_LoginTab_ChatCaret_MinimapMidpoint_DisplayCustomAndSlider_ShipInteriorAndUiOpenMap()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave195PlaytestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+
+                // 1. Login overlay Tab / Shift+Tab cycles credential inputs cleanly
+                hud.ShowLoginOverlay(true);
+                Assert.IsTrue(hud.TryHandleLoginTabCycling(tabKeyDown: true, shiftHeld: false));
+                Assert.IsTrue(hud.TryHandleLoginTabCycling(tabKeyDown: true, shiftHeld: true));
+
+                // 2. SAY prefill places caret at end without selecting text
+                hud.ShowLoginOverlay(false);
+                hud.PrefillChatInput("say ");
+                UnityEngine.UI.InputField chatInput = null;
+                foreach (var inp in rootGo.GetComponentsInChildren<UnityEngine.UI.InputField>(true))
+                {
+                    if (inp.text == "say ") { chatInput = inp; break; }
+                }
+                Assert.IsNotNull(chatInput);
+                Assert.AreEqual(4, chatInput.caretPosition);
+                Assert.AreEqual(4, chatInput.selectionAnchorPosition);
+                Assert.AreEqual(4, chatInput.selectionFocusPosition);
+
+                // 3. Display Options supports ultrawide windowed presets (3200x2000, 3840x2000), custom WxH, and 135% live slider scale
+                var ultraChoices = TacSim.UI.TacSimDisplayOptions.BuildResolutionChoices(null, 7680, 2160);
+                Assert.IsTrue(ultraChoices.Exists(c => c.Width == 3200 && c.Height == 2000), "Expected 3200x2000 windowed preset on ultrawide monitor");
+                Assert.IsTrue(ultraChoices.Exists(c => c.Width == 3840 && c.Height == 2000), "Expected 3840x2000 windowed preset on ultrawide monitor");
+                Assert.IsTrue(hud.DisplayOptions.TryApplyCustomResolution("3600", "1950", applyNow: false));
+                Assert.AreEqual(3600, hud.DisplayOptions.SelectedResolutionForTests.Width);
+                Assert.AreEqual(1950, hud.DisplayOptions.SelectedResolutionForTests.Height);
+                hud.DisplayOptions.SetUiScalePct(135);
+                Assert.AreEqual(135, hud.DisplayOptions.SelectedUiScalePct);
+                Assert.AreEqual(1.35f, TacSim.UI.TacSimDisplayOptions.CurrentUiScale, 0.001f);
+
+                // 4. Minimap room short code distinguishes Co-op Chandlery as CHND (not duplicate CO-OP)
+                var chandleryRoom = new TacSim.World.AtlasRoomDef { EntryId = "room.c08_chandlery", Name = "Co-op Chandlery" };
+                Assert.AreEqual("CHND", TacSim.UI.TacSimTacticalMinimap.ResolveStationRoomShortCode(chandleryRoom));
+
+                // 5. ShipInteriorController places flush doorway frames with floor-level HatchStrip, clear HelmDismountSpot, and detailed crew bunks
+                var shipGo = new UnityEngine.GameObject("ShipInteriorWave195");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
+                ship.BuildInterior(null, "tacsim.unit.dray");
+
+                Assert.IsNotNull(ship.HelmSeatStandSpot);
+                Assert.IsNotNull(ship.HelmDismountSpot);
+                Assert.Greater(UnityEngine.Vector3.Distance(ship.HelmSeatStandSpot.localPosition, ship.HelmDismountSpot.localPosition), 1.0f,
+                    "HelmDismountSpot must sit well clear of HelmSeatStandSpot/chair collider");
+
+                var airlockPortal = shipGo.transform.Find("ShipPortal_airlock_passage");
+                Assert.IsNotNull(airlockPortal);
+                Assert.AreEqual(10f, airlockPortal.localPosition.z, 0.05f, "Airlock-to-Passage portal must sit on exact Z=10 bulkhead seam");
+                var hatchStrip = airlockPortal.Find("HatchStrip");
+                Assert.IsNotNull(hatchStrip);
+                Assert.Less(hatchStrip.localPosition.y, -1.4f, "HatchStrip must sit flush on deck floor, never floating at chest height");
+
+                // Crew compartment has multi-part framed bunks (mattress/pillow/posts) instead of bare rectangles
+                UnityEngine.Transform crewBunkMattress = null;
+                foreach (var tr in shipGo.GetComponentsInChildren<UnityEngine.Transform>(true))
+                {
+                    if (tr.name == "CrewBunk_Lower_Mattress") { crewBunkMattress = tr; break; }
+                }
+                Assert.IsNotNull(crewBunkMattress, "Fallback crew bunks should build framed bunk assembly with mattress/pillow/posts");
+
+                // 6. Coordinator handles ui:open_map locally without leaking to network
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.Hud = hud;
+                Assert.IsFalse(hud.SolarMap.IsOpen);
+                coord.ExecutePlayerCommand("ui:open_map");
+                Assert.IsTrue(hud.SolarMap.IsOpen, "ui:open_map should toggle SolarMap locally instead of sending Huh? to server");
+
+                // 7. Bug Report modal supports screenshot marker drawing, undo/clear, and auto-closes upon successful submit
+                hud.BugReportModal.BeginCaptureAndOpen(() => new TacSim.UI.BugReportContextSnapshot { Character = "nick", Room = "Bridge" });
+                Assert.IsTrue(hud.BugReportModal.IsOpen);
+                Assert.AreEqual(0, hud.BugReportModal.AnnotationStrokeCount);
+                hud.BugReportModal.DrawMarkerStrokeNormalized(new UnityEngine.Vector2(0.2f, 0.2f), new UnityEngine.Vector2(0.8f, 0.8f));
+                Assert.AreEqual(1, hud.BugReportModal.AnnotationStrokeCount);
+                var markedPixels = hud.BugReportModal.PreviewTextureForTests.GetPixels32();
+                int midIdx = (16 * 32) + 16;
+                Assert.AreEqual(255, markedPixels[midIdx].r, "Center pixel along drawn red marker stroke must be bright red");
+                hud.BugReportModal.UndoLastMarkerStroke();
+                Assert.AreEqual(0, hud.BugReportModal.AnnotationStrokeCount);
+                hud.BugReportModal.DescriptionInputForTests.SetTextWithoutNotify("Clock pill test");
+                hud.BugReportModal.OnSubmitRequested += (payload, done) => done(true, "Queued #br_test");
+                hud.BugReportModal.HandleSubmitClicked();
+                Assert.IsFalse(hud.BugReportModal.IsOpen, "BugReportModal must auto-close once submission succeeds");
+
+                // 8. TopRightClockPill exists, HelmFlightDeckBar sits cleanly above ContextFocusStrip (no ACCEL BURN overlap)
+                UnityEngine.RectTransform clockPillRt = null;
+                UnityEngine.RectTransform focusStripRt = null;
+                UnityEngine.RectTransform helmBarRt = null;
+                foreach (var tr in rootGo.GetComponentsInChildren<UnityEngine.RectTransform>(true))
+                {
+                    if (tr.name == "TopRightClockPill") clockPillRt = tr;
+                    else if (tr.name == "ContextFocusStrip") focusStripRt = tr;
+                    else if (tr.name == "HelmFlightDeckBar") helmBarRt = tr;
+                }
+                Assert.IsNotNull(clockPillRt, "TopRightClockPill must be present in top-right HUD");
+                Assert.IsNotNull(focusStripRt);
+                Assert.IsNotNull(helmBarRt);
+                Assert.GreaterOrEqual(helmBarRt.offsetMin.y, focusStripRt.offsetMax.y + 2f,
+                    "HelmFlightDeckBar must sit strictly above ContextFocusStrip so ACCEL BURN never overlaps");
+
+                // 9. SpaceFlightController hides BowDockingRig when not docking (no phantom ship 90 deg starboard) and seals hull Animators
+                var spaceGo = new UnityEngine.GameObject("SpaceStageWave195");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                Assert.IsFalse(space.IsDockingStageVisible, "BowDockingRig must be hidden during normal orbital flight");
+                var dummyHull = new UnityEngine.GameObject("DummyFreighterHull");
+                var dummyAnim = dummyHull.AddComponent<UnityEngine.Animator>();
+                dummyAnim.enabled = true;
+                TacSim.Space.SpaceFlightController.SealExteriorHullBayDoors(dummyHull);
+                Assert.IsFalse(dummyAnim.enabled, "Exterior hull Animator must be disabled so cargo bay doors do not cycle in space");
+                UnityEngine.Object.DestroyImmediate(dummyHull);
+
+                // 10. Bridge Holo Center pivot exists and CameraRig supports interactive zoom clamping
+                Assert.IsNotNull(ship.BridgeHoloCenter, "BridgeHoloCenter pivot must exist for interactive holo zoom/orbit");
+                var camRig = rootGo.AddComponent<TacSim.Character.TacSimCameraRig>();
+                camRig.BridgeHoloPivot = ship.BridgeHoloCenter;
+                camRig.AdjustBridgeHoloZoom(-1.4f);
+                Assert.Less(camRig.bridgeHoloDistance, 1.5f, "Bridge Holo zoom-in must move camera closer to the holographic solar system");
+                camRig.AdjustBridgeHoloZoom(-10f);
+                Assert.AreEqual(camRig.minBridgeHoloDistance, camRig.bridgeHoloDistance, 0.001f);
+            }
+            finally
+            {
+                TacSim.UI.TacSimDisplayOptions.ApplyUiScaleToAllCanvasScalers(1.0f);
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

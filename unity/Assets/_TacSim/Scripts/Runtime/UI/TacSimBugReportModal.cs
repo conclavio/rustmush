@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TacSim.UI
@@ -33,8 +34,11 @@ namespace TacSim.UI
         public byte[] CapturedScreenshotBytes => _capturedJpegBytes;
         public string StatusMessageForTests => _statusText != null ? _statusText.text : string.Empty;
         public InputField DescriptionInputForTests => _descriptionInput;
+        public int AnnotationStrokeCount => _undoStack.Count;
+        public Texture2D PreviewTextureForTests => _previewTexture;
 
         public event Action<MushAuthClient.BugReportPayload, Action<bool, string>> OnSubmitRequested;
+        public event Action<string> OnReportSubmitted;
 
         private static readonly (string id, string label)[] Categories =
         {
@@ -44,6 +48,60 @@ namespace TacSim.UI
             ("network", "NETWORK"),
             ("other", "OTHER")
         };
+
+        private static readonly (string label, Color32 color)[] MarkerColors =
+        {
+            ("RED", new Color32(255, 48, 48, 255)),
+            ("GOLD", new Color32(255, 210, 48, 255)),
+            ("CYAN", new Color32(48, 232, 255, 255))
+        };
+
+        private sealed class ScreenshotDrawSurface : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+        {
+            public TacSimBugReportModal Owner;
+            private bool _drawing;
+            private Vector2 _lastUv;
+
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                if (Owner == null || !TryEventToUv(eventData, out Vector2 uv)) return;
+                _drawing = true;
+                _lastUv = uv;
+                Owner.BeginMarkerStroke();
+                Owner.DrawMarkerStrokeNormalized(uv, uv, applyAndEncode: false);
+                Owner.ApplyPreviewPixelsOnly();
+            }
+
+            public void OnDrag(PointerEventData eventData)
+            {
+                if (!_drawing || Owner == null || !TryEventToUv(eventData, out Vector2 uv)) return;
+                Owner.DrawMarkerStrokeNormalized(_lastUv, uv, applyAndEncode: false);
+                _lastUv = uv;
+                Owner.ApplyPreviewPixelsOnly();
+            }
+
+            public void OnPointerUp(PointerEventData eventData)
+            {
+                if (!_drawing || Owner == null) return;
+                _drawing = false;
+                Owner.FinishMarkerStroke();
+            }
+
+            private bool TryEventToUv(PointerEventData eventData, out Vector2 uv)
+            {
+                uv = Vector2.zero;
+                var rt = transform as RectTransform;
+                if (rt == null) return false;
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
+                    return false;
+                Rect r = rt.rect;
+                if (r.width <= 1f || r.height <= 1f) return false;
+                uv = new Vector2(
+                    Mathf.Clamp01((local.x - r.xMin) / r.width),
+                    Mathf.Clamp01((local.y - r.yMin) / r.height));
+                return true;
+            }
+        }
 
         private Font _font;
         private GameObject _modalRoot;
@@ -57,8 +115,14 @@ namespace TacSim.UI
         private Button _submitBtn;
         private Text _submitBtnLbl;
         private readonly List<Image> _categoryImages = new List<Image>();
+        private readonly List<Image> _markerColorImages = new List<Image>();
+        private int _selectedMarkerColorIdx;
 
         private Texture2D _previewTexture;
+        private Color32[] _cleanPixels;
+        private Color32[] _workingPixels;
+        private readonly List<Color32[]> _undoStack = new List<Color32[]>();
+        private bool _annotationsDirty;
         private byte[] _capturedJpegBytes;
         private BugReportContextSnapshot _lastContext = new BugReportContextSnapshot();
         private Func<BugReportContextSnapshot> _contextProvider;
@@ -74,8 +138,8 @@ namespace TacSim.UI
                 "BugReportModal",
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(-430f, -275f),
-                new Vector2(430f, 275f),
+                new Vector2(-460f, -295f),
+                new Vector2(460f, 295f),
                 new Color(0.03f, 0.06f, 0.11f, 0.99f));
 
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.95f, 0.44f, 0.28f, 0.95f));
@@ -86,33 +150,75 @@ namespace TacSim.UI
             var closeBtn = CreateButton(_modalRoot.transform, "CLOSE [ESC]", new Color(0.45f, 0.16f, 0.18f), () => SetOpen(false));
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -40f), new Vector2(-14f, -10f));
 
-            // Left column: Screenshot preview + Retake / Include toggle
-            var leftCol = CreatePanel(_modalRoot.transform, "ScreenshotColumn", new Vector2(0f, 0f), new Vector2(0.42f, 1f), new Vector2(16f, 16f), new Vector2(-8f, -52f), new Color(0.05f, 0.09f, 0.15f, 0.95f));
-            var shotHdr = CreateText(leftCol.transform, "ATTACHED SCREENSHOT", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.98f));
-            SetRect(shotHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -28f), new Vector2(-10f, -6f));
+            // Left column: Screenshot preview (drawable!) + Marker toolbar + Retake / Include toggle
+            var leftCol = CreatePanel(_modalRoot.transform, "ScreenshotColumn", new Vector2(0f, 0f), new Vector2(0.47f, 1f), new Vector2(16f, 16f), new Vector2(-8f, -52f), new Color(0.05f, 0.09f, 0.15f, 0.95f));
+            var shotHdr = CreateText(leftCol.transform, "ATTACHED SCREENSHOT (DRAG TO CIRCLE / MARK)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.98f));
+            shotHdr.resizeTextForBestFit = true;
+            shotHdr.resizeTextMinSize = 9;
+            shotHdr.resizeTextMaxSize = 11;
+            SetRect(shotHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-10f, -4f));
 
-            var frameGo = CreatePanel(leftCol.transform, "PreviewFrame", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -236f), new Vector2(-10f, -32f), new Color(0.02f, 0.04f, 0.07f, 1f));
+            var frameGo = CreatePanel(leftCol.transform, "PreviewFrame", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -242f), new Vector2(-10f, -28f), new Color(0.02f, 0.04f, 0.07f, 1f));
             var rawGo = new GameObject("ScreenshotPreview", typeof(RectTransform), typeof(RawImage));
             rawGo.transform.SetParent(frameGo.transform, false);
             _previewImage = rawGo.GetComponent<RawImage>();
             _previewImage.color = Color.white;
+            _previewImage.raycastTarget = true;
             SetRect(_previewImage.rectTransform, Vector2.zero, Vector2.one, new Vector2(3f, 3f), new Vector2(-3f, -3f));
+            var drawSurface = rawGo.AddComponent<ScreenshotDrawSurface>();
+            drawSurface.Owner = this;
 
-            _previewMetaText = CreateText(leftCol.transform, "No screenshot captured yet.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.72f, 0.84f, 0.92f));
-            SetRect(_previewMetaText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -278f), new Vector2(-10f, -242f));
+            // Marker Annotation Toolbar (RED / GOLD / CYAN / UNDO / CLEAR)
+            var markerRow = CreatePanel(leftCol.transform, "MarkerToolbar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -274f), new Vector2(-10f, -246f), Color.clear);
+            var mHlg = markerRow.AddComponent<HorizontalLayoutGroup>();
+            mHlg.spacing = 4f;
+            mHlg.childControlWidth = true;
+            mHlg.childControlHeight = true;
+            mHlg.childForceExpandWidth = true;
+            _markerColorImages.Clear();
+            for (int i = 0; i < MarkerColors.Length; i++)
+            {
+                int capturedIdx = i;
+                Color32 mc = MarkerColors[i].color;
+                var mBtn = CreateButton(markerRow.transform, MarkerColors[i].label, new Color(mc.r / 255f * 0.65f, mc.g / 255f * 0.65f, mc.b / 255f * 0.65f), () => SelectMarkerColor(capturedIdx));
+                mBtn.name = $"MarkerColor_{MarkerColors[i].label}";
+                var mLbl = mBtn.GetComponentInChildren<Text>();
+                if (mLbl != null) { mLbl.fontSize = 10; mLbl.resizeTextForBestFit = true; mLbl.resizeTextMinSize = 8; mLbl.resizeTextMaxSize = 10; }
+                _markerColorImages.Add(mBtn.GetComponent<Image>());
+            }
+            var undoBtn = CreateButton(markerRow.transform, "UNDO", new Color(0.24f, 0.30f, 0.40f), UndoLastMarkerStroke);
+            undoBtn.name = "MarkerUndoBtn";
+            var undoLbl = undoBtn.GetComponentInChildren<Text>();
+            if (undoLbl != null) { undoLbl.fontSize = 10; undoLbl.resizeTextForBestFit = true; undoLbl.resizeTextMinSize = 8; undoLbl.resizeTextMaxSize = 10; }
+            var clearMarkBtn = CreateButton(markerRow.transform, "CLEAR", new Color(0.36f, 0.18f, 0.20f), ClearMarkerAnnotations);
+            clearMarkBtn.name = "MarkerClearBtn";
+            var clrLbl = clearMarkBtn.GetComponentInChildren<Text>();
+            if (clrLbl != null) { clrLbl.fontSize = 10; clrLbl.resizeTextForBestFit = true; clrLbl.resizeTextMinSize = 8; clrLbl.resizeTextMaxSize = 10; }
+            RefreshMarkerColorHighlights();
 
-            var retakeBtn = CreateButton(leftCol.transform, "RETAKE SCREENSHOT", new Color(0.16f, 0.36f, 0.50f), TriggerRetakeScreenshot);
-            SetRect(retakeBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -318f), new Vector2(-10f, -284f));
+            _previewMetaText = CreateText(leftCol.transform, "No screenshot captured yet.", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.72f, 0.84f, 0.92f));
+            SetRect(_previewMetaText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -300f), new Vector2(-10f, -278f));
 
-            _toggleShotBtn = CreateButton(leftCol.transform, "[X] INCLUDE SCREENSHOT", new Color(0.14f, 0.44f, 0.34f), ToggleIncludeScreenshot);
-            SetRect(_toggleShotBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -358f), new Vector2(-10f, -324f));
+            var actionRow = CreatePanel(leftCol.transform, "ShotActionRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -334f), new Vector2(-10f, -304f), Color.clear);
+            var aHlg = actionRow.AddComponent<HorizontalLayoutGroup>();
+            aHlg.spacing = 6f;
+            aHlg.childControlWidth = true;
+            aHlg.childControlHeight = true;
+            aHlg.childForceExpandWidth = true;
+
+            var retakeBtn = CreateButton(actionRow.transform, "RETAKE", new Color(0.16f, 0.36f, 0.50f), TriggerRetakeScreenshot);
+            var retLbl = retakeBtn.GetComponentInChildren<Text>();
+            if (retLbl != null) { retLbl.resizeTextForBestFit = true; retLbl.resizeTextMinSize = 9; retLbl.resizeTextMaxSize = 11; }
+
+            _toggleShotBtn = CreateButton(actionRow.transform, "[X] ATTACH SHOT", new Color(0.14f, 0.44f, 0.34f), ToggleIncludeScreenshot);
             _toggleShotBtnLbl = _toggleShotBtn.GetComponentInChildren<Text>();
+            if (_toggleShotBtnLbl != null) { _toggleShotBtnLbl.resizeTextForBestFit = true; _toggleShotBtnLbl.resizeTextMinSize = 9; _toggleShotBtnLbl.resizeTextMaxSize = 11; }
 
             _contextText = CreateText(leftCol.transform, "Auto-attaches build, room & recent logs.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.62f, 0.76f, 0.86f));
-            SetRect(_contextText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-10f, -366f));
+            SetRect(_contextText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-10f, -342f));
 
             // Right column: Category chips + Description + Status + Submit
-            var rightCol = CreatePanel(_modalRoot.transform, "FormColumn", new Vector2(0.42f, 0f), new Vector2(1f, 1f), new Vector2(8f, 16f), new Vector2(-16f, -52f), new Color(0.05f, 0.09f, 0.15f, 0.95f));
+            var rightCol = CreatePanel(_modalRoot.transform, "FormColumn", new Vector2(0.47f, 0f), new Vector2(1f, 1f), new Vector2(8f, 16f), new Vector2(-16f, -52f), new Color(0.05f, 0.09f, 0.15f, 0.95f));
             var catLbl = CreateText(rightCol.transform, "CATEGORY", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.98f));
             SetRect(catLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -28f), new Vector2(-12f, -6f));
 
@@ -169,9 +275,16 @@ namespace TacSim.UI
 
             if (!Application.isPlaying)
             {
-                // Headless / EditMode tests open synchronously with a synthetic valid JPEG stub
+                // Headless / EditMode tests open synchronously with a synthetic valid drawable texture + JPEG stub
+                if (_previewTexture != null) DestroyImmediate(_previewTexture);
+                _previewTexture = new Texture2D(32, 32, TextureFormat.RGB24, mipChain: false);
+                var blank = new Color32[32 * 32];
+                for (int i = 0; i < blank.Length; i++) blank[i] = new Color32(20, 28, 38, 255);
+                _previewTexture.SetPixels32(blank);
+                _previewTexture.Apply(false, false);
+                InitializeAnnotationBuffers(_previewTexture);
                 _capturedJpegBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 };
-                OpenAfterCapture(16, 16);
+                OpenAfterCapture(32, 32);
                 return;
             }
 
@@ -217,6 +330,7 @@ namespace TacSim.UI
                     if (_previewTexture != null)
                         Destroy(_previewTexture);
                     _previewTexture = scaled;
+                    InitializeAnnotationBuffers(_previewTexture);
                     if (!ReferenceEquals(raw, scaled))
                         Destroy(raw);
                 }
@@ -300,7 +414,7 @@ namespace TacSim.UI
         {
             IncludeScreenshot = !IncludeScreenshot;
             if (_toggleShotBtnLbl != null)
-                _toggleShotBtnLbl.text = IncludeScreenshot ? "[X] INCLUDE SCREENSHOT" : "[ ] INCLUDE SCREENSHOT";
+                _toggleShotBtnLbl.text = IncludeScreenshot ? "[X] ATTACH SHOT" : "[ ] ATTACH SHOT";
             if (_toggleShotBtn != null)
             {
                 var img = _toggleShotBtn.GetComponent<Image>();
@@ -309,8 +423,161 @@ namespace TacSim.UI
             }
         }
 
+        public void SelectMarkerColor(int index)
+        {
+            _selectedMarkerColorIdx = Mathf.Clamp(index, 0, MarkerColors.Length - 1);
+            RefreshMarkerColorHighlights();
+        }
+
+        private void RefreshMarkerColorHighlights()
+        {
+            for (int i = 0; i < MarkerColors.Length && i < _markerColorImages.Count; i++)
+            {
+                if (_markerColorImages[i] == null) continue;
+                Color32 mc = MarkerColors[i].color;
+                bool active = i == _selectedMarkerColorIdx;
+                float mult = active ? 1.0f : 0.42f;
+                _markerColorImages[i].color = new Color(mc.r / 255f * mult, mc.g / 255f * mult, mc.b / 255f * mult, active ? 1f : 0.85f);
+            }
+        }
+
+        private void InitializeAnnotationBuffers(Texture2D tex)
+        {
+            _undoStack.Clear();
+            _annotationsDirty = false;
+            if (tex == null)
+            {
+                _cleanPixels = null;
+                _workingPixels = null;
+                return;
+            }
+            var raw = tex.GetPixels32();
+            _cleanPixels = new Color32[raw.Length];
+            _workingPixels = new Color32[raw.Length];
+            Array.Copy(raw, _cleanPixels, raw.Length);
+            Array.Copy(raw, _workingPixels, raw.Length);
+        }
+
+        internal void BeginMarkerStroke()
+        {
+            if (_workingPixels == null || _workingPixels.Length == 0) return;
+            var snapshot = new Color32[_workingPixels.Length];
+            Array.Copy(_workingPixels, snapshot, _workingPixels.Length);
+            if (_undoStack.Count >= 12)
+                _undoStack.RemoveAt(0);
+            _undoStack.Add(snapshot);
+        }
+
+        public void DrawMarkerStrokeNormalized(Vector2 fromUv, Vector2 toUv, bool applyAndEncode = true)
+        {
+            if (_previewTexture == null || _workingPixels == null || _workingPixels.Length == 0) return;
+            int w = _previewTexture.width;
+            int h = _previewTexture.height;
+            if (w <= 0 || h <= 0 || _workingPixels.Length < w * h) return;
+
+            if (applyAndEncode)
+                BeginMarkerStroke();
+
+            float x0 = Mathf.Clamp01(fromUv.x) * (w - 1);
+            float y0 = Mathf.Clamp01(fromUv.y) * (h - 1);
+            float x1 = Mathf.Clamp01(toUv.x) * (w - 1);
+            float y1 = Mathf.Clamp01(toUv.y) * (h - 1);
+
+            Color32 col = MarkerColors[Mathf.Clamp(_selectedMarkerColorIdx, 0, MarkerColors.Length - 1)].color;
+            int radius = Mathf.Clamp(Mathf.RoundToInt(w * 0.0055f), 2, 7);
+            int r2 = radius * radius;
+
+            float dist = Mathf.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+            int steps = Mathf.Max(1, Mathf.CeilToInt(dist / Mathf.Max(1f, radius * 0.45f)));
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = steps > 0 ? (s / (float)steps) : 0f;
+                int cx = Mathf.RoundToInt(Mathf.Lerp(x0, x1, t));
+                int cy = Mathf.RoundToInt(Mathf.Lerp(y0, y1, t));
+                int minY = Mathf.Max(0, cy - radius);
+                int maxY = Mathf.Min(h - 1, cy + radius);
+                int minX = Mathf.Max(0, cx - radius);
+                int maxX = Mathf.Min(w - 1, cx + radius);
+                for (int py = minY; py <= maxY; py++)
+                {
+                    int dy = py - cy;
+                    int row = py * w;
+                    for (int px = minX; px <= maxX; px++)
+                    {
+                        int dx = px - cx;
+                        if (dx * dx + dy * dy <= r2)
+                            _workingPixels[row + px] = col;
+                    }
+                }
+            }
+            _annotationsDirty = true;
+
+            if (applyAndEncode)
+            {
+                ApplyPreviewPixelsOnly();
+                FinishMarkerStroke();
+            }
+        }
+
+        internal void ApplyPreviewPixelsOnly()
+        {
+            if (_previewTexture == null || _workingPixels == null) return;
+            _previewTexture.SetPixels32(_workingPixels);
+            _previewTexture.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+        }
+
+        internal void FinishMarkerStroke()
+        {
+            ReencodeAnnotatedPreview();
+        }
+
+        public void UndoLastMarkerStroke()
+        {
+            if (_undoStack.Count == 0 || _workingPixels == null) return;
+            var prev = _undoStack[_undoStack.Count - 1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            if (prev.Length == _workingPixels.Length)
+                Array.Copy(prev, _workingPixels, prev.Length);
+            _annotationsDirty = true;
+            ApplyPreviewPixelsOnly();
+            ReencodeAnnotatedPreview();
+        }
+
+        public void ClearMarkerAnnotations()
+        {
+            if (_cleanPixels == null || _workingPixels == null) return;
+            _undoStack.Clear();
+            Array.Copy(_cleanPixels, _workingPixels, _cleanPixels.Length);
+            _annotationsDirty = true;
+            ApplyPreviewPixelsOnly();
+            ReencodeAnnotatedPreview();
+        }
+
+        private void ReencodeAnnotatedPreview()
+        {
+            if (_previewTexture == null) return;
+            try
+            {
+                _capturedJpegBytes = ImageConversion.EncodeToJPG(_previewTexture, 80);
+                _annotationsDirty = false;
+                if (_previewMetaText != null && _capturedJpegBytes != null && _capturedJpegBytes.Length > 0)
+                {
+                    int kb = Mathf.Max(1, Mathf.RoundToInt(_capturedJpegBytes.Length / 1024f));
+                    string markNote = _undoStack.Count > 0 ? $" · {_undoStack.Count} mark(s)" : string.Empty;
+                    _previewMetaText.text = $"Captured {_previewTexture.width}×{_previewTexture.height} JPEG (~{kb} KB){markNote}";
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[TacSimBugReportModal] Re-encoding annotated screenshot failed: {ex.Message}");
+            }
+        }
+
         public MushAuthClient.BugReportPayload BuildCurrentPayload()
         {
+            if (_annotationsDirty && _previewTexture != null)
+                ReencodeAnnotatedPreview();
+
             var build = TacSimBuildInfo.LoadCurrent();
             return new MushAuthClient.BugReportPayload
             {
@@ -356,7 +623,11 @@ namespace TacSim.UI
                 {
                     if (_descriptionInput != null)
                         _descriptionInput.SetTextWithoutNotify(string.Empty);
-                    SetStatus(string.IsNullOrEmpty(message) ? "Bug report submitted! Thank you." : message, new Color(0.45f, 0.98f, 0.68f));
+                    string confirmMsg = string.IsNullOrEmpty(message) ? "Bug report submitted! Thank you." : message;
+                    SetStatus(confirmMsg, new Color(0.45f, 0.98f, 0.68f));
+                    OnReportSubmitted?.Invoke(confirmMsg);
+                    // Close the modal automatically once submission succeeds so the pilot returns straight to gameplay
+                    SetOpen(false);
                 }
                 else
                 {

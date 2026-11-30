@@ -209,6 +209,7 @@ namespace TacSim.Core
             Player.CameraTransform = CameraRig.ControlledCamera.transform;
             CameraRig.WalkFollowTarget = Player.transform;
             CameraRig.BridgeViewAnchor = ShipInterior.BridgeCameraAnchor;
+            CameraRig.BridgeHoloPivot = ShipInterior.BridgeHoloCenter;
             CameraRig.OrbitalShipTarget = SpaceStage.PlayerShipTransform;
             CameraRig.BowDockingAnchor = SpaceStage.BowDockingCameraAnchor;
             if (playerCreated)
@@ -337,7 +338,10 @@ namespace TacSim.Core
             ShipInterior.OnInteriorRebuilt += () =>
             {
                 if (CameraRig != null && ShipInterior != null)
+                {
                     CameraRig.BridgeViewAnchor = ShipInterior.BridgeCameraAnchor;
+                    CameraRig.BridgeHoloPivot = ShipInterior.BridgeHoloCenter;
+                }
             };
             ShipInterior.OnHoloContactClicked += (id, isRock) =>
             {
@@ -2333,7 +2337,10 @@ namespace TacSim.Core
                 _navWalker.Cancel();
                 ShipInterior.BuildInterior(AssetCatalog, ShipInterior.LoadedUnitId);
                 if (CameraRig != null)
+                {
                     CameraRig.BridgeViewAnchor = ShipInterior.BridgeCameraAnchor;
+                    CameraRig.BridgeHoloPivot = ShipInterior.BridgeHoloCenter;
+                }
                 if (_isAboardShip && _lastRoomView != null)
                     ShipInterior.ApplyRoomView(_lastRoomView, _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : null);
             }
@@ -3892,6 +3899,20 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
 
+            if (cmd == "ui:open_map" || cmd == "ui:solar_map")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                if (Hud?.SolarMap != null)
+                    Hud.SolarMap.SetOpen(!Hud.SolarMap.IsOpen);
+                return;
+            }
+            if (cmd == "ui:ground_chart")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                if (Hud?.GroundChart != null)
+                    Hud.GroundChart.SetOpen(!Hud.GroundChart.IsOpen);
+                return;
+            }
             if (cmd == "ui:open_coop_enrol")
             {
                 if (Audio != null) Audio.PlayUiClick();
@@ -3919,6 +3940,17 @@ namespace TacSim.Core
             if (cmd == "ui:cycle_holo")
             {
                 CycleBridgeHoloTableMode();
+                return;
+            }
+            if (cmd == "ui:sync_helm_bar")
+            {
+                Hud?.SyncHelmBarMode();
+                return;
+            }
+            if (cmd.StartsWith("ui:", StringComparison.OrdinalIgnoreCase))
+            {
+                // Never forward internal client-side ui:* shortcuts to the MUSH server
+                Debug.LogWarning($"[TacSim] Ignored unhandled local UI action '{cmd}'.");
                 return;
             }
             if (cmd == "seat:helm")
@@ -4192,6 +4224,8 @@ namespace TacSim.Core
         {
             SpaceStage.StopDockingSession();
             Player.IsSeatedAtHelm = false;
+            if (ShipInterior != null && ShipInterior.HelmDismountSpot != null)
+                Player.TeleportTo(ShipInterior.HelmDismountSpot.position, -30f);
             if (CameraRig != null) CameraRig.AmbientOrbitalDriftEnabled = false;
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);

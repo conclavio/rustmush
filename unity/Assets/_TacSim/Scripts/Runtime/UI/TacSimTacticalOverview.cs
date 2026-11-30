@@ -128,13 +128,13 @@ namespace TacSim.UI
             _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             _rowPool.Clear();
 
-            // Left edge below UnitFrames (shifts right of TacticalMinimap when minimap docks Mid-Left)
+            // Left edge below UnitFrames (compact 224px height so 125-150% UI scale keeps clear breathing room above CommsDrawer)
             _root = CreatePanel(
                 hudRoot,
                 "TacticalOverviewDrawer",
                 new Vector2(0f, 1f),
                 new Vector2(0f, 1f),
-                new Vector2(16f, -430f),
+                new Vector2(16f, -396f),
                 new Vector2(316f, -172f),
                 new Color(0.03f, 0.06f, 0.10f, 0.90f));
             _rootRect = _root.GetComponent<RectTransform>();

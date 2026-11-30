@@ -171,6 +171,7 @@ namespace TacSim.UI
                        (KeybindHelp != null && KeybindHelp.IsAnyInputFocused) ||
                        (SocialModal != null && SocialModal.IsAnyInputFocused) ||
                        (EconomyPanels != null && EconomyPanels.IsAnyInputFocused) ||
+                       (DisplayOptions != null && DisplayOptions.IsAnyInputFocused) ||
                        (BugReportModal != null && BugReportModal.IsAnyInputFocused) ||
                        (term != null && term.HasFocusedInput) ||
                        (Application.isPlaying && TacSimMindTerminal.IsAnyInputFocused) ||
@@ -221,6 +222,7 @@ namespace TacSim.UI
         // Top bar & HUD density chrome
         private GameObject _hudRoot;
         private GameObject _topStripPanel;
+        private GameObject _topRightClockPill;
         private GameObject _cinematicRestoreChip;
         private bool _isCinematicHudActive;
         private Text _locationText;
@@ -331,6 +333,7 @@ namespace TacSim.UI
         private readonly bool[] _chatTabUnread = new bool[5];
         private readonly List<string> _commandHistory = new List<string>();
         private int _commandHistoryCursor = -1;
+        private int _pendingChatCaretToEndFrames;
         private const int MaxCommandHistory = 40;
 
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
@@ -945,6 +948,10 @@ namespace TacSim.UI
 
             BugReportModal = gameObject.GetComponent<TacSimBugReportModal>() ?? gameObject.AddComponent<TacSimBugReportModal>();
             BugReportModal.BuildModal(canvasGo.transform, _uiFont);
+            BugReportModal.OnReportSubmitted += msg =>
+            {
+                AppendLogLine($"<color=#55FFAA>[BUG REPORT]</color> {MushProtocol.EscapeUnityRichText(msg)}");
+            };
 
             var restoreBtn = CreateButton(canvasGo.transform, "[F9] RESTORE HUD", new Color(0.08f, 0.16f, 0.24f, 0.78f), () => DisplayOptions?.ToggleCinematicHudMode());
             restoreBtn.name = "CinematicRestoreChip";
@@ -952,6 +959,8 @@ namespace TacSim.UI
             _cinematicRestoreChip = restoreBtn.gameObject;
             _cinematicRestoreChip.SetActive(false);
 
+            if (_modalPanel != null) _modalPanel.transform.SetAsLastSibling();
+            if (_tradePanel != null) _tradePanel.transform.SetAsLastSibling();
             ApplyHudDensityPreset(TacSimDisplayOptions.CurrentHudDensity);
 
             IsInitialized = true;
@@ -965,6 +974,7 @@ namespace TacSim.UI
             _isCinematicHudActive = preset == TacSimHudDensityPreset.Cinematic;
             bool showChrome = !_isCinematicHudActive;
             if (_topStripPanel != null) _topStripPanel.SetActive(showChrome);
+            if (_topRightClockPill != null) _topRightClockPill.SetActive(showChrome);
             if (_commsPanelRect != null) _commsPanelRect.gameObject.SetActive(showChrome);
             if (_quickActionsStripPanel != null && _isCinematicHudActive)
                 _quickActionsStripPanel.SetActive(false);
@@ -1004,17 +1014,26 @@ namespace TacSim.UI
             var topBar = CreatePanel(_hudRoot.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -64f), new Vector2(-16f, -10f), new Color(0.04f, 0.07f, 0.11f, 0.86f));
             _topStripPanel = topBar;
             _locationText = CreateText(topBar.transform, "CERES FREEPORT — PORT WATCH ARRIVALS [PUBLIC DECK]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.82f, 0.94f, 1f));
-            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(0.42f, 1f), new Vector2(18f, 0f), Vector2.zero);
+            _locationText.resizeTextForBestFit = true;
+            _locationText.resizeTextMinSize = 11;
+            _locationText.resizeTextMaxSize = 18;
+            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-758f, 0f));
 
-            _netBadgeText = CreateText(topBar.transform, "[DISCONNECTED]", 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.62f, 0.72f, 0.82f));
-            SetRect(_netBadgeText.rectTransform, new Vector2(0.42f, 0f), new Vector2(0.50f, 1f), Vector2.zero, Vector2.zero);
+            // 1a. Dedicated dark-backed Top-Right Clock & Network Status Card (docked cleanly above TacticalMinimap at x = -232..-16)
+            // Keeps IC clock, ship state, and [ONLINE] badge high-contrast and completely clear of TopStrip buttons at every UI scale!
+            _topRightClockPill = CreatePanel(_hudRoot.transform, "TopRightClockPill", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -108f), new Vector2(-16f, -68f), new Color(0.03f, 0.06f, 0.11f, 0.95f));
+            _netBadgeText = CreateText(_topRightClockPill.transform, "[DISCONNECTED]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.72f, 0.82f));
+            _netBadgeText.resizeTextForBestFit = true;
+            _netBadgeText.resizeTextMinSize = 8;
+            _netBadgeText.resizeTextMaxSize = 10;
+            SetRect(_netBadgeText.rectTransform, new Vector2(0f, 0.56f), new Vector2(1f, 1f), new Vector2(8f, 0f), new Vector2(-8f, -2f));
 
-            _shipAndClockText = CreateText(topBar.transform, "IC 08:00 UTC | HULL: UNCHARTERED | Ctrl+K: Palette", 14, FontStyle.Normal, TextAnchor.MiddleRight, new Color(0.62f, 0.84f, 0.96f));
+            _shipAndClockText = CreateText(_topRightClockPill.transform, "IC 08:00 UTC | HULL: UNCHARTERED", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.74f, 0.90f, 1f));
             _shipAndClockText.resizeTextForBestFit = true;
-            _shipAndClockText.resizeTextMinSize = 10;
-            _shipAndClockText.resizeTextMaxSize = 14;
-            // Reserve 756px at the far right of TopStrip for `[BUG]`, `[F1]`, `[O] SOC`, `[J] LOG`, `[N] NAV`, `[C] SHEET`, `[M] MAP`, `OPTIONS`, and `[F10] MINDS & SEALING` (`-204..-6`).
-            SetRect(_shipAndClockText.rectTransform, new Vector2(0.45f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(-756f, 0f));
+            _shipAndClockText.resizeTextMinSize = 8;
+            _shipAndClockText.resizeTextMaxSize = 11;
+            _shipAndClockText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_shipAndClockText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.60f), new Vector2(8f, 2f), new Vector2(-8f, 0f));
 
             _topUpdateBtn = CreateButton(topBar.transform, "UPDATE!", new Color(0.14f, 0.56f, 0.36f), () => OnClientUpdateInstallRequested?.Invoke());
             _topUpdateBtn.name = "TopUpdateAvailableButton";
@@ -1050,13 +1069,17 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(logTopBtn);
 
             // 1b. Center-Top Contextual Room Quest Action Banner (click to open NPC Quest Dialog directly)
+            // Docked strictly between TargetUnitFrame (`x = 16..562`) and TacticalMinimap (`x = -232..-16`) so zero overlap at any UI scale.
             _roomQuestBannerBtn = CreateButton(_hudRoot.transform, "[!] QUEST AVAILABLE", new Color(0.56f, 0.39f, 0.10f, 0.94f), HandleRoomQuestBannerClicked);
             _roomQuestBannerBtn.name = "RoomQuestActionBanner";
-            SetRect(_roomQuestBannerBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-215f, -104f), new Vector2(215f, -70f));
+            SetRect(_roomQuestBannerBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(572f, -106f), new Vector2(-244f, -70f));
             _roomQuestBannerLabel = _roomQuestBannerBtn.GetComponentInChildren<Text>();
             if (_roomQuestBannerLabel != null)
             {
                 _roomQuestBannerLabel.fontSize = 13;
+                _roomQuestBannerLabel.resizeTextForBestFit = true;
+                _roomQuestBannerLabel.resizeTextMinSize = 10;
+                _roomQuestBannerLabel.resizeTextMaxSize = 13;
                 _roomQuestBannerLabel.fontStyle = FontStyle.Bold;
                 _roomQuestBannerLabel.color = new Color(1f, 0.96f, 0.80f);
             }
@@ -1079,8 +1102,8 @@ namespace TacSim.UI
             SetRect(optionsTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-284f, 6f), new Vector2(-210f, -6f));
             ConfigureTopStripButtonLabel(optionsTopBtn);
 
-            // 2. Center-Bottom [E] Contextual Interaction Banner
-            _interactBanner = CreatePanel(_hudRoot.transform, "InteractBanner", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-240f, 128f), new Vector2(240f, 198f), new Color(0.05f, 0.12f, 0.18f, 0.92f));
+            // 2. Center-Bottom [E] Contextual Interaction Banner (strictly clear of CommsDrawer `x=14..436` and Right Quest Tracker `x=-232..-16`)
+            _interactBanner = CreatePanel(_hudRoot.transform, "InteractBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 168f), new Color(0.05f, 0.12f, 0.18f, 0.94f));
             _interactTitleText = CreateText(_interactBanner.transform, "[E] Inspect", 18, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.35f, 0.95f, 0.72f));
             SetRect(_interactTitleText.rectTransform, new Vector2(0f, 0.45f), new Vector2(1f, 1f), new Vector2(12f, -6f), new Vector2(-12f, 0f));
             _interactSubText = CreateText(_interactBanner.transform, "", 14, FontStyle.Normal, TextAnchor.LowerCenter, new Color(0.78f, 0.88f, 0.95f));
@@ -1088,15 +1111,19 @@ namespace TacSim.UI
             _interactBanner.SetActive(false);
 
             // 2b. Cold-Arrival Welcome Banner (Ceres Arrivals, fresh pilot with 0 active/completed quests)
-            _arrivalWelcomeCard = CreatePanel(_hudRoot.transform, "ArrivalWelcomeCard", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-280f, 126f), new Vector2(280f, 186f), new Color(0.04f, 0.11f, 0.17f, 0.94f));
+            // Anchored strictly right of CommsDrawer (`x = 452`) and left of PinnedObjectiveTracker (`x = -244`) so never hidden beneath chat!
+            _arrivalWelcomeCard = CreatePanel(_hudRoot.transform, "ArrivalWelcomeCard", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 100f), new Vector2(-244f, 164f), new Color(0.04f, 0.11f, 0.17f, 0.95f));
             var awText = CreateText(_arrivalWelcomeCard.transform, "<b>WELCOME TO CERES FREEPORT</b>\nStart the optional 7-step Guided Tour with Maren Halvorsen, or explore freely.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.95f, 1f));
             awText.supportRichText = true;
+            awText.resizeTextForBestFit = true;
+            awText.resizeTextMinSize = 10;
+            awText.resizeTextMaxSize = 12;
             SetRect(awText.rectTransform, new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(12f, 4f), new Vector2(-6f, -4f));
             _arrivalWelcomeStartBtn = CreateButton(_arrivalWelcomeCard.transform, "START TOUR", new Color(0.14f, 0.54f, 0.34f), HandleArrivalWelcomeStartClicked);
-            SetRect(_arrivalWelcomeStartBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0.16f), new Vector2(0.84f, 0.84f), Vector2.zero, Vector2.zero);
+            SetRect(_arrivalWelcomeStartBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0.16f), new Vector2(0.83f, 0.84f), Vector2.zero, Vector2.zero);
             ConfigureTopStripButtonLabel(_arrivalWelcomeStartBtn);
             var awDismissBtn = CreateButton(_arrivalWelcomeCard.transform, "DISMISS", new Color(0.20f, 0.26f, 0.34f), DismissArrivalWelcomeForTests);
-            SetRect(awDismissBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0.16f), new Vector2(0.98f, 0.84f), Vector2.zero, Vector2.zero);
+            SetRect(awDismissBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 0.16f), new Vector2(0.98f, 0.84f), Vector2.zero, Vector2.zero);
             ConfigureTopStripButtonLabel(awDismissBtn);
             _arrivalWelcomeCard.SetActive(false);
 
@@ -1130,7 +1157,7 @@ namespace TacSim.UI
             if (Application.isPlaying)
                 ShowCommsTimestamps = PlayerPrefs.GetInt(PrefShowCommsTimestamps, 0) != 0;
 
-            var commsPanel = CreatePanel(_hudRoot.transform, "CommsDrawer", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(14f, 16f), new Vector2(436f, 282f), new Color(0.03f, 0.05f, 0.08f, 0.90f));
+            var commsPanel = CreatePanel(_hudRoot.transform, "CommsDrawer", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(14f, 16f), new Vector2(436f, 282f), new Color(0.03f, 0.05f, 0.08f, 0.96f));
             _commsPanelRect = commsPanel.GetComponent<RectTransform>();
             _commsExpanded = false;
 
@@ -1184,7 +1211,7 @@ namespace TacSim.UI
             RefreshChatTabHighlights();
             RefreshCommsToolbarVisuals();
 
-            var commsViewport = CreatePanel(commsPanel.transform, "CommsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 64f), new Vector2(-12f, -30f), new Color(0f, 0f, 0f, 0.02f));
+            var commsViewport = CreatePanel(commsPanel.transform, "CommsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 64f), new Vector2(-12f, -32f), Color.clear);
             _commsViewportRect = commsViewport.GetComponent<RectTransform>();
             commsViewport.AddComponent<RectMask2D>();
             _commsScrollRect = commsViewport.AddComponent<ScrollRect>();
@@ -1241,7 +1268,8 @@ namespace TacSim.UI
 
         private void BuildHelmFlightDeckBar(Transform parent)
         {
-            _helmFlightBar = CreatePanel(parent, "HelmFlightDeckBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 70f), new Vector2(-16f, 118f), new Color(0.03f, 0.09f, 0.15f, 0.92f));
+            // Anchored strictly above ContextFocusStrip (`y = 68..92`) so `ACCEL BURN ->` never overlaps the focus line below!
+            _helmFlightBar = CreatePanel(parent, "HelmFlightDeckBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 96f), new Vector2(-16f, 144f), new Color(0.03f, 0.09f, 0.15f, 0.94f));
 
             // ---- CLEAN PRIMARY FLIGHT / TRANSIT MODE (default when Ops drawer is collapsed) ----
             _helmPrimaryRow = CreatePanel(_helmFlightBar.transform, "HelmPrimaryFlightRow", Vector2.zero, Vector2.one, new Vector2(10f, 5f), new Vector2(-10f, -5f), Color.clear);
@@ -1317,22 +1345,38 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            CreateButton(controlsRow.transform, "THRUST 0%", new Color(0.22f, 0.24f, 0.28f), () => OnCommandSubmitted?.Invoke("helm:thrust:0"));
-            CreateButton(controlsRow.transform, "35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"));
-            CreateButton(controlsRow.transform, "70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"));
-            CreateButton(controlsRow.transform, "100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"));
-            CreateButton(controlsRow.transform, "GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"));
-            CreateButton(controlsRow.transform, "STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"));
-            CreateButton(controlsRow.transform, "SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"));
-            var holoBtn = CreateButton(controlsRow.transform, "HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"));
+            Button AddOpsCtrlBtn(string text, Color col, Action onClick, float flexW = 1f)
+            {
+                var b = CreateButton(controlsRow.transform, text, col, onClick);
+                var lbl = b.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.resizeTextForBestFit = true;
+                    lbl.resizeTextMinSize = 8;
+                    lbl.resizeTextMaxSize = 11;
+                    lbl.horizontalOverflow = HorizontalWrapMode.Overflow;
+                }
+                var le = b.gameObject.AddComponent<LayoutElement>();
+                le.flexibleWidth = flexW;
+                return b;
+            }
+
+            AddOpsCtrlBtn("0%", new Color(0.22f, 0.24f, 0.28f), () => OnCommandSubmitted?.Invoke("helm:thrust:0"), 0.72f);
+            AddOpsCtrlBtn("35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"), 0.72f);
+            AddOpsCtrlBtn("70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"), 0.72f);
+            AddOpsCtrlBtn("100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"), 0.80f);
+            AddOpsCtrlBtn("GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.95f);
+            AddOpsCtrlBtn("STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.72f);
+            AddOpsCtrlBtn("SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.85f);
+            var holoBtn = AddOpsCtrlBtn("HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.25f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
-            CreateButton(controlsRow.transform, "Decouple 3D", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"));
-            CreateButton(controlsRow.transform, "6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(ResolveDockCommand()));
-            CreateButton(controlsRow.transform, "HIDE OPS", new Color(0.32f, 0.20f, 0.24f), () =>
+            AddOpsCtrlBtn("DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.20f);
+            AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(ResolveDockCommand()), 1.25f);
+            AddOpsCtrlBtn("◀ HIDE OPS", new Color(0.62f, 0.22f, 0.20f), () =>
             {
                 Overlays?.SetOpsDrawerExpanded(false);
                 SyncHelmBarMode();
-            });
+            }, 1.65f);
 
             _helmStatusLabel.gameObject.SetActive(false);
             _helmControlsRow.SetActive(false);
@@ -2037,6 +2081,11 @@ namespace TacSim.UI
             _passwordInput = CreateInputField(_credentialsGroup.transform, "Password", new Vector2(0.5f, 1f), new Vector2(1f, 1f), new Vector2(8f, -146f), new Vector2(-28f, -106f));
             _passwordInput.contentType = InputField.ContentType.Password;
             _passwordInput.text = "";
+            _passwordInput.onSubmit.AddListener(_ =>
+            {
+                if (!string.IsNullOrEmpty(_passwordInput.text))
+                    SubmitAuth(isRegister: false);
+            });
 
             _charNameInput = CreateInputField(_credentialsGroup.transform, "Character Name (optional for Login; required for Register)", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(28f, -194f), new Vector2(-28f, -154f));
             _charNameInput.text = savedChar;
@@ -2120,8 +2169,8 @@ namespace TacSim.UI
             {
                 _topUpdateBtn.gameObject.SetActive(true);
                 if (_topUpdateBtnLabel != null) _topUpdateBtnLabel.text = "UPDATE!";
-                if (_shipAndClockText != null)
-                    SetRect(_shipAndClockText.rectTransform, new Vector2(0.45f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(-832f, 0f));
+                if (_locationText != null)
+                    SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-834f, 0f));
             }
         }
 
@@ -2229,6 +2278,9 @@ namespace TacSim.UI
             _chatInput.Select();
             _chatInput.ActivateInputField();
             MoveChatCaretToEnd();
+            // Unity's InputField defers ActivateInputFieldInternal() -> SelectAll() to LateUpdate on the next frame;
+            // re-apply MoveChatCaretToEnd() in LateUpdate for 2 frames so typing appends instead of overwriting "say ".
+            _pendingChatCaretToEndFrames = 2;
             HandleInputComposingEdited(value, isNpcSayBox: false);
         }
 
@@ -2239,6 +2291,16 @@ namespace TacSim.UI
             _chatInput.caretPosition = len;
             _chatInput.selectionAnchorPosition = len;
             _chatInput.selectionFocusPosition = len;
+        }
+
+        private void LateUpdate()
+        {
+            if (_pendingChatCaretToEndFrames > 0)
+            {
+                _pendingChatCaretToEndFrames--;
+                if (_chatInput != null && _chatInput.isFocused)
+                    MoveChatCaretToEnd();
+            }
         }
 
         private void HandleChatInputValueChanged(string val)
@@ -2633,11 +2695,61 @@ namespace TacSim.UI
             return false;
         }
 
+        /// <summary>
+        /// Cycles focus cleanly across the login credential fields (`Server URL -> Account -> Password -> Character Name`)
+        /// on Tab / Shift+Tab while the login overlay is active. Returns true if focus moved.
+        /// </summary>
+        public bool TryHandleLoginTabCycling(bool tabKeyDown, bool shiftHeld)
+        {
+            if (!tabKeyDown || _loginPanel == null || !_loginPanel.activeSelf)
+                return false;
+            if (_credentialsGroup == null || !_credentialsGroup.activeSelf)
+                return false;
+            if (DisplayOptions != null && DisplayOptions.IsOpen)
+                return false;
+
+            InputField[] fields = { _urlInput, _accountInput, _passwordInput, _charNameInput };
+            int current = -1;
+            var selectedGo = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (fields[i] == null) continue;
+                if (fields[i].isFocused || (selectedGo != null && selectedGo == fields[i].gameObject))
+                {
+                    current = i;
+                    break;
+                }
+            }
+
+            int next = current < 0
+                ? (shiftHeld ? fields.Length - 1 : 0)
+                : (current + (shiftHeld ? fields.Length - 1 : 1)) % fields.Length;
+
+            var target = fields[next];
+            if (target == null) return false;
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(target.gameObject);
+            target.Select();
+            target.ActivateInputField();
+            int len = target.text != null ? target.text.Length : 0;
+            target.caretPosition = len;
+            target.selectionAnchorPosition = 0;
+            target.selectionFocusPosition = len;
+            return true;
+        }
+
         private void Update()
         {
             if (_composingActive && Time.unscaledTime >= _composingIdleAt)
             {
                 SetComposingState(false);
+            }
+
+            if (Input.GetKeyDown(KeyCode.Tab))
+            {
+                bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                if (TryHandleLoginTabCycling(tabKeyDown: true, shiftHeld: shift))
+                    return;
             }
 
             if (Input.GetKeyDown(KeyCode.Escape))
@@ -3196,7 +3308,7 @@ namespace TacSim.UI
         private void UpdateCommsViewportInsets()
         {
             if (_commsViewportRect == null) return;
-            float topInset = IsCommsSearchOpen ? -56f : -30f;
+            float topInset = IsCommsSearchOpen ? -56f : -32f;
             _commsViewportRect.offsetMax = new Vector2(-12f, topInset);
         }
 
@@ -4290,6 +4402,7 @@ namespace TacSim.UI
             if (_tradePanel == null) return;
             CloseDetailModal(cancelServerRequest: true);
             _tradePanel.SetActive(true);
+            _tradePanel.transform.SetAsLastSibling();
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(header))
                 _tradeHeaderText.text = header;
             _lastListingsSignature = null;
@@ -4317,6 +4430,7 @@ namespace TacSim.UI
             if (_tradePanel == null) return;
             CloseDetailModal(cancelServerRequest: true);
             _tradePanel.SetActive(true);
+            _tradePanel.transform.SetAsLastSibling();
             if (_tradeHeaderText != null && !string.IsNullOrEmpty(vendorHeader))
                 _tradeHeaderText.text = vendorHeader;
             _lastListingsSignature = null;
@@ -6545,6 +6659,7 @@ namespace TacSim.UI
             if (_tradePanel != null) _tradePanel.SetActive(false);
             _activeServerRequest = null;
             _modalPanel.SetActive(true);
+            _modalPanel.transform.SetAsLastSibling();
             _modalHeaderText.text = header;
             _modalBaseIntro = body ?? string.Empty;
             _modalResponseLines.Clear();

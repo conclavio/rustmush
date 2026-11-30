@@ -31,6 +31,7 @@ namespace TacSim.Character
         public Camera ControlledCamera;
         public Transform WalkFollowTarget;
         public Transform BridgeViewAnchor;
+        public Transform BridgeHoloPivot;
         public Transform OrbitalShipTarget;
         public Transform BowDockingAnchor;
         public Transform GroundVehicleTarget;
@@ -47,6 +48,9 @@ namespace TacSim.Character
         public float walkDistance = 3.6f;
         public float minWalkDistance = 1.6f;
         public float maxWalkDistance = 6.5f;
+        public float bridgeHoloDistance = 2.55f;
+        public float minBridgeHoloDistance = 0.85f;
+        public float maxBridgeHoloDistance = 4.10f;
         public float orbitalDistance = 26f;
         public float orbitalTacticalDistance = 138f;
         public float vehicleDistance = 18f;
@@ -72,6 +76,8 @@ namespace TacSim.Character
 
         private float _yawDeg = 0f;
         private float _pitchDeg = 16f;
+        private float _bridgeHoloYawDeg = -34f;
+        private float _bridgeHoloPitchDeg = 28f;
         private float _orbitalYawDeg = 25f;
         private float _orbitalPitchDeg = 20f;
         private float _tacticalYawDeg = 32f;
@@ -284,6 +290,18 @@ namespace TacSim.Character
             orbitalDistance = Mathf.Clamp(distance, 10f, 110f);
         }
 
+        public void AdjustBridgeHoloZoom(float deltaDistance)
+        {
+            bridgeHoloDistance = Mathf.Clamp(bridgeHoloDistance + deltaDistance, minBridgeHoloDistance, maxBridgeHoloDistance);
+        }
+
+        public void SetBridgeHoloPose(float yawDeg, float pitchDeg, float distance)
+        {
+            _bridgeHoloYawDeg = yawDeg;
+            _bridgeHoloPitchDeg = Mathf.Clamp(pitchDeg, 12f, 78f);
+            bridgeHoloDistance = Mathf.Clamp(distance, minBridgeHoloDistance, maxBridgeHoloDistance);
+        }
+
         public void SnapBehindTarget(float yawDeg)
         {
             _yawDeg = yawDeg;
@@ -308,11 +326,7 @@ namespace TacSim.Character
                     break;
 
                 case CameraRigMode.ShipBridgeHolo:
-                    if (BridgeViewAnchor != null)
-                    {
-                        ControlledCamera.transform.position = Vector3.Lerp(ControlledCamera.transform.position, BridgeViewAnchor.position, 1f - Mathf.Exp(-8f * dt));
-                        ControlledCamera.transform.rotation = Quaternion.Slerp(ControlledCamera.transform.rotation, BridgeViewAnchor.rotation, 1f - Mathf.Exp(-8f * dt));
-                    }
+                    UpdateBridgeHolo(dt);
                     break;
 
                 case CameraRigMode.OrbitalExterior:
@@ -424,6 +438,55 @@ namespace TacSim.Character
 
             ControlledCamera.transform.position = _smoothedPivot + backDir * safeDist;
             ControlledCamera.transform.rotation = orbitRot;
+        }
+
+        private void UpdateBridgeHolo(float dt)
+        {
+            if (BridgeHoloPivot == null)
+            {
+                if (BridgeViewAnchor != null)
+                {
+                    ControlledCamera.transform.position = Vector3.Lerp(ControlledCamera.transform.position, BridgeViewAnchor.position, 1f - Mathf.Exp(-8f * dt));
+                    ControlledCamera.transform.rotation = Quaternion.Slerp(ControlledCamera.transform.rotation, BridgeViewAnchor.rotation, 1f - Mathf.Exp(-8f * dt));
+                }
+                return;
+            }
+
+            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            if (OrbitInputEnabled)
+            {
+                if (UpdateRmbOrbitDragState(overUi))
+                {
+                    float ySign = InvertY ? 1f : -1f;
+                    _bridgeHoloYawDeg += Input.GetAxis("Mouse X") * mouseSensitivity * 1.5f;
+                    _bridgeHoloPitchDeg = Mathf.Clamp(_bridgeHoloPitchDeg + ySign * Input.GetAxis("Mouse Y") * mouseSensitivity * 1.15f, 12f, 78f);
+                }
+
+                float scroll = Input.mouseScrollDelta.y;
+                if (!overUi && Mathf.Abs(scroll) > 0.01f)
+                {
+                    float zoomScale = ZoomSpeedPct / 100f;
+                    bridgeHoloDistance = Mathf.Clamp(bridgeHoloDistance - scroll * 0.34f * zoomScale, minBridgeHoloDistance, maxBridgeHoloDistance);
+                }
+            }
+            else
+            {
+                _rmbOrbitDragging = false;
+            }
+
+            Quaternion rot = Quaternion.Euler(_bridgeHoloPitchDeg, _bridgeHoloYawDeg, 0f);
+            // Slightly raise pivot when zoomed out so pilot/viewport frame cleanly; center right on the solar tank when zoomed in!
+            float closeT = Mathf.InverseLerp(maxBridgeHoloDistance, minBridgeHoloDistance, bridgeHoloDistance);
+            Vector3 pivot = BridgeHoloPivot.position + Vector3.up * Mathf.Lerp(0.18f, 0.02f, closeT);
+            Vector3 desiredPos = pivot + rot * (Vector3.back * bridgeHoloDistance);
+
+            ControlledCamera.transform.position = Vector3.Lerp(ControlledCamera.transform.position, desiredPos, 1f - Mathf.Exp(-10f * dt));
+            Vector3 lookDir = pivot - ControlledCamera.transform.position;
+            if (lookDir.sqrMagnitude > 1e-6f)
+                ControlledCamera.transform.rotation = Quaternion.Slerp(
+                    ControlledCamera.transform.rotation,
+                    Quaternion.LookRotation(lookDir.normalized, Vector3.up),
+                    1f - Mathf.Exp(-12f * dt));
         }
 
         private void UpdateOrbitalChase(float dt)
