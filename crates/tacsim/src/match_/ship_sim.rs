@@ -2719,39 +2719,48 @@ mod tests {
         assert_eq!(book.bay(ObjId(200)).map(|b| b.ai_side_size), Some(1));
     }
 
+    fn test_world_with_tacsim() -> mush_testkit::TestWorld {
+        mush_testkit::TestWorld::with_modules(vec![Box::new(crate::TacsimRuleset::new())])
+    }
+
     #[test]
     fn cockpit_payload_enriches_seated_ship_sim_pilot_and_leaves_others_untouched() {
-        let mut tw = mush_testkit::TestWorld::new();
+        let mut tw = test_world_with_tacsim();
         let pilot = ObjId(42);
         let hull = ObjId(100);
         let eng_room = ObjId(105);
 
-        let mut book = crate::match_::MatchBook::default();
-        let match_id = book.ship_sims_mut().mint_match_id();
-        let spec = ShipSimSpec::for_unit("tacsim.unit.dray");
-        let bay = ensure_bay(
-            book.ship_sims_mut(),
-            hull,
-            "Phoenix".to_owned(),
-            "Dray".to_owned(),
-            spec,
-            eng_room,
-        );
-        bay.active_drill = Some("gunnery");
-        bay.state = MatchState::Running;
-        bay.match_id = Some(match_id);
-        let virtual_unit = ShipSimBook::virtual_unit_id(match_id, 0);
-        book.ship_sims_mut().pilot_seats.insert(
-            pilot,
-            VirtualSimSeat {
+        let match_id = {
+            let book = tw
+                .world_mut()
+                .module_state_mut::<crate::match_::MatchBook>()
+                .expect("MatchBook registered by TacsimRuleset");
+            let match_id = book.ship_sims_mut().mint_match_id();
+            let spec = ShipSimSpec::for_unit("tacsim.unit.dray");
+            let bay = ensure_bay(
+                book.ship_sims_mut(),
                 hull,
-                match_id,
-                unit: virtual_unit,
-                team: PartyId::RED,
-                engineering_room: eng_room,
-            },
-        );
-        tw.world_mut().module_state_insert(book);
+                "Phoenix".to_owned(),
+                "Dray".to_owned(),
+                spec,
+                eng_room,
+            );
+            bay.active_drill = Some("gunnery");
+            bay.state = MatchState::Running;
+            bay.match_id = Some(match_id);
+            let virtual_unit = ShipSimBook::virtual_unit_id(match_id, 0);
+            book.ship_sims_mut().pilot_seats.insert(
+                pilot,
+                VirtualSimSeat {
+                    hull,
+                    match_id,
+                    unit: virtual_unit,
+                    team: PartyId::RED,
+                    engineering_room: eng_room,
+                },
+            );
+            match_id
+        };
 
         let base = serde_json::json!({ "match_id": match_id.0, "t_ms": 42_000 });
         let enriched = cockpit_payload(tw.world(), pilot, base.clone());
@@ -2783,40 +2792,44 @@ mod tests {
 
     #[test]
     fn notify_hull_arrived_sends_intercom_only_to_pilots_on_arriving_hull() {
-        let mut engine =
-            mush_core::Engine::new(mush_core::World::new_minimal(), mush_core::Registry::new());
+        let mut tw = test_world_with_tacsim();
         let hull_a = ObjId(100);
         let hull_b = ObjId(200);
         let pilot_a = ObjId(11);
         let pilot_b = ObjId(22);
 
-        let mut book = crate::match_::MatchBook::default();
-        let m_a = book.ship_sims_mut().mint_match_id();
-        let m_b = book.ship_sims_mut().mint_match_id();
-        book.ship_sims_mut().pilot_seats.insert(
-            pilot_a,
-            VirtualSimSeat {
-                hull: hull_a,
-                match_id: m_a,
-                unit: ShipSimBook::virtual_unit_id(m_a, 0),
-                team: PartyId::RED,
-                engineering_room: ObjId(105),
-            },
-        );
-        book.ship_sims_mut().pilot_seats.insert(
-            pilot_b,
-            VirtualSimSeat {
-                hull: hull_b,
-                match_id: m_b,
-                unit: ShipSimBook::virtual_unit_id(m_b, 0),
-                team: PartyId::RED,
-                engineering_room: ObjId(205),
-            },
-        );
-        engine.world.module_state_insert(book);
+        {
+            let book = tw
+                .world_mut()
+                .module_state_mut::<crate::match_::MatchBook>()
+                .expect("MatchBook registered by TacsimRuleset");
+            let m_a = book.ship_sims_mut().mint_match_id();
+            let m_b = book.ship_sims_mut().mint_match_id();
+            book.ship_sims_mut().pilot_seats.insert(
+                pilot_a,
+                VirtualSimSeat {
+                    hull: hull_a,
+                    match_id: m_a,
+                    unit: ShipSimBook::virtual_unit_id(m_a, 0),
+                    team: PartyId::RED,
+                    engineering_room: ObjId(105),
+                },
+            );
+            book.ship_sims_mut().pilot_seats.insert(
+                pilot_b,
+                VirtualSimSeat {
+                    hull: hull_b,
+                    match_id: m_b,
+                    unit: ShipSimBook::virtual_unit_id(m_b, 0),
+                    team: PartyId::RED,
+                    engineering_room: ObjId(205),
+                },
+            );
+        }
 
         let mut out = mush_core::Outbox::new();
         {
+            let engine = tw.engine_mut();
             let mut ctx = Ctx {
                 w: &mut engine.world,
                 actor: mush_core::GOD,
