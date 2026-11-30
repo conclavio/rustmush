@@ -26021,5 +26021,57 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave194_UnifiedFocusReadoutStanceSwapAndHotkeyPulseAcrossAllFiveModes()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave194UnifiedFocusAndStanceFeedbackRoot");
+            try
+            {
+                var surfaceGo = new UnityEngine.GameObject("Wave194Surface");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                surface.BuildSurfaceStage(null, "occator_rim");
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(surface, null, null);
+                hud.ShowLoginOverlay(false);
+
+                // 1. Station Walk focus strip updates cleanly with focused NPC label
+                hud.SetWalkQuickActionsVisible(true);
+                hud.RefreshContextualQuickActions("room.c04_concourse", isSeatedAtHelm: false);
+                hud.RefreshUnifiedFocusAndStanceFeedback("Focus: Maren Vance [E]");
+                StringAssert.Contains("Station Walk | Focus: Maren Vance [E]", hud.ActiveFocusSummarySnapshot);
+
+                // 2. Swapping to Ship Deck emits stance-swap notice and updates focus readout
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                hud.RefreshUnifiedFocusAndStanceFeedback();
+                StringAssert.Contains("Stance -> Ship Deck", hud.LastStanceTransitionNotice);
+                StringAssert.Contains("Ship Deck |", hud.ActiveFocusSummarySnapshot);
+
+                // 3. Swapping to Space Helm & triggering slot [1] records active slot context & index
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                hud.Overlays.SetOpsDrawerExpanded(true);
+                Assert.IsTrue(hud.TriggerContextActionSlot(0));
+                StringAssert.Contains("Stance -> Space Helm", hud.LastStanceTransitionNotice);
+                Assert.AreEqual(0, hud.LastTriggeredActionSlotIndex);
+                Assert.AreEqual("Space Helm", hud.LastTriggeredActionSlotContext);
+
+                // 4. Surface Rig stance swap updates focus strip and records triggered slot
+                hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
+                surface.EnterSurfaceMode();
+                hud.Overlays.RefreshSurfaceHud();
+                Assert.IsTrue(hud.TriggerContextActionSlot(0));
+                StringAssert.Contains("Stance -> Surface Rig", hud.LastStanceTransitionNotice);
+                Assert.AreEqual("Surface Rig", hud.LastTriggeredActionSlotContext);
+                StringAssert.Contains("Surface Rig |", hud.ActiveFocusSummarySnapshot);
+                surface.ExitSurfaceMode();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -250,6 +250,13 @@ namespace TacSim.UI
         private GameObject _quickActionsStripPanel;
         private Image _quickActionsContextBadgeBg;
         private Text _quickActionsContextBadgeText;
+        private GameObject _contextFocusStripPanel;
+        private Text _contextFocusStripText;
+        private string _lastAnnouncedActionBarContext;
+        private string _lastStanceTransitionNotice = string.Empty;
+        private int _lastTriggeredActionSlotIndex = -1;
+        private string _lastTriggeredActionSlotContext = string.Empty;
+        private float _stancePulseUntilTime = -1f;
         private Transform _quickActionsContainer;
         private readonly List<Action> _quickSlotActions = new List<Action>();
         private GameObject _helmFlightBar;
@@ -1111,6 +1118,11 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             _quickActionsContainer = slotsRow.transform;
+
+            // Wave 194: Unified 5-Stance Focus / Target Telemetry & Stance-Swap Readout Strip
+            _contextFocusStripPanel = CreatePanel(_hudRoot.transform, "ContextFocusStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 68f), new Vector2(-16f, 92f), new Color(0.05f, 0.11f, 0.17f, 0.88f));
+            _contextFocusStripText = CreateText(_contextFocusStripPanel.transform, "Station Walk | Ready", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.76f, 0.92f, 1f));
+            SetRect(_contextFocusStripText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
 
             BuildHelmFlightDeckBar(_hudRoot.transform);
 
@@ -3758,31 +3770,112 @@ namespace TacSim.UI
         }
 
         public string WalkContextBadgeLabelSnapshot => _quickActionsContextBadgeText != null ? _quickActionsContextBadgeText.text : string.Empty;
+        public string ActiveFocusSummarySnapshot => _contextFocusStripText != null ? _contextFocusStripText.text : string.Empty;
+        public string LastStanceTransitionNotice => _lastStanceTransitionNotice;
+        public int LastTriggeredActionSlotIndex => _lastTriggeredActionSlotIndex;
+        public string LastTriggeredActionSlotContext => _lastTriggeredActionSlotContext;
+        public bool IsStancePulseActive => Time.unscaledTime <= _stancePulseUntilTime;
 
         /// <summary>
-        /// Wave 191: Unified `[1]`–`[8]` hotkey trigger routing cleanly to whichever stance bar is currently active.
+        /// Wave 194: Refreshes the unified 5-stance Focus/Target readout strip and triggers
+        /// stance-swap transition feedback whenever the active stance changes.
+        /// </summary>
+        public void RefreshUnifiedFocusAndStanceFeedback(string explicitFocusLabel = null)
+        {
+            string stance = ActiveActionBarContext;
+            if (!string.IsNullOrEmpty(_lastAnnouncedActionBarContext) &&
+                !string.Equals(_lastAnnouncedActionBarContext, stance, StringComparison.Ordinal))
+            {
+                _lastStanceTransitionNotice = $"Stance -> {stance} ([1]-[8] Hotbar Ready)";
+                _stancePulseUntilTime = Time.unscaledTime + 0.60f;
+            }
+            _lastAnnouncedActionBarContext = stance;
+
+            string detail;
+            if (!string.IsNullOrWhiteSpace(explicitFocusLabel))
+            {
+                detail = explicitFocusLabel.Trim();
+            }
+            else if (stance == "Ground Combat")
+            {
+                string lockLbl = Overlays != null ? Overlays.LockBestHostileButtonSnapshot : string.Empty;
+                detail = !string.IsNullOrWhiteSpace(lockLbl) ? $"Target: {lockLbl}" : "Scope Active · Press [3] Lock";
+            }
+            else if (stance == "Surface Rig")
+            {
+                string site = Overlays != null && Overlays.IsSurfaceReturnPortButtonVisible
+                    ? "Ore Stowed · Return Ready"
+                    : "Surface Prospector Rig Active";
+                detail = site;
+            }
+            else if (stance == "Space Helm")
+            {
+                string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                    ? _boundTradeState.SelectedDestinationPort
+                    : "stickney";
+                detail = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
+                    ? $"Voyage Active -> {dest}"
+                    : $"Route -> {dest}";
+            }
+            else if (stance == "Ship Deck")
+            {
+                string port = !string.IsNullOrWhiteSpace(_activePortHint) ? _activePortHint.ToUpperInvariant() : "DOCKED";
+                detail = _boundTradeState != null && _boundTradeState.HasActiveVoyage
+                    ? "Ship Deck · Under Way"
+                    : $"Ship Deck · {port}";
+            }
+            else
+            {
+                string focusTitle = _interactBanner != null && _interactBanner.activeSelf && _interactTitleText != null
+                    ? _interactTitleText.text
+                    : string.Empty;
+                detail = !string.IsNullOrWhiteSpace(focusTitle)
+                    ? $"Focus: {focusTitle} [E]"
+                    : $"Room: {(_lastQuickActionKey ?? "Station")}";
+            }
+
+            if (_contextFocusStripText != null)
+            {
+                _contextFocusStripText.text = $"{stance} | {detail}";
+            }
+        }
+
+        /// <summary>
+        /// Wave 191 + 194: Unified `[1]`–`[8]` hotkey trigger routing cleanly to whichever stance bar
+        /// is currently active while recording slot feedback telemetry.
         /// </summary>
         public bool TriggerContextActionSlot(int slotIndex)
         {
             if (slotIndex < 0) return false;
+            string stance = ActiveActionBarContext;
+            bool fired = false;
             if (Overlays != null && Overlays.IsSurfaceActionBarActive)
-                return Overlays.TriggerSurfaceActionSlot(slotIndex);
-            if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
-                return Overlays.TriggerSpaceHelmActionSlot(slotIndex);
-            if (Overlays != null && Overlays.IsArenaActionBarActive)
-                return Overlays.TriggerArenaActionSlot(slotIndex);
-            if (IsWalkQuickActionsVisible && slotIndex < _quickSlotActions.Count)
+                fired = Overlays.TriggerSurfaceActionSlot(slotIndex);
+            else if (Overlays != null && Overlays.IsSpaceHelmActionBarActive)
+                fired = Overlays.TriggerSpaceHelmActionSlot(slotIndex);
+            else if (Overlays != null && Overlays.IsArenaActionBarActive)
+                fired = Overlays.TriggerArenaActionSlot(slotIndex);
+            else if (IsWalkQuickActionsVisible && slotIndex < _quickSlotActions.Count)
             {
                 TriggerQuickActionSlot(slotIndex);
-                return true;
+                fired = true;
             }
-            return false;
+
+            if (fired)
+            {
+                _lastTriggeredActionSlotIndex = slotIndex;
+                _lastTriggeredActionSlotContext = stance;
+                RefreshUnifiedFocusAndStanceFeedback();
+            }
+            return fired;
         }
 
         public void SetWalkQuickActionsVisible(bool visible)
         {
             if (_quickActionsStripPanel != null && _quickActionsStripPanel.activeSelf != visible)
                 _quickActionsStripPanel.SetActive(visible);
+            if (_contextFocusStripPanel != null && _contextFocusStripPanel.activeSelf != visible)
+                _contextFocusStripPanel.SetActive(visible);
         }
 
         public void RefreshContextualQuickActions(string roomOrModeKey, bool isSeatedAtHelm)
@@ -3862,6 +3955,7 @@ namespace TacSim.UI
             if (_helmFlightBar != null)
                 _helmFlightBar.SetActive(isSeatedAtHelm);
             Overlays?.SetHelmSeatedVisible(isSeatedAtHelm);
+            RefreshUnifiedFocusAndStanceFeedback();
 
             var activeQuest = QuestJournal?.GetTrackedActiveQuest();
             string suggestedCmd = string.Empty;

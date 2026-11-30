@@ -8052,4 +8052,59 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rig.leftLeg.rotation.x).toBeCloseTo(0, 5);
     expect(rig.hips.position.y).toBeGreaterThan(rig.hipsRestY);
   });
+
+  it("Wave 194: ContextActionBar displays live 5-stance focus telemetry, pulses on stance swap, and flashes pressed [1]-[8] slots", async () => {
+    const app = new GameApp();
+    app.tacsim.observePortTrade({ enabled: true, venue: "ceres" });
+    app.tacsim.ambient.atlasPack = "neighborhood.ceres_freeport";
+    app.tacsim.ambient.port = "ceres";
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.serverStationRoomEntry = "room.c04_concourse";
+    app.tacsim.physicalLocationKey = "room.c04_concourse";
+    app.tacsim.focusedPrompt = { title: "Maren Vance", subtitle: "[E] Talk" };
+    const cmds: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    // 1. Station Walk focus pill surfaces focused NPC prompt cleanly
+    const bar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    const focusPill = bar.querySelector("[data-focus-pill]") as HTMLElement;
+    expect(focusPill).toBeTruthy();
+    expect(focusPill.textContent).toContain("Focus: Maren Vance [E]");
+    expect(bar.getAttribute("data-stance-flash")).toBe("false");
+
+    // 2. Swapping stance to Ship Deck triggers stance-flash pulse and updates focus pill with hull/dock status
+    app.tacsim.isAboardShip = true;
+    app.tacsim.ambient.hullName = "Drift Kestrel";
+    app.tacsim.ambient.docked = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    await tick();
+    expect(bar.getAttribute("data-context")).toBe("ship-deck");
+    expect(bar.getAttribute("data-stance-flash")).toBe("true");
+    expect(focusPill.textContent).toContain("Drift Kestrel · Docked CERES");
+
+    // 3. Seating at Space Helm swaps focus pill to route status and pressing '1' flashes slot [1]
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.selectedDestination = "stickney";
+    await tick();
+    expect(bar.getAttribute("data-context")).toBe("space-helm");
+    expect(focusPill.textContent).toContain("Route → Stickney Yards");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
+    await tick();
+    const slot1 = bar.querySelector('button[data-slot="1"]') as HTMLButtonElement;
+    expect(slot1.getAttribute("data-pressed")).toBe("true");
+    expect(cmds).toContain("+ship/plan stickney");
+    deck.unmount();
+
+    // 4. Quarry Surface Rig renders matching focus telemetry pill
+    const quarry = render(QuarryScreen, { props: { app } });
+    await tick();
+    const rigBar = screen.getByRole("toolbar", { name: "surface rig action bar" });
+    const rigFocus = rigBar.querySelector("[data-focus-pill]") as HTMLElement;
+    expect(rigFocus).toBeTruthy();
+    expect(rigFocus.textContent).toContain("Rig #");
+    quarry.unmount();
+  });
 });

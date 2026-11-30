@@ -1,7 +1,10 @@
 <script lang="ts">
   // Unified WoW-style Context-Swapping Bottom Numbered Action Bar (`[1]`–`[8]`).
   // Swaps smoothly between Station Walk, Ship Deck, Space Helm, Surface Rig, and Ground Combat
-  // while keeping identical numbered keycap ergonomics across every Web gameplay viewport.
+  // while keeping identical numbered keycap ergonomics, focus readout, stance-swap chime, and
+  // keypress pulse feedback across every Web gameplay viewport.
+
+  import { tacsimAudio } from "$lib/tacsim/audio";
 
   export type ActionBarContext =
     | "Station Walk"
@@ -27,12 +30,16 @@
   let {
     context,
     slots,
+    focusSummary = null,
+    focusTone = "default",
     enableHotkeys = true,
     ariaLabel = "context action bar",
     compact = false,
   }: {
     context: ActionBarContext;
     slots: readonly ContextActionSlot[];
+    focusSummary?: string | null;
+    focusTone?: ActionBarTone;
     enableHotkeys?: boolean;
     ariaLabel?: string;
     compact?: boolean;
@@ -40,6 +47,47 @@
 
   const visibleSlots = $derived(slots.slice(0, 8));
   const stanceSlug = $derived(context.toLowerCase().replace(/\s+/g, "-"));
+
+  let stanceFlash = $state(false);
+  let pressedSlotIdx = $state<number | null>(null);
+  let prevContext: ActionBarContext | null = null;
+  let stanceTimer: ReturnType<typeof setTimeout> | null = null;
+  let pressTimer: ReturnType<typeof setTimeout> | null = null;
+
+  $effect(() => {
+    const cur = context;
+    if (prevContext !== null && prevContext !== cur) {
+      stanceFlash = true;
+      tacsimAudio.playUiChime();
+      if (stanceTimer) clearTimeout(stanceTimer);
+      stanceTimer = setTimeout(() => {
+        stanceFlash = false;
+        stanceTimer = null;
+      }, 550);
+    }
+    prevContext = cur;
+    return () => {
+      if (stanceTimer) {
+        clearTimeout(stanceTimer);
+        stanceTimer = null;
+      }
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+  });
+
+  function triggerSlot(idx: number, slot: ContextActionSlot): void {
+    pressedSlotIdx = idx;
+    tacsimAudio.playUiChime();
+    if (pressTimer) clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      pressedSlotIdx = null;
+      pressTimer = null;
+    }, 260);
+    slot.onTrigger();
+  }
 
   function isEditableTarget(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
@@ -58,7 +106,7 @@
     const slot = visibleSlots[digit - 1];
     if (!slot || slot.disabled) return;
     ev.preventDefault();
-    slot.onTrigger();
+    triggerSlot(digit - 1, slot);
   }
 </script>
 
@@ -67,25 +115,41 @@
 <div
   class="ctx-action-bar"
   class:compact
+  class:stance-flash={stanceFlash}
   data-context={stanceSlug}
+  data-stance-flash={stanceFlash ? "true" : "false"}
   role="toolbar"
   aria-label={ariaLabel}
 >
   <span class="ctx-stance-badge" data-stance={stanceSlug} title={`Active stance: ${context} (Keys 1–8)`}>
     {context}
   </span>
+  {#if focusSummary}
+    <span
+      class="ctx-focus-pill"
+      data-focus-pill
+      data-tone={focusTone}
+      role="status"
+      aria-label="active stance focus"
+      title={focusSummary}
+    >
+      {focusSummary}
+    </span>
+  {/if}
   <div class="ctx-slots quick-actions">
     {#each visibleSlots as slot, idx (slot.id)}
       <button
         type="button"
         class={`ctx-slot-btn qbtn${slot.extraClass ? ` ${slot.extraClass}` : ""}`}
         class:accent={slot.accent}
+        class:pressed={pressedSlotIdx === idx}
         data-tone={slot.tone ?? "default"}
         data-slot={idx + 1}
+        data-pressed={pressedSlotIdx === idx ? "true" : "false"}
         aria-expanded={slot.ariaExpanded}
         disabled={Boolean(slot.disabled)}
         title={slot.title ? `[${idx + 1}] ${slot.title}` : `[${idx + 1}] ${slot.label}`}
-        onclick={() => slot.onTrigger()}
+        onclick={() => triggerSlot(idx, slot)}
       >
         <span class="ctx-slot-label">{slot.label}</span>
       </button>
@@ -109,6 +173,54 @@
   .ctx-action-bar.compact {
     padding: 0.24rem 0.5rem;
     gap: 0.35rem;
+  }
+
+  .ctx-action-bar.stance-flash {
+    border-top-color: rgba(125, 211, 252, 0.9);
+    box-shadow:
+      inset 0 1px 0 rgba(186, 230, 253, 0.55),
+      0 0 14px rgba(56, 189, 248, 0.28);
+  }
+
+  .ctx-focus-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    font-weight: 700;
+    color: #bae6fd;
+    background: rgba(8, 22, 36, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+    white-space: nowrap;
+    max-width: 19rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 0 1 auto;
+  }
+
+  .ctx-focus-pill[data-tone="ready"] {
+    color: #a7f3d0;
+    border-color: rgba(52, 211, 153, 0.52);
+  }
+
+  .ctx-focus-pill[data-tone="warn"],
+  .ctx-focus-pill[data-tone="quest"] {
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.55);
+  }
+
+  .ctx-focus-pill[data-tone="recover"],
+  .ctx-focus-pill[data-tone="danger"] {
+    color: #fecaca;
+    border-color: rgba(248, 113, 113, 0.62);
+  }
+
+  .ctx-slot-btn.pressed {
+    border-color: #e0f2fe;
+    box-shadow: 0 0 10px rgba(125, 211, 252, 0.55);
+    transform: translateY(1px);
   }
 
   .ctx-stance-badge {

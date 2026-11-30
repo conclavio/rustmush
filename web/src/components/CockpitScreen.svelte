@@ -105,6 +105,19 @@
    * frame's own `unit_type`, never a lookup into another store. */
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
 
+  const combatActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "danger" } => {
+    if (!frame) return { text: "No Cockpit Signal", tone: "default" };
+    if (frame.lock_designator) {
+      const rangeStr = frame.lock_range_m != null ? ` · ${frame.lock_range_m}m` : "";
+      const pctStr = frame.lock_percent != null ? ` · ${frame.lock_percent}%` : "";
+      return { text: `Lock: ${frame.lock_designator}${rangeStr}${pctStr}`, tone: "danger" };
+    }
+    if (frame.contacts.length > 0) {
+      return { text: `${frame.contacts.length} Contact(s) · Press [3] Lock`, tone: "warn" };
+    }
+    return { text: "Scope Clear · Press [4] Scan", tone: "default" };
+  });
+
   // Wave 191: Unified WoW-style bottom Ground Combat numbered action bar (`[1]`–`[8]`, click-to-prefill)
   const combatActionSlots = $derived.by((): ContextActionSlot[] => {
     if (frame === null) return [];
@@ -822,6 +835,8 @@
     <ContextActionBar
       context="Ground Combat"
       slots={combatActionSlots}
+      focusSummary={combatActionBarFocus.text}
+      focusTone={combatActionBarFocus.tone}
       ariaLabel="ground combat action bar"
       compact={true}
     />

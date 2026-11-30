@@ -693,6 +693,10 @@ pub struct TuiApp {
     /// spatial avatar state, BFS doorway sync, `port.trade` 1-click buy, and
     /// Bridge Helm flight visor handoff.
     port_walk: PortWalkState,
+    /// Wave 194: Last observed action-bar stance & triggered slot for focus/pulse feedback.
+    last_action_bar_context: Option<super::action_bar::ActionBarContext>,
+    last_action_bar_slot: Option<(u8, Instant)>,
+    last_stance_notice: Option<String>,
     /// Instrumentation counter for palette refilter regression tests.
     #[cfg(test)]
     palette_refilters: usize,
@@ -1076,6 +1080,9 @@ impl TuiApp {
             pixel_moved: false,
             sounds: super::sound::Sounds::new(),
             port_walk: PortWalkState::new(),
+            last_action_bar_context: None,
+            last_action_bar_slot: None,
+            last_stance_notice: None,
             #[cfg(test)]
             palette_refilters: 0,
             #[cfg(test)]
@@ -4185,6 +4192,57 @@ impl TuiApp {
             .and_then(Value::as_str)
             .is_none_or(|g| !g.eq_ignore_ascii_case("hold"));
 
+        let focus_owned: Option<String> = match context {
+            ActionBarContext::StationWalk => {
+                if let Some(lbl) = self.port_walk.focused_label() {
+                    Some(format!("Focus: {lbl}"))
+                } else {
+                    self.room.as_ref().map(|rm| format!("Room: {}", rm.name))
+                }
+            }
+            ActionBarContext::ShipDeck => {
+                if let Some(p) = self.port_walk.docked_port_slug() {
+                    Some(format!("Docked {}", p.to_ascii_uppercase()))
+                } else {
+                    Some("Ship Deck".to_string())
+                }
+            }
+            ActionBarContext::SpaceHelm => Some(format!("Route -> {dest_label}")),
+            ActionBarContext::SurfaceRig => {
+                let rig = self.quarry_rig().unwrap_or(1);
+                if needs_rig_recovery {
+                    Some(format!("Rig #{rig} · Recover"))
+                } else if ore_stowed {
+                    Some(format!("Ore Stowed -> {dest_port}"))
+                } else if self.panels.quarry().mode == QuarryMode::Ground {
+                    Some(format!("Ground Chart · Rig #{rig}"))
+                } else {
+                    Some(format!("Surface Rig #{rig}"))
+                }
+            }
+            ActionBarContext::GroundCombat => {
+                let lock = self
+                    .panels
+                    .get(COCKPIT_FEED)
+                    .and_then(|v| v.get("lock_designator"))
+                    .and_then(Value::as_str);
+                let range_m = self
+                    .panels
+                    .get(COCKPIT_FEED)
+                    .and_then(|v| v.get("lock_range_m"))
+                    .and_then(Value::as_i64);
+                match (lock, range_m) {
+                    (Some(des), Some(rm)) => Some(format!("Lock: {des} {rm}m")),
+                    (Some(des), None) => Some(format!("Lock: {des}")),
+                    _ => Some("No Lock".to_string()),
+                }
+            }
+        };
+        let active_slot = self.last_action_bar_slot.and_then(|(s, at)| {
+            (Instant::now().saturating_duration_since(at) <= std::time::Duration::from_millis(350))
+                .then_some(s)
+        });
+
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
             dest_port,
@@ -4198,7 +4256,21 @@ impl TuiApp {
             weapons_free,
             quarry_ground_mode: self.panels.quarry().mode == QuarryMode::Ground,
             quest_mining_step,
+            focus_summary: focus_owned.as_deref(),
+            active_slot,
         })
+    }
+
+    /// Wave 194: Record active action-bar stance transitions and return any fresh stance-swap banner.
+    pub fn observe_action_bar_stance(&mut self) -> Option<&str> {
+        let cur = self.context_action_bar().map(|b| b.context);
+        if let Some(ctx) = cur {
+            if self.last_action_bar_context.is_some_and(|prev| prev != ctx) {
+                self.last_stance_notice = Some(format!("Stance -> {} (Shift+1-8)", ctx.badge()));
+            }
+            self.last_action_bar_context = Some(ctx);
+        }
+        self.last_stance_notice.as_deref()
     }
 
     /// Wave 191: Execute or prefill a 1-based (`1..=8`) slot on the active context action bar.
@@ -4209,7 +4281,16 @@ impl TuiApp {
         let Some(slot) = bar.slot(one_based) else {
             return false;
         };
-        match slot.command.clone() {
+        let cmd = slot.command.clone();
+        self.last_action_bar_slot = Some((one_based, Instant::now()));
+        if self.last_action_bar_context != Some(bar.context) {
+            if self.last_action_bar_context.is_some() {
+                self.last_stance_notice =
+                    Some(format!("Stance -> {} (Shift+1-8)", bar.context.badge()));
+            }
+            self.last_action_bar_context = Some(bar.context);
+        }
+        match cmd {
             ActionSlotCommand::Prefill(cmd) => {
                 if self.pixel.shown().is_some() {
                     self.port_walk.stop_motion();
@@ -19457,5 +19538,64 @@ mod tests {
         app.handle_key(Key::Char('!'), &mut r); // Shift+1 -> Scan
         assert_eq!(app.mode, Mode::Input);
         assert_eq!(app.shown_input(), "+tv/1 scan go");
+    }
+
+    #[test]
+    fn wave194_focus_telemetry_stance_swap_notice_and_active_slot_pulse() {
+        let mut app = app();
+        app.set_manifest(TuiManifest {
+            panels: vec![
+                PORT_TRADE_FEED.into(),
+                TACSIM_CONTENT_FEED.into(),
+                SITE_MAP_FEED.into(),
+                BODY_GROUND_FEED.into(),
+                TV_STATUS_FEED.into(),
+            ],
+            ..TuiManifest::default()
+        });
+        app.apply_event(&OutputEvent::Room(RoomView {
+            id: "#10".into(),
+            name: "Concourse".into(),
+            desc: RichText::plain("Ceres Freeport concourse."),
+            exits: Vec::new(),
+            contents: Vec::new(),
+            zone: None,
+            ambient: std::collections::BTreeMap::from([(
+                "atlas".into(),
+                serde_json::json!({
+                    "entry": "room.c04_concourse",
+                    "pack": "neighborhood.ceres_freeport",
+                    "venue": "ceres"
+                }),
+            )]),
+        }));
+        app.switch_screen(1, &mut InputResult::default());
+        let walk_bar = app.context_action_bar().expect("station walk action bar");
+        assert!(
+            walk_bar
+                .focus_summary
+                .as_deref()
+                .is_some_and(|s| s.contains("Concourse") || s.contains("Focus:")),
+            "Station Walk bar must include live focus/room summary: {:?}",
+            walk_bar.focus_summary
+        );
+        assert!(app.observe_action_bar_stance().is_none());
+
+        // Switching to Quarry swaps stance to Surface Rig, surfaces stance-swap notice, and Shift+1 records active_slot
+        let mut r = InputResult::default();
+        app.handle_key(Key::Alt('q'), &mut r);
+        let notice = app.observe_action_bar_stance().expect("stance swap notice");
+        assert!(notice.contains("Stance -> Surface Rig"));
+        app.handle_key(Key::Char('!'), &mut r);
+        let rig_bar = app.context_action_bar().expect("surface rig action bar");
+        assert_eq!(rig_bar.active_slot, Some(1));
+        assert!(
+            rig_bar
+                .focus_summary
+                .as_deref()
+                .is_some_and(|s| s.contains("Rig #")),
+            "Surface Rig bar must surface active rig focus summary: {:?}",
+            rig_bar.focus_summary
+        );
     }
 }

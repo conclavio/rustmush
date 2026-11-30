@@ -887,6 +887,44 @@
       onTrigger: () => handleAction(qa.action),
     }));
   });
+  const sceneActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "recover" | "danger" } => {
+    if (sceneActionBarContext === "Space Helm") {
+      if (isUnderWay) {
+        return {
+          text: `Voyage → ${activeVoyage?.destination ?? primaryDestLabel} (${liveVoyageProgressPct}%)`,
+          tone: "ready",
+        };
+      }
+      if (liveRoutePreflight && !liveRoutePreflight.ready) {
+        return { text: `Route → ${primaryDestLabel} · Low Supplies`, tone: "warn" };
+      }
+      return { text: `Route → ${primaryDestLabel} · Ready`, tone: "ready" };
+    }
+    if (sceneActionBarContext === "Ship Deck") {
+      const hull = app.tacsim.ambient.hullName || "Ship";
+      if (isUnderWay) {
+        return {
+          text: `${hull} · En Route ${activeVoyage?.destination ?? primaryDestLabel} (${liveVoyageProgressPct}%)`,
+          tone: "ready",
+        };
+      }
+      const port = (app.tacsim.ambient.port || app.tacsim.trade.hullPort || "port").toUpperCase();
+      const fuel = liveStowage ? ` · Fuel ${Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}t` : "";
+      return {
+        text: `${hull} · Docked ${port}${fuel}`,
+        tone: questRecoverRigFirst ? "recover" : "default",
+      };
+    }
+    if (app.tacsim.focusedPrompt) {
+      return { text: `Focus: ${app.tacsim.focusedPrompt.title} [E]`, tone: "quest" };
+    }
+    if (trackedQuest) {
+      return { text: `Quest: ${trackedQuest.title}`, tone: "quest" };
+    }
+    const roomName = app.tacsim.roomView?.name || "Station";
+    return { text: `Room: ${roomName}`, tone: "default" };
+  });
+
   const currentStationRoomEntry = $derived(
     (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
       app.tacsim.serverStationRoomEntry,
@@ -1701,6 +1739,8 @@
   <ContextActionBar
     context={sceneActionBarContext}
     slots={sceneActionBarSlots}
+    focusSummary={sceneActionBarFocus.text}
+    focusTone={sceneActionBarFocus.tone}
     ariaLabel="unified context action bar"
   />
 
