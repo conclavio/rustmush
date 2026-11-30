@@ -1236,7 +1236,9 @@
                         <button
                           type="button"
                           class="buybtn"
-                          onclick={() => app.tacsim.buyListing(row, qty)}
+                          disabled={qty <= 0 || row.quantity <= 0}
+                          title="One-click atomic purchase"
+                          onclick={() => app.tacsim.buyListingAtomic(row, qty)}
                         >
                           Buy {qty} {row.unit}
                         </button>
@@ -1258,25 +1260,31 @@
                     {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
                     {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
                     {@const isQuestMatch = isTradeMatch || isRefitClear}
-                    <div class="lrow" class:quest-match={isQuestMatch}>
+                    <div class="lrow" class:quest-match={isQuestMatch} class:unfunded={!row.funded}>
                       <div class="lmeta">
                         <strong>
                           {#if isRefitClear}<span class="qtag">[REFIT CLEAR]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
                         </strong>
-                        <span class="muted">#{row.listingId} · {row.vendorName} · wants {row.quantity} {row.unit}</span>
+                        <span class="muted">
+                          #{row.listingId} · {row.vendorName} · wants {row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){/if}
+                        </span>
                       </div>
                       <div class="lact">
                         <span class="price bid">{row.unitPriceText}</span>
                         <button
                           type="button"
                           class="sellbtn"
+                          disabled={!row.funded}
+                          title={row.funded ? undefined : "Buyer is not currently funded"}
                           onclick={() => app.tacsim.sellListing(row, qty, false)}
                         >
-                          Sell {qty}
+                          {row.funded ? `Sell ${qty}` : "Unfunded"}
                         </button>
                         <button
                           type="button"
                           class="ghost sm"
+                          disabled={!row.funded}
+                          title={row.funded ? undefined : "Buyer is not currently funded"}
                           onclick={() => app.tacsim.sellListing(row, qty, true)}
                         >
                           All
@@ -3818,6 +3826,10 @@
   .lrow.quest-match {
     border-color: #d4a634;
     background: rgba(62, 48, 14, 0.55);
+  }
+
+  .lrow.unfunded {
+    opacity: 0.62;
   }
 
   .dest-card.quest-match,
