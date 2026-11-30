@@ -114,6 +114,15 @@ namespace TacSim.Core
         public Texture ltMedRedAlbedo;
         public Texture ltMedBlueAlbedo;
 
+        [Header("Sci-Fi UI Chrome Sprites (Space Gui Pack / Space Steel GUI)")]
+        public Sprite uiPanelSprite;
+        public Sprite uiCardSprite;
+        public Sprite uiButtonSprite;
+        public Sprite uiButtonAccentSprite;
+        public Sprite uiSlotSprite;
+        public Sprite uiInputSprite;
+        public Sprite uiBarFillSprite;
+
         public GameObject GetPlayerPrefab(PlayerAvatarPreset preset)
         {
             switch (preset)
@@ -328,6 +337,29 @@ namespace TacSim.Core
                     }
                 }
             }
+
+            // Wave 192: Sci-Fi UI 9-slice sprites from Devion Games Space Gui Pack / Carbon Concept Space Steel GUI
+            uiPanelSprite = LoadSpriteIfNull(uiPanelSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Base Window 1.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Small_panel.png");
+            uiCardSprite = LoadSpriteIfNull(uiCardSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Base Window 2.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png");
+            uiButtonSprite = LoadSpriteIfNull(uiButtonSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Button 1.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/small_main_but.png");
+            uiButtonAccentSprite = LoadSpriteIfNull(uiButtonAccentSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Button 2.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/big_main_but.png");
+            uiSlotSprite = LoadSpriteIfNull(uiSlotSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Slot 1.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/but_HeavyFrame.png");
+            uiInputSprite = LoadSpriteIfNull(uiInputSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Input 2.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png");
+            uiBarFillSprite = LoadSpriteIfNull(uiBarFillSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Bar.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png");
 #endif
         }
 
@@ -336,6 +368,14 @@ namespace TacSim.Core
         {
             if (current != null) return current;
             return UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+        }
+
+        private static Sprite LoadSpriteIfNull(Sprite current, string primaryPath, string fallbackPath)
+        {
+            if (current != null) return current;
+            var s = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(primaryPath);
+            if (s != null) return s;
+            return UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(fallbackPath);
         }
 #endif
 

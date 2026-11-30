@@ -25883,5 +25883,78 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave192_SciFiUiThemeApplies9SliceChromeAndPrefersImportedCatalogSprites()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave192SciFiUiSkinningTestRoot");
+            try
+            {
+                TacSim.UI.TacSimUiTheme.ResetForTests();
+
+                // 1. Procedural chamfered 9-slice fallback sprites synthesize cleanly with 45-degree corner cuts
+                var panelSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Panel);
+                var btnSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Button);
+                var slotSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Slot);
+                var inputSprite = TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Input);
+                Assert.IsNotNull(panelSprite);
+                Assert.IsNotNull(btnSprite);
+                Assert.IsNotNull(slotSprite);
+                Assert.IsNotNull(inputSprite);
+                Assert.GreaterOrEqual(panelSprite.border.x, 12f, "Panel sprite must have 9-slice borders");
+                Assert.GreaterOrEqual(btnSprite.border.x, 12f, "Button sprite must have 9-slice borders");
+                var btnPixels = btnSprite.texture.GetPixels32();
+                Assert.AreEqual(0, btnPixels[0].a, "Chamfered button corner pixel (0,0) must be transparent");
+                Assert.Greater(btnPixels[32 * 64 + 32].a, 200, "Button interior center pixel must be opaque");
+
+                // 2. Built HUD panels & buttons automatically receive 9-sliced sci-fi sprites & luminous rims
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var allImages = hud.GetComponentsInChildren<UnityEngine.UI.Image>(true);
+                UnityEngine.UI.Image barImg = null;
+                for (int i = 0; i < allImages.Length; i++)
+                {
+                    if (allImages[i].gameObject.name == "QuickActionStrip")
+                    {
+                        barImg = allImages[i];
+                        break;
+                    }
+                }
+                Assert.IsNotNull(barImg, "QuickActionStrip panel must exist");
+                Assert.IsNotNull(barImg.sprite, "QuickActionStrip must have 9-sliced sci-fi sprite");
+                Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, barImg.type);
+
+                var buttons = hud.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                int skinnedCount = 0;
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    if (!buttons[i].gameObject.name.StartsWith("Btn_")) continue;
+                    var img = buttons[i].GetComponent<UnityEngine.UI.Image>();
+                    Assert.IsNotNull(img.sprite, $"Button {buttons[i].gameObject.name} must use a 9-sliced sci-fi sprite");
+                    Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, img.type);
+                    Assert.IsNotNull(buttons[i].GetComponent<UnityEngine.UI.Outline>(), $"Button {buttons[i].gameObject.name} must have luminous rim outline");
+                    skinnedCount++;
+                }
+                Assert.Greater(skinnedCount, 20, "HUD and modals must skin all Btn_* buttons with 9-sliced sci-fi chrome");
+
+                // 3. Imported 3d_assets Space Gui Pack / Space Steel GUI sprites override procedural fallbacks via TacSimAssetCatalog
+                var cat = UnityEngine.ScriptableObject.CreateInstance<TacSimAssetCatalog>();
+                var customTex = new UnityEngine.Texture2D(32, 32, UnityEngine.TextureFormat.RGBA32, false);
+                var customPanel = UnityEngine.Sprite.Create(customTex, new UnityEngine.Rect(0, 0, 32, 32), new UnityEngine.Vector2(0.5f, 0.5f), 100f, 0u, UnityEngine.SpriteMeshType.FullRect, new UnityEngine.Vector4(8, 8, 8, 8));
+                var customBtn = UnityEngine.Sprite.Create(customTex, new UnityEngine.Rect(0, 0, 32, 32), new UnityEngine.Vector2(0.5f, 0.5f), 100f, 0u, UnityEngine.SpriteMeshType.FullRect, new UnityEngine.Vector4(8, 8, 8, 8));
+                cat.uiPanelSprite = customPanel;
+                cat.uiButtonSprite = customBtn;
+
+                TacSim.UI.TacSimUiTheme.BindCatalog(cat);
+                Assert.IsTrue(TacSim.UI.TacSimUiTheme.IsUsingImportedAssetSprites);
+                Assert.AreSame(customPanel, TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Panel));
+                Assert.AreSame(customBtn, TacSim.UI.TacSimUiTheme.GetSprite(TacSim.UI.TacSimUiTheme.ChromeKind.Button));
+            }
+            finally
+            {
+                TacSim.UI.TacSimUiTheme.ResetForTests();
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

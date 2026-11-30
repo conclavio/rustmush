@@ -186,8 +186,13 @@ namespace UnityEngine
     public struct Vector4
     {
         public float x, y, z, w;
+        public static Vector4 zero => new Vector4(0f, 0f, 0f, 0f);
         public Vector4(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
         public static implicit operator Vector4(Color c) => new Vector4(c.r, c.g, c.b, c.a);
+        public static bool operator ==(Vector4 a, Vector4 b) => a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+        public static bool operator !=(Vector4 a, Vector4 b) => !(a == b);
+        public override bool Equals(object obj) => obj is Vector4 o && this == o;
+        public override int GetHashCode() => HashCode.Combine(x, y, z, w);
     }
 
     public struct Quaternion
@@ -890,9 +895,27 @@ namespace UnityEngine
         public static byte[] EncodeToPNG(this Texture2D tex) => new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
     }
 
+    public enum SpriteMeshType { FullRect, Tight }
+
     public class Sprite : Object
     {
-        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit = 100f) => new Sprite();
+        public Texture2D texture { get; private set; }
+        public Rect rect { get; private set; }
+        public Vector4 border { get; private set; }
+        public float pixelsPerUnit { get; private set; } = 100f;
+
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit = 100f) =>
+            new Sprite { texture = texture, rect = rect, pixelsPerUnit = pixelsPerUnit };
+
+        public static Sprite Create(
+            Texture2D texture,
+            Rect rect,
+            Vector2 pivot,
+            float pixelsPerUnit,
+            uint extrude,
+            SpriteMeshType meshType,
+            Vector4 border) =>
+            new Sprite { texture = texture, rect = rect, pixelsPerUnit = pixelsPerUnit, border = border };
     }
 
     public class Mesh : Object
@@ -1214,6 +1237,7 @@ namespace UnityEngine
             public Type type { get; set; }
             public FillMethod fillMethod { get; set; }
             public float fillAmount { get; set; } = 1f;
+            public float pixelsPerUnitMultiplier { get; set; } = 1f;
         }
 
         public class RawImage : MaskableGraphic { public Texture texture { get; set; } }
@@ -1672,6 +1696,16 @@ namespace UnityEditor
         public bool importAnimation { get; set; } = true;
         public ModelImporterClipAnimation[] defaultClipAnimations { get; set; } = Array.Empty<ModelImporterClipAnimation>();
         public ModelImporterClipAnimation[] clipAnimations { get; set; } = Array.Empty<ModelImporterClipAnimation>();
+    }
+
+    public enum TextureImporterType { Default, NormalMap, GUI, Sprite, Cursor, Cookie, Lightmap, SingleChannel }
+    public enum SpriteImportMode { None, Single, Multiple, Polygon }
+
+    public class TextureImporter : AssetImporter
+    {
+        public TextureImporterType textureType { get; set; }
+        public SpriteImportMode spriteImportMode { get; set; }
+        public UnityEngine.Vector4 spriteBorder { get; set; }
     }
 
     public class SerializedProperty

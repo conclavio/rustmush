@@ -1098,6 +1098,7 @@ namespace TacSim.UI
             _quickActionsStripPanel = CreatePanel(_hudRoot.transform, "QuickActionStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 64f), new Color(0.04f, 0.07f, 0.11f, 0.90f));
             var badgeGo = CreatePanel(_quickActionsStripPanel.transform, "ContextStanceBadge", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(8f, 8f), new Vector2(116f, -8f), new Color(0.10f, 0.42f, 0.58f, 0.96f));
             _quickActionsContextBadgeBg = badgeGo.GetComponent<Image>();
+            TacSimUiTheme.ApplySlotChrome(_quickActionsContextBadgeBg, _quickActionsContextBadgeBg.color);
             _quickActionsContextBadgeText = CreateText(badgeGo.transform, "Station Walk", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.98f, 1f));
             SetRect(_quickActionsContextBadgeText.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 0f), new Vector2(-4f, 0f));
 
@@ -6941,10 +6942,9 @@ namespace TacSim.UI
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            img.color = bg;
-            img.raycastTarget = bg.a > 0.01f;
             SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
+            var img = go.GetComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg);
             return go;
         }
 
@@ -6969,21 +6969,8 @@ namespace TacSim.UI
             var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
-            img.color = Color.white;
-            img.raycastTarget = true;
-
             var btn = go.GetComponent<Button>();
-            btn.targetGraphic = img;
-            btn.colors = new ColorBlock
-            {
-                normalColor = bg,
-                highlightedColor = new Color(Mathf.Clamp01(bg.r * 1.38f + 0.06f), Mathf.Clamp01(bg.g * 1.38f + 0.06f), Mathf.Clamp01(bg.b * 1.38f + 0.06f), 1f),
-                pressedColor = new Color(Mathf.Clamp01(bg.r * 0.65f), Mathf.Clamp01(bg.g * 0.65f), Mathf.Clamp01(bg.b * 0.65f), 1f),
-                selectedColor = new Color(Mathf.Clamp01(bg.r * 1.25f + 0.04f), Mathf.Clamp01(bg.g * 1.25f + 0.04f), Mathf.Clamp01(bg.b * 1.25f + 0.04f), 1f),
-                disabledColor = new Color(0.2f, 0.22f, 0.25f, 0.6f),
-                colorMultiplier = 1f,
-                fadeDuration = 0.06f
-            };
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: true);
             btn.onClick.AddListener(() => onClick?.Invoke());
 
             var txt = CreateText(go.transform, label, 13, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
@@ -6994,6 +6981,7 @@ namespace TacSim.UI
         private InputField CreateInputField(Transform parent, string placeholder, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
         {
             var go = CreatePanel(parent, "InputField", anchorMin, anchorMax, offsetMin, offsetMax, new Color(0.08f, 0.13f, 0.20f, 0.95f));
+            TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.13f, 0.20f, 0.95f));
             var input = go.AddComponent<InputField>();
 
             var ph = CreateText(go.transform, placeholder, 13, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.5f, 0.62f, 0.72f));

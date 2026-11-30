@@ -1561,10 +1561,9 @@ namespace TacSim.UI
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            img.color = bg;
-            img.raycastTarget = bg.a > 0.01f;
             SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
+            var img = go.GetComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg);
             return go;
         }
 
@@ -1589,20 +1588,8 @@ namespace TacSim.UI
             var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
-            img.color = Color.white;
-            img.raycastTarget = true;
             var btn = go.GetComponent<Button>();
-            btn.targetGraphic = img;
-            btn.colors = new ColorBlock
-            {
-                normalColor = bg,
-                highlightedColor = new Color(Mathf.Clamp01(bg.r * 1.35f + 0.06f), Mathf.Clamp01(bg.g * 1.35f + 0.06f), Mathf.Clamp01(bg.b * 1.35f + 0.06f), 1f),
-                pressedColor = new Color(Mathf.Clamp01(bg.r * 0.65f), Mathf.Clamp01(bg.g * 0.65f), Mathf.Clamp01(bg.b * 0.65f), 1f),
-                selectedColor = bg,
-                disabledColor = new Color(0.2f, 0.22f, 0.25f, 0.6f),
-                colorMultiplier = 1f,
-                fadeDuration = 0.05f
-            };
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: true);
             btn.onClick.AddListener(() => onClick?.Invoke());
             labelOut = CreateText(go.transform, label, 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(labelOut.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);

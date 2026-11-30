@@ -528,7 +528,11 @@ impl ContextActionBar {
     #[must_use]
     pub fn render_line(&self, width: usize, utf8: bool, color: ColorDepth) -> Line<'static> {
         let mono = matches!(color, ColorDepth::None);
-        let badge_text = format!("[{}]", self.context.badge());
+        let badge_text = if utf8 {
+            format!("◢ {} ◣", self.context.badge())
+        } else {
+            format!("[{}]", self.context.badge())
+        };
         let badge_style = if mono {
             Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
         } else {
@@ -537,7 +541,7 @@ impl ContextActionBar {
                 .bg(self.context.badge_color())
                 .add_modifier(Modifier::BOLD)
         };
-        let sep = if utf8 { " · " } else { " | " };
+        let sep = if utf8 { " │ " } else { " | " };
         let mut spans = vec![Span::styled(badge_text.clone(), badge_style)];
         let mut used = badge_text.chars().count();
 
@@ -555,7 +559,11 @@ impl ContextActionBar {
         }
 
         for s in &self.slots {
-            let keycap = format!("[{}]", s.slot);
+            let keycap = if mono {
+                format!("[{}]", s.slot)
+            } else {
+                format!(" {} ", s.slot)
+            };
             let piece_len = sep.chars().count() + keycap.len() + 1 + s.label.chars().count();
             if used + piece_len > width {
                 break;
@@ -578,12 +586,15 @@ impl ContextActionBar {
             let key_style = if mono {
                 Style::default().add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(tone_color).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(tone_color)
+                    .add_modifier(Modifier::BOLD)
             };
             let lbl_style = if mono {
                 Style::default()
             } else if matches!(s.tone, ActionSlotTone::Default) {
-                Style::default().fg(Color::Gray)
+                Style::default().fg(Color::White)
             } else {
                 Style::default().fg(tone_color).add_modifier(Modifier::BOLD)
             };
@@ -662,5 +673,19 @@ mod tests {
         assert_eq!(combat.slot(6).unwrap().label, "Wpn Hold");
         assert_eq!(shift_digit_to_slot('!'), Some(1));
         assert_eq!(shift_digit_to_slot('*'), Some(8));
+
+        // Wave 192: sci-fi angled badge in UTF-8 + bracket fallback in ASCII
+        let utf8_line = walk.render_line(140, true, ColorDepth::TrueColor);
+        let utf8_text: String = utf8_line.spans.iter().map(|s| s.content.as_ref()).collect();
+        assert!(utf8_text.contains("◢ Station Walk ◣"));
+        assert!(utf8_text.contains(" 1 "));
+        let ascii_line = walk.render_line(140, false, ColorDepth::None);
+        let ascii_text: String = ascii_line
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert!(ascii_text.contains("[Station Walk]"));
+        assert!(ascii_text.contains("[1]"));
     }
 }

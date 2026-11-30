@@ -6500,10 +6500,16 @@ impl PortWalkState {
         let mut title_spans = vec![Span::raw(" Port: ")];
         for t in all_tabs {
             if t == active {
+                let active_lbl = if utf8 {
+                    format!("◢ {} ◣ ", t.label())
+                } else {
+                    format!("[{}] ", t.label())
+                };
                 title_spans.push(Span::styled(
-                    format!("[{}] ", t.label()),
+                    active_lbl,
                     Style::default()
-                        .fg(Color::Cyan)
+                        .fg(Color::Black)
+                        .bg(Color::Cyan)
                         .add_modifier(Modifier::BOLD),
                 ));
             } else {
@@ -6513,8 +6519,14 @@ impl PortWalkState {
                 ));
             }
         }
+        let border_type = if utf8 {
+            ratatui::widgets::BorderType::Double
+        } else {
+            ratatui::widgets::BorderType::Plain
+        };
         let block = Block::default()
             .borders(Borders::ALL)
+            .border_type(border_type)
             .border_style(Style::default().fg(Color::Cyan))
             .title(Line::from(title_spans));
         let inner = block.inner(area);

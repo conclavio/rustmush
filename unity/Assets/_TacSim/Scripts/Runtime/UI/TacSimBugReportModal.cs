@@ -423,10 +423,9 @@ namespace TacSim.UI
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            img.color = bg;
-            img.raycastTarget = bg.a > 0.01f;
             SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
+            var img = go.GetComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg);
             return go;
         }
 
@@ -451,9 +450,8 @@ namespace TacSim.UI
             var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
-            img.color = bg;
             var btn = go.GetComponent<Button>();
-            btn.targetGraphic = img;
+            TacSimUiTheme.ApplyButtonChrome(img, btn, bg, tintViaColorBlock: false);
             btn.onClick.AddListener(() => onClick?.Invoke());
             var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
@@ -464,8 +462,8 @@ namespace TacSim.UI
         {
             var go = new GameObject("BugDescriptionInput", typeof(RectTransform), typeof(Image), typeof(InputField));
             go.transform.SetParent(parent, false);
-            go.GetComponent<Image>().color = new Color(0.02f, 0.05f, 0.09f, 0.98f);
             SetRect(go.GetComponent<RectTransform>(), aMin, aMax, oMin, oMax);
+            TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.02f, 0.05f, 0.09f, 0.98f));
 
             var ph = CreateText(go.transform, placeholder, 13, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.50f, 0.62f, 0.72f));
             SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 10f), new Vector2(-10f, -10f));
