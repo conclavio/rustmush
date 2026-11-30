@@ -23965,5 +23965,108 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave172_SellCargoPaydayBannerMatchesFundedBidAndEmitsSellCommand()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave172Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var soldCalls = new List<(ulong listingId, int qty, bool sellAll)>();
+                coord.Hud.OnMarketSellRequested += (row, qty, sellAll) =>
+                    soldCalls.Add((row.ListingId, qty, sellAll));
+
+                // 1. Arrive at Stickney carrying 30t Metal Concentrate + 10t Water Ice + 40t propellant.
+                //    Board has an unfunded higher metals bid (#500), a funded 280cr metals bid (#501),
+                //    a lower 250cr metals bid (#502), a partial 6t ice bid (#503), and an industrial_parts ask (#600).
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""stickney"",
+                    ""balance_text"": ""6000.00cr"",
+                    ""credits_minor"": 600000,
+                    ""listings"": [
+                        { ""id"": 500, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Broke Broker"", ""available_qty"": 50, ""unit_price_minor"": 35000, ""price_text"": ""350.00cr"", ""funded"": false },
+                        { ""id"": 501, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Kasei Metals"", ""available_qty"": 60, ""unit_price_minor"": 28000, ""price_text"": ""280.00cr"", ""funded"": true },
+                        { ""id"": 502, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Lowball Scrap"", ""available_qty"": 60, ""unit_price_minor"": 25000, ""price_text"": ""250.00cr"", ""funded"": true },
+                        { ""id"": 503, ""side"": ""bid"", ""good"": ""volatiles"", ""good_label"": ""Water Ice"", ""vendor_name"": ""Stickney Ice"", ""available_qty"": 6, ""unit_price_minor"": 15000, ""price_text"": ""150.00cr"", ""funded"": true },
+                        { ""id"": 504, ""side"": ""bid"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Tank Buyer"", ""available_qty"": 80, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""funded"": true },
+                        { ""id"": 600, ""side"": ""ask"", ""good"": ""industrial_parts"", ""good_label"": ""Yard Fittings"", ""vendor_name"": ""Stickney Yards"", ""available_qty"": 40, ""unit_price_minor"": 52000, ""price_text"": ""520.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#88"", ""docked"": true, ""port"": ""stickney"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 48000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+
+                var offers = coord.TradeState.ComputeSellableCargoOffers();
+                Assert.AreEqual(2, offers.Count, "Must skip unfunded bids and consumables, matching metals & volatiles");
+                Assert.AreEqual(501UL, offers[0].Bid.ListingId, "Must select highest-paying funded bid for metals");
+                Assert.AreEqual(30, offers[0].SellQuantity);
+                Assert.AreEqual(840000L, offers[0].GrossMinor);
+                Assert.IsTrue(offers[0].SellAll, "Full held quantity fits inside bid capacity");
+                Assert.AreEqual(503UL, offers[1].Bid.ListingId);
+                Assert.AreEqual(6, offers[1].SellQuantity, "Partial bid clamps sellQty to bid available quantity");
+                Assert.IsFalse(offers[1].SellAll, "Partial bid must not set SellAll");
+
+                coord.Hud.OpenTradeAndSailingModal("STICKNEY EXCHANGE", openSailingTab: false);
+
+                Assert.IsTrue(coord.Hud.IsExchangeSellCargoVisible, "Sell Cargo payday strip must appear for funded local cargo bids");
+                StringAssert.Contains("[SELL CARGO]", coord.Hud.ExchangeSellCargoTextSnapshot);
+                StringAssert.Contains("30 t Metal Concentrate", coord.Hud.ExchangeSellCargoTextSnapshot);
+                StringAssert.Contains("Kasei Metals", coord.Hud.ExchangeSellCargoTextSnapshot);
+                StringAssert.Contains("+8400.00cr", coord.Hud.ExchangeSellCargoTextSnapshot);
+                StringAssert.Contains("SELL 30 t (+8400.00cr)", coord.Hud.ExchangeSellCargoButtonLabelSnapshot);
+
+                // Verify non-overlapping banner stacking when both [SELL CARGO] and [CORRIDOR CARGO] are visible
+                Assert.IsTrue(coord.Hud.IsExchangeProfitLoadVisible, "Corridor cargo loader should also be visible with free hold & credits");
+                Assert.Greater(
+                    coord.Hud.ExchangeSellCargoBannerRectForTests.offsetMin.y,
+                    coord.Hud.ExchangeProfitLoadBannerRectForTests.offsetMax.y,
+                    "[SELL CARGO] banner must sit cleanly above [CORRIDOR CARGO] without vertical overlap");
+
+                Assert.IsTrue(coord.Hud.TriggerExchangeSellCargo());
+                Assert.AreEqual(1, soldCalls.Count);
+                Assert.AreEqual((501UL, 30, true), soldCalls[0]);
+
+                // 2. Step 5 Refit Dray-P suppresses [SELL CARGO] so refit clear banner stays single-source-of-truth
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector"",
+                        ""title"": ""Refit Your Dray into a Prospector"",
+                        ""checkpoints"": [{
+                            ""id"": ""refit_dray_p"",
+                            ""title"": ""Refit your Dray into a Dray-P prospector"",
+                            ""instructions"": ""Empty cargo & provisions, then run +coop/refit prospector."",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+                Assert.IsFalse(coord.Hud.IsExchangeSellCargoVisible, "Sell Cargo strip must suppress during Step 5 refit hold-clear");
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
