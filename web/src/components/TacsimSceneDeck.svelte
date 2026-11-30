@@ -627,6 +627,11 @@
       ? estimateDestinationCargoPayout(recentArrivalPort, liveStowage)
       : null,
   );
+  const transitCargoPayout = $derived(
+    isUnderWay && activeVoyage && liveStowage
+      ? estimateDestinationCargoPayout(activeVoyage.destination, liveStowage)
+      : null,
+  );
   const isBridgeHoldEmptyForCorridor = $derived(
     Boolean(
       !isUnderWay &&
@@ -844,7 +849,7 @@
         <div class="visor-bar">
           <span class="visor-title">
             {#if isUnderWay && activeVoyage}
-              Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText})
+              Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText}){#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
             {:else}
               Bridge Flight Deck · Docked
             {/if}
@@ -1135,7 +1140,7 @@
                 </span>
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
               </div>
-              <span class="ot-route">
+                <span class="ot-route">
                 → <strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
                 {#if activeVoyage && activeVoyage.legs > 0}
                   <span class="ot-leg">Leg {activeVoyage.leg}/{activeVoyage.legs}</span>
@@ -1144,6 +1149,16 @@
                   <span class="ot-eta">· {liveVoyageEtaText}</span>
                 {/if}
               </span>
+              {#if transitCargoPayout || liveStowage}
+                <span class="ot-manifest" aria-label="orbital transit manifest">
+                  {#if transitCargoPayout}
+                    <span class="ot-payout">Hauling {transitCargoPayout.itemSummary} (~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr)</span>
+                  {/if}
+                  {#if liveStowage}
+                    {#if transitCargoPayout}{" "}·{" "}{/if}<span class="ot-fuel">Fuel {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}t · Stores {Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0))}d</span>
+                  {/if}
+                </span>
+              {/if}
               <div
                 class="ot-progress-track"
                 aria-label="transit flip-and-burn progress ({voyageFlipPhase.label}, {liveVoyageProgressPct}%)"
@@ -1181,13 +1196,20 @@
             </div>
           </div>
         {:else if app.tacsim.isAboardShip && isUnderWay}
-          <button
-            type="button"
-            class="orbital-reenter-btn"
-            onclick={() => app.tacsim.setOrbitalCruiseView(true)}
-          >
-            Orbital Cruise View
-          </button>
+          <div class="cabin-transit-dock">
+            <button
+              type="button"
+              class="orbital-reenter-btn"
+              onclick={() => app.tacsim.setOrbitalCruiseView(true)}
+            >
+              Orbital Cruise View
+            </button>
+            {#if activeVoyage}
+              <span class="cabin-transit-pill" role="status" aria-label="cabin transit status">
+                {voyageFlipPhase.label} {liveVoyageProgressPct}% · → {activeVoyage.destination}{#if liveVoyageEtaText}{" "}· {liveVoyageEtaText}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
+              </span>
+            {/if}
+          </div>
         {:else if recentArrivalPort}
           <div class="arrival-handoff-strip floating" role="status" aria-label="voyage arrival handoff">
             <div class="ah-copy">
@@ -2127,6 +2149,25 @@
     font-weight: 600;
   }
 
+  .ot-manifest {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: #93c5fd;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .ot-payout {
+    color: #6ee7b7;
+    font-weight: 600;
+  }
+
+  .ot-fuel {
+    color: #a5d4f5;
+  }
+
   .ot-progress-track {
     position: relative;
     width: 100%;
@@ -2179,11 +2220,18 @@
     flex: none;
   }
 
-  .orbital-reenter-btn {
+  .cabin-transit-dock {
     position: absolute;
     left: 0.75rem;
     bottom: 0.7rem;
     z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .orbital-reenter-btn {
     padding: 0.28rem 0.72rem;
     border-radius: 7px;
     border: 1px solid #38bdf8;
@@ -2194,6 +2242,19 @@
     font-weight: 700;
     cursor: pointer;
     box-shadow: 0 4px 12px rgb(0 0 0 / 45%);
+  }
+
+  .cabin-transit-pill {
+    padding: 0.24rem 0.65rem;
+    border-radius: 7px;
+    border: 1px solid rgb(72 196 255 / 40%);
+    background: rgb(6 14 26 / 86%);
+    color: #dbeafe;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 40%);
   }
 
   .orbital-reenter-btn:hover {
