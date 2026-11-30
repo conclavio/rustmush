@@ -25114,5 +25114,104 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave184_QuestDialogPreflightLiveRouteBurnRealEtaAndCargoPayout()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave184Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
+                    ""schema"": 1,
+                    ""active"": [{
+                        ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_first_haul"",
+                        ""title"": ""Metals Down the Corridor"",
+                        ""next_room_entry"": ""room.p07_receiving"",
+                        ""checkpoints"": [{
+                            ""id"": ""deliver_metals"",
+                            ""title"": ""Buy 5t metals and deliver to Stickney Yards"",
+                            ""instructions"": ""Buy 5t metals then +ship/plan stickney and sell."",
+                            ""checked"": false, ""live_ready"": false
+                        }]
+                    }],
+                    ""available"": [], ""completed"": []
+                }")));
+
+                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + exact deficits + real ETA + Cargo ~9900cr
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#104"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 10000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 2, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.QuestJournal.OpenQuestDialogByKey("tacsim.quests.guided_onboarding/quest.guide_03_first_haul");
+                StringAssert.Contains("[CHECK BEFORE UNDOCK]", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Fuel 10/50t (+40t)!", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Provisions 2/5d (+3d)!", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Cargo ~9900cr", coord.Hud.QuestJournal.DialogBodySnapshot);
+
+                // 2. Refueled to 55t & 10d -> [PRE-FLIGHT OK] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~9900cr
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#104"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                StringAssert.Contains("[PRE-FLIGHT OK]", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Fuel 55/50t", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Provisions 10/5d", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Cargo ~9900cr", coord.Hud.QuestJournal.DialogBodySnapshot);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -888,6 +888,7 @@ namespace TacSim.UI
             Overlays?.BindQuestJournal(QuestJournal);
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);
+            QuestJournal?.BindSolarMap(SolarMap);
             OpsDirectory?.BindQuestJournal(QuestJournal);
             CharacterSheet?.BindQuestJournal(QuestJournal);
             QuestJournal.OnQuestsPanelUpdated += () =>
