@@ -476,6 +476,12 @@ namespace TacSim.UI
         private Button _sailingViaToggleBtn;
         private Text _sailingViaToggleLbl;
         private Button _sailingUndockBtn;
+        private Text _sailingUndockBtnLbl;
+        private Button _sailingQuickTopUpBtn;
+        private Text _sailingQuickTopUpLbl;
+        private bool _sailingQuickTopUpIsStepAshore;
+        private bool _hasSailingQuickTopUpPlan;
+        private RouteSupplyTopUpPlan _sailingQuickTopUpPlan;
         private Action _loadMoreAction;
         private string _lastListingsSignature;
 
@@ -523,6 +529,14 @@ namespace TacSim.UI
         public void ToggleSailingViaModeForTests() => ToggleSailingViaKirkwood();
         public void TriggerSailingPlanForTests() => InvokeSailingCorridorCommand("+ship/plan");
         public void TriggerSailingUndockForTests() => InvokeSailingCorridorCommand("+ship/undock");
+        public string SailingUndockLabelSnapshot => _sailingUndockBtnLbl != null ? _sailingUndockBtnLbl.text : string.Empty;
+        public Color SailingUndockColorSnapshot =>
+            _sailingUndockBtn != null && _sailingUndockBtn.GetComponent<Image>() != null
+                ? _sailingUndockBtn.GetComponent<Image>().color
+                : Color.clear;
+        public bool IsSailingQuickTopUpVisible => _sailingQuickTopUpBtn != null && _sailingQuickTopUpBtn.gameObject.activeSelf;
+        public string SailingQuickTopUpLabelSnapshot => _sailingQuickTopUpLbl != null ? _sailingQuickTopUpLbl.text : string.Empty;
+        public bool TriggerSailingQuickTopUpForTests() => TriggerSailingQuickTopUp();
         public string SailingPreflightSummarySnapshot { get; private set; } = string.Empty;
         public bool IsSailingExchangeJumpVisible => _sailingExchangeJumpBtn != null && _sailingExchangeJumpBtn.gameObject.activeSelf;
         public string SailingExchangeJumpLabelForTests => _sailingExchangeJumpBtnLbl != null ? _sailingExchangeJumpBtnLbl.text : string.Empty;
@@ -1784,6 +1798,12 @@ namespace TacSim.UI
                 InvokeSailingCorridorCommand("+ship/plan"));
             _sailingUndockBtn = CreateButton(row1.transform, "Clear & Undock", new Color(0.14f, 0.54f, 0.34f), () =>
                 InvokeSailingCorridorCommand("+ship/undock"));
+            _sailingUndockBtnLbl = _sailingUndockBtn.GetComponentInChildren<Text>();
+            _sailingQuickTopUpBtn = CreateButton(row1.transform, "Top Up Supplies", new Color(0.14f, 0.48f, 0.64f), () =>
+                TriggerSailingQuickTopUp());
+            _sailingQuickTopUpLbl = _sailingQuickTopUpBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_sailingQuickTopUpBtn);
+            _sailingQuickTopUpBtn.gameObject.SetActive(false);
             CreateButton(row1.transform, "+ Bunker Fuel (fill)", new Color(0.48f, 0.32f, 0.12f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order buy propellant fill"));
             CreateButton(row1.transform, "+ Provisions (fill)", new Color(0.32f, 0.26f, 0.48f), () =>
@@ -4845,6 +4865,72 @@ namespace TacSim.UI
             return dispatched;
         }
 
+        public bool TriggerSailingQuickTopUp()
+        {
+            if (_sailingQuickTopUpIsStepAshore)
+            {
+                if (_tradePanel != null) _tradePanel.SetActive(false);
+                OnCommandSubmitted?.Invoke("+ship/leave");
+                return true;
+            }
+            if (!_hasSailingQuickTopUpPlan || _boundTradeState == null)
+                return false;
+            bool dispatched = false;
+            if (_sailingQuickTopUpPlan.CanBuyAll)
+            {
+                if (_sailingQuickTopUpPlan.HasFuel && _sailingQuickTopUpPlan.Fuel.Ask != null && _sailingQuickTopUpPlan.Fuel.BuyQuantity > 0)
+                {
+                    string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                        _sailingQuickTopUpPlan.Fuel.Ask.ListingId,
+                        _sailingQuickTopUpPlan.Fuel.BuyQuantity,
+                        _sailingQuickTopUpPlan.Fuel.Ask.UnitPriceMinor);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandSubmitted?.Invoke(cmd);
+                        dispatched = true;
+                    }
+                }
+                if (_sailingQuickTopUpPlan.HasStores && _sailingQuickTopUpPlan.Stores.Ask != null && _sailingQuickTopUpPlan.Stores.BuyQuantity > 0)
+                {
+                    string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                        _sailingQuickTopUpPlan.Stores.Ask.ListingId,
+                        _sailingQuickTopUpPlan.Stores.BuyQuantity,
+                        _sailingQuickTopUpPlan.Stores.Ask.UnitPriceMinor);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandSubmitted?.Invoke(cmd);
+                        dispatched = true;
+                    }
+                }
+                return dispatched;
+            }
+            if (_sailingQuickTopUpPlan.HasFuel && _sailingQuickTopUpPlan.Fuel.Ask != null && _sailingQuickTopUpPlan.Fuel.BuyQuantity > 0)
+            {
+                string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                    _sailingQuickTopUpPlan.Fuel.Ask.ListingId,
+                    _sailingQuickTopUpPlan.Fuel.BuyQuantity,
+                    _sailingQuickTopUpPlan.Fuel.Ask.UnitPriceMinor);
+                if (!string.IsNullOrEmpty(cmd))
+                {
+                    OnCommandSubmitted?.Invoke(cmd);
+                    return true;
+                }
+            }
+            if (_sailingQuickTopUpPlan.HasStores && _sailingQuickTopUpPlan.Stores.Ask != null && _sailingQuickTopUpPlan.Stores.BuyQuantity > 0)
+            {
+                string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                    _sailingQuickTopUpPlan.Stores.Ask.ListingId,
+                    _sailingQuickTopUpPlan.Stores.BuyQuantity,
+                    _sailingQuickTopUpPlan.Stores.Ask.UnitPriceMinor);
+                if (!string.IsNullOrEmpty(cmd))
+                {
+                    OnCommandSubmitted?.Invoke(cmd);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void ResolveExchangeRouteNeeds(
             out string destCode,
             out string destLabel,
@@ -5872,23 +5958,89 @@ namespace TacSim.UI
 
             var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
             var passage = route != null ? (route.Loaded ?? route.Empty) : null;
+            bool sailingLowFuel = false;
+            bool sailingLowStores = false;
+            int sailingNeedFuel = 0;
+            int sailingNeedStores = 0;
             if (passage != null && (passage.TotalSeconds > 0.0 || passage.BurnTonnes > 0.0))
             {
                 string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
                 double icDays = passage.TotalSeconds / 86400.0;
-                int needFuel = Mathf.CeilToInt((float)passage.BurnTonnes);
-                int needStores = Mathf.CeilToInt((float)passage.CrewDays);
-                bool fuelOk = needFuel <= 0 || _boundTradeState.TankTonnes >= needFuel;
-                bool storesOk = needStores <= 0 || _boundTradeState.StoresCrewDays >= needStores;
+                sailingNeedFuel = Mathf.CeilToInt((float)passage.BurnTonnes);
+                sailingNeedStores = Mathf.CeilToInt((float)passage.CrewDays);
+                bool fuelOk = sailingNeedFuel <= 0 || _boundTradeState.TankTonnes >= sailingNeedFuel;
+                bool storesOk = sailingNeedStores <= 0 || _boundTradeState.StoresCrewDays >= sailingNeedStores;
+                sailingLowFuel = !fuelOk;
+                sailingLowStores = !storesOk;
                 string fuelTag = fuelOk
-                    ? $"<color=#66EEAA>FUEL {_boundTradeState.TankTonnes}/{needFuel}t [OK]</color>"
-                    : $"<color=#FFAA44>FUEL {_boundTradeState.TankTonnes}/{needFuel}t [LOW +{needFuel - _boundTradeState.TankTonnes}t]</color>";
+                    ? $"<color=#66EEAA>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [OK]</color>"
+                    : $"<color=#FFAA44>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [LOW +{sailingNeedFuel - _boundTradeState.TankTonnes}t]</color>";
                 string storesTag = storesOk
-                    ? $"<color=#66EEAA>STORES {_boundTradeState.StoresCrewDays}/{needStores}d [OK]</color>"
-                    : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{needStores}d [LOW +{needStores - _boundTradeState.StoresCrewDays}d]</color>";
+                    ? $"<color=#66EEAA>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [OK]</color>"
+                    : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [LOW +{sailingNeedStores - _boundTradeState.StoresCrewDays}d]</color>";
                 sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  {2}  ·  {3}\n",
                     MushProtocol.EscapeUnityRichText(realEta), icDays, fuelTag, storesTag);
             }
+
+            // Wave 180: Guard Clear & Undock when route fuel/stores are short & surface 1-click inline top-up / step-ashore button
+            bool sailingLowSupplies = sailingLowFuel || sailingLowStores;
+            if (_sailingUndockBtn != null)
+            {
+                var uImg = _sailingUndockBtn.GetComponent<Image>();
+                if (uImg != null)
+                {
+                    uImg.color = sailingLowSupplies
+                        ? new Color(0.58f, 0.34f, 0.08f)
+                        : new Color(0.14f, 0.54f, 0.34f);
+                }
+            }
+            if (_sailingUndockBtnLbl != null)
+            {
+                _sailingUndockBtnLbl.text = sailingLowSupplies
+                    ? (sailingLowFuel ? "Low Fuel — Undock" : "Low Stores — Undock")
+                    : "Clear & Undock";
+            }
+
+            _sailingQuickTopUpIsStepAshore = false;
+            _hasSailingQuickTopUpPlan = false;
+            _sailingQuickTopUpPlan = default;
+            bool showQuickTopUp = false;
+            bool isRefitHoldClear = QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out _);
+            if (sailingLowSupplies && !isRefitHoldClear)
+            {
+                bool isAboardDocked = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
+                if (isAboardDocked)
+                {
+                    _sailingQuickTopUpIsStepAshore = true;
+                    showQuickTopUp = true;
+                    if (_sailingQuickTopUpLbl != null)
+                        _sailingQuickTopUpLbl.text = "Step Ashore (Refuel)";
+                    sb.AppendLine("<color=#FFAA44><b>Resupply:</b></color> Step ashore (+ship/leave) to top up supplies before undocking.");
+                }
+                else if (_boundTradeState.TryComputeRouteSupplyTopUps(sailingNeedFuel, sailingNeedStores, destCode, out var sailTopUp))
+                {
+                    _hasSailingQuickTopUpPlan = true;
+                    _sailingQuickTopUpPlan = sailTopUp;
+                    showQuickTopUp = true;
+                    if (_sailingQuickTopUpLbl != null)
+                    {
+                        if (sailTopUp.CanBuyAll)
+                            _sailingQuickTopUpLbl.text = $"Top Up All ({sailTopUp.TotalCostMinor / 100.0:0.00}cr)";
+                        else if (sailTopUp.HasFuel)
+                            _sailingQuickTopUpLbl.text = $"Top Up +{sailTopUp.Fuel.BuyQuantity}t Fuel ({sailTopUp.Fuel.CostMinor / 100.0:0.00}cr)";
+                        else
+                            _sailingQuickTopUpLbl.text = $"Top Up +{sailTopUp.Stores.BuyQuantity}d Stores ({sailTopUp.Stores.CostMinor / 100.0:0.00}cr)";
+                    }
+                    var tParts = new List<string>(2);
+                    if (sailTopUp.HasFuel)
+                        tParts.Add($"Fuel +{sailTopUp.Fuel.BuyQuantity}t ({sailTopUp.Fuel.CostMinor / 100.0:0.00}cr)");
+                    if (sailTopUp.HasStores)
+                        tParts.Add($"Stores +{sailTopUp.Stores.BuyQuantity}d ({sailTopUp.Stores.CostMinor / 100.0:0.00}cr)");
+                    sb.AppendFormat("<color=#4CE0FF><b>1-click top-up ready:</b></color> {0}\n", string.Join(" · ", tParts));
+                }
+            }
+            if (_sailingQuickTopUpBtn != null)
+                _sailingQuickTopUpBtn.gameObject.SetActive(showQuickTopUp);
             if (_boundTradeState.TryEstimateDestinationCargoPayout(destCode, out var destCargoPayout))
             {
                 sb.AppendFormat("<color=#66EEAA><b>CARGO PAYOUT:</b></color> {0} → Est. ~{1}cr at {2}\n",

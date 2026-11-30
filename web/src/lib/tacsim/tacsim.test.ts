@@ -7130,4 +7130,118 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~9900cr");
     deck.unmount();
   });
+
+  it("Wave 180: Sailing Plan offers 1-click inline Top Up All when ashore with live asks and guards Clear & Undock when supplies are low", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500_000,
+      listings: [
+        { id: 42, side: "ask", good: "propellant", good_label: "Reaction Mass", vendor_name: "Occator Depot", available_qty: 200, unit_price_minor: 4000, price_text: "40.00cr", funded: true },
+        { id: 44, side: "ask", good: "provisions", good_label: "Voyage Provisions", vendor_name: "Chandlery", available_qty: 50, unit_price_minor: 1000, price_text: "10.00cr", funded: true },
+      ],
+      ship: {
+        hull_id: "#100",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 2,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.openModal("sailing");
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    // 1. Clear & Undock button warns "Low Fuel — Clear & Undock" with warn-undock class
+    const warnUndockBtn = screen.getByRole("button", { name: /Low Fuel — Clear & Undock \(\+ship\/undock stickney\)/i });
+    expect(warnUndockBtn.classList.contains("warn-undock")).toBe(true);
+
+    // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & emits both atomic buys
+    const before = socket.sent.length;
+    const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    await fireEvent.click(topUpAllBtn);
+    await tick();
+    const after = socket.sent.slice(before);
+    expect(after.some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
+    expect(after.some((raw) => raw.includes("+market/buy #44=3 go max=3000"))).toBe(true);
+
+    // 3. Once fueled & stocked, warn-undock clears and label returns to Clear & Undock
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#100",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    await tick();
+    const okUndockBtn = screen.getByRole("button", { name: /^Clear & Undock \(\+ship\/undock stickney\)$/i });
+    expect(okUndockBtn.classList.contains("warn-undock")).toBe(false);
+    expect(screen.queryByRole("button", { name: /Top Up All/i })).toBeNull();
+    deck.unmount();
+  });
 });
