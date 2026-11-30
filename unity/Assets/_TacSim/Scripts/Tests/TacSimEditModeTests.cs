@@ -23776,5 +23776,100 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave170_SailingPlanLiveRoutePreviewAndDirectVsKirkwoodToggle()
+        {
+            // 1. Pure corridor command & real-time ETA helpers
+            Assert.IsTrue(TacSimTradeAndShipState.SupportsKirkwoodViaOption("ceres", "stickney"));
+            Assert.IsTrue(TacSimTradeAndShipState.SupportsKirkwoodViaOption("stickney", "ceres"));
+            Assert.IsFalse(TacSimTradeAndShipState.SupportsKirkwoodViaOption("ceres", "luna"));
+            Assert.AreEqual("+ship/plan stickney",
+                TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/plan", "stickney", false, "ceres"));
+            Assert.AreEqual("+ship/plan stickney via=kirkwood",
+                TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/plan", "stickney", true, "ceres"));
+            Assert.AreEqual("+ship/undock stickney via=kirkwood",
+                TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/undock", "stickney", true, "ceres"));
+            Assert.AreEqual("+ship/plan luna",
+                TacSimTradeAndShipState.FormatCorridorSailCommand("+ship/plan", "luna", true, "ceres"));
+            Assert.AreEqual("~2h 48m real",
+                TacSimTradeAndShipState.FormatRealTransitDuration(241920.0));
+            Assert.AreEqual("~3m real",
+                TacSimTradeAndShipState.FormatRealTransitDuration(3600.0));
+
+            var rootGo = new UnityEngine.GameObject("Wave170Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                // 2. Hydrate live sky.chart route + Ceres docked stowage (20t fuel, 3d stores vs 50t/5d Stickney route)
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""20000.00cr"",
+                    ""credits_minor"": 2000000,
+                    ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 3, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                coord.Hud.OpenTradeAndSailingModal("CERES SAILING PLAN", openSailingTab: true);
+
+                // 3. Direct route preview + Direct Torch default commands
+                Assert.IsTrue(coord.Hud.IsSailingViaToggleVisible, "Ceres -> Stickney must show Direct/Kirkwood route toggle");
+                Assert.AreEqual("Route: Direct Torch", coord.Hud.SailingViaToggleLabelSnapshot);
+                StringAssert.Contains("DIRECT TORCH", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("LIVE ROUTE PREVIEW", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("~4h 08m real", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("FUEL 20/50t [LOW +30t]", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("STORES 3/5d [LOW +2d]", coord.Hud.SailingOutputSnapshot);
+
+                coord.Hud.TriggerSailingPlanForTests();
+                coord.Hud.TriggerSailingUndockForTests();
+                CollectionAssert.AreEqual(new[] { "+ship/plan stickney", "+ship/undock stickney" }, emitted);
+
+                // 4. Toggle to Via Kirkwood Depot -> updates label, preview text, and emitted commands
+                emitted.Clear();
+                coord.Hud.ToggleSailingViaModeForTests();
+                Assert.AreEqual("Route: Via Kirkwood", coord.Hud.SailingViaToggleLabelSnapshot);
+                StringAssert.Contains("VIA KIRKWOOD DEPOT", coord.Hud.SailingOutputSnapshot);
+                coord.Hud.TriggerSailingPlanForTests();
+                coord.Hud.TriggerSailingUndockForTests();
+                CollectionAssert.AreEqual(new[] { "+ship/plan stickney via=kirkwood", "+ship/undock stickney via=kirkwood" }, emitted);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

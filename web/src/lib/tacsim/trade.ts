@@ -909,6 +909,44 @@ export function classifyFlipBurnPhase(
   };
 }
 
+export function supportsKirkwoodViaOption(
+  originPort: string | null | undefined,
+  destPort: string | null | undefined,
+): boolean {
+  if (!destPort) return false;
+  const dest = destPort.trim().toLowerCase();
+  const origin = (originPort ?? "").trim().toLowerCase();
+  const destIsStickney = dest === "stickney" || dest.includes("stickney") || dest === "phobos";
+  const destIsCeres = dest === "ceres" || dest.includes("ceres") || dest.includes("freeport");
+  if (!origin) return destIsStickney || destIsCeres;
+  const originIsCeres = origin === "ceres" || origin.includes("ceres") || origin.includes("freeport");
+  const originIsStickney = origin === "stickney" || origin.includes("stickney") || origin === "phobos";
+  return (originIsCeres && destIsStickney) || (originIsStickney && destIsCeres);
+}
+
+export function formatCorridorPlanCommand(
+  verb: "plan" | "undock" | "order depart",
+  destPort: string,
+  viaKirkwood: boolean,
+  originPort?: string | null,
+): string {
+  const cleanDest = destPort.trim() || "stickney";
+  const suffix = viaKirkwood && supportsKirkwoodViaOption(originPort, cleanDest) ? " via=kirkwood" : "";
+  return `+ship/${verb} ${cleanDest}${suffix}`;
+}
+
+export function formatRealTransitDuration(icSeconds: number, icRate = 24): string {
+  if (!Number.isFinite(icSeconds) || icSeconds <= 0) return "";
+  const rate = icRate > 0 ? icRate : 24;
+  const realSec = Math.max(60, Math.round(icSeconds / rate));
+  const totalMin = Math.round(realSec / 60);
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (hours <= 0) return `~${Math.max(1, mins)}m real`;
+  if (mins === 0) return `~${hours}h real`;
+  return `~${hours}h ${String(mins).padStart(2, "0")}m real`;
+}
+
 export function suggestUniqueHullName(seed = Date.now()): string {
   const prefixes = ["Drift", "Quiet", "Cinder", "Pale", "Copper", "Vesta", "Tether", "Iron"];
   const nouns = ["Lantern", "Kestrel", "Barge", "Moth", "Spindle", "Compass", "Anchor", "Cairn"];
