@@ -194,6 +194,60 @@ namespace TacSim.UI
             }
             return best;
         }
+
+        public static bool TryParsePassageTelemetry(string passage, out int burnTonnes, out double icSeconds)
+        {
+            burnTonnes = 0;
+            icSeconds = 0.0;
+            if (string.IsNullOrWhiteSpace(passage)) return false;
+
+            var burnMatch = System.Text.RegularExpressions.Regex.Match(
+                passage,
+                @"burn\s+(\d+(?:\.\d+)?)\s*t\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (burnMatch.Success &&
+                double.TryParse(burnMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double burnVal) &&
+                burnVal > 0.0)
+            {
+                burnTonnes = Mathf.CeilToInt((float)burnVal);
+            }
+
+            string head = passage;
+            int commaIdx = head.IndexOf(',');
+            if (commaIdx >= 0) head = head.Substring(0, commaIdx);
+
+            var dayMatch = System.Text.RegularExpressions.Regex.Match(
+                head,
+                @"(\d+(?:\.\d+)?)\s*d\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (dayMatch.Success &&
+                double.TryParse(dayMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double daysVal))
+            {
+                icSeconds += daysVal * 86400.0;
+            }
+
+            var hourMatch = System.Text.RegularExpressions.Regex.Match(
+                head,
+                @"(\d+(?:\.\d+)?)\s*h\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (hourMatch.Success &&
+                double.TryParse(hourMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double hoursVal))
+            {
+                icSeconds += hoursVal * 3600.0;
+            }
+
+            var minMatch = System.Text.RegularExpressions.Regex.Match(
+                head,
+                @"(\d+(?:\.\d+)?)\s*min\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (minMatch.Success &&
+                double.TryParse(minMatch.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double minsVal))
+            {
+                icSeconds += minsVal * 60.0;
+            }
+
+            return burnTonnes > 0 || icSeconds > 0.0;
+        }
     }
 
     /// <summary>
@@ -236,6 +290,9 @@ namespace TacSim.UI
         private Text _headingText;
         private Text _footerText;
         private Text _dossierText;
+        private Button _undockSiteBtn;
+        private Image _undockSiteBg;
+        private Text _undockSiteLbl;
         private GameObject _questBanner;
         private Text _questBannerText;
         private Button _questWashBtn;
@@ -258,6 +315,10 @@ namespace TacSim.UI
         public bool HasQuestMiningBanner => _questBanner != null && _questBanner.activeSelf;
         public string QuestMiningBannerText => _questBannerText != null ? _questBannerText.text : string.Empty;
         public string QuestBannerButtonLabelSnapshot => _questWashBtnLbl != null ? _questWashBtnLbl.text : string.Empty;
+        public string DossierTextSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
+        public string UndockSiteLabelSnapshot => _undockSiteLbl != null ? _undockSiteLbl.text : string.Empty;
+        public Color UndockSiteColorSnapshot => _undockSiteBg != null ? _undockSiteBg.color : Color.clear;
+        public bool IsSelectedSiteLowSupplies { get; private set; }
         public GroundChartFrame CurrentFrame { get; private set; }
         public string ActiveFamily { get; private set; } = "volatiles";
         public string SelectedSiteVenue { get; private set; } = string.Empty;
@@ -419,8 +480,11 @@ namespace TacSim.UI
             var act1 = CreatePanel(rightPane.transform, "GroundActs1", new Vector2(0f, 0.08f), new Vector2(1f, 0.15f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
             var a1 = act1.AddComponent<HorizontalLayoutGroup>();
             a1.spacing = 6f; a1.childControlWidth = true; a1.childControlHeight = true; a1.childForceExpandWidth = true;
-            CreateButton(act1.transform, "PLAN PASSAGE (+ship/plan)", new Color(0.14f, 0.46f, 0.58f), DispatchPlanPassage);
-            CreateButton(act1.transform, "QUEUE DEPART", new Color(0.16f, 0.54f, 0.40f), DispatchQueueDepart);
+            CreateButton(act1.transform, "Plan (+ship/plan)", new Color(0.14f, 0.46f, 0.58f), DispatchPlanPassage);
+            _undockSiteBtn = CreateButton(act1.transform, "Undock to Site", new Color(0.14f, 0.56f, 0.36f), DispatchUndockToSite);
+            _undockSiteBg = _undockSiteBtn.GetComponent<Image>();
+            _undockSiteLbl = _undockSiteBtn.GetComponentInChildren<Text>();
+            CreateButton(act1.transform, "Queue Depart", new Color(0.18f, 0.40f, 0.46f), DispatchQueueDepart);
 
             var act2 = CreatePanel(rightPane.transform, "GroundActs2", new Vector2(0f, 0.01f), new Vector2(1f, 0.08f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
             var a2 = act2.AddComponent<HorizontalLayoutGroup>();
@@ -441,7 +505,7 @@ namespace TacSim.UI
             }
             if (_tradeState != null)
             {
-                _tradeState.OnStateChanged -= RefreshQuestMiningBanner;
+                _tradeState.OnStateChanged -= HandleTradeStateChanged;
                 _tradeState = null;
             }
             if (_mapTex != null)
@@ -450,6 +514,12 @@ namespace TacSim.UI
                 else DestroyImmediate(_mapTex);
                 _mapTex = null;
             }
+        }
+
+        private void HandleTradeStateChanged()
+        {
+            RefreshQuestMiningBanner();
+            RefreshSiteRowsAndDossier();
         }
 
         public void BindQuestJournal(TacSimQuestJournal journal)
@@ -465,11 +535,11 @@ namespace TacSim.UI
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             if (_tradeState != null)
-                _tradeState.OnStateChanged -= RefreshQuestMiningBanner;
+                _tradeState.OnStateChanged -= HandleTradeStateChanged;
             _tradeState = trade;
             if (_tradeState != null)
-                _tradeState.OnStateChanged += RefreshQuestMiningBanner;
-            RefreshQuestMiningBanner();
+                _tradeState.OnStateChanged += HandleTradeStateChanged;
+            HandleTradeStateChanged();
         }
 
         public bool TriggerQuestBannerAction()
@@ -792,6 +862,14 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke($"+ship/order depart {venue}");
         }
 
+        public void DispatchUndockToSite()
+        {
+            var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
+            if (active != null && active.Here) return;
+            if (TryResolveSelectedVenue(out string venue))
+                OnCommandRequested?.Invoke($"+ship/undock {venue}");
+        }
+
         public void DispatchChartWindow()
         {
             if (TryResolveSelectedVenue(out string venue))
@@ -931,14 +1009,22 @@ namespace TacSim.UI
             }
 
             if (_dossierText == null) return;
+            IsSelectedSiteLowSupplies = false;
             var active = CurrentFrame?.FindSiteByVenueOrLetter(!string.IsNullOrEmpty(SelectedSiteVenue) ? SelectedSiteVenue : SelectedSiteLetter);
             if (active == null)
             {
+                if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
+                if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
                 _dossierText.text = CurrentFrame != null && CurrentFrame.Lines.Count > 0
                     ? MushProtocol.EscapeUnityRichText(string.Join("\n", CurrentFrame.Lines))
                     : "Click <b>REFRESH GROUND</b> to pull the server's live planetary survey wash (`body.ground`).";
                 return;
             }
+
+            bool hasPassageTel = GroundChartFrame.TryParsePassageTelemetry(active.Passage, out int siteBurnT, out double siteIcSec);
+            string siteRealEta = hasPassageTel && siteIcSec > 0.0
+                ? TacSimTradeAndShipState.FormatRealTransitDuration(siteIcSec)
+                : string.Empty;
 
             var sb = new StringBuilder(256);
             sb.AppendFormat("<color=#FFDD66><b>[{0}] {1}</b></color>  <color=#88CCEE>(venue: {2})</color>\n",
@@ -952,9 +1038,53 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(active.Survey))
                 sb.AppendLine($"SURVEY: <color=#88EEAA>{MushProtocol.EscapeUnityRichText(active.Survey)}</color>");
             if (!string.IsNullOrEmpty(active.Passage))
-                sb.AppendLine($"PASSAGE: <color=#99DDFF>{MushProtocol.EscapeUnityRichText(active.Passage)}</color>");
+            {
+                string etaSuffix = !string.IsNullOrEmpty(siteRealEta) ? $" ({siteRealEta})" : string.Empty;
+                sb.AppendLine($"PASSAGE: <color=#99DDFF>{MushProtocol.EscapeUnityRichText(active.Passage)}{etaSuffix}</color>");
+            }
             if (!string.IsNullOrEmpty(active.BestLine))
                 sb.AppendLine($"READINGS: {MushProtocol.EscapeUnityRichText(active.BestLine)}");
+
+            bool hasShipVitals = _tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId);
+            if (active.Here)
+            {
+                if (hasShipVitals)
+                    sb.AppendLine($"<color=#66FFAA>Ship: Fuel {_tradeState.TankTonnes}/{_tradeState.TankLimitTonnes}t · Stores {_tradeState.StoresCrewDays}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t · Settled at this site</color>");
+                if (_undockSiteLbl != null) _undockSiteLbl.text = "At Site";
+                if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.22f, 0.28f, 0.34f);
+            }
+            else if (hasShipVitals)
+            {
+                int needFuelT = Mathf.Max(1, siteBurnT);
+                int haveFuelT = _tradeState.TankTonnes;
+                int haveStoresD = _tradeState.StoresCrewDays;
+                bool lowFuel = haveFuelT < needFuelT;
+                bool lowStores = haveStoresD < 1;
+                IsSelectedSiteLowSupplies = lowFuel || lowStores;
+                string vitals = $"Ship: Fuel {haveFuelT}/{_tradeState.TankLimitTonnes}t · Stores {haveStoresD}d · Hold {_tradeState.HoldMassTonnes}/{_tradeState.HoldMassLimitTonnes}t";
+                if (IsSelectedSiteLowSupplies)
+                {
+                    var parts = new List<string>(2);
+                    if (lowFuel) parts.Add($"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)");
+                    if (lowStores) parts.Add("Low stores (0d)");
+                    sb.AppendLine($"<color=#FFBB44><b>Check Supplies:</b> {string.Join(" · ", parts)}  |  {vitals}</color>");
+                    if (_undockSiteLbl != null) _undockSiteLbl.text = lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock";
+                    if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.62f, 0.34f, 0.08f);
+                }
+                else
+                {
+                    string etaNote = !string.IsNullOrEmpty(siteRealEta) ? $" · {siteRealEta}" : string.Empty;
+                    sb.AppendLine($"<color=#66EEAA><b>Ready to Hop:</b> burn {needFuelT}t{etaNote}  |  {vitals}</color>");
+                    if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
+                    if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
+                }
+            }
+            else
+            {
+                if (_undockSiteLbl != null) _undockSiteLbl.text = "Undock to Site";
+                if (_undockSiteBg != null) _undockSiteBg.color = new Color(0.14f, 0.56f, 0.36f);
+            }
+
             if (hasQuestMining && !qMineRow.MineDone &&
                 (MatchesQuestSite(active, qMineRow) ||
                  (!string.IsNullOrEmpty(recVenue) && string.Equals(active.Venue, recVenue, StringComparison.OrdinalIgnoreCase))))

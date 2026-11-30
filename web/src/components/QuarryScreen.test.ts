@@ -584,4 +584,93 @@ describe("QuarryScreen's side pane", () => {
     expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
     expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
   });
+
+  it("Wave 182: Ground Chart evaluates live site passage burn, real hop ETA, and guards 1-click Undock prefill even without a quest", () => {
+    const rawGround = fixture("body_ground.json") as unknown as {
+      ground: { sites: Array<{ venue: string; site: string; passage: string | null; here?: boolean }> };
+    };
+    const ahuna = rawGround.ground.sites.find((s) => s.venue === "ahuna");
+    expect(ahuna).toBeTruthy();
+    if (ahuna) {
+      ahuna.passage = "passage 6 h 0 min at this load, burn 12 t";
+      ahuna.here = false;
+    }
+
+    const quarry = new QuarryStore();
+    quarry.mode = "ground";
+    quarry.applyGround(rawGround);
+    const focusComposer = vi.fn();
+
+    // 1. Sandbox prospector (no quest) with 5t fuel against 12t passage burn -> amber Check Supplies & Low Fuel — Undock
+    const r1 = render(QuarryScreen, {
+      props: {
+        app: {
+          quarry,
+          tacsim: {
+            isAboardShip: false,
+            trade: {
+              venueId: "ceres",
+              stowage: {
+                cargoKg: 0,
+                cargoMaxKg: 100_000,
+                propellantKg: 5_000,
+                propellantMaxKg: 80_000,
+                provisionsCrewDays: 10,
+                cargoLines: [],
+              },
+            },
+          },
+          focusComposer,
+          refreshQuarry: vi.fn(),
+        } as unknown as GameApp,
+      },
+    });
+    const barLow = screen.getByRole("status", { name: "ground chart ship readiness" });
+    expect(barLow.classList.contains("warn")).toBe(true);
+    expect(barLow.textContent).toContain("Check Supplies");
+    expect(barLow.textContent).toContain("Fuel 5/80t · Stores 10d");
+    expect(barLow.textContent).toContain("Low fuel 5/12t (+7t)");
+
+    screen.getByRole("button", { name: /Restock Supplies/i }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+market/list");
+    screen.getByRole("button", { name: /Low Fuel — Undock/i }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+ship/undock ahuna");
+    expect(document.querySelector(".side")?.textContent).toContain("~15m real");
+    expect(document.querySelector(".side")?.textContent).toContain("Low fuel (5/12t)");
+    r1.unmount();
+
+    // 2. Fueled to 20t -> Ready to Hop with burn 12t · ~15m real and emerald Undock: Ahuna Flank
+    focusComposer.mockClear();
+    render(QuarryScreen, {
+      props: {
+        app: {
+          quarry,
+          tacsim: {
+            isAboardShip: false,
+            trade: {
+              venueId: "ceres",
+              stowage: {
+                cargoKg: 0,
+                cargoMaxKg: 100_000,
+                propellantKg: 20_000,
+                propellantMaxKg: 80_000,
+                provisionsCrewDays: 10,
+                cargoLines: [],
+              },
+            },
+          },
+          focusComposer,
+          refreshQuarry: vi.fn(),
+        } as unknown as GameApp,
+      },
+    });
+    const barOk = screen.getByRole("status", { name: "ground chart ship readiness" });
+    expect(barOk.classList.contains("ready")).toBe(true);
+    expect(barOk.textContent).toContain("Ready to Hop");
+    expect(barOk.textContent).toContain("burn 12t");
+    expect(barOk.textContent).toContain("~15m real");
+    expect(screen.queryByRole("button", { name: /Restock Supplies/i })).toBeNull();
+    screen.getByRole("button", { name: /Undock: Ahuna Flank/i }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+ship/undock ahuna");
+  });
 });

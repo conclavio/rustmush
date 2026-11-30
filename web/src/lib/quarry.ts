@@ -19,6 +19,7 @@
 
 import { expandRows, parseMapFrame } from "./stores/map.svelte";
 import type { AtlasMapFrame, JsonValue } from "./proto";
+import { formatRealTransitDuration } from "./tacsim/trade";
 
 /** The site map feed (`tacsim::port::site_map::SITE_MAP_FEED`). */
 export const SITE_MAP_FEED = "site.map";
@@ -603,4 +604,36 @@ export function groundPrintRows(ground: GroundBlock, height: number): string[] {
     skip += 1;
   }
   return ground.print.slice(skip, skip + height);
+}
+
+/** Parsed fuel burn & real wall-clock hop duration from a `body.ground` site's `passage` line. */
+export interface GroundPassageTelemetry {
+  burnTonnes: number;
+  icSeconds: number;
+  realEta: string;
+}
+
+/**
+ * Parses `ground_chart.rs` passage telemetry such as
+ * `"passage 6 h 0 min at this load, burn 12 t"` or `"passage 1 d 4 h empty, burn 4 t"`.
+ */
+export function parseGroundPassage(
+  passage: string | null | undefined,
+): GroundPassageTelemetry | null {
+  if (!passage || !passage.trim()) return null;
+  const burnMatch = passage.match(/burn\s+(\d+(?:\.\d+)?)\s*t\b/i);
+  const burnTonnes = burnMatch ? Math.ceil(Number(burnMatch[1])) : 0;
+
+  const head = passage.split(",")[0] ?? passage;
+  let icSeconds = 0;
+  const dayMatch = head.match(/(\d+(?:\.\d+)?)\s*d\b/i);
+  if (dayMatch) icSeconds += Number(dayMatch[1]) * 86_400;
+  const hourMatch = head.match(/(\d+(?:\.\d+)?)\s*h\b/i);
+  if (hourMatch) icSeconds += Number(hourMatch[1]) * 3_600;
+  const minMatch = head.match(/(\d+(?:\.\d+)?)\s*min\b/i);
+  if (minMatch) icSeconds += Number(minMatch[1]) * 60;
+
+  if (burnTonnes <= 0 && icSeconds <= 0) return null;
+  const realEta = icSeconds > 0 ? formatRealTransitDuration(icSeconds) : "";
+  return { burnTonnes, icSeconds, realEta };
 }
