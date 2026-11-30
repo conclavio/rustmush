@@ -1397,4 +1397,150 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfOk.textContent).not.toContain("Restock");
     rOk.unmount();
   });
+
+  it("Wave 186: Quest Tracker evaluates live sky.chart route burn, real ETA, and cargo payout for active & between-steps preflight", () => {
+    const chartFrame = {
+      chart: {
+        vantage: { body: "ceres", port: "ceres" },
+        routes: [
+          {
+            to: "Stickney Yards",
+            venue: "stickney",
+            body: "phobos",
+            loaded: { burn_t: 50, crew_days: 5, total_s: 356_451 },
+            empty: { burn_t: 45, crew_days: 5, total_s: 356_451 },
+          },
+        ],
+      },
+    };
+
+    // 1. Active Step 3 quest with 10t fuel & 2d stores against 50t / 5d Stickney route
+    const qActive = new QuestsStore();
+    qActive.applyFrame({
+      schema: 1,
+      room_id: "#18",
+      room_name: "Exchange Hall",
+      room_markers: [],
+      available: [],
+      completed: [],
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          next_step: "Sell metals at Stickney Yards.",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5t metals and deliver to Stickney Yards",
+              instructions: "Buy 5t metals then +ship/plan stickney.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+    });
+    const makeTrackedApp = (propellantKg: number, provisionsCrewDays: number) =>
+      ({
+        quests: qActive,
+        chart: { frame: chartFrame },
+        tacsim: {
+          isAboardShip: false,
+          view3dOpen: false,
+          physicalLocationKey: null,
+          serverStationRoomEntry: "room.c07_exchange",
+          stationPack: buildFallbackFreeport(),
+          ambient: {
+            port: "ceres",
+            docked: false,
+            settledPad: false,
+            ownStowage: {
+              cargoKg: 40_000,
+              propellantKg,
+              provisionsCrewDays,
+              cargoLines: [
+                { good: "metals", label: "Metals", qty: 30 },
+                { good: "water_ice", label: "Water Ice", qty: 10 },
+              ],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    const rLow = render(QuestTrackerPanel, { props: { app: makeTrackedApp(10_000, 2), onCmd: vi.fn() } });
+    const pfLow = screen.getByLabelText("Tracked quest sailing preflight");
+    expect(pfLow.classList.contains("ready")).toBe(false);
+    expect(pfLow.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfLow.textContent).toContain("Propellant 10/50t (+40t)");
+    expect(pfLow.textContent).toContain("Provisions 2/5d (+3d)");
+    expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    rLow.unmount();
+
+    const rOk = render(QuestTrackerPanel, { props: { app: makeTrackedApp(55_000, 10), onCmd: vi.fn() } });
+    const pfOk = screen.getByLabelText("Tracked quest sailing preflight");
+    expect(pfOk.classList.contains("ready")).toBe(true);
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("Propellant 55/50t");
+    expect(pfOk.textContent).toContain("Provisions 10/5d");
+    expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    rOk.unmount();
+
+    // 2. Between Steps 3 & 4 (Next Guided) with 10t fuel against 50t Stickney route
+    const qBetween = new QuestsStore();
+    qBetween.applyFrame({
+      schema: 1,
+      room_id: "#18",
+      room_name: "Exchange Hall",
+      room_markers: [],
+      active: [],
+      available: [],
+      completed: [
+        { key: GUIDED_TOUR_KEYS[0], title: "First Berth" },
+        { key: GUIDED_TOUR_KEYS[1], title: "Stock" },
+        { key: GUIDED_TOUR_KEYS[2], title: "First Haul" },
+      ],
+    });
+    const rBetween = render(QuestTrackerPanel, {
+      props: {
+        app: {
+          quests: qBetween,
+          chart: { frame: chartFrame },
+          tacsim: {
+            isAboardShip: false,
+            view3dOpen: false,
+            physicalLocationKey: null,
+            serverStationRoomEntry: "room.c07_exchange",
+            stationPack: buildFallbackFreeport(),
+            ambient: {
+              port: "ceres",
+              docked: false,
+              settledPad: false,
+              ownStowage: {
+                cargoKg: 40_000,
+                propellantKg: 10_000,
+                provisionsCrewDays: 2,
+                cargoLines: [
+                  { good: "metals", label: "Metals", qty: 30 },
+                  { good: "water_ice", label: "Water Ice", qty: 10 },
+                ],
+              },
+            },
+          },
+          focusComposer: vi.fn(),
+        } as unknown as GameApp,
+        onCmd: vi.fn(),
+      },
+    });
+    const pfBetween = screen.getByLabelText("Next guided quest sailing preflight");
+    expect(pfBetween.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfBetween.textContent).toContain("Fuel 10/50t (+40t)");
+    expect(pfBetween.textContent).toContain("Provisions 2/5d (+3d)");
+    expect(pfBetween.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfBetween.textContent).toContain("Cargo ~9900cr");
+    rBetween.unmount();
+  });
 });

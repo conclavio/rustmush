@@ -2590,17 +2590,48 @@ namespace TacSim.UI
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
             int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            bool fuelOk = fuelT > 0;
-            bool provOk = provD > 0;
+            var chartRoute = !string.IsNullOrEmpty(dest.PortId)
+                ? _boundSolarMap?.CurrentFrame?.FindRouteForBodyOrPort(dest.PortId)
+                : null;
+            var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
+            int needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0
+                ? Mathf.CeilToInt((float)chartPassage.BurnTonnes)
+                : 0;
+            int needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0
+                ? Mathf.CeilToInt((float)chartPassage.CrewDays)
+                : 0;
+            bool fuelOk = needFuelT > 0 ? fuelT >= needFuelT : fuelT > 0;
+            bool provOk = needStoresD > 0 ? provD >= needStoresD : provD > 0;
+            string routeTail = string.Empty;
+            if (chartRoute != null)
+            {
+                if (chartPassage != null && chartPassage.TotalSeconds > 0.0)
+                {
+                    string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(chartPassage.TotalSeconds);
+                    routeTail += !string.IsNullOrEmpty(realEta)
+                        ? $" · {realEta} (~{chartPassage.TotalSeconds / 86400.0:0.0}d)"
+                        : $" · ~{chartPassage.TotalSeconds / 86400.0:0.0}d";
+                }
+                if (_boundTradeState.TryEstimateDestinationCargoPayout(dest.PortId, out var destPayout))
+                {
+                    routeTail += $" · Cargo ~{destPayout.EstimatedGrossMinor / 100}cr";
+                }
+            }
             ready = fuelOk && provOk;
             if (ready)
             {
-                summary = $"[PRE-FLIGHT OK] Fuel {fuelT}t | Provisions {provD}d → {dest.PortLabel}";
+                string fuelDisplay = needFuelT > 0 ? $"{fuelT}/{needFuelT}t" : $"{fuelT}t";
+                string provDisplay = needStoresD > 0 ? $"{provD}/{needStoresD}d" : $"{provD}d";
+                summary = $"[PRE-FLIGHT OK] Fuel {fuelDisplay} | Provisions {provDisplay} → {dest.PortLabel}{routeTail}";
             }
             else
             {
-                string fuelTxt = fuelOk ? $"{fuelT}t OK" : "0t!";
-                string provTxt = provOk ? $"{provD}d OK" : "0d!";
+                string fuelTxt = needFuelT > 0
+                    ? (fuelOk ? $"{fuelT}/{needFuelT}t OK" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
+                    : (fuelOk ? $"{fuelT}t OK" : "0t!");
+                string provTxt = needStoresD > 0
+                    ? (provOk ? $"{provD}/{needStoresD}d OK" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
+                    : (provOk ? $"{provD}d OK" : "0d!");
                 string restockSeg = string.Empty;
                 if (TryGetOriginPortRestockNeed(null, out var restockNeed, curPort) &&
                     !string.IsNullOrEmpty(restockNeed.RoomName))
@@ -2609,7 +2640,7 @@ namespace TacSim.UI
                         ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
                         : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
                 }
-                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt} → {dest.PortLabel}{restockSeg}";
+                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt} → {dest.PortLabel}{routeTail}{restockSeg}";
             }
             return true;
         }
