@@ -20,6 +20,8 @@ export interface PaletteQuestAction {
   key: string;
   npcId?: string;
   command?: string;
+  modal?: "trade" | "sailing";
+  keywords?: string;
   title: string;
   detail: string;
   ready?: boolean;
@@ -56,6 +58,7 @@ export interface PaletteEntry {
     key: string;
     npcId?: string;
     command?: string;
+    modal?: "trade" | "sailing";
   };
 }
 
@@ -116,8 +119,8 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
                     : "quest";
       const questTone: PaletteQuestTone = qa.tone ?? (qa.ready ? "ready" : "quest");
       const label = `${tag} ${qa.title}`;
-      const isCmd = qa.kind === "route" || qa.kind === "step";
-      const insert = isCmd && qa.command ? qa.command : "/quests";
+      const isCmd = !qa.modal && (qa.kind === "route" || qa.kind === "step");
+      const insert = qa.modal ? "" : isCmd && qa.command ? qa.command : "/quests";
       const extraKw =
         qa.kind === "route"
           ? "route walk board ashore"
@@ -130,6 +133,9 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
               : qa.kind === "nextGuided"
                 ? "next guided tour offer"
                 : "";
+      const searchKey = qa.keywords
+        ? `${qa.title} ${qa.detail} ${qa.command ?? ""} ${qa.keywords}`
+        : `quest ${qa.title} ${qa.detail} ${qa.command ?? ""} ${extraKw}`;
       consider(
         {
           insert,
@@ -137,9 +143,15 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
           detail: qa.detail,
           local: !isCmd,
           questTone,
-          questAction: { kind: qa.kind, key: qa.key, npcId: qa.npcId, command: qa.command },
+          questAction: {
+            kind: qa.kind,
+            key: qa.key,
+            npcId: qa.npcId,
+            command: qa.command,
+            modal: qa.modal,
+          },
         },
-        `quest ${qa.title} ${qa.detail} ${qa.command ?? ""} ${extraKw}`,
+        searchKey,
       );
     }
   }

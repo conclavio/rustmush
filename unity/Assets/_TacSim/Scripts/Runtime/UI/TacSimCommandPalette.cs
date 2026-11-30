@@ -90,6 +90,7 @@ namespace TacSim.UI
         private OocArenaController _arena;
         private TacSimQuestJournal _quests;
         private TacSimTradeAndShipState _trade;
+        private TacSimSolarSystemMap _solarMap;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
@@ -350,6 +351,11 @@ namespace TacSim.UI
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
             _trade = trade;
+        }
+
+        public void BindSolarMap(TacSimSolarSystemMap solarMap)
+        {
+            _solarMap = solarMap;
         }
 
         public void SetActiveStage(TacSimActiveStage stage)
@@ -960,6 +966,170 @@ namespace TacSim.UI
                 }
             }
 
+            // 0c. Wave 190: Live Commercial, Supply & Corridor Smart Actions (works even without an active quest)
+            if (_trade != null && !string.IsNullOrEmpty(_trade.ShipHullId))
+            {
+                bool aboardShipForCorridor = _activeStage == TacSimActiveStage.ShipInteriorWalk || _activeStage == TacSimActiveStage.ShipHelmSeated;
+                bool HasQuestCommandAlready(string cmdNeedle)
+                {
+                    for (int qi = 0; qi < _allEntries.Count; qi++)
+                    {
+                        var qe = _allEntries[qi];
+                        if (qe.Category.StartsWith("QUEST", StringComparison.Ordinal) &&
+                            qe.Subtitle != null &&
+                            qe.Subtitle.IndexOf(cmdNeedle, StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                if (_trade.HasActiveVoyage)
+                {
+                    string destName = !string.IsNullOrWhiteSpace(_trade.VoyageDestination) ? _trade.VoyageDestination : "Corridor";
+                    string etaTxt = _trade.FormatCompactVoyageEta();
+                    string etaPart = !string.IsNullOrEmpty(etaTxt) ? $" ({etaTxt})" : string.Empty;
+                    string haulPart = _trade.TryEstimateDestinationCargoPayout(destName, out var haulPay)
+                        ? $" · Hauling {haulPay.ItemSummary} (~{haulPay.EstimatedGrossMinor / 100}cr)"
+                        : string.Empty;
+                    _allEntries.Add(new PaletteEntry(
+                        "VOYAGE",
+                        $"Voyage -> {destName}{etaPart}",
+                        $"+ship/orders{haulPart}",
+                        () => OnCommandRequested?.Invoke("+ship/orders"),
+                        $"voyage transit eta orders cargo {destName}"));
+                }
+                else
+                {
+                    string curPortRaw = aboardShipForCorridor
+                        ? (!string.IsNullOrEmpty(_trade.AboardDockedPortHint)
+                            ? _trade.AboardDockedPortHint
+                            : (!string.IsNullOrEmpty(_trade.ShipDockedPort) ? _trade.ShipDockedPort : _trade.ActiveVenue))
+                        : (!string.IsNullOrEmpty(_trade.ActiveVenue)
+                            ? _trade.ActiveVenue
+                            : (_station != null ? TacSimQuestJournal.InferStationPortFromRoomEntry(_station.ActiveRoomEntryId) : null));
+                    if (string.IsNullOrEmpty(curPortRaw))
+                        curPortRaw = !string.IsNullOrEmpty(_trade.AboardDockedPortHint)
+                            ? _trade.AboardDockedPortHint
+                            : (!string.IsNullOrEmpty(_trade.ShipDockedPort)
+                                ? _trade.ShipDockedPort
+                                : (_station != null ? TacSimQuestJournal.InferStationPortFromRoomEntry(_station.ActiveRoomEntryId) : null));
+                    string curPort = string.Empty;
+                    if (!string.IsNullOrWhiteSpace(curPortRaw))
+                    {
+                        string low = curPortRaw.Trim().ToLowerInvariant();
+                        curPort = (low.Contains("stickney") || low == "phobos")
+                            ? "stickney"
+                            : ((low.Contains("ceres") || low.Contains("freeport")) ? "ceres" : low);
+                    }
+
+                    if (!string.IsNullOrEmpty(curPort) &&
+                        _trade.TryEstimateDestinationCargoPayout(curPort, out var localPay) &&
+                        localPay.EstimatedGrossMinor > 0)
+                    {
+                        long cr = localPay.EstimatedGrossMinor / 100;
+                        if (aboardShipForCorridor)
+                        {
+                            if (!HasQuestCommandAlready("+ship/leave"))
+                            {
+                                _allEntries.Add(new PaletteEntry(
+                                    "TRADE",
+                                    $"Step Ashore — Sell ~{cr}cr",
+                                    $"{localPay.ItemSummary} at {localPay.DestinationLabel} Exchange (+ship/leave)",
+                                    () => OnCommandRequested?.Invoke("+ship/leave"),
+                                    $"sell cargo payday ashore exchange {localPay.DestinationLabel} {localPay.ItemSummary}"));
+                            }
+                        }
+                        else
+                        {
+                            _allEntries.Add(new PaletteEntry(
+                                "TRADE",
+                                $"Sell Cargo (~{cr}cr) at Exchange",
+                                $"{localPay.ItemSummary} — Funded bids ready at {localPay.DestinationLabel} Exchange",
+                                () => OnCommandRequested?.Invoke("ui:open_exchange"),
+                                $"sell cargo payday exchange market {localPay.DestinationLabel} {localPay.ItemSummary}"));
+                        }
+                    }
+
+                    string destCode = !string.IsNullOrWhiteSpace(_trade.SelectedDestinationPort)
+                        ? _trade.SelectedDestinationPort.Trim().ToLowerInvariant()
+                        : "stickney";
+                    if (!string.IsNullOrEmpty(curPort) &&
+                        string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
+                    {
+                        destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
+                    }
+                    var route = _solarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+                    var passage = route != null ? (_trade.HoldMassTonnes > 0 ? (route.Loaded ?? route.Empty) : (route.Empty ?? route.Loaded)) : null;
+                    if (passage != null && (passage.BurnTonnes > 0.0 || passage.CrewDays > 0.0))
+                    {
+                        string destLabel = !string.IsNullOrWhiteSpace(route.To)
+                            ? route.To
+                            : TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
+                        int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
+                        int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
+                        int haveFuelT = Mathf.Max(0, _trade.TankTonnes);
+                        int haveStoresD = Mathf.Max(0, _trade.StoresCrewDays);
+                        bool lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+                        bool lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+                        string realEta = passage.TotalSeconds > 0.0
+                            ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
+                            : string.Empty;
+                        string etaSummary = !string.IsNullOrEmpty(realEta)
+                            ? realEta
+                            : (passage.TotalSeconds > 0.0 ? $"~{passage.TotalSeconds / 86400.0:0.0}d" : string.Empty);
+
+                        if (lowFuel || lowStores)
+                        {
+                            var defs = new List<string>(2);
+                            if (lowFuel) defs.Add($"+{needFuelT - haveFuelT}t fuel");
+                            if (lowStores) defs.Add($"+{needStoresD - haveStoresD}d stores");
+                            string defText = string.Join(", ", defs);
+                            string etaParen = !string.IsNullOrEmpty(etaSummary) ? $" ({etaSummary})" : string.Empty;
+                            if (aboardShipForCorridor)
+                            {
+                                if (!HasQuestCommandAlready("+ship/leave"))
+                                {
+                                    _allEntries.Add(new PaletteEntry(
+                                        "SUPPLY",
+                                        $"Step Ashore — Resupply ({defText})",
+                                        $"Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d for {destLabel}{etaParen} · +ship/leave",
+                                        () => OnCommandRequested?.Invoke("+ship/leave"),
+                                        $"fuel refuel stores provisions resupply supply exchange ashore {destLabel}"));
+                                }
+                            }
+                            else
+                            {
+                                _allEntries.Add(new PaletteEntry(
+                                    "SUPPLY",
+                                    $"Top Up Supplies ({defText}) at Exchange",
+                                    $"Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d for {destLabel}{etaParen}",
+                                    () => OnCommandRequested?.Invoke("ui:open_exchange"),
+                                    $"fuel refuel stores provisions resupply supply exchange market {destLabel}"));
+                            }
+                        }
+                        else
+                        {
+                            string planCmd = $"+ship/plan {destCode}";
+                            if (!HasQuestCommandAlready(planCmd))
+                            {
+                                string payPart = _trade.TryEstimateDestinationCargoPayout(destCode, out var destPay)
+                                    ? $" · Cargo ~{destPay.EstimatedGrossMinor / 100}cr ({destPay.ItemSummary})"
+                                    : string.Empty;
+                                string etaParen = !string.IsNullOrEmpty(etaSummary) ? $" ({etaSummary})" : string.Empty;
+                                _allEntries.Add(new PaletteEntry(
+                                    "CORRIDOR",
+                                    $"Sail -> {destLabel}{etaParen}",
+                                    $"Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{payPart} · {planCmd}",
+                                    () => OnPrefillCommandRequested?.Invoke(planCmd),
+                                    $"sail plan depart corridor route eta {destCode} {destLabel}"));
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. UI Windows & Quick Controls
             _allEntries.Add(new PaletteEntry("UI", "Open Pilot & Vessel Dossier [C]", "Avatar swap, cargo, space fit & ground rigs", () => OnUiActionRequested?.Invoke("ui:sheet")));
             _allEntries.Add(new PaletteEntry("UI", "Open Solar System Holo-Orrery [M]", "2D/3D heliocentric navigation chart", () => OnUiActionRequested?.Invoke("ui:solar_map")));
@@ -1172,11 +1342,13 @@ namespace TacSim.UI
                     }
                     else
                     {
-                        catColor = (e.Category == "3D TRAIL" || e.Category == "SHIP TRAIL" ? "#66FFAA"
+                        catColor = (e.Category == "3D TRAIL" || e.Category == "SHIP TRAIL" || e.Category == "TRADE" || e.Category == "CORRIDOR" ? "#66FFAA"
+                                  : (e.Category == "SUPPLY" ? "#FFD166"
+                                  : (e.Category == "VOYAGE" ? "#77DDFF"
                                   : (e.Category == "SOLAR PORT" ? "#FFCC66"
                                   : (e.Category == "SPACE" ? "#FF8866"
                                   : (e.Category == "SRV FILL" ? "#DDBBFF"
-                                  : (e.Category == "SRV CMD" ? "#77EEBB" : "#66CCFF")))));
+                                  : (e.Category == "SRV CMD" ? "#77EEBB" : "#66CCFF")))))));
                     }
                     row.Label.text = $"<color={catColor}>[{e.Category}]</color> <b>{MushProtocol.EscapeUnityRichText(e.Title)}</b>  <color=#88AAC8>— {MushProtocol.EscapeUnityRichText(e.Subtitle)}</color>";
                     row.Root.SetActive(true);

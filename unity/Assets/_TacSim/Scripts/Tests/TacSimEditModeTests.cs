@@ -25695,5 +25695,131 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave190_CommandPaletteLiveCommercialSupplyCorridorAndVoyageSmartActions()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave190CommandPaletteCorridorTestRoot");
+            TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                // 1. Ashore at Ceres with low fuel (10/45t) -> Top Up Supplies (+35t fuel) at Exchange
+                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.StationWalk);
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery("top up");
+                var titles1 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(titles1.Exists(t => t.Contains("Top Up Supplies (+35t fuel) at Exchange")), "Expected supply top-up palette entry");
+
+                // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail -> Stickney Yards (~4h 08m real) with Cargo ~9900cr
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery("sail stickney");
+                var titles2 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
+                var subs2 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
+                Assert.IsTrue(titles2.Exists(t => t.Contains("Sail -> Stickney Yards (~4h 08m real)")), "Expected corridor sail palette entry with live ETA");
+                Assert.IsTrue(subs2.Exists(s => s.Contains("Cargo ~9900cr (30t Metals + 10t Water Ice)")), "Expected cargo payout in corridor sail subtitle");
+
+                // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.ShipInteriorWalk);
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""stickney"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery("sell");
+                var titles3 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(titles3.Exists(t => t.Contains("Step Ashore — Sell ~9900cr")), "Expected docked aboard local sell payday shortcut");
+
+                // 4. Active Voyage -> Voyage -> Stickney Yards with hauling payout
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""eta_real_s"": 14852, ""progress_permille"": 350, ""summary"": ""Under way""
+                        },
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 9, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery("voyage");
+                var titles4 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
+                var subs4 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
+                Assert.IsTrue(titles4.Exists(t => t.Contains("Voyage -> Stickney Yards")), "Expected active voyage palette entry");
+                Assert.IsTrue(subs4.Exists(s => s.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)")), "Expected active voyage cargo payout");
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
