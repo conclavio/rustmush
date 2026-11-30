@@ -710,6 +710,73 @@
     };
   });
   const effectiveQuickActions = $derived(app.tacsim.quickActionsWithQuest(quickActionQuestCtx));
+  const currentStationRoomEntry = $derived(
+    (app.tacsim.view3dOpen ? app.tacsim.physicalLocationKey : null) ??
+      app.tacsim.serverStationRoomEntry,
+  );
+  const inBerthGallery = $derived(
+    !app.tacsim.isAboardShip &&
+      (currentStationRoomEntry === "room.c01_berth_gallery" ||
+        currentStationRoomEntry === "room.p01_berth_gallery" ||
+        currentStationRoomEntry === "room.l01_berth_gallery"),
+  );
+  const berthOwnHullDockedHere = $derived(
+    Boolean(
+      app.tacsim.ambient.ownHullName &&
+        (app.tacsim.trade.berth?.ownHullDockedHere ?? app.tacsim.ambient.ownHullDockedHere),
+    ),
+  );
+  const berthReadiness = $derived.by(() => {
+    if (!inBerthGallery || !berthOwnHullDockedHere || isUnderWay || recentArrivalPort || !liveStowage) {
+      return null;
+    }
+    if (quickActionQuestCtx.wantsRefit || questRecoverRigFirst) return null;
+    const curPort = inferStationPortFromRoomEntry(currentStationRoomEntry);
+    const destPort =
+      curPort && primaryDestPort.toLowerCase() === curPort
+        ? curPort === "stickney"
+          ? "ceres"
+          : "stickney"
+        : primaryDestPort;
+    const destLabel = PORT_LABELS[destPort.toLowerCase()] ?? destPort.toUpperCase();
+    const routes = app.chart?.frame?.chart?.routes ?? [];
+    const targetLow = destPort.toLowerCase();
+    const matched = routes.find(
+      (r) =>
+        r.venue.toLowerCase() === targetLow ||
+        r.body.toLowerCase() === targetLow ||
+        r.to.toLowerCase().includes(targetLow),
+    );
+    const passage = matched?.loaded ?? matched?.empty ?? null;
+    if (!passage || (passage.burn_t <= 0 && passage.crew_days <= 0)) return null;
+    const needFuelT = Math.ceil(passage.burn_t);
+    const needStoresD = Math.ceil(passage.crew_days);
+    const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000);
+    const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
+    const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+    const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+    const cargoPayout = estimateDestinationCargoPayout(destPort, liveStowage);
+    const holdEmpty = Boolean(
+      (liveStowage.cargoKg ?? 0) <= 0 && !cargoPayout && !questMining,
+    );
+    return {
+      destPort,
+      destLabel,
+      needFuelT,
+      needStoresD,
+      haveFuelT,
+      haveStoresD,
+      needFuelAdd: Math.max(0, needFuelT - haveFuelT),
+      needStoresAdd: Math.max(0, needStoresD - haveStoresD),
+      lowFuel,
+      lowStores,
+      ready: !lowFuel && !lowStores,
+      realEta: passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "",
+      transitDays: passage.total_s > 0 ? (passage.total_s / 86400).toFixed(1) : null,
+      cargoPayout,
+      holdEmpty,
+    };
+  });
 
   function planQuestDestination(): void {
     if (!questDest) return;
@@ -842,6 +909,56 @@
       {/each}
     </div>
   </div>
+
+  {#if berthReadiness}
+    <div
+      class="berth-readiness-strip"
+      class:warn={!berthReadiness.ready}
+      class:ready={berthReadiness.ready}
+      role="status"
+      aria-label="berth pre-boarding readiness"
+    >
+      <div class="br-copy">
+        <span class="br-badge">{berthReadiness.ready ? "Ready to Board" : "Berth Check"}</span>
+        <span class="br-text">
+          → <strong>{berthReadiness.destLabel}</strong>:{" "}
+          {#if berthReadiness.ready}
+            Fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t · Stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d{#if berthReadiness.realEta}{" "}· {berthReadiness.realEta}{/if}{#if berthReadiness.transitDays}{" "}(~{berthReadiness.transitDays}d){/if}{#if berthReadiness.cargoPayout}{" "}· <span class="br-payout">Cargo ~{Math.floor(berthReadiness.cargoPayout.estGrossMinor / 100)}cr</span>{:else if berthReadiness.holdEmpty}{" "}· <span class="br-empty">Hold empty</span>{/if}
+          {:else}
+            {#if berthReadiness.lowFuel}Low fuel {berthReadiness.haveFuelT}/{berthReadiness.needFuelT}t (+{berthReadiness.needFuelAdd}t){/if}{#if berthReadiness.lowFuel && berthReadiness.lowStores}{" "}·{" "}{/if}{#if berthReadiness.lowStores}Low stores {berthReadiness.haveStoresD}/{berthReadiness.needStoresD}d (+{berthReadiness.needStoresAdd}d){/if}
+          {/if}
+        </span>
+      </div>
+      <div class="br-btns">
+        {#if !berthReadiness.ready}
+          <button
+            type="button"
+            class="qbtn"
+            data-tone="warn"
+            onclick={() => app.tacsim.openModal("trade")}
+          >
+            Open Exchange (Top Up)
+          </button>
+          <button
+            type="button"
+            class="qbtn"
+            onclick={() => onCmd("+ship/board")}
+          >
+            Board Anyway (+ship/board)
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="qbtn"
+            data-tone="ready"
+            onclick={() => onCmd("+ship/board")}
+          >
+            Board Ship (+ship/board)
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   {#if app.tacsim.view3dOpen}
     {#if showBridgeVisor}
@@ -2326,6 +2443,69 @@
 
   .aw-btns,
   .ah-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex: none;
+  }
+
+  .berth-readiness-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.75rem;
+    padding: 0.32rem 0.75rem;
+    border-bottom: 1px solid rgb(52 211 153 / 42%);
+    background: rgb(8 28 32 / 90%);
+    color: #dcfce7;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    flex: none;
+  }
+
+  .berth-readiness-strip.warn {
+    border-bottom-color: rgb(251 191 36 / 55%);
+    background: rgb(38 24 8 / 92%);
+    color: #fef3c7;
+  }
+
+  .br-copy {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .br-badge {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.06rem 0.42rem;
+    border-radius: 4px;
+    color: #052e16;
+    background: #34d399;
+    flex: none;
+  }
+
+  .berth-readiness-strip.warn .br-badge {
+    color: #451a03;
+    background: #fbbf24;
+  }
+
+  .br-payout {
+    color: #fde68a;
+    font-weight: 600;
+  }
+
+  .br-empty {
+    color: #a5d4f5;
+  }
+
+  .br-btns {
     display: flex;
     align-items: center;
     gap: 0.35rem;

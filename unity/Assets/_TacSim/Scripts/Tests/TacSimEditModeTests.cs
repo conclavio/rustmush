@@ -24874,5 +24874,103 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave181_BerthGalleryPreBoardingReadinessAndSupplyGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave181Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+
+                // 1. Standing in Berth Gallery with low fuel (10/50t) & low stores (2/5d) ->
+                //    Berth summary flags low supplies and quick actions expose [!] Top Up Supplies (Exchange) + Board Ship (Low Fuel)
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#101"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.Hud.RefreshContextualQuickActions("room.c01_berth_gallery", isSeatedAtHelm: false);
+
+                Assert.IsTrue(coord.Hud.IsBerthLowSuppliesWarning);
+                StringAssert.Contains("Berth Check", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Low fuel 10/50t (+40t)", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Low stores 2/5d (+3d)", coord.Hud.BerthBoardingSummarySnapshot);
+
+                Assert.AreEqual("[!] Top Up Supplies (Exchange)", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Board Ship (Low Fuel)", coord.Hud.GetQuickActionLabelForTests(1));
+                Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
+                Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(1));
+                CollectionAssert.AreEqual(new[] { "ui:open_exchange", "+ship/board" }, emitted);
+
+                // 2. Live stowage refresh with 55/50t fuel, 10/5d stores, and 30t Metals + 10t Water Ice ->
+                //    Auto-updates Berth Gallery quick actions to emerald Board Ship (Ready) and summary with ETA + Cargo ~9900cr
+                emitted.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#101"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 30 },
+                                { ""good"": ""water_ice"", ""label"": ""Water Ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+
+                Assert.IsFalse(coord.Hud.IsBerthLowSuppliesWarning);
+                StringAssert.Contains("Ready to Board", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Fuel 55/50t", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Stores 10/5d", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("~4h 08m real", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Cargo ~9900cr", coord.Hud.BerthBoardingSummarySnapshot);
+                Assert.AreEqual("Board Ship (Ready)", coord.Hud.GetQuickActionLabelForTests(0));
+
+                // 3. Stepping out of Berth Gallery clears Berth readiness state
+                coord.Hud.RefreshContextualQuickActions("room.c07_exchange", isSeatedAtHelm: false);
+                Assert.IsFalse(coord.Hud.IsBerthLowSuppliesWarning);
+                Assert.AreEqual(string.Empty, coord.Hud.BerthBoardingSummarySnapshot);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
