@@ -48,6 +48,7 @@
     computeSellableCargoOffers,
     computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
+    estimateDestinationCargoPayout,
     formatCorridorPlanCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
@@ -644,6 +645,15 @@
   const effectiveSailViaKirkwood = $derived(selectedRouteAllowsKirkwood && sailViaKirkwood);
   const selectedRouteTelemetry = $derived(
     routeTelemetryByPort.get(app.tacsim.selectedDestination) ?? null,
+  );
+  const selectedDestCargoPayout = $derived(
+    estimateDestinationCargoPayout(app.tacsim.selectedDestination, st),
+  );
+  const isHoldEmptyForCorridor = $derived(
+    st.cargoKg <= 0 &&
+      (st.cargoLines ?? []).every((l) => l.qty <= 0) &&
+      selectedRouteAllowsKirkwood &&
+      !(refitHoldReadiness && questCoopAction?.kind === "refit"),
   );
   const selectedPlanCmd = $derived(
     formatCorridorPlanCommand(
@@ -2345,17 +2355,39 @@
                 <span class:ok={!selectedRouteTelemetry.lowStores}>
                   Stores {Math.max(0, Math.floor(st.provisionsCrewDays))}/{selectedRouteTelemetry.crewDays}d
                 </span>
+                {#if selectedDestCargoPayout}
+                  <span class="ok">
+                    Cargo: {selectedDestCargoPayout.itemSummary} → Est. ~{Math.floor(selectedDestCargoPayout.estGrossMinor / 100)}cr at {selectedDestCargoPayout.destLabel}
+                  </span>
+                {:else if isHoldEmptyForCorridor}
+                  <span class="muted">
+                    Hold empty — load cargo at Exchange before departing
+                  </span>
+                {/if}
                 {#if !selectedRouteTelemetry.ready}
-                  <button
-                    type="button"
-                    class="qbtn-gold"
-                    onclick={() => {
-                      app.tacsim.activeModal = "trade";
-                      onCmd("+market/list");
-                    }}
-                  >
-                    Open Exchange (Top Up)
-                  </button>
+                  {#if app.tacsim.isAboardShip}
+                    <button
+                      type="button"
+                      class="qbtn-gold"
+                      onclick={() => {
+                        app.tacsim.closeModal();
+                        onCmd("+ship/leave");
+                      }}
+                    >
+                      Step Ashore to Resupply (+ship/leave)
+                    </button>
+                  {:else}
+                    <button
+                      type="button"
+                      class="qbtn-gold"
+                      onclick={() => {
+                        app.tacsim.activeModal = "trade";
+                        onCmd("+market/list");
+                      }}
+                    >
+                      Open Exchange (Top Up)
+                    </button>
+                  {/if}
                 {/if}
               </div>
             {/if}

@@ -24068,5 +24068,120 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave173_SailingCargoPayoutPreviewAndAboardResupplyHandoff()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave173Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                // 1. Live sky.chart route Ceres -> Stickney (50t burn, 5d stores)
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+
+                // 2. Carrying 30t Metals + 10t Water Ice, but low fuel (20/50t) aboard ship ->
+                //    Sailing Plan shows Cargo Payout (~9900cr at Stickney Yards), Docked Helm Bar shows RESUPPLY ASHORE
+                //    without toggling Wave 166's arrival handoff button!
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""5000.00cr"",
+                    ""credits_minor"": 500000,
+                    ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#91"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 48000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(coord.TradeState.TryEstimateDestinationCargoPayout("stickney", out var payout));
+                Assert.AreEqual("Stickney Yards", payout.DestinationLabel);
+                Assert.AreEqual(40, payout.TotalTonnes);
+                Assert.AreEqual(990000L, payout.EstimatedGrossMinor);
+                Assert.AreEqual("30t Metals + 10t Water Ice", payout.ItemSummary);
+
+                // Ceres payout returns false when holding outbound metals/ice
+                Assert.IsFalse(coord.TradeState.TryEstimateDestinationCargoPayout("ceres", out _));
+
+                coord.TradeState.SelectedDestinationPort = "stickney";
+                coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
+                StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
+                Assert.IsTrue(coord.Hud.IsHelmPreflightLowFuelWarning);
+                Assert.IsTrue(coord.Hud.IsHelmResupplyAshoreVisible, "Docked low-fuel helm bar must show RESUPPLY ASHORE button");
+                Assert.IsFalse(coord.Hud.IsHelmArrivalHandoffVisible, "Wave 166 arrival handoff button must stay distinct and hidden");
+                coord.Hud.TriggerHelmResupplyAshoreForTests();
+                CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
+
+                // 3. Once fueled (55/50t), RESUPPLY ASHORE hides and READY summary includes Cargo ~9900cr
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_text"": ""5000.00cr"",
+                    ""credits_minor"": 500000,
+                    ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#91"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 48000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 55000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 6f);
+                Assert.IsFalse(coord.Hud.IsHelmResupplyAshoreVisible);
+                StringAssert.Contains("READY → STICKNEY", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Cargo ~9900cr", coord.Hud.HelmPrimarySummarySnapshot);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -265,6 +265,8 @@ namespace TacSim.UI
         private Button _helmDepartPrimaryBtn;
         private Text _helmDepartPrimaryLbl;
         private Button _helmStepAshoreArrivalBtn;
+        private Button _helmResupplyAshoreBtn;
+        private Text _helmResupplyAshoreLbl;
         private Button _helmCameraToggleBtn;
         private Text _helmCameraToggleLbl;
         private Button _helmOpsToggleBtn;
@@ -274,6 +276,9 @@ namespace TacSim.UI
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
         public bool IsHelmArrivalHandoffVisible => _helmStepAshoreArrivalBtn != null && _helmStepAshoreArrivalBtn.gameObject.activeSelf;
+        public bool IsHelmResupplyAshoreVisible => _helmResupplyAshoreBtn != null && _helmResupplyAshoreBtn.gameObject.activeSelf;
+        public string HelmResupplyAshoreLabelSnapshot => _helmResupplyAshoreLbl != null ? _helmResupplyAshoreLbl.text : string.Empty;
+        public void TriggerHelmResupplyAshoreForTests() => _helmResupplyAshoreBtn?.onClick.Invoke();
         public bool IsHelmTransitProgressVisible => _helmTransitProgressRoot != null && _helmTransitProgressRoot.activeSelf;
         public bool HasHelmTransitFlipMarker => _helmTransitFlipMarkerImg != null;
         public bool IsHelmPreflightLowFuelWarning { get; private set; }
@@ -1202,6 +1207,15 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_helmStepAshoreArrivalBtn);
             _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
 
+            // Wave 173: Dedicated aboard-ship low-fuel/stores resupply handoff button (keeps Wave 166 arrival button state distinct)
+            _helmResupplyAshoreBtn = CreateButton(primaryBtnStrip.transform, "RESUPPLY ASHORE", new Color(0.62f, 0.40f, 0.10f), () =>
+            {
+                OnCommandSubmitted?.Invoke("+ship/leave");
+            });
+            _helmResupplyAshoreLbl = _helmResupplyAshoreBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_helmResupplyAshoreBtn);
+            _helmResupplyAshoreBtn.gameObject.SetActive(false);
+
             _helmCameraToggleBtn = CreateButton(primaryBtnStrip.transform, "ORBITAL VIEW", new Color(0.16f, 0.36f, 0.52f), () =>
             {
                 OnCameraModeRequested?.Invoke(_helmShowingOrbitalCam ? CameraRigMode.ShipBridgeHolo : CameraRigMode.OrbitalExterior);
@@ -1323,6 +1337,7 @@ namespace TacSim.UI
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(false);
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(false);
                 if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(false);
+                if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(false);
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(true);
             }
             else
@@ -1366,7 +1381,10 @@ namespace TacSim.UI
                         string transitNote = routePassage != null && routePassage.TotalSeconds > 0.0
                             ? $" · ~{routePassage.TotalSeconds / 86400.0:0.0}d"
                             : string.Empty;
-                        _helmPrimarySummaryText.text = $"<color=#66EEAA>READY → {destShort}</color>  ·  FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}";
+                        string cargoNote = trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout)
+                            ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
+                            : string.Empty;
+                        _helmPrimarySummaryText.text = $"<color=#66EEAA>READY → {destShort}</color>  ·  FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
                     }
                     else
                     {
@@ -1377,6 +1395,7 @@ namespace TacSim.UI
                     }
                 }
                 if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(hasRecentArrival);
+                if (_helmResupplyAshoreBtn != null) _helmResupplyAshoreBtn.gameObject.SetActive(IsHelmPreflightLowFuelWarning);
                 if (_helmPlanPrimaryBtn != null) _helmPlanPrimaryBtn.gameObject.SetActive(true);
                 if (_helmPlanPrimaryLbl != null) _helmPlanPrimaryLbl.text = $"PLAN: {destShort}";
                 if (_helmDepartPrimaryBtn != null) _helmDepartPrimaryBtn.gameObject.SetActive(true);
@@ -5598,6 +5617,21 @@ namespace TacSim.UI
                     : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{needStores}d [LOW +{needStores - _boundTradeState.StoresCrewDays}d]</color>";
                 sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  {2}  ·  {3}\n",
                     MushProtocol.EscapeUnityRichText(realEta), icDays, fuelTag, storesTag);
+            }
+            if (_boundTradeState.TryEstimateDestinationCargoPayout(destCode, out var destCargoPayout))
+            {
+                sb.AppendFormat("<color=#66EEAA><b>CARGO PAYOUT:</b></color> {0} → Est. ~{1}cr at {2}\n",
+                    MushProtocol.EscapeUnityRichText(destCargoPayout.ItemSummary),
+                    destCargoPayout.EstimatedGrossMinor / 100,
+                    MushProtocol.EscapeUnityRichText(destCargoPayout.DestinationLabel));
+            }
+            else if (allowsKirkwood &&
+                     _boundTradeState.HoldMassTonnes <= 0 &&
+                     (_boundTradeState.CargoLots == null || _boundTradeState.CargoLots.Count == 0) &&
+                     !(QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(_boundTradeState, out _)))
+            {
+                sb.AppendFormat("<color=#AABBCC><b>CARGO HOLD:</b></color> Empty (0/{0}t) — consider loading corridor cargo at Exchange before departing.\n",
+                    _boundTradeState.HoldMassLimitTonnes);
             }
             if (_boundTradeState.SailingOrderLines.Count > 0)
             {

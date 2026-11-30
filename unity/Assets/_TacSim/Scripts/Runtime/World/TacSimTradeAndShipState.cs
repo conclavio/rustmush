@@ -54,6 +54,14 @@ namespace TacSim.World
         public bool SellAll;
     }
 
+    public struct DestinationCargoPayout
+    {
+        public string DestinationLabel;
+        public int TotalTonnes;
+        public long EstimatedGrossMinor;
+        public string ItemSummary;
+    }
+
     /// <summary>
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
@@ -503,6 +511,86 @@ namespace TacSim.World
             }
             offer = default;
             return false;
+        }
+
+        /// <summary>
+        /// Wave 173: Estimates reference destination payout for commercial corridor cargo currently
+        /// stowed in the hold so Sailing Plan and docked helm summaries show what a trip will earn.
+        /// </summary>
+        public bool TryEstimateDestinationCargoPayout(string destPort, out DestinationCargoPayout payout)
+        {
+            payout = default;
+            if (string.IsNullOrWhiteSpace(destPort) || CargoLots == null || CargoLots.Count == 0)
+                return false;
+
+            string d = destPort.Trim().ToLowerInvariant();
+            bool isStickney = d == "stickney" || d.Contains("stickney") || d == "phobos";
+            bool isCeres = d == "ceres" || d.Contains("ceres") || d.Contains("freeport");
+            if (!isStickney && !isCeres) return false;
+
+            string destLabel = isStickney ? "Stickney Yards" : "Ceres Freeport";
+            var heldBySlug = new Dictionary<string, (int qty, string name)>(StringComparer.Ordinal);
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                var lot = CargoLots[i];
+                if (lot == null || lot.Quantity <= 0) continue;
+                string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                if (string.IsNullOrEmpty(slug))
+                    slug = CanonicalCargoGoodSlug(lot.Label);
+                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions")
+                    continue;
+                string displayName = slug == "metals"
+                    ? "Metals"
+                    : slug == "volatiles"
+                        ? "Water Ice"
+                        : slug == "industrial_parts"
+                            ? "Yard Fittings"
+                            : slug == "structural_alloys"
+                                ? "Alloys"
+                                : (!string.IsNullOrEmpty(lot.Label) ? lot.Label : slug);
+                if (heldBySlug.TryGetValue(slug, out var prev))
+                    heldBySlug[slug] = (prev.qty + lot.Quantity, prev.name);
+                else
+                    heldBySlug[slug] = (lot.Quantity, displayName);
+            }
+
+            int totalTonnes = 0;
+            long estGrossMinor = 0;
+            var parts = new List<(long gross, string text)>();
+            foreach (var kv in heldBySlug)
+            {
+                long refBidMinor = 0;
+                if (isStickney)
+                {
+                    if (kv.Key == "metals") refBidMinor = 28000;
+                    else if (kv.Key == "volatiles") refBidMinor = 15000;
+                }
+                else if (isCeres)
+                {
+                    if (kv.Key == "industrial_parts") refBidMinor = 60000;
+                    else if (kv.Key == "structural_alloys") refBidMinor = 45000;
+                }
+                if (refBidMinor <= 0) continue;
+                long gross = kv.Value.qty * refBidMinor;
+                totalTonnes += kv.Value.qty;
+                estGrossMinor += gross;
+                parts.Add((gross, $"{kv.Value.qty}t {kv.Value.name}"));
+            }
+            if (totalTonnes <= 0 || estGrossMinor <= 0) return false;
+
+            parts.Sort((a, b) => b.gross.CompareTo(a.gross));
+            var labels = new List<string>(parts.Count);
+            for (int i = 0; i < parts.Count; i++)
+                labels.Add(parts[i].text);
+
+            payout = new DestinationCargoPayout
+            {
+                DestinationLabel = destLabel,
+                TotalTonnes = totalTonnes,
+                EstimatedGrossMinor = estGrossMinor,
+                ItemSummary = string.Join(" + ", labels)
+            };
+            return true;
         }
 
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
