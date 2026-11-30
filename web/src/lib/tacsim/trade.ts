@@ -1000,6 +1000,80 @@ export function computeSellableCargoOffers(
   );
 }
 
+export interface DestinationCargoPayout {
+  destLabel: string;
+  totalTonnes: number;
+  estGrossMinor: number;
+  itemSummary: string;
+}
+
+/**
+ * Wave 173: Estimates reference destination payout for commercial corridor cargo currently
+ * stowed in the hold so Sailing Plan and docked helm summaries show what a trip will earn.
+ */
+export function estimateDestinationCargoPayout(
+  destPort: string | null | undefined,
+  stowage: StowageSnapshot,
+): DestinationCargoPayout | null {
+  if (!destPort) return null;
+  const d = destPort.trim().toLowerCase();
+  const isStickney = d === "stickney" || d.includes("stickney") || d === "phobos";
+  const isCeres = d === "ceres" || d.includes("ceres") || d.includes("freeport");
+  if (!isStickney && !isCeres) return null;
+
+  const destLabel = isStickney ? "Stickney Yards" : "Ceres Freeport";
+  const cargoLines = stowage.cargoLines ?? [];
+  if (cargoLines.length === 0) return null;
+
+  const heldBySlug = new Map<string, { qty: number; name: string }>();
+  for (const line of cargoLines) {
+    const qty = Math.floor(line.qty);
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (!slug || slug === "propellant" || slug === "provisions") continue;
+    const prev = heldBySlug.get(slug);
+    const displayName =
+      slug === "metals"
+        ? "Metals"
+        : slug === "volatiles"
+          ? "Water Ice"
+          : slug === "industrial_parts"
+            ? "Yard Fittings"
+            : slug === "structural_alloys"
+              ? "Alloys"
+              : line.label || slug;
+    heldBySlug.set(slug, { qty: (prev?.qty ?? 0) + qty, name: prev?.name || displayName });
+  }
+
+  let totalTonnes = 0;
+  let estGrossMinor = 0;
+  const parts: Array<{ gross: number; text: string }> = [];
+  for (const [slug, info] of heldBySlug.entries()) {
+    let refBidMinor = 0;
+    if (isStickney) {
+      if (slug === "metals") refBidMinor = 28000;
+      else if (slug === "volatiles") refBidMinor = 15000;
+    } else if (isCeres) {
+      if (slug === "industrial_parts") refBidMinor = 60000;
+      else if (slug === "structural_alloys") refBidMinor = 45000;
+    }
+    if (refBidMinor <= 0) continue;
+    const gross = info.qty * refBidMinor;
+    totalTonnes += info.qty;
+    estGrossMinor += gross;
+    parts.push({ gross, text: `${info.qty}t ${info.name}` });
+  }
+  if (totalTonnes <= 0 || estGrossMinor <= 0) return null;
+
+  parts.sort((a, b) => b.gross - a.gross);
+  return {
+    destLabel,
+    totalTonnes,
+    estGrossMinor,
+    itemSummary: parts.map((p) => p.text).join(" + "),
+  };
+}
+
 export interface ProfitableCorridorLoadPlan {
   ask: PortListingRow;
   qty: number;

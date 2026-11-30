@@ -57,6 +57,7 @@ import {
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
+  estimateDestinationCargoPayout,
   formatCorridorPlanCommand,
   formatRealTransitDuration,
   getCorridorMarginHint,
@@ -6047,6 +6048,173 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     );
     await tick();
     expect(screen.queryByRole("status", { name: "sell cargo payday" })).toBeNull();
+    deck.unmount();
+  });
+
+  it("Wave 173: estimateDestinationCargoPayout & Sailing Plan cargo payout preview + aboard resupply handoff", async () => {
+    // 1. Pure estimator for Stickney & Ceres commercial cargo
+    const stickneyPayout = estimateDestinationCargoPayout("stickney", {
+      cargoKg: 40000,
+      cargoMaxKg: 100000,
+      cargoL: 48000,
+      cargoMaxL: 120000,
+      propellantKg: 20000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "metal concentrate", qty: 30, unit: "t", massKg: 30000 },
+        { good: "volatiles", label: "water ice", qty: 10, unit: "t", massKg: 10000 },
+        { good: "propellant", label: "reaction mass", qty: 20, unit: "t", massKg: 20000 },
+      ],
+    });
+    expect(stickneyPayout).toEqual({
+      destLabel: "Stickney Yards",
+      totalTonnes: 40,
+      estGrossMinor: 990000,
+      itemSummary: "30t Metals + 10t Water Ice",
+    });
+    expect(
+      estimateDestinationCargoPayout("ceres", {
+        cargoKg: 30000,
+        cargoMaxKg: 100000,
+        cargoL: 36000,
+        cargoMaxL: 120000,
+        propellantKg: 50000,
+        propellantMaxKg: 80000,
+        provisionsCrewDays: 10,
+        provisionsMaxCrewDays: 120,
+        cargoLines: [
+          { good: "industrial_parts", label: "yard fittings, crated", qty: 10, unit: "t", massKg: 10000 },
+          { good: "structural_alloys", label: "structural alloy stock", qty: 5, unit: "t", massKg: 5000 },
+        ],
+      }),
+    ).toEqual({
+      destLabel: "Ceres Freeport",
+      totalTonnes: 15,
+      estGrossMinor: 825000,
+      itemSummary: "10t Yard Fittings + 5t Alloys",
+    });
+
+    // 2. Sailing Plan rendered while ABOARD ship with low fuel shows Cargo Payout AND Step Ashore to Resupply (+ship/leave)
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      tacsimMode: "ship",
+      hullId: "#91",
+      hullName: "Drift Kestrel",
+      port: "ceres",
+      docked: true,
+    };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500000,
+      listings: [],
+      ship: {
+        hull_id: "#91",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 40000,
+          cargo_limit_kg: 100000,
+          cargo_l: 48000,
+          cargo_limit_l: 120000,
+          tank_kg: 20000,
+          tank_limit_kg: 80000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30000 },
+            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10000 },
+          ],
+        },
+      },
+    });
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.openModal("sailing");
+
+    const emitted: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (cmd: string) => emitted.push(cmd) } });
+    await tick();
+
+    const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr at Stickney Yards");
+
+    const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
+    await fireEvent.click(resupplyBtn);
+    await tick();
+    expect(emitted).toEqual(["+ship/leave"]);
+    expect(app.tacsim.activeModal).toBeNull();
+
+    // 3. When ashore with empty hold and low fuel, shows empty-hold hint and Open Exchange (Top Up)
+    app.tacsim.isAboardShip = false;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      tacsimMode: "station",
+    };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500000,
+      listings: [],
+      ship: {
+        hull_id: "#91",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100000,
+          cargo_l: 0,
+          cargo_limit_l: 120000,
+          tank_kg: 20000,
+          tank_limit_kg: 80000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.openModal("sailing");
+    await tick();
+
+    const preflightAshore = screen.getByRole("status", { name: "selected route preflight summary" });
+    expect(preflightAshore.textContent).toContain("Hold empty — load cargo at Exchange before departing");
+    expect(screen.getByRole("button", { name: /Open Exchange \(Top Up\)/i })).toBeTruthy();
     deck.unmount();
   });
 });
