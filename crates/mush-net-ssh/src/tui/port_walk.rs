@@ -247,6 +247,72 @@ struct PortalGeom {
     teleport: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkEmoteKind {
+    Wave,
+    Talk,
+    Interact,
+    Salute,
+}
+
+impl WalkEmoteKind {
+    #[must_use]
+    pub const fn badge(self) -> &'static str {
+        match self {
+            Self::Wave => "[WAVE]",
+            Self::Talk => "[TALK]",
+            Self::Interact => "[CONSOLE]",
+            Self::Salute => "[SALUTE]",
+        }
+    }
+}
+
+/// Wave 198: Infers an expressive avatar emote badge from a player chat/pose/terminal command.
+#[must_use]
+pub fn infer_emote_from_command(cmd: &str) -> Option<WalkEmoteKind> {
+    let t = cmd.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("say ") || t.starts_with('"') {
+        if lower.contains("hello")
+            || lower.contains(" hi")
+            || lower.contains("\"hi")
+            || lower.contains("hey")
+            || lower.contains("wave")
+            || lower.contains("o7")
+        {
+            return Some(WalkEmoteKind::Wave);
+        }
+        return Some(WalkEmoteKind::Talk);
+    }
+    if lower.starts_with("pose ") || t.starts_with(':') || t.starts_with(';') {
+        if lower.contains("salut") || lower.contains("o7") {
+            return Some(WalkEmoteKind::Salute);
+        }
+        if lower.contains("wav") || lower.contains("greets") || lower.contains("beckon") {
+            return Some(WalkEmoteKind::Wave);
+        }
+        if lower.contains("nod")
+            || lower.contains("talk")
+            || lower.contains("speak")
+            || lower.contains("point")
+        {
+            return Some(WalkEmoteKind::Talk);
+        }
+        return Some(WalkEmoteKind::Interact);
+    }
+    if lower.starts_with("+market/")
+        || lower.starts_with("+coop/")
+        || lower.starts_with("+ship/")
+        || lower.starts_with("sim ")
+    {
+        return Some(WalkEmoteKind::Interact);
+    }
+    None
+}
+
 #[derive(Clone, Debug)]
 struct InteractableTarget {
     label: String,
@@ -578,6 +644,7 @@ pub struct PortWalkState {
     quest_tour_mastered: bool,
     npc_quest_briefs: Vec<NpcQuestBrief>,
     speech_bubbles: HashMap<String, (String, Instant)>,
+    active_emote: Option<(WalkEmoteKind, Instant)>,
     interactables: Vec<InteractableTarget>,
     focus_idx: usize,
 
@@ -695,6 +762,7 @@ impl PortWalkState {
             quest_tour_mastered: false,
             npc_quest_briefs: Vec::new(),
             speech_bubbles: HashMap::new(),
+            active_emote: None,
             interactables: Vec::new(),
             focus_idx: 0,
             goods_meta: default_goods_meta(),
@@ -3683,12 +3751,37 @@ impl PortWalkState {
             .unwrap_or_else(|| (gid.to_string(), 1000, 1000))
     }
 
+    /// Wave 198: Triggers a timed avatar gesture badge in the Port Walk HUD.
+    pub fn trigger_player_emote(&mut self, kind: WalkEmoteKind, now: Instant) {
+        self.active_emote = Some((kind, now + Duration::from_millis(2400)));
+        self.bump_scene();
+    }
+
+    /// Wave 198: Observes an outgoing player command to trigger matching expressive avatar emotes.
+    pub fn observe_player_command(&mut self, cmd: &str, now: Instant) {
+        if let Some(kind) = infer_emote_from_command(cmd) {
+            self.trigger_player_emote(kind, now);
+        }
+    }
+
+    /// Current active avatar emote kind, if any.
+    #[must_use]
+    pub fn active_emote(&self) -> Option<WalkEmoteKind> {
+        self.active_emote.map(|(kind, _)| kind)
+    }
+
     /// Advance 20 Hz continuous avatar walking, turning, doorway collision, and BFS room sync.
     pub fn tick(&mut self, dt: Duration, now: Instant) -> Vec<String> {
         let mut cmds = Vec::new();
         let before_bubbles = self.speech_bubbles.len();
         self.speech_bubbles.retain(|_, (_, exp)| *exp > now);
         if self.speech_bubbles.len() != before_bubbles {
+            self.bump_scene();
+        }
+        if let Some((_, exp)) = self.active_emote
+            && now >= exp
+        {
+            self.active_emote = None;
             self.bump_scene();
         }
 
@@ -4556,6 +4649,9 @@ impl PortWalkState {
             "{mode_word} ({cam_name})  |  {}  |  {wallet}  |  drawing {encoder_name}",
             self.room_title,
         );
+        if let Some((emote, _)) = self.active_emote {
+            top.push_str(&format!("  |  {}", emote.badge()));
+        }
         let step_suffix = self.quest_step_badge.as_str();
         let needs_rig_recovery = self.quest_mining_status.as_ref().is_some_and(|qm| {
             qm.mine_done
@@ -15209,6 +15305,45 @@ mod tests {
         assert_eq!(
             st.drawer, None,
             "Launching a sim drill must auto-close the drawer"
+        );
+    }
+
+    #[test]
+    fn wave198_walk_emote_inference_expiry_and_hud_badge() {
+        assert_eq!(
+            infer_emote_from_command("say Hello crew!"),
+            Some(WalkEmoteKind::Wave)
+        );
+        assert_eq!(
+            infer_emote_from_command("\"Checking tanks."),
+            Some(WalkEmoteKind::Talk)
+        );
+        assert_eq!(
+            infer_emote_from_command("pose salutes sharply."),
+            Some(WalkEmoteKind::Salute)
+        );
+        assert_eq!(
+            infer_emote_from_command("+ship/plan stickney"),
+            Some(WalkEmoteKind::Interact)
+        );
+        assert_eq!(infer_emote_from_command("look"), None);
+
+        let t0 = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_player_command("pose salutes the dockmaster.", t0);
+        assert_eq!(st.active_emote(), Some(WalkEmoteKind::Salute));
+        let (top_active, _) = st.hud_lines("kitty");
+        assert!(
+            top_active.contains("[SALUTE]"),
+            "expected [SALUTE] HUD badge:\n{top_active}"
+        );
+
+        let _ = st.tick(Duration::from_millis(50), t0 + Duration::from_secs(3));
+        assert_eq!(st.active_emote(), None);
+        let (top_expired, _) = st.hud_lines("kitty");
+        assert!(
+            !top_expired.contains("[SALUTE]"),
+            "emote badge must clear after expiry:\n{top_expired}"
         );
     }
 }

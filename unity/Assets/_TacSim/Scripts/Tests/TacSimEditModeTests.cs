@@ -26401,5 +26401,74 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave198_CharacterEmotesActiveSeatedHelmAndUiChromePass2_ArticulateGesturesAndSkinHeaders()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave198_EmotesAndUiChromeTest");
+            try
+            {
+                // 1. Command-to-emote inference covers Wave, Talk, Salute, Interact, and neutral commands
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Wave, TacSim.Character.CharacterVisualSpawner.InferEmoteFromCommand("say Hello everyone!"));
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Talk, TacSim.Character.CharacterVisualSpawner.InferEmoteFromCommand("\"Ready to depart Ceres."));
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Salute, TacSim.Character.CharacterVisualSpawner.InferEmoteFromCommand("pose salutes smartly."));
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Wave, TacSim.Character.CharacterVisualSpawner.InferEmoteFromCommand(":waves across the deck."));
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Interact, TacSim.Character.CharacterVisualSpawner.InferEmoteFromCommand("+ship/plan stickney"));
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.None, TacSim.Character.CharacterVisualSpawner.InferEmoteFromCommand("look"));
+
+                // 2. Fallback articulated rig blends Wave, Talk, Salute, Interact, active seated helm motion, and sprint cancel
+                var avatarGo = new UnityEngine.GameObject("PlayerAvatarWave198");
+                avatarGo.transform.SetParent(rootGo.transform, false);
+                var spawner = avatarGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                spawner.BuildPlayerVisual(null, TacSim.Core.PlayerAvatarPreset.StellarTrooperFemale);
+                Assert.IsTrue(spawner.HasArticulatedFallbackRig);
+
+                spawner.TriggerEmote(TacSim.Character.CharacterEmoteKind.Wave, 2.0f);
+                for (int i = 0; i < 15; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.04f);
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Wave, spawner.ActiveEmote);
+                Assert.Greater(spawner.CurrentEmoteBlend, 0.85f);
+                Assert.Less(spawner.CurrentEmoteRightArmPitchDeg, -80f, "Wave must raise the right arm overhead");
+
+                spawner.TriggerEmote(TacSim.Character.CharacterEmoteKind.Salute, 2.0f);
+                for (int i = 0; i < 15; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.04f);
+                Assert.Greater(spawner.CurrentEmoteRightElbowFlexDeg, 75f, "Salute must flex elbow sharply toward temple");
+
+                // Sprinting cancels social emote smoothly
+                for (int i = 0; i < 12; i++)
+                    spawner.UpdateLocomotion(7.5f, true, false, 0.05f);
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.None, spawner.ActiveEmote, "Sprinting must cancel social gestures");
+
+                // Active seated helm console phase advances cleanly while seated
+                float beforeSeatPhase = spawner.CurrentSeatedConsolePhase;
+                for (int i = 0; i < 10; i++)
+                    spawner.UpdateLocomotion(0f, false, true, 0.05f);
+                Assert.Greater(spawner.CurrentSeatedConsolePhase, beforeSeatPhase + 0.5f, "Seated helm posture must animate console hand/head telemetry phase");
+
+                // 3. Sci-Fi UI Skinning Pass #2: ApplyHeaderChrome & ApplyBarFillChrome apply 9-sliced sprites + rim
+                var canvasGo = new UnityEngine.GameObject("CanvasWave198", typeof(UnityEngine.Canvas));
+                canvasGo.transform.SetParent(rootGo.transform, false);
+                var hdrGo = new UnityEngine.GameObject("TestHeader", typeof(UnityEngine.RectTransform), typeof(UnityEngine.UI.Image));
+                hdrGo.transform.SetParent(canvasGo.transform, false);
+                var hdrImg = hdrGo.GetComponent<UnityEngine.UI.Image>();
+                TacSim.UI.TacSimUiTheme.ApplyHeaderChrome(hdrImg, new UnityEngine.Color(0.06f, 0.12f, 0.20f, 0.96f), new UnityEngine.Color(0.32f, 0.88f, 1f));
+                Assert.IsNotNull(hdrImg.sprite, "ApplyHeaderChrome must bind 9-slice sci-fi sprite");
+                Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, hdrImg.type);
+                Assert.IsNotNull(hdrGo.GetComponent<UnityEngine.UI.Outline>(), "ApplyHeaderChrome must add luminous rim outline");
+
+                var fillGo = new UnityEngine.GameObject("TestBarFill", typeof(UnityEngine.RectTransform), typeof(UnityEngine.UI.Image));
+                fillGo.transform.SetParent(canvasGo.transform, false);
+                var fillImg = fillGo.GetComponent<UnityEngine.UI.Image>();
+                TacSim.UI.TacSimUiTheme.ApplyBarFillChrome(fillImg, new UnityEngine.Color(0.24f, 0.84f, 0.98f, 1f));
+                Assert.IsNotNull(fillImg.sprite, "ApplyBarFillChrome must bind 9-slice metallic BarFill sprite");
+                Assert.AreEqual(UnityEngine.UI.Image.Type.Sliced, fillImg.type);
+                Assert.IsFalse(fillImg.raycastTarget);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

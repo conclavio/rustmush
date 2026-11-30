@@ -193,6 +193,45 @@ export interface ArticulatedSuitRig {
   hipsRestY: number;
 }
 
+export type AvatarEmoteKind = "none" | "wave" | "talk" | "interact" | "salute";
+
+/** Wave 198: Infers a procedural upper-body avatar gesture from a player chat/pose/terminal command. */
+export function inferAvatarEmoteFromCommand(cmd: string): AvatarEmoteKind {
+  const t = cmd.trim();
+  if (!t) return "none";
+  const lower = t.toLowerCase();
+  if (lower.startsWith("say ") || t.startsWith('"')) {
+    if (
+      lower.includes("hello") ||
+      lower.includes(" hi") ||
+      lower.includes('"hi') ||
+      lower.includes("hey") ||
+      lower.includes("wave") ||
+      lower.includes("o7")
+    ) {
+      return "wave";
+    }
+    return "talk";
+  }
+  if (lower.startsWith("pose ") || t.startsWith(":") || t.startsWith(";")) {
+    if (lower.includes("salut") || lower.includes("o7")) return "salute";
+    if (lower.includes("wav") || lower.includes("greets") || lower.includes("beckon")) return "wave";
+    if (lower.includes("nod") || lower.includes("talk") || lower.includes("speak") || lower.includes("point")) {
+      return "talk";
+    }
+    return "interact";
+  }
+  if (
+    lower.startsWith("+market/") ||
+    lower.startsWith("+coop/") ||
+    lower.startsWith("+ship/") ||
+    lower.startsWith("sim ")
+  ) {
+    return "interact";
+  }
+  return "none";
+}
+
 export interface FluidLocomotionState {
   walkPhase: number;
   idlePhase: number;
@@ -201,6 +240,11 @@ export interface FluidLocomotionState {
   turnRateRadPerSec: number;
   forwardAccelMps2: number;
   headLookYawRad?: number;
+  seated?: boolean;
+  seatedConsolePhase?: number;
+  emote?: AvatarEmoteKind;
+  emoteBlend?: number;
+  emotePhase?: number;
 }
 
 /** Smooth shortest-arc angular interpolation in radians (prevents 180-degree snap turns). */
@@ -357,12 +401,75 @@ export function createArticulatedSuitRig(suitHex: number, visorHex: number): Art
  * + knee swing flexion + phase-lagged elbow pendulum + turn banking + head counter-stabilization).
  */
 export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocomotionState): void {
+  const breath = Math.sin(st.idlePhase);
+  const emote: AvatarEmoteKind = st.emote ?? "none";
+  const eb = emote === "none" ? 0 : Math.max(0, Math.min(1, st.emoteBlend ?? 0));
+  const ep = st.emotePhase ?? 0;
+
+  let emoteRightArmX = 0;
+  let emoteRightArmZ = 0;
+  let emoteRightElbowX = 0;
+  let emoteLeftArmX = 0;
+  let emoteLeftElbowX = 0;
+  let emoteHeadX = 0;
+  let emoteHeadZ = 0;
+
+  if (eb > 0.001) {
+    if (emote === "wave") {
+      emoteRightArmX = (-2.05 + Math.sin(ep * 7.5) * 0.14) * eb;
+      emoteRightArmZ = (-0.48 + Math.sin(ep * 7.5) * 0.28) * eb;
+      emoteRightElbowX = -(0.72 + Math.sin(ep * 7.5 - 0.5) * 0.30) * eb;
+      emoteHeadX = -0.07 * eb;
+      emoteHeadZ = 0.10 * eb;
+    } else if (emote === "talk") {
+      emoteRightArmX = (-0.58 + Math.sin(ep * 5.2) * 0.24) * eb;
+      emoteRightArmZ = -0.14 * eb;
+      emoteRightElbowX = -(0.80 + Math.cos(ep * 5.2) * 0.28) * eb;
+      emoteLeftArmX = (-0.48 + Math.cos(ep * 4.4) * 0.20) * eb;
+      emoteLeftElbowX = -(0.70 + Math.sin(ep * 4.4) * 0.24) * eb;
+      emoteHeadX = Math.sin(ep * 3.8) * 0.11 * eb;
+      emoteHeadZ = Math.sin(ep * 2.1) * 0.08 * eb;
+    } else if (emote === "interact") {
+      emoteRightArmX = (-0.94 + Math.sin(ep * 6.0) * 0.12) * eb;
+      emoteRightArmZ = 0.10 * eb;
+      emoteRightElbowX = -(0.56 + Math.cos(ep * 6.0) * 0.18) * eb;
+      emoteLeftArmX = -0.32 * eb;
+      emoteLeftElbowX = -0.38 * eb;
+      emoteHeadX = 0.13 * eb;
+    } else if (emote === "salute") {
+      emoteRightArmX = -1.96 * eb;
+      emoteRightArmZ = -0.38 * eb;
+      emoteRightElbowX = -1.72 * eb;
+      emoteHeadX = -0.05 * eb;
+    }
+  }
+
+  // Wave 198: Active seated helm posture (console hand micro-motion + bridge instrument scan)
+  if (st.seated) {
+    const cp = st.seatedConsolePhase ?? st.idlePhase * 1.2;
+    const helmSweep = Math.sin(cp * 0.45) * 0.16;
+    const leftTap = Math.sin(cp * 1.9) * 0.08;
+    const rightTap = Math.cos(cp * 2.3) * 0.08;
+    rig.hips.position.set(0, rig.hipsRestY - 0.28, 0);
+    rig.hips.rotation.set(0, 0, 0);
+    rig.torso.rotation.set(0.09 + breath * 0.02, helmSweep * 0.25, 0);
+    rig.head.rotation.set(0.04 + emoteHeadX, (st.headLookYawRad ?? 0) + helmSweep, emoteHeadZ);
+    rig.leftLeg.rotation.set(-1.35, 0, 0);
+    rig.rightLeg.rotation.set(-1.35, 0, 0);
+    rig.leftKnee.rotation.set(1.35, 0, 0);
+    rig.rightKnee.rotation.set(1.35, 0, 0);
+    rig.leftArm.rotation.set(-0.58 + leftTap + emoteLeftArmX, 0, 0.07);
+    rig.rightArm.rotation.set(-0.58 + rightTap + emoteRightArmX, 0, -0.07 + emoteRightArmZ);
+    rig.leftElbow.rotation.set(-0.66 - leftTap * 1.4 + emoteLeftElbowX, 0, 0);
+    rig.rightElbow.rotation.set(-0.66 - rightTap * 1.4 + emoteRightElbowX, 0, 0);
+    return;
+  }
+
   const b = Math.max(0, Math.min(1, st.locoBlend));
   const sp = Math.max(0, Math.min(1, st.sprintBlend));
   const s = Math.sin(st.walkPhase);
   const c = Math.cos(st.walkPhase);
   const armLag = Math.sin(st.walkPhase - 0.38);
-  const breath = Math.sin(st.idlePhase);
   const idleSway = Math.sin(st.idlePhase * 0.5) * (1 - b);
 
   const hipAmp = (0.40 + 0.26 * sp) * b;
@@ -393,7 +500,11 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
 
   const breathPitch = -breath * 0.02 * (1 - b);
   rig.torso.rotation.set(spineLean + breathPitch, chestCounterTwist, turnBank * 0.45 + idleSway * 0.02);
-  rig.head.rotation.set(-spineLean * 0.35 + breath * 0.01 * (1 - b), headStabilizeYaw, -turnBank * 0.35);
+  rig.head.rotation.set(
+    -spineLean * 0.35 + breath * 0.01 * (1 - b) + emoteHeadX,
+    headStabilizeYaw,
+    -turnBank * 0.35 + emoteHeadZ,
+  );
 
   // Articulated 2-segment legs (hip swing + forward-swing knee flexion + stance cushion)
   const stanceCushion = (0.07 + 0.05 * sp) * b;
@@ -402,12 +513,13 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   rig.leftKnee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, -s) * stanceCushion + 0.03 * b, 0, 0);
   rig.rightKnee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, s) * stanceCushion + 0.03 * b, 0, 0);
 
-  // Articulated 2-segment arms (outward clearance + counter-swing + phase-lagged elbows)
+  // Articulated 2-segment arms (outward clearance + counter-swing + phase-lagged elbows + expressive emote blend)
   const armClear = 0.06 + 0.04 * b;
-  rig.leftArm.rotation.set(s * armAmp, 0, armClear);
-  rig.rightArm.rotation.set(-s * armAmp, 0, -armClear);
-  rig.leftElbow.rotation.set(-(elbowBase + Math.max(0, -armLag) * elbowSwing + 0.07 * (1 - b)), 0, 0);
-  rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing + 0.07 * (1 - b)), 0, 0);
+  const eKeep = 1 - eb * 0.85;
+  rig.leftArm.rotation.set(s * armAmp * eKeep + emoteLeftArmX, 0, armClear);
+  rig.rightArm.rotation.set(-s * armAmp * eKeep + emoteRightArmX, 0, -armClear + emoteRightArmZ);
+  rig.leftElbow.rotation.set(-(elbowBase + Math.max(0, -armLag) * elbowSwing) * eKeep - 0.07 * (1 - b) + emoteLeftElbowX, 0, 0);
+  rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing) * eKeep - 0.07 * (1 - b) + emoteRightElbowX, 0, 0);
 }
 
 interface SpawnedActorRecord {
@@ -744,6 +856,30 @@ export class TacsimStage3D {
   private playerForwardAccelMps2 = 0;
   private playerLastDirX = 0;
   private playerLastDirZ = 1;
+  private seatedAtHelm = false;
+  private playerEmote: AvatarEmoteKind = "none";
+  private playerEmoteElapsed = 0;
+  private playerEmoteDuration = 0;
+  private playerEmoteBlend = 0;
+  private playerSeatedConsolePhase = 0;
+
+  /** Wave 198: Updates whether the 3D player avatar is seated at the Bridge Helm console. */
+  setSeatedAtHelm(seated: boolean): void {
+    this.seatedAtHelm = seated;
+  }
+
+  /** Wave 198: Triggers an expressive upper-body emote on the player's 3D flight-suit avatar. */
+  triggerPlayerEmote(kind: AvatarEmoteKind, durationSec = 2.0): void {
+    if (kind === "none") {
+      this.playerEmote = "none";
+      this.playerEmoteElapsed = 0;
+      this.playerEmoteDuration = 0;
+      return;
+    }
+    this.playerEmote = kind;
+    this.playerEmoteElapsed = 0;
+    this.playerEmoteDuration = Math.max(0.45, Math.min(5.0, durationSec));
+  }
 
   private camYawRad = 0;
   private camPitchRad = 0.34;
@@ -3628,6 +3764,32 @@ export class TacsimStage3D {
       this.playerWalkPhase = (this.playerWalkPhase + safeDt * cadence) % (Math.PI * 200);
     }
 
+    if (this.playerEmote !== "none") {
+      if (this.playerSprintBlend > 0.35) {
+        this.playerEmote = "none";
+        this.playerEmoteElapsed = 0;
+        this.playerEmoteDuration = 0;
+      } else {
+        this.playerEmoteElapsed += safeDt;
+        if (this.playerEmoteElapsed >= this.playerEmoteDuration) {
+          this.playerEmote = "none";
+          this.playerEmoteElapsed = 0;
+          this.playerEmoteDuration = 0;
+        }
+      }
+    }
+    const targetEmoteBlend =
+      this.playerEmote !== "none" && this.playerEmoteDuration > 0.01
+        ? Math.min(
+            Math.min(1, this.playerEmoteElapsed / 0.22),
+            Math.min(1, (this.playerEmoteDuration - this.playerEmoteElapsed) / 0.30),
+          )
+        : 0;
+    this.playerEmoteBlend += (targetEmoteBlend - this.playerEmoteBlend) * Math.min(1, safeDt * 10);
+    if (this.seatedAtHelm) {
+      this.playerSeatedConsolePhase = (this.playerSeatedConsolePhase + safeDt * 2.6) % (Math.PI * 200);
+    }
+
     applyFluidLocomotionPose(this.playerRig, {
       walkPhase: this.playerWalkPhase,
       idlePhase: this.playerIdlePhase,
@@ -3635,6 +3797,11 @@ export class TacsimStage3D {
       sprintBlend: this.playerSprintBlend,
       turnRateRadPerSec: this.playerTurnRateRadPerSec,
       forwardAccelMps2: this.playerForwardAccelMps2,
+      seated: this.seatedAtHelm,
+      seatedConsolePhase: this.playerSeatedConsolePhase,
+      emote: this.playerEmote,
+      emoteBlend: this.playerEmoteBlend,
+      emotePhase: this.playerEmoteElapsed,
     });
   }
 
@@ -3741,6 +3908,21 @@ export class TacsimStage3D {
       }
       rec.turnRateRadPerSec +=
         (Math.max(-5, Math.min(5, rawTurnRate)) - rec.turnRateRadPerSec) * (1 - Math.exp(-10 * safeDt));
+      // Wave 198: Stationary NPCs glance naturally toward nearby players and gesture while speaking
+      let actorHeadLookRad = 0;
+      const dxP = this.playerGroup.position.x - cur.x;
+      const dzP = this.playerGroup.position.z - cur.z;
+      const distSqP = dxP * dxP + dzP * dzP;
+      if (dist <= 0.05 && distSqP > 0.16 && distSqP < 56.25) {
+        const bearing = Math.atan2(dxP, dzP);
+        let rel = (bearing - rec.group.rotation.y) % (Math.PI * 2);
+        if (rel > Math.PI) rel -= Math.PI * 2;
+        if (rel < -Math.PI) rel += Math.PI * 2;
+        if (Math.abs(rel) < 1.35) {
+          actorHeadLookRad = Math.max(-0.45, Math.min(0.45, rel * 0.55));
+        }
+      }
+      const speaking = rec.speechExpiresAt > nowWallMs;
       applyFluidLocomotionPose(rec.rig, {
         walkPhase: rec.walkPhase,
         idlePhase: rec.idlePhase,
@@ -3748,6 +3930,10 @@ export class TacsimStage3D {
         sprintBlend: 0,
         turnRateRadPerSec: rec.turnRateRadPerSec,
         forwardAccelMps2: 0,
+        headLookYawRad: actorHeadLookRad,
+        emote: speaking ? "talk" : "none",
+        emoteBlend: speaking ? 0.85 : 0,
+        emotePhase: rec.idlePhase * 1.4,
       });
 
       // Keep actor interactable position synced with live avatar movement

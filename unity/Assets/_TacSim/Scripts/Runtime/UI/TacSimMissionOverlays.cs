@@ -1685,6 +1685,8 @@ namespace TacSim.UI
         {
             _recentReplayPills.Clear();
             _arenaLobbyModal = CreatePanel(parent, "OocArenaLobbyModal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-470f, -388f), new Vector2(470f, 388f), new Color(0.04f, 0.07f, 0.12f, 0.99f));
+            var lobbyHdrBar = CreatePanel(_arenaLobbyModal.transform, "ArenaLobbyHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -60f), new Vector2(-8f, -4f), new Color(0.06f, 0.12f, 0.20f, 0.96f));
+            TacSimUiTheme.ApplyHeaderChrome(lobbyHdrBar.GetComponent<Image>(), new Color(0.06f, 0.12f, 0.20f, 0.96f), new Color(0.32f, 0.88f, 1f));
 
             _arenaLobbyTitleText = CreateTxt(_arenaLobbyModal.transform, "OOC SIMULATOR SELECTOR CONSOLE — RED vs BLUE", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.58f, 0.48f));
             SetRect(_arenaLobbyTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -40f), new Vector2(-130f, -6f));

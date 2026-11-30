@@ -85,6 +85,7 @@ import {
   computeShipQuestWayfinderPoints,
   createArticulatedSuitRig,
   formatActorInteractPrompt,
+  inferAvatarEmoteFromCommand,
   lerpAngleShortestRad,
   TacsimStage3D,
 } from "./stage3d";
@@ -8106,5 +8107,61 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rigFocus).toBeTruthy();
     expect(rigFocus.textContent).toContain("Rig #");
     quarry.unmount();
+  });
+
+  it("Wave 198: infers expressive avatar emotes from chat/pose/terminal commands and articulates Wave, Salute, Talk, and active Seated Helm posture", () => {
+    expect(inferAvatarEmoteFromCommand("say Hello everyone")).toBe("wave");
+    expect(inferAvatarEmoteFromCommand('"Course laid in for Stickney.')).toBe("talk");
+    expect(inferAvatarEmoteFromCommand("pose salutes smartly.")).toBe("salute");
+    expect(inferAvatarEmoteFromCommand(":waves across the deck.")).toBe("wave");
+    expect(inferAvatarEmoteFromCommand("+ship/plan stickney")).toBe("interact");
+    expect(inferAvatarEmoteFromCommand("look")).toBe("none");
+
+    const rig = createArticulatedSuitRig(0x38bdf8, 0x7dd3fc);
+
+    // Wave raises right arm overhead
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0.5,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      emote: "wave",
+      emoteBlend: 1,
+      emotePhase: 0.2,
+    });
+    expect(rig.rightArm.rotation.x).toBeLessThan(-1.5);
+    expect(rig.head.rotation.z).toBeGreaterThan(0.05);
+
+    // Salute sharply flexes right elbow toward temple
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0.5,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      emote: "salute",
+      emoteBlend: 1,
+      emotePhase: 0.5,
+    });
+    expect(rig.rightElbow.rotation.x).toBeLessThan(-1.4);
+
+    // Active seated helm lowers hips, bends legs/knees, and sweeps head across instruments
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0.2,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      seated: true,
+      seatedConsolePhase: 1.5,
+    });
+    expect(rig.hips.position.y).toBeCloseTo(rig.hipsRestY - 0.28, 3);
+    expect(rig.leftLeg.rotation.x).toBeLessThan(-1.2);
+    expect(rig.leftKnee.rotation.x).toBeGreaterThan(1.2);
+    expect(Math.abs(rig.head.rotation.y)).toBeGreaterThan(0.05);
   });
 });

@@ -202,6 +202,8 @@ namespace TacSim.Core
                 Player.VisualSpawner = Player.GetComponent<CharacterVisualSpawner>() ?? Player.gameObject.AddComponent<CharacterVisualSpawner>();
             if (!Player.VisualSpawner.HasActiveVisual)
                 Player.VisualSpawner.BuildPlayerVisual(AssetCatalog, PlayerAvatarPreset.StellarTrooperFemale);
+            if (StationWorld != null && Player != null)
+                StationWorld.PlayerTransform = Player.transform;
 
             if (CameraRig.ControlledCamera == null)
                 CameraRig.ControlledCamera = CameraRig.GetComponentInChildren<Camera>() ?? Camera.main;
@@ -2896,6 +2898,14 @@ namespace TacSim.Core
 
         private void OpenNpcConversationModal(WorldInteractable wi)
         {
+            Player?.TriggerEmote(CharacterEmoteKind.Wave, 1.8f);
+            if (StationWorld != null)
+            {
+                if (!string.IsNullOrEmpty(wi.actorId))
+                    StationWorld.TriggerActorEmote(wi.actorId, CharacterEmoteKind.Talk, 2.4f);
+                else if (!string.IsNullOrEmpty(wi.commandOrKey))
+                    StationWorld.TriggerActorEmote(wi.commandOrKey, CharacterEmoteKind.Talk, 2.4f);
+            }
             bool hasValidName = MushProtocol.TryValidateSafeKeywordOrName(wi.commandOrKey, out string name);
             string displayName = hasValidName ? name : (wi.commandOrKey ?? string.Empty);
             string safeName = MushProtocol.EscapeUnityRichText(displayName);
@@ -3537,6 +3547,7 @@ namespace TacSim.Core
         private void OpenServiceDeskModal(string deskKey)
         {
             Audio?.PlayUiClick();
+            Player?.TriggerEmote(CharacterEmoteKind.Interact, 1.5f);
             switch (deskKey)
             {
                 case "desk:coop":
@@ -3850,6 +3861,9 @@ namespace TacSim.Core
             {
                 FlushPendingRoomMovesBeforeAction();
                 _navWalker.Cancel();
+                var inferredEmote = CharacterVisualSpawner.InferEmoteFromCommand(cmd);
+                if (inferredEmote != CharacterEmoteKind.None)
+                    Player?.TriggerEmote(inferredEmote, inferredEmote == CharacterEmoteKind.Interact ? 1.5f : 2.1f);
                 _ws.SendLine(cmd);
             }
             else
@@ -4205,6 +4219,9 @@ namespace TacSim.Core
                 // while standing still); cancel pending queued navigation so HandleServerRoomView teleports the stationary avatar
                 // and stale queued hops never fire after an unrelated command!
                 _navWalker.Cancel();
+                var inferredEmote = CharacterVisualSpawner.InferEmoteFromCommand(cmd);
+                if (inferredEmote != CharacterEmoteKind.None)
+                    Player?.TriggerEmote(inferredEmote, inferredEmote == CharacterEmoteKind.Interact ? 1.5f : 2.1f);
                 _ws.SendLine(cmd);
             }
             else

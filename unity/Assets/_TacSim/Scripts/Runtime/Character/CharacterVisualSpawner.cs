@@ -6,6 +6,19 @@ using UnityEngine;
 namespace TacSim.Character
 {
     /// <summary>
+    /// Wave 198: Procedural expressive upper-body emote &amp; social gesture channels layered cleanly
+    /// over both Humanoid bones and the articulated fallback suit rig.
+    /// </summary>
+    public enum CharacterEmoteKind
+    {
+        None = 0,
+        Wave = 1,
+        Talk = 2,
+        Interact = 3,
+        Salute = 4
+    }
+
+    /// <summary>
     /// Instantiates Ida Faber character prefabs (Stellar Trooper / Cyberpunk Street Fighter for player,
     /// Techwear Girls / Stellar Girl Astra / Stellar Girl Celeste for station cast), sanitizes any
     /// vendor hair/shader issues for URP, and drives grounded procedural Humanoid locomotion over
@@ -70,6 +83,20 @@ namespace TacSim.Character
         private float _leftElbowFlexDeg;
         private float _rightElbowFlexDeg;
 
+        // Wave 198: Expressive upper-body social emotes & active seated helm console motion
+        private CharacterEmoteKind _activeEmote = CharacterEmoteKind.None;
+        private float _emoteElapsed;
+        private float _emoteDuration;
+        private float _emoteBlend;
+        private float _seatedConsolePhase;
+        private float _emoteRightArmPitchDeg;
+        private float _emoteRightArmRollDeg;
+        private float _emoteRightElbowFlexDeg;
+        private float _emoteLeftArmPitchDeg;
+        private float _emoteLeftElbowFlexDeg;
+        private float _emoteHeadPitchDeg;
+        private float _emoteHeadRollDeg;
+
         public float CurrentTurnBankDeg => _turnBankDeg;
         public float CurrentAccelPitchDeg => _accelPitchDeg;
         public float CurrentPelvisYawDeg => _pelvisYawDeg;
@@ -83,6 +110,13 @@ namespace TacSim.Character
         public float CurrentLeftElbowFlexDeg => _leftElbowFlexDeg;
         public float CurrentRightElbowFlexDeg => _rightElbowFlexDeg;
         public float CurrentIdleBreathPhase => _idleBreathPhase;
+        public CharacterEmoteKind ActiveEmote => _activeEmote;
+        public float CurrentEmoteBlend => _emoteBlend;
+        public float CurrentSeatedConsolePhase => _seatedConsolePhase;
+        public float CurrentEmoteRightArmPitchDeg => _emoteRightArmPitchDeg;
+        public float CurrentEmoteRightElbowFlexDeg => _emoteRightElbowFlexDeg;
+        public float CurrentEmoteHeadPitchDeg => _emoteHeadPitchDeg;
+        public float CurrentHeadLookYawDeg => _headLookYawDeg;
         public bool HasArticulatedFallbackRig =>
             _hipsFallback != null &&
             _torsoFallback != null &&
@@ -167,6 +201,58 @@ namespace TacSim.Character
             AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suit, accent);
         }
 
+        /// <summary>
+        /// Wave 198: Infers an expressive upper-body avatar emote from a player chat/pose/terminal command.
+        /// </summary>
+        public static CharacterEmoteKind InferEmoteFromCommand(string cmd)
+        {
+            if (string.IsNullOrWhiteSpace(cmd))
+                return CharacterEmoteKind.None;
+            string t = cmd.Trim();
+            string lower = t.ToLowerInvariant();
+            if (lower.StartsWith("say ", StringComparison.Ordinal) || t.StartsWith("\"", StringComparison.Ordinal))
+            {
+                if (lower.Contains("hello") || lower.Contains(" hi") || lower.Contains("\"hi") ||
+                    lower.Contains("hey") || lower.Contains("wave") || lower.Contains("o7"))
+                    return CharacterEmoteKind.Wave;
+                return CharacterEmoteKind.Talk;
+            }
+            if (lower.StartsWith("pose ", StringComparison.Ordinal) || t.StartsWith(":", StringComparison.Ordinal) || t.StartsWith(";", StringComparison.Ordinal))
+            {
+                if (lower.Contains("salut") || lower.Contains("o7"))
+                    return CharacterEmoteKind.Salute;
+                if (lower.Contains("wav") || lower.Contains("greets") || lower.Contains("beckon"))
+                    return CharacterEmoteKind.Wave;
+                if (lower.Contains("nod") || lower.Contains("talk") || lower.Contains("speak") || lower.Contains("point"))
+                    return CharacterEmoteKind.Talk;
+                return CharacterEmoteKind.Interact;
+            }
+            if (lower.StartsWith("+market/", StringComparison.Ordinal) ||
+                lower.StartsWith("+coop/", StringComparison.Ordinal) ||
+                lower.StartsWith("+ship/", StringComparison.Ordinal) ||
+                lower.StartsWith("sim ", StringComparison.Ordinal))
+                return CharacterEmoteKind.Interact;
+            return CharacterEmoteKind.None;
+        }
+
+        /// <summary>
+        /// Wave 198: Plays a timed procedural upper-body gesture (`Wave`, `Talk`, `Interact`, `Salute`)
+        /// smoothly blended over standing, walking, or seated posture.
+        /// </summary>
+        public void TriggerEmote(CharacterEmoteKind kind, float durationSec = 2.0f)
+        {
+            if (kind == CharacterEmoteKind.None)
+            {
+                _activeEmote = CharacterEmoteKind.None;
+                _emoteElapsed = 0f;
+                _emoteDuration = 0f;
+                return;
+            }
+            _activeEmote = kind;
+            _emoteElapsed = 0f;
+            _emoteDuration = Mathf.Clamp(durationSec, 0.45f, 5.0f);
+        }
+
         public void UpdateLocomotion(float planarSpeedMps, bool isSprinting, bool isSeated, float dt)
         {
             UpdateLocomotion(planarSpeedMps, isSprinting, isSeated, dt, 0f, 0f, 0f);
@@ -210,6 +296,42 @@ namespace TacSim.Character
             if (_idleBreathPhase > Mathf.PI * 200f)
                 _idleBreathPhase -= Mathf.PI * 200f;
 
+            if (isSeated)
+            {
+                _seatedConsolePhase += safeDt * 2.6f;
+                if (_seatedConsolePhase > Mathf.PI * 200f)
+                    _seatedConsolePhase -= Mathf.PI * 200f;
+            }
+
+            // Advance expressive emote envelope; sprinting smoothly cancels social gestures
+            if (_activeEmote != CharacterEmoteKind.None)
+            {
+                if (_sprintBlend > 0.35f)
+                {
+                    _activeEmote = CharacterEmoteKind.None;
+                    _emoteElapsed = 0f;
+                    _emoteDuration = 0f;
+                }
+                else
+                {
+                    _emoteElapsed += safeDt;
+                    if (_emoteElapsed >= _emoteDuration)
+                    {
+                        _activeEmote = CharacterEmoteKind.None;
+                        _emoteElapsed = 0f;
+                        _emoteDuration = 0f;
+                    }
+                }
+            }
+            float targetEmoteBlend = 0f;
+            if (_activeEmote != CharacterEmoteKind.None && _emoteDuration > 0.01f)
+            {
+                float fadeIn = Mathf.Clamp01(_emoteElapsed / 0.22f);
+                float fadeOut = Mathf.Clamp01((_emoteDuration - _emoteElapsed) / 0.30f);
+                targetEmoteBlend = Mathf.Min(fadeIn, fadeOut);
+            }
+            _emoteBlend = Mathf.MoveTowards(_emoteBlend, targetEmoteBlend, safeDt * 7.5f);
+
             if (!isSeated && planarSpeedMps > 0.08f)
             {
                 float cadenceRadPerSec = Mathf.Lerp(6.8f, 11.4f, _sprintBlend) * Mathf.Clamp(planarSpeedMps / 4.6f, 0.50f, 1.35f);
@@ -219,6 +341,7 @@ namespace TacSim.Character
             }
 
             EvaluateBiomechanicalPose();
+            EvaluateEmotePose();
 
             if (_animator != null && _animator.runtimeAnimatorController != null)
             {
@@ -266,6 +389,66 @@ namespace TacSim.Character
             _rightElbowFlexDeg = elbowBase + Mathf.Max(0f, armLag) * elbowSwing;
         }
 
+        private void EvaluateEmotePose()
+        {
+            float e = _emoteBlend;
+            if (e <= 0.001f || _activeEmote == CharacterEmoteKind.None)
+            {
+                _emoteRightArmPitchDeg = 0f;
+                _emoteRightArmRollDeg = 0f;
+                _emoteRightElbowFlexDeg = 0f;
+                _emoteLeftArmPitchDeg = 0f;
+                _emoteLeftElbowFlexDeg = 0f;
+                _emoteHeadPitchDeg = 0f;
+                _emoteHeadRollDeg = 0f;
+                return;
+            }
+
+            float p = _emoteElapsed;
+            switch (_activeEmote)
+            {
+                case CharacterEmoteKind.Wave:
+                    _emoteRightArmPitchDeg = (-118f + Mathf.Sin(p * 7.5f) * 8f) * e;
+                    _emoteRightArmRollDeg = (-28f + Mathf.Sin(p * 7.5f) * 16f) * e;
+                    _emoteRightElbowFlexDeg = (42f + Mathf.Sin(p * 7.5f - 0.5f) * 18f) * e;
+                    _emoteLeftArmPitchDeg = 0f;
+                    _emoteLeftElbowFlexDeg = 0f;
+                    _emoteHeadPitchDeg = -4f * e;
+                    _emoteHeadRollDeg = 6f * e;
+                    break;
+
+                case CharacterEmoteKind.Talk:
+                    _emoteRightArmPitchDeg = (-34f + Mathf.Sin(p * 5.2f) * 14f) * e;
+                    _emoteRightArmRollDeg = -8f * e;
+                    _emoteRightElbowFlexDeg = (46f + Mathf.Cos(p * 5.2f) * 16f) * e;
+                    _emoteLeftArmPitchDeg = (-28f + Mathf.Cos(p * 4.4f) * 12f) * e;
+                    _emoteLeftElbowFlexDeg = (40f + Mathf.Sin(p * 4.4f) * 14f) * e;
+                    _emoteHeadPitchDeg = (Mathf.Sin(p * 3.8f) * 6.5f) * e;
+                    _emoteHeadRollDeg = (Mathf.Sin(p * 2.1f) * 4.5f) * e;
+                    break;
+
+                case CharacterEmoteKind.Interact:
+                    _emoteRightArmPitchDeg = (-54f + Mathf.Sin(p * 6.0f) * 7f) * e;
+                    _emoteRightArmRollDeg = 6f * e;
+                    _emoteRightElbowFlexDeg = (32f + Mathf.Cos(p * 6.0f) * 10f) * e;
+                    _emoteLeftArmPitchDeg = (-18f) * e;
+                    _emoteLeftElbowFlexDeg = 22f * e;
+                    _emoteHeadPitchDeg = 7.5f * e;
+                    _emoteHeadRollDeg = 0f;
+                    break;
+
+                case CharacterEmoteKind.Salute:
+                    _emoteRightArmPitchDeg = -112f * e;
+                    _emoteRightArmRollDeg = -22f * e;
+                    _emoteRightElbowFlexDeg = 98f * e;
+                    _emoteLeftArmPitchDeg = 0f;
+                    _emoteLeftElbowFlexDeg = 0f;
+                    _emoteHeadPitchDeg = -3f * e;
+                    _emoteHeadRollDeg = 0f;
+                    break;
+            }
+        }
+
         private void ApplyFallbackArticulatedPose(float safeDt)
         {
             if (_leftLegFallback == null || _rightLegFallback == null)
@@ -275,24 +458,28 @@ namespace TacSim.Character
             if (_seatBlend > 0.05f)
             {
                 float b = _seatBlend;
+                float helmSweep = Mathf.Sin(_seatedConsolePhase * 0.45f) * 9.5f * b;
+                float helmLeftTap = Mathf.Sin(_seatedConsolePhase * 1.9f) * 4.5f * b;
+                float helmRightTap = Mathf.Cos(_seatedConsolePhase * 2.3f) * 4.5f * b;
+                float breathSeat = Mathf.Sin(_idleBreathPhase) * 1.2f * b;
                 if (_hipsFallback != null)
                 {
                     _hipsFallback.localPosition = _hipsFallbackRestPos + Vector3.down * (0.28f * b);
                     _hipsFallback.localRotation = Quaternion.Slerp(_hipsFallback.localRotation, Quaternion.identity, blend);
                 }
                 if (_torsoFallback != null)
-                    _torsoFallback.localRotation = Quaternion.Slerp(_torsoFallback.localRotation, Quaternion.Euler(4f * b, 0f, 0f), blend);
+                    _torsoFallback.localRotation = Quaternion.Slerp(_torsoFallback.localRotation, Quaternion.Euler((5.5f + breathSeat) * b, helmSweep * 0.25f, 0f), blend);
                 if (_headFallback != null)
-                    _headFallback.localRotation = Quaternion.Slerp(_headFallback.localRotation, Quaternion.Euler(0f, _headLookYawDeg, 0f), blend);
+                    _headFallback.localRotation = Quaternion.Slerp(_headFallback.localRotation, Quaternion.Euler(2.5f * b + _emoteHeadPitchDeg, _headLookYawDeg + helmSweep, _emoteHeadRollDeg), blend);
 
                 _leftLegFallback.localRotation = Quaternion.Euler(-78f * b, 0f, 0f);
                 _rightLegFallback.localRotation = Quaternion.Euler(-78f * b, 0f, 0f);
                 if (_leftKneeFallback != null) _leftKneeFallback.localRotation = Quaternion.Euler(78f * b, 0f, 0f);
                 if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(78f * b, 0f, 0f);
-                if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-34f * b, 0f, 4f * b);
-                if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-34f * b, 0f, -4f * b);
-                if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-38f * b, 0f, 0f);
-                if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-38f * b, 0f, 0f);
+                if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-34f * b + helmLeftTap + _emoteLeftArmPitchDeg, 0f, 4f * b);
+                if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-34f * b + helmRightTap + _emoteRightArmPitchDeg, 0f, -4f * b + _emoteRightArmRollDeg);
+                if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-38f * b - helmLeftTap * 1.4f - _emoteLeftElbowFlexDeg, 0f, 0f);
+                if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-38f * b - helmRightTap * 1.4f - _emoteRightElbowFlexDeg, 0f, 0f);
                 return;
             }
 
@@ -327,9 +514,9 @@ namespace TacSim.Character
             if (_headFallback != null)
             {
                 _headFallback.localRotation = Quaternion.Euler(
-                    -spineLean * 0.35f + breath * 0.5f * (1f - _locoBlend),
+                    -spineLean * 0.35f + breath * 0.5f * (1f - _locoBlend) + _emoteHeadPitchDeg,
                     _headStabilizeYawDeg,
-                    -_turnBankDeg * 0.35f);
+                    -_turnBankDeg * 0.35f + _emoteHeadRollDeg);
             }
 
             _leftLegFallback.localRotation = Quaternion.Euler(-s * hipAmp, 0f, 0f);
@@ -338,10 +525,11 @@ namespace TacSim.Character
             if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(_rightKneeFlexDeg, 0f, 0f);
 
             float armOut = 3.5f + 2.5f * _locoBlend;
-            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(s * armAmp, 0f, armOut);
-            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-s * armAmp, 0f, -armOut);
-            if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg - (4f * (1f - _locoBlend)), 0f, 0f);
-            if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg - (4f * (1f - _locoBlend)), 0f, 0f);
+            float eKeep = 1f - _emoteBlend * 0.85f;
+            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(s * armAmp * eKeep + _emoteLeftArmPitchDeg, 0f, armOut);
+            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-s * armAmp * eKeep + _emoteRightArmPitchDeg, 0f, -armOut + _emoteRightArmRollDeg);
+            if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg * eKeep - (4f * (1f - _locoBlend)) - _emoteLeftElbowFlexDeg, 0f, 0f);
+            if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg * eKeep - (4f * (1f - _locoBlend)) - _emoteRightElbowFlexDeg, 0f, 0f);
         }
 
         private void LateUpdate()
@@ -395,20 +583,30 @@ namespace TacSim.Character
                 _sampledIdleAnkle = true;
             }
 
-            // 2. Bridge Helm Seated Pose
+            // 2. Bridge Helm Seated Pose (Wave 198: Active Console Hand Motion & Instrument Scan)
             if (_seatBlend > 0.001f)
             {
                 if (!_hasAuthoredSitClip)
                 {
                     float b = _seatBlend;
+                    float helmSweep = Mathf.Sin(_seatedConsolePhase * 0.45f) * 9.0f * b;
+                    float helmLeftTap = Mathf.Sin(_seatedConsolePhase * 1.9f) * 4.0f * b;
+                    float helmRightTap = Mathf.Cos(_seatedConsolePhase * 2.3f) * 4.0f * b;
                     if (_leftUpperLeg != null) _leftUpperLeg.Rotate(pitchAxis, -75f * b, UnityEngine.Space.World);
                     if (_rightUpperLeg != null) _rightUpperLeg.Rotate(pitchAxis, -75f * b, UnityEngine.Space.World);
                     if (_leftLowerLeg != null) _leftLowerLeg.Rotate(pitchAxis, 75f * b, UnityEngine.Space.World);
                     if (_rightLowerLeg != null) _rightLowerLeg.Rotate(pitchAxis, 75f * b, UnityEngine.Space.World);
-                    if (_leftUpperArm != null) _leftUpperArm.Rotate(pitchAxis, -32f * b, UnityEngine.Space.World);
-                    if (_rightUpperArm != null) _rightUpperArm.Rotate(pitchAxis, -32f * b, UnityEngine.Space.World);
-                    if (_leftLowerArm != null) _leftLowerArm.Rotate(pitchAxis, -36f * b, UnityEngine.Space.World);
-                    if (_rightLowerArm != null) _rightLowerArm.Rotate(pitchAxis, -36f * b, UnityEngine.Space.World);
+                    if (_chest != null) _chest.Rotate(pitchAxis, (4.5f + Mathf.Sin(_idleBreathPhase) * 1.1f) * b, UnityEngine.Space.World);
+                    if (_head != null) _head.Rotate(Vector3.up, _headLookYawDeg + helmSweep, UnityEngine.Space.World);
+                    if (_leftUpperArm != null) _leftUpperArm.Rotate(pitchAxis, (-32f * b) + helmLeftTap + _emoteLeftArmPitchDeg, UnityEngine.Space.World);
+                    if (_rightUpperArm != null)
+                    {
+                        _rightUpperArm.Rotate(pitchAxis, (-32f * b) + helmRightTap + _emoteRightArmPitchDeg, UnityEngine.Space.World);
+                        if (Mathf.Abs(_emoteRightArmRollDeg) > 0.1f)
+                            _rightUpperArm.Rotate(transform.forward, _emoteRightArmRollDeg, UnityEngine.Space.World);
+                    }
+                    if (_leftLowerArm != null) _leftLowerArm.Rotate(pitchAxis, (-36f * b) - helmLeftTap * 1.3f - _emoteLeftElbowFlexDeg, UnityEngine.Space.World);
+                    if (_rightLowerArm != null) _rightLowerArm.Rotate(pitchAxis, (-36f * b) - helmRightTap * 1.3f - _emoteRightElbowFlexDeg, UnityEngine.Space.World);
                     if (_hips != null) _hips.position += Vector3.down * (0.34f * b);
                 }
                 return;
@@ -497,6 +695,30 @@ namespace TacSim.Character
                     _chest.Rotate(pitchAxis, -breath * 1.0f, UnityEngine.Space.World);
                 if (_head != null && Mathf.Abs(_headLookYawDeg) > 0.2f)
                     _head.Rotate(upAxis, _headLookYawDeg, UnityEngine.Space.World);
+            }
+
+            // Wave 198: Layer procedural upper-body expressive emotes over standing or walking Humanoid poses
+            if (_emoteBlend > 0.001f)
+            {
+                if (_rightUpperArm != null)
+                {
+                    _rightUpperArm.Rotate(pitchAxis, _emoteRightArmPitchDeg, UnityEngine.Space.World);
+                    if (Mathf.Abs(_emoteRightArmRollDeg) > 0.1f)
+                        _rightUpperArm.Rotate(forwardAxis, _emoteRightArmRollDeg, UnityEngine.Space.World);
+                }
+                if (_rightLowerArm != null && Mathf.Abs(_emoteRightElbowFlexDeg) > 0.1f)
+                    _rightLowerArm.Rotate(pitchAxis, -_emoteRightElbowFlexDeg, UnityEngine.Space.World);
+                if (_leftUpperArm != null && Mathf.Abs(_emoteLeftArmPitchDeg) > 0.1f)
+                    _leftUpperArm.Rotate(pitchAxis, _emoteLeftArmPitchDeg, UnityEngine.Space.World);
+                if (_leftLowerArm != null && Mathf.Abs(_emoteLeftElbowFlexDeg) > 0.1f)
+                    _leftLowerArm.Rotate(pitchAxis, -_emoteLeftElbowFlexDeg, UnityEngine.Space.World);
+                if (_head != null)
+                {
+                    if (Mathf.Abs(_emoteHeadPitchDeg) > 0.1f)
+                        _head.Rotate(pitchAxis, _emoteHeadPitchDeg, UnityEngine.Space.World);
+                    if (Mathf.Abs(_emoteHeadRollDeg) > 0.1f)
+                        _head.Rotate(forwardAxis, _emoteHeadRollDeg, UnityEngine.Space.World);
+                }
             }
 
             // Plant lowest boot sole cleanly on the floor (`y = transform.position.y`) both at idle and during stride!

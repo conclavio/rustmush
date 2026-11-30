@@ -75,6 +75,15 @@ namespace TacSim.Character
         }
 
         /// <summary>
+        /// Wave 198: Triggers an expressive upper-body emote (`Wave`, `Talk`, `Interact`, `Salute`)
+        /// on the player's articulated avatar rig.
+        /// </summary>
+        public void TriggerEmote(CharacterEmoteKind kind, float durationSec = 2.0f)
+        {
+            VisualSpawner?.TriggerEmote(kind, durationSec);
+        }
+
+        /// <summary>
         /// WoW/EQ left-click semantics: single-click selects any avatar/NPC/console up to 28m
         /// into the Target Unit Frame + 3D ground ring; double-clicking an already-selected
         /// target within reach triggers interaction directly.

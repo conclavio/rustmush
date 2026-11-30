@@ -5073,6 +5073,7 @@ impl TuiApp {
             StickyMode::Emit => format!("@emit {line}"),
             StickyMode::Ooc => format!("ooc {line}"),
         };
+        self.port_walk.observe_player_command(&out, Instant::now());
         r.push_submit(out);
     }
 
