@@ -910,7 +910,7 @@ pub fn tournaments_json(w: &World, looker: ObjId) -> serde_json::Value {
             let pb = board.and_then(|b| b.personal_best(drill.id, looker));
             let top: Vec<serde_json::Value> = rows
                 .iter()
-                .take(5)
+                .take(10)
                 .enumerate()
                 .map(|(idx, row)| {
                     serde_json::json!({
@@ -920,6 +920,10 @@ pub fn tournaments_json(w: &World, looker: ObjId) -> serde_json::Value {
                         "ship_class": row.ship_class,
                         "score": row.score,
                         "elapsed_ms": row.elapsed_ms,
+                        "kills": row.kills,
+                        "hits": row.hits,
+                        "shots": row.shots,
+                        "integrity_pct": row.integrity_pct,
                         "outcome": row.outcome,
                         "digest": row.digest,
                         "relay_delay_s": row.relay_delay_s,
@@ -941,6 +945,111 @@ pub fn tournaments_json(w: &World, looker: ObjId) -> serde_json::Value {
         })
         .collect();
     serde_json::Value::Array(drills)
+}
+
+/// Enrich an `arena.cockpit` keyframe payload with live onboard ship simulator drill
+/// and voyage telemetry whenever `pilot` is seated in an Engineering combat pod.
+///
+/// Leaves OOC Simulator Center and IC field cockpit frames completely untouched.
+#[must_use]
+pub fn cockpit_payload(
+    w: &World,
+    pilot: ObjId,
+    mut payload: serde_json::Value,
+) -> serde_json::Value {
+    let Some(seat) = seated(w, pilot) else {
+        return payload;
+    };
+    let Some(bay) = w
+        .module_state::<crate::match_::MatchBook>()
+        .and_then(|book| book.ship_sims().bay(seat.hull))
+    else {
+        return payload;
+    };
+    let Some(obj) = payload.as_object_mut() else {
+        return payload;
+    };
+
+    let drill = bay.active_drill.and_then(find_drill);
+    let (relay_delay_s, _) = relay_status(w, seat.hull);
+    let docked = matches!(berth_of(w, seat.hull), Berth::Docked { .. });
+    let passage = crate::port::voyage::passage_summary_json(w, seat.hull);
+    let voyage_dest = passage
+        .as_ref()
+        .and_then(|p| p.get("destination"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let voyage_eta_s = passage
+        .as_ref()
+        .and_then(|p| p.get("eta_real_seconds"))
+        .and_then(serde_json::Value::as_u64);
+    let voyage_pct = passage
+        .as_ref()
+        .and_then(|p| p.get("progress_permille"))
+        .and_then(serde_json::Value::as_u64)
+        .map(|pm| (pm / 10).min(100));
+    let voyage_summary = passage
+        .as_ref()
+        .and_then(|p| p.get("summary"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+
+    let (my_best_rank, my_best_score) = drill
+        .and_then(|d| {
+            w.module_state::<TacsimStore>()
+                .and_then(|store| store.sim_tournament().personal_best(d.id, pilot))
+                .map(|(rank, row)| (Some(rank), Some(row.score)))
+        })
+        .unwrap_or((None, None));
+
+    obj.insert(
+        "ship_sim".to_owned(),
+        serde_json::json!({
+            "rig_name": bay.spec.rig_name,
+            "hull_name": bay.hull_name,
+            "ship_class": bay.ship_class,
+            "mode": bay.mode.as_str(),
+            "active_drill": drill.map(|d| d.id),
+            "drill_title": drill.map(|d| d.title),
+            "target_s": drill.map(|d| d.target_ms / 1_000),
+            "my_best_score": my_best_score,
+            "my_best_rank": my_best_rank,
+            "relay_delay_s": relay_delay_s,
+            "docked": docked,
+            "voyage_dest": voyage_dest,
+            "voyage_eta_s": voyage_eta_s,
+            "voyage_pct": voyage_pct,
+            "voyage_summary": voyage_summary,
+        }),
+    );
+    payload
+}
+
+/// Pipe a high-priority ship intercom notice directly into the cockpit feed of every
+/// crewmember currently seated inside `hull`'s Engineering simulator pods when the vessel
+/// arrives at port — without aborting or interrupting their active drill.
+pub fn notify_hull_arrived(ctx: &mut Ctx<'_>, hull: ObjId, docks_line: &str) {
+    let seated_pilots: Vec<ObjId> = ctx
+        .w
+        .module_state::<crate::match_::MatchBook>()
+        .map(|book| {
+            book.ship_sims()
+                .pilot_seats
+                .iter()
+                .filter(|(_, seat)| seat.hull == hull)
+                .map(|(pilot, _)| *pilot)
+                .collect()
+        })
+        .unwrap_or_default();
+    if seated_pilots.is_empty() {
+        return;
+    }
+    let msg = format!(
+        "[SHIP INTERCOM] {docks_line} Type `EXIT` when ready to climb out of your simulator pod and step ashore."
+    );
+    for pilot in seated_pilots {
+        ctx.out.sys_to_actor(pilot, NOTICE_CATEGORY, msg.clone());
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2608,5 +2717,130 @@ mod tests {
 
         assert_eq!(book.bay(ObjId(100)).map(|b| b.ai_side_size), Some(2));
         assert_eq!(book.bay(ObjId(200)).map(|b| b.ai_side_size), Some(1));
+    }
+
+    #[test]
+    fn cockpit_payload_enriches_seated_ship_sim_pilot_and_leaves_others_untouched() {
+        let mut tw = mush_testkit::TestWorld::new();
+        let pilot = ObjId(42);
+        let hull = ObjId(100);
+        let eng_room = ObjId(105);
+
+        let mut book = crate::match_::MatchBook::default();
+        let match_id = book.ship_sims_mut().mint_match_id();
+        let spec = ShipSimSpec::for_unit("tacsim.unit.dray");
+        let bay = ensure_bay(
+            book.ship_sims_mut(),
+            hull,
+            "Phoenix".to_owned(),
+            "Dray".to_owned(),
+            spec,
+            eng_room,
+        );
+        bay.active_drill = Some("gunnery");
+        bay.state = MatchState::Running;
+        bay.match_id = Some(match_id);
+        let virtual_unit = ShipSimBook::virtual_unit_id(match_id, 0);
+        book.ship_sims_mut().pilot_seats.insert(
+            pilot,
+            VirtualSimSeat {
+                hull,
+                match_id,
+                unit: virtual_unit,
+                team: PartyId::RED,
+                engineering_room: eng_room,
+            },
+        );
+        tw.world_mut().module_state_insert(book);
+
+        let base = serde_json::json!({ "match_id": match_id.0, "t_ms": 42_000 });
+        let enriched = cockpit_payload(tw.world(), pilot, base.clone());
+        let ship_sim = enriched
+            .get("ship_sim")
+            .expect("ship_sim enrichment present");
+        assert_eq!(
+            ship_sim.get("rig_name").and_then(|v| v.as_str()),
+            Some("Stickney Commercial Defense Rig")
+        );
+        assert_eq!(
+            ship_sim.get("hull_name").and_then(|v| v.as_str()),
+            Some("Phoenix")
+        );
+        assert_eq!(
+            ship_sim.get("active_drill").and_then(|v| v.as_str()),
+            Some("gunnery")
+        );
+        assert_eq!(
+            ship_sim.get("drill_title").and_then(|v| v.as_str()),
+            Some("Belt Gunnery Qualification")
+        );
+        assert_eq!(ship_sim.get("target_s").and_then(|v| v.as_i64()), Some(180));
+
+        // Non-seated pilot gets untouched payload.
+        let untouched = cockpit_payload(tw.world(), ObjId(999), base);
+        assert!(untouched.get("ship_sim").is_none());
+    }
+
+    #[test]
+    fn notify_hull_arrived_sends_intercom_only_to_pilots_on_arriving_hull() {
+        let mut engine =
+            mush_core::Engine::new(mush_core::World::new_minimal(), mush_core::Registry::new());
+        let hull_a = ObjId(100);
+        let hull_b = ObjId(200);
+        let pilot_a = ObjId(11);
+        let pilot_b = ObjId(22);
+
+        let mut book = crate::match_::MatchBook::default();
+        let m_a = book.ship_sims_mut().mint_match_id();
+        let m_b = book.ship_sims_mut().mint_match_id();
+        book.ship_sims_mut().pilot_seats.insert(
+            pilot_a,
+            VirtualSimSeat {
+                hull: hull_a,
+                match_id: m_a,
+                unit: ShipSimBook::virtual_unit_id(m_a, 0),
+                team: PartyId::RED,
+                engineering_room: ObjId(105),
+            },
+        );
+        book.ship_sims_mut().pilot_seats.insert(
+            pilot_b,
+            VirtualSimSeat {
+                hull: hull_b,
+                match_id: m_b,
+                unit: ShipSimBook::virtual_unit_id(m_b, 0),
+                team: PartyId::RED,
+                engineering_room: ObjId(205),
+            },
+        );
+        engine.world.module_state_insert(book);
+
+        let mut out = mush_core::Outbox::new();
+        {
+            let mut ctx = Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: Default::default(),
+                args: Default::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(crate::store::NS.into()),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            notify_hull_arrived(&mut ctx, hull_a, "Phoenix docks at Stickney Yards.");
+        }
+        let delivered: Vec<(mush_core::Audience, String)> = out
+            .take()
+            .into_iter()
+            .filter_map(|(aud, ev)| match ev {
+                OutputEvent::Sys(text) => Some((aud, text.to_plain_text())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].0, mush_core::Audience::Actor(pilot_a));
+        assert!(delivered[0].1.contains("[SHIP INTERCOM]"));
+        assert!(delivered[0].1.contains("Stickney Yards"));
+        assert!(delivered[0].1.contains("EXIT"));
     }
 }

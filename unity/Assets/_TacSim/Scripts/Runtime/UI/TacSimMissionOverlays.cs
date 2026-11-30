@@ -208,6 +208,8 @@ namespace TacSim.UI
         private Text _arenaLobbyChassisSpecText;
         private Text _arenaLobbyLiveRosterText;
         private Text _arenaLobbyTournamentText;
+        private string _selectedTournamentFilter = string.Empty;
+        private readonly List<(string id, Image bg)> _tournamentFilterTabs = new List<(string id, Image bg)>();
         private Text _arenaLobbyReplayHintText;
         private GameObject _arenaLobbyReplayBox;
         private Button _arenaLobbyStartBtn;
@@ -237,6 +239,8 @@ namespace TacSim.UI
         // OOC Arena Active 3D Battlefield Cockpit HUD (with Pooled Contact Rows!)
         private GameObject _arenaBattleHudRoot;
         private Text _arenaScoreboardText;
+        private GameObject _arenaShipSimBannerPanel;
+        private Text _arenaShipSimBannerText;
         private Text _arenaBannerText;
         private Text _arenaOwnArmorText;
         private Text _arenaWeaponText;
@@ -1700,15 +1704,38 @@ namespace TacSim.UI
             CreateBtn(drillRow, "DRILL: BIPED DUEL (1v1)", new Color(0.28f, 0.44f, 0.28f), () => LaunchTournamentDrill("biped_duel"));
             CreateBtn(drillRow, "LEADERBOARD", new Color(0.24f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke("sim tournament"));
 
-            // Async Tournament Leaderboard Strip
-            var tourBox = CreatePanel(_arenaLobbyModal.transform, "AsyncTournamentBoardBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -158f), new Vector2(-20f, -108f), new Color(0.05f, 0.09f, 0.14f, 0.96f));
+            // Async Tournament Filterable Leaderboard Card (Wave 197)
+            _tournamentFilterTabs.Clear();
+            var tourBox = CreatePanel(_arenaLobbyModal.transform, "AsyncTournamentBoardBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -226f), new Vector2(-20f, -108f), new Color(0.05f, 0.09f, 0.14f, 0.96f));
             CreatePanel(tourBox.transform, "TourAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(1.0f, 0.76f, 0.24f, 0.95f));
-            _arenaLobbyTournamentText = CreateTxt(tourBox.transform, "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Launch any standardized drill above — deterministic ledger digests rank across all vessels.", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.94f, 1f));
+            var tabBar = CreatePanel(tourBox.transform, "TournamentFilterTabRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -30f), new Vector2(-10f, -4f), Color.clear);
+            var tabHlg = tabBar.AddComponent<HorizontalLayoutGroup>();
+            tabHlg.spacing = 6f;
+            tabHlg.childControlWidth = true;
+            tabHlg.childControlHeight = true;
+            tabHlg.childForceExpandWidth = true;
+            (string id, string label)[] tourTabs =
+            {
+                (string.Empty, "ALL LEADERS"),
+                ("gunnery", "GUNNERY"),
+                ("gauntlet", "GAUNTLET"),
+                ("ford_hold", "HOLD FORD"),
+                ("biped_duel", "BIPED DUEL")
+            };
+            for (int t = 0; t < tourTabs.Length; t++)
+            {
+                string filterId = tourTabs[t].id;
+                var tb = CreateBtn(tabBar.transform, tourTabs[t].label, new Color(0.14f, 0.22f, 0.34f), () => SelectTournamentLeaderboardFilter(filterId));
+                var tLbl = tb.GetComponentInChildren<Text>();
+                if (tLbl != null) tLbl.fontSize = 10;
+                _tournamentFilterTabs.Add((filterId, tb.GetComponent<Image>()));
+            }
+            _arenaLobbyTournamentText = CreateTxt(tourBox.transform, "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Launch any standardized drill above — deterministic ledger digests rank across all vessels.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _arenaLobbyTournamentText.supportRichText = true;
-            SetRect(_arenaLobbyTournamentText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+            SetRect(_arenaLobbyTournamentText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 6f), new Vector2(-10f, -34f));
 
             // Row 1: Claim Team Slot (`SIM TEAM red|blue`)
-            var teamRow = CreateRow(_arenaLobbyModal.transform, "TeamRow", -204f, -164f);
+            var teamRow = CreateRow(_arenaLobbyModal.transform, "TeamRow", -272f, -232f);
             var redBtn = CreateBtn(teamRow, "CLAIM RED TEAM SLOT (SIM TEAM RED)", new Color(0.68f, 0.18f, 0.18f), () =>
             {
                 if (_arena != null) _arena.SelectedLobbyTeam = "red";
@@ -1725,7 +1752,7 @@ namespace TacSim.UI
             _teamBtnImages.Add(blueBtn.GetComponent<Image>());
 
             // Row 2: Select Unit Chassis (`SIM UNIT <type>`)
-            var unitRow = CreateRow(_arenaLobbyModal.transform, "UnitRow", -252f, -210f);
+            var unitRow = CreateRow(_arenaLobbyModal.transform, "UnitRow", -320f, -278f);
             (string id, string label)[] units =
             {
                 ("line_tank", "Line Tank"),
@@ -1748,14 +1775,14 @@ namespace TacSim.UI
             }
 
             // Chassis Tactical Dossier Strip (authentic specs from crates/tacsim/content/units/*.json)
-            var specCard = CreatePanel(_arenaLobbyModal.transform, "LobbyChassisSpecCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -298f), new Vector2(-20f, -258f), new Color(0.05f, 0.10f, 0.16f, 0.96f));
+            var specCard = CreatePanel(_arenaLobbyModal.transform, "LobbyChassisSpecCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -366f), new Vector2(-20f, -326f), new Color(0.05f, 0.10f, 0.16f, 0.96f));
             CreatePanel(specCard.transform, "SpecAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.88f, 1.0f, 0.95f));
             _arenaLobbyChassisSpecText = CreateTxt(specCard.transform, ResolveChassisTacticalSpecs("line_tank"), 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.94f, 1f));
             _arenaLobbyChassisSpecText.supportRichText = true;
             SetRect(_arenaLobbyChassisSpecText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-10f, -2f));
 
             // Row 3: AI Wingman Fill (`SIM AI <n>`)
-            var aiRow = CreateRow(_arenaLobbyModal.transform, "AiFillRow", -346f, -304f);
+            var aiRow = CreateRow(_arenaLobbyModal.transform, "AiFillRow", -414f, -372f);
             (int count, string label)[] aiFills =
             {
                 (1, "SIM AI 1 (1v1)"),
@@ -1776,7 +1803,7 @@ namespace TacSim.UI
             }
 
             // Row 4: Match Rule (`SIM MODE skirmish|hold`)
-            var modeRow = CreateRow(_arenaLobbyModal.transform, "ModeRow", -392f, -352f);
+            var modeRow = CreateRow(_arenaLobbyModal.transform, "ModeRow", -460f, -420f);
             (string mode, string label)[] modes =
             {
                 ("skirmish", "SIM MODE SKIRMISH (ELIMINATION)"),
@@ -1795,7 +1822,7 @@ namespace TacSim.UI
             }
 
             // Row 4b: 1-Click Quick Match Presets (emits exact verified `sim ai <n>` + `sim mode <mode>` sequence)
-            var quickRow = CreateRow(_arenaLobbyModal.transform, "LobbyQuickPresetsRow", -432f, -398f);
+            var quickRow = CreateRow(_arenaLobbyModal.transform, "LobbyQuickPresetsRow", -500f, -466f);
             CreateBtn(quickRow, "QUICK: 1v1 DUEL", new Color(0.22f, 0.34f, 0.46f), () => ApplyLobbyQuickPreset(1, "skirmish"));
             CreateBtn(quickRow, "QUICK: 4v4 SKIRMISH", new Color(0.24f, 0.40f, 0.38f), () => ApplyLobbyQuickPreset(4, "skirmish"));
             CreateBtn(quickRow, "QUICK: 6v6 HOLD ZONE", new Color(0.46f, 0.32f, 0.14f), () => ApplyLobbyQuickPreset(6, "hold"));
@@ -1803,14 +1830,14 @@ namespace TacSim.UI
             // Live Centre / Bay Status, Ready Checklist & Claimed Slots Readout
             _arenaLobbySummaryText = CreateTxt(_arenaLobbyModal.transform, "", 12, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.86f, 0.94f, 1f));
             _arenaLobbySummaryText.supportRichText = true;
-            SetRect(_arenaLobbySummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -474f), new Vector2(-20f, -438f));
+            SetRect(_arenaLobbySummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -542f), new Vector2(-20f, -506f));
 
             _arenaLobbyLiveRosterText = CreateTxt(_arenaLobbyModal.transform, DefaultLobbyRosterHint, 12, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.68f, 0.90f, 0.84f));
             _arenaLobbyLiveRosterText.supportRichText = true;
-            SetRect(_arenaLobbyLiveRosterText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -520f), new Vector2(-20f, -476f));
+            SetRect(_arenaLobbyLiveRosterText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -588f), new Vector2(-20f, -544f));
 
             // Row 5: Start Boarding & Enter Pod Bays (adapts cleanly for Onboard Ship Engineering vs OOC Centre)
-            var startRow = CreateRow(_arenaLobbyModal.transform, "SimStartAndBayRow", -572f, -526f);
+            var startRow = CreateRow(_arenaLobbyModal.transform, "SimStartAndBayRow", -640f, -594f);
             _arenaLobbyStartBtn = CreateBtn(startRow, "OPEN PODS (SIM START)", new Color(0.16f, 0.54f, 0.36f), () =>
             {
                 if (_arena != null && _arena.IsShipSimBay)
@@ -1842,7 +1869,7 @@ namespace TacSim.UI
             }).gameObject;
 
             // Row 6: Centre / Bay Management, Match History & Return IC
-            var mgmtRow = CreateRow(_arenaLobbyModal.transform, "SimMgmtRow", -622f, -578f);
+            var mgmtRow = CreateRow(_arenaLobbyModal.transform, "SimMgmtRow", -690f, -646f);
             CreateBtn(mgmtRow, "SIM STATUS", new Color(0.16f, 0.28f, 0.40f), () => OnCommandRequested?.Invoke("sim status"));
             CreateBtn(mgmtRow, "MATCH HISTORY", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
             CreateBtn(mgmtRow, "SIM LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
@@ -1854,7 +1881,7 @@ namespace TacSim.UI
             }).gameObject;
 
             // Row 7: Pooled Quick-Launch 3D Match Replay Pills (populated from authoritative `SIM HISTORY` lines)
-            _arenaLobbyReplayBox = CreatePanel(_arenaLobbyModal.transform, "LobbyRecentReplaysBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -682f), new Vector2(-20f, -630f), new Color(0.05f, 0.08f, 0.13f, 0.94f));
+            _arenaLobbyReplayBox = CreatePanel(_arenaLobbyModal.transform, "LobbyRecentReplaysBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -750f), new Vector2(-20f, -698f), new Color(0.05f, 0.08f, 0.13f, 0.94f));
             var rLbl = CreateTxt(_arenaLobbyReplayBox.transform, "RECENT 3D REPLAYS:", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1.0f, 0.80f, 0.36f));
             SetRect(rLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(10f, 4f), new Vector2(148f, -4f));
 
@@ -1889,6 +1916,105 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(drillSlug)) return;
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
             OnCommandRequested?.Invoke($"sim drill {drillSlug}");
+        }
+
+        public string SelectedTournamentFilter => _selectedTournamentFilter;
+        public string TournamentLeaderboardSnapshot => _arenaLobbyTournamentText != null ? _arenaLobbyTournamentText.text : string.Empty;
+
+        public void SelectTournamentLeaderboardFilter(string drillId)
+        {
+            _selectedTournamentFilter = drillId ?? string.Empty;
+            RefreshTournamentLeaderboardDisplay();
+        }
+
+        private void RefreshTournamentLeaderboardDisplay()
+        {
+            for (int i = 0; i < _tournamentFilterTabs.Count; i++)
+            {
+                var tab = _tournamentFilterTabs[i];
+                if (tab.bg == null) continue;
+                bool active = string.Equals(tab.id, _selectedTournamentFilter, StringComparison.OrdinalIgnoreCase);
+                tab.bg.color = active
+                    ? new Color(0.54f, 0.38f, 0.10f, 0.98f)
+                    : new Color(0.12f, 0.18f, 0.28f, 0.92f);
+            }
+
+            if (_arenaLobbyTournamentText == null) return;
+            if (_arena == null || _arena.TournamentDrills == null || _arena.TournamentDrills.Count == 0)
+            {
+                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Click any drill button above to launch a deterministic solo run — verified ledger digests rank across all ships.";
+                return;
+            }
+
+            var sb = new System.Text.StringBuilder(512);
+            if (string.IsNullOrEmpty(_selectedTournamentFilter))
+            {
+                sb.Append("<color=#FFCC55><b>CO-OP ASYNC TOURNAMENT LEADERS</b></color> <color=#88AABB>(click a drill tab above for ranked entries)</color>");
+                for (int i = 0; i < _arena.TournamentDrills.Count; i++)
+                {
+                    var d = _arena.TournamentDrills[i];
+                    string dSlug = MushProtocol.EscapeUnityRichText((d.Id ?? string.Empty).ToUpperInvariant());
+                    string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(d.Title) ? dSlug : d.Title);
+                    sb.Append("\n");
+                    if (d.Leaderboard != null && d.Leaderboard.Count > 0)
+                    {
+                        var top = d.Leaderboard[0];
+                        string pName = MushProtocol.EscapeUnityRichText(top.PilotName ?? string.Empty);
+                        string hull = MushProtocol.EscapeUnityRichText(top.HullName ?? string.Empty);
+                        string timeStr = TacSimArenaReplayModel.FormatClockText(top.ElapsedMs);
+                        sb.Append($"<b>{dSlug}</b> ({title}): #1 {pName} <color=#88CCEE>({hull})</color> · <color=#77FFAA>{top.Score} pts</color> · {timeStr}");
+                    }
+                    else
+                    {
+                        sb.Append($"<b>{dSlug}</b> ({title}): <color=#88AABB>No verified runs yet — set the pace!</color>");
+                    }
+                    if (d.MyBestScore > 0)
+                        sb.Append($" <color=#FFE066>[Your PB #{d.MyBestRank}: {d.MyBestScore}]</color>");
+                }
+            }
+            else
+            {
+                TacSimTournamentDrill chosen = null;
+                for (int i = 0; i < _arena.TournamentDrills.Count; i++)
+                {
+                    if (string.Equals(_arena.TournamentDrills[i].Id, _selectedTournamentFilter, StringComparison.OrdinalIgnoreCase))
+                    {
+                        chosen = _arena.TournamentDrills[i];
+                        break;
+                    }
+                }
+                if (chosen == null)
+                {
+                    sb.Append("<color=#FFCC55><b>DRILL LEADERBOARD:</b></color> No telemetry yet for selected drill.");
+                }
+                else
+                {
+                    string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(chosen.Title) ? chosen.Id : chosen.Title);
+                    string parStr = chosen.TargetSeconds > 0 ? $" · PAR {TacSimArenaReplayModel.FormatClockText(chosen.TargetSeconds * 1000L)}" : string.Empty;
+                    string pbStr = chosen.MyBestScore > 0 ? $" · <color=#FFE066>YOUR PB #{chosen.MyBestRank} ({chosen.MyBestScore} pts)</color>" : string.Empty;
+                    sb.Append($"<color=#FFCC55><b>{title.ToUpperInvariant()}</b></color>{parStr}{pbStr}");
+                    if (chosen.Leaderboard == null || chosen.Leaderboard.Count == 0)
+                    {
+                        sb.Append("\n<color=#88AABB>No verified runs recorded yet. Launch this drill above to post the first cryptographic digest!</color>");
+                    }
+                    else
+                    {
+                        int rows = Math.Min(chosen.Leaderboard.Count, 4);
+                        for (int r = 0; r < rows; r++)
+                        {
+                            var row = chosen.Leaderboard[r];
+                            string pName = MushProtocol.EscapeUnityRichText(row.PilotName ?? string.Empty);
+                            string hull = MushProtocol.EscapeUnityRichText(row.HullName ?? string.Empty);
+                            string digest = MushProtocol.EscapeUnityRichText(row.Digest ?? string.Empty);
+                            string timeStr = TacSimArenaReplayModel.FormatClockText(row.ElapsedMs);
+                            string lagStr = row.RelayDelaySeconds > 0 ? $"+{row.RelayDelaySeconds}s lag" : "port LAN";
+                            string rankCol = row.Rank == 1 ? "#FFE066" : (row.Rank == 2 ? "#D8E6F2" : "#B8D0E4");
+                            sb.Append($"\n<color={rankCol}><b>#{row.Rank}</b> {pName}</color> ({hull}) · <color=#77FFAA>{row.Score} pts</color> · {timeStr} · {digest} · <color=#88AABB>{lagStr}</color>");
+                        }
+                    }
+                }
+            }
+            _arenaLobbyTournamentText.text = sb.ToString();
         }
 
         public bool IsArenaLobbyModalOpen => _arenaLobbyModal != null && _arenaLobbyModal.activeSelf;
@@ -2068,7 +2194,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _arenaLobbyRelayText.text = "OOC Simulator Centre terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
+                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
                 }
             }
             if (_arenaLobbyStartBtnLabel != null)
@@ -2080,37 +2206,7 @@ namespace TacSim.UI
             if (_arenaLobbyReturnIcBtn != null) _arenaLobbyReturnIcBtn.SetActive(!shipBay);
             if (_arenaLobbyReplayBox != null) _arenaLobbyReplayBox.SetActive(!shipBay);
 
-            if (_arenaLobbyTournamentText != null)
-            {
-                if (_arena.TournamentDrills != null && _arena.TournamentDrills.Count > 0)
-                {
-                    var sb = new System.Text.StringBuilder(256);
-                    sb.Append("<color=#FFCC55><b>CO-OP ASYNC TOURNAMENT LEADERS:</b></color> ");
-                    for (int i = 0; i < _arena.TournamentDrills.Count; i++)
-                    {
-                        var d = _arena.TournamentDrills[i];
-                        if (i > 0) sb.Append("  |  ");
-                        string dSlug = MushProtocol.EscapeUnityRichText((d.Id ?? string.Empty).ToUpperInvariant());
-                        if (d.Leaderboard != null && d.Leaderboard.Count > 0)
-                        {
-                            var top = d.Leaderboard[0];
-                            string pName = MushProtocol.EscapeUnityRichText(top.PilotName ?? string.Empty);
-                            sb.Append($"<b>{dSlug}</b>: {pName} <color=#77FFAA>{top.Score}</color>");
-                        }
-                        else
-                        {
-                            sb.Append($"<b>{dSlug}</b>: <color=#88AABB>open</color>");
-                        }
-                        if (d.MyBestScore > 0)
-                            sb.Append($" <color=#FFE066>(You #{d.MyBestRank}: {d.MyBestScore})</color>");
-                    }
-                    _arenaLobbyTournamentText.text = sb.ToString();
-                }
-                else
-                {
-                    _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Click any drill button above to launch a deterministic solo run — verified ledger digests rank across all ships.";
-                }
-            }
+            RefreshTournamentLeaderboardDisplay();
 
             int teamIdx = _arena.SelectedLobbyTeam.StartsWith("b", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             if (_teamBtnImages.Count >= 2)
@@ -2176,6 +2272,14 @@ namespace TacSim.UI
             _arenaScoreboardText = CreateTxt(scorePanel.transform, "", 16, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             _arenaScoreboardText.supportRichText = true;
             SetRect(_arenaScoreboardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-10f, 0f));
+
+            // Wave 197: Compact Onboard Ship Engineering Sim Drill & Live Transit Telemetry Banner
+            _arenaShipSimBannerPanel = CreatePanel(_arenaBattleHudRoot.transform, "OnboardShipSimDrillBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-370f, -154f), new Vector2(370f, -122f), new Color(0.03f, 0.09f, 0.14f, 0.94f));
+            CreatePanel(_arenaShipSimBannerPanel.transform, "ShipSimAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.88f, 1.0f, 0.95f));
+            _arenaShipSimBannerText = CreateTxt(_arenaShipSimBannerPanel.transform, "", 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.84f, 0.96f, 1f));
+            _arenaShipSimBannerText.supportRichText = true;
+            SetRect(_arenaShipSimBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+            _arenaShipSimBannerPanel.SetActive(false);
 
             _arenaBannerText = CreateTxt(_arenaBattleHudRoot.transform, "", 24, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.35f));
             _arenaBannerText.supportRichText = false;
@@ -2508,6 +2612,8 @@ namespace TacSim.UI
 
         public string ArenaOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public string ArenaScoreboardSnapshot => _arenaScoreboardText != null ? _arenaScoreboardText.text : string.Empty;
+        public bool IsShipSimDrillBannerVisible => _arenaShipSimBannerPanel != null && _arenaShipSimBannerPanel.activeSelf;
+        public string ShipSimDrillBannerSnapshot => _arenaShipSimBannerText != null ? _arenaShipSimBannerText.text : string.Empty;
 
         public void UpdateArenaOpticsButton(int zoomLevel)
         {
@@ -2520,6 +2626,17 @@ namespace TacSim.UI
                     ? new Color(0.14f, 0.56f, 0.68f, 0.98f)
                     : (lvl == 1 ? new Color(0.16f, 0.44f, 0.58f, 0.96f) : new Color(0.20f, 0.30f, 0.44f, 0.95f));
             }
+        }
+
+        private static string FormatCompactDuration(int totalSeconds)
+        {
+            int s = Mathf.Max(0, totalSeconds);
+            int h = s / 3600;
+            int m = (s % 3600) / 60;
+            int rem = s % 60;
+            if (h > 0) return $"{h}h {m:D2}m";
+            if (m > 0) return $"{m}m {rem:D2}s";
+            return $"{rem}s";
         }
 
         public void RefreshArenaHud()
@@ -2541,6 +2658,51 @@ namespace TacSim.UI
             _arenaScoreboardText.text =
                 $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}";
             _arenaBannerText.text = s.MatchBanner ?? string.Empty;
+
+            if (_arenaShipSimBannerPanel != null && _arenaShipSimBannerText != null)
+            {
+                _arenaShipSimBannerPanel.SetActive(s.IsShipSimPod);
+                if (s.IsShipSimPod)
+                {
+                    string safeHull = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(s.ShipSimHullName) ? "SHIP POD" : s.ShipSimHullName.ToUpperInvariant());
+                    string drillPart;
+                    if (!string.IsNullOrEmpty(s.ActiveDrillId))
+                    {
+                        string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(s.ActiveDrillTitle) ? s.ActiveDrillId.ToUpperInvariant() : s.ActiveDrillTitle);
+                        string elapsed = TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs);
+                        string par = s.DrillTargetSeconds > 0 ? $" / PAR {TacSimArenaReplayModel.FormatClockText(s.DrillTargetSeconds * 1000L)}" : string.Empty;
+                        string pb = s.DrillMyBestScore > 0 ? $" · <color=#FFE066>PB #{s.DrillMyBestRank} ({s.DrillMyBestScore})</color>" : string.Empty;
+                        drillPart = $"<color=#FFE066>DRILL: {title}</color> · {elapsed}{par}{pb}";
+                    }
+                    else
+                    {
+                        string modeWord = MushProtocol.EscapeUnityRichText((s.Mode ?? "skirmish").ToUpperInvariant());
+                        drillPart = $"<color=#77EECC>ONBOARD SIM · {safeHull}</color> ({modeWord})";
+                    }
+
+                    string transitPart;
+                    if (!s.ShipSimDocked && !string.IsNullOrEmpty(s.ShipSimVoyageDest))
+                    {
+                        string dest = MushProtocol.EscapeUnityRichText(s.ShipSimVoyageDest);
+                        string etaStr = s.ShipSimVoyageEtaSeconds > 0
+                            ? $" · ETA {FormatCompactDuration(s.ShipSimVoyageEtaSeconds)}"
+                            : string.Empty;
+                        string lagStr = s.ShipSimRelayDelaySeconds > 0 ? $" · +{s.ShipSimRelayDelaySeconds}s lag" : string.Empty;
+                        transitPart = $"<color=#66DDFF>TRANSIT → {dest} ({s.ShipSimVoyageProgressPct}%{etaStr}{lagStr})</color>";
+                    }
+                    else if (!s.ShipSimDocked)
+                    {
+                        string lagStr = s.ShipSimRelayDelaySeconds > 0 ? $" · +{s.ShipSimRelayDelaySeconds}s lag" : string.Empty;
+                        transitPart = $"<color=#66DDFF>{safeHull} UNDER WAY{lagStr}</color>";
+                    }
+                    else
+                    {
+                        transitPart = $"<color=#77FFAA>{safeHull} DOCKED · PORT RELAY LIVE</color>";
+                    }
+
+                    _arenaShipSimBannerText.text = $"{drillPart}   |   {transitPart}";
+                }
+            }
 
             string pCol = s.Party == "R" ? "#FF6655" : "#55AAFF";
             string pwrCol = s.Power == "online" ? "#55FF99" : "#FFAA55";

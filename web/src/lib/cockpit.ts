@@ -506,6 +506,28 @@ export interface CockpitFrame {
   /** **The rig panel** (doc 32 cut CF.4; Q-CF-49): a rig's quarry-screen line,
    * `null` on any other hull. */
   rig: string | null;
+  /** Wave 197: Onboard Ship Engineering Simulator drill & transit telemetry,
+   * present only while seated in a vessel's Engineering simulator pod. */
+  ship_sim?: CockpitShipSim | null;
+}
+
+/** Onboard Ship Engineering Simulator drill & voyage telemetry attached to `arena.cockpit`. */
+export interface CockpitShipSim {
+  rig_name: string;
+  hull_name: string;
+  ship_class: string | null;
+  mode: string | null;
+  active_drill: string | null;
+  drill_title: string | null;
+  target_s: number | null;
+  my_best_score: number | null;
+  my_best_rank: number | null;
+  relay_delay_s: number;
+  docked: boolean;
+  voyage_dest: string | null;
+  voyage_eta_s: number | null;
+  voyage_pct: number | null;
+  voyage_summary: string | null;
 }
 
 /** One campaign-layer mark: its absolute cell and the glyph the server chose. */
@@ -1123,6 +1145,32 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
       return cell !== null && glyph !== null ? [{ cell, glyph }] : [];
     }),
     rig: isObj(data.rig) ? optStr(data.rig.line, 160) : null,
+    ship_sim: Object.hasOwn(data, "ship_sim") ? decodeShipSim(data.ship_sim) : undefined,
+  };
+}
+
+/** Decode Wave 197 onboard ship simulator drill & transit telemetry; `null` when absent. */
+function decodeShipSim(raw: unknown): CockpitShipSim | null {
+  if (!isObj(raw)) return null;
+  const rig_name = clean(raw.rig_name, "", 96);
+  const hull_name = clean(raw.hull_name, "", 64);
+  if (!rig_name && !hull_name) return null;
+  return {
+    rig_name,
+    hull_name,
+    ship_class: optStr(raw.ship_class, 32),
+    mode: optStr(raw.mode, 24),
+    active_drill: optStr(raw.active_drill, 32),
+    drill_title: optStr(raw.drill_title, 96),
+    target_s: optInt(raw.target_s),
+    my_best_score: optInt(raw.my_best_score),
+    my_best_rank: optInt(raw.my_best_rank),
+    relay_delay_s: int(raw.relay_delay_s, 0),
+    docked: raw.docked === true,
+    voyage_dest: optStr(raw.voyage_dest, 64),
+    voyage_eta_s: optInt(raw.voyage_eta_s),
+    voyage_pct: optInt(raw.voyage_pct),
+    voyage_summary: optStr(raw.voyage_summary, 160),
   };
 }
 
