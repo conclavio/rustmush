@@ -7676,4 +7676,101 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave 189: mined ore destination payouts & Dray-P Vehicle Bay sandbox vitals, ore payout, and pad-return guard", async () => {
+    // 1. Canonical Ceres Freeport & Stickney Yards raw ore payout estimation
+    const orePayoutCeres = estimateDestinationCargoPayout("ceres", {
+      cargoKg: 6000,
+      cargoMaxKg: 100000,
+      cargoL: 6000,
+      cargoMaxL: 120000,
+      propellantKg: 40000,
+      propellantMaxKg: 80000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 4, unit: "t", massKg: 4000 },
+        { good: "tacsim:metal_ore", label: "Metal Ore", qty: 2, unit: "t", massKg: 2000 },
+      ],
+    });
+    expect(orePayoutCeres).toEqual({
+      destLabel: "Ceres Freeport",
+      totalTonnes: 6,
+      estGrossMinor: 34000,
+      itemSummary: "4t Carbon Ore + 2t Metal Ore",
+    });
+
+    const app = new GameApp();
+    app.tacsim.isAboardShip = true;
+    app.tacsim.ambient.docked = true;
+    app.tacsim.ambient.settledPad = false;
+    app.tacsim.ambient.port = "ceres";
+    app.tacsim.ambient.ownHullName = "Drift Kestrel";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#109",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 0,
+          tank_limit_kg: 80_000,
+          stores_days: 0,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.tacsim.activeModal = "rig";
+    const cmds: string[] = [];
+    const modals = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    // 2. Docked sandbox prospector with empty tank/stores -> amber Check Supplies + Step Ashore CTA
+    const cardLow = screen.getByLabelText("vehicle bay ship vitals and ore status");
+    expect(cardLow.classList.contains("warn")).toBe(true);
+    expect(cardLow.textContent).toContain("Check Supplies");
+    expect(cardLow.textContent).toContain("Fuel 0/80t · Stores 0d · Hold 0/100t");
+    expect(cardLow.textContent).toContain("Step Ashore (+ship/leave)");
+
+    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> Surface Pad Ready + payout + 1-click Return
+    app.tacsim.ambient.settledPad = true;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#109",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "commons",
+        stowage: {
+          cargo_kg: 6_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 45_000,
+          tank_limit_kg: 80_000,
+          stores_days: 12,
+          stores_limit_days: 120,
+          items: [
+            { good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 4 },
+            { good: "tacsim:metal_ore", label: "Metal Ore", qty: 2 },
+          ],
+        },
+      },
+    });
+    await tick();
+    const cardPad = screen.getByLabelText("vehicle bay ship vitals and ore status");
+    expect(cardPad.classList.contains("ready")).toBe(true);
+    expect(cardPad.textContent).toContain("Surface Pad Ready");
+    expect(cardPad.textContent).toContain("Fuel 45/80t · Stores 12d · Hold 6/100t");
+    expect(cardPad.textContent).toContain("4t Carbon Ore + 2t Metal Ore · Est. ~340cr at Ceres Freeport");
+    const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport/i });
+    await fireEvent.click(retBtn);
+    expect(cmds).toContain("+ship/plan ceres");
+
+    modals.unmount();
+  });
 });
