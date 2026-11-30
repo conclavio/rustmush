@@ -46,7 +46,10 @@
     computeRemainingFitUnits,
     computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
+    formatCorridorPlanCommand,
+    formatRealTransitDuration,
     getCorridorMarginHint,
+    supportsKirkwoodViaOption,
     type PortListingRow,
   } from "$lib/tacsim/trade";
 
@@ -66,6 +69,7 @@
   let haulFeeDraft = $state<number>(250);
   let workOrderIdDraft = $state<string>("1");
   let debtIdDraft = $state<string>("1");
+  let sailViaKirkwood = $state<boolean>(false);
 
   let lastAutoSailingPort = "";
 
@@ -555,6 +559,75 @@
     }
     return out;
   });
+
+  const routeTelemetryByPort = $derived.by(() => {
+    const routes = app.chart?.frame?.chart?.routes ?? [];
+    const haveFuelT = Math.floor(Math.max(0, st.propellantKg) / 1000);
+    const haveStoresD = Math.max(0, Math.floor(st.provisionsCrewDays));
+    const map = new Map<
+      string,
+      {
+        realEta: string;
+        icDays: string;
+        burnT: number;
+        crewDays: number;
+        legs: number;
+        lowFuel: boolean;
+        lowStores: boolean;
+        ready: boolean;
+      }
+    >();
+    for (const dest of CORRIDOR_DESTINATIONS) {
+      const target = dest.id.toLowerCase();
+      const matched = routes.find(
+        (r) =>
+          r.venue.toLowerCase() === target ||
+          r.body.toLowerCase() === target ||
+          r.to.toLowerCase().includes(target),
+      );
+      const passage = matched?.loaded ?? matched?.empty ?? null;
+      if (!passage || (passage.total_s <= 0 && passage.burn_t <= 0)) continue;
+      const burnT = Math.ceil(passage.burn_t);
+      const crewDays = Math.ceil(passage.crew_days);
+      const lowFuel = burnT > 0 && haveFuelT < burnT;
+      const lowStores = crewDays > 0 && haveStoresD < crewDays;
+      map.set(dest.id, {
+        realEta: formatRealTransitDuration(passage.total_s),
+        icDays: (passage.total_s / 86400).toFixed(1),
+        burnT,
+        crewDays,
+        legs: matched?.legs?.length ?? 1,
+        lowFuel,
+        lowStores,
+        ready: !lowFuel && !lowStores,
+      });
+    }
+    return map;
+  });
+
+  const selectedRouteAllowsKirkwood = $derived(
+    supportsKirkwoodViaOption(currentVenueId, app.tacsim.selectedDestination),
+  );
+  const effectiveSailViaKirkwood = $derived(selectedRouteAllowsKirkwood && sailViaKirkwood);
+  const selectedRouteTelemetry = $derived(
+    routeTelemetryByPort.get(app.tacsim.selectedDestination) ?? null,
+  );
+  const selectedPlanCmd = $derived(
+    formatCorridorPlanCommand(
+      "plan",
+      app.tacsim.selectedDestination,
+      effectiveSailViaKirkwood,
+      currentVenueId,
+    ),
+  );
+  const selectedUndockCmd = $derived(
+    formatCorridorPlanCommand(
+      "undock",
+      app.tacsim.selectedDestination,
+      effectiveSailViaKirkwood,
+      currentVenueId,
+    ),
+  );
 
   function resolveLotQty(row: PortListingRow): number {
     const preset = app.tacsim.selectedQtyPreset;
@@ -2114,28 +2187,103 @@
                   questDestPort?.portId === dest.id ||
                   (!questDestPort && questMining && !questMining.mineDone && dest.id === "commons")}
                 {@const isCurrentPort = currentVenueId === dest.id}
+                {@const rt = !isCurrentPort ? routeTelemetryByPort.get(dest.id) : null}
                 <button
                   type="button"
                   class="dest-card"
                   class:on={app.tacsim.selectedDestination === dest.id}
                   class:quest-match={isQuestDest}
                   class:here={isCurrentPort}
-                  onclick={() => (app.tacsim.selectedDestination = dest.id)}
+                  onclick={() => {
+                    app.tacsim.selectedDestination = dest.id;
+                    if (!supportsKirkwoodViaOption(currentVenueId, dest.id)) {
+                      sailViaKirkwood = false;
+                    }
+                  }}
                 >
                   <strong>
                     {#if isQuestDest}<span class="qtag">[QUEST]</span> {/if}{dest.label}{#if isCurrentPort} <span class="htag">[HERE]</span>{/if}
                   </strong>
                   <span>{dest.body}</span>
+                  {#if rt}
+                    <span class="dest-telemetry" class:ready={rt.ready} class:warn={!rt.ready}>
+                      {rt.realEta} · {rt.burnT}t · {rt.crewDays}d · {rt.ready ? "READY" : (rt.lowFuel ? "Low fuel" : "Low stores").toUpperCase()}
+                    </span>
+                  {/if}
                 </button>
               {/each}
             </div>
+            {#if selectedRouteAllowsKirkwood}
+              <div class="via-route-row" role="group" aria-label="corridor routing mode">
+                <span class="via-label">Corridor Route:</span>
+                <button
+                  type="button"
+                  class="via-pill"
+                  class:on={!effectiveSailViaKirkwood}
+                  aria-pressed={!effectiveSailViaKirkwood}
+                  onclick={() => (sailViaKirkwood = false)}
+                >
+                  Direct Torch (1 leg · faster)
+                </button>
+                <button
+                  type="button"
+                  class="via-pill"
+                  class:on={effectiveSailViaKirkwood}
+                  aria-pressed={effectiveSailViaKirkwood}
+                  onclick={() => (sailViaKirkwood = true)}
+                >
+                  Via Kirkwood Depot (2 legs · customs picket)
+                </button>
+              </div>
+            {/if}
+            {#if selectedRouteTelemetry}
+              <div
+                class="refit-check-strip"
+                class:ready={selectedRouteTelemetry.ready}
+                role="status"
+                aria-label="selected route preflight summary"
+              >
+                <span class="qtag">
+                  {selectedRouteTelemetry.ready ? "[ROUTE READY]" : "[CHECK SUPPLIES]"}
+                </span>
+                <span>
+                  {effectiveSailViaKirkwood ? "Via Kirkwood (2 legs)" : `Direct (${selectedRouteTelemetry.legs} leg)`} · {selectedRouteTelemetry.realEta} ({selectedRouteTelemetry.icDays}d IC)
+                </span>
+                <span class:ok={!selectedRouteTelemetry.lowFuel}>
+                  Fuel {Math.floor(Math.max(0, st.propellantKg) / 1000)}/{selectedRouteTelemetry.burnT}t
+                </span>
+                <span class:ok={!selectedRouteTelemetry.lowStores}>
+                  Stores {Math.max(0, Math.floor(st.provisionsCrewDays))}/{selectedRouteTelemetry.crewDays}d
+                </span>
+                {#if !selectedRouteTelemetry.ready}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => {
+                      app.tacsim.activeModal = "trade";
+                      onCmd("+market/list");
+                    }}
+                  >
+                    Open Exchange (Top Up)
+                  </button>
+                {/if}
+              </div>
+            {/if}
             <div class="act-row">
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => onCmd(`+ship/plan ${app.tacsim.selectedDestination}`)}
+                onclick={() =>
+                  onCmd(
+                    formatCorridorPlanCommand(
+                      "plan",
+                      app.tacsim.selectedDestination,
+                      effectiveSailViaKirkwood,
+                      currentVenueId,
+                    ),
+                  )}
               >
-                File Sailing Plan (+ship/plan {app.tacsim.selectedDestination})
+                File Sailing Plan ({selectedPlanCmd})
               </button>
               <button type="button" class="ghost" onclick={() => onCmd("+ship/orders")}>
                 Inspect Orders (+ship/orders)
@@ -2143,9 +2291,17 @@
               <button
                 type="button"
                 class="sellbtn"
-                onclick={() => onCmd(`+ship/undock ${app.tacsim.selectedDestination}`)}
+                onclick={() =>
+                  onCmd(
+                    formatCorridorPlanCommand(
+                      "undock",
+                      app.tacsim.selectedDestination,
+                      effectiveSailViaKirkwood,
+                      currentVenueId,
+                    ),
+                  )}
               >
-                Clear & Undock (+ship/undock {app.tacsim.selectedDestination})
+                Clear & Undock ({selectedUndockCmd})
               </button>
             </div>
           </div>
@@ -3372,6 +3528,59 @@
   .dest-card.on {
     background: #144262;
     border-color: #44b2f0;
+  }
+
+  .dest-card .dest-telemetry {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    margin-top: 0.1rem;
+  }
+
+  .dest-card .dest-telemetry.ready {
+    color: #7df2b8;
+  }
+
+  .dest-card .dest-telemetry.warn {
+    color: #fbbf24;
+  }
+
+  .via-route-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.4rem 0 0.55rem;
+    padding: 0.42rem 0.6rem;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 82%, #13283d);
+  }
+
+  .via-label {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--fg-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .via-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 0.25rem 0.55rem;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg-muted);
+    cursor: pointer;
+  }
+
+  .via-pill.on {
+    background: #144262;
+    border-color: #44b2f0;
+    color: #eaf7ff;
+    font-weight: 700;
   }
 
   .sim-roster {

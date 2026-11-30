@@ -55,10 +55,13 @@ import {
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
+  formatCorridorPlanCommand,
+  formatRealTransitDuration,
   getCorridorMarginHint,
   parseGoodsJson,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
+  supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
 } from "./trade";
 import {
@@ -5528,6 +5531,116 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(hud.textContent).toContain("Braking burn");
     expect(hud.textContent).toContain("72%");
+    deck.unmount();
+  });
+
+  it("Wave 170: Sailing Plan renders live sky.chart route cards, preflight summary, and Direct vs Via-Kirkwood selector", async () => {
+    // 1. Pure corridor command & real-time ETA helpers
+    expect(supportsKirkwoodViaOption("ceres", "stickney")).toBe(true);
+    expect(supportsKirkwoodViaOption("stickney", "ceres")).toBe(true);
+    expect(supportsKirkwoodViaOption("ceres", "luna")).toBe(false);
+    expect(formatCorridorPlanCommand("plan", "stickney", false, "ceres")).toBe("+ship/plan stickney");
+    expect(formatCorridorPlanCommand("plan", "stickney", true, "ceres")).toBe("+ship/plan stickney via=kirkwood");
+    expect(formatCorridorPlanCommand("undock", "stickney", true, "ceres")).toBe("+ship/undock stickney via=kirkwood");
+    expect(formatCorridorPlanCommand("plan", "luna", true, "ceres")).toBe("+ship/plan luna");
+    expect(formatRealTransitDuration(241_920)).toBe("~2h 48m real");
+    expect(formatRealTransitDuration(3_600)).toBe("~3m real");
+
+    // 2. Sailing Plan modal hydrated with live sky_chart.json renders per-card ETA/fuel/stores & Direct vs Via-Kirkwood toggle
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 101,
+      name: "Ceres Freeport — Exchange Hall",
+      desc: "Exchange desk.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "station",
+        port: "ceres",
+        room_entry: "room.c01_exchange",
+      },
+    } as unknown as RoomView);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      balance_text: "20000.00cr",
+      credits_minor: 2000000,
+      listings: [],
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100000,
+          tank_kg: 20000,
+          tank_limit_kg: 80000,
+          stores_days: 3,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    app.chart.applyKeyframe(realSkyChart);
+
+    const sent: string[] = [];
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.openModal("sailing");
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
+    await tick();
+
+    // Destination card displays live sky.chart real-time ETA, burn, stores, and LOW FUEL state
+    expect(document.body.textContent).toContain("~4h 08m real · 50t · 5d · LOW FUEL");
+    const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
+    expect(preflight.textContent).toContain("[CHECK SUPPLIES]");
+    expect(preflight.textContent).toContain("Fuel 20/50t");
+    expect(preflight.textContent).toContain("Stores 3/5d");
+
+    // Direct Torch default emits +ship/plan stickney & +ship/undock stickney
+    const routeGroup = screen.getByRole("group", { name: "corridor routing mode" });
+    expect(routeGroup.textContent).toContain("Direct Torch");
+    expect(routeGroup.textContent).toContain("Via Kirkwood Depot");
+    await fireEvent.click(screen.getByRole("button", { name: /File Sailing Plan \(\+ship\/plan stickney\)/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Clear & Undock \(\+ship\/undock stickney\)/i }));
+    expect(sent).toEqual(["+ship/plan stickney", "+ship/undock stickney"]);
+
+    // Switching to Via Kirkwood Depot appends via=kirkwood to both buttons
+    sent.length = 0;
+    await fireEvent.click(screen.getByRole("button", { name: /Via Kirkwood Depot/i }));
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /File Sailing Plan \(\+ship\/plan stickney via=kirkwood\)/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Clear & Undock \(\+ship\/undock stickney via=kirkwood\)/i }));
+    expect(sent).toEqual(["+ship/plan stickney via=kirkwood", "+ship/undock stickney via=kirkwood"]);
     deck.unmount();
   });
 });

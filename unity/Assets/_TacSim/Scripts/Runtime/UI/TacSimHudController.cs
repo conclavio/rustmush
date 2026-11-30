@@ -436,6 +436,9 @@ namespace TacSim.UI
         private RectTransform _sailingOrderRow1Rect;
         private RectTransform _sailingOrderRow2Rect;
         private RectTransform _sailingOutputViewportRect;
+        private Button _sailingViaToggleBtn;
+        private Text _sailingViaToggleLbl;
+        private Button _sailingUndockBtn;
         private Action _loadMoreAction;
         private string _lastListingsSignature;
 
@@ -457,6 +460,12 @@ namespace TacSim.UI
         }
         public bool IsSailingQuestBannerVisible => _sailingQuestBanner != null && _sailingQuestBanner.activeSelf;
         public string SailingQuestBannerText => _sailingQuestBannerText != null ? _sailingQuestBannerText.text : string.Empty;
+        public string SailingOutputSnapshot => _sailingPlanOutputText != null ? _sailingPlanOutputText.text : string.Empty;
+        public bool IsSailingViaToggleVisible => _sailingViaToggleBtn != null && _sailingViaToggleBtn.gameObject.activeSelf;
+        public string SailingViaToggleLabelSnapshot => _sailingViaToggleLbl != null ? _sailingViaToggleLbl.text : string.Empty;
+        public void ToggleSailingViaModeForTests() => ToggleSailingViaKirkwood();
+        public void TriggerSailingPlanForTests() => InvokeSailingCorridorCommand("+ship/plan");
+        public void TriggerSailingUndockForTests() => InvokeSailingCorridorCommand("+ship/undock");
         public string SailingPreflightSummarySnapshot { get; private set; } = string.Empty;
         public bool IsSailingExchangeJumpVisible => _sailingExchangeJumpBtn != null && _sailingExchangeJumpBtn.gameObject.activeSelf;
         public string SailingExchangeJumpLabelForTests => _sailingExchangeJumpBtnLbl != null ? _sailingExchangeJumpBtnLbl.text : string.Empty;
@@ -1604,13 +1613,13 @@ namespace TacSim.UI
             r1Hlg.spacing = 8f; r1Hlg.childControlWidth = true; r1Hlg.childControlHeight = true; r1Hlg.childForceExpandWidth = true;
 
             CreateButton(row1.transform, "Dry-Run +ship/plan", new Color(0.14f, 0.42f, 0.54f), () =>
-                OnCommandSubmitted?.Invoke($"+ship/plan {(_boundTradeState != null ? _boundTradeState.SelectedDestinationPort : "stickney")}"));
+                InvokeSailingCorridorCommand("+ship/plan"));
+            _sailingUndockBtn = CreateButton(row1.transform, "Clear & Undock", new Color(0.14f, 0.54f, 0.34f), () =>
+                InvokeSailingCorridorCommand("+ship/undock"));
             CreateButton(row1.transform, "+ Bunker Fuel (fill)", new Color(0.48f, 0.32f, 0.12f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order buy propellant fill"));
             CreateButton(row1.transform, "+ Provisions (fill)", new Color(0.32f, 0.26f, 0.48f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order buy provisions fill"));
-            CreateButton(row1.transform, "+ Buy Volatiles", new Color(0.14f, 0.44f, 0.36f), () =>
-                OnCommandSubmitted?.Invoke($"+ship/order buy volatiles {GetOrderTradeQty()}"));
             CreateButton(row1.transform, "+ Buy Metals", new Color(0.14f, 0.44f, 0.36f), () =>
                 OnCommandSubmitted?.Invoke($"+ship/order buy metals {GetOrderTradeQty()}"));
 
@@ -1619,12 +1628,15 @@ namespace TacSim.UI
             var r2Hlg = row2.AddComponent<HorizontalLayoutGroup>();
             r2Hlg.spacing = 8f; r2Hlg.childControlWidth = true; r2Hlg.childControlHeight = true; r2Hlg.childForceExpandWidth = true;
 
+            _sailingViaToggleBtn = CreateButton(row2.transform, "Route: Direct", new Color(0.16f, 0.36f, 0.52f), () => ToggleSailingViaKirkwood());
+            _sailingViaToggleLbl = _sailingViaToggleBtn.GetComponentInChildren<Text>();
+            _sailingViaToggleBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "+ Sell Volatiles (all)", new Color(0.46f, 0.34f, 0.14f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order sell volatiles all"));
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order sell structural_alloys all"));
             CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
-                OnCommandSubmitted?.Invoke($"+ship/order depart {(_boundTradeState != null ? _boundTradeState.SelectedDestinationPort : "stickney")}"));
+                InvokeSailingCorridorCommand("+ship/order depart"));
             CreateButton(row2.transform, "View +ship/orders", new Color(0.16f, 0.32f, 0.44f), () =>
                 OnCommandSubmitted?.Invoke("+ship/orders"));
             CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
@@ -3972,11 +3984,50 @@ namespace TacSim.UI
             return -1;
         }
 
+        private string ResolveCurrentOriginPortForSailing()
+        {
+            if (!string.IsNullOrEmpty(_boundTradeState?.ActiveVenue))
+                return _boundTradeState.ActiveVenue;
+            if (!string.IsNullOrEmpty(_boundTradeState?.AboardDockedPortHint))
+                return _boundTradeState.AboardDockedPortHint;
+            return SolarMap?.CurrentFrame?.Vantage?.Port ?? string.Empty;
+        }
+
+        private void ToggleSailingViaKirkwood()
+        {
+            if (_boundTradeState == null) return;
+            string origin = ResolveCurrentOriginPortForSailing();
+            if (!TacSimTradeAndShipState.SupportsKirkwoodViaOption(origin, _boundTradeState.SelectedDestinationPort))
+            {
+                _boundTradeState.PreferViaKirkwood = false;
+            }
+            else
+            {
+                _boundTradeState.PreferViaKirkwood = !_boundTradeState.PreferViaKirkwood;
+            }
+            RefreshSailingOutputBox();
+        }
+
+        private void InvokeSailingCorridorCommand(string verb)
+        {
+            string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                ? _boundTradeState.SelectedDestinationPort
+                : "stickney";
+            bool via = _boundTradeState != null && _boundTradeState.PreferViaKirkwood;
+            string origin = ResolveCurrentOriginPortForSailing();
+            OnCommandSubmitted?.Invoke(TacSimTradeAndShipState.FormatCorridorSailCommand(verb, dest, via, origin));
+        }
+
         private void SelectDestinationPort(int index, string portCode)
         {
             if (_boundTradeState != null)
+            {
                 _boundTradeState.SelectedDestinationPort = portCode;
+                if (!TacSimTradeAndShipState.SupportsKirkwoodViaOption(ResolveCurrentOriginPortForSailing(), portCode))
+                    _boundTradeState.PreferViaKirkwood = false;
+            }
             RefreshDestinationPortButtons(index);
+            RefreshSailingOutputBox();
         }
 
         private int ResolveCurrentVenuePortIndex()
@@ -5329,9 +5380,51 @@ namespace TacSim.UI
         private void RefreshSailingOutputBox()
         {
             if (_sailingPlanOutputText == null || _boundTradeState == null) return;
-            var sb = new StringBuilder(512);
-            string safeDest = MushProtocol.EscapeUnityRichText((_boundTradeState.SelectedDestinationPort ?? string.Empty).ToUpperInvariant());
-            sb.AppendFormat("<color=#66DDFF><b>SELECTED CORRIDOR DESTINATION:</b></color> {0}\n", safeDest);
+            string origin = ResolveCurrentOriginPortForSailing();
+            string destCode = string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                ? "stickney"
+                : _boundTradeState.SelectedDestinationPort.Trim();
+            bool allowsKirkwood = TacSimTradeAndShipState.SupportsKirkwoodViaOption(origin, destCode);
+            bool viaKirkwood = allowsKirkwood && _boundTradeState.PreferViaKirkwood;
+            if (!allowsKirkwood && _boundTradeState.PreferViaKirkwood)
+                _boundTradeState.PreferViaKirkwood = false;
+
+            if (_sailingViaToggleBtn != null)
+            {
+                _sailingViaToggleBtn.gameObject.SetActive(allowsKirkwood);
+                if (_sailingViaToggleLbl != null)
+                    _sailingViaToggleLbl.text = viaKirkwood ? "Route: Via Kirkwood" : "Route: Direct Torch";
+                var img = _sailingViaToggleBtn.GetComponent<Image>();
+                if (img != null)
+                    img.color = viaKirkwood ? new Color(0.50f, 0.36f, 0.12f) : new Color(0.16f, 0.38f, 0.54f);
+            }
+
+            var sb = new StringBuilder(640);
+            string safeDest = MushProtocol.EscapeUnityRichText(destCode.ToUpperInvariant());
+            string modeBadge = allowsKirkwood
+                ? (viaKirkwood ? "VIA KIRKWOOD DEPOT (2 legs · customs picket)" : "DIRECT TORCH (1 leg · faster)")
+                : "STANDARD CORRIDOR";
+            sb.AppendFormat("<color=#66DDFF><b>SELECTED CORRIDOR DESTINATION:</b></color> {0}  <color=#88CCEE>[{1}]</color>\n", safeDest, modeBadge);
+
+            var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+            var passage = route != null ? (route.Loaded ?? route.Empty) : null;
+            if (passage != null && (passage.TotalSeconds > 0.0 || passage.BurnTonnes > 0.0))
+            {
+                string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
+                double icDays = passage.TotalSeconds / 86400.0;
+                int needFuel = Mathf.CeilToInt((float)passage.BurnTonnes);
+                int needStores = Mathf.CeilToInt((float)passage.CrewDays);
+                bool fuelOk = needFuel <= 0 || _boundTradeState.TankTonnes >= needFuel;
+                bool storesOk = needStores <= 0 || _boundTradeState.StoresCrewDays >= needStores;
+                string fuelTag = fuelOk
+                    ? $"<color=#66EEAA>FUEL {_boundTradeState.TankTonnes}/{needFuel}t [OK]</color>"
+                    : $"<color=#FFAA44>FUEL {_boundTradeState.TankTonnes}/{needFuel}t [LOW +{needFuel - _boundTradeState.TankTonnes}t]</color>";
+                string storesTag = storesOk
+                    ? $"<color=#66EEAA>STORES {_boundTradeState.StoresCrewDays}/{needStores}d [OK]</color>"
+                    : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{needStores}d [LOW +{needStores - _boundTradeState.StoresCrewDays}d]</color>";
+                sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  {2}  ·  {3}\n",
+                    MushProtocol.EscapeUnityRichText(realEta), icDays, fuelTag, storesTag);
+            }
             if (_boundTradeState.SailingOrderLines.Count > 0)
             {
                 sb.AppendLine("<color=#88EEAA><b>QUEUED STANDING ORDERS:</b></color>");

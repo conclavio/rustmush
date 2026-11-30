@@ -100,6 +100,7 @@ namespace TacSim.World
         public int SelectedTradeQuantity { get; set; } = 10;
         public bool SelectedSellAll { get; set; }
         public string SelectedDestinationPort { get; set; } = "stickney";
+        public bool PreferViaKirkwood { get; set; }
 
         public string ActiveVenue { get; private set; } = string.Empty;
         public string AboardDockedPortHint { get; private set; } = string.Empty;
@@ -203,6 +204,50 @@ namespace TacSim.World
                 }
             }
             return string.Empty;
+        }
+
+        /// <summary>
+        /// Wave 170: True when planning between Ceres and Stickney, where players may choose
+        /// either the default Wave 168 direct torch corridor or the regulated Kirkwood Depot route.
+        /// </summary>
+        public static bool SupportsKirkwoodViaOption(string originPort, string destPort)
+        {
+            if (string.IsNullOrWhiteSpace(destPort)) return false;
+            string dest = destPort.Trim().ToLowerInvariant();
+            string origin = (originPort ?? string.Empty).Trim().ToLowerInvariant();
+            bool destStickney = dest == "stickney" || dest.Contains("stickney") || dest == "phobos";
+            bool destCeres = dest == "ceres" || dest.Contains("ceres") || dest.Contains("freeport");
+            if (string.IsNullOrEmpty(origin)) return destStickney || destCeres;
+            bool origCeres = origin == "ceres" || origin.Contains("ceres") || origin.Contains("freeport");
+            bool origStickney = origin == "stickney" || origin.Contains("stickney") || origin == "phobos";
+            return (origCeres && destStickney) || (origStickney && destCeres);
+        }
+
+        /// <summary>
+        /// Wave 170: Formats `+ship/plan`, `+ship/undock`, or `+ship/order depart` with optional
+        /// `via=kirkwood` when enabled for an eligible Ceres &lt;-&gt; Stickney corridor pair.
+        /// </summary>
+        public static string FormatCorridorSailCommand(string verb, string destPort, bool viaKirkwood, string originPort)
+        {
+            string cleanDest = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
+            string suffix = viaKirkwood && SupportsKirkwoodViaOption(originPort, cleanDest) ? " via=kirkwood" : string.Empty;
+            return $"{verb} {cleanDest}{suffix}";
+        }
+
+        /// <summary>
+        /// Wave 170: Formats IC transit seconds into compact wall-clock duration at the given IC ratio (default 24:1).
+        /// </summary>
+        public static string FormatRealTransitDuration(double icSeconds, double icRate = 24.0)
+        {
+            if (double.IsNaN(icSeconds) || icSeconds <= 0.0) return string.Empty;
+            double rate = icRate > 0.0 ? icRate : 24.0;
+            int realSec = Math.Max(60, (int)Math.Round(icSeconds / rate, MidpointRounding.AwayFromZero));
+            int totalMin = (int)Math.Round(realSec / 60.0, MidpointRounding.AwayFromZero);
+            int hours = totalMin / 60;
+            int mins = totalMin % 60;
+            if (hours <= 0) return $"~{Math.Max(1, mins)}m real";
+            if (mins == 0) return $"~{hours}h real";
+            return $"~{hours}h {mins:00}m real";
         }
 
         public long GetRemainingRealSeconds(float currentUnscaledTimeS)
