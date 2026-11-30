@@ -50,6 +50,7 @@ import {
 } from "./spatial";
 import {
   beginOneClickBuy,
+  classifyFlipBurnPhase,
   computeMaxFitQuantity,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
@@ -5356,6 +5357,177 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(sellLeftoverBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/sell 202=5"))).toBe(true);
+    deck.unmount();
+  });
+
+  it("Wave 169: brachistochrone flip-and-burn telemetry, 3D 180deg hull turnover, and 50% flip marker", async () => {
+    // 1. Pure phase classifier across departing -> accel -> flip -> brake -> approach
+    expect(classifyFlipBurnPhase(true, 0.05)).toMatchObject({
+      phase: "departing",
+      label: "Clearing station",
+      yawDeg: 0,
+    });
+    expect(classifyFlipBurnPhase(false, 0.25)).toMatchObject({
+      phase: "accel",
+      label: "Accel burn",
+      yawDeg: 0,
+    });
+    const midFlip = classifyFlipBurnPhase(false, 0.5);
+    expect(midFlip.phase).toBe("flip");
+    expect(midFlip.label).toBe("Flip turnover");
+    expect(midFlip.yawDeg).toBeCloseTo(90, 1);
+    expect(midFlip.plumeScale).toBeLessThan(0.35);
+    expect(classifyFlipBurnPhase(false, 0.72)).toMatchObject({
+      phase: "brake",
+      label: "Braking burn",
+      yawDeg: 180,
+    });
+    expect(classifyFlipBurnPhase(false, 0.94)).toMatchObject({
+      phase: "approach",
+      label: "Final approach",
+      yawDeg: 180,
+    });
+
+    // 2. TacsimStage3D rotates orbital exterior ship hull 0deg -> 90deg -> 180deg across flip turnover
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+    });
+    const baseAmbient = decodeTacsimRoomAmbient(null);
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 1,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.25 },
+    });
+    expect(stage.orbitalTransitPhase).toBe("accel");
+    expect(stage.orbitalShipYawDeg).toBe(0);
+
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 2,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5 },
+    });
+    expect(stage.orbitalTransitPhase).toBe("flip");
+    expect(stage.orbitalShipYawDeg).toBeCloseTo(90, 1);
+
+    stage.syncWorldState({
+      stationPack: ceres,
+      shipTemplate: dray,
+      isAboardShip: true,
+      serverStationRoomEntry: null,
+      serverShipCompartment: "bridge",
+      roomRevision: 3,
+      ambient: baseAmbient,
+      visibleActors: [],
+      actorSpeech: {},
+      actorComposing: {},
+      stowageCargoKg: 0,
+      holotankData: null,
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.72 },
+    });
+    expect(stage.orbitalTransitPhase).toBe("brake");
+    expect(stage.orbitalShipYawDeg).toBe(180);
+    stage.dispose();
+
+    // 3. TacsimSceneDeck Orbital Transit HUD displays flip-and-burn phase badges & 50% midpoint marker
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 771,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.setOrbitalCruiseView(true);
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          eta_ic_days: "1.4",
+          eta_real_seconds: 5040,
+          progress_permille: 500,
+          summary: "Under way to Stickney Yards",
+        },
+      },
+    });
+    app.tacsim.departureStartedAtMs = null;
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+    const hud = screen.getByRole("status", { name: "orbital transit view" });
+    expect(hud.textContent).toContain("Flip turnover");
+    expect(hud.textContent).toContain("50%");
+    expect(hud.querySelector('[aria-label="50% flip turnover midpoint"]')).not.toBeNull();
+
+    // Advance past midpoint into braking burn
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          eta_ic_days: "0.8",
+          eta_real_seconds: 2880,
+          progress_permille: 720,
+          summary: "Under way to Stickney Yards",
+        },
+      },
+    });
+    await tick();
+    expect(hud.textContent).toContain("Braking burn");
+    expect(hud.textContent).toContain("72%");
     deck.unmount();
   });
 });

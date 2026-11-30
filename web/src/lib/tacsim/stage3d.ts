@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { isTextField } from "../keys";
 import { GUIDED_TOUR_KEYS, guidedStepNumber } from "../stores/quests.svelte";
 import { tacsimAudio } from "./audio";
+import { classifyFlipBurnPhase, type OrbitalFlipBurnPhase } from "./trade";
 import {
   AMBER_RIG_RAMP,
   BLUE_TEAM_RAMP,
@@ -483,6 +484,8 @@ export class TacsimStage3D {
   private orbitalModeActive = false;
   private orbitalDepartureStartedAtMs: number | null = null;
   private orbitalProgress01 = 0;
+  private orbitalTransitPhaseState: OrbitalFlipBurnPhase = "accel";
+  private orbitalShipYawDegState = 0;
   private orbitalShipGroup: THREE.Group | null = null;
   private orbitalPlumeMesh: THREE.Mesh | null = null;
   private orbitalStationGroup: THREE.Group | null = null;
@@ -939,6 +942,19 @@ export class TacsimStage3D {
     this.orbitalProgress01 = Math.max(0, Math.min(1, orbitalMode?.progress01 ?? 0));
     if (wantOrbital && !this.orbitalStageBuilt) {
       this.buildOrbitalTransitStage();
+    }
+    if (wantOrbital) {
+      const elapsedDepSec =
+        this.orbitalDepartureStartedAtMs !== null
+          ? Math.max(0, (Date.now() - this.orbitalDepartureStartedAtMs) / 1000)
+          : 999;
+      const isDepartingNow = this.orbitalDepartureStartedAtMs !== null && elapsedDepSec < 10.5;
+      const flip = classifyFlipBurnPhase(isDepartingNow, this.orbitalProgress01);
+      this.orbitalTransitPhaseState = flip.phase;
+      this.orbitalShipYawDegState = flip.yawDeg;
+      if (this.orbitalShipGroup) {
+        this.orbitalShipGroup.rotation.y = (flip.yawDeg * Math.PI) / 180;
+      }
     }
     if (orbitalChanged) {
       this.scene.fog = wantOrbital ? null : this.interiorFog;
@@ -3241,6 +3257,16 @@ export class TacsimStage3D {
     }
   }
 
+  /** Current brachistochrone flip-and-burn phase while orbital transit mode is active (Wave 169). */
+  get orbitalTransitPhase(): OrbitalFlipBurnPhase {
+    return this.orbitalTransitPhaseState;
+  }
+
+  /** Current orbital exterior hull yaw in degrees (0 = accel burn prograde, 180 = braking burn retrograde). */
+  get orbitalShipYawDeg(): number {
+    return this.orbitalShipYawDegState;
+  }
+
   private stepOrbitalTransit(dt: number): void {
     this.orbitalClockSec += dt;
 
@@ -3248,7 +3274,10 @@ export class TacsimStage3D {
     const elapsedDepSec = depStart !== null ? Math.max(0, (Date.now() - depStart) / 1000) : 999;
     const isDeparting = depStart !== null && elapsedDepSec < 10.5;
     const depProg = isDeparting ? Math.min(1, elapsedDepSec / 10.5) : 1;
-    const isFinalApproach = !isDeparting && this.orbitalProgress01 >= 0.9;
+    const flip = classifyFlipBurnPhase(isDeparting, this.orbitalProgress01);
+    this.orbitalTransitPhaseState = flip.phase;
+    this.orbitalShipYawDegState = flip.yawDeg;
+    const isFinalApproach = flip.phase === "approach";
 
     if (this.orbitalStationGroup) {
       if (isDeparting) {
@@ -3286,6 +3315,7 @@ export class TacsimStage3D {
     }
 
     if (this.orbitalShipGroup) {
+      this.orbitalShipGroup.rotation.y = (flip.yawDeg * Math.PI) / 180;
       if (isDeparting) {
         const vib = (1 - depProg * 0.65) * 0.06;
         this.orbitalShipGroup.position.set(
@@ -3294,14 +3324,18 @@ export class TacsimStage3D {
           0,
         );
       } else {
-        const amp = isFinalApproach ? 0.12 : 0.24;
+        const amp = isFinalApproach ? 0.12 : flip.phase === "flip" ? 0.16 : 0.24;
         this.orbitalShipGroup.position.set(0, Math.sin(this.orbitalClockSec * 0.65) * amp, 0);
       }
     }
 
     if (this.orbitalPlumeMesh) {
-      const baseScale = isDeparting ? 1.28 + depProg * 0.22 : isFinalApproach ? 0.62 : 0.92;
-      const pulse = baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * 0.09;
+      const baseScale = isDeparting ? 1.28 + depProg * 0.22 : flip.plumeScale;
+      const pulseAmp = flip.phase === "flip" ? 0.03 : 0.09;
+      const pulse = Math.max(
+        0.12,
+        baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * pulseAmp,
+      );
       this.orbitalPlumeMesh.scale.set(pulse, pulse * (isDeparting ? 1.35 : 1.0), pulse);
     }
 

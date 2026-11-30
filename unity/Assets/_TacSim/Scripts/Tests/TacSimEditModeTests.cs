@@ -23680,5 +23680,97 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave169_FlipBurnTelemetryHullTurnoverAndHudMidpointMarker()
+        {
+            // 1. Pure brachistochrone flip-and-burn telemetry across all 5 flight phases
+            SpaceFlightController.ComputeFlipBurnTelemetry(true, 0.05f, out var depPhase, out float depYaw, out _);
+            Assert.AreEqual(OrbitalBurnPhase.Departing, depPhase);
+            Assert.AreEqual(0f, depYaw, 0.01f);
+
+            SpaceFlightController.ComputeFlipBurnTelemetry(false, 0.25f, out var accPhase, out float accYaw, out _);
+            Assert.AreEqual(OrbitalBurnPhase.AccelBurn, accPhase);
+            Assert.AreEqual(0f, accYaw, 0.01f);
+
+            SpaceFlightController.ComputeFlipBurnTelemetry(false, 0.50f, out var flipPhase, out float flipYaw, out float flipPlume);
+            Assert.AreEqual(OrbitalBurnPhase.FlipTurnover, flipPhase);
+            Assert.AreEqual(90f, flipYaw, 0.2f);
+            Assert.Less(flipPlume, 0.35f, "Torch plume must throttle down at exact 50% midpoint flip");
+
+            SpaceFlightController.ComputeFlipBurnTelemetry(false, 0.72f, out var brakePhase, out float brakeYaw, out _);
+            Assert.AreEqual(OrbitalBurnPhase.BrakingBurn, brakePhase);
+            Assert.AreEqual(180f, brakeYaw, 0.01f);
+
+            SpaceFlightController.ComputeFlipBurnTelemetry(false, 0.94f, out var appPhase, out float appYaw, out _);
+            Assert.AreEqual(OrbitalBurnPhase.FinalApproach, appPhase);
+            Assert.AreEqual(180f, appYaw, 0.01f);
+
+            var rootGo = new UnityEngine.GameObject("Wave169Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                // 2. SpaceFlightController rotates PlayerShipTransform 0 -> 90 -> 180 deg across accel -> flip -> brake
+                coord.SpaceStage.SetOrbitalTransitCruise(true, "Stickney Yards", 0.25f);
+                Assert.AreEqual(OrbitalBurnPhase.AccelBurn, coord.SpaceStage.CurrentOrbitalBurnPhase);
+                Assert.AreEqual(0f, coord.SpaceStage.CurrentOrbitalShipYawDeg, 0.1f);
+
+                coord.SpaceStage.SetOrbitalTransitCruise(true, "Stickney Yards", 0.50f);
+                Assert.AreEqual(OrbitalBurnPhase.FlipTurnover, coord.SpaceStage.CurrentOrbitalBurnPhase);
+                Assert.AreEqual(90f, coord.SpaceStage.CurrentOrbitalShipYawDeg, 0.2f);
+
+                coord.SpaceStage.SetOrbitalTransitCruise(true, "Stickney Yards", 0.72f);
+                Assert.AreEqual(OrbitalBurnPhase.BrakingBurn, coord.SpaceStage.CurrentOrbitalBurnPhase);
+                Assert.AreEqual(180f, coord.SpaceStage.CurrentOrbitalShipYawDeg, 0.1f);
+                if (coord.SpaceStage.PlayerShipTransform != null)
+                    Assert.AreEqual(180f, coord.SpaceStage.PlayerShipTransform.eulerAngles.y, 1.0f);
+
+                // 3. TacSimHudController transit bar exposes 50% FlipMidpointTick and live flip-burn phase tag
+                Assert.IsTrue(coord.Hud.HasHelmTransitFlipMarker);
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1,
+                            ""eta_ic_days"": ""1.4"",
+                            ""eta_real_seconds"": 5040,
+                            ""progress_permille"": 500,
+                            ""summary"": ""Under way to Stickney Yards""
+                        }
+                    }
+                }"));
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 0f);
+                StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#77"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1,
+                            ""eta_ic_days"": ""0.8"",
+                            ""eta_real_seconds"": 2880,
+                            ""progress_permille"": 720,
+                            ""summary"": ""Under way to Stickney Yards""
+                        }
+                    }
+                }"));
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 0f);
+                StringAssert.Contains("BRAKING BURN", coord.Hud.HelmPrimarySummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

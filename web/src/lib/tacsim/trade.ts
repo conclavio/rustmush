@@ -834,6 +834,81 @@ export function formatOneClickSellCommand(
   return `+market/sell ${listingId}=${Math.max(1, Math.trunc(quantity))}`;
 }
 
+export type OrbitalFlipBurnPhase = "departing" | "accel" | "flip" | "brake" | "approach";
+
+export interface OrbitalFlipBurnTelemetry {
+  phase: OrbitalFlipBurnPhase;
+  label: string;
+  shortTag: string;
+  /** Ship exterior yaw in degrees (0 = nose prograde, 180 = nose retrograde for braking burn). */
+  yawDeg: number;
+  /** Fusion drive plume intensity multiplier (throttled down through the 50% turnover flip). */
+  plumeScale: number;
+}
+
+/**
+ * Classifies a corridor voyage's brachistochrone flip-and-burn flight phase from normalized
+ * progress `[0, 1]` (Wave 169):
+ *   - `departing`: clearing station berth
+ *   - `accel` (`[0.00, 0.47)`): acceleration torch burn prograde (`0 deg` yaw)
+ *   - `flip` (`[0.47, 0.53)`): midpoint 180 deg turnover, torch throttled down
+ *   - `brake` (`[0.53, 0.90)`): deceleration torch burn retrograde (`180 deg` yaw)
+ *   - `approach` (`[0.90, 1.00]`): final braking approach to destination station (`180 deg` yaw)
+ */
+export function classifyFlipBurnPhase(
+  isDeparting: boolean,
+  progress01: number,
+): OrbitalFlipBurnTelemetry {
+  const p = Number.isFinite(progress01) ? Math.max(0, Math.min(1, progress01)) : 0;
+  if (isDeparting) {
+    return {
+      phase: "departing",
+      label: "Clearing station",
+      shortTag: "CLEARING BERTH",
+      yawDeg: 0,
+      plumeScale: 1.28,
+    };
+  }
+  if (p < 0.47) {
+    return {
+      phase: "accel",
+      label: "Accel burn",
+      shortTag: "ACCEL BURN",
+      yawDeg: 0,
+      plumeScale: 0.96,
+    };
+  }
+  if (p < 0.53) {
+    const t = (p - 0.47) / 0.06;
+    const smooth = t * t * (3 - 2 * t);
+    // Dip fusion plume cleanly at exact 50% midpoint turnover (t = 0.5).
+    const distFromMid = Math.abs(t - 0.5) * 2;
+    return {
+      phase: "flip",
+      label: "Flip turnover",
+      shortTag: "FLIP TURNOVER",
+      yawDeg: Math.round(smooth * 180 * 10) / 10,
+      plumeScale: 0.2 + distFromMid * 0.65,
+    };
+  }
+  if (p < 0.9) {
+    return {
+      phase: "brake",
+      label: "Braking burn",
+      shortTag: "BRAKING BURN",
+      yawDeg: 180,
+      plumeScale: 1.04,
+    };
+  }
+  return {
+    phase: "approach",
+    label: "Final approach",
+    shortTag: "FINAL APPROACH",
+    yawDeg: 180,
+    plumeScale: 0.58,
+  };
+}
+
 export function suggestUniqueHullName(seed = Date.now()): string {
   const prefixes = ["Drift", "Quiet", "Cinder", "Pale", "Copper", "Vesta", "Tether", "Iron"];
   const nouns = ["Lantern", "Kestrel", "Barge", "Moth", "Spindle", "Compass", "Anchor", "Cairn"];
