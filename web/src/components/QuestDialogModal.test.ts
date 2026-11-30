@@ -1312,4 +1312,91 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
     view.unmount();
   });
+
+  it("Wave 184: Quest Dialog and Log preflight evaluates live sky.chart fuel/stores burn, real ETA, and destination cargo payout", () => {
+    const quests = new QuestsStore();
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#18",
+      room_name: "Exchange Hall",
+      active: [
+        {
+          key: GUIDED_TOUR_KEYS[2],
+          title: "Metals Down the Corridor",
+          next_room_entry: "room.p07_receiving",
+          checkpoints: [
+            {
+              id: "deliver_metals",
+              title: "Buy 5t metals and deliver to Stickney Yards",
+              instructions: "Buy 5t metals then +ship/plan stickney and sell.",
+              checked: false,
+              live_ready: false,
+            },
+          ],
+        },
+      ],
+      available: [],
+      completed: [],
+    });
+
+    const chartFrame = {
+      chart: {
+        vantage: { body: "ceres", port: "ceres" },
+        routes: [
+          {
+            to: "Stickney Yards",
+            venue: "stickney",
+            body: "phobos",
+            loaded: { burn_t: 50, crew_days: 5, total_s: 356_451 },
+            empty: { burn_t: 45, crew_days: 5, total_s: 356_451 },
+          },
+        ],
+      },
+    };
+
+    const makeApp = (propellantKg: number, provisionsCrewDays: number) =>
+      ({
+        quests,
+        chart: { frame: chartFrame },
+        tacsim: {
+          trade: {
+            hullId: "#104",
+            stowage: {
+              cargoKg: 40_000,
+              propellantKg,
+              provisionsCrewDays,
+              cargoLines: [
+                { good: "metals", label: "Metals", qty: 30 },
+                { good: "water_ice", label: "Water Ice", qty: 10 },
+              ],
+            },
+          },
+        },
+        focusComposer: vi.fn(),
+      }) as unknown as GameApp;
+
+    // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] with deficits, real ETA, & cargo payout
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    const lowView = render(QuestDialogModal, { app: makeApp(10_000, 2), onCmd: vi.fn() });
+    const pfLow = screen.getByLabelText("quest sailing preflight");
+    expect(pfLow.classList.contains("ready")).toBe(false);
+    expect(pfLow.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfLow.textContent).toContain("✗ Propellant 10/50t (+40t)");
+    expect(pfLow.textContent).toContain("✗ Provisions 2/5d (+3d)");
+    expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    lowView.unmount();
+
+    // 2. Refueled to 55t & 10d -> emerald [PRE-FLIGHT OK] with 55/50t, 10/5d, real ETA, & Cargo ~9900cr
+    quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
+    const okView = render(QuestDialogModal, { app: makeApp(55_000, 10), onCmd: vi.fn() });
+    const pfOk = screen.getByLabelText("quest sailing preflight");
+    expect(pfOk.classList.contains("ready")).toBe(true);
+    expect(pfOk.textContent).toContain("[PRE-FLIGHT OK]");
+    expect(pfOk.textContent).toContain("✓ Propellant 55/50t");
+    expect(pfOk.textContent).toContain("✓ Provisions 10/5d");
+    expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    okView.unmount();
+  });
 });
