@@ -35,6 +35,10 @@
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
+  import {
+    estimateDestinationCargoPayout,
+    formatRealTransitDuration,
+  } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
 
@@ -167,11 +171,38 @@
 
   const orderedRouteItems = $derived.by(() => {
     if (!chart) return [];
-    const items = routes.map((line, i) => ({
-      line,
-      route: chart.routes[i],
-      isQuest: isQuestRoute(chart.routes[i]),
-    }));
+    const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
+    const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
+    const items = routes.map((line, i) => {
+      const r = chart.routes[i];
+      const passage = r?.loaded ?? r?.empty ?? null;
+      const realEta = passage && passage.total_s > 0 ? formatRealTransitDuration(passage.total_s) : "";
+      let supply: { ready: boolean; text: string } | null = null;
+      if (passage && haveFuelT !== null && haveStoresD !== null && (passage.burn_t > 0 || passage.crew_days > 0)) {
+        const needFuelT = Math.ceil(passage.burn_t);
+        const needStoresD = Math.ceil(passage.crew_days);
+        const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+        const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+        if (!lowFuel && !lowStores) {
+          supply = { ready: true, text: `Supplies OK (${haveFuelT}/${needFuelT}t)` };
+        } else {
+          const parts: string[] = [];
+          if (lowFuel) parts.push(`Fuel ${haveFuelT}/${needFuelT}t (+${needFuelT - haveFuelT}t)`);
+          if (lowStores) parts.push(`Stores ${haveStoresD}/${needStoresD}d (+${needStoresD - haveStoresD}d)`);
+          supply = { ready: false, text: parts.join(" · ") };
+        }
+      }
+      const cargoPayout =
+        r && liveStowage ? estimateDestinationCargoPayout(r.venue || r.to, liveStowage) : null;
+      return {
+        line,
+        route: r,
+        isQuest: isQuestRoute(r),
+        realEta,
+        supply,
+        cargoPayout,
+      };
+    });
     if (!questDest) return items;
     return [
       ...items.filter((item) => item.isQuest),
@@ -451,7 +482,7 @@
                   title={routePort ? `Prefill +ship/plan ${routePort}` : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
                 </button>
               </li>
             {/each}
@@ -682,5 +713,37 @@
     font-size: 0.78rem;
     font-weight: 700;
     cursor: pointer;
+  }
+  .passage-meta,
+  .passage-supply,
+  .passage-payout {
+    display: inline-block;
+    font-family: var(--mono, monospace);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.04rem 0.35rem;
+    border-radius: 4px;
+    margin-left: 0.25rem;
+    vertical-align: middle;
+  }
+  .passage-meta {
+    color: #93c5fd;
+    background: rgba(30, 58, 138, 0.35);
+    border: 1px solid rgba(96, 165, 250, 0.45);
+  }
+  .passage-supply.ok {
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.42);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+  }
+  .passage-supply.warn {
+    color: #fed7aa;
+    background: rgba(124, 45, 18, 0.45);
+    border: 1px solid rgba(251, 146, 60, 0.6);
+  }
+  .passage-payout {
+    color: #fde68a;
+    background: rgba(113, 63, 18, 0.42);
+    border: 1px solid rgba(250, 204, 21, 0.55);
   }
 </style>

@@ -620,4 +620,82 @@ describe("ChartScreen quest destination guidance", () => {
     expect(screen.queryByRole("button", { name: /Step Ashore to Restock/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Restock Provisions/i })).toBeNull();
   });
+
+  it("Wave 177: displays real wall-clock transit ETA, live supply readiness, and destination cargo payout on passage rows", () => {
+    const raw = skyChartFixture() as {
+      chart: {
+        routes: Array<{
+          to: string;
+          venue: string;
+          body: string;
+          loaded?: { total_s: number; burn_t: number; crew_days: number };
+        }>;
+      };
+    };
+    const stickney = raw.chart.routes.find(
+      (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
+    );
+    if (stickney?.loaded) {
+      stickney.loaded.total_s = 356_451;
+      stickney.loaded.burn_t = 50;
+      stickney.loaded.crew_days = 5;
+    }
+
+    const chart = new ChartStore();
+    chart.applyKeyframe(raw);
+    const quests = new QuestsStore();
+
+    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~9900cr
+    const lowStowage = {
+      cargoKg: 40_000,
+      cargoMaxKg: 100_000,
+      cargoL: 48_000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 2,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "metal concentrate", qty: 30, unit: "t", massKg: 30_000 },
+        { good: "volatiles", label: "water ice", qty: 10, unit: "t", massKg: 10_000 },
+      ],
+    };
+    const appLow = {
+      chart,
+      quests,
+      tacsim: {
+        selectedDestination: "stickney",
+        ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: lowStowage },
+        trade: { hullId: "#97", hullPort: "ceres", stowage: lowStowage },
+      },
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    const r1 = render(ChartScreen, { props: { app: appLow } });
+    const stickneyBtn1 = screen.getByRole("button", { name: /stickney/i });
+    expect(stickneyBtn1.textContent).toContain("~4h 08m real");
+    expect(stickneyBtn1.textContent).toContain("Fuel 20/50t (+30t)");
+    expect(stickneyBtn1.textContent).toContain("Stores 2/5d (+3d)");
+    expect(stickneyBtn1.textContent).toContain("Cargo ~9900cr");
+    r1.unmount();
+
+    // 2. Fueled (55/50t) & provisioned (10/5d) -> shows Supplies OK (55/50t)
+    const readyStowage = { ...lowStowage, propellantKg: 55_000, provisionsCrewDays: 10 };
+    const appReady = {
+      chart,
+      quests,
+      tacsim: {
+        selectedDestination: "stickney",
+        ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: readyStowage },
+        trade: { hullId: "#97", hullPort: "ceres", stowage: readyStowage },
+      },
+      focusComposer: vi.fn(),
+    } as unknown as GameApp;
+
+    render(ChartScreen, { props: { app: appReady } });
+    const stickneyBtn2 = screen.getByRole("button", { name: /stickney/i });
+    expect(stickneyBtn2.textContent).toContain("~4h 08m real");
+    expect(stickneyBtn2.textContent).toContain("Supplies OK (55/50t)");
+    expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
+  });
 });
