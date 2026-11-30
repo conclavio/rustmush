@@ -26,8 +26,7 @@ use tacsim::surface::black_box::{BlackBoxLine, EpochHost, Hangar, SealWord};
 
 use crate::voyage::{
     Rig, Roster, aboard_with_load, drain, fire, handles, journey, land, land_all,
-    no_refused_writes, port_map, reboot_with, said, store, ticket, to_ic, typed, undock,
-    undock_and_burn, voyage,
+    no_refused_writes, port_map, reboot_with, said, store, ticket, to_ic, typed, undock, voyage,
 };
 
 /// A hull's black box lines, decoded (the store's open tail); every entry decodes.
@@ -66,7 +65,12 @@ fn host(rig: &Rig, entry: &str) -> ObjId {
 fn launched_for_stickney() -> (Rig, ObjId, HullRow, i64, i64) {
     let (mut rig, pilot, row) = aboard_with_load(3_600, 53, 19);
     let hull = ObjId(row.hull);
-    let pending = undock_and_burn(&mut rig, pilot, hull);
+    let (out, queued) = super::voyage::undock(&mut rig, pilot, "+ship/undock stickney");
+    assert!(out.contains("Clearance filed for Stickney Yards"), "{out}");
+    let pending = voyage(&rig.tw, hull)
+        .and_then(|v| v.pending)
+        .expect("a filed passage");
+    land_all(&mut rig, &queued);
     let t = ticket(&mut rig.tw, hull, pending.seq).expect("the ticket");
     let (_, queued) = fire(&mut rig);
     assert!(

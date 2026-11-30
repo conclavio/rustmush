@@ -45,10 +45,39 @@ pub const SEEDED_PARTS: [(&str, &str, u64); 18] = [
     ("stickney_yards", "tacsim.part.plant.hauler_mk1", 6),
 ];
 
+/// **Wave 168's direct Ceres↔Stickney routes (lane v55): `ceres_stickney_direct` and
+/// `stickney_ceres_direct` taken out** of the entries and port route lists, so a strip chain
+/// rebuilds a lane before v55 (idempotent). The chain's head.
+pub fn strip_direct_ceres_stickney(doc: &mut Value) {
+    if let Some(entries) = doc.get_mut("entries").and_then(Value::as_object_mut) {
+        entries.remove("ceres_stickney_direct");
+        entries.remove("stickney_ceres_direct");
+        if let Some(routes) = entries
+            .get_mut("ceres_port")
+            .and_then(|e| e.get_mut("def"))
+            .and_then(|d| d.get_mut("routes"))
+            .and_then(|r| r.get_mut("stickney"))
+            .and_then(Value::as_array_mut)
+        {
+            routes.retain(|r| r.as_str() != Some("ceres_stickney_direct"));
+        }
+        if let Some(routes) = entries
+            .get_mut("stickney_port")
+            .and_then(|e| e.get_mut("def"))
+            .and_then(|d| d.get_mut("routes"))
+            .and_then(|r| r.get_mut("ceres"))
+            .and_then(Value::as_array_mut)
+        {
+            routes.retain(|r| r.as_str() != Some("stickney_ceres_direct"));
+        }
+    }
+}
+
 /// **Doc 50 cut OP.8's second Ceres hull (lane v54): VCC-03 taken out** of Ceres' hauling
 /// house, and the tank farm's drain back at v53's tonne an IC day (its faucet 50), so a strip chain
-/// rebuilds a lane before v54 (idempotent). The chain's head.
+/// rebuilds a lane before v54 (idempotent); lane v55's [`strip_direct_ceres_stickney`] first.
 pub fn strip_second_hull(doc: &mut Value) {
+    strip_direct_ceres_stickney(doc);
     set_farm_drain(doc, 1, 50);
     if let Some(hulls) = doc
         .get_mut("entries")

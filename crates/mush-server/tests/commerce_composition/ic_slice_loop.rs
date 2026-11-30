@@ -1499,7 +1499,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     );
     let (mut fuel, mut food) = (0_u64, 0_u64);
     for _ in 0..6 {
-        let plan = run(&mut rig, pilot, "+ship/plan stickney").await;
+        let plan = run(&mut rig, pilot, "+ship/plan stickney via=kirkwood").await;
         let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
         let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
         if tank >= burn && locker >= days {
@@ -1514,7 +1514,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
             food += days - locker;
         }
     }
-    let plan = run(&mut rig, pilot, "+ship/plan stickney").await;
+    let plan = run(&mut rig, pilot, "+ship/plan stickney via=kirkwood").await;
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
     assert_eq!((tank, locker), (fuel, food), "{plan}");
@@ -1647,7 +1647,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     // planner's own burn plus 1 t maneuvering reserve for the Kirkwood picket heave-to
     // (doc 18 §2 step 9's 41 t was the burn of a 42 t tank under the coast law; since doc 19
     // cut A.2 the flip law's fixed point is about 52 t), and the stores are 19 crew-days.
-    let plan = run(&mut rig, pilot, "+ship/plan stickney").await;
+    let plan = run(&mut rig, pilot, "+ship/plan stickney via=kirkwood").await;
     assert!(plan.starts_with("Plan for Stickney Yards"), "{plan}");
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     let (days, locker) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
@@ -1658,8 +1658,8 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     );
     assert_eq!(
         (days, locker),
-        (19, food),
-        "the flip law's 19 crew-days (doc 19 cut A.2; 22 under the coast law on lane v4): {plan}"
+        (5, food),
+        "the 1g torch flip law's 5 crew-days via Kirkwood (19 under 50mg flip on lane v54): {plan}"
     );
 
     // The undock, and IC9 T7: a fire while the burn is still queued in the engine
@@ -1667,7 +1667,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
     // launch — `launch_step`'s `Step::Deferred` (`ctx.authoritative_pending` true for
     // the pilot), never the lapse grace. The burn is left in the engine's slot
     // across the fire and drained only after it.
-    let filed = run(&mut rig, pilot, "+ship/undock stickney").await;
+    let filed = run(&mut rig, pilot, "+ship/undock stickney via=kirkwood").await;
     assert!(
         filed.contains("Clearance filed for Stickney Yards"),
         "{filed}"
@@ -1797,7 +1797,7 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
             .is_some(),
         "connected pilot in Crew Compartment still opens Kirkwood picket"
     );
-    let _ = run(&mut rig, pilot, "+helm/thrust 600 -1000 0 0").await;
+    let _ = run(&mut rig, pilot, "+helm/thrust 200 -1000 0 0").await;
     for _ in 0..6 {
         let _ = sweep(&mut rig, 1).await;
         let queued = drain_players(&mut rig).await;
@@ -3300,7 +3300,7 @@ async fn r5_real_dray_radio_freezes_forwards_and_recovers() {
 
     let row = enrol(&mut rig, pilot, "Radio Dray").await;
     let hull = ObjId(row.hull);
-    outfit(&mut rig, pilot).await;
+    outfit_for(&mut rig, pilot, "stickney via=kirkwood").await;
     let luna = rig
         .tw
         .world()
@@ -3333,8 +3333,8 @@ async fn r5_real_dray_radio_freezes_forwards_and_recovers() {
     run(&mut rig, GOD, "@relay/enable luna_ceres.luna").await;
     let ceres = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
     run(&mut rig, GOD, &format!("@teleport me={ceres}")).await;
-    set_rate(&mut rig, 3_600).await;
-    let out = run(&mut rig, pilot, "+ship/undock stickney").await;
+    set_rate(&mut rig, 300).await;
+    let out = run(&mut rig, pilot, "+ship/undock stickney via=kirkwood").await;
     assert!(out.contains("Clearance filed"), "{out}");
     for _ in 0..16 {
         fire_quietly(&mut rig).await;
@@ -3963,15 +3963,15 @@ async fn ic12_negative_checks_refuse_in_fiction_and_move_nothing() {
         ],
     )
     .await;
-    // One tonne short: 51 t aboard against the flip law's 52 t burn at that load (doc
-    // 19 cut A.2; the coast law's case was 39 t against 40).
-    let _ = buy(&mut rig, vex, fuel, 51).await;
+    // One tonne short: 40 t aboard against Wave 168's 1g direct-route 41 t burn at that load
+    // (doc 19 cut A.2's Kirkwood case was 51 t against 52; the coast law's was 39 t against 40).
+    let _ = buy(&mut rig, vex, fuel, 40).await;
     let plan = run(&mut rig, vex, "+ship/plan stickney").await;
     let (days, _) = plan_numbers(&plan, "Stores ", "(locker ").expect(&plan);
     let _ = buy(&mut rig, vex, food, days).await;
     let plan = run(&mut rig, vex, "+ship/plan stickney").await;
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
-    assert_eq!((burn, tank), (52, 51), "one tonne short: {plan}");
+    assert_eq!((burn, tank), (41, 40), "one tonne short: {plan}");
     let _ = sweep(&mut rig, 61).await;
     let _ = sweep(&mut rig, 61).await;
     walk_path(

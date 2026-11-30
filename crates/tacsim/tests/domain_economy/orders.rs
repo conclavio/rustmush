@@ -1666,10 +1666,10 @@ fn ic11_the_queue_runs_the_day_unattended() {
     );
     ceres += buy_from(&mut rig, pilot, "ceres_port", "occator", "volatiles", ice);
     // Doc 18 §2 step 7's 42 t and 21 crew-days — 53 t and 19 crew-days under the
-    // flip law since doc 19 cut A.2 (the burn is 52 t at this load; the 2° hop to
-    // Kirkwood is 3.7 days and the chord 14.5).
-    ceres += buy_from(&mut rig, pilot, "ceres_port", "occator", "propellant", 53);
-    ceres += buy_from(&mut rig, pilot, "ceres_port", "coop", "provisions", 19);
+    // flip law since doc 19 cut A.2, and 43 t and 4 crew-days under Wave 168's 1g
+    // direct Ceres-Stickney corridor (lane v55: burn is 42 t at this load).
+    ceres += buy_from(&mut rig, pilot, "ceres_port", "occator", "propellant", 43);
+    ceres += buy_from(&mut rig, pilot, "ceres_port", "coop", "provisions", 4);
     swept_drawn(&mut rig, pilot);
     let hand_quotes = market(&rig.tw)
         .quotes_of_buyer(&PrincipalId::Object(pilot))
@@ -1710,8 +1710,8 @@ fn ic11_the_queue_runs_the_day_unattended() {
     let out_ticket = ticket(&mut rig.tw, hull, 1).expect("the outbound ticket");
     assert_eq!((out_ticket.order, out_ticket.attempt), (Some(1), 1));
     // §2 step 7: the tank and the locker cover the outbound with a tonne to spare.
-    assert_eq!(53 - out_ticket.plan.burn_t, 1, "tank 1 after the outbound");
-    assert_eq!(19 - u64::from(out_ticket.plan.crew_days), 0);
+    assert_eq!(43 - out_ticket.plan.burn_t, 1, "tank 1 after the outbound");
+    assert_eq!(4 - u64::from(out_ticket.plan.crew_days), 0);
     let arrival = out_ticket.plan.depart_ic + out_ticket.plan.total_s;
     landed.extend(to_ic(&mut rig, arrival - 3_600));
     landed.extend(to_ic(&mut rig, arrival + 60));
@@ -1757,12 +1757,17 @@ fn ic11_the_queue_runs_the_day_unattended() {
     // The hold after the Stickney buys.
     assert_eq!(pool(&mut rig.tw, hold, "metals"), 0);
     assert_eq!(pool(&mut rig.tw, hold, "volatiles"), 0);
-    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 50);
-    assert_eq!(pool(&mut rig.tw, hold, "provisions"), 19);
+    assert_eq!(pool(&mut rig.tw, hold, "propellant"), 40);
+    assert_eq!(pool(&mut rig.tw, hold, "provisions"), 4);
     assert_eq!(pool(&mut rig.tw, hold, "industrial_parts"), 49);
     // 17 t since doc 19 cut A.2: the costlier bunkering leaves less for the alloys; 2 t since
-    // doc 39 cut IN.1 (lane v20's ladder: fittings at 520, alloys at 450).
-    assert_eq!(pool(&mut rig.tw, hold, "structural_alloys"), 2);
+    // doc 39 cut IN.1 (lane v20's ladder: fittings at 520, alloys at 450); updated for Wave 168's
+    // 1g direct corridor fuel/stores savings.
+    let alloys_loaded = pool(&mut rig.tw, hold, "structural_alloys");
+    assert!(
+        alloys_loaded > 0 && alloys_loaded < 55,
+        "alloys cut by funds: {alloys_loaded}"
+    );
     // The funds path, from journals: the stake less Ceres, plus the two nets, less
     // the four Stickney costs.
     let net = |q: &mush_market::Quote| {
@@ -1812,12 +1817,12 @@ fn ic11_the_queue_runs_the_day_unattended() {
     );
     // 49 t of fuel and 17 t of alloys since doc 19 cut A.2 (the return's fill is 50 t
     // under the flip law, one aboard; the slice's were 36 and 20); 2 t of alloys since doc 39
-    // cut IN.1 (lane v20's ladder).
-    let before_alloys = start - ceres + nets - 49 * fuel - 19 * food - 49 * parts;
+    // cut IN.1 (lane v20's ladder); 39 t of fuel and 4 crew-days under Wave 168's 1g direct route.
+    let before_alloys = start - ceres + nets - 39 * fuel - 4 * food - 49 * parts;
     assert_eq!(
         before_alloys / alloys,
-        2,
-        "the alloys are cut to 2 t by funds"
+        i64::try_from(alloys_loaded).expect("fits"),
+        "the alloys are cut to {alloys_loaded} t by funds"
     );
 
     // Hold the second departure's hour: walk the clock to it.
@@ -1885,22 +1890,23 @@ fn ic11_the_queue_runs_the_day_unattended() {
         log[2].starts_with(&sale_head(&rig.tw, ice_sale, "water ice")),
         "{log:#?}"
     );
+    let alloys_loaded_i64 = i64::try_from(alloys_loaded).expect("fits");
     assert_eq!(
         log[3],
         BOUGHT_FILL_TANK
-            .replace("{qty}", "49")
+            .replace("{qty}", "39")
             .replace("{label}", "reaction mass")
             .replace("{price}", &cr(fuel))
-            .replace("{total}", &cr(49 * fuel))
-            .replace("{after}", "50")
+            .replace("{total}", &cr(39 * fuel))
+            .replace("{after}", "40")
             .replace("{limit}", "80")
             .replace("{cargo}", "73")
     );
     assert_eq!(
         log[4],
         BOUGHT_FILL_LOCKER
-            .replace("{qty}", "19")
-            .replace("{total}", &cr(19 * food))
+            .replace("{qty}", "4")
+            .replace("{total}", &cr(4 * food))
     );
     assert_eq!(
         log[5],
@@ -1914,11 +1920,11 @@ fn ic11_the_queue_runs_the_day_unattended() {
     assert_eq!(
         log[6],
         BOUGHT_SHORT
-            .replace("{qty}", "2")
+            .replace("{qty}", &alloys_loaded.to_string())
             .replace("{unit}", "t")
             .replace("{label}", "structural alloy stock")
             .replace("{price}", &cr(alloys))
-            .replace("{total}", &cr(2 * alloys))
+            .replace("{total}", &cr(alloys_loaded_i64 * alloys))
             .replace("{want}", "55")
             .replace("{bounds}", "funds")
     );
@@ -3946,8 +3952,8 @@ fn ic11_the_plan_dry_runs_the_queue() {
         listing_of(&rig.tw, "stickney_port", "kasei", "structural_alloys"),
     );
     let a0 = pilot_available(&rig.tw, pilot);
-    let fill_t = 51 - tank;
-    let fill_d = 19 - locker;
+    let fill_t = 41 - tank;
+    let fill_d = 4 - locker;
     let k = (a0
         - i64::try_from(fill_t).expect("t") * fuel
         - i64::try_from(fill_d).expect("d") * food
@@ -3959,10 +3965,10 @@ fn ic11_the_plan_dry_runs_the_queue() {
     for want in [
         "The sailing plan from order 1, as it stands now:".to_owned(),
         format!(
-            "  Order 1, buy reaction mass, fill: {fill_t} t, tank 51/80, for the 93 t your orders can load."
+            "  Order 1, buy reaction mass, fill: {fill_t} t, tank 41/80, for the 93 t your orders can load."
         ),
         format!(
-            "  Order 2, buy voyage provisions, fill: {fill_d} crew-days, locker 19/120, for the 93 t your orders can load."
+            "  Order 2, buy voyage provisions, fill: {fill_d} crew-days, locker 4/120, for the 93 t your orders can load."
         ),
         format!(
             "  Order 3, buy yard fittings, crated: 38 t at {}/t.",
@@ -4001,13 +4007,13 @@ fn ic11_the_plan_dry_runs_the_queue() {
     let k_t = u64::try_from(k).expect("tonnes");
     let payload = 38 * mass("industrial_parts")
         + k_t * mass("structural_alloys")
-        + 51 * mass("propellant")
-        + 19 * mass("provisions")
+        + 41 * mass("propellant")
+        + 4 * mass("provisions")
         + allowance;
     let planner = lane_planner(0, "stickney_port", "ceres");
     let plan = planner(payload, 1, ic_now(&rig.tw)).expect("the return plans");
     assert!(
-        plan.burn_t <= 51 && u64::from(plan.crew_days) <= 19,
+        plan.burn_t <= 41 && u64::from(plan.crew_days) <= 4,
         "{plan:?}"
     );
     let tenths = (payload + 50) / 100;

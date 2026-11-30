@@ -1017,13 +1017,13 @@ fn sm2_the_lane_carries_six_sites() {
     // its port and its two routes, four entries; `s1_the_lane_carries_the_512_site`). Doc 36 cut
     // GC.7: v18 (the munitions rows and the two workshops; no new entry).
     assert_eq!(
-        LANE_VERSION, 54,
-        "lane v9 since doc 20 cut SM.2, v10 since SM.3a, v11 since SM.5, v12 since SM.10, v13 since relay R9b, v14 since doc 20 cut SM.12a, v15 since doc 20 cut SM.12b, v16 since doc 32 cut CF.6c, v17 since doc 32 cut S.1, v18 since doc 36 cut GC.7, v19 since doc 36 cut GC.13, v20 since doc 39 cut IN.1, v21 since doc 41 cut RS.1, v22 since doc 39 cut IN.6, v23 since doc 42 cut CR.2, v24 since doc 39 cut IN.5, v26 since doc 39 cut IN.7, v27 since doc 39 cut IN.9, v28 since doc 41 cut RS.6a, v29 since doc 39 cut IN.10, v31 since the player-response floor, v32 since doc 39 cut IN.11, v33 since the owner's IN.11 house-restock ruling, v34 since doc 47 unit CO.10, v35 since doc 48 unit PL.1, v36 since doc 48 unit PL.2, v37 since doc 48 unit PL.3, v38 since doc 48 unit EX.3, v39 since doc 48 unit PL.5, v40 since doc 48 unit PL.6, v41 since doc 48 unit PL.8, v42 since doc 48 unit EX.9, v43 since doc 48 unit EX.10, v44 since doc 48e lane L4, v45 since doc 50 cut KC.0, v46 since doc 50 cut OP.1, v47 since doc 50 cut KC.2, v48 since doc 50 cut KC.4, v49 since doc 50 cut OP.4, v50 since doc 50 cut OP.5, v51 since doc 50 cut OP.7, v52 since doc 50b item 9, v53 since doc 50 cut OP.8, v54 since doc 50 cut OP.8's second Ceres hull"
+        LANE_VERSION, 55,
+        "lane v9 since doc 20 cut SM.2, v10 since SM.3a, v11 since SM.5, v12 since SM.10, v13 since relay R9b, v14 since doc 20 cut SM.12a, v15 since doc 20 cut SM.12b, v16 since doc 32 cut CF.6c, v17 since doc 32 cut S.1, v18 since doc 36 cut GC.7, v19 since doc 36 cut GC.13, v20 since doc 39 cut IN.1, v21 since doc 41 cut RS.1, v22 since doc 39 cut IN.6, v23 since doc 42 cut CR.2, v24 since doc 39 cut IN.5, v26 since doc 39 cut IN.7, v27 since doc 39 cut IN.9, v28 since doc 41 cut RS.6a, v29 since doc 39 cut IN.10, v31 since the player-response floor, v32 since doc 39 cut IN.11, v33 since the owner's IN.11 house-restock ruling, v34 since doc 47 unit CO.10, v35 since doc 48 unit PL.1, v36 since doc 48 unit PL.2, v37 since doc 48 unit PL.3, v38 since doc 48 unit EX.3, v39 since doc 48 unit PL.5, v40 since doc 48 unit PL.6, v41 since doc 48 unit PL.8, v42 since doc 48 unit EX.9, v43 since doc 48 unit EX.10, v44 since doc 48e lane L4, v45 since doc 50 cut KC.0, v46 since doc 50 cut OP.1, v47 since doc 50 cut KC.2, v48 since doc 50 cut KC.4, v49 since doc 50 cut OP.4, v50 since doc 50 cut OP.5, v51 since doc 50 cut OP.7, v52 since doc 50b item 9, v53 since doc 50 cut OP.8, v54 since doc 50 cut OP.8's second Ceres hull, v55 since Wave 168's direct Ceres↔Stickney routes"
     );
     assert_eq!(
         parse_pack(LANE_JSON).expect("parses").entries().len(),
-        69,
-        "sixty-nine entries (the `sol` region is the atlas's; doc 50 cut KC.0 adds `regions`, cut OP.1 the Isidis Concession's four)"
+        71,
+        "seventy-one entries (the `sol` region is the atlas's; doc 50 cut KC.0 adds `regions`, cut OP.1 the Isidis Concession's four, Wave 168 the direct Ceres↔Stickney routes)"
     );
     assert_eq!(SITE_ROLE, "extraction", "lead override 1");
     for site in &SITES {
@@ -2342,19 +2342,19 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 64 t (tank 80 t; 16 t left). ")),
+            .any(|l| l.starts_with("Burn 65 t (tank 80 t; 15 t left). ")),
         "{plan}"
     );
-    assert!(lines.contains(&home_line(37, 36, 366).as_str()), "{plan}");
+    assert!(lines.contains(&home_line(37, 9, 365).as_str()), "{plan}");
     // The SM.2 fixer (the lead's item 2): a live refusal names the hint on its second line —
     // here, that no throttle from the floor fits today, and the first day of `+chart`'s year
-    // on which the floor does: 123 IC days on, inside the 180 below
+    // on which the floor does: 156 IC days on, inside the 180 below
     // (`sm2_the_throttle_hint_counts_the_leg_home`).
     let later = THROTTLE_LATER_SITE
         .replace("{min}", "457")
         .replace("{pools}", "full")
-        .replace("{date}", "0000-05-04")
-        .replace("{offset}", "123");
+        .replace("{date}", "0000-06-06")
+        .replace("{offset}", "156");
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia");
     assert!(queued.is_empty());
     assert_eq!(
@@ -2363,7 +2363,7 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
             "{}\n{later}",
             SITE_TANK_SHORT
                 .replace("{port}", "Rheasilvia Commons")
-                .replace("{burn}", "101")
+                .replace("{burn}", "102")
                 .replace("{tank}", "80")
         )
     );
@@ -2389,17 +2389,17 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Burn 41 t (tank 80 t; 39 t left). ")),
+            .any(|l| l.starts_with("Burn 42 t (tank 80 t; 38 t left). ")),
         "{plan}"
     );
-    assert!(lines.contains(&home_line(38, 34, 399).as_str()), "{plan}");
+    assert!(lines.contains(&home_line(37, 8, 397).as_str()), "{plan}");
     let (_, t) = file_and_launch(
         &mut rig,
         pilot,
         hull,
         "+ship/undock rheasilvia throttle=457",
     );
-    assert_eq!((t.plan.burn_t, t.plan.throttle_permille), (41, 457));
+    assert_eq!((t.plan.burn_t, t.plan.throttle_permille), (42, 457));
     assert_eq!(
         t.plan.legs.iter().map(|leg| leg.ascent_mps).sum::<u32>(),
         254
@@ -2407,18 +2407,18 @@ fn sm2_rheasilvia_holds_back_the_leg_home_under_the_moving_sky() {
     let arrival = voyage(&rig.tw, hull)
         .and_then(|v| v.arrival)
         .expect("the arrival row");
-    assert_eq!(arrival.home_crew_days, 34);
+    assert_eq!(arrival.home_crew_days, 8);
     let _ = to_ic(&mut rig, arrival_of(&t));
     match berth_of(rig.tw.world(), hull) {
         Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "rheasilvia"),
         other => panic!("not on the pad: {other:?}"),
     }
 
-    // On the pad: 39 t aboard. The full-throttle lift overruns it; the hint names the throttle
+    // On the pad: 38 t aboard. The full-throttle lift overruns it; the hint names the throttle
     // that fits the tank as it stands, from the leg home's landing floor up.
     let vault = hold_vault(&rig.tw, &row);
     let tank = pool(&mut rig.tw, vault, "propellant");
-    assert_eq!(tank, 39);
+    assert_eq!(tank, 38);
     let locker = pool(&mut rig.tw, vault, "provisions");
     let plan = run(&mut rig.tw, pilot, "+ship/plan ceres");
     let lines: Vec<&str> = plan.lines().collect();
@@ -2532,8 +2532,8 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         THROTTLE_LATER_SITE
             .replace("{min}", "457")
             .replace("{pools}", "full")
-            .replace("{date}", "0000-05-04")
-            .replace("{offset}", "123")
+            .replace("{date}", "0000-06-06")
+            .replace("{offset}", "156")
     );
     let started = std::time::Instant::now();
     let (out, queued) = command(&mut rig, pilot, "+ship/undock rheasilvia");
@@ -2544,7 +2544,7 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
     assert!(queued.is_empty());
     let short = SITE_TANK_SHORT
         .replace("{port}", "Rheasilvia Commons")
-        .replace("{burn}", "101")
+        .replace("{burn}", "102")
         .replace("{tank}", "80");
     assert_eq!(out, format!("{short}\n{later}"));
     // The queue's dry run reads the filing's refusal (without its last sentence), never the
@@ -2561,7 +2561,7 @@ fn sm2_the_throttle_hint_counts_the_leg_home() {
         .unwrap_or_else(|| panic!("the dry run's depart: {plan}"));
     assert!(
         dry.ends_with(
-            "; it would hold: The passage to Rheasilvia Commons and the leg home burn 101 t of \
+            "; it would hold: The passage to Rheasilvia Commons and the leg home burn 102 t of \
              reaction mass; the tank holds 80 t."
         ),
         "{dry}"
@@ -2957,7 +2957,7 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     let (plan, apply) = plan_and_apply(&mut rig.tw);
     assert!(
         plan.contains(&format!(
-            "Plan for {LANE_PACK}@{LANE_VERSION}: 33 create, 16 update, 0 retire, 20 unchanged"
+            "Plan for {LANE_PACK}@{LANE_VERSION}: 35 create, 16 update, 0 retire, 20 unchanged"
         )),
         "{plan}"
     );
@@ -2968,7 +2968,7 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     );
     assert!(
         apply.contains(&format!(
-            "Applied {LANE_PACK}@{LANE_VERSION}: 33 created, 16 updated, 0 retired, 20 unchanged."
+            "Applied {LANE_PACK}@{LANE_VERSION}: 35 created, 16 updated, 0 retired, 20 unchanged."
         )),
         "{plan}\n{apply}"
     );
@@ -3012,7 +3012,7 @@ fn sm2_the_apply_installs_the_lane_tables() {
     let (plan, apply) = plan_and_apply(&mut rig.tw);
     assert!(
         apply.contains(&format!(
-            "Applied {LANE_PACK}@{LANE_VERSION}: 33 created, 16 updated, 0 retired, 20 unchanged."
+            "Applied {LANE_PACK}@{LANE_VERSION}: 35 created, 16 updated, 0 retired, 20 unchanged."
         )),
         "{plan}\n{apply}"
     );

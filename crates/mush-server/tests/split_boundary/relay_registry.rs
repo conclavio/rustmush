@@ -4571,18 +4571,18 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
     assert!(
-        applied.contains(&format!("Applied {lane}@54: ")),
+        applied.contains(&format!("Applied {lane}@55: ")),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(rig.latched(lane), Some(54));
+    assert_eq!(rig.latched(lane), Some(55));
 
     // Relay v15 differs from v2 only in its manifest: staff have nothing to apply.
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
     assert!(plan.contains("Nothing to do."), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
-    assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(54), Some(2)));
+    assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(55), Some(2)));
     assert_eq!(rig.registry(), original);
     assert_eq!(
         rig.story(),
@@ -4595,13 +4595,13 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
         mush_content::load_pack(tacsim::relay_content::JSON).unwrap(),
     ])
     .await;
-    assert_eq!(rig.latched(relay), Some(45));
+    assert_eq!(rig.latched(relay), Some(46));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(
         (rig.latched(lane), rig.latched(relay)),
-        (Some(54), Some(45))
+        (Some(55), Some(46))
     );
     assert_eq!(rig.registry(), original);
     assert_eq!(rig.operator_org(), org);
@@ -4807,7 +4807,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     .await;
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
-        (Some(4), Some(45))
+        (Some(4), Some(46))
     );
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4889,8 +4889,9 @@ fn r10_public_star_content_digests_are_pinned() {
             // require lane v51 (was `e0a0b460…` at v41). Doc 50b item 9: v43, re-signed to
             // require lane v52 (was `2db96555…` at v42). Doc 50 cut OP.8's retune: v44,
             // re-signed to require lane v53 (was `29884476…` at v43). Doc 50 cut OP.8's second
-            // Ceres hull: v45, re-signed to require lane v54 (was `71609706…` at v44).
-            "41bd63a5e991566dd1d2f89f8fead89d2e1f5474edc79dc6a431ea9dd25aaa77",
+            // Ceres hull: v45, re-signed to require lane v54 (was `71609706…` at v44). Wave 168:
+            // v46, re-signed to require lane v55 (was `41bd63a5…` at v45).
+            "add29cbf2d4eb2f5023ac339d96f99a8e262486faf7829ea834492838df93984",
         ),
     ];
     let packs = tacsim::relay_content::packs().unwrap();

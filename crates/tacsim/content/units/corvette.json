@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.pack.corvette",
-    "version": 2,
+    "version": 3,
     "kind": "rules_definition",
-    "digest": "e87a451067ffa5086ab54749f870d0325cd0ba607b368fffcf0a653e182f96a2",
+    "digest": "1a853008186b4df6387b128409eb5936dcc64af2f4cd7684b4f61299c381cb5c",
     "requires": [
       {
         "id": "tacsim.pack.plants",
@@ -93,8 +93,9 @@
             "class": "patrol_corvette",
             "law": {
               "flip": {
-                "accel_mg": 500,
-                "exhaust_kms": 12000
+                "accel_mg": 3000,
+                "exhaust_kms": 29394,
+                "landing_accel_mg": 500
               }
             }
           },

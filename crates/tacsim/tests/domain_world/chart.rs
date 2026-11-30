@@ -380,13 +380,7 @@ fn a3b_the_chart_frame_is_a_grid_with_the_chart_block_and_is_blessed_for_the_web
             )
         })
         .collect();
-    assert_eq!(
-        legs,
-        vec![
-            ("ceres".to_owned(), "kirkwood".to_owned()),
-            ("kirkwood".to_owned(), "phobos".to_owned())
-        ]
-    );
+    assert_eq!(legs, vec![("ceres".to_owned(), "phobos".to_owned())]);
     assert!(stickney["empty"]["total_s"].as_i64().is_some_and(|s| s > 0));
     assert!(stickney["direct"]["km"].as_u64().is_some_and(|km| km > 0));
     let window = chart["window"].as_array().expect("window");

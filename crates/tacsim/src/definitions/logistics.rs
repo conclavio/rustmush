@@ -252,11 +252,18 @@ pub enum DriveLaw {
     /// lighter hull is faster: `accel_mg` is the acceleration at the rated
     /// maximum departure mass (`dry_mass_t + payload_ceiling_kg`).
     Flip {
-        /// The acceleration at the rated maximum departure mass, milli-g;
-        /// `1..=MAX_ACCEL_MG`.
+        /// The deep-space vacuum torch acceleration at the rated maximum departure mass,
+        /// milli-g; `1..=MAX_ACCEL_MG`.
         accel_mg: u32,
         /// The exhaust velocity, km/s; `1..=MAX_EXHAUST_KMS`.
         exhaust_kms: u32,
+        /// Optional chemical/plasma landing thruster acceleration at the rated maximum
+        /// departure mass, milli-g (`1..=MAX_ACCEL_MG`). When set, planetary surface
+        /// landing/ascent TWR checks use this figure instead of the vacuum torch's
+        /// `accel_mg` (keeping high-gravity pads off-limits to freighters even with
+        /// high-G vacuum drives). Defaults to `None` (falls back to `accel_mg`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        landing_accel_mg: Option<u32>,
     },
 }
 
@@ -276,6 +283,24 @@ impl DriveLaw {
             DriveLaw::Flip { .. } => "flip",
         }
     }
+
+    /// **Surface landing/ascent acceleration at rated maximum departure mass**, milli-g:
+    /// `landing_accel_mg` when authored separately for chemical/plasma landing thrusters,
+    /// otherwise the flip drive's `accel_mg`. `None` for a coast drive.
+    #[must_use]
+    pub const fn landing_accel_mg(&self) -> Option<u32> {
+        match *self {
+            DriveLaw::Coast { .. } => None,
+            DriveLaw::Flip {
+                accel_mg,
+                landing_accel_mg,
+                ..
+            } => Some(match landing_accel_mg {
+                Some(landing) => landing,
+                None => accel_mg,
+            }),
+        }
+    }
 }
 
 impl fmt::Display for DriveLaw {
@@ -287,6 +312,15 @@ impl fmt::Display for DriveLaw {
             DriveLaw::Flip {
                 accel_mg,
                 exhaust_kms,
+                landing_accel_mg: Some(landing),
+            } => write!(
+                f,
+                "flip {{accel_mg {accel_mg}, exhaust_kms {exhaust_kms}, landing_accel_mg {landing}}}"
+            ),
+            DriveLaw::Flip {
+                accel_mg,
+                exhaust_kms,
+                landing_accel_mg: None,
             } => write!(f, "flip {{accel_mg {accel_mg}, exhaust_kms {exhaust_kms}}}"),
         }
     }
@@ -381,6 +415,7 @@ impl LogisticsDef {
                 DriveLaw::Flip {
                     accel_mg,
                     exhaust_kms,
+                    landing_accel_mg,
                 } => {
                     if accel_mg == 0 || accel_mg > MAX_ACCEL_MG {
                         return Err(DefinitionError::value(
@@ -396,6 +431,17 @@ impl LogisticsDef {
                             entry,
                             format!(
                                 "drive `{}` exhausts at 1 to {MAX_EXHAUST_KMS} km/s; {exhaust_kms} is not",
+                                drive.class
+                            ),
+                        ));
+                    }
+                    if let Some(landing_mg) = landing_accel_mg
+                        && (landing_mg == 0 || landing_mg > MAX_ACCEL_MG)
+                    {
+                        return Err(DefinitionError::value(
+                            entry,
+                            format!(
+                                "drive `{}` lands at 1 to {MAX_ACCEL_MG} milli-g; {landing_mg} is not",
                                 drive.class
                             ),
                         ));

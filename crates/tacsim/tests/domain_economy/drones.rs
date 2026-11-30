@@ -3864,8 +3864,8 @@ fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
 #[test]
 fn sm12b_strip_yard_rebuilds_the_published_v14() {
     assert_eq!(
-        LANE_VERSION, 54,
-        "lane v54 since doc 50 cut OP.8's second Ceres hull"
+        LANE_VERSION, 55,
+        "lane v55 since Wave 168's direct Ceres↔Stickney routes"
     );
     let pack = load_pack(&lane_variant(14, |doc| {
         support::drones::strip_designs(doc);

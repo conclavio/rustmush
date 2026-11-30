@@ -173,10 +173,11 @@ const DIGESTS: [(&str, &str); 18] = [
         "993a507ffe1211ddb5e3811f4aaef1529970858f95c460e149280cad13424108",
     ),
     // Doc 49 unit CC.6 (Q-49-11): space content as data. The raider moved to version 2 on
-    // 2026-11-22 (every interior exit's label one of its aliases; was `d124c6d9…` at v1).
+    // 2026-11-22 (every interior exit's label one of its aliases; was `d124c6d9…` at v1), and
+    // version 3 in Wave 168 (3g Epstein torch + 500 mg landing thrusters; was `213491a9…` at v2).
     (
         "tacsim.pack.raider_heavy",
-        "213491a97346ca9724ecee039aa2b4fbfc9662c6acd18c5335cf63b7d98c70df",
+        "475240f12ab6ec9f8252365415d2c65125da489862fd293f26c99a59b7a12ea2",
     ),
     (
         "tacsim.pack.space_mounts",
@@ -353,6 +354,8 @@ const RETIRED_PINS: &[(&str, u32, &str, bool)] = &[
     // 2026-11-22: every interior exit's label became one of its aliases, and the pack moved to
     // version 2 with it.
     ("tacsim.pack.raider_heavy", 1, "d124c6d9", false),
+    // Wave 168: 3g Epstein torch drive + 500 mg landing thrusters moved the pack to version 3.
+    ("tacsim.pack.raider_heavy", 2, "213491a9", false),
 ];
 
 /// Every shipped pack's `(id, version, digest)`.
@@ -2921,8 +2924,9 @@ fn m3_the_stock_class_table_is_the_doc_17_table() {
 
 /// **The Dray's pin** (doc 18 cut IC2; doc 18 §4.2, D-18-29). Re-signed in
 /// place under `TACSIM_WRITE_CONTENT=1` and copied here by hand. 2026-11-22: v4, every
-/// interior exit's label one of its aliases (was `29251cd4…` at v3).
-const DRAY_DIGEST: &str = "a4d618e81654b970d9f80a48d88bb048f8a68e71f4e9e56ef894bcf3866e82db";
+/// interior exit's label one of its aliases (was `29251cd4…` at v3). Wave 168: v5, 1g Epstein
+/// torch drive + 50 mg landing thrusters (was `a4d618e8…` at v4).
+const DRAY_DIGEST: &str = "fc8056f30fa2af36a26cb150507b09fd3701d28d9a53c565cc103f3c56579209";
 
 /// **The goods table's pin** (doc 18 cut IC2; doc 18 §4.3): the canonical digest
 /// of `content/market/goods.json` under `tacsim.goods.v1`. Printed under
@@ -2987,8 +2991,9 @@ fn ic2_the_dray_is_pinned_and_checks() {
     assert_eq!(pack.manifest().id().as_str(), content::DRAY_PACK);
     assert_eq!(
         pack.manifest().version(),
-        4,
-        "v4 made every interior exit's label one of its aliases (2026-11-22); doc 19 cut A.2's \
+        5,
+        "v5 upgraded the Dray to a 1g Epstein torch with 50 mg landing thrusters (Wave 168); v4 \
+         made every interior exit's label one of its aliases (2026-11-22); doc 19 cut A.2's \
          was v3 (the flip law), doc 18 cut IC8's v2"
     );
     assert!(
@@ -3079,8 +3084,9 @@ fn ic2_the_dray_is_pinned_and_checks() {
     assert_eq!(
         logistics.drive.as_ref().expect("the Dray's drive").law,
         DriveLaw::Flip {
-            accel_mg: 50,
-            exhaust_kms: 6_000
+            accel_mg: 1_000,
+            exhaust_kms: 26_833,
+            landing_accel_mg: Some(50),
         }
     );
 
@@ -4234,8 +4240,9 @@ const TV_DIGEST: &str = "10fd633345f7680498024544fb18faaa6249f42cb302e80579bc1b1
 
 /// **The Dray-P's pin** (doc 20 cut SM.3a; §4.3, D-20-7). Re-signed in place
 /// under `TACSIM_WRITE_CONTENT=1` and copied here by hand. 2026-11-22: v2, every interior
-/// exit's label one of its aliases (was `ed4c6a7e…` at v1).
-const DRAY_P_DIGEST: &str = "751dcfa8e3f44f898ed3252681dea138da7656cecbd78fb424b172ba63dff91c";
+/// exit's label one of its aliases (was `ed4c6a7e…` at v1). Wave 168: v3, 1g Epstein torch drive
+/// + 50 mg landing thrusters (was `751dcfa8…` at v2).
+const DRAY_P_DIGEST: &str = "52891a5bbe42362db2c708f04d92801f7f1a54cf5ff5c964c21e1fec37d18b97";
 
 /// **The tools' pins** (doc 20 cut SM.3a; §4.1): each tool's canonical digest
 /// under `tacsim.tools.v1`. Printed under `TACSIM_WRITE_CONTENT=1` and copied here
@@ -4614,8 +4621,9 @@ fn sm3a_the_dray_p_is_the_dray_with_a_bay() {
     assert_eq!(pack.manifest().id().as_str(), content::DRAY_P_PACK);
     assert_eq!(
         pack.manifest().version(),
-        2,
-        "v2 made every interior exit's label one of its aliases (2026-11-22)"
+        3,
+        "v3 upgraded Dray-P to a 1g Epstein torch with 50 mg landing thrusters (Wave 168); v2 \
+         made every interior exit's label one of its aliases (2026-11-22)"
     );
     assert!(
         pack.manifest()

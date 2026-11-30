@@ -535,6 +535,6 @@ fn sm2_rheasilvia_reachability_over_a_year() {
 
 /// The epoch day's figures `sm2_rheasilvia_reachability_over_a_year` prints: (out t, reserve t,
 /// the reserve's throttle).
-const EPOCH_FIGURES: (u64, u64, u32) = (64, 37, 366);
+const EPOCH_FIGURES: (u64, u64, u32) = (65, 37, 365);
 /// The same with the passage out at its landing floor: (the floor, out t, reserve t).
-const EPOCH_FLOOR_FIGURES: (u32, u64, u64) = (457, 45, 40);
+const EPOCH_FLOOR_FIGURES: (u32, u64, u64) = (457, 45, 39);

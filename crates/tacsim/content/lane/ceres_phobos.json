@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.lane.ceres_phobos",
-    "version": 54,
+    "version": 55,
     "kind": "campaign_seed",
-    "digest": "beb80901461134b9a995631908ea54948073ecc33d46edc32fa52b0f68fdff09",
+    "digest": "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55",
     "requires": []
   },
   "entries": {
@@ -2402,6 +2402,21 @@
         "propellant": 0
       }
     },
+    "ceres_stickney_direct": {
+      "kind": "route",
+      "def": {
+        "from": "ceres_freeport",
+        "to": "stickney_yards",
+        "legs": [
+          {
+            "to": "stickney_yards",
+            "base_s": 952534
+          }
+        ],
+        "drive_class": "coast_hauler",
+        "propellant": 0
+      }
+    },
     "stickney_ceres": {
       "kind": "route",
       "def": {
@@ -2415,6 +2430,21 @@
           {
             "to": "ceres_freeport",
             "base_s": 61776
+          }
+        ],
+        "drive_class": "coast_hauler",
+        "propellant": 0
+      }
+    },
+    "stickney_ceres_direct": {
+      "kind": "route",
+      "def": {
+        "from": "stickney_yards",
+        "to": "ceres_freeport",
+        "legs": [
+          {
+            "to": "ceres_freeport",
+            "base_s": 952534
           }
         ],
         "drive_class": "coast_hauler",
@@ -2872,7 +2902,7 @@
         ],
         "routes": { "ahuna": [ "ceres_ahuna" ], "commons": [ "ceres_commons" ], "juling": [ "ceres_juling" ],
                     "kerwan": [ "ceres_kerwan" ], "luna": [ "ceres_aitken" ], "occator": [ "ceres_occator" ],
-                    "rheasilvia": [ "ceres_rheasilvia" ], "stickney": [ "ceres_stickney" ],
+                    "rheasilvia": [ "ceres_rheasilvia" ], "stickney": [ "ceres_stickney_direct", "ceres_stickney" ],
                     "urvara": [ "ceres_urvara" ] },
         "premium": { "k_permille": 300, "cap_permille": 500 },
         "emergency": { "org": "freeport_exchange", "ratio_permille": 1500, "goods": ["provisions", "volatiles", "propellant"], "intake": 100 },
@@ -3009,7 +3039,7 @@
             "agent": "stickney_port.clerk", "signatory": "neighborhood.stickney_yards.npc.ilunga_brandt",
             "note": "Doc 50 cut OP.7b (Q-50-27): the Republic's bonded store, kept by Stickney's stock clerk (no atlas item, no new object), with no standing bid of its own. While the Isidis operation runs, its arm bids 56 cr a tonne for 200 t of propellant here (provisional): over the tank farm's 50 at Isidis, so a hauler has a second buyer, and under Kasei's 60 ask at Stickney, so nobody buys propellant at Stickney to sell it back here. The office's capital is 20,000 cr (provisional, from 10,000): the operation's 5,000 cr bond and the bid's 11,200 cr, with room to spare." }
         ],
-        "routes": { "ceres": [ "stickney_ceres" ], "isidis": [ "stickney_isidis" ] },
+        "routes": { "ceres": [ "stickney_ceres_direct", "stickney_ceres" ], "isidis": [ "stickney_isidis" ] },
         "premium": { "k_permille": 300, "cap_permille": 500 },
         "emergency": { "org": "stickney_yards", "ratio_permille": 1500, "goods": ["provisions", "volatiles", "propellant"], "intake": 100 },
         "workshop": { "room": "neighborhood.stickney_yards.room.p11_service", "operator": "stickney_yards",

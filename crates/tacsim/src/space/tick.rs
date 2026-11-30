@@ -5665,7 +5665,8 @@ fn step_derelict_approach_in_bubble(active: &mut ActiveInterdictionBubble, dt_wa
 
         // Integrate range closure scaled by drive authority (DriveDegraded halves closure rate).
         let dist_m = super::picket::distance_3d_m(carrier.pos_m, d_pos);
-        let step_m = ((i128::from(eff_accel_mmps2) * 6_000 * i128::from(step_ms)) / (645 * 1_000))
+        let step_m = ((i128::from(eff_accel_mmps2) * 6_000 * i128::from(step_ms))
+            / (12_902 * 1_000))
             .clamp(500, 12_000) as i64;
         let (new_dist, closing_dv_mmps) = if dist_m <= 250 {
             if dist_m > 120 {
@@ -5698,6 +5699,7 @@ fn step_derelict_approach_in_bubble(active: &mut ActiveInterdictionBubble, dt_wa
             let law = crate::definitions::logistics::DriveLaw::Flip {
                 accel_mg: carrier.rated_accel_mg,
                 exhaust_kms: carrier.exhaust_kms.max(1),
+                landing_accel_mg: None,
             };
             let dry_kg = u64::from(carrier.dry_mass_t).saturating_mul(1_000);
             let payload_kg = carrier
@@ -7584,7 +7586,7 @@ mod interdictor_tests {
             "Salt Moth",
             CARRIER_PARTY,
             [0, 0, 0],
-            [50_000, 0, 0],
+            [500_000, 0, 0],
         );
         c1.propellant_kg = 40_000;
         c1.delta_v_mps = 4_000;
@@ -7714,7 +7716,7 @@ mod interdictor_tests {
             c2_after.pos_m
         );
         assert!(
-            c1_after.vel_mmps[0] > 30_000 && c1_after.vel_mmps[0] < 50_000,
+            c1_after.vel_mmps[0] > 250_000 && c1_after.vel_mmps[0] < 500_000,
             "velocity match must integrate gradually rather than instant teleport: {:?}",
             c1_after.vel_mmps
         );

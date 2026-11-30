@@ -1153,8 +1153,8 @@ fn enrol(rig: &mut Rig, who: &str, seed: i64) -> Result<String, (String, String)
 #[test]
 fn sm12a_strip_mill_rebuilds_the_published_v13() {
     assert_eq!(
-        LANE_VERSION, 54,
-        "lane v54 since doc 50 cut OP.8's second Ceres hull"
+        LANE_VERSION, 55,
+        "lane v55 since Wave 168's direct Ceres↔Stickney routes"
     );
     let shipped = load_pack(LANE_JSON).expect("the lane verifies");
     assert_eq!(shipped.manifest().version(), LANE_VERSION);

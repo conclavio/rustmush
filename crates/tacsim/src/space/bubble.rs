@@ -690,15 +690,15 @@ impl SpaceShipState {
             vel_mmps,
             thrust_mps2: [0, 0, 0],
             thrust_mmps2: [0, 0, 0],
-            max_accel_mps2: 1,
-            max_accel_mmps2: 645,
+            max_accel_mps2: 13,
+            max_accel_mmps2: 12_902,
             dry_mass_t: 240,
             payload_ceiling_kg: 181_000,
             propellant_cap_kg: 80_000,
-            base_rated_accel_mg: 50,
+            base_rated_accel_mg: 1_000,
             slow_pct: 100,
-            rated_accel_mg: 50,
-            exhaust_kms: 6_000,
+            rated_accel_mg: 1_000,
+            exhaust_kms: 26_833,
             attitude_deg: (0, 0, 0),
             propellant_kg: 80_000,
             delta_v_mps: 0,
@@ -754,6 +754,7 @@ impl SpaceShipState {
             law: crate::definitions::logistics::DriveLaw::Flip {
                 accel_mg: self.rated_accel_mg,
                 exhaust_kms: self.exhaust_kms.max(1),
+                landing_accel_mg: None,
             },
             payload_ceiling_kg: self
                 .payload_ceiling_kg
@@ -2731,6 +2732,7 @@ impl LocalSpaceBubble {
                     let law = crate::definitions::logistics::DriveLaw::Flip {
                         accel_mg: ship.rated_accel_mg,
                         exhaust_kms: ship.exhaust_kms.max(1),
+                        landing_accel_mg: None,
                     };
                     let dry_kg = u64::from(ship.dry_mass_t).saturating_mul(1_000);
                     let payload_kg = ship

@@ -161,7 +161,12 @@ fn interdiction_encounter() -> (
     let mut carriers = BTreeMap::new();
     for (hull, party, pos, vel) in [
         (ESCORT, CARRIER_PARTY, [-12_000, 2_000, 0], [3_000, 0, 0]),
-        (RUNNER, runner_party, [-14_000, -2_000, 500], [25_000, 0, 0]),
+        (
+            RUNNER,
+            runner_party,
+            [-14_000, -2_000, 500],
+            [250_000, 0, 0],
+        ),
     ] {
         let entry = carrier_entry(hull, party);
         bubble.insert_ship(SpaceShipState::new_dray(

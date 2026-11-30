@@ -4091,8 +4091,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             (real.tank, real.locker),
-            (50, 19),
-            "the return's fill under the flip law (doc 19 cut A.2): 50 t and 19 crew-days (doc 18 §4.4's coast figures were 37 t and 19, then 20 on lane v4)"
+            (50, 5),
+            "the return's fill under the Wave 168 1g flip law: 50 t and 5 crew-days (was 50 t and 19 crew-days at 50 mg)"
         );
         assert_eq!(real.cargo_t, 73);
     }

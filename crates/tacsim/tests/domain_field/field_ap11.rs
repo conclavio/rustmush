@@ -1351,7 +1351,7 @@ fn ship_arm(rig: &mut Rig, owner: ObjId, row: &HullRow, guard: ObjId) {
     );
     // The tank for Stickney: the rig's stores fixture, as for the passage out.
     load(rig, row, 60, 40, 9_900);
-    let ticket = file_and_launch(rig, owner, carrier, "+ship/undock stickney");
+    let ticket = file_and_launch(rig, owner, carrier, "+ship/undock stickney via=kirkwood");
     drop_link_in(&mut rig.tw, owner);
     // Past the link-loss grace at the play rate, then back to the passage's rate.
     set_rate(&mut rig.tw, LIVE_RATE);

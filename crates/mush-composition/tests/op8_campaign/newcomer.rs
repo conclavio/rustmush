@@ -97,14 +97,14 @@ async fn op8_a_player_who_never_joined_reads_who_won_from_the_terms() {
     // ---- 2. The direct run: heave to at the picket and submit, on to Stickney ----
     load(&mut rig, &row, 60, 40, 0x0c81);
     board(&mut rig, hauler);
-    let ticket = file_and_launch(&mut rig, hauler, hull, "+ship/undock stickney");
+    let ticket = file_and_launch(&mut rig, hauler, hull, "+ship/undock stickney via=kirkwood");
     let leg1_due = ticket.plan.depart_ic + i64::from(ticket.plan.legs[0].secs);
     let _ = to_ic(&mut rig, leg1_due);
     assert!(
         bubbles(rig.tw.world()) > 0,
         "the picket stops her at Kirkwood"
     );
-    let _ = run(&mut rig.tw, hauler, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, hauler, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next = rig.tw.world().now() + 1;
         rig.tw.set_now(next);

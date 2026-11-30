@@ -1416,6 +1416,7 @@ pub(crate) fn passage_needs_laden(
     word: &str,
     souls: u32,
     extra_kg: u64,
+    via: Option<&CanonicalId>,
 ) -> Result<(u64, u32), String> {
     let w: &World = ctx.w;
     let view = hull_view(w, hull).ok_or("the hull has no view")?;
@@ -1426,6 +1427,7 @@ pub(crate) fn passage_needs_laden(
     let dest = match_destination(&dests, word).ok_or("the port does not clear for there")?;
     let mut basis = basis(ctx, &view, souls)?;
     basis.payload = basis.payload.saturating_add(extra_kg);
+    basis.via = via.cloned();
     let plan = plan_on(w, &basis, &dest.routes).map_err(|e| e.to_string())?;
     Ok((plan.burn_t, plan.crew_days))
 }
@@ -2462,6 +2464,7 @@ fn plan_block(
         crate::definitions::logistics::DriveLaw::Flip {
             accel_mg,
             exhaust_kms,
+            ..
         } => match flip_profile(
             &basis.spec.drive,
             basis.spec.dry_kg,
@@ -4848,6 +4851,7 @@ mod tests {
             law: DriveLaw::Flip {
                 accel_mg: 50,
                 exhaust_kms: 6_000,
+                landing_accel_mg: None,
             },
             payload_ceiling_kg: 181_000,
             throttle_permille: DEFAULT_THROTTLE_PERMILLE,

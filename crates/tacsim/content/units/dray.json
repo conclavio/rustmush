@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.pack.dray",
-    "version": 4,
+    "version": 5,
     "kind": "rules_definition",
-    "digest": "a4d618e81654b970d9f80a48d88bb048f8a68e71f4e9e56ef894bcf3866e82db",
+    "digest": "fc8056f30fa2af36a26cb150507b09fd3701d28d9a53c565cc103f3c56579209",
     "requires": [
       {
         "id": "tacsim.pack.plants",
@@ -97,7 +97,7 @@
           "berths": 2,
           "occupant_allowance_kg": 100,
           "payload_ceiling_kg": 181000,
-          "drive": { "class": "coast_hauler", "law": { "flip": { "accel_mg": 50, "exhaust_kms": 6000 } } }
+          "drive": { "class": "coast_hauler", "law": { "flip": { "accel_mg": 1000, "exhaust_kms": 26833, "landing_accel_mg": 50 } } }
         },
         "interior": {
           "space": "airlock",

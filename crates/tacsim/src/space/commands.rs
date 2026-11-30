@@ -8095,8 +8095,8 @@ mod thrust_permille_tests {
         if let Some(b) = tw.world_mut().module_state_mut::<SpaceBubbleBook>()
             && let Some(ff) = b.free_flight_for_hull_mut(hull)
         {
-            // ~50% burn of default Dray max_accel_mmps2 (645 mm/s^2)
-            ff.thrust_mmps2 = [323, 0, 0];
+            // ~50% burn of default 1g Dray max_accel_mmps2 (12_902 mm/s^2)
+            ff.thrust_mmps2 = [6_451, 0, 0];
             ff.burn_remaining_ic_s = Some(60);
         }
         let Some((_, burning_cockpit)) = build_tier1_space_panel_payloads(tw.world(), hull) else {

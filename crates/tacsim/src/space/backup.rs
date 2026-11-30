@@ -948,6 +948,10 @@ pub(crate) fn land_in_bubble(
     let situation = active.situation(dt_wall_ms);
     let stop = situation.stop_of(ship_id);
     let customs_holds = active.picket.is_some() && stop.holds();
+    // Doc 50 cut OP.4 (Q-50-56): a hauling house's hull answers a customs picket by rule. She
+    // heaves to beside the stopping ship at once, and is submitted, whatever her tank holds:
+    // her passage commits all her reaction mass, so she could never brake for it herself.
+    let by_rule = customs_holds && crate::port::hauler::is_hauler(w, state.hull);
     // `B-4`: she never runs a picket under power. While a stop holds her the one burn the seat
     // lets her mind fly is one that takes her drift against the stopping ship off; with no
     // stop on her it flies none.
@@ -956,7 +960,11 @@ pub(crate) fn land_in_bubble(
         .as_deref()
         .and_then(|stopper| active.bubble.ships.get(stopper))
         .map(|ship| ship.vel_mmps);
-    let burn = match (stop.holds(), stopper_vel, active.bubble.ships.get(ship_id)) {
+    let burn = match (
+        !by_rule && stop.holds(),
+        stopper_vel,
+        active.bubble.ships.get(ship_id),
+    ) {
         (true, Some(theirs), Some(ship)) => BurnRule::Toward([
             theirs[0].saturating_sub(ship.vel_mmps[0]),
             theirs[1].saturating_sub(ship.vel_mmps[1]),
@@ -1007,14 +1015,12 @@ pub(crate) fn land_in_bubble(
     };
     flown.events = answered;
 
-    // Doc 50 cut OP.4 (Q-50-56): a hauling house's hull answers a customs picket by rule. She
-    // heaves to beside the stopping ship at once, and is submitted, whatever her tank holds:
-    // her passage commits all her reaction mass, so she could never brake for it herself.
-    let by_rule = customs_holds && crate::port::hauler::is_hauler(w, state.hull);
     if by_rule
         && let (Some(theirs), Some(ship)) = (stopper_vel, active.bubble.ships.get_mut(ship_id))
     {
         ship.vel_mmps = theirs;
+        ship.thrust_mmps2 = [0, 0, 0];
+        ship.thrust_mps2 = [0, 0, 0];
     }
     // What the seat does with the world in hand, and what the crew are told.
     let hove_to = active.bubble.ships.get(ship_id).is_some_and(|ship| {

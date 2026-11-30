@@ -681,11 +681,37 @@ fn a8_the_old_ports_suppliers_move_as_designed() {
         support::sites::strip_sites(doc);
         support::moon::strip_moon_trade(doc);
     });
+    // Wave 168 (lane v55) added direct Ceres↔Stickney routes, shortening Ceres↔Stickney
+    // reach vs v7's Kirkwood path; strip only the moon ports/routes here to confirm the
+    // moon trade still never hijacks any non-hop supplier on the shipped lane.
+    let no_moons_json = lane_variant(LANE_VERSION, |doc| {
+        let entries = doc["entries"].as_object_mut().expect("the lane's entries");
+        for id in support::moon::MOON_PORTS
+            .iter()
+            .chain(support::moon::MOON_ROUTES.iter())
+        {
+            entries.remove(*id);
+        }
+        if let Some(ceres) = entries.get_mut("ceres_port") {
+            if let Some(routes) = ceres["def"]["routes"].as_object_mut() {
+                routes.remove("luna");
+            }
+            if let Some(reference) = ceres["def"]["programme"]["reference"].as_object_mut() {
+                reference.remove("instrument_boards");
+                reference.remove("carbon_feedstock");
+            }
+        }
+    });
     let lane = Lane::Seeded {
         json: &stripped,
         shelf: false,
     };
     let v7 = TestWorld::with_modules(roster(config(0), &lane));
+    let no_moons_lane = Lane::Seeded {
+        json: &no_moons_json,
+        shelf: false,
+    };
+    let no_moons = TestWorld::with_modules(roster(config(0), &no_moons_lane));
     let reading = |tw: &TestWorld, def: &PortDef, good: &str| {
         emergency_readings(tw.world(), def)
             .into_iter()
@@ -703,6 +729,7 @@ fn a8_the_old_ports_suppliers_move_as_designed() {
     ] {
         let now = reading(&shipped, &port_def(entry), good);
         let then = reading(&v7, &variant_port_def(&stripped, entry), good);
+        let without_moons = reading(&no_moons, &variant_port_def(&no_moons_json, entry), good);
         println!("{entry} emergency {good}: v8 {now:?}, v7 {then:?}");
         if entry == "ceres_port" && good == "volatiles" {
             assert_eq!(now, None, "Ceres's volatiles: no supplier on v8");
@@ -722,7 +749,15 @@ fn a8_the_old_ports_suppliers_move_as_designed() {
             );
             assert_eq!(now.now_s, now.median_s, "{entry} {good}: rate 0");
         } else {
-            assert_eq!(now, then, "{entry} {good}: the v7 reach stands");
+            assert_eq!(
+                Some(now),
+                without_moons,
+                "{entry} {good}: moon trade does not alter the Ceres↔Stickney supplier"
+            );
+            assert!(
+                now.now_s > HOP_CEILING_S && now.now_s <= then.now_s,
+                "{entry} {good}: direct corridor reach stays inter-port: {now:?} vs {then:?}"
+            );
         }
     }
     let stickney = port_def("stickney_port");
@@ -738,8 +773,18 @@ fn a8_the_old_ports_suppliers_move_as_designed() {
         let v7_def = variant_port_def(&stripped, entry);
         let then = reach_for(v7.world(), &v7_def, &cid(good))
             .unwrap_or_else(|| panic!("{entry} {good}: a v7 supplier"));
+        let without_moons_def = variant_port_def(&no_moons_json, entry);
+        let without_moons = reach_for(no_moons.world(), &without_moons_def, &cid(good))
+            .unwrap_or_else(|| panic!("{entry} {good}: a non-moon supplier"));
         println!("{entry} bid {good}: v8 {now:?}, v7 {then:?}");
-        assert_eq!(now, then, "{entry} {good}: the bid's suppliers are v7's");
+        assert_eq!(
+            now, without_moons,
+            "{entry} {good}: the bid's suppliers are unaffected by moon trade"
+        );
+        assert!(
+            now.now_s > HOP_CEILING_S && now.now_s <= then.now_s,
+            "{entry} {good}: direct corridor reach stays inter-port: {now:?} vs {then:?}"
+        );
         // Doc 39 cut IN.1 moved the Co-op's authored fittings bid (560 → 600, lane v20); its
         // suppliers, the reach just asserted, are still v7's.
         if good == "industrial_parts" {

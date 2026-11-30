@@ -999,8 +999,9 @@ mod tests {
         assert_eq!(
             spec.drive.law,
             crate::definitions::logistics::DriveLaw::Flip {
-                accel_mg: 50,
-                exhaust_kms: 6_000
+                accel_mg: 1_000,
+                exhaust_kms: 26_833,
+                landing_accel_mg: Some(50),
             }
         );
         assert_eq!(

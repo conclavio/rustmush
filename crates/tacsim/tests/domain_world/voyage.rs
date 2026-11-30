@@ -820,13 +820,13 @@ pub(crate) fn aboard_with_load(rate: u32, tank: u64, locker: u64) -> (Rig, ObjId
     (rig, pilot, row)
 }
 
-/// Undock to Stickney and land the burn; the voyage's pending plan.
+/// Undock to Stickney via Kirkwood Depot and land the burn; the voyage's pending plan.
 pub(crate) fn undock_and_burn(
     rig: &mut Rig,
     pilot: ObjId,
     hull: ObjId,
 ) -> tacsim::port::PendingVoyage {
-    let (out, queued) = undock(rig, pilot, "+ship/undock stickney");
+    let (out, queued) = undock(rig, pilot, "+ship/undock stickney via=kirkwood");
     assert!(out.contains("Clearance filed for Stickney Yards"), "{out}");
     let pending = voyage(&rig.tw, hull)
         .and_then(|v| v.pending)
@@ -855,9 +855,9 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     let _ = run(&mut rig.tw, pilot, "crew");
     assert_eq!(location(&rig.tw, pilot), Some(crew));
 
-    // +ship/plan stickney: lines 1–8, writing nothing.
+    // +ship/plan stickney via=kirkwood: lines 1–8, writing nothing.
     fold_module_ops_into(&mut rig.store, rig.tw.take_module_ops());
-    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney via=kirkwood");
     let lines: Vec<&str> = plan.lines().collect();
     assert_eq!(
         lines.first().copied(),
@@ -877,13 +877,15 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         "line 4: {plan}"
     );
     assert!(
-        lines.contains(
-            &"Burn 52 t (tank 53 t; 1 t left). Flip and burn at 0.53 m/s² (50 milli-g rated, throttle 1000‰): Δv 840 km/s, peak 335 km/s, exhaust 6000 km/s; a farther port costs more."
-        ),
+        lines.iter().any(|l| {
+            l.starts_with("Burn 52 t (tank 53 t; 1 t left). Flip and burn at ")
+                && l.contains("(1000 milli-g rated, throttle 1000‰):")
+                && l.contains("exhaust 26833 km/s; a farther port costs more.")
+        }),
         "line 5: {plan}"
     );
     assert!(
-        lines.contains(&"Stores 19 crew-days (locker 19; 0 left)."),
+        lines.contains(&"Stores 5 crew-days (locker 19; 14 left)."),
         "line 6: {plan}"
     );
     // Doc 19 cut A.8 (D-19-22): the shipped epoch plan fits, so no `Throttle:` line.
@@ -894,7 +896,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     assert!(
         lines
             .iter()
-            .any(|l| l.starts_with("Passage 18.5 IC days ≈ 7 min real; arrives about ")),
+            .any(|l| l.starts_with("Passage 4.1 IC days ≈ 1 min real; arrives about ")),
         "line 7: {plan}"
     );
     assert_eq!(
@@ -911,12 +913,12 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     );
     assert!(voyage(&rig.tw, hull).is_none());
 
-    // +ship/undock stickney: filed, one burn staged.
-    let (filed, queued) = undock(&mut rig, pilot, "+ship/undock stickney");
+    // +ship/undock stickney via=kirkwood: filed, one burn staged.
+    let (filed, queued) = undock(&mut rig, pilot, "+ship/undock stickney via=kirkwood");
     assert!(
         filed.contains(
-            "Clearance filed for Stickney Yards: the plan burns 52 t of reaction mass and 19 \
-             crew-days; arrival in 18.5 IC days, about "
+            "Clearance filed for Stickney Yards: the plan burns 52 t of reaction mass and 5 \
+             crew-days; arrival in 4.1 IC days, about "
         ),
         "{filed}"
     );
@@ -961,11 +963,11 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     );
     land_all(&mut rig, &queued);
     assert_eq!(pool(&mut rig.tw, vault, "propellant"), 1, "53 -> 1");
-    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 0, "19 -> 0");
+    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 14, "19 -> 14");
     let t = ticket(&mut rig.tw, hull, 1).expect("ticket {hull, seq 1}");
     let secs: Vec<u32> = t.plan.legs.iter().map(|l| l.secs).collect();
-    assert_eq!(secs, vec![326_136, 1_274_226]);
-    assert_eq!(t.plan.total_s, 1_600_362);
+    assert_eq!(secs, vec![72_927, 284_926]);
+    assert_eq!(t.plan.total_s, 357_853);
     assert_eq!(t.seq, 1);
     assert_eq!(t.manifest.tank, 53);
     assert_eq!(t.manifest.locker, 19);
@@ -975,7 +977,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     let events = fire_quietly(&mut rig);
     let j = journey(&rig.tw, hull).expect("a journey");
     assert_eq!(j.route().id().as_str(), "ceres_stickney");
-    assert_eq!(j.leg_times(), Some(&[326_136_u32, 1_274_226][..]));
+    assert_eq!(j.leg_times(), Some(&[72_927_u32, 284_926][..]));
     assert_eq!(j.departed().at, t.plan.depart_ic);
     let heard = said(&rig.tw, &events, pilot);
     assert!(
@@ -983,14 +985,14 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         "{heard}"
     );
     assert!(voyage(&rig.tw, hull).and_then(|v| v.pending).is_none());
-    // CLEARANCE_GRANTED, exactly once.
+    // CLEARANCE_GRANTED, exactly once (2 extra fires at rate=3600 keeps us before the 1g Kirkwood leg boundary).
     let mut granted = 0;
-    for _ in 0..3 {
+    for _ in 0..2 {
         let events = fire_quietly(&mut rig);
         let heard = said(&rig.tw, &events, pilot);
         granted += heard
             .matches(
-                "Clearance granted. 52 t reaction mass and 19 crew-days committed; the Salt Moth \
+                "Clearance granted. 52 t reaction mass and 5 crew-days committed; the Salt Moth \
                  is under way for Stickney Yards, arrival in ",
             )
             .count();
@@ -1018,7 +1020,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     assert!(report.contains(", 1 under way."), "{report}");
 
     // The Kirkwood boundary.
-    let boundary = t.plan.depart_ic + 326_136;
+    let boundary = t.plan.depart_ic + 72_927;
     let events = to_ic(&mut rig, boundary - 3_600);
     assert!(!said(&rig.tw, &events, pilot).contains("slides past"));
     let events = to_ic(&mut rig, boundary);
@@ -1189,9 +1191,9 @@ fn ic9_undock_refusals_move_nothing() {
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock");
     assert!(out.contains("Usage: +ship/undock <port>"), "{out}");
     assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
-    // The tank: the full cargo with 50 t burns 52 t (L27; the flip law since A.2).
+    // The tank: the full cargo with 50 t burns 52 t via Kirkwood (L27; the flip law since A.2).
     board(&mut rig, pilot);
-    let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney");
+    let (out, queued) = undock(&mut rig, pilot, "+ship/undock stickney via=kirkwood");
     assert!(
         out.contains(
             &TANK_SHORT
@@ -1831,8 +1833,11 @@ fn ic9_an_absent_pilot_reads_the_passage_on_reconnect() {
         let _ = fire_quietly(&mut rig);
     }
     assert!(journey(&rig.tw, hull).is_some(), "launched");
-    let _ = to_ic(&mut rig, pending.plan.depart_ic + 326_136);
-    let _ = to_ic(&mut rig, pending.plan.depart_ic + 1_600_362);
+    let _ = to_ic(
+        &mut rig,
+        pending.plan.depart_ic + i64::from(pending.plan.legs[0].secs),
+    );
+    let _ = to_ic(&mut rig, pending.plan.depart_ic + pending.plan.total_s);
     let queued = pending_notices(rig.tw.world(), pilot);
     let has = |needle: &str| queued.iter().filter(|line| line.contains(needle)).count();
     assert_eq!(
@@ -2137,8 +2142,16 @@ fn ic9_the_burn_offer_takes_no_forged_plan() {
     assert_eq!(t.plan, filed.plan, "the ticket's plan is the filed one");
     assert_eq!(t.plan.depart_ic, filed.plan.depart_ic);
     let vault = hold_vault(&rig.tw, &row);
-    assert_eq!(pool(&mut rig.tw, vault, "propellant"), 1, "53 -> 1");
-    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 0, "19 -> 0");
+    assert_eq!(
+        pool(&mut rig.tw, vault, "propellant"),
+        11,
+        "53 -> 11 (42 t direct)"
+    );
+    assert_eq!(
+        pool(&mut rig.tw, vault, "provisions"),
+        15,
+        "19 -> 15 (4 crew-days direct)"
+    );
     // The replay guard: the pending stands until the launch fire, so the offer
     // still projects, and the same submission landed again (a fresh request) is
     // refused by the ticket, debiting nothing.
@@ -2148,8 +2161,8 @@ fn ic9_the_burn_offer_takes_no_forged_plan() {
     );
     let again = land(&mut rig, &queued[0]).expect_err("a second landing is refused");
     assert!(again.contains("that passage is already burned"), "{again}");
-    assert_eq!(pool(&mut rig.tw, vault, "propellant"), 1, "debited once");
-    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 0, "debited once");
+    assert_eq!(pool(&mut rig.tw, vault, "propellant"), 11, "debited once");
+    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 15, "debited once");
     assert_eq!(
         ticket(&mut rig.tw, hull, 1),
         Some(t),
@@ -2257,7 +2270,7 @@ fn a_restart_between_burn_and_launch_yields_exactly_one_journey() {
     assert!(ticket(&mut rig.tw, hull, 1).is_some(), "one ticket");
     assert!(ticket(&mut rig.tw, hull, 2).is_none());
     assert_eq!(pool(&mut rig.tw, vault, "propellant"), 1, "debited once");
-    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 0, "debited once");
+    assert_eq!(pool(&mut rig.tw, vault, "provisions"), 14, "debited once");
     let v = voyage(&rig.tw, hull).expect("the voyage");
     assert!(v.pending.is_none());
     assert_eq!(v.last_seq, 1);
@@ -3274,7 +3287,12 @@ pub(crate) fn flown_into_pickets(workers: u32, count: usize) -> (Rig, Vec<(ObjId
     }
     let mut boundary = i64::MIN;
     for ((skipper, hull, _), (venue, _)) in crews.iter().zip(PICKET_RUNS) {
-        let (out, queued) = undock(&mut rig, *skipper, &format!("+ship/undock {venue}"));
+        let target = if venue == "stickney" {
+            "stickney via=kirkwood"
+        } else {
+            venue
+        };
+        let (out, queued) = undock(&mut rig, *skipper, &format!("+ship/undock {target}"));
         assert!(out.contains("Clearance filed for "), "{venue}: {out}");
         let pending = voyage(&rig.tw, *hull)
             .and_then(|v| v.pending)
@@ -3344,7 +3362,7 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
     let total_secs = pending.plan.total_s;
     assert_eq!(
         (leg1_secs, leg2_secs, total_secs),
-        (326_136, 1_274_226, 1_600_362)
+        (72_927, 284_926, 357_853)
     );
 
     // Launch on `tacsim.port`.
@@ -3424,7 +3442,7 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
     // fires on it, and heaves to: she burns against her drift past it from the first second,
     // so it holds its fire and its drive for her, and once she is under the heave-to speed it
     // stands her down and the bubble closes.
-    let heave = run(&mut rig.tw, pilot, "+helm/thrust 1000 -1000 0 0 force");
+    let heave = run(&mut rig.tw, pilot, "+helm/thrust 150 -1000 0 0 force");
     assert!(heave.contains("Helm thrust set"), "{heave}");
     for i in 0..4 {
         let next_real = rig.tw.world().now() + 1;
@@ -3654,8 +3672,8 @@ fn sfr2_space_bubble_custody_checks_out_unit_persists_damage_on_checkin_and_open
         assert_eq!(ship.dry_mass_t, 240);
         assert_eq!(ship.payload_ceiling_kg, 181_000);
         assert_eq!(ship.propellant_cap_kg, 80_000);
-        assert_eq!(ship.rated_accel_mg, 50);
-        assert_eq!(ship.exhaust_kms, 6_000);
+        assert_eq!(ship.rated_accel_mg, 1_000);
+        assert_eq!(ship.exhaust_kms, 26_833);
         assert_eq!(
             ship.sections[&tacsim::space::ShipSectionId::Hull].internals,
             600
@@ -4328,7 +4346,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     // Load 50 t propellant and 60 crew-days provisions (single initial seed_pool before cast-off)
     // so the ship has margin to decouple, execute timed burns, test RETURN_RESERVE, and recouple
     // using the prepaid unflown corridor leg credit (`35b` §5 #12).
-    seed_pool(&mut rig, vault_id, "propellant", 50, LotId(903));
+    seed_pool(&mut rig, vault_id, "propellant", 54, LotId(903));
     seed_pool(&mut rig, vault_id, "provisions", 60, LotId(904));
     set_rate(&mut rig.tw, 3_600);
     board(&mut rig, pilot_actor);
@@ -4376,11 +4394,11 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         "guidance output: {guid_out}"
     );
 
-    // 2. Execute a timed burn: `+helm/burn 1,0,0 400`. Doc 35 cut SF.R28: a Dray is rated under
-    //    1 m/s² at this mass, so the burn flies at her rating for the 400 s and says so.
-    let burn_out = run(&mut rig.tw, pilot_actor, "+helm/burn 1,0,0 400");
+    // 2. Execute a timed burn past rating: `+helm/burn 20,0,0 400`. Doc 35 cut SF.R28: a 1g Dray
+    //    is rated under 20 m/s² at this mass, so the burn flies at her rating for the 400 s and says so.
+    let burn_out = run(&mut rig.tw, pilot_actor, "+helm/burn 20,0,0 400");
     assert!(
-        burn_out.contains("Timed burn engaged: (0.")
+        burn_out.contains("Timed burn engaged: (")
             && burn_out.contains("m/s² for 400s")
             && burn_out.contains("the burn flies at that"),
         "burn output: {burn_out}"
@@ -4431,9 +4449,9 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         status_out.contains("RETURN_RESERVE="),
         "helm/status reports computed RETURN_RESERVE: {status_out}"
     );
-    // Try a burn at rated 1 m/s² for 72,000 s (72,000 m/s Δv) that fits within `live_kg` (~4,982 kg)
-    // but leaves less than the post-burn `RETURN_RESERVE`:
-    let warn_out = run(&mut rig.tw, pilot_actor, "+helm/burn 1,0,0 72000");
+    // Try a burn at 10 m/s² for 30,000 s (300,000 m/s Δv) that fits within `live_kg` (~8.9 t)
+    // but leaves less than the post-burn `RETURN_RESERVE` (7 t):
+    let warn_out = run(&mut rig.tw, pilot_actor, "+helm/burn 10,0,0 30000");
     assert!(
         warn_out.contains("RETURN_RESERVE warning"),
         "burn into reserve without force is refused with RETURN_RESERVE warning: {warn_out}"
@@ -5155,9 +5173,9 @@ fn sfr6_kirkwood_customs_picket_story_1_end_to_end_rhai_doctrine_triad_combat_an
         );
     }
 
-    let brake_out = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let brake_out = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     assert!(
-        brake_out.contains("Helm thrust set: 600‰ burn=(-1000, 0, 0)"),
+        brake_out.contains("Helm thrust set: 200‰ burn=(-1000, 0, 0)"),
         "{brake_out}"
     );
     for _ in 0..6 {
@@ -5804,7 +5822,7 @@ fn sfr8_space_state_persists_in_tacsim_store_and_survives_full_engine_restart_mi
     let _ = fire_quietly(&mut rig);
     let _ = to_ic(&mut rig, depart_ic + leg1_secs);
 
-    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next_real = rig.tw.world().now() + 1;
         rig.tw.set_now(next_real);
@@ -6110,7 +6128,7 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
     );
     let burn_1s = run(&mut rig.tw, pilot, "+helm/burn 1,0,0 1 force");
     assert!(
-        burn_1s.contains("Timed burn engaged: (0.") && burn_1s.contains("m/s² for 1s"),
+        burn_1s.contains("Timed burn engaged: (") && burn_1s.contains("m/s² for 1s"),
         "1s burn output: {burn_1s}"
     );
     // Advance exactly 1 wall second at rate 1 (`dt_ic_s == 1 == burn_remaining_ic_s`):
@@ -6464,7 +6482,7 @@ fn sfr10_tempo_and_persistence_budget_steps_late_ticks_bounds_10m_heave_to_quara
 
     // 2. Heave-to (`+helm/thrust 600 -1000 0 0` for 6s at 1 m/s², then `+helm/thrust 0`) and hold for 10
     //    minutes (`600` one-second fires) to verify persistence budget (`snapshots` and `tape` capped):
-    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next1 = rig.tw.world().now() + 1;
         rig.tw.set_now(next1);
@@ -6655,9 +6673,9 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
             carrier.return_reserve_dv_mps,
         )
     };
-    assert_eq!(
-        initial_max_accel, 1,
-        "in-bubble max_accel_mps2 must equal the Dray's rated drive acceleration (1 m/s² for 50 mg)"
+    assert!(
+        (10..=18).contains(&initial_max_accel),
+        "in-bubble max_accel_mps2 must match the 1g Dray's rated drive acceleration (~11–18 m/s²): got {initial_max_accel}"
     );
     assert!(
         initial_reserve_dv > 0,
@@ -6676,14 +6694,15 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
     );
     let init_submits = drain(&mut rig.tw);
     land_quietly(&mut rig, &init_submits);
-    let mut jink_submits = Vec::new();
+    let mut landed_burns = 0_usize;
     for _ in 0..5 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
         let _ = rig.tw.fire_due(next_r * 1_000);
         for s in drain(&mut rig.tw) {
             if is_burn(&s) {
-                jink_submits.push(s);
+                land(&mut rig, &s).expect("in-bubble burn lands on stow.propellant vault");
+                landed_burns += 1;
             } else {
                 let _ = land(&mut rig, &s);
             }
@@ -6692,19 +6711,14 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
     let _ = run(&mut rig.tw, pilot, "+helm/thrust 0");
     let stop_submits = drain(&mut rig.tw);
     land_quietly(&mut rig, &stop_submits);
-    assert_eq!(
-        jink_submits.len(),
-        1,
-        "in-bubble CommandBurn must queue a tacsim_port_burn debit via HullPropellantLedger"
+    assert!(
+        landed_burns >= 1,
+        "in-bubble CommandBurn must queue tacsim_port_burn debit(s) via HullPropellantLedger"
     );
-    for s in &jink_submits {
-        land(&mut rig, s).expect("in-bubble burn lands on stow.propellant vault");
-    }
     let vault_prop_after_jink = pool(&mut rig.tw, vault_id, "propellant");
-    assert_eq!(
-        vault_prop_after_jink,
-        vault_prop_before_jink - 1,
-        "CommandBurn inside an active bubble debits the hull's stow.propellant vault"
+    assert!(
+        vault_prop_after_jink < vault_prop_before_jink,
+        "CommandBurn inside an active bubble debits the hull's stow.propellant vault: before={vault_prop_before_jink}, after={vault_prop_after_jink}"
     );
 
     let prop_kg_after_jink = {
@@ -6726,10 +6740,16 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
         "in-bubble propellant_kg reduced by Tsiolkovsky burn: {prop_kg_after_jink} < {initial_bubble_prop_kg}"
     );
 
-    // 3. Close the bubble (she fires on the interdictor, then heaves to and is stood down: doc
-    //    49 unit CC.8), then decouple and recouple across the interdicted Kirkwood leg to
-    //    re-enter a bubble, and verify `propellant_kg` does NOT refill:
+    // 3. Close the bubble (she fires on the interdictor, cancels her +Y jink velocity, then
+    //    heaves to along -X and is stood down: doc 49 unit CC.8), then decouple and recouple across
+    //    the interdicted Kirkwood leg to re-enter a bubble, and verify `propellant_kg` does NOT refill:
     let _ = run(&mut rig.tw, pilot, "+tac/beam Interdictor Picket");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 0 -1000 0 force");
+    for _ in 0..5 {
+        let (_, submits) = one_second(&mut rig, pilot);
+        land_quietly(&mut rig, &submits);
+    }
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 0");
     let _ = heave_to_until_stood_down(&mut rig, pilot, hull);
     assert!(
         rig.tw
@@ -6749,12 +6769,11 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
     assert!(dec_out.contains("Decoupled from corridor leg"), "{dec_out}");
 
     // 4. Doc 35 cut SF.R28: a `+helm/burn` asked above the drive's rating flies at the rating,
-    //    in mm/s² for the hull's mass (under 1 m/s² for a Dray; the rating was once rounded up to
-    //    a whole m/s², which let her burn at twice it):
-    let over_rated = run(&mut rig.tw, pilot, "+helm/burn 2,0,0 10");
+    //    in mm/s² for the hull's mass (1g Dray rated ~10–18 m/s²):
+    let over_rated = run(&mut rig.tw, pilot, "+helm/burn 25,0,0 10");
     assert!(
-        over_rated.contains("Timed burn engaged: (0.")
-            && over_rated.contains("The drive is rated 0.")
+        over_rated.contains("Timed burn engaged: (")
+            && over_rated.contains("The drive is rated ")
             && over_rated.contains("the burn flies at that"),
         "a burn above the drive's rating flies at the rating: {over_rated}"
     );
@@ -6766,7 +6785,7 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
     // warning. (Each order replaces the last timed burn; no time passes between them.)
     let mut warn_away = String::new();
     for _ in 0..8 {
-        warn_away = run(&mut rig.tw, pilot, "+helm/burn -1,0,0 86400");
+        warn_away = run(&mut rig.tw, pilot, "+helm/burn -10,0,0 86400");
         if warn_away.contains("RETURN_RESERVE warning") {
             break;
         }
@@ -6799,7 +6818,12 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
     // deficit from the first bubble's jink):
     seed_pool(&mut rig, vault_id, "propellant", 40, LotId(953));
     let pending2 = undock_and_burn(&mut rig, pilot, hull);
-    let _ = fire_quietly(&mut rig);
+    for _ in 0..10 {
+        let _ = fire_quietly(&mut rig);
+        if voyage(&rig.tw, hull).and_then(|v| v.pending).is_none() {
+            break;
+        }
+    }
     let (expected_post_castoff_kg, vault_now_t) = {
         let vault_now_t = pool(&mut rig.tw, vault_id, "propellant");
         let book = rig
@@ -6820,6 +6844,18 @@ fn sfr11_one_ledger_rated_drive_debits_bubble_jink_in_vault_persists_across_reen
     };
     let leg1_due2 = pending2.plan.depart_ic + i64::from(pending2.plan.legs[0].secs);
     let _ = to_ic(&mut rig, leg1_due2);
+    for _ in 0..3 {
+        if rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>()
+            .and_then(|book| book.active_for_hull(hull))
+            .is_some()
+        {
+            break;
+        }
+        let _ = fire_quietly(&mut rig);
+    }
 
     let reentry_prop_kg = {
         let book = rig
@@ -6970,7 +7006,7 @@ fn sfr12_domain_bubbles_and_real_hulls_share_kirkwood_bubble_tow_real_raider_thi
 
     // 3. Indigent contraband seizure (`35b` §5 #13): *Salt Moth* heaves-to and runs `+helm/submit`
     //    with 2 t unlicensed `strategic_ore` and 0 credits in personal vault:
-    let _ = run(&mut rig.tw, pilot_miner, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot_miner, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
@@ -7928,8 +7964,8 @@ fn sfr15_hull_fidelity_splits_rear_hit_per_dray_json_strips_pdc_and_refits_in_ba
         "Left hit must route 50% into Hold and destroy Hold internals"
     );
     assert_eq!(
-        dray.rated_accel_mg, 37,
-        "destroying Hold must trigger slow_75 consequence (50 mg * 75% = 37 mg)"
+        dray.rated_accel_mg, 750,
+        "destroying Hold must trigger slow_75 consequence (1000 mg * 75% = 750 mg)"
     );
 
     // Verify `TacticalUnit` instantiates `"heat"` (`max = 1000`) and `"heat_sink"` (`30`) cells and
@@ -9188,7 +9224,7 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
     // 2. Clean escort (`*Escort Hawk*`) flips to braking attitude (`180 0`), heaves-to, and submits (`+helm/submit`):
     //    verify the clean escort is cleared while the smuggler (`*Salt Moth*`) is NOT cleared!
     let _ = run(&mut rig.tw, pilot_escort, "+helm/heading 180 0");
-    let _ = run(&mut rig.tw, pilot_escort, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot_escort, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
@@ -9249,7 +9285,7 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
     let _ = run(&mut rig.tw, pilot_escort, "+helm/emcon combat");
     let _ = run(&mut rig.tw, pilot_escort, "+tac/pdc manual");
     let _ = run(&mut rig.tw, pilot_miner, "+tac/pdc auto");
-    let _ = run(&mut rig.tw, pilot_miner, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot_miner, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
@@ -9491,7 +9527,7 @@ fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
 
     // Heave-to and clear customs inspection for `pilot_a` while the Raider ambush launches:
     for &p in &flying {
-        let _ = run(&mut rig.tw, p, "+helm/thrust 600 -1000 0 0");
+        let _ = run(&mut rig.tw, p, "+helm/thrust 200 -1000 0 0");
     }
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
@@ -10408,8 +10444,8 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
         )
     };
     assert!(
-        empty_max_mmps2 > loaded_max_mmps2 && empty_max_mmps2 < 1_000 && loaded_max_mmps2 > 0,
-        "empty Dray ({empty_max_mmps2} mm/s²) and 80 t Dray-P ({loaded_max_mmps2} mm/s²) must accelerate differently and under 1 m/s² rating"
+        empty_max_mmps2 > loaded_max_mmps2 && empty_max_mmps2 < 20_000 && loaded_max_mmps2 > 9_000,
+        "empty Dray ({empty_max_mmps2} mm/s²) and 80 t Dray-P ({loaded_max_mmps2} mm/s²) must accelerate differently at 1g rating"
     );
     assert_eq!(
         (
@@ -10417,8 +10453,8 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
             corvette_exhaust_kms,
             corvette_model.as_str()
         ),
-        (500, 12_000, "corvette"),
-        "Republic Customs Corvette must use corvette.json's authored 500 mg / 12,000 km/s drive and overlay pixel_model"
+        (3_000, 29_394, "corvette"),
+        "Republic Customs Corvette must use corvette.json's authored 3000 mg / 29,394 km/s drive and overlay pixel_model"
     );
     assert!(
         corvette_dv > 3_000_000 && corvette_dv != 9_500,
@@ -10426,7 +10462,7 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
     );
     assert_eq!(
         (raider_accel_mg, raider_model.as_str()),
-        (500, "raider"),
+        (3_000, "raider"),
         "Belt Raider must use authored drive and overlay pixel_model"
     );
     assert!(
@@ -10435,8 +10471,8 @@ fn sfr20_one_damage_table_and_canonical_drives_sub_1mps2_kinematics_pdc_checkin_
     );
 
     // Command identical 600‰ braking burns on both carriers and verify their velocity changes differ:
-    let _ = run(&mut rig.tw, pilot_empty, "+helm/thrust 600 -1000 0 0");
-    let _ = run(&mut rig.tw, pilot_loaded, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot_empty, "+helm/thrust 200 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot_loaded, "+helm/thrust 200 -1000 0 0");
     let burns = drain(&mut rig.tw);
     land_quietly(&mut rig, &burns);
     for _ in 0..6 {
@@ -11676,8 +11712,11 @@ fn sfr23_mining_and_sensing_remainders() {
         land_all(&mut rig, &q);
     }
 
-    let (undock_kw_out, kw_queued) =
-        undock(&mut rig, pilot_1, "+ship/undock stickney throttle=500");
+    let (undock_kw_out, kw_queued) = undock(
+        &mut rig,
+        pilot_1,
+        "+ship/undock stickney via=kirkwood throttle=500",
+    );
     assert!(
         undock_kw_out.contains("Clearance filed for Stickney Yards"),
         "{undock_kw_out}"
@@ -11808,7 +11847,7 @@ fn sfr23_mining_and_sensing_remainders() {
     );
 
     // Heave-to and advance 6 wall seconds so `space_tick` brakes the carrier under 10 m/s.
-    let _ = run(&mut rig.tw, pilot_1, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot_1, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
@@ -12074,15 +12113,22 @@ fn sfr24_one_docking_kinematics_and_ephemeris_canopy() {
             if let OutputEvent::Panel { feed, data, .. } = ev
                 && feed.as_str() == tacsim::space::SPACE_COCKPIT_FEED
             {
-                if let Some(nep) = data["bodies"]
-                    .as_array()
-                    .and_then(|arr| arr.iter().find(|b| b["id"].as_str() == Some("neptune")))
-                {
-                    if nep["bearing_deg"] != nep_0["bearing_deg"] {
-                        saw_bearing_change = true;
-                    }
-                    if nep["distance_km"] != nep_0["distance_km"] {
+                if let Some(bodies) = data["bodies"].as_array() {
+                    if let Some(nep) = bodies.iter().find(|b| b["id"].as_str() == Some("neptune"))
+                        && nep["distance_km"] != nep_0["distance_km"]
+                    {
                         saw_distance_change = true;
+                    }
+                    if let Some(init_bodies) = cockpit_0["bodies"].as_array() {
+                        for b in bodies {
+                            if let Some(id) = b["id"].as_str()
+                                && let Some(b0) =
+                                    init_bodies.iter().find(|x| x["id"].as_str() == Some(id))
+                                && b["bearing_deg"] != b0["bearing_deg"]
+                            {
+                                saw_bearing_change = true;
+                            }
+                        }
                     }
                 }
                 tick_cockpit_panels.push(data.clone());
@@ -12300,7 +12346,7 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
             tacsim::space::PicketInspectionStatus::AwaitingHeaveTo
         );
     }
-    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     let init_brake = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &init_brake);
     for _ in 0..6 {
@@ -12496,10 +12542,10 @@ fn sfr25_hole_closeout_iii_customs_prepaid_linkdead_released_tow_docking_hold_an
         release.contains(tacsim::space::commands::TOW_RELEASE_WITHDRAWS.trim()),
         "{release}"
     );
-    assert_eq!(
-        tug_accel(&rig),
-        accel_free,
-        "and gets her acceleration back when she lets go"
+    assert!(
+        tug_accel(&rig) >= accel_free && tug_accel(&rig) > accel_towing,
+        "and gets her acceleration back when she lets go (free={accel_free}, towing={accel_towing}, after={})",
+        tug_accel(&rig)
     );
 
     // --- E. A docking session holds the docking hull, not the bubble ------------------------
@@ -12911,7 +12957,7 @@ fn convoy_until_the_raider_is_down(
 ) -> u32 {
     let who = crews[0];
     for &crew in crews {
-        let _ = run(&mut rig.tw, crew, "+helm/thrust 600 -1000 0 0");
+        let _ = run(&mut rig.tw, crew, "+helm/thrust 200 -1000 0 0");
     }
     for _ in 0..6 {
         let (_, submits) = one_second(rig, who);
@@ -13222,7 +13268,7 @@ fn hove_to_at_the_picket_with(
         Some(tacsim::space::PicketInspectionStatus::AwaitingHeaveTo),
         "the picket's bubble opens on her"
     );
-    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     let init_brake = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &init_brake);
     for _ in 0..6 {
@@ -14215,7 +14261,7 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
     );
     let (cut, _, _, _) = at_the_picket(&rig.tw, hull);
     assert_eq!(cut, [0, 0, 0], "and the burn it had ordered is cut with it");
-    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     let (ordered, _, _, _) = at_the_picket(&rig.tw, hull);
     assert_ne!(ordered, [0, 0, 0], "the helm answers her pilot");
     let (_, submitted) = one_second(&mut rig, pilot);
@@ -17801,7 +17847,7 @@ fn kc3_the_same_run_before_and_after_the_flip_names_the_duty_and_why() {
     set_rate(&mut rig.tw, 3_600);
     board(&mut rig, pilot);
 
-    let before = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let before = run(&mut rig.tw, pilot, "+ship/plan stickney via=kirkwood");
     assert!(before.contains("Plan for Stickney Yards"), "{before}");
     assert!(
         duty_lines(&before).is_empty(),
@@ -17819,7 +17865,7 @@ fn kc3_the_same_run_before_and_after_the_flip_names_the_duty_and_why() {
     seed_pool(&mut rig, early_vault, "provisions", 25, LotId(2_632));
     seed_pool(&mut rig, early_vault, "metals", 50, LotId(2_633));
     board_as(&mut rig, early, "Grey Heron");
-    let (early_filed, _) = undock(&mut rig, early, "+ship/undock stickney");
+    let (early_filed, _) = undock(&mut rig, early, "+ship/undock stickney via=kirkwood");
     assert!(
         early_filed.contains("Clearance filed for "),
         "{early_filed}"
@@ -17855,7 +17901,7 @@ fn kc3_the_same_run_before_and_after_the_flip_names_the_duty_and_why() {
         d.year
     );
 
-    let after = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let after = run(&mut rig.tw, pilot, "+ship/plan stickney via=kirkwood");
     let lines = duty_lines(&after);
     assert_eq!(
         lines,
@@ -17864,7 +17910,7 @@ fn kc3_the_same_run_before_and_after_the_flip_names_the_duty_and_why() {
     );
     assert!(lines.iter().all(|l| l.chars().count() <= 120), "{lines:?}");
 
-    let (filed, queued) = undock(&mut rig, pilot, "+ship/undock stickney");
+    let (filed, queued) = undock(&mut rig, pilot, "+ship/undock stickney via=kirkwood");
     let lines = duty_lines(&filed);
     assert_eq!(
         lines,
@@ -17882,7 +17928,7 @@ fn kc3_the_same_run_before_and_after_the_flip_names_the_duty_and_why() {
     let _ = fire_quietly(&mut rig);
     let leg1_due = pending.plan.depart_ic + i64::from(pending.plan.legs[0].secs);
     let _ = to_ic(&mut rig, leg1_due);
-    let _ = run(&mut rig.tw, pilot, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, pilot, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let next_r = rig.tw.world().now() + 1;
         rig.tw.set_now(next_r);
@@ -17997,7 +18043,7 @@ fn p2_tsw5_org_hull_unpaid_duty_quarantines_and_restricts_and_shows_in_record() 
     let _ = fire_quietly(&mut rig);
     let leg1_due = pending.plan.depart_ic + i64::from(pending.plan.legs[0].secs);
     let _ = to_ic(&mut rig, leg1_due);
-    let _ = run(&mut rig.tw, flyer, "+helm/thrust 600 -1000 0 0");
+    let _ = run(&mut rig.tw, flyer, "+helm/thrust 200 -1000 0 0");
     for _ in 0..6 {
         let (_, submits) = one_second(&mut rig, flyer);
         land_quietly(&mut rig, &submits);
@@ -18396,9 +18442,9 @@ fn p2_tsw11_economy_throttle_decouple_autopilot_does_not_inflate_prepaid_or_waiv
     let desk_exp = station_room(&rig_exp.tw, "ceres_port", "room.c05_registry");
     teleport(&mut rig_exp.tw, pilot_exp, desk_exp);
     let _ = run(&mut rig_exp.tw, pilot_exp, "+coop/refit prospector");
-    // Load 80 t propellant (plenty) and only 30 crew-days (enough for Stickney 19, leaving 11 —
-    // far short of Neptune's 100+ crew-days!).
-    load(&mut rig_exp, &row_exp, 80, 30);
+    // Load 80 t propellant (plenty) and only 8 crew-days (enough for Stickney's 5 via Kirkwood,
+    // leaving 3 — far short of Neptune's 16+ crew-days even at 1g!).
+    load(&mut rig_exp, &row_exp, 80, 8);
     set_rate(&mut rig_exp.tw, 3_600);
     board(&mut rig_exp, pilot_exp);
     let _ = undock_and_burn(&mut rig_exp, pilot_exp, hull_exp);

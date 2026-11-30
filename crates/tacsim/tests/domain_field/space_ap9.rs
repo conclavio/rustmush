@@ -211,7 +211,8 @@ fn sail_on_posture_and_lose_the_link(
 ) -> i64 {
     set_ship_posture(rig, pilot, hull, posture);
     crate::excursions::set_rate(&mut rig.tw, 3_600);
-    let ticket = crate::excursions::file_and_launch(rig, pilot, hull, "+ship/undock stickney");
+    let ticket =
+        crate::excursions::file_and_launch(rig, pilot, hull, "+ship/undock stickney via=kirkwood");
     let boundary = ticket.plan.depart_ic + i64::from(ticket.plan.legs[0].secs);
     drop_link(rig, pilot);
     wait_out_the_grace(rig);
@@ -451,8 +452,12 @@ fn hit_by_the_raider(posture: Posture) -> (Rig, ObjId, ObjId, Answered) {
 
     // The stranger sails first, then the pilot, who loses the link on the corridor.
     crate::excursions::set_rate(&mut rig.tw, 3_600);
-    let theirs =
-        crate::excursions::file_and_launch(&mut rig, stranger, beside, "+ship/undock stickney");
+    let theirs = crate::excursions::file_and_launch(
+        &mut rig,
+        stranger,
+        beside,
+        "+ship/undock stickney via=kirkwood",
+    );
     let their_boundary = theirs.plan.depart_ic + i64::from(theirs.plan.legs[0].secs);
     let first = left_on_posture_to_the_picket(&mut rig, pilot, hull, posture, their_boundary);
     let stranger_ship = rig
@@ -598,8 +603,12 @@ fn co2_a_ship_left_on_any_posture_does_not_answer_for_a_stranger() {
         let (stranger, other) = docked_dray(&mut rig, ("Stranger", 2, "Tin Kettle"), (53, 19));
         let (hull, beside) = (ObjId(row.hull), ObjId(other.hull));
         crate::excursions::set_rate(&mut rig.tw, 3_600);
-        let theirs =
-            crate::excursions::file_and_launch(&mut rig, stranger, beside, "+ship/undock stickney");
+        let theirs = crate::excursions::file_and_launch(
+            &mut rig,
+            stranger,
+            beside,
+            "+ship/undock stickney via=kirkwood",
+        );
         let their_boundary = theirs.plan.depart_ic + i64::from(theirs.plan.legs[0].secs);
         let first = left_on_posture_to_the_picket(&mut rig, pilot, hull, posture, their_boundary);
 
