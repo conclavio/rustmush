@@ -21,6 +21,11 @@ namespace TacSim.Character
         private Transform _hips;
         private Transform _spine;
         private Transform _chest;
+        private Transform _upperChest;
+        private Transform _neck;
+        private Transform _head;
+        private Transform _leftShoulder;
+        private Transform _rightShoulder;
         private Transform _leftUpperLeg;
         private Transform _rightUpperLeg;
         private Transform _leftLowerLeg;
@@ -42,7 +47,7 @@ namespace TacSim.Character
         public bool HasAuthoredLocomotionClips => _hasAuthoredLocomotionClips;
         public bool HasActiveVisual => _activeModel != null;
 
-        // Locomotion blend state
+        // Wave 193: Fluid biomechanical locomotion & secondary motion state
         private float _planarSpeed;
         private bool _isSprinting;
         private bool _isSeated;
@@ -50,12 +55,56 @@ namespace TacSim.Character
         private float _sprintBlend;
         private float _seatBlend;
         private float _walkCyclePhase;
+        private float _idleBreathPhase;
+        private float _turnBankDeg;
+        private float _accelPitchDeg;
+        private float _headLookYawDeg;
+        private float _pelvisYawDeg;
+        private float _pelvisRollDeg;
+        private float _chestCounterTwistDeg;
+        private float _headStabilizeYawDeg;
+        private float _leftAnklePitchDeg;
+        private float _rightAnklePitchDeg;
+        private float _leftKneeFlexDeg;
+        private float _rightKneeFlexDeg;
+        private float _leftElbowFlexDeg;
+        private float _rightElbowFlexDeg;
 
-        // Fallback articulated suit pivots when commercial FBX packs are not imported
+        public float CurrentTurnBankDeg => _turnBankDeg;
+        public float CurrentAccelPitchDeg => _accelPitchDeg;
+        public float CurrentPelvisYawDeg => _pelvisYawDeg;
+        public float CurrentPelvisRollDeg => _pelvisRollDeg;
+        public float CurrentChestCounterTwistDeg => _chestCounterTwistDeg;
+        public float CurrentHeadStabilizeYawDeg => _headStabilizeYawDeg;
+        public float CurrentLeftAnklePitchDeg => _leftAnklePitchDeg;
+        public float CurrentRightAnklePitchDeg => _rightAnklePitchDeg;
+        public float CurrentLeftKneeFlexDeg => _leftKneeFlexDeg;
+        public float CurrentRightKneeFlexDeg => _rightKneeFlexDeg;
+        public float CurrentLeftElbowFlexDeg => _leftElbowFlexDeg;
+        public float CurrentRightElbowFlexDeg => _rightElbowFlexDeg;
+        public float CurrentIdleBreathPhase => _idleBreathPhase;
+        public bool HasArticulatedFallbackRig =>
+            _hipsFallback != null &&
+            _torsoFallback != null &&
+            _headFallback != null &&
+            _leftKneeFallback != null &&
+            _rightKneeFallback != null &&
+            _leftElbowFallback != null &&
+            _rightElbowFallback != null;
+
+        // Fallback articulated 2-segment suit pivots when commercial FBX packs are not imported
+        private Transform _hipsFallback;
+        private Transform _torsoFallback;
+        private Transform _headFallback;
         private Transform _leftLegFallback;
         private Transform _rightLegFallback;
+        private Transform _leftKneeFallback;
+        private Transform _rightKneeFallback;
         private Transform _leftArmFallback;
         private Transform _rightArmFallback;
+        private Transform _leftElbowFallback;
+        private Transform _rightElbowFallback;
+        private Vector3 _hipsFallbackRestPos;
 
         private static readonly int HashSpeed = Animator.StringToHash("Speed");
         private static readonly int HashSprinting = Animator.StringToHash("IsSprinting");
@@ -120,12 +169,24 @@ namespace TacSim.Character
 
         public void UpdateLocomotion(float planarSpeedMps, bool isSprinting, bool isSeated, float dt)
         {
+            UpdateLocomotion(planarSpeedMps, isSprinting, isSeated, dt, 0f, 0f, 0f);
+        }
+
+        public void UpdateLocomotion(
+            float planarSpeedMps,
+            bool isSprinting,
+            bool isSeated,
+            float dt,
+            float turnRateDegPerSec,
+            float forwardAccelMps2,
+            float targetHeadLookYawDeg = 0f)
+        {
             float safeDt = Mathf.Max(0.0005f, dt);
             _planarSpeed = planarSpeedMps;
             _isSprinting = isSprinting;
             _isSeated = isSeated;
 
-            float targetLoco = (!isSeated && planarSpeedMps > 0.12f) ? Mathf.Clamp01(planarSpeedMps / 4.2f) : 0f;
+            float targetLoco = (!isSeated && planarSpeedMps > 0.08f) ? Mathf.Clamp01(planarSpeedMps / 4.2f) : 0f;
             float targetSprint = (!isSeated && isSprinting && planarSpeedMps > 5.0f) ? 1f : 0f;
             float targetSeat = isSeated ? 1f : 0f;
 
@@ -133,13 +194,31 @@ namespace TacSim.Character
             _sprintBlend = Mathf.MoveTowards(_sprintBlend, targetSprint, safeDt * 6.0f);
             _seatBlend = Mathf.MoveTowards(_seatBlend, targetSeat, safeDt * 6.5f);
 
-            if (!isSeated && planarSpeedMps > 0.10f)
+            // Smooth secondary inertia: lean organically into turns & pitch subtly on start/stop
+            float bankScale = Mathf.Lerp(0.030f, 0.052f, _sprintBlend) * Mathf.Max(0.25f, _locoBlend);
+            float targetTurnBank = isSeated ? 0f : Mathf.Clamp(-turnRateDegPerSec * bankScale, -10.5f, 10.5f);
+            float targetAccelPitch = isSeated ? 0f : Mathf.Clamp(forwardAccelMps2 * 0.42f, -5.5f, 6.5f);
+            float turnGlance = isSeated ? 0f : Mathf.Clamp(turnRateDegPerSec * 0.075f, -14f, 14f);
+            float combinedHeadLook = Mathf.Clamp(targetHeadLookYawDeg + turnGlance, -28f, 28f);
+
+            float damp = 1f - Mathf.Exp(-10f * safeDt);
+            _turnBankDeg = Mathf.Lerp(_turnBankDeg, targetTurnBank, damp);
+            _accelPitchDeg = Mathf.Lerp(_accelPitchDeg, targetAccelPitch, damp);
+            _headLookYawDeg = Mathf.Lerp(_headLookYawDeg, combinedHeadLook, 1f - Mathf.Exp(-8f * safeDt));
+
+            _idleBreathPhase += safeDt * 2.15f;
+            if (_idleBreathPhase > Mathf.PI * 200f)
+                _idleBreathPhase -= Mathf.PI * 200f;
+
+            if (!isSeated && planarSpeedMps > 0.08f)
             {
-                float cadenceRadPerSec = Mathf.Lerp(6.8f, 11.4f, _sprintBlend) * Mathf.Clamp(planarSpeedMps / 4.6f, 0.55f, 1.35f);
+                float cadenceRadPerSec = Mathf.Lerp(6.8f, 11.4f, _sprintBlend) * Mathf.Clamp(planarSpeedMps / 4.6f, 0.50f, 1.35f);
                 _walkCyclePhase += safeDt * cadenceRadPerSec;
                 if (_walkCyclePhase > Mathf.PI * 200f)
                     _walkCyclePhase -= Mathf.PI * 200f;
             }
+
+            EvaluateBiomechanicalPose();
 
             if (_animator != null && _animator.runtimeAnimatorController != null)
             {
@@ -152,32 +231,117 @@ namespace TacSim.Character
                 return;
             }
 
-            // Articulated procedural stride on the fallback suit when commercial FBX assets are not imported
-            if (_leftLegFallback != null && _rightLegFallback != null)
+            ApplyFallbackArticulatedPose(safeDt);
+        }
+
+        private void EvaluateBiomechanicalPose()
+        {
+            float b = _locoBlend;
+            float s = Mathf.Sin(_walkCyclePhase);
+            float c = Mathf.Cos(_walkCyclePhase);
+            float armLag = Mathf.Sin(_walkCyclePhase - 0.38f);
+
+            // Pelvis counter-rotates with stride & dips gently on the swing-leg side
+            _pelvisYawDeg = s * Mathf.Lerp(5.8f, 9.5f, _sprintBlend) * b;
+            _pelvisRollDeg = -s * Mathf.Lerp(3.2f, 5.2f, _sprintBlend) * b;
+            _chestCounterTwistDeg = -_pelvisYawDeg * 1.25f;
+            _headStabilizeYawDeg = -(_pelvisYawDeg + _chestCounterTwistDeg) + _headLookYawDeg;
+
+            // Knee flexion: peak during forward swing + subtle heel-strike shock absorption
+            float kneeSwingAmp = Mathf.Lerp(34f, 54f, _sprintBlend) * b;
+            float stanceCushion = Mathf.Lerp(4f, 7f, _sprintBlend) * b;
+            _leftKneeFlexDeg = Mathf.Max(0f, c) * kneeSwingAmp + Mathf.Max(0f, -s) * stanceCushion + (2f * b);
+            _rightKneeFlexDeg = Mathf.Max(0f, -c) * kneeSwingAmp + Mathf.Max(0f, s) * stanceCushion + (2f * b);
+
+            // Full ankle roll: dorsiflexion on forward swing / heel-strike, plantarflexion push-off at rear toe-off
+            float dorsiAmp = Mathf.Lerp(11f, 15f, _sprintBlend) * b;
+            float toeOffAmp = Mathf.Lerp(14f, 22f, _sprintBlend) * b;
+            _leftAnklePitchDeg = -Mathf.Max(0f, c) * dorsiAmp + Mathf.Max(0f, -s) * toeOffAmp;
+            _rightAnklePitchDeg = -Mathf.Max(0f, -c) * dorsiAmp + Mathf.Max(0f, s) * toeOffAmp;
+
+            // Phase-lagged elbow flexion: forearms trail upper-arm momentum naturally
+            float elbowBase = Mathf.Lerp(14f, 36f, _sprintBlend) * b;
+            float elbowSwing = Mathf.Lerp(14f, 24f, _sprintBlend) * b;
+            _leftElbowFlexDeg = elbowBase + Mathf.Max(0f, -armLag) * elbowSwing;
+            _rightElbowFlexDeg = elbowBase + Mathf.Max(0f, armLag) * elbowSwing;
+        }
+
+        private void ApplyFallbackArticulatedPose(float safeDt)
+        {
+            if (_leftLegFallback == null || _rightLegFallback == null)
+                return;
+
+            float blend = 1f - Mathf.Exp(-14f * safeDt);
+            if (_seatBlend > 0.05f)
             {
-                if (isSeated)
+                float b = _seatBlend;
+                if (_hipsFallback != null)
                 {
-                    _leftLegFallback.localRotation = Quaternion.Euler(-75f, 0f, 0f);
-                    _rightLegFallback.localRotation = Quaternion.Euler(-75f, 0f, 0f);
-                    if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-38f, 0f, 0f);
-                    if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-38f, 0f, 0f);
+                    _hipsFallback.localPosition = _hipsFallbackRestPos + Vector3.down * (0.28f * b);
+                    _hipsFallback.localRotation = Quaternion.Slerp(_hipsFallback.localRotation, Quaternion.identity, blend);
                 }
-                else if (planarSpeedMps > 0.1f)
-                {
-                    float swing = Mathf.Sin(_walkCyclePhase) * Mathf.Clamp(planarSpeedMps * 7f, 10f, 34f);
-                    _leftLegFallback.localRotation = Quaternion.Euler(-swing, 0f, 0f);
-                    _rightLegFallback.localRotation = Quaternion.Euler(swing, 0f, 0f);
-                    if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(swing * 0.7f, 0f, 0f);
-                    if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-swing * 0.7f, 0f, 0f);
-                }
-                else
-                {
-                    _leftLegFallback.localRotation = Quaternion.Slerp(_leftLegFallback.localRotation, Quaternion.identity, safeDt * 10f);
-                    _rightLegFallback.localRotation = Quaternion.Slerp(_rightLegFallback.localRotation, Quaternion.identity, safeDt * 10f);
-                    if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Slerp(_leftArmFallback.localRotation, Quaternion.identity, safeDt * 10f);
-                    if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Slerp(_rightArmFallback.localRotation, Quaternion.identity, safeDt * 10f);
-                }
+                if (_torsoFallback != null)
+                    _torsoFallback.localRotation = Quaternion.Slerp(_torsoFallback.localRotation, Quaternion.Euler(4f * b, 0f, 0f), blend);
+                if (_headFallback != null)
+                    _headFallback.localRotation = Quaternion.Slerp(_headFallback.localRotation, Quaternion.Euler(0f, _headLookYawDeg, 0f), blend);
+
+                _leftLegFallback.localRotation = Quaternion.Euler(-78f * b, 0f, 0f);
+                _rightLegFallback.localRotation = Quaternion.Euler(-78f * b, 0f, 0f);
+                if (_leftKneeFallback != null) _leftKneeFallback.localRotation = Quaternion.Euler(78f * b, 0f, 0f);
+                if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(78f * b, 0f, 0f);
+                if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(-34f * b, 0f, 4f * b);
+                if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-34f * b, 0f, -4f * b);
+                if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-38f * b, 0f, 0f);
+                if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-38f * b, 0f, 0f);
+                return;
             }
+
+            float breath = Mathf.Sin(_idleBreathPhase);
+            float idleSway = Mathf.Sin(_idleBreathPhase * 0.5f) * (1f - _locoBlend);
+            float s = Mathf.Sin(_walkCyclePhase);
+            float c = Mathf.Cos(_walkCyclePhase);
+
+            float hipAmp = Mathf.Lerp(24f, 38f, _sprintBlend) * _locoBlend;
+            float armAmp = Mathf.Lerp(20f, 36f, _sprintBlend) * _locoBlend;
+            float spineLean = (Mathf.Lerp(3.5f, 9.5f, _sprintBlend) * _locoBlend) + _accelPitchDeg;
+
+            // Double-frequency vertical pelvis bob + lateral stance weight shift
+            float verticalBob = (-Mathf.Abs(c) * Mathf.Lerp(0.026f, 0.044f, _sprintBlend) +
+                                 Mathf.Lerp(0.012f, 0.022f, _sprintBlend)) * _locoBlend
+                                + (breath * 0.006f * (1f - _locoBlend));
+            float lateralShift = (s * 0.022f * _locoBlend) + (idleSway * 0.008f);
+
+            if (_hipsFallback != null)
+            {
+                _hipsFallback.localPosition = _hipsFallbackRestPos + new Vector3(lateralShift, verticalBob, 0f);
+                _hipsFallback.localRotation = Quaternion.Euler(0f, _pelvisYawDeg, _pelvisRollDeg + _turnBankDeg * 0.55f);
+            }
+            if (_torsoFallback != null)
+            {
+                float breathPitch = -breath * 1.1f * (1f - _locoBlend);
+                _torsoFallback.localRotation = Quaternion.Euler(
+                    spineLean + breathPitch,
+                    _chestCounterTwistDeg,
+                    _turnBankDeg * 0.45f + idleSway * 1.1f);
+            }
+            if (_headFallback != null)
+            {
+                _headFallback.localRotation = Quaternion.Euler(
+                    -spineLean * 0.35f + breath * 0.5f * (1f - _locoBlend),
+                    _headStabilizeYawDeg,
+                    -_turnBankDeg * 0.35f);
+            }
+
+            _leftLegFallback.localRotation = Quaternion.Euler(-s * hipAmp, 0f, 0f);
+            _rightLegFallback.localRotation = Quaternion.Euler(s * hipAmp, 0f, 0f);
+            if (_leftKneeFallback != null) _leftKneeFallback.localRotation = Quaternion.Euler(_leftKneeFlexDeg, 0f, 0f);
+            if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(_rightKneeFlexDeg, 0f, 0f);
+
+            float armOut = 3.5f + 2.5f * _locoBlend;
+            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(s * armAmp, 0f, armOut);
+            if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-s * armAmp, 0f, -armOut);
+            if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg - (4f * (1f - _locoBlend)), 0f, 0f);
+            if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg - (4f * (1f - _locoBlend)), 0f, 0f);
         }
 
         private void LateUpdate()
@@ -250,49 +414,99 @@ namespace TacSim.Character
                 return;
             }
 
-            // 3. Grounded Idle & Walking / Sprinting Stride (procedural when only Idle mocap is present)
+            // 3. Wave 193: Grounded Fluid Biomechanical Stride, Turn Banking, Clavicle Follow-Through & Head Stabilization
+            Vector3 forwardAxis = transform.forward;
+            Vector3 upAxis = Vector3.up;
             if (!_hasAuthoredLocomotionClips && _locoBlend > 0.001f)
             {
                 float s = Mathf.Sin(_walkCyclePhase);
                 float c = Mathf.Cos(_walkCyclePhase);
 
-                float hipAmp = Mathf.Lerp(22f, 36f, _sprintBlend) * _locoBlend;
-                float kneeAmp = Mathf.Lerp(30f, 48f, _sprintBlend) * _locoBlend;
-                float armAmp = Mathf.Lerp(18f, 34f, _sprintBlend) * _locoBlend;
-                float elbowBase = Mathf.Lerp(10f, 30f, _sprintBlend) * _locoBlend;
-                float spineLean = Mathf.Lerp(3.0f, 8.5f, _sprintBlend) * _locoBlend;
+                float hipAmp = Mathf.Lerp(23f, 37f, _sprintBlend) * _locoBlend;
+                float armAmp = Mathf.Lerp(19f, 35f, _sprintBlend) * _locoBlend;
+                float spineLean = (Mathf.Lerp(3.2f, 8.8f, _sprintBlend) * _locoBlend) + _accelPitchDeg;
+
+                // Pelvis yaw + lateral hip drop + weight shift onto stance leg
+                if (_hips != null)
+                {
+                    _hips.Rotate(upAxis, _pelvisYawDeg, UnityEngine.Space.World);
+                    _hips.Rotate(forwardAxis, _pelvisRollDeg + _turnBankDeg * 0.50f, UnityEngine.Space.World);
+                    _hips.position += pitchAxis * (s * 0.022f * _locoBlend);
+                }
 
                 // Thigh stride: negative angle around +right swings a downward leg FORWARD (+Z) in Unity
                 if (_leftUpperLeg != null) _leftUpperLeg.Rotate(pitchAxis, -s * hipAmp, UnityEngine.Space.World);
                 if (_rightUpperLeg != null) _rightUpperLeg.Rotate(pitchAxis, s * hipAmp, UnityEngine.Space.World);
 
-                // Knee flexion: positive angle bends shin BACKWARD; peaks during forward swing (c > 0 for left, -c > 0 for right)
-                float leftKnee = (Mathf.Max(0f, c) * kneeAmp) + (2f * _locoBlend);
-                float rightKnee = (Mathf.Max(0f, -c) * kneeAmp) + (2f * _locoBlend);
-                if (_leftLowerLeg != null) _leftLowerLeg.Rotate(pitchAxis, leftKnee, UnityEngine.Space.World);
-                if (_rightLowerLeg != null) _rightLowerLeg.Rotate(pitchAxis, rightKnee, UnityEngine.Space.World);
+                // Knee flexion: peaks during forward swing + shock absorption on stance impact
+                if (_leftLowerLeg != null) _leftLowerLeg.Rotate(pitchAxis, _leftKneeFlexDeg, UnityEngine.Space.World);
+                if (_rightLowerLeg != null) _rightLowerLeg.Rotate(pitchAxis, _rightKneeFlexDeg, UnityEngine.Space.World);
 
-                // Subtle toe-lift (dorsiflexion) during forward swing so boots clear the deck
-                if (_leftFoot != null) _leftFoot.Rotate(pitchAxis, -Mathf.Max(0f, c) * 10f * _locoBlend, UnityEngine.Space.World);
-                if (_rightFoot != null) _rightFoot.Rotate(pitchAxis, -Mathf.Max(0f, -c) * 10f * _locoBlend, UnityEngine.Space.World);
+                // Full heel-strike (dorsiflexion) -> flat-foot -> rear toe-off (plantarflexion) ankle roll
+                if (_leftFoot != null) _leftFoot.Rotate(pitchAxis, _leftAnklePitchDeg, UnityEngine.Space.World);
+                if (_rightFoot != null) _rightFoot.Rotate(pitchAxis, _rightAnklePitchDeg, UnityEngine.Space.World);
 
-                // Forward torso lean + natural counter-twist
-                if (_spine != null) _spine.Rotate(pitchAxis, spineLean, UnityEngine.Space.World);
-                if (_chest != null) _chest.Rotate(Vector3.up, s * 4.5f * _locoBlend, UnityEngine.Space.World);
+                // Forward torso lean + start/stop inertia + turn banking + opposing chest counter-twist
+                if (_spine != null)
+                {
+                    _spine.Rotate(pitchAxis, spineLean * 0.60f, UnityEngine.Space.World);
+                    _spine.Rotate(forwardAxis, _turnBankDeg * 0.35f, UnityEngine.Space.World);
+                    _spine.Rotate(upAxis, _chestCounterTwistDeg * 0.45f, UnityEngine.Space.World);
+                }
+                if (_chest != null)
+                {
+                    _chest.Rotate(pitchAxis, spineLean * 0.40f, UnityEngine.Space.World);
+                    _chest.Rotate(forwardAxis, _turnBankDeg * 0.25f, UnityEngine.Space.World);
+                    _chest.Rotate(upAxis, _chestCounterTwistDeg * 0.55f, UnityEngine.Space.World);
+                }
 
-                // Counter-swinging arms & natural elbow flexion
-                if (_leftUpperArm != null) _leftUpperArm.Rotate(pitchAxis, s * armAmp, UnityEngine.Space.World);
-                if (_rightUpperArm != null) _rightUpperArm.Rotate(pitchAxis, -s * armAmp, UnityEngine.Space.World);
-                if (_leftLowerArm != null) _leftLowerArm.Rotate(pitchAxis, -(elbowBase + Mathf.Max(0f, -s) * 10f * _locoBlend), UnityEngine.Space.World);
-                if (_rightLowerArm != null) _rightLowerArm.Rotate(pitchAxis, -(elbowBase + Mathf.Max(0f, s) * 10f * _locoBlend), UnityEngine.Space.World);
+                // Clavicle/shoulder follow-through + subtle outward arm clearance + phase-lagged elbow pendulum
+                float clavicleAmp = Mathf.Lerp(3.2f, 5.5f, _sprintBlend) * _locoBlend;
+                if (_leftShoulder != null) _leftShoulder.Rotate(pitchAxis, s * clavicleAmp, UnityEngine.Space.World);
+                if (_rightShoulder != null) _rightShoulder.Rotate(pitchAxis, -s * clavicleAmp, UnityEngine.Space.World);
+
+                float armClearance = 3.0f * _locoBlend;
+                if (_leftUpperArm != null)
+                {
+                    _leftUpperArm.Rotate(pitchAxis, s * armAmp, UnityEngine.Space.World);
+                    _leftUpperArm.Rotate(forwardAxis, armClearance, UnityEngine.Space.World);
+                }
+                if (_rightUpperArm != null)
+                {
+                    _rightUpperArm.Rotate(pitchAxis, -s * armAmp, UnityEngine.Space.World);
+                    _rightUpperArm.Rotate(forwardAxis, -armClearance, UnityEngine.Space.World);
+                }
+                if (_leftLowerArm != null) _leftLowerArm.Rotate(pitchAxis, -_leftElbowFlexDeg, UnityEngine.Space.World);
+                if (_rightLowerArm != null) _rightLowerArm.Rotate(pitchAxis, -_rightElbowFlexDeg, UnityEngine.Space.World);
+
+                // Neck & head counter-stabilize against torso twist and glance naturally into turns / target
+                if (_neck != null)
+                    _neck.Rotate(upAxis, _headStabilizeYawDeg * 0.45f, UnityEngine.Space.World);
+                if (_head != null)
+                {
+                    _head.Rotate(upAxis, _headStabilizeYawDeg * 0.55f, UnityEngine.Space.World);
+                    _head.Rotate(pitchAxis, -spineLean * 0.35f, UnityEngine.Space.World);
+                    _head.Rotate(forwardAxis, -_turnBankDeg * 0.35f, UnityEngine.Space.World);
+                }
+            }
+            else if (!_hasAuthoredLocomotionClips && _locoBlend <= 0.001f)
+            {
+                // Subtle alive idle breathing & target glance even when standing still
+                float breath = Mathf.Sin(_idleBreathPhase);
+                if (_chest != null)
+                    _chest.Rotate(pitchAxis, -breath * 1.0f, UnityEngine.Space.World);
+                if (_head != null && Mathf.Abs(_headLookYawDeg) > 0.2f)
+                    _head.Rotate(upAxis, _headLookYawDeg, UnityEngine.Space.World);
             }
 
             // Plant lowest boot sole cleanly on the floor (`y = transform.position.y`) both at idle and during stride!
             if (_hips != null && _leftFoot != null && _rightFoot != null)
             {
                 float lowestSoleY = Mathf.Min(_leftFoot.position.y, _rightFoot.position.y) - _idleAnkleHeight;
-                float flightHop = _locoBlend > 0.01f ? (_sprintBlend * Mathf.Abs(Mathf.Sin(_walkCyclePhase)) * 0.022f) : 0f;
-                float deltaY = (transform.position.y + flightHop) - lowestSoleY;
+                float doubleFreqBob = _locoBlend > 0.01f
+                    ? (Mathf.Lerp(0.014f, 0.028f, _sprintBlend) * Mathf.Abs(Mathf.Sin(_walkCyclePhase)) * _locoBlend)
+                    : 0f;
+                float deltaY = (transform.position.y + doubleFreqBob) - lowestSoleY;
                 _hips.position += Vector3.up * Mathf.Clamp(deltaY, -0.35f, 0.35f);
             }
         }
@@ -339,10 +553,13 @@ namespace TacSim.Character
             _hasAuthoredSitClip = false;
             _sampledIdleAnkle = false;
             _cachedRenderers = null;
-            _hips = _spine = _chest = null;
+            _hips = _spine = _chest = _upperChest = _neck = _head = null;
+            _leftShoulder = _rightShoulder = null;
             _leftUpperLeg = _rightUpperLeg = _leftLowerLeg = _rightLowerLeg = _leftFoot = _rightFoot = null;
             _leftUpperArm = _rightUpperArm = _leftLowerArm = _rightLowerArm = null;
-            _leftLegFallback = _rightLegFallback = _leftArmFallback = _rightArmFallback = null;
+            _hipsFallback = _torsoFallback = _headFallback = null;
+            _leftLegFallback = _rightLegFallback = _leftKneeFallback = _rightKneeFallback = null;
+            _leftArmFallback = _rightArmFallback = _leftElbowFallback = _rightElbowFallback = null;
             _activeModel = null;
 
             // Destroy ALL visual children (including any pre-existing scene FallbackSuitRig or CharacterModel),
@@ -401,7 +618,7 @@ namespace TacSim.Character
                 return;
             }
 
-            // Articulated URP flight-suit mannequin fallback before commercial packs are imported
+            // Wave 193: Fully articulated 2-segment URP flight-suit mannequin (hips -> torso/head + knees + elbows)
             _activeModel = new GameObject("FallbackSuitRig");
             _activeModel.transform.SetParent(transform, false);
             if (!_isVisible)
@@ -411,15 +628,37 @@ namespace TacSim.Character
             Material darkMat = UrpMaterialFactory.GetOpaque("SuitJoints", new Color(0.12f, 0.14f, 0.17f), 0.3f, 0.5f);
             Material visorMat = UrpMaterialFactory.GetEmissive($"Visor_{visorHdr}", new Color(0.1f, 0.25f, 0.35f), visorHdr);
 
-            CreatePart(_activeModel.transform, "Torso", PrimitiveType.Capsule, new Vector3(0f, 1.12f, 0f), new Vector3(0.42f, 0.36f, 0.26f), suitMat);
-            CreatePart(_activeModel.transform, "Backpack", PrimitiveType.Cube, new Vector3(0f, 1.16f, -0.17f), new Vector3(0.28f, 0.36f, 0.12f), darkMat);
-            CreatePart(_activeModel.transform, "Helmet", PrimitiveType.Sphere, new Vector3(0f, 1.62f, 0f), new Vector3(0.26f, 0.28f, 0.27f), suitMat);
-            CreatePart(_activeModel.transform, "Visor", PrimitiveType.Cube, new Vector3(0f, 1.63f, 0.11f), new Vector3(0.19f, 0.08f, 0.08f), visorMat);
+            _hipsFallback = new GameObject("HipsPivot").transform;
+            _hipsFallback.SetParent(_activeModel.transform, false);
+            _hipsFallbackRestPos = new Vector3(0f, 0.84f, 0f);
+            _hipsFallback.localPosition = _hipsFallbackRestPos;
+            CreatePart(_hipsFallback, "Pelvis", PrimitiveType.Cube, new Vector3(0f, 0.04f, 0f), new Vector3(0.34f, 0.14f, 0.22f), darkMat);
 
-            _leftLegFallback = CreateLimbPivot(_activeModel.transform, "LeftLeg", new Vector3(-0.11f, 0.82f, 0f), new Vector3(0f, -0.40f, 0f), new Vector3(0.14f, 0.40f, 0.14f), darkMat);
-            _rightLegFallback = CreateLimbPivot(_activeModel.transform, "RightLeg", new Vector3(0.11f, 0.82f, 0f), new Vector3(0f, -0.40f, 0f), new Vector3(0.14f, 0.40f, 0.14f), darkMat);
-            _leftArmFallback = CreateLimbPivot(_activeModel.transform, "LeftArm", new Vector3(-0.26f, 1.36f, 0f), new Vector3(0f, -0.28f, 0f), new Vector3(0.11f, 0.28f, 0.11f), suitMat);
-            _rightArmFallback = CreateLimbPivot(_activeModel.transform, "RightArm", new Vector3(0.26f, 1.36f, 0f), new Vector3(0f, -0.28f, 0f), new Vector3(0.11f, 0.28f, 0.11f), suitMat);
+            _torsoFallback = new GameObject("TorsoPivot").transform;
+            _torsoFallback.SetParent(_hipsFallback, false);
+            _torsoFallback.localPosition = new Vector3(0f, 0.10f, 0f);
+            CreatePart(_torsoFallback, "Torso", PrimitiveType.Capsule, new Vector3(0f, 0.22f, 0f), new Vector3(0.42f, 0.32f, 0.26f), suitMat);
+            CreatePart(_torsoFallback, "Backpack", PrimitiveType.Cube, new Vector3(0f, 0.24f, -0.17f), new Vector3(0.28f, 0.34f, 0.12f), darkMat);
+
+            _headFallback = new GameObject("HeadPivot").transform;
+            _headFallback.SetParent(_torsoFallback, false);
+            _headFallback.localPosition = new Vector3(0f, 0.58f, 0f);
+            CreatePart(_headFallback, "Helmet", PrimitiveType.Sphere, new Vector3(0f, 0.12f, 0f), new Vector3(0.26f, 0.28f, 0.27f), suitMat);
+            CreatePart(_headFallback, "Visor", PrimitiveType.Cube, new Vector3(0f, 0.13f, 0.11f), new Vector3(0.19f, 0.08f, 0.08f), visorMat);
+
+            _leftLegFallback = CreateLimbPivot(_hipsFallback, "LeftLeg", new Vector3(-0.11f, -0.02f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.14f, 0.21f, 0.14f), darkMat);
+            _leftKneeFallback = CreateLimbPivot(_leftLegFallback, "LeftKnee", new Vector3(0f, -0.41f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.12f, 0.21f, 0.13f), suitMat);
+            CreatePart(_leftKneeFallback, "LeftBoot", PrimitiveType.Cube, new Vector3(0f, -0.39f, 0.04f), new Vector3(0.12f, 0.08f, 0.22f), darkMat);
+
+            _rightLegFallback = CreateLimbPivot(_hipsFallback, "RightLeg", new Vector3(0.11f, -0.02f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.14f, 0.21f, 0.14f), darkMat);
+            _rightKneeFallback = CreateLimbPivot(_rightLegFallback, "RightKnee", new Vector3(0f, -0.41f, 0f), new Vector3(0f, -0.20f, 0f), new Vector3(0.12f, 0.21f, 0.13f), suitMat);
+            CreatePart(_rightKneeFallback, "RightBoot", PrimitiveType.Cube, new Vector3(0f, -0.39f, 0.04f), new Vector3(0.12f, 0.08f, 0.22f), darkMat);
+
+            _leftArmFallback = CreateLimbPivot(_torsoFallback, "LeftArm", new Vector3(-0.26f, 0.44f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.11f, 0.15f, 0.11f), suitMat);
+            _leftElbowFallback = CreateLimbPivot(_leftArmFallback, "LeftElbow", new Vector3(0f, -0.28f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.095f, 0.15f, 0.095f), darkMat);
+
+            _rightArmFallback = CreateLimbPivot(_torsoFallback, "RightArm", new Vector3(0.26f, 0.44f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.11f, 0.15f, 0.11f), suitMat);
+            _rightElbowFallback = CreateLimbPivot(_rightArmFallback, "RightElbow", new Vector3(0f, -0.28f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.095f, 0.15f, 0.095f), darkMat);
         }
 
         private void DetectAuthoredMocapClips(RuntimeAnimatorController controller)
@@ -458,6 +697,11 @@ namespace TacSim.Character
             _hips = _animator.GetBoneTransform(HumanBodyBones.Hips);
             _spine = _animator.GetBoneTransform(HumanBodyBones.Spine);
             _chest = _animator.GetBoneTransform(HumanBodyBones.Chest);
+            _upperChest = _animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            _neck = _animator.GetBoneTransform(HumanBodyBones.Neck);
+            _head = _animator.GetBoneTransform(HumanBodyBones.Head);
+            _leftShoulder = _animator.GetBoneTransform(HumanBodyBones.LeftShoulder);
+            _rightShoulder = _animator.GetBoneTransform(HumanBodyBones.RightShoulder);
             _leftUpperLeg = _animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
             _rightUpperLeg = _animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
             _leftLowerLeg = _animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);

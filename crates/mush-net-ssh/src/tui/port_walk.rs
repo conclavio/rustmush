@@ -5494,20 +5494,25 @@ impl PortWalkState {
         let cand_x = self.you_x + dx;
         let cand_y = self.you_y + dy;
 
+        let mut moved_avatar = false;
         if self.is_walkable(cand_x, cand_y, self.you_floor) {
             self.you_x = cand_x;
             self.you_y = cand_y;
-            if self
-                .last_step_at
-                .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_millis(180))
-            {
-                self.you_stride = self.you_stride.wrapping_add(1);
-                self.last_step_at = Some(now);
-            }
+            moved_avatar = true;
         } else if self.is_walkable(cand_x, self.you_y, self.you_floor) {
             self.you_x = cand_x;
+            moved_avatar = true;
         } else if self.is_walkable(self.you_x, cand_y, self.you_floor) {
             self.you_y = cand_y;
+            moved_avatar = true;
+        }
+        if moved_avatar
+            && self
+                .last_step_at
+                .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_millis(95))
+        {
+            self.you_stride = (self.you_stride + 1).rem_euclid(8);
+            self.last_step_at = Some(now);
         }
 
         // Clear stair/teleport re-arm latch once the avatar has walked clear of the return portal.

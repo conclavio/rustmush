@@ -1126,44 +1126,119 @@ fn draw_humanoid_sprite(
     stride: i64,
 ) {
     let s = scale.clamp(1, 3);
-    let swing = if stride % 2 == 0 { s } else { -s };
-    // Shadow
+    // Wave 193: Smooth 8-phase fluid gait cycle (legs + opposing arms + double-frequency stride bob + directional visor)
+    let phase = stride.rem_euclid(8);
+    // Signed swing in [-2, 2]: 0=neutral, 1=+1, 2=+2, 3=+1, 4=0, 5=-1, 6=-2, 7=-1
+    let swing_unit: i64 = match phase {
+        1 | 3 => 1,
+        2 => 2,
+        5 | 7 => -1,
+        6 => -2,
+        _ => 0,
+    };
+    // Double-frequency torso/head lift at passing stance (phases 1, 3, 5, 7)
+    let stride_bob: i64 = if stride > 0 && (phase == 1 || phase == 3 || phase == 5 || phase == 7) {
+        -s
+    } else {
+        0
+    };
+    let left_leg_dy = (swing_unit.max(0) * s) / 2;
+    let right_leg_dy = ((-swing_unit).max(0) * s) / 2;
+    let left_leg_dx = (swing_unit * s) / 2;
+    let right_leg_dx = -(swing_unit * s) / 2;
+    let left_arm_dy = -(swing_unit * s) / 2;
+    let right_arm_dy = (swing_unit * s) / 2;
+
+    // Grounded shadow
     fill_rect(frame, sx - 3 * s, sy - s, 6 * s, 2 * s, ACTOR_OUTLINE);
-    // Boots & legs
+
+    // Boots & articulated alternating legs
     fill_rect(
         frame,
-        sx - 2 * s,
-        sy - 5 * s + swing.max(0),
+        sx - 2 * s + left_leg_dx,
+        sy - 5 * s + left_leg_dy,
         2 * s - 1,
         5 * s,
         ACTOR_OUTLINE,
     );
     fill_rect(
         frame,
-        sx + 1,
-        sy - 5 * s + (-swing).max(0),
+        sx + 1 + right_leg_dx,
+        sy - 5 * s + right_leg_dy,
         2 * s - 1,
         5 * s,
         ACTOR_OUTLINE,
     );
-    fill_rect(frame, sx - 2 * s + 1, sy - 5 * s, s, 4 * s, suit);
-    fill_rect(frame, sx + 1, sy - 5 * s, s, 4 * s, suit);
-    // Torso & shoulders
+    fill_rect(
+        frame,
+        sx - 2 * s + 1 + left_leg_dx,
+        sy - 5 * s + left_leg_dy,
+        s,
+        4 * s,
+        suit,
+    );
+    fill_rect(
+        frame,
+        sx + 1 + right_leg_dx,
+        sy - 5 * s + right_leg_dy,
+        s,
+        4 * s,
+        suit,
+    );
+
+    // Counter-swinging arms flanking the torso
+    let torso_top = sy - 11 * s + stride_bob;
+    fill_rect(
+        frame,
+        sx - 4 * s,
+        torso_top + s + left_arm_dy,
+        s,
+        4 * s,
+        ACTOR_OUTLINE,
+    );
+    fill_rect(
+        frame,
+        sx - 4 * s,
+        torso_top + s + left_arm_dy,
+        s,
+        3 * s,
+        suit,
+    );
+    fill_rect(
+        frame,
+        sx + 3 * s,
+        torso_top + s + right_arm_dy,
+        s,
+        4 * s,
+        ACTOR_OUTLINE,
+    );
+    fill_rect(
+        frame,
+        sx + 3 * s,
+        torso_top + s + right_arm_dy,
+        s,
+        3 * s,
+        suit,
+    );
+
+    // Torso & shoulders (with subtle stride bob)
     fill_rect(
         frame,
         sx - 3 * s - 1,
-        sy - 11 * s - 1,
+        torso_top - 1,
         6 * s + 2,
         6 * s + 2,
         ACTOR_OUTLINE,
     );
-    fill_rect(frame, sx - 3 * s, sy - 11 * s, 6 * s, 6 * s, suit);
-    fill_rect(frame, sx - 2 * s, sy - 10 * s, 4 * s, 2 * s, highlight);
-    // Head / helmet
+    fill_rect(frame, sx - 3 * s, torso_top, 6 * s, 6 * s, suit);
+    fill_rect(frame, sx - 2 * s, torso_top + s, 4 * s, 2 * s, highlight);
+
+    // Head / helmet with heading-aligned visor glint
+    let head_top = sy - 15 * s + stride_bob;
     fill_rect(
         frame,
         sx - 2 * s - 1,
-        sy - 15 * s - 1,
+        head_top - 1,
         4 * s + 2,
         4 * s + 2,
         ACTOR_OUTLINE,
@@ -1173,11 +1248,12 @@ fn draw_humanoid_sprite(
     } else {
         SKIN_TONE
     };
-    fill_rect(frame, sx - 2 * s, sy - 15 * s, 4 * s, 4 * s, head_col);
-
-    // Facing arrow on deck for the local player, rotated by -camera_az_rad so it matches W travel!
+    fill_rect(frame, sx - 2 * s, head_top, 4 * s, 4 * s, head_col);
     if let Some(hdg) = heading_mdeg {
         let rad = ((hdg as f64) / 1000.0).to_radians() - camera_az_rad;
+        let vx = (rad.det_sin() * (s as f64)).round() as i64;
+        fill_rect(frame, sx - s + vx, head_top + s, 2 * s, s, highlight);
+        // Facing arrow on deck for the local player, rotated by -camera_az_rad so it matches W travel!
         let ax = sx + (rad.det_sin() * (8.0 * (s as f64))).round() as i64;
         let ay = sy - (rad.det_cos() * (5.0 * (s as f64))).round() as i64;
         line(frame, sx, sy, ax, ay, YOU);
@@ -2643,5 +2719,48 @@ mod tests {
             f_obj.count_colours(257) <= 256 && f_turn_in.count_colours(257) <= 256,
             "room quest beacon must stay within 256-color palette budget"
         );
+    }
+
+    #[test]
+    fn wave193_eight_phase_avatar_stride_animates_distinct_gait_frames_within_palette() {
+        let mut pic = StationWalkPicture::new();
+        let look = Look::default();
+        let make_stride = |stride: i64, heading_mdeg: i64| {
+            json!({
+                "camera": "cutaway",
+                "mode": "station",
+                "title": "Port Watch Arrivals",
+                "you": { "x_m": 0.0, "y_m": 0.0, "floor": 0, "heading_mdeg": heading_mdeg, "stride": stride },
+                "rooms": [
+                    { "name": "Port Watch Arrivals", "floor": 0, "min_x": -8.0, "min_y": -8.0, "max_x": 8.0, "max_y": 8.0, "active": true, "kind": "room" }
+                ]
+            })
+        };
+
+        let mut f_contact = Frame::new(320, 200);
+        let mut f_passing = Frame::new(320, 200);
+        let mut f_opposite = Frame::new(320, 200);
+        let mut f_turned = Frame::new(320, 200);
+        assert!(pic.draw(&mut f_contact, &SingleFeed(make_stride(0, 0)), &look));
+        assert!(pic.draw(&mut f_passing, &SingleFeed(make_stride(2, 0)), &look));
+        assert!(pic.draw(&mut f_opposite, &SingleFeed(make_stride(6, 0)), &look));
+        assert!(pic.draw(&mut f_turned, &SingleFeed(make_stride(0, 90_000)), &look));
+
+        assert_ne!(
+            f_contact.hash(),
+            f_passing.hash(),
+            "passing stride must differ from contact phase"
+        );
+        assert_ne!(
+            f_passing.hash(),
+            f_opposite.hash(),
+            "left vs right peak stride phases must differ"
+        );
+        assert_ne!(
+            f_contact.hash(),
+            f_turned.hash(),
+            "turning avatar heading must update visor & arrow"
+        );
+        assert!(f_passing.count_colours(257) <= 256);
     }
 }

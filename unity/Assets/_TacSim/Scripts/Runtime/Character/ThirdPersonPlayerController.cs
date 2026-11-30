@@ -29,6 +29,9 @@ namespace TacSim.Character
         public bool IsSeatedAtHelm { get; set; }
         public float VerticalVelocity => _verticalVelocity;
         public float CurrentPlanarSpeed => _currentPlanarSpeed;
+        public float CurrentTurnRateDegPerSec => _smoothedTurnRateDegPerSec;
+        public float CurrentForwardAccelMps2 => _smoothedForwardAccelMps2;
+        public float CurrentYawDeg => _currentYawDeg;
 
         public const float TargetClickMaxDistanceM = 28f;
         public const float TargetDoubleClickWindowSec = 0.45f;
@@ -44,6 +47,9 @@ namespace TacSim.Character
         private CharacterController _cc;
         private float _verticalVelocity;
         private float _currentPlanarSpeed;
+        private float _currentYawDeg;
+        private float _smoothedTurnRateDegPerSec;
+        private float _smoothedForwardAccelMps2;
         private Vector3 _lastPlanarDir = Vector3.forward;
         private Vector3 _savedWalkPosition;
         private Quaternion _savedWalkRotation = Quaternion.identity;
@@ -121,6 +127,9 @@ namespace TacSim.Character
             _hasLastGroundedPosition = true;
             _verticalVelocity = 0f;
             _currentPlanarSpeed = 0f;
+            _currentYawDeg = yawDeg;
+            _smoothedTurnRateDegPerSec = 0f;
+            _smoothedForwardAccelMps2 = 0f;
             if (_cc != null) _cc.enabled = wasEnabled && !PhysicsSuspended;
         }
 
@@ -230,19 +239,35 @@ namespace TacSim.Character
 
             Vector3 desiredDir = (camRight * moveInput.x + camForward * moveInput.y);
             bool hasMoveInput = desiredDir.sqrMagnitude > 0.001f;
+            float safeDt = Mathf.Max(0.0005f, dt);
+            float prevSpeed = _currentPlanarSpeed;
             float targetSpeed = desiredDir.magnitude * (sprinting ? sprintSpeedMps : walkSpeedMps);
-            _currentPlanarSpeed = Mathf.MoveTowards(_currentPlanarSpeed, targetSpeed, 28f * dt);
+            float speedRate = targetSpeed >= _currentPlanarSpeed ? 22f : 28f;
+            _currentPlanarSpeed = Mathf.MoveTowards(_currentPlanarSpeed, targetSpeed, speedRate * safeDt);
+            float rawAccel = (_currentPlanarSpeed - prevSpeed) / safeDt;
+            _smoothedForwardAccelMps2 = Mathf.Lerp(
+                _smoothedForwardAccelMps2,
+                Mathf.Clamp(rawAccel, -18f, 18f),
+                1f - Mathf.Exp(-10f * safeDt));
 
+            float rawTurnRate = 0f;
             if (hasMoveInput)
             {
                 _lastPlanarDir = desiredDir.normalized;
-                Quaternion targetRot = Quaternion.LookRotation(_lastPlanarDir, Vector3.up);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-rotationSharpness * dt));
+                float targetYaw = Mathf.Atan2(_lastPlanarDir.x, _lastPlanarDir.z) * Mathf.Rad2Deg;
+                float nextYaw = Mathf.LerpAngle(_currentYawDeg, targetYaw, 1f - Mathf.Exp(-rotationSharpness * safeDt));
+                rawTurnRate = Mathf.DeltaAngle(_currentYawDeg, nextYaw) / safeDt;
+                _currentYawDeg = nextYaw;
+                transform.rotation = Quaternion.Euler(0f, _currentYawDeg, 0f);
             }
             else if (_currentPlanarSpeed < 0.05f)
             {
                 _currentPlanarSpeed = 0f;
             }
+            _smoothedTurnRateDegPerSec = Mathf.Lerp(
+                _smoothedTurnRateDegPerSec,
+                Mathf.Clamp(rawTurnRate, -320f, 320f),
+                1f - Mathf.Exp(-12f * safeDt));
 
             if (_cc.isGrounded)
             {
@@ -281,8 +306,30 @@ namespace TacSim.Character
                 animPlanarSpeed = Mathf.Min(_currentPlanarSpeed, actualPlanar);
             }
 
+            float headLookYawDeg = 0f;
+            var lookTarget = EffectiveTarget;
+            if (lookTarget != null)
+            {
+                Vector3 toTarget = lookTarget.transform.position - transform.position;
+                toTarget.y = 0f;
+                if (toTarget.sqrMagnitude > 0.09f && toTarget.sqrMagnitude < 100f)
+                {
+                    float targetBearing = Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg;
+                    float relYaw = Mathf.DeltaAngle(_currentYawDeg, targetBearing);
+                    if (Mathf.Abs(relYaw) < 75f)
+                        headLookYawDeg = Mathf.Clamp(relYaw * 0.45f, -26f, 26f);
+                }
+            }
+
             if (VisualSpawner != null)
-                VisualSpawner.UpdateLocomotion(animPlanarSpeed, sprinting && animPlanarSpeed > walkSpeedMps + 0.5f, false, dt);
+                VisualSpawner.UpdateLocomotion(
+                    animPlanarSpeed,
+                    sprinting && animPlanarSpeed > walkSpeedMps + 0.5f,
+                    false,
+                    dt,
+                    _smoothedTurnRateDegPerSec,
+                    _smoothedForwardAccelMps2,
+                    headLookYawDeg);
 
             UpdateFocusedInteractable();
 

@@ -177,18 +177,251 @@ export interface Stage3DCallbacks {
   >;
 }
 
+export interface ArticulatedSuitRig {
+  root: THREE.Group;
+  hips: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  leftLeg: THREE.Group;
+  leftKnee: THREE.Group;
+  rightLeg: THREE.Group;
+  rightKnee: THREE.Group;
+  leftArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightArm: THREE.Group;
+  rightElbow: THREE.Group;
+  hipsRestY: number;
+}
+
+export interface FluidLocomotionState {
+  walkPhase: number;
+  idlePhase: number;
+  locoBlend: number;
+  sprintBlend: number;
+  turnRateRadPerSec: number;
+  forwardAccelMps2: number;
+  headLookYawRad?: number;
+}
+
+/** Smooth shortest-arc angular interpolation in radians (prevents 180-degree snap turns). */
+export function lerpAngleShortestRad(current: number, target: number, alpha: number): number {
+  let delta = (target - current) % (Math.PI * 2);
+  if (delta > Math.PI) delta -= Math.PI * 2;
+  if (delta < -Math.PI) delta += Math.PI * 2;
+  return current + delta * Math.max(0, Math.min(1, alpha));
+}
+
+/**
+ * Builds a 2-segment articulated flight-suit rig (`hips -> torso -> head`, thigh -> knee/boot,
+ * upper-arm -> elbow/glove) so player & NPC locomotion bends fluidly across every joint.
+ */
+export function createArticulatedSuitRig(suitHex: number, visorHex: number): ArticulatedSuitRig {
+  const root = new THREE.Group();
+  const suitMat = new THREE.MeshStandardMaterial({
+    color: suitHex,
+    emissive: suitHex,
+    emissiveIntensity: 0.14,
+    roughness: 0.42,
+    metalness: 0.32,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xb6cadc,
+    roughness: 0.38,
+    metalness: 0.55,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x242c38, roughness: 0.55, metalness: 0.45 });
+  const visorMat = new THREE.MeshStandardMaterial({
+    color: visorHex,
+    emissive: visorHex,
+    emissiveIntensity: 1.8,
+    roughness: 0.18,
+  });
+
+  // Subtle grounded locator ring
+  const footRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.24, 0.34, 18),
+    new THREE.MeshBasicMaterial({ color: visorHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+  );
+  footRing.rotation.x = -Math.PI * 0.5;
+  footRing.position.set(0, 0.02, 0);
+  root.add(footRing);
+
+  const hipsRestY = 0.86;
+  const hips = new THREE.Group();
+  hips.position.set(0, hipsRestY, 0);
+  root.add(hips);
+
+  const pelvisMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.24), darkMat);
+  pelvisMesh.position.set(0, 0.03, 0);
+  hips.add(pelvisMesh);
+
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.08, 0);
+  hips.add(torso);
+
+  const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.28), suitMat);
+  torsoMesh.position.set(0, 0.26, 0);
+  torso.add(torsoMesh);
+
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.31), trimMat);
+  chestPlate.position.set(0, 0.33, 0.01);
+  torso.add(chestPlate);
+
+  const leftPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
+  leftPauldron.position.set(-0.29, 0.49, 0);
+  torso.add(leftPauldron);
+  const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
+  rightPauldron.position.set(0.29, 0.49, 0);
+  torso.add(rightPauldron);
+
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.15), darkMat);
+  pack.position.set(0, 0.27, -0.19);
+  torso.add(pack);
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.56, 0);
+  torso.add(head);
+
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), suitMat);
+  headMesh.position.set(0, 0.12, 0);
+  head.add(headMesh);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.11), visorMat);
+  visor.position.set(0, 0.13, 0.11);
+  head.add(visor);
+
+  const makeTwoSegmentLeg = (hx: number): { hip: THREE.Group; knee: THREE.Group } => {
+    const hip = new THREE.Group();
+    hip.position.set(hx, -0.02, 0);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.43, 0.16), darkMat);
+    thigh.position.set(0, -0.215, 0);
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.43, 0);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.38, 0.14), suitMat);
+    shin.position.set(0, -0.19, 0);
+    knee.add(shin);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.22), darkMat);
+    boot.position.set(0, -0.37, 0.04);
+    knee.add(boot);
+
+    hip.add(knee);
+    hips.add(hip);
+    return { hip, knee };
+  };
+
+  const makeTwoSegmentArm = (sx: number): { shoulder: THREE.Group; elbow: THREE.Group } => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(sx, 0.46, 0);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.31, 0.12), suitMat);
+    upper.position.set(0, -0.155, 0);
+    shoulder.add(upper);
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.31, 0);
+    const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.29, 0.105), darkMat);
+    forearm.position.set(0, -0.145, 0);
+    elbow.add(forearm);
+
+    shoulder.add(elbow);
+    torso.add(shoulder);
+    return { shoulder, elbow };
+  };
+
+  const lLeg = makeTwoSegmentLeg(-0.12);
+  const rLeg = makeTwoSegmentLeg(0.12);
+  const lArm = makeTwoSegmentArm(-0.30);
+  const rArm = makeTwoSegmentArm(0.30);
+
+  return {
+    root,
+    hips,
+    torso,
+    head,
+    leftLeg: lLeg.hip,
+    leftKnee: lLeg.knee,
+    rightLeg: rLeg.hip,
+    rightKnee: rLeg.knee,
+    leftArm: lArm.shoulder,
+    leftElbow: lArm.elbow,
+    rightArm: rArm.shoulder,
+    rightElbow: rArm.elbow,
+    hipsRestY,
+  };
+}
+
+/**
+ * Wave 193: Applies fluid biomechanical locomotion & idle breathing across every articulated joint
+ * (double-frequency pelvis bob + lateral weight shift + pelvic yaw/roll + opposing chest counter-twist
+ * + knee swing flexion + phase-lagged elbow pendulum + turn banking + head counter-stabilization).
+ */
+export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocomotionState): void {
+  const b = Math.max(0, Math.min(1, st.locoBlend));
+  const sp = Math.max(0, Math.min(1, st.sprintBlend));
+  const s = Math.sin(st.walkPhase);
+  const c = Math.cos(st.walkPhase);
+  const armLag = Math.sin(st.walkPhase - 0.38);
+  const breath = Math.sin(st.idlePhase);
+  const idleSway = Math.sin(st.idlePhase * 0.5) * (1 - b);
+
+  const hipAmp = (0.40 + 0.26 * sp) * b;
+  const kneeAmp = (0.58 + 0.34 * sp) * b;
+  const armAmp = (0.34 + 0.28 * sp) * b;
+  const elbowBase = (0.24 + 0.36 * sp) * b;
+  const elbowSwing = (0.24 + 0.18 * sp) * b;
+
+  const pelvisYaw = s * (0.10 + 0.065 * sp) * b;
+  const pelvisRoll = -s * (0.055 + 0.035 * sp) * b;
+  const chestCounterTwist = -pelvisYaw * 1.25;
+
+  const bankScale = (0.042 + 0.032 * sp) * Math.max(0.25, b);
+  const turnBank = Math.max(-0.18, Math.min(0.18, -st.turnRateRadPerSec * bankScale));
+  const accelPitch = Math.max(-0.10, Math.min(0.12, st.forwardAccelMps2 * 0.008));
+  const spineLean = (0.06 + 0.10 * sp) * b + accelPitch;
+  const turnGlance = Math.max(-0.26, Math.min(0.26, st.turnRateRadPerSec * 0.09));
+  const headLook = Math.max(-0.48, Math.min(0.48, (st.headLookYawRad ?? 0) + turnGlance));
+  const headStabilizeYaw = -(pelvisYaw + chestCounterTwist) + headLook;
+
+  // Double-frequency vertical bob + lateral stance weight shift
+  const bobAmp = 0.028 + 0.02 * sp;
+  const vertBob = (-Math.abs(c) * bobAmp + bobAmp * 0.45) * b + breath * 0.006 * (1 - b);
+  const latShift = s * 0.024 * b + idleSway * 0.008;
+
+  rig.hips.position.set(latShift, rig.hipsRestY + vertBob, 0);
+  rig.hips.rotation.set(0, pelvisYaw, pelvisRoll + turnBank * 0.55);
+
+  const breathPitch = -breath * 0.02 * (1 - b);
+  rig.torso.rotation.set(spineLean + breathPitch, chestCounterTwist, turnBank * 0.45 + idleSway * 0.02);
+  rig.head.rotation.set(-spineLean * 0.35 + breath * 0.01 * (1 - b), headStabilizeYaw, -turnBank * 0.35);
+
+  // Articulated 2-segment legs (hip swing + forward-swing knee flexion + stance cushion)
+  const stanceCushion = (0.07 + 0.05 * sp) * b;
+  rig.leftLeg.rotation.set(-s * hipAmp, 0, 0);
+  rig.rightLeg.rotation.set(s * hipAmp, 0, 0);
+  rig.leftKnee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, -s) * stanceCushion + 0.03 * b, 0, 0);
+  rig.rightKnee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, s) * stanceCushion + 0.03 * b, 0, 0);
+
+  // Articulated 2-segment arms (outward clearance + counter-swing + phase-lagged elbows)
+  const armClear = 0.06 + 0.04 * b;
+  rig.leftArm.rotation.set(s * armAmp, 0, armClear);
+  rig.rightArm.rotation.set(-s * armAmp, 0, -armClear);
+  rig.leftElbow.rotation.set(-(elbowBase + Math.max(0, -armLag) * elbowSwing + 0.07 * (1 - b)), 0, 0);
+  rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing + 0.07 * (1 - b)), 0, 0);
+}
+
 interface SpawnedActorRecord {
   id: string;
   name: string;
   isNpc: boolean;
   actor: VisibleRoomActor;
   group: THREE.Group;
-  leftLeg: THREE.Object3D;
-  rightLeg: THREE.Object3D;
-  leftArm: THREE.Object3D;
-  rightArm: THREE.Object3D;
+  rig: ArticulatedSuitRig;
   targetPos: THREE.Vector3;
   walkPhase: number;
+  idlePhase: number;
+  locoBlend: number;
+  turnRateRadPerSec: number;
   billboardSprite: THREE.Sprite;
   billboardTex: THREE.CanvasTexture;
   billboardCanvas: HTMLCanvasElement;
@@ -501,11 +734,16 @@ export class TacsimStage3D {
   private readonly interiorFog = new THREE.FogExp2(0x070b13, 0.0055);
 
   private readonly playerGroup = new THREE.Group();
-  private playerLeftLeg!: THREE.Object3D;
-  private playerRightLeg!: THREE.Object3D;
-  private playerLeftArm!: THREE.Object3D;
-  private playerRightArm!: THREE.Object3D;
+  private playerRig!: ArticulatedSuitRig;
   private playerWalkPhase = 0;
+  private playerIdlePhase = 0;
+  private playerCurrentSpeed = 0;
+  private playerLocoBlend = 0;
+  private playerSprintBlend = 0;
+  private playerTurnRateRadPerSec = 0;
+  private playerForwardAccelMps2 = 0;
+  private playerLastDirX = 0;
+  private playerLastDirZ = 1;
 
   private camYawRad = 0;
   private camPitchRad = 0.34;
@@ -1233,97 +1471,13 @@ export class TacsimStage3D {
   // -- Avatar & Occupants ---------------------------------------------------
 
   private buildPlayerAvatar(): void {
-    const suit = this.createArticulatedSuit(0x365a82, 0x33ddff);
+    const suit = createArticulatedSuitRig(0x365a82, 0x33ddff);
     this.playerGroup.add(suit.root);
-    this.playerLeftLeg = suit.leftLeg;
-    this.playerRightLeg = suit.rightLeg;
-    this.playerLeftArm = suit.leftArm;
-    this.playerRightArm = suit.rightArm;
+    this.playerRig = suit;
   }
 
-  private createArticulatedSuit(
-    suitHex: number,
-    visorHex: number,
-  ): {
-    root: THREE.Group;
-    leftLeg: THREE.Group;
-    rightLeg: THREE.Group;
-    leftArm: THREE.Group;
-    rightArm: THREE.Group;
-  } {
-    const root = new THREE.Group();
-    const suitMat = new THREE.MeshStandardMaterial({
-      color: suitHex,
-      emissive: suitHex,
-      emissiveIntensity: 0.14,
-      roughness: 0.42,
-      metalness: 0.32,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0xb6cadc,
-      roughness: 0.38,
-      metalness: 0.55,
-    });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x242c38, roughness: 0.55, metalness: 0.45 });
-    const visorMat = new THREE.MeshStandardMaterial({
-      color: visorHex,
-      emissive: visorHex,
-      emissiveIntensity: 1.8,
-      roughness: 0.18,
-    });
-
-    // Subtle grounded shadow/locator ring so characters stand out clearly against dark station/ship deck plates
-    const footRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.24, 0.34, 18),
-      new THREE.MeshBasicMaterial({ color: visorHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
-    );
-    footRing.rotation.x = -Math.PI * 0.5;
-    footRing.position.set(0, 0.02, 0);
-    root.add(footRing);
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.28), suitMat);
-    torso.position.set(0, 1.15, 0);
-    root.add(torso);
-
-    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.31), trimMat);
-    chestPlate.position.set(0, 1.24, 0.01);
-    root.add(chestPlate);
-
-    const leftPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
-    leftPauldron.position.set(-0.29, 1.41, 0);
-    root.add(leftPauldron);
-    const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
-    rightPauldron.position.set(0.29, 1.41, 0);
-    root.add(rightPauldron);
-
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.40, 0.15), darkMat);
-    pack.position.set(0, 1.17, -0.19);
-    root.add(pack);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), suitMat);
-    head.position.set(0, 1.62, 0);
-    root.add(head);
-
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.11), visorMat);
-    visor.position.set(0, 1.63, 0.11);
-    root.add(visor);
-
-    const makeLimb = (hx: number, hy: number, w: number, len: number, mat: THREE.Material): THREE.Group => {
-      const pivot = new THREE.Group();
-      pivot.position.set(hx, hy, 0);
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, len, w), mat);
-      mesh.position.set(0, -len * 0.5, 0);
-      pivot.add(mesh);
-      root.add(pivot);
-      return pivot;
-    };
-
-    const leftLeg = makeLimb(-0.12, 0.85, 0.15, 0.85, darkMat);
-    const rightLeg = makeLimb(0.12, 0.85, 0.15, 0.85, darkMat);
-    const leftArm = makeLimb(-0.30, 1.38, 0.12, 0.62, suitMat);
-    const rightArm = makeLimb(0.30, 1.38, 0.12, 0.62, suitMat);
-
-    return { root, leftLeg, rightLeg, leftArm, rightArm };
+  private createArticulatedSuit(suitHex: number, visorHex: number): ArticulatedSuitRig {
+    return createArticulatedSuitRig(suitHex, visorHex);
   }
 
   private pruneActorInteractable(actorId: string): void {
@@ -1507,12 +1661,12 @@ export class TacsimStage3D {
         isNpc: act.isNpc,
         actor: act,
         group: suit.root,
-        leftLeg: suit.leftLeg,
-        rightLeg: suit.rightLeg,
-        leftArm: suit.leftArm,
-        rightArm: suit.rightArm,
+        rig: suit,
         targetPos: spot.clone(),
         walkPhase: 0,
+        idlePhase: (act.id.length * 1.37) % (Math.PI * 2),
+        locoBlend: 0,
+        turnRateRadPerSec: 0,
         billboardSprite: sprite,
         billboardTex: tex,
         billboardCanvas: canvas,
@@ -3415,33 +3569,73 @@ export class TacsimStage3D {
       sprint = this.keysDown.has("ShiftLeft") || this.keysDown.has("ShiftRight");
     }
 
-    const speed = sprint ? 6.8 : 4.3;
-    const { dx: moveX, dz: moveZ } = computeRightHandedMoveDelta(
+    const safeDt = Math.max(0.001, dt);
+    const maxSpeed = sprint ? 6.8 : 4.3;
+    const { dx: rawDx, dz: rawDz } = computeRightHandedMoveDelta(
       this.camYawRad,
       fwdIn,
       rightIn,
-      speed,
-      dt,
+      maxSpeed,
+      safeDt,
     );
-    if (Math.abs(moveX) > 1e-6 || Math.abs(moveZ) > 1e-6) {
-      this.tryMovePlayerAxis(moveX, 0);
-      this.tryMovePlayerAxis(0, moveZ);
-      this.snapPlayerToDeckOrStair();
-
-      this.playerGroup.rotation.y = Math.atan2(moveX, moveZ);
-      this.playerWalkPhase += dt * (sprint ? 12 : 8.2);
-      const swing = Math.sin(this.playerWalkPhase) * (sprint ? 0.58 : 0.42);
-      this.playerLeftLeg.rotation.x = -swing;
-      this.playerRightLeg.rotation.x = swing;
-      this.playerLeftArm.rotation.x = swing * 0.7;
-      this.playerRightArm.rotation.x = -swing * 0.7;
+    const desiredMag = Math.hypot(rawDx, rawDz);
+    const hasMoveInput = desiredMag > 1e-6;
+    const targetSpeed = hasMoveInput ? maxSpeed : 0;
+    const prevSpeed = this.playerCurrentSpeed;
+    const speedRate = targetSpeed >= this.playerCurrentSpeed ? 20 : 26;
+    const speedStep = speedRate * safeDt;
+    if (Math.abs(targetSpeed - this.playerCurrentSpeed) <= speedStep) {
+      this.playerCurrentSpeed = targetSpeed;
     } else {
-      const decay = Math.exp(-12 * dt);
-      this.playerLeftLeg.rotation.x *= decay;
-      this.playerRightLeg.rotation.x *= decay;
-      this.playerLeftArm.rotation.x *= decay;
-      this.playerRightArm.rotation.x *= decay;
+      this.playerCurrentSpeed += Math.sign(targetSpeed - this.playerCurrentSpeed) * speedStep;
     }
+    const rawAccel = (this.playerCurrentSpeed - prevSpeed) / safeDt;
+    const accelDamp = 1 - Math.exp(-10 * safeDt);
+    this.playerForwardAccelMps2 +=
+      (Math.max(-18, Math.min(18, rawAccel)) - this.playerForwardAccelMps2) * accelDamp;
+
+    let rawTurnRate = 0;
+    if (hasMoveInput) {
+      this.playerLastDirX = rawDx / desiredMag;
+      this.playerLastDirZ = rawDz / desiredMag;
+      const targetYaw = Math.atan2(this.playerLastDirX, this.playerLastDirZ);
+      const prevYaw = this.playerGroup.rotation.y;
+      const nextYaw = lerpAngleShortestRad(prevYaw, targetYaw, 1 - Math.exp(-13 * safeDt));
+      let dYaw = (nextYaw - prevYaw) % (Math.PI * 2);
+      if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      rawTurnRate = dYaw / safeDt;
+      this.playerGroup.rotation.y = nextYaw;
+    }
+    const turnDamp = 1 - Math.exp(-12 * safeDt);
+    this.playerTurnRateRadPerSec +=
+      (Math.max(-6, Math.min(6, rawTurnRate)) - this.playerTurnRateRadPerSec) * turnDamp;
+
+    if (this.playerCurrentSpeed > 0.04) {
+      const moveDist = this.playerCurrentSpeed * safeDt;
+      this.tryMovePlayerAxis(this.playerLastDirX * moveDist, 0);
+      this.tryMovePlayerAxis(0, this.playerLastDirZ * moveDist);
+      this.snapPlayerToDeckOrStair();
+    }
+
+    const targetLoco = Math.min(1, this.playerCurrentSpeed / 4.2);
+    const targetSprint = sprint && this.playerCurrentSpeed > 4.8 ? 1 : 0;
+    this.playerLocoBlend += (targetLoco - this.playerLocoBlend) * Math.min(1, safeDt * 9);
+    this.playerSprintBlend += (targetSprint - this.playerSprintBlend) * Math.min(1, safeDt * 7);
+    this.playerIdlePhase = (this.playerIdlePhase + safeDt * 2.15) % (Math.PI * 200);
+    if (this.playerCurrentSpeed > 0.08) {
+      const cadence = (7.4 + 4.2 * this.playerSprintBlend) * Math.max(0.5, Math.min(1.35, this.playerCurrentSpeed / 4.3));
+      this.playerWalkPhase = (this.playerWalkPhase + safeDt * cadence) % (Math.PI * 200);
+    }
+
+    applyFluidLocomotionPose(this.playerRig, {
+      walkPhase: this.playerWalkPhase,
+      idlePhase: this.playerIdlePhase,
+      locoBlend: this.playerLocoBlend,
+      sprintBlend: this.playerSprintBlend,
+      turnRateRadPerSec: this.playerTurnRateRadPerSec,
+      forwardAccelMps2: this.playerForwardAccelMps2,
+    });
   }
 
   private tryMovePlayerAxis(dx: number, dz: number): void {
@@ -3522,27 +3716,39 @@ export class TacsimStage3D {
 
   private stepActors(dt: number): void {
     const nowWallMs = Date.now();
-    const decay = Math.exp(-10 * dt);
+    const safeDt = Math.max(0.001, dt);
     for (const rec of this.spawnedActors.values()) {
       const cur = rec.group.position;
       const dist = cur.distanceTo(rec.targetPos);
+      rec.idlePhase = (rec.idlePhase + safeDt * 2.05) % (Math.PI * 200);
+      let rawTurnRate = 0;
       if (dist > 0.02) {
-        const step = Math.min(dist, 3.2 * dt);
+        const step = Math.min(dist, 3.2 * safeDt);
         const dir = this.tmpVecA.copy(rec.targetPos).sub(cur).normalize();
         cur.addScaledVector(dir, step);
-        rec.group.rotation.y = Math.atan2(dir.x, dir.z);
-        rec.walkPhase += dt * 7.8;
-        const sw = Math.sin(rec.walkPhase) * 0.38;
-        rec.leftLeg.rotation.x = -sw;
-        rec.rightLeg.rotation.x = sw;
-        rec.leftArm.rotation.x = sw * 0.65;
-        rec.rightArm.rotation.x = -sw * 0.65;
+        const targetYaw = Math.atan2(dir.x, dir.z);
+        const prevYaw = rec.group.rotation.y;
+        const nextYaw = lerpAngleShortestRad(prevYaw, targetYaw, 1 - Math.exp(-11 * safeDt));
+        let dYaw = (nextYaw - prevYaw) % (Math.PI * 2);
+        if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        rawTurnRate = dYaw / safeDt;
+        rec.group.rotation.y = nextYaw;
+        rec.walkPhase = (rec.walkPhase + safeDt * 7.8) % (Math.PI * 200);
+        rec.locoBlend += (1 - rec.locoBlend) * Math.min(1, safeDt * 8);
       } else {
-        rec.leftLeg.rotation.x *= decay;
-        rec.rightLeg.rotation.x *= decay;
-        rec.leftArm.rotation.x *= decay;
-        rec.rightArm.rotation.x *= decay;
+        rec.locoBlend += (0 - rec.locoBlend) * Math.min(1, safeDt * 9);
       }
+      rec.turnRateRadPerSec +=
+        (Math.max(-5, Math.min(5, rawTurnRate)) - rec.turnRateRadPerSec) * (1 - Math.exp(-10 * safeDt));
+      applyFluidLocomotionPose(rec.rig, {
+        walkPhase: rec.walkPhase,
+        idlePhase: rec.idlePhase,
+        locoBlend: rec.locoBlend,
+        sprintBlend: 0,
+        turnRateRadPerSec: rec.turnRateRadPerSec,
+        forwardAccelMps2: 0,
+      });
 
       // Keep actor interactable position synced with live avatar movement
       rec.interactable.worldPos.copy(cur);
