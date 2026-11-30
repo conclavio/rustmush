@@ -428,6 +428,18 @@ namespace TacSim.UI
         private bool _hasExchangeProfitLoadPlan;
         private ProfitableCorridorLoadPlan _exchangeProfitLoadPlan;
 
+        private GameObject _exchangeRouteTopUpBanner;
+        private RectTransform _exchangeRouteTopUpBannerRt;
+        private Text _exchangeRouteTopUpText;
+        private Button _exchangeRouteTopUpAllBtn;
+        private Text _exchangeRouteTopUpAllBtnLbl;
+        private Button _exchangeRouteTopUpFuelBtn;
+        private Text _exchangeRouteTopUpFuelBtnLbl;
+        private Button _exchangeRouteTopUpStoresBtn;
+        private Text _exchangeRouteTopUpStoresBtnLbl;
+        private bool _hasExchangeRouteTopUpPlan;
+        private RouteSupplyTopUpPlan _exchangeRouteTopUpPlan;
+
         private GameObject _exchangeSellCargoBanner;
         private RectTransform _exchangeSellCargoBannerRt;
         private Text _exchangeSellCargoText;
@@ -478,6 +490,16 @@ namespace TacSim.UI
             OnMarketSellRequested?.Invoke(_exchangeRefitClearRow, _exchangeRefitClearQty, false);
             return true;
         }
+        public bool IsExchangeRouteTopUpVisible => _exchangeRouteTopUpBanner != null && _exchangeRouteTopUpBanner.activeSelf;
+        public string ExchangeRouteTopUpTextSnapshot => _exchangeRouteTopUpText != null ? _exchangeRouteTopUpText.text : string.Empty;
+        public RectTransform ExchangeRouteTopUpBannerRectForTests => _exchangeRouteTopUpBannerRt;
+        public bool IsExchangeRouteTopUpAllVisible => _exchangeRouteTopUpAllBtn != null && _exchangeRouteTopUpAllBtn.gameObject.activeSelf;
+        public string ExchangeRouteTopUpAllLabelSnapshot => _exchangeRouteTopUpAllBtnLbl != null ? _exchangeRouteTopUpAllBtnLbl.text : string.Empty;
+        public bool IsExchangeRouteTopUpFuelVisible => _exchangeRouteTopUpFuelBtn != null && _exchangeRouteTopUpFuelBtn.gameObject.activeSelf;
+        public string ExchangeRouteTopUpFuelLabelSnapshot => _exchangeRouteTopUpFuelBtnLbl != null ? _exchangeRouteTopUpFuelBtnLbl.text : string.Empty;
+        public bool IsExchangeRouteTopUpStoresVisible => _exchangeRouteTopUpStoresBtn != null && _exchangeRouteTopUpStoresBtn.gameObject.activeSelf;
+        public string ExchangeRouteTopUpStoresLabelSnapshot => _exchangeRouteTopUpStoresBtnLbl != null ? _exchangeRouteTopUpStoresBtnLbl.text : string.Empty;
+
         public bool IsExchangeProfitLoadVisible => _exchangeProfitLoadBanner != null && _exchangeProfitLoadBanner.activeSelf;
         public string ExchangeProfitLoadTextSnapshot => _exchangeProfitLoadText != null ? _exchangeProfitLoadText.text : string.Empty;
         public string ExchangeProfitLoadButtonLabelSnapshot => _exchangeProfitLoadBtnLbl != null ? _exchangeProfitLoadBtnLbl.text : string.Empty;
@@ -1549,6 +1571,37 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_exchangeRefitClearBtn);
             _exchangeRefitClearBtn.gameObject.SetActive(false);
             _exchangeQuestBanner.SetActive(false);
+
+            // Wave 174: 1-click `[ROUTE TOP-UP]` Exchange banner from live sky.chart fuel/stores requirements
+            _exchangeRouteTopUpBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeRouteTopUpBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.05f, 0.16f, 0.24f, 0.96f));
+            _exchangeRouteTopUpBannerRt = _exchangeRouteTopUpBanner.GetComponent<RectTransform>();
+            CreatePanel(_exchangeRouteTopUpBanner.transform, "RouteTopUpAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.30f, 0.84f, 0.98f, 1f));
+            _exchangeRouteTopUpText = CreateText(_exchangeRouteTopUpBanner.transform, "[ROUTE TOP-UP]", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.86f, 0.96f, 1f));
+            _exchangeRouteTopUpText.supportRichText = true;
+            _exchangeRouteTopUpText.resizeTextForBestFit = true;
+            _exchangeRouteTopUpText.resizeTextMinSize = 9;
+            _exchangeRouteTopUpText.resizeTextMaxSize = 12;
+            SetRect(_exchangeRouteTopUpText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-460f, 0f));
+
+            _exchangeRouteTopUpAllBtn = CreateButton(_exchangeRouteTopUpBanner.transform, "Top Up All", new Color(0.66f, 0.48f, 0.12f), () => TriggerExchangeRouteTopUpAll());
+            SetRect(_exchangeRouteTopUpAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-452f, 3f), new Vector2(-286f, -3f));
+            _exchangeRouteTopUpAllBtnLbl = _exchangeRouteTopUpAllBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeRouteTopUpAllBtn);
+            _exchangeRouteTopUpAllBtn.gameObject.SetActive(false);
+
+            _exchangeRouteTopUpFuelBtn = CreateButton(_exchangeRouteTopUpBanner.transform, "Top Up Fuel", new Color(0.14f, 0.50f, 0.64f), () => TriggerExchangeRouteTopUpFuel());
+            SetRect(_exchangeRouteTopUpFuelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 3f), new Vector2(-144f, -3f));
+            _exchangeRouteTopUpFuelBtnLbl = _exchangeRouteTopUpFuelBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeRouteTopUpFuelBtn);
+            _exchangeRouteTopUpFuelBtn.gameObject.SetActive(false);
+
+            _exchangeRouteTopUpStoresBtn = CreateButton(_exchangeRouteTopUpBanner.transform, "Top Up Stores", new Color(0.28f, 0.42f, 0.66f), () => TriggerExchangeRouteTopUpStores());
+            SetRect(_exchangeRouteTopUpStoresBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-138f, 3f), new Vector2(-6f, -3f));
+            _exchangeRouteTopUpStoresBtnLbl = _exchangeRouteTopUpStoresBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeRouteTopUpStoresBtn);
+            _exchangeRouteTopUpStoresBtn.gameObject.SetActive(false);
+
+            _exchangeRouteTopUpBanner.SetActive(false);
 
             // Wave 172: 1-click arrival `[SELL CARGO]` payday strip for held cargo matching funded Port Bids
             _exchangeSellCargoBanner = CreatePanel(_exchangeTabBody.transform, "ExchangeSellCargoBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -74f), new Vector2(0f, -42f), new Color(0.24f, 0.17f, 0.05f, 0.96f));
@@ -4699,6 +4752,75 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool TriggerExchangeRouteTopUpFuel()
+        {
+            if (!_hasExchangeRouteTopUpPlan || !_exchangeRouteTopUpPlan.HasFuel || _boundTradeState == null ||
+                _exchangeRouteTopUpPlan.Fuel.Ask == null || _exchangeRouteTopUpPlan.Fuel.BuyQuantity <= 0)
+                return false;
+            string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                _exchangeRouteTopUpPlan.Fuel.Ask.ListingId,
+                _exchangeRouteTopUpPlan.Fuel.BuyQuantity,
+                _exchangeRouteTopUpPlan.Fuel.Ask.UnitPriceMinor);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandSubmitted?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerExchangeRouteTopUpStores()
+        {
+            if (!_hasExchangeRouteTopUpPlan || !_exchangeRouteTopUpPlan.HasStores || _boundTradeState == null ||
+                _exchangeRouteTopUpPlan.Stores.Ask == null || _exchangeRouteTopUpPlan.Stores.BuyQuantity <= 0)
+                return false;
+            string cmd = _boundTradeState.FormatOneClickAtomicBuyCommand(
+                _exchangeRouteTopUpPlan.Stores.Ask.ListingId,
+                _exchangeRouteTopUpPlan.Stores.BuyQuantity,
+                _exchangeRouteTopUpPlan.Stores.Ask.UnitPriceMinor);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandSubmitted?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerExchangeRouteTopUpAll()
+        {
+            if (!_hasExchangeRouteTopUpPlan || !_exchangeRouteTopUpPlan.CanBuyAll || _boundTradeState == null)
+                return false;
+            bool dispatched = false;
+            if (_exchangeRouteTopUpPlan.HasFuel)
+                dispatched |= TriggerExchangeRouteTopUpFuel();
+            if (_exchangeRouteTopUpPlan.HasStores)
+                dispatched |= TriggerExchangeRouteTopUpStores();
+            return dispatched;
+        }
+
+        private void ResolveExchangeRouteNeeds(
+            out string destCode,
+            out string destLabel,
+            out int needFuelT,
+            out int needStoresD)
+        {
+            destCode = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                ? _boundTradeState.SelectedDestinationPort
+                : "stickney";
+            destLabel = string.Empty;
+            if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
+            {
+                destCode = qDest.PortId;
+                destLabel = qDest.PortLabel;
+            }
+            var chartRoute = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+            var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
+            if (chartRoute != null && !string.IsNullOrWhiteSpace(chartRoute.To))
+                destLabel = chartRoute.To;
+            if (string.IsNullOrWhiteSpace(destLabel))
+                destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
+            needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0
+                ? Mathf.CeilToInt((float)chartPassage.BurnTonnes)
+                : 0;
+            needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0
+                ? Mathf.CeilToInt((float)chartPassage.CrewDays)
+                : 0;
+        }
+
         public bool TriggerExchangeSellCargo()
         {
             if (!_hasExchangeSellCargoOffer || _exchangeSellCargoOffer.Bid == null || _exchangeSellCargoOffer.SellQuantity <= 0)
@@ -4768,6 +4890,8 @@ namespace TacSim.UI
               .Append(_boundTradeState.ActiveVenue ?? string.Empty).Append('|')
               .Append(_boundTradeState.AboardDockedPortHint ?? string.Empty).Append('|')
               .Append(_activePortHint ?? string.Empty);
+            ResolveExchangeRouteNeeds(out string sigDestCode, out _, out int sigNeedFuel, out int sigNeedStores);
+            sb.Append("|RT:").Append(sigDestCode).Append(':').Append(sigNeedFuel).Append(':').Append(sigNeedStores);
             if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out var qAllNeeds))
             {
                 sb.Append("|Q:").Append(qNeed.CommoditySlug).Append(':').Append(qNeed.TargetQuantity)
@@ -5236,10 +5360,110 @@ namespace TacSim.UI
                 }
             }
 
+            // Wave 174: 1-click `[ROUTE TOP-UP]` fuel & provisions banner from live sky.chart
+            // (suppressed during Step 5 Refit hold-clearing, which requires empty cargo & 0 stores)
+            _hasExchangeRouteTopUpPlan = false;
+            _exchangeRouteTopUpPlan = default;
+            float bannerCursorTop = showBanner ? -78f : -42f;
+            ResolveExchangeRouteNeeds(out _, out string routeDestLabel, out int needFuelT, out int needStoresD);
+            if (!hasRefitPrep && _boundTradeState != null && _exchangeRouteTopUpBanner != null &&
+                (needFuelT > 0 || needStoresD > 0))
+            {
+                if (_boundTradeState.TryComputeRouteSupplyTopUps(needFuelT, needStoresD, routeDestLabel, out var topUpPlan))
+                {
+                    _hasExchangeRouteTopUpPlan = true;
+                    _exchangeRouteTopUpPlan = topUpPlan;
+                    var tsb = new StringBuilder(160);
+                    tsb.Append("<color=#4CE0FF><b>[ROUTE TOP-UP]</b></color> <b>")
+                       .Append(MushProtocol.EscapeUnityRichText(topUpPlan.DestinationLabel))
+                       .Append(":</b> ");
+                    if (topUpPlan.HasFuel)
+                    {
+                        tsb.Append($"Fuel {topUpPlan.Fuel.HaveQuantity}/{topUpPlan.Fuel.NeedQuantity}t (+{topUpPlan.Fuel.BuyQuantity}t)");
+                    }
+                    if (topUpPlan.HasFuel && topUpPlan.HasStores)
+                        tsb.Append(" · ");
+                    if (topUpPlan.HasStores)
+                    {
+                        tsb.Append($"Stores {topUpPlan.Stores.HaveQuantity}/{topUpPlan.Stores.NeedQuantity}d (+{topUpPlan.Stores.BuyQuantity}d)");
+                    }
+                    if (_exchangeRouteTopUpText != null)
+                        _exchangeRouteTopUpText.text = tsb.ToString();
+
+                    float rightEdge = -6f;
+                    bool bothShown = topUpPlan.HasFuel && topUpPlan.HasStores;
+                    if (_exchangeRouteTopUpStoresBtn != null)
+                    {
+                        _exchangeRouteTopUpStoresBtn.gameObject.SetActive(topUpPlan.HasStores);
+                        if (topUpPlan.HasStores)
+                        {
+                            float w = bothShown ? 148f : 236f;
+                            SetRect(_exchangeRouteTopUpStoresBtn.GetComponent<RectTransform>(),
+                                new Vector2(1f, 0f), new Vector2(1f, 1f),
+                                new Vector2(rightEdge - w, 3f), new Vector2(rightEdge, -3f));
+                            if (_exchangeRouteTopUpStoresBtnLbl != null)
+                            {
+                                _exchangeRouteTopUpStoresBtnLbl.text = bothShown
+                                    ? $"Stores +{topUpPlan.Stores.BuyQuantity}d ({topUpPlan.Stores.CostMinor / 100.0:0.00}cr)"
+                                    : $"Top Up +{topUpPlan.Stores.BuyQuantity}d Stores ({topUpPlan.Stores.CostMinor / 100.0:0.00}cr)";
+                            }
+                            rightEdge -= (w + 6f);
+                        }
+                    }
+                    if (_exchangeRouteTopUpFuelBtn != null)
+                    {
+                        _exchangeRouteTopUpFuelBtn.gameObject.SetActive(topUpPlan.HasFuel);
+                        if (topUpPlan.HasFuel)
+                        {
+                            float w = bothShown ? 148f : 236f;
+                            SetRect(_exchangeRouteTopUpFuelBtn.GetComponent<RectTransform>(),
+                                new Vector2(1f, 0f), new Vector2(1f, 1f),
+                                new Vector2(rightEdge - w, 3f), new Vector2(rightEdge, -3f));
+                            if (_exchangeRouteTopUpFuelBtnLbl != null)
+                            {
+                                _exchangeRouteTopUpFuelBtnLbl.text = bothShown
+                                    ? $"Fuel +{topUpPlan.Fuel.BuyQuantity}t ({topUpPlan.Fuel.CostMinor / 100.0:0.00}cr)"
+                                    : $"Top Up +{topUpPlan.Fuel.BuyQuantity}t Fuel ({topUpPlan.Fuel.CostMinor / 100.0:0.00}cr)";
+                            }
+                            rightEdge -= (w + 6f);
+                        }
+                    }
+                    if (_exchangeRouteTopUpAllBtn != null)
+                    {
+                        _exchangeRouteTopUpAllBtn.gameObject.SetActive(topUpPlan.CanBuyAll);
+                        if (topUpPlan.CanBuyAll)
+                        {
+                            float w = 172f;
+                            SetRect(_exchangeRouteTopUpAllBtn.GetComponent<RectTransform>(),
+                                new Vector2(1f, 0f), new Vector2(1f, 1f),
+                                new Vector2(rightEdge - w, 3f), new Vector2(rightEdge, -3f));
+                            if (_exchangeRouteTopUpAllBtnLbl != null)
+                            {
+                                _exchangeRouteTopUpAllBtnLbl.text =
+                                    $"Top Up All ({topUpPlan.TotalCostMinor / 100.0:0.00}cr)";
+                            }
+                            rightEdge -= (w + 6f);
+                        }
+                    }
+                    if (_exchangeRouteTopUpText != null)
+                    {
+                        SetRect(_exchangeRouteTopUpText.rectTransform, Vector2.zero, Vector2.one,
+                            new Vector2(12f, 0f), new Vector2(rightEdge - 4f, 0f));
+                    }
+                    if (_exchangeRouteTopUpBannerRt != null)
+                    {
+                        _exchangeRouteTopUpBannerRt.offsetMax = new Vector2(0f, bannerCursorTop);
+                        _exchangeRouteTopUpBannerRt.offsetMin = new Vector2(0f, bannerCursorTop - 32f);
+                    }
+                    bannerCursorTop -= 36f;
+                }
+            }
+            if (_exchangeRouteTopUpBanner != null)
+                _exchangeRouteTopUpBanner.SetActive(_hasExchangeRouteTopUpPlan);
+
             // Wave 172: Update 1-click `[SELL CARGO]` arrival payday banner (suppressed during Step 5 Refit hold-clearing)
             _hasExchangeSellCargoOffer = false;
             _exchangeSellCargoOffer = default;
-            float bannerCursorTop = showBanner ? -78f : -42f;
             if (!hasRefitPrep && _boundTradeState != null && _exchangeSellCargoBanner != null)
             {
                 if (_boundTradeState.TryGetBestSellableCargoOffer(out var sellOffer))
@@ -5282,15 +5506,6 @@ namespace TacSim.UI
             _exchangeProfitLoadPlan = default;
             if (!hasRefitPrep && _boundTradeState != null && _exchangeProfitLoadBanner != null)
             {
-                string destCode = !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                    ? _boundTradeState.SelectedDestinationPort
-                    : "stickney";
-                if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDestForLoad) && !string.IsNullOrEmpty(qDestForLoad.PortId))
-                    destCode = qDestForLoad.PortId;
-                var chartRoute = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-                var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
-                int needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)chartPassage.BurnTonnes) : 0;
-                int needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0 ? Mathf.CeilToInt((float)chartPassage.CrewDays) : 0;
                 long reserveMinor = _boundTradeState.EstimateRouteSupplyReserveMinor(needFuelT, needStoresD);
 
                 if (_boundTradeState.TryComputeProfitableCorridorLoad(reserveMinor, out var profitPlan))

@@ -62,6 +62,28 @@ namespace TacSim.World
         public string ItemSummary;
     }
 
+    public struct RouteSupplyTopUpItem
+    {
+        public string Slug;
+        public int HaveQuantity;
+        public int NeedQuantity;
+        public int BuyQuantity;
+        public string Unit;
+        public MarketListingRow Ask;
+        public long CostMinor;
+    }
+
+    public struct RouteSupplyTopUpPlan
+    {
+        public string DestinationLabel;
+        public bool HasFuel;
+        public RouteSupplyTopUpItem Fuel;
+        public bool HasStores;
+        public RouteSupplyTopUpItem Stores;
+        public bool CanBuyAll;
+        public long TotalCostMinor;
+    }
+
     /// <summary>
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
@@ -277,6 +299,104 @@ namespace TacSim.World
             if (hours <= 0) return $"~{Math.Max(1, mins)}m real";
             if (mins == 0) return $"~{hours}h real";
             return $"~{hours}h {mins:00}m real";
+        }
+
+        /// <summary>
+        /// Wave 174: Computes exact route propellant &amp; provisions top-up recommendations against
+        /// live `sky.chart` burn/crew-day requirements, picking the cheapest in-stock port ask for
+        /// each consumable and flagging `CanBuyAll` when both are needed and affordable together.
+        /// </summary>
+        public bool TryComputeRouteSupplyTopUps(
+            int needFuelTonnes,
+            int needStoresDays,
+            string destinationLabel,
+            out RouteSupplyTopUpPlan plan)
+        {
+            plan = default;
+            if (Listings == null || Listings.Count == 0)
+                return false;
+
+            plan.DestinationLabel = string.IsNullOrWhiteSpace(destinationLabel)
+                ? "Corridor Destination"
+                : destinationLabel.Trim();
+
+            MarketListingRow PickCheapestAsk(string wantSlug)
+            {
+                MarketListingRow best = null;
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                        continue;
+                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(slug))
+                        slug = CanonicalCargoGoodSlug(row.ItemName);
+                    if (slug != wantSlug)
+                        continue;
+                    if (best == null ||
+                        row.UnitPriceMinor < best.UnitPriceMinor ||
+                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
+                    {
+                        best = row;
+                    }
+                }
+                return best;
+            }
+
+            if (needFuelTonnes > 0 && TankTonnes < needFuelTonnes)
+            {
+                var fuelAsk = PickCheapestAsk("propellant");
+                if (fuelAsk != null)
+                {
+                    int buyQty = ComputeSmartQuickBuyQty(fuelAsk, "propellant", needFuelTonnes, false, out _, out _);
+                    if (buyQty > 0)
+                    {
+                        plan.HasFuel = true;
+                        plan.Fuel = new RouteSupplyTopUpItem
+                        {
+                            Slug = "propellant",
+                            HaveQuantity = Math.Max(0, TankTonnes),
+                            NeedQuantity = needFuelTonnes,
+                            BuyQuantity = buyQty,
+                            Unit = "t",
+                            Ask = fuelAsk,
+                            CostMinor = fuelAsk.UnitPriceMinor * buyQty
+                        };
+                    }
+                }
+            }
+
+            if (needStoresDays > 0 && StoresCrewDays < needStoresDays)
+            {
+                var storesAsk = PickCheapestAsk("provisions");
+                if (storesAsk != null)
+                {
+                    int buyQty = ComputeSmartQuickBuyQty(storesAsk, "provisions", needStoresDays, false, out _, out _);
+                    if (buyQty > 0)
+                    {
+                        plan.HasStores = true;
+                        plan.Stores = new RouteSupplyTopUpItem
+                        {
+                            Slug = "provisions",
+                            HaveQuantity = Math.Max(0, StoresCrewDays),
+                            NeedQuantity = needStoresDays,
+                            BuyQuantity = buyQty,
+                            Unit = "d",
+                            Ask = storesAsk,
+                            CostMinor = storesAsk.UnitPriceMinor * buyQty
+                        };
+                    }
+                }
+            }
+
+            if (!plan.HasFuel && !plan.HasStores)
+                return false;
+
+            plan.TotalCostMinor = (plan.HasFuel ? plan.Fuel.CostMinor : 0L) +
+                                  (plan.HasStores ? plan.Stores.CostMinor : 0L);
+            plan.CanBuyAll = plan.HasFuel && plan.HasStores &&
+                             (CreditsMinor <= 0 || plan.TotalCostMinor <= CreditsMinor);
+            return true;
         }
 
         /// <summary>

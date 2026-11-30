@@ -45,6 +45,7 @@
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
     computeRemainingFitUnits,
+    computeRouteSupplyTopUps,
     computeSellableCargoOffers,
     computeSmartVendorQuickBuy,
     CORRIDOR_DESTINATIONS,
@@ -500,82 +501,22 @@
     Math.min(100, Math.round((st.provisionsCrewDays / Math.max(1, st.provisionsMaxCrewDays)) * 100)),
   );
 
-  // Wave 163: Live sky.chart route fuel & provisions top-up suggestions for 1-click Exchange refuel
-  const routeSupplyTopUps = $derived.by(() => {
+  // Wave 163 + 174: Live sky.chart route fuel & provisions top-up suggestions with have/need
+  // telemetry and 1-click "Top Up All" (suppressed during Step 5 refit hold-clearing).
+  const routeSupplyTopUpPlan = $derived.by(() => {
+    if (refitHoldReadiness && questCoopAction?.kind === "refit") return null;
     const routes = app.chart?.frame?.chart?.routes ?? [];
-    if (routes.length === 0 || trade.asks.length === 0) return [];
     const targetPort = (questDestPort?.portId || app.tacsim.selectedDestination || "stickney").toLowerCase();
-    const matched = routes.find(
-      (r) =>
-        r.venue.toLowerCase() === targetPort ||
-        r.body.toLowerCase() === targetPort ||
-        r.to.toLowerCase().includes(targetPort),
+    return computeRouteSupplyTopUps(
+      routes,
+      trade.asks,
+      app.tacsim.goodsById,
+      st,
+      trade.creditsMinor,
+      targetPort,
     );
-    const passage = matched?.loaded ?? matched?.empty ?? null;
-    if (!passage) return [];
-    const out: Array<{
-      slug: "propellant" | "provisions";
-      label: string;
-      destLabel: string;
-      ask: PortListingRow;
-      qty: number;
-      costText: string;
-    }> = [];
-    const destLabel = matched?.to || targetPort;
-    const haveFuelT = Math.floor(Math.max(0, st.propellantKg) / 1000);
-    const needFuelT = Math.ceil(passage.burn_t);
-    if (needFuelT > 0 && haveFuelT < needFuelT) {
-      const fuelAsk = trade.asks.find((a) => normalizeGoodSlug(a.goodId) === "propellant" && a.quantity > 0);
-      if (fuelAsk) {
-        const res = computeSmartVendorQuickBuy(
-          fuelAsk,
-          "propellant",
-          needFuelT,
-          false,
-          app.tacsim.goodsById,
-          st,
-          trade.creditsMinor,
-        );
-        if (res.qty > 0) {
-          out.push({
-            slug: "propellant",
-            label: `Top Up +${res.qty}t Fuel`,
-            destLabel,
-            ask: fuelAsk,
-            qty: res.qty,
-            costText: `${((fuelAsk.unitPriceMinor * res.qty) / 100).toFixed(2)}cr`,
-          });
-        }
-      }
-    }
-    const haveStoresD = Math.max(0, Math.floor(st.provisionsCrewDays));
-    const needStoresD = Math.ceil(passage.crew_days);
-    if (needStoresD > 0 && haveStoresD < needStoresD) {
-      const provAsk = trade.asks.find((a) => normalizeGoodSlug(a.goodId) === "provisions" && a.quantity > 0);
-      if (provAsk) {
-        const res = computeSmartVendorQuickBuy(
-          provAsk,
-          "provisions",
-          needStoresD,
-          false,
-          app.tacsim.goodsById,
-          st,
-          trade.creditsMinor,
-        );
-        if (res.qty > 0) {
-          out.push({
-            slug: "provisions",
-            label: `Top Up +${res.qty}d Provisions`,
-            destLabel,
-            ask: provAsk,
-            qty: res.qty,
-            costText: `${((provAsk.unitPriceMinor * res.qty) / 100).toFixed(2)}cr`,
-          });
-        }
-      }
-    }
-    return out;
   });
+  const routeSupplyTopUps = $derived(routeSupplyTopUpPlan?.items ?? []);
 
   // Wave 171: Fuel-safe profitable corridor cargo load (reserves credits for missing route fuel/stores, suppressed during Step 5 refit)
   const profitableCorridorLoad = $derived.by(() => {
@@ -1113,14 +1054,32 @@
             </div>
           {/if}
 
-          {#if routeSupplyTopUps.length > 0}
+          {#if routeSupplyTopUpPlan && routeSupplyTopUpPlan.items.length > 0}
             <div class="quest-banner" role="status" aria-label="route supply top-up">
               <div class="qb-text">
                 <span class="qtag">[ROUTE TOP-UP]</span>
-                <span>Stock up for {routeSupplyTopUps[0]!.destLabel}:</span>
+                <strong>{routeSupplyTopUpPlan.destLabel}:</strong>
+                <span class="muted">
+                  {#each routeSupplyTopUpPlan.items as tu, idx (tu.slug)}
+                    {#if idx > 0}{" "}·{" "}{/if}{tu.slug === "propellant" ? "Fuel" : "Stores"} {tu.haveQty}/{tu.needQty}{tu.unit} (+{tu.qty}{tu.unit})
+                  {/each}
+                </span>
               </div>
               <div class="act-row">
-                {#each routeSupplyTopUps as tu (tu.slug)}
+                {#if routeSupplyTopUpPlan.canBuyAll}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => {
+                      for (const tu of routeSupplyTopUpPlan.items) {
+                        app.tacsim.buyListingAtomic(tu.ask, tu.qty);
+                      }
+                    }}
+                  >
+                    Top Up All ({routeSupplyTopUpPlan.totalCostText})
+                  </button>
+                {/if}
+                {#each routeSupplyTopUpPlan.items as tu (tu.slug)}
                   <button
                     type="button"
                     class="buybtn"
