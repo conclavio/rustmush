@@ -85,6 +85,12 @@ const NOMINAL_BELT_DELAY_S: u64 = 222;
 /// Template room id where onboard combat simulator bays are installed.
 pub const ENGINEERING_ROOM_ID: &str = "engineering";
 
+/// Template room id for a starship's cargo hold compartment.
+pub const HOLD_ROOM_ID: &str = "hold";
+
+/// Template room id for a starship's crew quarters compartment.
+pub const CREW_ROOM_ID: &str = "crew";
+
 /// Hardware specification of a vessel's onboard simulator bay, derived from its hull class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShipSimSpec {
@@ -819,6 +825,49 @@ pub fn engineering_look_line(w: &World, view: &HullView<'_>) -> String {
         spec.max_ai_per_side,
         bay_state,
         transit_tag
+    )
+}
+
+/// Dynamic Look line appended to a ship's `crew` compartment by `ShipLook` (Wave 199),
+/// surfacing the pilot's Co-op Async Sim Tournament personal bests and the vessel's
+/// most recent Engineering bay simulator debrief.
+#[must_use]
+pub fn crew_log_line(w: &World, looker: ObjId, hull: ObjId) -> String {
+    let last_run = w
+        .module_state::<crate::match_::MatchBook>()
+        .and_then(|book| book.ship_sims().bay(hull))
+        .and_then(|bay| bay.last_summary.as_deref());
+    let board = w
+        .module_state::<TacsimStore>()
+        .map(TacsimStore::sim_tournament);
+    let mut pb_parts: Vec<String> = Vec::new();
+    if let Some(board) = board {
+        for drill in &TOURNAMENT_DRILLS {
+            if let Some((rank, row)) = board.personal_best(drill.id, looker) {
+                pb_parts.push(format!("{} #{} ({} pts)", drill.id, rank, row.score));
+            }
+        }
+    }
+    let pb_str = if pb_parts.is_empty() {
+        "no Async Tournament records yet".to_owned()
+    } else {
+        format!("Async Tour PBs: {}", pb_parts.join(", "))
+    };
+    match last_run {
+        Some(summary) => format!(
+            "Ship log & tournament desk: {pb_str} | Last onboard run: {summary}. Type `+ship/orders` or `SIM TOURNAMENT`."
+        ),
+        None => format!(
+            "Ship log & tournament desk: {pb_str}. Head down to Engineering (`SIM DRILL gunnery`) during transit or type `+ship/orders`."
+        ),
+    }
+}
+
+/// Dynamic Look line appended to a ship's `hold` compartment by `ShipLook` (Wave 199).
+#[must_use]
+pub fn hold_console_line(class_word: &str) -> String {
+    format!(
+        "Cargo manifest console ({class_word}): bolted beside the deck walkway — type `+ship/hold` to audit stowed cargo, reaction mass, and crew provisions."
     )
 }
 
@@ -2855,5 +2904,43 @@ mod tests {
         assert!(delivered[0].1.contains("[SHIP INTERCOM]"));
         assert!(delivered[0].1.contains("Stickney Yards"));
         assert!(delivered[0].1.contains("EXIT"));
+    }
+
+    #[test]
+    fn crew_log_line_and_hold_console_line_surface_tournament_pbs_and_manifest_hint() {
+        let mut tw = test_world_with_tacsim();
+        let hull = ObjId(100);
+        let pilot = ObjId(42);
+
+        let hold_line = hold_console_line("Dray");
+        assert!(hold_line.contains("Cargo manifest console (Dray)"));
+        assert!(hold_line.contains("+ship/hold"));
+
+        // Fresh pilot with no records yet
+        let empty_crew = crew_log_line(tw.world(), pilot, hull);
+        assert!(empty_crew.contains("no Async Tournament records yet"));
+        assert!(empty_crew.contains("SIM DRILL gunnery"));
+
+        // With a recorded onboard run in MatchBook
+        {
+            let book = tw
+                .world_mut()
+                .module_state_mut::<crate::match_::MatchBook>()
+                .expect("MatchBook registered by TacsimRuleset");
+            let bay = ensure_bay(
+                book.ship_sims_mut(),
+                hull,
+                "Phoenix".to_owned(),
+                "Dray".to_owned(),
+                ShipSimSpec::for_unit("tacsim.unit.dray"),
+                ObjId(105),
+            );
+            bay.last_summary =
+                Some("Drill: Belt Gunnery Qualification: win (68s, 10400 pts)".to_owned());
+        }
+
+        let with_run = crew_log_line(tw.world(), pilot, hull);
+        assert!(with_run.contains("Last onboard run: Drill: Belt Gunnery Qualification: win"));
+        assert!(with_run.contains("SIM TOURNAMENT"));
     }
 }

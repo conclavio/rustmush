@@ -2709,6 +2709,7 @@ export function contextualQuickActions(
           accent: Boolean(questCtx?.wantsSailing),
           tone: questCtx?.wantsSailing ? "quest" : "default",
         },
+        { label: "Eng Sim Bay", action: "ui:goto_engineering" },
         { label: "Ship Status", action: "+ship" },
         { label: "Hold Manifest", action: "+ship/hold" },
       ];
@@ -2747,6 +2748,14 @@ export function contextualQuickActions(
         { label: "Async Leaderboard", action: "SIM TOURNAMENT" },
         { label: "Ship Status", action: "+ship" },
         { label: "Hold Manifest", action: "+ship/hold" },
+      ];
+    }
+    if (comp.includes("crew")) {
+      return [
+        { label: "Ship Log & Board", action: "ui:open_ship_log", accent: true, tone: "ready" },
+        { label: "Async Leaderboard", action: "SIM TOURNAMENT" },
+        { label: "Eng Sim Bay", action: "ui:goto_engineering" },
+        { label: "Ship Status", action: "+ship" },
       ];
     }
     if (comp.includes("bay")) {
@@ -2849,15 +2858,22 @@ export function contextualQuickActions(
       if (holdCommercial) {
         return [
           holdCommercial,
-          { label: "Hold Manifest", action: "+ship/hold" },
+          { label: "Hold Manifest", action: "ui:open_ship_hold" },
           { label: "Ship Status", action: "+ship" },
           { label: "Sailing Plan", action: "ui:open_sailing" },
         ];
       }
+      return [
+        { label: "Hold Manifest", action: "ui:open_ship_hold", accent: true, tone: "ready" },
+        { label: "Eng Sim Bay", action: "ui:goto_engineering" },
+        { label: "Ship Status", action: "+ship" },
+        { label: "Sailing Plan", action: "ui:open_sailing" },
+      ];
     }
     return [
       { label: "Ship Status", action: "+ship" },
       { label: "Hold Manifest", action: "+ship/hold" },
+      { label: "Eng Sim Bay", action: "ui:goto_engineering" },
       { label: "Sailing Plan", action: "ui:open_sailing" },
     ];
   }

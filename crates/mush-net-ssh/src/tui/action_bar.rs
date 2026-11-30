@@ -106,6 +106,8 @@ pub struct ActionBarInput<'a> {
     pub low_supplies: bool,
     pub has_local_payday: bool,
     pub in_engineering: bool,
+    pub in_crew: bool,
+    pub in_hold: bool,
     pub weapons_free: bool,
     pub quarry_ground_mode: bool,
     pub quest_mining_step: Option<&'a str>,
@@ -262,6 +264,134 @@ impl ContextActionBar {
                     "Ship",
                     ActionSlotTone::Default,
                     ActionSlotCommand::Prefill("+ship".to_string()),
+                ),
+                slot(
+                    7,
+                    "Ashore",
+                    if input.has_local_payday || input.low_supplies {
+                        ActionSlotTone::Ready
+                    } else {
+                        ActionSlotTone::Default
+                    },
+                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                ),
+                slot(
+                    8,
+                    "Quests",
+                    ActionSlotTone::Quest,
+                    ActionSlotCommand::OpenQuests,
+                ),
+            ],
+            ActionBarContext::ShipDeck if input.in_crew => vec![
+                slot(
+                    1,
+                    "Ship Log",
+                    ActionSlotTone::Ready,
+                    ActionSlotCommand::Prefill("+ship/orders".to_string()),
+                ),
+                slot(
+                    2,
+                    "Async Board",
+                    ActionSlotTone::Quest,
+                    ActionSlotCommand::Prefill("SIM TOURNAMENT".to_string()),
+                ),
+                slot(
+                    3,
+                    "Eng Sim",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("passage".to_string()),
+                ),
+                slot(
+                    4,
+                    "Sailing",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Sailing),
+                ),
+                slot(
+                    5,
+                    "Hold",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("+ship/hold".to_string()),
+                ),
+                slot(
+                    6,
+                    "Ship",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("+ship".to_string()),
+                ),
+                slot(
+                    7,
+                    "Ashore",
+                    if input.has_local_payday || input.low_supplies {
+                        ActionSlotTone::Ready
+                    } else {
+                        ActionSlotTone::Default
+                    },
+                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                ),
+                slot(
+                    8,
+                    "Quests",
+                    ActionSlotTone::Quest,
+                    ActionSlotCommand::OpenQuests,
+                ),
+            ],
+            ActionBarContext::ShipDeck if input.in_hold => vec![
+                slot(
+                    1,
+                    if input.needs_rig_recovery {
+                        "Recover Rig"
+                    } else if input.has_local_payday {
+                        "Sell Ashore"
+                    } else if input.low_supplies {
+                        "Refuel Ashore"
+                    } else {
+                        "Hold Manifest"
+                    },
+                    if input.needs_rig_recovery {
+                        ActionSlotTone::Recover
+                    } else if input.low_supplies {
+                        ActionSlotTone::Warn
+                    } else {
+                        ActionSlotTone::Ready
+                    },
+                    if input.needs_rig_recovery {
+                        ActionSlotCommand::Prefill(format!("+tv/{rig} recover go"))
+                    } else if input.has_local_payday || input.low_supplies {
+                        ActionSlotCommand::Prefill("+ship/leave".to_string())
+                    } else {
+                        ActionSlotCommand::Prefill("+ship/hold".to_string())
+                    },
+                ),
+                slot(
+                    2,
+                    "Exchange",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Trade),
+                ),
+                slot(
+                    3,
+                    "Eng Sim",
+                    ActionSlotTone::Ready,
+                    ActionSlotCommand::Prefill("engineering".to_string()),
+                ),
+                slot(
+                    4,
+                    "Ship",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("+ship".to_string()),
+                ),
+                slot(
+                    5,
+                    "Rig Bay",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("+tv/bay in".to_string()),
+                ),
+                slot(
+                    6,
+                    "Sailing",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Sailing),
                 ),
                 slot(
                     7,
@@ -846,5 +976,40 @@ mod tests {
             ActionSlotCommand::Prefill("SIM DRILL gunnery".to_string())
         );
         assert_eq!(eng.slot(3).unwrap().label, "Async Board");
+
+        // Wave 199: Crew Quarters & Cargo Hold compartment-specific Ship Deck action slots
+        let crew = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::ShipDeck),
+            in_crew: true,
+            ..Default::default()
+        })
+        .expect("crew quarters ship deck bar");
+        assert_eq!(crew.slot(1).unwrap().label, "Ship Log");
+        assert_eq!(
+            crew.slot(1).unwrap().command,
+            ActionSlotCommand::Prefill("+ship/orders".to_string())
+        );
+        assert_eq!(crew.slot(2).unwrap().label, "Async Board");
+        assert_eq!(
+            crew.slot(2).unwrap().command,
+            ActionSlotCommand::Prefill("SIM TOURNAMENT".to_string())
+        );
+
+        let hold = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::ShipDeck),
+            in_hold: true,
+            ..Default::default()
+        })
+        .expect("cargo hold ship deck bar");
+        assert_eq!(hold.slot(1).unwrap().label, "Hold Manifest");
+        assert_eq!(
+            hold.slot(1).unwrap().command,
+            ActionSlotCommand::Prefill("+ship/hold".to_string())
+        );
+        assert_eq!(hold.slot(3).unwrap().label, "Eng Sim");
+        assert_eq!(
+            hold.slot(3).unwrap().command,
+            ActionSlotCommand::Prefill("engineering".to_string())
+        );
     }
 }

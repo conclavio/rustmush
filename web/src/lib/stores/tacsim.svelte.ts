@@ -838,6 +838,58 @@ export class TacsimPortStore {
     }
   }
 
+  openShipHoldManifestModal(): void {
+    const hull = this.trade.hullName ?? this.ambient.hullName ?? "Active Vessel";
+    const s = this.trade.stowage;
+    const cargoT = (s.cargoKg / 1000).toFixed(1);
+    const cargoMaxT = Math.round(s.cargoMaxKg / 1000);
+    const volM3 = (s.cargoL / 1000).toFixed(1);
+    const volMaxM3 = Math.round(s.cargoMaxL / 1000);
+    const fuelT = (s.propellantKg / 1000).toFixed(1);
+    const fuelMaxT = Math.round(s.propellantMaxKg / 1000);
+    const lines: string[] = [
+      `${hull.toUpperCase()} — CARGO HOLD MANIFEST`,
+      `Cargo Mass: ${cargoT} / ${cargoMaxT} t · Volume: ${volM3} / ${volMaxM3} m³`,
+      `Reaction Tank: ${fuelT} / ${fuelMaxT} t · Crew Stores: ${Math.floor(s.provisionsCrewDays)} / ${Math.round(s.provisionsMaxCrewDays)} crew-days`,
+    ];
+    if (s.cargoLines.length > 0) {
+      lines.push("", "Stowed Cargo Lots:");
+      for (const lot of s.cargoLines.slice(0, 8)) {
+        const massT = (lot.massKg / 1000).toFixed(1);
+        lines.push(`• ${lot.label || lot.good}: ${lot.qty} ${lot.unit} (${massT} t)`);
+      }
+    } else {
+      lines.push("", "Cargo hold is currently empty.");
+    }
+    this.openDetailModal("CARGO HOLD MANIFEST CONSOLE", lines.join("\n"), "+ship/hold");
+  }
+
+  openCrewShipLogModal(): void {
+    const hull = this.trade.hullName ?? this.ambient.hullName ?? "Active Vessel";
+    const lines: string[] = [`${hull.toUpperCase()} — CREW QUARTERS LOG & TOURNAMENT JOURNAL`];
+    if (this.trade.voyage) {
+      const v = this.trade.voyage;
+      lines.push(`Voyage Under Way: → ${v.destination} (Leg ${v.leg}/${v.legs} · ETA ${v.etaIcDays || "en route"})`);
+    } else if (this.trade.hullDocked || this.ambient.docked) {
+      const port = formatArrivalPortDisplayName(this.trade.hullPort ?? this.ambient.port ?? "Port");
+      lines.push(`Status: Docked at ${port}`);
+    }
+    const drills = this.trade.simulator?.tournaments ?? [];
+    if (drills.length > 0) {
+      lines.push("", "Co-op Async Sim Tournament Standing:");
+      for (const d of drills) {
+        const pb =
+          d.myBestScore !== null && d.myBestRank !== null
+            ? `Rank #${d.myBestRank} (${d.myBestScore} pts)`
+            : "Not flown";
+        lines.push(`• ${d.title || d.id}: ${pb}`);
+      }
+    } else {
+      lines.push("", "Head down to Engineering during transit to post verified Co-op Async Sim Tournament runs.");
+    }
+    this.openDetailModal("CREW QUARTERS — SHIP LOG & TOURNAMENT DESK", lines.join("\n"), "+ship/orders");
+  }
+
   closeModal(): void {
     this.activeModal = null;
   }
@@ -919,6 +971,34 @@ export class TacsimPortStore {
       const fromComp = this.physicalLocationKey ?? this.serverShipCompartment ?? "airlock";
       const hops = findShipExitPath(this.shipTemplate, fromComp, "bridge");
       this.#hooks.sendCommand(hops[0]?.command ?? "bridge");
+      return;
+    }
+    if (action === "ui:goto_engineering") {
+      if (this.seatedAtBridgeHelm) {
+        this.standFromBridgeHelm();
+      }
+      if (this.orbitalCruiseView) {
+        this.setOrbitalCruiseView(false);
+      }
+      const fromComp = this.physicalLocationKey ?? this.serverShipCompartment ?? "bridge";
+      if (fromComp === "engineering") {
+        this.openModal("sim");
+        return;
+      }
+      const hops = findShipExitPath(this.shipTemplate, fromComp, "engineering");
+      this.#hooks.sendCommand(hops[0]?.command ?? "engineering");
+      return;
+    }
+    if (action === "ui:open_ship_hold" || action === "desk:ship_hold") {
+      this.openShipHoldManifestModal();
+      return;
+    }
+    if (action === "ui:open_ship_log" || action === "desk:ship_log") {
+      this.openCrewShipLogModal();
+      return;
+    }
+    if (action === "ui:open_ship_sim" || action === "desk:ship_sim") {
+      this.openModal("sim");
       return;
     }
     if (action === "ui:open_coop") {

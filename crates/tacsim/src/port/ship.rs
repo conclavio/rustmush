@@ -1372,7 +1372,7 @@ impl EventHook for ShipLook {
     fn look_rendered(
         &self,
         ctx: &HookReadContext<'_>,
-        _looker: ObjId,
+        looker: ObjId,
         room: ObjId,
     ) -> Vec<RichText> {
         let w = ctx.world();
@@ -1445,6 +1445,16 @@ impl EventHook for ShipLook {
         }
         if tid.as_str() == crate::match_::ship_sim::ENGINEERING_ROOM_ID {
             lines.push(crate::match_::ship_sim::engineering_look_line(w, &view));
+        } else if tid.as_str() == crate::match_::ship_sim::CREW_ROOM_ID {
+            lines.push(crate::match_::ship_sim::crew_log_line(
+                w,
+                looker,
+                view.hull(),
+            ));
+        } else if tid.as_str() == crate::match_::ship_sim::HOLD_ROOM_ID {
+            lines.push(crate::match_::ship_sim::hold_console_line(
+                view.class_word(),
+            ));
         }
         lines
             .into_iter()
@@ -1474,6 +1484,8 @@ impl EventHook for ShipLook {
                 Berth::UnderWay | Berth::Elsewhere => (false, false, None),
             };
             let is_engineering = tid.as_str() == crate::match_::ship_sim::ENGINEERING_ROOM_ID;
+            let is_hold = tid.as_str() == crate::match_::ship_sim::HOLD_ROOM_ID;
+            let is_crew = tid.as_str() == crate::match_::ship_sim::CREW_ROOM_ID;
             let mut ambient = serde_json::json!({
                 "mode": "interior",
                 "hull_id": hull.to_string(),
@@ -1486,13 +1498,21 @@ impl EventHook for ShipLook {
                 "settled_pad": settled_pad,
                 "port": port_entry,
             });
-            if is_engineering && let Some(obj) = ambient.as_object_mut() {
-                let spec = crate::match_::ship_sim::ShipSimSpec::for_unit(view.unit.as_str());
-                let (delay_s, _) = crate::match_::ship_sim::relay_status(w, hull);
-                obj.insert("has_ship_sim".to_owned(), serde_json::json!(true));
-                obj.insert("rig_name".to_owned(), serde_json::json!(spec.rig_name));
-                obj.insert("max_pods".to_owned(), serde_json::json!(spec.max_pods));
-                obj.insert("relay_delay_s".to_owned(), serde_json::json!(delay_s));
+            if let Some(obj) = ambient.as_object_mut() {
+                if is_engineering {
+                    let spec = crate::match_::ship_sim::ShipSimSpec::for_unit(view.unit.as_str());
+                    let (delay_s, _) = crate::match_::ship_sim::relay_status(w, hull);
+                    obj.insert("has_ship_sim".to_owned(), serde_json::json!(true));
+                    obj.insert("rig_name".to_owned(), serde_json::json!(spec.rig_name));
+                    obj.insert("max_pods".to_owned(), serde_json::json!(spec.max_pods));
+                    obj.insert("relay_delay_s".to_owned(), serde_json::json!(delay_s));
+                }
+                if is_hold {
+                    obj.insert("has_hold_console".to_owned(), serde_json::json!(true));
+                }
+                if is_crew {
+                    obj.insert("has_crew_log".to_owned(), serde_json::json!(true));
+                }
             }
             return vec![(SmolStr::new_static("tacsim"), ambient)];
         }
