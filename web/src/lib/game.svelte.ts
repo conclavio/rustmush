@@ -55,6 +55,12 @@ import type { PixelModule } from "./pixel/wasm";
 
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
 import { paletteEntries, type PaletteEntry, type PaletteQuestAction } from "./palette";
+import {
+  CORRIDOR_DESTINATIONS,
+  estimateDestinationCargoPayout,
+  formatRealTransitDuration,
+  formatVoyageRealCountdown,
+} from "./tacsim/trade";
 import { storageDel, storageGet, storageGetJson, storageSet, storageSetJson } from "./storage";
 import { ChannelsStore } from "./stores/channels.svelte";
 import { CockpitStore, MAP_ASK_MS } from "./stores/cockpit.svelte";
@@ -2656,6 +2662,175 @@ export class GameApp {
         });
       }
     }
+
+    // Wave 190: Live Commercial, Supply & Corridor Smart Actions (even without an active quest)
+    const hasShipHull = Boolean(
+      this.tacsim.trade?.hullId ||
+        this.tacsim.ambient?.ownHullName ||
+        this.tacsim.ambient?.hullName,
+    );
+    if (liveStowage && hasShipHull) {
+      const hasQuestCmd = (c: string): boolean =>
+        questItems.some((item) => item.command?.trim().toLowerCase() === c.toLowerCase());
+      const activeVoy = this.tacsim.trade?.voyage;
+      if (activeVoy && activeVoy.status === "under_way") {
+        const pct = Math.round(Math.max(0, Math.min(1000, activeVoy.progressPermille ?? 0)) / 10);
+        const etaSec = activeVoy.etaRealSeconds ?? 0;
+        const etaTxt =
+          etaSec > 0
+            ? formatVoyageRealCountdown(Math.max(0, etaSec))
+            : activeVoy.etaIcDays
+              ? `~${activeVoy.etaIcDays}d`
+              : "";
+        const etaPart = etaTxt ? ` · ${etaTxt}` : "";
+        const haulPay = estimateDestinationCargoPayout(activeVoy.destination, liveStowage);
+        const haulPart = haulPay
+          ? ` · Hauling ${haulPay.itemSummary} (~${Math.round(haulPay.estGrossMinor / 100)}cr)`
+          : "";
+        const destName = activeVoy.destination || "Corridor";
+        questItems.push({
+          kind: "step",
+          key: "corridor.voyage",
+          command: "+ship/orders",
+          title: `Voyage → ${destName} (${pct}%${etaPart})`,
+          detail: `Leg ${activeVoy.leg}/${activeVoy.legs}${haulPart} · +ship/orders`,
+          tone: "quest",
+          keywords: `voyage transit eta orders cargo ${destName}`,
+        });
+      } else if (!paletteSettledPad) {
+        const curPortRaw = (
+          this.tacsim.isAboardShip
+            ? this.tacsim.ambient?.port ||
+              this.tacsim.trade?.hullPort ||
+              this.tacsim.trade?.venueId ||
+              paletteCurrentPort ||
+              ""
+            : paletteCurrentPort ||
+              this.tacsim.trade?.venueId ||
+              this.tacsim.trade?.hullPort ||
+              ""
+        )
+          .trim()
+          .toLowerCase();
+        const curPort =
+          curPortRaw.includes("stickney") || curPortRaw === "phobos"
+            ? "stickney"
+            : curPortRaw.includes("ceres") || curPortRaw.includes("freeport")
+              ? "ceres"
+              : curPortRaw;
+        const localPay = curPort ? estimateDestinationCargoPayout(curPort, liveStowage) : null;
+        if (localPay && localPay.estGrossMinor > 0) {
+          const cr = Math.round(localPay.estGrossMinor / 100);
+          if (this.tacsim.isAboardShip) {
+            if (!hasQuestCmd("+ship/leave")) {
+              questItems.push({
+                kind: "step",
+                key: "corridor.sell_ashore",
+                command: "+ship/leave",
+                title: `Step Ashore — Sell ~${cr}cr`,
+                detail: `${localPay.itemSummary} at ${localPay.destLabel} Exchange (+ship/leave)`,
+                ready: true,
+                tone: "ready",
+                keywords: `sell cargo payday ashore exchange ${localPay.destLabel} ${localPay.itemSummary}`,
+              });
+            }
+          } else {
+            questItems.push({
+              kind: "step",
+              key: "corridor.sell_local",
+              modal: "trade",
+              title: `Sell Cargo (~${cr}cr) at Exchange`,
+              detail: `${localPay.itemSummary} — Funded bids ready at ${localPay.destLabel} Exchange`,
+              ready: true,
+              tone: "ready",
+              keywords: `sell cargo payday exchange market ${localPay.destLabel} ${localPay.itemSummary}`,
+            });
+          }
+        }
+
+        const routes = this.chart?.frame?.chart?.routes ?? [];
+        if (routes.length > 0) {
+          let destCode = (this.tacsim.selectedDestination || "stickney").trim().toLowerCase();
+          if (curPort && destCode === curPort) {
+            destCode = curPort === "stickney" ? "ceres" : "stickney";
+          }
+          const matchedRoute = routes.find((r) => {
+            const v = (r.venue || "").toLowerCase();
+            const b = (r.body || "").toLowerCase();
+            const t = (r.to || "").toLowerCase();
+            return v === destCode || b === destCode || t.includes(destCode);
+          });
+          if (matchedRoute) {
+            const loaded = liveStowage.cargoKg > 0;
+            const pass = (loaded ? matchedRoute.loaded : matchedRoute.empty) ?? matchedRoute.loaded ?? matchedRoute.empty;
+            if (pass) {
+            const needFuelT = pass.burn_t > 0 ? Math.ceil(pass.burn_t) : 0;
+            const needStoresD = pass.crew_days > 0 ? Math.ceil(pass.crew_days) : 0;
+            const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
+            const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
+            const lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+            const lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+            const destLabel =
+              matchedRoute.to ||
+              CORRIDOR_DESTINATIONS.find((d) => d.id === destCode)?.label ||
+              destCode;
+            const etaReal = pass.total_s > 0 ? formatRealTransitDuration(pass.total_s) : "";
+            const etaDays = pass.total_s > 0 ? (pass.total_s / 86400).toFixed(1) : "";
+            const etaSummary = etaReal || (etaDays ? `~${etaDays}d` : "");
+
+            if (lowFuel || lowStores) {
+              const defs: string[] = [];
+              if (lowFuel) defs.push(`+${needFuelT - haveFuelT}t fuel`);
+              if (lowStores) defs.push(`+${needStoresD - haveStoresD}d stores`);
+              const defText = defs.join(", ");
+              if (this.tacsim.isAboardShip) {
+                if (!hasQuestCmd("+ship/leave")) {
+                  questItems.push({
+                    kind: "step",
+                    key: "corridor.resupply_ashore",
+                    command: "+ship/leave",
+                    title: `Step Ashore — Resupply (${defText})`,
+                    detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d for ${destLabel}${etaSummary ? ` (${etaSummary})` : ""} · +ship/leave`,
+                    tone: "warn",
+                    keywords: `fuel refuel stores provisions resupply supply exchange ashore ${destLabel}`,
+                  });
+                }
+              } else {
+                questItems.push({
+                  kind: "step",
+                  key: "corridor.resupply_exchange",
+                  modal: "trade",
+                  title: `Top Up Supplies (${defText}) at Exchange`,
+                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d for ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
+                  tone: "warn",
+                  keywords: `fuel refuel stores provisions resupply supply exchange market ${destLabel}`,
+                });
+              }
+            } else {
+              const planCmd = `+ship/plan ${destCode}`;
+              if (!hasQuestCmd(planCmd)) {
+                const destPay = estimateDestinationCargoPayout(destCode, liveStowage);
+                const payPart = destPay
+                  ? ` · Cargo ~${Math.round(destPay.estGrossMinor / 100)}cr (${destPay.itemSummary})`
+                  : "";
+                questItems.push({
+                  kind: "step",
+                  key: `corridor.sail.${destCode}`,
+                  command: planCmd,
+                  title: `Sail → ${destLabel}${etaSummary ? ` (${etaSummary})` : ""}`,
+                  detail: `Fuel ${haveFuelT}/${needFuelT}t · Stores ${haveStoresD}/${needStoresD}d${payPart} · ${planCmd}`,
+                  ready: true,
+                  tone: "ready",
+                  keywords: `sail plan depart corridor route eta ${destCode} ${destLabel}`,
+                });
+              }
+            }
+            }
+          }
+        }
+      }
+    }
+
     this.paletteEntries = paletteEntries(q, {
       commands: this.commands.entries,
       aliases: this.channels.list.map((c) => c.alias).filter((a) => a.length > 0),
@@ -2682,6 +2857,10 @@ export class GameApp {
       return;
     }
     if (entry.questAction) {
+      if (entry.questAction.modal) {
+        this.tacsim.activeModal = entry.questAction.modal;
+        return;
+      }
       if (entry.questAction.kind === "cycle") {
         this.quests.cycleTracked();
         return;

@@ -7773,4 +7773,164 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     modals.unmount();
   });
+
+  it("Wave 190: Command Palette live commercial payday, sky.chart supply guard, corridor sail plan, and active voyage smart actions", () => {
+    const app = new GameApp();
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute) {
+      stickneyRoute.to = "Stickney Yards";
+      if (stickneyRoute.empty) {
+        stickneyRoute.empty.burn_t = 45;
+        stickneyRoute.empty.crew_days = 5;
+        stickneyRoute.empty.total_s = 356_451;
+      }
+      if (stickneyRoute.loaded) {
+        stickneyRoute.loaded.burn_t = 50;
+        stickneyRoute.loaded.crew_days = 5;
+        stickneyRoute.loaded.total_s = 356_451;
+      }
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.isAboardShip = false;
+    app.tacsim.ambient.docked = true;
+    app.tacsim.ambient.settledPad = false;
+    app.tacsim.ambient.port = "ceres";
+
+    // 1. Ashore at Ceres with low fuel (10/45t empty burn) -> Top Up Supplies (+35t fuel) at Exchange opens Trade modal on pick
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#110",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    app.paletteQuery("/top");
+    const resupplyIdx = app.paletteEntries.findIndex((e) => e.questAction?.key === "corridor.resupply_exchange");
+    expect(resupplyIdx).toBeGreaterThanOrEqual(0);
+    expect(app.paletteEntries[resupplyIdx]?.label).toContain("Top Up Supplies (+35t fuel) at Exchange");
+    expect(app.paletteEntries[resupplyIdx]?.detail).toContain("~4h 08m real");
+    app.paletteSelected = resupplyIdx;
+    app.palettePick(true);
+    expect(app.tacsim.activeModal).toBe("trade");
+    app.tacsim.closeModal();
+
+    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~9900cr
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#110",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "Metals", qty: 30 },
+            { good: "water_ice", label: "Water Ice", qty: 10 },
+          ],
+        },
+      },
+    });
+    app.paletteQuery("/sail");
+    const sailEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sail.stickney");
+    expect(sailEntry).toBeDefined();
+    expect(sailEntry?.label).toContain("Sail → Stickney Yards (~4h 08m real)");
+    expect(sailEntry?.detail).toContain("Cargo ~9900cr (30t Metals + 10t Water Ice)");
+    expect(sailEntry?.insert).toBe("+ship/plan stickney");
+
+    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+    app.tacsim.isAboardShip = true;
+    app.tacsim.ambient.port = "stickney";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#110",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "stickney",
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "Metals", qty: 30 },
+            { good: "water_ice", label: "Water Ice", qty: 10 },
+          ],
+        },
+      },
+    });
+    app.paletteQuery("/sell");
+    const sellAshore = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_ashore");
+    expect(sellAshore).toBeDefined();
+    expect(sellAshore?.label).toContain("Step Ashore — Sell ~9900cr");
+    expect(sellAshore?.insert).toBe("+ship/leave");
+
+    // 4. Under Way -> Voyage → Stickney Yards with hauling payout
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#110",
+        hull_name: "Drift Kestrel",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          origin: "Ceres Freeport",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          eta_ic_days: "4.1",
+          eta_real_s: 14852,
+          progress_permille: 350,
+          summary: "Under way",
+        },
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 9,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "Metals", qty: 30 },
+            { good: "water_ice", label: "Water Ice", qty: 10 },
+          ],
+        },
+      },
+    });
+    app.paletteQuery("/voyage");
+    const voyEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.voyage");
+    expect(voyEntry).toBeDefined();
+    expect(voyEntry?.label).toContain("Voyage → Stickney Yards (35%");
+    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(voyEntry?.insert).toBe("+ship/orders");
+  });
 });

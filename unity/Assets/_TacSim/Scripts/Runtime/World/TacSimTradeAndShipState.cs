@@ -155,6 +155,7 @@ namespace TacSim.World
 
         public string ActiveVenue { get; private set; } = string.Empty;
         public string AboardDockedPortHint { get; private set; } = string.Empty;
+        public string ShipDockedPort { get; private set; } = string.Empty;
         public ulong? NextAfterListingId { get; private set; }
 
         // Live hull capacity gauges
@@ -1139,6 +1140,9 @@ namespace TacSim.World
             string prevVoyageDest = VoyageDestination;
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
             ShipHullName = shipObj.IsObject ? shipObj.Str("hull_name", string.Empty).Trim() : string.Empty;
+            ShipDockedPort = (shipObj.IsObject && shipObj.Bool("docked", false))
+                ? shipObj.Str("port", string.Empty).Trim()
+                : string.Empty;
             if (shipObj.IsObject && shipObj["voyage"].IsObject)
             {
                 var v = shipObj["voyage"];
