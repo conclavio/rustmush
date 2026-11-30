@@ -864,7 +864,7 @@ export function classifyFlipBurnPhase(
     return {
       phase: "departing",
       label: "Clearing station",
-      shortTag: "CLEARING BERTH",
+      shortTag: "Clearing berth".toUpperCase(),
       yawDeg: 0,
       plumeScale: 1.28,
     };
@@ -873,7 +873,7 @@ export function classifyFlipBurnPhase(
     return {
       phase: "accel",
       label: "Accel burn",
-      shortTag: "ACCEL BURN",
+      shortTag: "Accel burn".toUpperCase(),
       yawDeg: 0,
       plumeScale: 0.96,
     };
@@ -886,7 +886,7 @@ export function classifyFlipBurnPhase(
     return {
       phase: "flip",
       label: "Flip turnover",
-      shortTag: "FLIP TURNOVER",
+      shortTag: "Flip turnover".toUpperCase(),
       yawDeg: Math.round(smooth * 180 * 10) / 10,
       plumeScale: 0.2 + distFromMid * 0.65,
     };
@@ -895,7 +895,7 @@ export function classifyFlipBurnPhase(
     return {
       phase: "brake",
       label: "Braking burn",
-      shortTag: "BRAKING BURN",
+      shortTag: "Braking burn".toUpperCase(),
       yawDeg: 180,
       plumeScale: 1.04,
     };
@@ -903,7 +903,7 @@ export function classifyFlipBurnPhase(
   return {
     phase: "approach",
     label: "Final approach",
-    shortTag: "FINAL APPROACH",
+    shortTag: "Final approach".toUpperCase(),
     yawDeg: 180,
     plumeScale: 0.58,
   };

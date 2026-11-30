@@ -23726,7 +23726,11 @@ namespace TacSim.Tests
                 Assert.AreEqual(OrbitalBurnPhase.BrakingBurn, coord.SpaceStage.CurrentOrbitalBurnPhase);
                 Assert.AreEqual(180f, coord.SpaceStage.CurrentOrbitalShipYawDeg, 0.1f);
                 if (coord.SpaceStage.PlayerShipTransform != null)
-                    Assert.AreEqual(180f, coord.SpaceStage.PlayerShipTransform.eulerAngles.y, 1.0f);
+                    Assert.Less(
+                        UnityEngine.Quaternion.Angle(
+                            coord.SpaceStage.PlayerShipTransform.rotation,
+                            UnityEngine.Quaternion.Euler(0f, 180f, 0f)),
+                        1.0f);
 
                 // 3. TacSimHudController transit bar exposes 50% FlipMidpointTick and live flip-burn phase tag
                 Assert.IsTrue(coord.Hud.HasHelmTransitFlipMarker);
