@@ -881,8 +881,11 @@ namespace TacSim.World
             float spanX = boundMaxX - boundMinX;
             float spanY = boundMaxY - boundMinY;
 
-            float anchorX = ex.HasExplicitPortal ? ex.PortalA.x : (boundMinX + boundMaxX) * 0.5f;
-            float anchorY = ex.HasExplicitPortal ? ex.PortalA.z : (boundMinY + boundMaxY) * 0.5f;
+            Vector3 portalMid = (ex.HasExplicitPortal && ex.PortalB.sqrMagnitude > 0.01f)
+                ? (ex.PortalA + ex.PortalB) * 0.5f
+                : ex.PortalA;
+            float anchorX = ex.HasExplicitPortal ? portalMid.x : (boundMinX + boundMaxX) * 0.5f;
+            float anchorY = ex.HasExplicitPortal ? portalMid.z : (boundMinY + boundMaxY) * 0.5f;
 
             // Orient stair along the longer overlap axis when the Y depth is too shallow (e.g. Aitken Highport l07_exchange <-> l08_receiving).
             runAlongX = spanY < 9.0f && spanX > spanY;
@@ -2021,6 +2024,13 @@ namespace TacSim.World
                 GameObject shipGo = hullPrefab != null
                     ? PrefabFittingHelper.SpawnCentered(hullPrefab, berthsRoot, $"CradledHull_{i + 1}", cPos, shipYaw, 20f, keepColliders: false)
                     : BuildSculptedDrayExterior(berthsRoot, cPos, hullMat, cradleMat, $"CradledDray_{i + 1}");
+                if (shipGo != null)
+                {
+                    var hullAnims = shipGo.GetComponentsInChildren<Animator>(true);
+                    for (int ai = 0; ai < hullAnims.Length; ai++) hullAnims[ai].enabled = false;
+                    var legacyAnims = shipGo.GetComponentsInChildren<Animation>(true);
+                    for (int ai = 0; ai < legacyAnims.Length; ai++) { legacyAnims[ai].Stop(); legacyAnims[ai].enabled = false; }
+                }
 
                 if (i == 0 && shipGo != null) _dockedShipVisual = shipGo.transform;
                 _cradleHullObjects.Add(shipGo);

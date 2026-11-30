@@ -186,6 +186,8 @@ namespace TacSim.Space
         public float DestinationStationOffsetZ =>
             _approachStationAnchor != null ? (_approachStationAnchor.position.z - OrbitalStageOrigin.z) : 0f;
         private Transform _dockingCollarTarget;
+        private GameObject _dockingStageRoot;
+        public bool IsDockingStageVisible => _dockingStageRoot != null && _dockingStageRoot.activeSelf;
         private readonly List<MeshRenderer> _gateRingRenderers = new List<MeshRenderer>();
         private readonly List<Transform> _dockingGateFrames = new List<Transform>();
         private readonly List<MeshRenderer> _dockingCorridorRails = new List<MeshRenderer>();
@@ -364,6 +366,7 @@ namespace TacSim.Space
             if (Catalog != null && Catalog.drayExteriorHullPrefab != null)
             {
                 var inst = PrefabFittingHelper.SpawnCentered(Catalog.drayExteriorHullPrefab, transform, "PlayerOrbitalShip", OrbitalStageOrigin, Quaternion.identity, 26f, keepColliders: false);
+                SealExteriorHullBayDoors(inst);
                 PlayerShipTransform = inst != null ? inst.transform : StationWorldController.BuildSculptedDrayExterior(transform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalShip").transform;
             }
             else
@@ -397,6 +400,10 @@ namespace TacSim.Space
             sunGo.transform.position = OrbitalStageOrigin + new Vector3(200f, 120f, -180f);
             sunGo.transform.rotation = Quaternion.Euler(22f, -42f, 0f);
 
+            Material ceresUrpMat = (Catalog != null && Catalog.ceresSurfaceTex != null)
+                ? UrpMaterialFactory.CreateTexturedLit("CeresRegolithTex", Catalog.ceresSurfaceTex, smoothness: 0.08f, metallic: 0.02f)
+                : UrpMaterialFactory.GetOpaque("CeresRegolith", new Color(0.42f, 0.40f, 0.38f), 0.12f, 0.05f);
+
             if (Catalog != null && Catalog.ceresPlanetPrefab != null)
             {
                 var p = PrefabFittingHelper.SpawnCentered(
@@ -408,7 +415,13 @@ namespace TacSim.Space
                     maxDimensionM: 150f,
                     keepColliders: false);
                 if (p != null)
+                {
+                    // Replace legacy Built-in planet shader with URP Lit textured Ceres regolith so it never renders flat gray
+                    var rends = p.GetComponentsInChildren<MeshRenderer>(true);
+                    for (int ri = 0; ri < rends.Length; ri++)
+                        rends[ri].sharedMaterial = ceresUrpMat;
                     _ceresBody = p.transform;
+                }
             }
             else
             {
@@ -419,7 +432,7 @@ namespace TacSim.Space
                 ceres.transform.localScale = Vector3.one * 150f;
                 var cc = ceres.GetComponent<Collider>();
                 if (cc != null) { if (Application.isPlaying) Destroy(cc); else DestroyImmediate(cc); }
-                ceres.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetOpaque("CeresRegolith", new Color(0.36f, 0.35f, 0.33f), 0.12f, 0.05f);
+                ceres.GetComponent<MeshRenderer>().sharedMaterial = ceresUrpMat;
                 _ceresBody = ceres.transform;
             }
 
@@ -595,20 +608,21 @@ namespace TacSim.Space
             }
             approachGo.SetActive(false);
 
-            // Forward corridor destination heading callout (shown during departure & orbital cruise)
+            // Forward corridor destination heading callout (shown cleanly during departure & final approach;
+            // hidden during steady orbital cruise since the HUD bar already displays the burn status without cluttering the overview)
             var beaconGo = new GameObject("TransitDestinationBeacon");
             beaconGo.transform.SetParent(transform, false);
-            beaconGo.transform.position = OrbitalStageOrigin + new Vector3(0f, 10f, 118f);
+            beaconGo.transform.position = OrbitalStageOrigin + new Vector3(0f, 18f, 195f);
             var bb = beaconGo.AddComponent<WorldBillboard>();
             var txtGo = new GameObject("Label");
             txtGo.transform.SetParent(beaconGo.transform, false);
             _transitDestBeaconText = txtGo.AddComponent<TextMeshPro>();
             _transitDestBeaconText.richText = false;
-            _transitDestBeaconText.fontSize = 18f;
+            _transitDestBeaconText.fontSize = 9.5f;
             _transitDestBeaconText.color = new Color(0.42f, 0.92f, 1.0f);
             _transitDestBeaconText.alignment = TextAlignmentOptions.Center;
             _transitDestBeaconText.textWrappingMode = TextWrappingModes.NoWrap;
-            _transitDestBeaconText.rectTransform.sizeDelta = new Vector2(110f, 10f);
+            _transitDestBeaconText.rectTransform.sizeDelta = new Vector2(80f, 8f);
             bb.NameplateText = _transitDestBeaconText;
             beaconGo.SetActive(false);
             _transitDestBeacon = beaconGo.transform;
@@ -746,16 +760,17 @@ namespace TacSim.Space
             SyncDestinationApproachStationPose();
             if (_transitDestBeacon != null)
             {
-                int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
-                string phaseTag = FormatOrbitalBurnPhaseTag(phase);
-                string label = IsDepartureSequenceActive
-                    ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
-                    : (IsDestinationApproachActive
-                        ? $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK ({pct}%)"
-                        : $"-> {TransitDestinationLabel.ToUpperInvariant()} · {phaseTag} ({pct}%)");
-                if (_transitDestBeaconText != null)
-                    _transitDestBeaconText.text = MushProtocolLiteEscape(label);
-                _transitDestBeacon.gameObject.SetActive(true);
+                bool showBeacon = IsDepartureSequenceActive || IsDestinationApproachActive;
+                if (showBeacon)
+                {
+                    int pct = Mathf.Clamp(Mathf.RoundToInt(_transitProgress01 * 100f), 0, 100);
+                    string label = IsDepartureSequenceActive
+                        ? $"CLEARING {DepartureOriginLabel.ToUpperInvariant()} -> {TransitDestinationLabel.ToUpperInvariant()}"
+                        : $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK ({pct}%)";
+                    if (_transitDestBeaconText != null)
+                        _transitDestBeaconText.text = MushProtocolLiteEscape(label);
+                }
+                _transitDestBeacon.gameObject.SetActive(showBeacon);
             }
             UpdateDrivePlume();
         }
@@ -829,12 +844,12 @@ namespace TacSim.Space
                     if (PlayerShipTransform != null) PlayerShipTransform.position = OrbitalStageOrigin;
                     IsDestinationApproachActive = _transitProgress01 >= FinalApproachStartProgress01;
                     SyncDestinationApproachStationPose();
-                    if (_transitDestBeaconText != null)
+                    if (_transitDestBeacon != null)
+                        _transitDestBeacon.gameObject.SetActive(IsDestinationApproachActive);
+                    if (_transitDestBeaconText != null && IsDestinationApproachActive)
                     {
                         _transitDestBeaconText.text = MushProtocolLiteEscape(
-                            IsDestinationApproachActive
-                                ? $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK"
-                                : $"-> {TransitDestinationLabel.ToUpperInvariant()} · ORBITAL CRUISE");
+                            $"FINAL APPROACH -> {TransitDestinationLabel.ToUpperInvariant()} · PREPARING TO DOCK");
                     }
                     UpdateDrivePlume();
                     OnStationClearedLineOfSight?.Invoke(TransitDestinationLabel);
@@ -1652,7 +1667,8 @@ namespace TacSim.Space
                 : null;
             if (prefab != null)
             {
-                PrefabFittingHelper.SpawnCentered(prefab, cRoot.transform, "HullMesh", pos, rot, 24f, keepColliders: false);
+                var inst = PrefabFittingHelper.SpawnCentered(prefab, cRoot.transform, "HullMesh", pos, rot, 24f, keepColliders: false);
+                SealExteriorHullBayDoors(inst);
             }
             else
             {
@@ -1846,11 +1862,33 @@ namespace TacSim.Space
             return null;
         }
 
+        /// <summary>
+        /// Disables built-in looping Animator/Animation clips on third-party freighter prefabs
+        /// (e.g. FreighterClassIIDoorGrey ventral cargo bay doors) so hull bay doors stay sealed during flight.
+        /// </summary>
+        public static void SealExteriorHullBayDoors(GameObject hullRoot)
+        {
+            if (hullRoot == null) return;
+            var animators = hullRoot.GetComponentsInChildren<Animator>(true);
+            for (int i = 0; i < animators.Length; i++)
+                if (animators[i] != null) animators[i].enabled = false;
+            var legacyAnims = hullRoot.GetComponentsInChildren<Animation>(true);
+            for (int i = 0; i < legacyAnims.Length; i++)
+            {
+                if (legacyAnims[i] != null)
+                {
+                    legacyAnims[i].Stop();
+                    legacyAnims[i].enabled = false;
+                }
+            }
+        }
+
         private void BuildBowDockingRig()
         {
             var dockRoot = new GameObject("BowDockingRig").transform;
             dockRoot.SetParent(transform, true);
             dockRoot.position = DockingStageOrigin;
+            _dockingStageRoot = dockRoot.gameObject;
 
             _dockingCollarTarget = new GameObject("TargetCollarPort").transform;
             _dockingCollarTarget.SetParent(dockRoot, false);
@@ -1942,6 +1980,11 @@ namespace TacSim.Space
             BowDockingCameraAnchor.SetParent(dockRoot, false);
             BowDockingCameraAnchor.localPosition = new Vector3(0f, 0f, -2.4f);
             BowDockingCameraAnchor.localRotation = Quaternion.identity;
+
+            // Keep the 6-DOF Bow Docking Rig hidden when not actively docking so its shipyard cradle
+            // never appears 90 degrees off starboard during normal orbital cruise!
+            if (_dockingStageRoot != null)
+                _dockingStageRoot.SetActive(false);
         }
 
         public static string NormalizeLaserModeWord(string raw)
@@ -2330,6 +2373,7 @@ namespace TacSim.Space
                 bool hadSession = ActiveDockingSession != null || _tapeSubmittedAwaitingServer;
                 ActiveDockingSession = null;
                 _tapeSubmittedAwaitingServer = false;
+                if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                 if (hadSession)
                 {
                     string outcome = dockingFeed != null && dockingFeed.IsObject
@@ -2348,6 +2392,7 @@ namespace TacSim.Space
             _dockingAccumulatorS = 0f;
             _tapeSubmittedAwaitingServer = false;
             GuidanceAssistEnabled = false;
+            if (_dockingStageRoot != null) _dockingStageRoot.SetActive(true);
             SyncBowDockingCameraPose();
         }
 
@@ -2355,6 +2400,7 @@ namespace TacSim.Space
         {
             ActiveDockingSession = null;
             _tapeSubmittedAwaitingServer = false;
+            if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
         }
 
         private void Update()
@@ -2371,6 +2417,7 @@ namespace TacSim.Space
                 {
                     ActiveDockingSession = null;
                     _tapeSubmittedAwaitingServer = false;
+                    if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                     OnSpaceAlert?.Invoke("Docking verification timed out waiting for server response.");
                     OnDockingEndedByServer?.Invoke("timeout");
                 }
@@ -2405,6 +2452,7 @@ namespace TacSim.Space
                     _pendingAbort = false;
                     ActiveDockingSession.Step60Fps(input);
                     ActiveDockingSession = null;
+                    if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                     OnDockingAborted?.Invoke();
                     return;
                 }
@@ -2417,6 +2465,7 @@ namespace TacSim.Space
                     if (string.IsNullOrEmpty(tapeCmd) || tapeCmd.Length > DockingClientSession.MaxSafeCommandChars)
                     {
                         ActiveDockingSession = null;
+                        if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                         OnSpaceAlert?.Invoke("Docking tape invalid or exceeded safe command length — aborting session; re-initiate approach.");
                         OnDockingAborted?.Invoke();
                         return;
@@ -2434,6 +2483,7 @@ namespace TacSim.Space
                     if (string.IsNullOrEmpty(tapeCmd) || tapeCmd.Length > DockingClientSession.MaxSafeCommandChars)
                     {
                         ActiveDockingSession = null;
+                        if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                         OnDockingAborted?.Invoke();
                         return;
                     }
@@ -2448,6 +2498,7 @@ namespace TacSim.Space
                 if (ActiveDockingSession.IsTapeBudgetExhausted)
                 {
                     ActiveDockingSession = null;
+                    if (_dockingStageRoot != null) _dockingStageRoot.SetActive(false);
                     OnSpaceAlert?.Invoke("Docking approach reached 60s / RLE frame limit — aborting approach.");
                     OnDockingAborted?.Invoke();
                     return;

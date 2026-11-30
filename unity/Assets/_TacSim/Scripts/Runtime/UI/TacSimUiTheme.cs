@@ -34,6 +34,8 @@ namespace TacSim.UI
         private static Sprite _procSlotSprite;
         private static Sprite _procInputSprite;
         private static Sprite _procBarFillSprite;
+        private static readonly System.Collections.Generic.Dictionary<Sprite, Sprite> _neutralTintCache =
+            new System.Collections.Generic.Dictionary<Sprite, Sprite>();
 
         public static void BindCatalog(TacSimAssetCatalog catalog)
         {
@@ -55,6 +57,7 @@ namespace TacSim.UI
         {
             _catalog = null;
             _attemptedResourceLookup = false;
+            _neutralTintCache.Clear();
         }
 
         private static TacSimAssetCatalog ResolveCatalog()
@@ -87,22 +90,22 @@ namespace TacSim.UI
                         if (cat.uiPanelSprite != null) return cat.uiPanelSprite;
                         break;
                     case ChromeKind.Button:
-                        if (cat.uiButtonSprite != null) return cat.uiButtonSprite;
+                        if (cat.uiButtonSprite != null) return ResolveTintableSprite(cat.uiButtonSprite);
                         break;
                     case ChromeKind.ButtonAccent:
-                        if (cat.uiButtonAccentSprite != null) return cat.uiButtonAccentSprite;
-                        if (cat.uiButtonSprite != null) return cat.uiButtonSprite;
+                        if (cat.uiButtonAccentSprite != null) return ResolveTintableSprite(cat.uiButtonAccentSprite);
+                        if (cat.uiButtonSprite != null) return ResolveTintableSprite(cat.uiButtonSprite);
                         break;
                     case ChromeKind.Slot:
-                        if (cat.uiSlotSprite != null) return cat.uiSlotSprite;
-                        if (cat.uiButtonSprite != null) return cat.uiButtonSprite;
+                        if (cat.uiSlotSprite != null) return ResolveTintableSprite(cat.uiSlotSprite);
+                        if (cat.uiButtonSprite != null) return ResolveTintableSprite(cat.uiButtonSprite);
                         break;
                     case ChromeKind.Input:
                         if (cat.uiInputSprite != null) return cat.uiInputSprite;
                         if (cat.uiCardSprite != null) return cat.uiCardSprite;
                         break;
                     case ChromeKind.BarFill:
-                        if (cat.uiBarFillSprite != null) return cat.uiBarFillSprite;
+                        if (cat.uiBarFillSprite != null) return ResolveTintableSprite(cat.uiBarFillSprite, boostBrightness: true);
                         break;
                 }
             }
@@ -177,7 +180,20 @@ namespace TacSim.UI
             {
                 img.sprite = sprite;
                 img.type = Image.Type.Sliced;
-                img.pixelsPerUnitMultiplier = 1f;
+                bool isImported = IsUsingImportedAssetSprites;
+                img.pixelsPerUnitMultiplier = isImported
+                    ? (kind == ChromeKind.BarFill ? 1.5f : 2.2f)
+                    : 1f;
+                if (isImported && (kind == ChromeKind.Panel || kind == ChromeKind.Card) && bg.a >= 0.65f)
+                {
+                    // Imported steel sprites already have dark interior shading; lift RGB gently so
+                    // metallic bevel borders stay crisp while maintaining an opaque dark reading well.
+                    img.color = new Color(
+                        Mathf.Clamp01(bg.r * 2.2f + 0.12f),
+                        Mathf.Clamp01(bg.g * 2.2f + 0.14f),
+                        Mathf.Clamp01(bg.b * 2.2f + 0.16f),
+                        Mathf.Max(bg.a, 0.94f));
+                }
             }
         }
 
@@ -200,7 +216,7 @@ namespace TacSim.UI
             {
                 img.sprite = sprite;
                 img.type = Image.Type.Sliced;
-                img.pixelsPerUnitMultiplier = 1f;
+                img.pixelsPerUnitMultiplier = IsUsingImportedAssetSprites ? 2.2f : 1f;
             }
             img.raycastTarget = true;
             btn.targetGraphic = img;
@@ -233,7 +249,7 @@ namespace TacSim.UI
             {
                 img.sprite = sprite;
                 img.type = Image.Type.Sliced;
-                img.pixelsPerUnitMultiplier = 1f;
+                img.pixelsPerUnitMultiplier = IsUsingImportedAssetSprites ? 2.0f : 1f;
             }
         }
 
@@ -404,6 +420,101 @@ namespace TacSim.UI
                 new Vector4(slice, slice, slice, slice));
             sprite.name = name;
             return sprite;
+        }
+
+        /// <summary>
+        /// Converts a pre-tinted commercial sci-fi button/bar sprite (e.g. cyan Space Gui Pack artwork)
+        /// into a cached neutral-luminance silver sprite while preserving its exact 9-slice border,
+        /// bevel shading, and honeycomb detail so red, gold, amber, emerald, and cyan UI tinting all
+        /// render vividly instead of multiplying away the red channel.
+        /// </summary>
+        private static Sprite ResolveTintableSprite(Sprite src, bool boostBrightness = false)
+        {
+            if (src == null) return null;
+            if (_neutralTintCache.TryGetValue(src, out var cached) && cached != null)
+                return cached;
+
+            var tex = src.texture;
+            if (tex == null || !tex.isReadable)
+            {
+                _neutralTintCache[src] = src;
+                return src;
+            }
+
+            try
+            {
+                Color32[] srcPixels = tex.GetPixels32();
+                if (srcPixels == null || srcPixels.Length == 0)
+                {
+                    _neutralTintCache[src] = src;
+                    return src;
+                }
+
+                // Only desaturate sprites that actually have a strong baked chroma tint (e.g. cyan Space Gui Pack
+                // buttons/bars where R is near 0); already-neutral/grayscale sprites return directly untouched.
+                long chromaSum = 0;
+                int opaqueCount = 0;
+                for (int i = 0; i < srcPixels.Length; i++)
+                {
+                    Color32 p = srcPixels[i];
+                    if (p.a < 128) continue;
+                    int maxC = p.r > p.g ? (p.r > p.b ? p.r : p.b) : (p.g > p.b ? p.g : p.b);
+                    int minC = p.r < p.g ? (p.r < p.b ? p.r : p.b) : (p.g < p.b ? p.g : p.b);
+                    chromaSum += (maxC - minC);
+                    opaqueCount++;
+                }
+                if (opaqueCount == 0 || (chromaSum / opaqueCount) < 32)
+                {
+                    _neutralTintCache[src] = src;
+                    return src;
+                }
+
+                var dstPixels = new Color32[srcPixels.Length];
+                for (int i = 0; i < srcPixels.Length; i++)
+                {
+                    Color32 p = srcPixels[i];
+                    if (p.a == 0)
+                    {
+                        dstPixels[i] = p;
+                        continue;
+                    }
+                    // Peak-channel + luminance blend preserves dark metallic rims and bright bevel/honeycomb detail
+                    int maxCh = p.r > p.g ? (p.r > p.b ? p.r : p.b) : (p.g > p.b ? p.g : p.b);
+                    int avgCh = (p.r * 3 + p.g * 5 + p.b * 4) / 12;
+                    float lum = ((maxCh * 0.72f + avgCh * 0.28f) / 255f);
+                    float lifted = boostBrightness
+                        ? Mathf.Clamp01(0.45f + lum * 0.65f)
+                        : Mathf.Clamp01(0.26f + lum * 0.88f);
+                    byte v = (byte)Mathf.RoundToInt(lifted * 255f);
+                    dstPixels[i] = new Color32(v, v, v, p.a);
+                }
+
+                var neutralTex = new Texture2D(tex.width, tex.height, TextureFormat.RGBA32, mipChain: false)
+                {
+                    name = $"{src.name}_NeutralTint",
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                neutralTex.SetPixels32(dstPixels);
+                neutralTex.Apply(false, true);
+
+                var neutralSprite = Sprite.Create(
+                    neutralTex,
+                    src.rect,
+                    new Vector2(0.5f, 0.5f),
+                    src.pixelsPerUnit > 0f ? src.pixelsPerUnit : 100f,
+                    0u,
+                    SpriteMeshType.FullRect,
+                    src.border);
+                neutralSprite.name = $"{src.name}_NeutralTint";
+                _neutralTintCache[src] = neutralSprite;
+                return neutralSprite;
+            }
+            catch
+            {
+                _neutralTintCache[src] = src;
+                return src;
+            }
         }
     }
 }

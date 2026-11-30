@@ -46,7 +46,9 @@ namespace TacSim.World
         public ShipUnitTemplate Template { get; private set; }
         public string LoadedUnitId { get; private set; } = string.Empty;
         public Transform BridgeCameraAnchor { get; private set; }
+        public Transform BridgeHoloCenter { get; private set; }
         public Transform HelmSeatStandSpot { get; private set; }
+        public Transform HelmDismountSpot { get; private set; }
         public string ActiveCompartmentId { get; private set; } = "airlock";
 
         public event Action<WorldInteractable> OnInteractableTriggered;
@@ -298,8 +300,9 @@ namespace TacSim.World
             for (int i = transform.childCount - 1; i >= 0; i--)
             {
                 var childTr = transform.GetChild(i);
-                // Preserve persistent BridgeCameraAnchor across hull rebuilds so TacSimCameraRig.BridgeViewAnchor never dangles!
-                if (BridgeCameraAnchor != null && childTr == BridgeCameraAnchor)
+                // Preserve persistent BridgeCameraAnchor & BridgeHoloCenter across hull rebuilds so TacSimCameraRig never dangles!
+                if ((BridgeCameraAnchor != null && childTr == BridgeCameraAnchor) ||
+                    (BridgeHoloCenter != null && childTr == BridgeHoloCenter))
                     continue;
                 var ch = childTr.gameObject;
                 if (Application.isPlaying) Destroy(ch);
@@ -666,7 +669,6 @@ namespace TacSim.World
 
         private void DressShipCompartment(Transform cRoot, ShipCompartmentDef comp, float floorY)
         {
-            if (Catalog == null) return;
             Vector3 worldFloorCenter = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x, floorY, comp.LocalCenter.z);
 
             switch (comp.Id)
@@ -674,23 +676,27 @@ namespace TacSim.World
                 case "hold":
                     _cargoPalletsRoot = new GameObject("DynamicCargoPallets").transform;
                     _cargoPalletsRoot.SetParent(cRoot, false);
-                    // Overhead crane rail & baseline stowage bay markers
-                    if (Catalog.stationPipeProp != null)
-                        PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, cRoot, "HoldOverheadRail", worldFloorCenter + new Vector3(0f, comp.LocalSize.y - 0.35f, 0f), Quaternion.Euler(0f, 90f, 0f), 8.5f, false, scaleUpToTarget: false);
+                    // Low-profile sidewall utility pipes tucked strictly inside the Hold envelope
+                    // (never protruding above the Hold ceiling into the Central Passage stairs!)
+                    if (Catalog != null && Catalog.stationPipeProp != null)
+                    {
+                        PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, cRoot, "HoldSideConduit_Port", worldFloorCenter + new Vector3(-4.05f, 1.85f, -1.5f), Quaternion.Euler(0f, 90f, 0f), 1.65f, false, scaleUpToTarget: false);
+                        PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, cRoot, "HoldSideConduit_Stbd", worldFloorCenter + new Vector3(4.05f, 1.85f, -1.5f), Quaternion.Euler(0f, -90f, 0f), 1.65f, false, scaleUpToTarget: false);
+                    }
                     UpdateCargoVisualFill(20); // Default light dunnage until live +ship/hold arrives
                     break;
 
                 case "engineering":
-                    if (Catalog.stationPowerConsoleProp != null)
+                    if (Catalog != null && Catalog.stationPowerConsoleProp != null)
                     {
                         PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_P", worldFloorCenter + new Vector3(-2.6f, 0f, -2.2f), Quaternion.Euler(0f, 90f, 0f), 2.1f, 2.2f, false);
                         PrefabFittingHelper.SpawnGrounded(Catalog.stationPowerConsoleProp, cRoot, "ReactorControlBus_S", worldFloorCenter + new Vector3(2.6f, 0f, -2.2f), Quaternion.Euler(0f, -90f, 0f), 2.1f, 2.2f, false);
                     }
-                    if (Catalog.stationPipeProp != null)
+                    if (Catalog != null && Catalog.stationPipeProp != null)
                     {
                         PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, cRoot, "CoolantManifold", worldFloorCenter + new Vector3(0f, 2.6f, -3.2f), Quaternion.identity, 6.2f, false, scaleUpToTarget: false);
                     }
-                    if (Catalog.shipVentMistPrefab != null)
+                    if (Catalog != null && Catalog.shipVentMistPrefab != null)
                     {
                         var mist = Instantiate(Catalog.shipVentMistPrefab, worldFloorCenter + new Vector3(0f, 0.35f, -3.4f), Quaternion.identity, cRoot);
                         mist.name = "EngineeringCoolantMist";
@@ -698,11 +704,28 @@ namespace TacSim.World
                     break;
 
                 case "crew":
-                    // Port & Starboard crew bunks + galley table
-                    Material bunkMat = UrpMaterialFactory.GetOpaque("CrewBunk", new Color(0.22f, 0.27f, 0.34f), 0.35f, 0.25f);
-                    CreateLocalBox(cRoot, "CrewBunk_Lower", new Vector3(comp.LocalCenter.x + 2.5f, floorY + 0.45f, comp.LocalCenter.z - 1.2f), new Vector3(1.4f, 0.45f, 2.4f), bunkMat, true);
-                    CreateLocalBox(cRoot, "CrewBunk_Upper", new Vector3(comp.LocalCenter.x + 2.5f, floorY + 1.55f, comp.LocalCenter.z - 1.2f), new Vector3(1.4f, 0.30f, 2.4f), bunkMat, false);
-                    if (Catalog.stationCrateProp != null)
+                    // Starboard crew bunks (commercial Heavy Station Kit beds when present, or framed two-tier sci-fi bunks with mattresses/pillows/ladder)
+                    if (Catalog != null && Catalog.crewBunkPrefab != null)
+                    {
+                        PrefabFittingHelper.SpawnGrounded(Catalog.crewBunkPrefab, cRoot, "CrewBunk_Stbd_Fwd", worldFloorCenter + new Vector3(2.35f, 0f, 1.15f), Quaternion.Euler(0f, -90f, 0f), 1.20f, 2.35f, keepColliders: true);
+                        PrefabFittingHelper.SpawnGrounded(Catalog.crewBunkPrefab, cRoot, "CrewBunk_Stbd_Aft", worldFloorCenter + new Vector3(2.35f, 0f, -1.65f), Quaternion.Euler(0f, -90f, 0f), 1.20f, 2.35f, keepColliders: true);
+                    }
+                    else
+                    {
+                        BuildDetailedCrewBunkUnit(cRoot, comp.LocalCenter.x + 2.45f, floorY, comp.LocalCenter.z - 0.9f);
+                    }
+                    // Fold-down port galley table + provisions locker
+                    if (Catalog != null && Catalog.crewTablePrefab != null)
+                    {
+                        PrefabFittingHelper.SpawnGrounded(Catalog.crewTablePrefab, cRoot, "CrewGalleyTable", worldFloorCenter + new Vector3(-2.35f, 0f, 0.75f), Quaternion.Euler(0f, 90f, 0f), 0.92f, 1.85f, keepColliders: true);
+                    }
+                    else
+                    {
+                        Material tableMat = UrpMaterialFactory.GetOpaque("GalleyTable", new Color(0.24f, 0.28f, 0.34f), 0.45f, 0.55f);
+                        CreateLocalBox(cRoot, "CrewGalleyTableTop", new Vector3(comp.LocalCenter.x - 2.45f, floorY + 0.78f, comp.LocalCenter.z + 0.75f), new Vector3(1.10f, 0.08f, 1.75f), tableMat, true);
+                        CreateLocalBox(cRoot, "CrewGalleyTableLeg", new Vector3(comp.LocalCenter.x - 2.45f, floorY + 0.39f, comp.LocalCenter.z + 0.75f), new Vector3(0.22f, 0.76f, 0.22f), tableMat, false);
+                    }
+                    if (Catalog != null && Catalog.stationCrateProp != null)
                         PrefabFittingHelper.SpawnGrounded(Catalog.stationCrateProp, cRoot, "ProvisionsLocker", worldFloorCenter + new Vector3(-2.4f, 0f, -2.2f), Quaternion.Euler(0f, 20f, 0f), 0.95f, 1.4f, true);
                     break;
 
@@ -797,15 +820,96 @@ namespace TacSim.World
             }
         }
 
+        private static void BuildDetailedCrewBunkUnit(Transform cRoot, float x, float floorY, float z)
+        {
+            Material frameMat = UrpMaterialFactory.GetOpaque("BunkSteelFrame", new Color(0.18f, 0.22f, 0.27f), 0.55f, 0.70f);
+            Material mattressMat = UrpMaterialFactory.GetOpaque("BunkMattress", new Color(0.24f, 0.30f, 0.40f), 0.14f, 0.04f);
+            Material blanketMat = UrpMaterialFactory.GetOpaque("BunkBlanket", new Color(0.19f, 0.36f, 0.34f), 0.12f, 0.02f);
+            Material pillowMat = UrpMaterialFactory.GetOpaque("BunkPillow", new Color(0.76f, 0.80f, 0.84f), 0.10f, 0.02f);
+            Material sconceMat = UrpMaterialFactory.GetEmissive("BunkReadingLight", new Color(0.95f, 0.84f, 0.62f), new Color(1.0f, 0.86f, 0.58f) * 1.4f);
+
+            // 4 floor-to-ceiling vertical steel stanchions anchoring the bunk frame
+            float halfW = 0.62f, halfL = 1.15f;
+            CreateLocalBox(cRoot, "CrewBunkPost_FL", new Vector3(x - halfW, floorY + 1.55f, z + halfL), new Vector3(0.08f, 3.10f, 0.08f), frameMat, false);
+            CreateLocalBox(cRoot, "CrewBunkPost_FR", new Vector3(x + halfW, floorY + 1.55f, z + halfL), new Vector3(0.08f, 3.10f, 0.08f), frameMat, false);
+            CreateLocalBox(cRoot, "CrewBunkPost_AL", new Vector3(x - halfW, floorY + 1.55f, z - halfL), new Vector3(0.08f, 3.10f, 0.08f), frameMat, false);
+            CreateLocalBox(cRoot, "CrewBunkPost_AR", new Vector3(x + halfW, floorY + 1.55f, z - halfL), new Vector3(0.08f, 3.10f, 0.08f), frameMat, false);
+
+            // Lower & Upper bunks with bedpan, mattress, folded blanket, pillow, and reading sconce
+            float[] bunkHeights = { 0.46f, 1.56f };
+            for (int b = 0; b < bunkHeights.Length; b++)
+            {
+                float by = floorY + bunkHeights[b];
+                string tag = b == 0 ? "Lower" : "Upper";
+                CreateLocalBox(cRoot, $"CrewBunk_{tag}_Pan", new Vector3(x, by, z), new Vector3(1.26f, 0.14f, 2.30f), frameMat, b == 0);
+                CreateLocalBox(cRoot, $"CrewBunk_{tag}_Mattress", new Vector3(x, by + 0.15f, z), new Vector3(1.14f, 0.18f, 2.16f), mattressMat, false);
+                CreateLocalBox(cRoot, $"CrewBunk_{tag}_Blanket", new Vector3(x, by + 0.25f, z - 0.34f), new Vector3(1.16f, 0.05f, 1.38f), blanketMat, false);
+                CreateLocalBox(cRoot, $"CrewBunk_{tag}_Pillow", new Vector3(x, by + 0.28f, z + 0.78f), new Vector3(0.84f, 0.12f, 0.42f), pillowMat, false);
+                CreateLocalBox(cRoot, $"CrewBunk_{tag}_Light", new Vector3(x + 0.54f, by + 0.62f, z + 0.84f), new Vector3(0.08f, 0.08f, 0.28f), sconceMat, false);
+            }
+            // Upper bunk safety guard rail + access ladder rungs
+            CreateLocalBox(cRoot, "CrewBunk_UpperGuardRail", new Vector3(x - halfW, floorY + 1.88f, z - 0.15f), new Vector3(0.05f, 0.16f, 1.55f), frameMat, false);
+            for (int r = 0; r < 5; r++)
+                CreateLocalBox(cRoot, $"CrewBunk_LadderRung_{r}", new Vector3(x - halfW - 0.04f, floorY + 0.32f + r * 0.32f, z + 0.72f), new Vector3(0.04f, 0.04f, 0.44f), frameMat, false);
+        }
+
+        private static Vector3 ComputeCompartmentBoundaryMidpoint(ShipCompartmentDef cA, ShipCompartmentDef cB, out bool spansAlongZ, out float sharedSpanWidth)
+        {
+            spansAlongZ = true;
+            sharedSpanWidth = Mathf.Min(cA.LocalSize.x, cB.LocalSize.x);
+            if (Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) >= 0.5f)
+                return (cA.LocalCenter + cB.LocalCenter) * 0.5f;
+
+            float aMinX = cA.LocalCenter.x - cA.LocalSize.x * 0.5f;
+            float aMaxX = cA.LocalCenter.x + cA.LocalSize.x * 0.5f;
+            float aMinZ = cA.LocalCenter.z - cA.LocalSize.z * 0.5f;
+            float aMaxZ = cA.LocalCenter.z + cA.LocalSize.z * 0.5f;
+
+            float bMinX = cB.LocalCenter.x - cB.LocalSize.x * 0.5f;
+            float bMaxX = cB.LocalCenter.x + cB.LocalSize.x * 0.5f;
+            float bMinZ = cB.LocalCenter.z - cB.LocalSize.z * 0.5f;
+            float bMaxZ = cB.LocalCenter.z + cB.LocalSize.z * 0.5f;
+
+            float yMid = (cA.LocalCenter.y + cB.LocalCenter.y) * 0.5f;
+
+            // Touching along Z plane (e.g. Airlock <-> Passage at Z=10, Passage <-> Crew at Z=-2, Hold <-> Engineering at Z=-4)
+            if (Mathf.Abs(aMaxZ - bMinZ) < 0.6f || Mathf.Abs(aMinZ - bMaxZ) < 0.6f)
+            {
+                spansAlongZ = true;
+                float seamZ = Mathf.Abs(aMaxZ - bMinZ) < 0.6f ? (aMaxZ + bMinZ) * 0.5f : (aMinZ + bMaxZ) * 0.5f;
+                float oxMin = Mathf.Max(aMinX, bMinX);
+                float oxMax = Mathf.Min(aMaxX, bMaxX);
+                sharedSpanWidth = Mathf.Max(2.8f, oxMax - oxMin);
+                return new Vector3((oxMin + oxMax) * 0.5f, yMid, seamZ);
+            }
+
+            // Touching along X plane (e.g. Passage <-> Relay at X=+2.75)
+            if (Mathf.Abs(aMaxX - bMinX) < 0.6f || Mathf.Abs(aMinX - bMaxX) < 0.6f)
+            {
+                spansAlongZ = false;
+                float seamX = Mathf.Abs(aMaxX - bMinX) < 0.6f ? (aMaxX + bMinX) * 0.5f : (aMinX + bMaxX) * 0.5f;
+                float ozMin = Mathf.Max(aMinZ, bMinZ);
+                float ozMax = Mathf.Min(aMaxZ, bMaxZ);
+                sharedSpanWidth = Mathf.Max(2.8f, ozMax - ozMin);
+                return new Vector3(seamX, yMid, (ozMin + ozMax) * 0.5f);
+            }
+
+            return (cA.LocalCenter + cB.LocalCenter) * 0.5f;
+        }
+
         private void BuildShipExitTriggers()
         {
             Material hatchGlow = UrpMaterialFactory.GetEmissive("ShipHatchGlow", new Color(0.1f, 0.4f, 0.55f), new Color(0.2f, 0.85f, 1f) * 0.9f);
+            Material frameBulkheadMat = UrpMaterialFactory.GetOpaque("ShipDoorBulkhead", new Color(0.24f, 0.28f, 0.34f), 0.45f, 0.60f);
+            Material trimMat = UrpMaterialFactory.GetOpaque("ShipDoorTrim", new Color(0.16f, 0.20f, 0.25f), 0.60f, 0.72f);
+
             foreach (var ex in Template.Exits)
             {
                 if (!Template.Compartments.TryGetValue(ex.From, out var cA) || !Template.Compartments.TryGetValue(ex.To, out var cB))
                     continue;
 
-                Vector3 mid = (cA.LocalCenter + cB.LocalCenter) * 0.5f;
+                bool sameDeck = Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) < 0.5f;
+                Vector3 mid = ComputeCompartmentBoundaryMidpoint(cA, cB, out bool spansAlongZ, out float spanW);
                 Vector3 axis = (cB.LocalCenter - cA.LocalCenter).normalized;
 
                 var go = new GameObject($"ShipPortal_{ex.From}_{ex.To}");
@@ -814,7 +918,7 @@ namespace TacSim.World
 
                 var bc = go.AddComponent<BoxCollider>();
                 bc.isTrigger = true;
-                bc.size = new Vector3(3.2f, 2.8f, 1.8f);
+                bc.size = spansAlongZ ? new Vector3(3.2f, 2.8f, 1.8f) : new Vector3(1.8f, 2.8f, 3.2f);
 
                 var trig = go.AddComponent<ExitPortalTrigger>();
                 trig.roomA = ex.From;
@@ -826,14 +930,40 @@ namespace TacSim.World
                 trig.axisAToB = axis;
                 trig.OnPortalCrossed = (p, target, cmd) => OnPortalCrossed?.Invoke(p, target, cmd);
 
-                CreateLocalBox(go.transform, "HatchStrip", Vector3.zero, new Vector3(2.8f, 0.08f, 0.18f), hatchGlow, false);
+                float flY = Mathf.Min(cA.LocalCenter.y - cA.LocalSize.y * 0.5f, cB.LocalCenter.y - cB.LocalSize.y * 0.5f);
+                float deckH = Mathf.Min(cA.LocalSize.y, cB.LocalSize.y);
+                float localFloorY = flY - mid.y;
 
-                // Frame flat spine bulkheads (airlock <-> passage, passage <-> crew, hold <-> engineering) with Vattalus BlastDoor_300cm
-                if (Catalog != null && Catalog.shipBlastDoorPrefab != null && Mathf.Abs(cA.LocalCenter.y - cB.LocalCenter.y) < 0.5f)
+                // Flush floor threshold strip (never floating at chest height!)
+                if (sameDeck)
                 {
-                    float flY = cA.LocalCenter.y - cA.LocalSize.y * 0.5f;
-                    Vector3 worldDoorPos = ShipInteriorWorldOrigin + new Vector3(mid.x, flY, mid.z);
-                    PrefabFittingHelper.SpawnGrounded(Catalog.shipBlastDoorPrefab, go.transform, "BulkheadFrame", worldDoorPos, Quaternion.identity, 2.95f, 3.8f, keepColliders: false);
+                    float doorW = Mathf.Clamp(spanW - 1.4f, 2.3f, 2.8f);
+                    float doorH = Mathf.Min(2.48f, deckH - 0.35f);
+                    Vector3 stripSize = spansAlongZ ? new Vector3(doorW, 0.04f, 0.18f) : new Vector3(0.18f, 0.04f, doorW);
+                    CreateLocalBox(go.transform, "HatchStrip", new Vector3(0f, localFloorY + 0.02f, 0f), stripSize, hatchGlow, false);
+
+                    // Flush full-height architectural bulkhead frame sealing cleanly to both sidewalls and ceiling
+                    float sideW = Mathf.Max(0.25f, (spanW - doorW) * 0.5f);
+                    float lintelH = Mathf.Max(0.24f, deckH - doorH);
+                    float thickness = 0.24f;
+                    if (spansAlongZ)
+                    {
+                        CreateLocalBox(go.transform, "BulkheadJamb_Port", new Vector3(-(doorW * 0.5f + sideW * 0.5f), localFloorY + deckH * 0.5f, 0f), new Vector3(sideW, deckH, thickness), frameBulkheadMat, true);
+                        CreateLocalBox(go.transform, "BulkheadJamb_Stbd", new Vector3(doorW * 0.5f + sideW * 0.5f, localFloorY + deckH * 0.5f, 0f), new Vector3(sideW, deckH, thickness), frameBulkheadMat, true);
+                        CreateLocalBox(go.transform, "BulkheadLintel", new Vector3(0f, localFloorY + doorH + lintelH * 0.5f, 0f), new Vector3(doorW + 0.16f, lintelH, thickness), frameBulkheadMat, false);
+                        CreateLocalBox(go.transform, "DoorTrim_Port", new Vector3(-doorW * 0.5f, localFloorY + doorH * 0.5f, 0f), new Vector3(0.12f, doorH, thickness + 0.06f), trimMat, false);
+                        CreateLocalBox(go.transform, "DoorTrim_Stbd", new Vector3(doorW * 0.5f, localFloorY + doorH * 0.5f, 0f), new Vector3(0.12f, doorH, thickness + 0.06f), trimMat, false);
+                        CreateLocalBox(go.transform, "DoorTrim_Top", new Vector3(0f, localFloorY + doorH, 0f), new Vector3(doorW + 0.14f, 0.12f, thickness + 0.06f), trimMat, false);
+                    }
+                    else
+                    {
+                        CreateLocalBox(go.transform, "BulkheadJamb_Aft", new Vector3(0f, localFloorY + deckH * 0.5f, -(doorW * 0.5f + sideW * 0.5f)), new Vector3(thickness, deckH, sideW), frameBulkheadMat, true);
+                        CreateLocalBox(go.transform, "BulkheadJamb_Fwd", new Vector3(0f, localFloorY + deckH * 0.5f, doorW * 0.5f + sideW * 0.5f), new Vector3(thickness, deckH, sideW), frameBulkheadMat, true);
+                        CreateLocalBox(go.transform, "BulkheadLintel", new Vector3(0f, localFloorY + doorH + lintelH * 0.5f, 0f), new Vector3(thickness, lintelH, doorW + 0.16f), frameBulkheadMat, false);
+                        CreateLocalBox(go.transform, "DoorTrim_Aft", new Vector3(0f, localFloorY + doorH * 0.5f, -doorW * 0.5f), new Vector3(thickness + 0.06f, doorH, 0.12f), trimMat, false);
+                        CreateLocalBox(go.transform, "DoorTrim_Fwd", new Vector3(0f, localFloorY + doorH * 0.5f, doorW * 0.5f), new Vector3(thickness + 0.06f, doorH, 0.12f), trimMat, false);
+                        CreateLocalBox(go.transform, "DoorTrim_Top", new Vector3(0f, localFloorY + doorH, 0f), new Vector3(thickness + 0.06f, 0.12f, doorW + 0.14f), trimMat, false);
+                    }
                 }
             }
         }
@@ -888,16 +1018,43 @@ namespace TacSim.World
             var holoDisc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             holoDisc.name = "HoloProjectorDisc";
             holoDisc.transform.SetParent(holoRoot.transform, false);
-            holoDisc.transform.localPosition = new Vector3(0f, 0.62f, 0f);
-            holoDisc.transform.localScale = new Vector3(1.5f, 0.05f, 1.5f);
+            holoDisc.transform.localPosition = new Vector3(0f, 0.58f, 0f);
+            holoDisc.transform.localScale = new Vector3(1.52f, 0.04f, 1.52f);
             var discCol = holoDisc.GetComponent<Collider>();
             if (discCol != null) { if (Application.isPlaying) Destroy(discCol); else DestroyImmediate(discCol); }
-            holoDisc.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloRing", new Color(0.15f, 0.72f, 1.0f, 0.35f));
+            // Dark smoked-glass projector lens well so planets, orbits & labels pop with crisp contrast instead of a solid flat cyan glare
+            holoDisc.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetOpaque("HoloLensWell", new Color(0.03f, 0.09f, 0.14f), 0.72f, 0.55f);
+
+            // Crisp luminous projector emitter rim around the recessed lens well
+            var rimGo = new GameObject("HoloEmitterRimRing");
+            rimGo.transform.SetParent(holoRoot.transform, false);
+            rimGo.transform.localPosition = new Vector3(0f, 0.625f, 0f);
+            var rimLr = rimGo.AddComponent<LineRenderer>();
+            rimLr.useWorldSpace = false;
+            rimLr.loop = true;
+            rimLr.startWidth = 0.018f;
+            rimLr.endWidth = 0.018f;
+            rimLr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloRimGlow", new Color(0.22f, 0.86f, 1.0f, 0.85f));
+            const int RimSegs = 48;
+            rimLr.positionCount = RimSegs;
+            for (int rs = 0; rs < RimSegs; rs++)
+            {
+                float a = (rs / (float)RimSegs) * Mathf.PI * 2f;
+                rimLr.SetPosition(rs, new Vector3(Mathf.Cos(a) * 0.77f, 0f, Mathf.Sin(a) * 0.77f));
+            }
 
             _holotankBlipsRoot = new GameObject("HoloTankContacts").transform;
             _holotankBlipsRoot.SetParent(holoRoot.transform, false);
             _holotankBlipsRoot.localPosition = new Vector3(0f, 1.05f, 0f);
             _holotankBlipsRoot.localScale = Vector3.one;
+
+            if (BridgeHoloCenter == null)
+            {
+                BridgeHoloCenter = new GameObject("BridgeHoloCenterPivot").transform;
+                BridgeHoloCenter.SetParent(transform, false);
+            }
+            BridgeHoloCenter.localPosition = holoRoot.transform.localPosition + new Vector3(0f, 1.05f, 0f);
+            BridgeHoloCenter.localRotation = Quaternion.identity;
 
             BuildBridgeHoloProjectorGrid(holoRoot.transform);
 
@@ -928,6 +1085,11 @@ namespace TacSim.World
             HelmSeatStandSpot = new GameObject("HelmStandSpot").transform;
             HelmSeatStandSpot.SetParent(transform, false);
             HelmSeatStandSpot.localPosition = new Vector3(0f, floorY + 0.15f, bridge.LocalCenter.z + 2.5f);
+
+            // Clear bridge deck spot beside/aft of the helm chair so standing up never lands on top of the chair collider
+            HelmDismountSpot = new GameObject("HelmDismountSpot").transform;
+            HelmDismountSpot.SetParent(transform, false);
+            HelmDismountSpot.localPosition = new Vector3(1.45f, floorY + 0.08f, bridge.LocalCenter.z + 1.85f);
 
             if (BridgeCameraAnchor == null)
             {
@@ -1272,7 +1434,19 @@ namespace TacSim.World
             }
 
             _vistaPlanetTransform.localScale = Vector3.one * scale;
-            _vistaPlanetRenderer.sharedMaterial = UrpMaterialFactory.GetOpaque($"BridgeVista_{low}", bodyColor, 0.14f, 0.10f);
+            Texture2D planetTex = null;
+            if (Catalog != null)
+            {
+                if (low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos"))
+                    planetTex = Catalog.marsSurfaceTex;
+                else if (low.Contains("luna") || low.Contains("aitken") || low.Contains("earth"))
+                    planetTex = Catalog.moonSurfaceTex;
+                else
+                    planetTex = Catalog.ceresSurfaceTex;
+            }
+            _vistaPlanetRenderer.sharedMaterial = planetTex != null
+                ? UrpMaterialFactory.CreateTexturedLit($"BridgeVistaTex_{low}", planetTex, smoothness: 0.08f, metallic: 0.02f)
+                : UrpMaterialFactory.GetOpaque($"BridgeVista_{low}", bodyColor, 0.14f, 0.10f);
         }
 
         private void ClearCrewActors()
@@ -1884,10 +2058,43 @@ namespace TacSim.World
                 }
             }
 
-            // Glowing central Sun
-            CreateHoloSphere(_holotankBlipsRoot, Vector3.zero, 0.13f, sunMat, clickableId: null, isSolar: false, isRock: false, stemMat: null);
+            // Glowing central Sun + translucent corona shell + main asteroid belt micro-specks (children of Sun so top-level counts stay invariant!)
+            var sunGo = CreateHoloSphere(_holotankBlipsRoot, Vector3.zero, 0.13f, sunMat, clickableId: null, isSolar: false, isRock: false, stemMat: null);
+            if (sunGo != null)
+            {
+                var corona = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                corona.name = "HoloSunCorona";
+                corona.transform.SetParent(sunGo.transform, false);
+                corona.transform.localPosition = Vector3.zero;
+                corona.transform.localScale = Vector3.one * 1.48f;
+                var cCol = corona.GetComponent<Collider>();
+                if (cCol != null) { if (Application.isPlaying) Destroy(cCol); else DestroyImmediate(cCol); }
+                corona.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloSunCoronaMat", new Color(1.0f, 0.74f, 0.22f, 0.22f));
+
+                AddHoloMicroLabel(sunGo.transform, "SOL", 0.92f, new Color(1.0f, 0.92f, 0.56f), 0.38f);
+
+                // Subtle Main Asteroid Belt ring specks (scaled in Sun local space: 1/0.13 = 7.69)
+                Material beltSpeckMat = UrpMaterialFactory.GetHologramUnlit("HoloBeltSpeck", new Color(0.45f, 0.76f, 0.92f, 0.45f));
+                const int BeltCount = 24;
+                for (int bi = 0; bi < BeltCount; bi++)
+                {
+                    float ang = (bi / (float)BeltCount) * Mathf.PI * 2f + (bi % 3) * 0.08f;
+                    float radM = 0.42f + ((bi % 5) - 2) * 0.016f;
+                    float yOffM = ((bi % 3) - 1) * 0.014f;
+                    var speck = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    speck.name = $"HoloBeltSpeck_{bi}";
+                    speck.transform.SetParent(sunGo.transform, false);
+                    speck.transform.localPosition = new Vector3(Mathf.Cos(ang) * radM, yOffM, Mathf.Sin(ang) * radM) / 0.13f;
+                    speck.transform.localScale = Vector3.one * (0.0085f / 0.13f);
+                    speck.transform.localRotation = Quaternion.Euler(bi * 29f, bi * 47f, bi * 17f);
+                    var spCol = speck.GetComponent<Collider>();
+                    if (spCol != null) { if (Application.isPlaying) Destroy(spCol); else DestroyImmediate(spCol); }
+                    speck.GetComponent<MeshRenderer>().sharedMaterial = beltSpeckMat;
+                }
+            }
 
             var bodyPositions = new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase);
+            var primarySpheres = new Dictionary<string, (GameObject sphere, float diameter)>(StringComparer.OrdinalIgnoreCase);
             int orbitRingsAdded = 0;
             for (int i = 0; i < chart.Bodies.Count; i++)
             {
@@ -1897,7 +2104,30 @@ namespace TacSim.World
                 bodyPositions[b.Id] = pos;
                 var route = chart.FindRouteForBodyOrPort(b.Id);
                 string clickSlug = route != null && !string.IsNullOrEmpty(route.To) ? route.To : b.Id;
-                var sphereGo = CreateHoloSphere(_holotankBlipsRoot, pos, b.Here ? 0.095f : 0.06f, b.Here ? hereMat : bodyMat, clickableId: clickSlug, isSolar: true, isRock: false, stemMat: stemMat);
+                float diam = b.Here ? 0.095f : 0.062f;
+                Material bMat = b.Here ? hereMat : ResolveHoloPlanetMaterial(b.Id, bodyMat);
+                var sphereGo = CreateHoloSphere(_holotankBlipsRoot, pos, diam, bMat, clickableId: clickSlug, isSolar: true, isRock: false, stemMat: stemMat);
+                if (sphereGo != null)
+                {
+                    primarySpheres[b.Id] = (sphereGo, diam);
+                    string bodyName = !string.IsNullOrEmpty(b.Label) ? b.Label : b.Id;
+                    Color lblCol = b.Here ? new Color(0.45f, 1.0f, 0.80f) : new Color(0.76f, 0.92f, 1.0f);
+                    AddHoloMicroLabel(sphereGo.transform, bodyName.ToUpperInvariant(), 0.95f, lblCol, b.Here ? 0.44f : 0.34f);
+
+                    // Signature planetary rings for Saturn (and subtle orbital ring for Jupiter)
+                    if (string.Equals(b.Id, "saturn", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var satRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                        satRing.name = "HoloSaturnRings";
+                        satRing.transform.SetParent(sphereGo.transform, false);
+                        satRing.transform.localPosition = Vector3.zero;
+                        satRing.transform.localRotation = Quaternion.Euler(22f, 0f, 14f);
+                        satRing.transform.localScale = new Vector3(2.25f, 0.03f, 2.25f);
+                        var srCol = satRing.GetComponent<Collider>();
+                        if (srCol != null) { if (Application.isPlaying) Destroy(srCol); else DestroyImmediate(srCol); }
+                        satRing.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloSaturnRingMat", new Color(0.95f, 0.84f, 0.56f, 0.42f));
+                    }
+                }
 
                 bool isQuestTarget = !string.IsNullOrEmpty(QuestDestinationPortId) &&
                                      (string.Equals(b.Id, QuestDestinationPortId, StringComparison.OrdinalIgnoreCase) ||
@@ -1945,6 +2175,29 @@ namespace TacSim.World
                     }
                     orbitRingsAdded++;
                 }
+            }
+
+            // Render orbiting moons (Luna, Phobos, Deimos, Titan, etc.) as children of their parent planet sphere for close-up holo zoom!
+            Material moonMat = UrpMaterialFactory.GetHologramUnlit("HoloMoon", new Color(0.74f, 0.90f, 1.0f, 0.88f));
+            var moonCountByParent = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < chart.Bodies.Count; i++)
+            {
+                var m = chart.Bodies[i];
+                if (string.IsNullOrEmpty(m.ParentId)) continue;
+                if (!primarySpheres.TryGetValue(m.ParentId, out var parentEntry) || parentEntry.sphere == null) continue;
+                moonCountByParent.TryGetValue(m.ParentId, out int mIdx);
+                moonCountByParent[m.ParentId] = mIdx + 1;
+
+                float mAng = (mIdx * 2.15f) + 0.65f;
+                float mDistLocal = 1.25f + mIdx * 0.42f;
+                var moonGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                moonGo.name = $"HoloMoon_{m.Id}";
+                moonGo.transform.SetParent(parentEntry.sphere.transform, false);
+                moonGo.transform.localPosition = new Vector3(Mathf.Cos(mAng) * mDistLocal, 0.18f * (mIdx % 2 == 0 ? 1f : -1f), Mathf.Sin(mAng) * mDistLocal);
+                moonGo.transform.localScale = Vector3.one * 0.28f;
+                var mCol = moonGo.GetComponent<Collider>();
+                if (mCol != null) { if (Application.isPlaying) Destroy(mCol); else DestroyImmediate(mCol); }
+                moonGo.GetComponent<MeshRenderer>().sharedMaterial = m.Here ? hereMat : moonMat;
             }
 
             // Route beams between cleared corridor bodies
@@ -2160,12 +2413,55 @@ namespace TacSim.World
             var tmp = go.AddComponent<TextMeshPro>();
             tmp.richText = allowRichText;
             tmp.text = text;
-            tmp.fontSize = size;
+            tmp.fontSize = Mathf.Min(size, 0.92f);
             tmp.color = new Color(0.78f, 0.95f, 1.0f);
             tmp.alignment = TextAlignmentOptions.TopLeft;
-            tmp.overflowMode = TextOverflowModes.Ellipsis;
+            tmp.textWrappingMode = TextWrappingModes.Normal;
+            tmp.overflowMode = TextOverflowModes.Truncate;
             tmp.rectTransform.sizeDelta = new Vector2(2.25f, 1.0f);
             return tmp;
+        }
+
+        private static Material ResolveHoloPlanetMaterial(string bodyId, Material fallback)
+        {
+            if (string.IsNullOrEmpty(bodyId)) return fallback;
+            string low = bodyId.Trim().ToLowerInvariant();
+            if (low == "mars" || low == "phobos" || low == "deimos")
+                return UrpMaterialFactory.GetHologramUnlit("HoloMars", new Color(1.0f, 0.52f, 0.34f, 0.88f));
+            if (low == "earth" || low == "luna")
+                return UrpMaterialFactory.GetHologramUnlit("HoloEarth", new Color(0.32f, 0.78f, 1.0f, 0.90f));
+            if (low == "ceres")
+                return UrpMaterialFactory.GetHologramUnlit("HoloCeres", new Color(0.76f, 0.86f, 0.94f, 0.90f));
+            if (low == "vesta")
+                return UrpMaterialFactory.GetHologramUnlit("HoloVesta", new Color(0.84f, 0.80f, 0.68f, 0.86f));
+            if (low == "jupiter")
+                return UrpMaterialFactory.GetHologramUnlit("HoloJupiter", new Color(0.96f, 0.76f, 0.54f, 0.88f));
+            if (low == "saturn" || low == "titan")
+                return UrpMaterialFactory.GetHologramUnlit("HoloSaturn", new Color(0.96f, 0.86f, 0.58f, 0.88f));
+            return fallback;
+        }
+
+        private static void AddHoloMicroLabel(Transform parent, string label, float localY, Color color, float fontSize)
+        {
+            if (parent == null || string.IsNullOrWhiteSpace(label)) return;
+            var bbGo = new GameObject("HoloMicroLabel");
+            bbGo.transform.SetParent(parent, false);
+            bbGo.transform.localPosition = new Vector3(0f, localY, 0f);
+            // Counter-scale parent sphere diameter so the micro-label stays crisp in world meters
+            float parentScale = Mathf.Max(0.02f, parent.localScale.x);
+            bbGo.transform.localScale = Vector3.one / parentScale;
+            var bb = bbGo.AddComponent<WorldBillboard>();
+            var txtGo = new GameObject("Label");
+            txtGo.transform.SetParent(bbGo.transform, false);
+            var tmp = txtGo.AddComponent<TextMeshPro>();
+            tmp.richText = false;
+            tmp.text = label;
+            tmp.fontSize = fontSize;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.rectTransform.sizeDelta = new Vector2(0.42f, 0.08f);
+            bb.NameplateText = tmp;
         }
 
         private static TextMeshPro CreateCrewBillboardTmp(Transform parent, string name, Vector3 localPos, string text, float fontSize, Color color, bool allowRichText = false)

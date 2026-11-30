@@ -508,20 +508,15 @@ namespace TacSim.Editor
         {
             var uiSpriteSpecs = new (string path, Vector4 border)[]
             {
-                ("Assets/Space Gui Pack/Space UI Sliced/Base Window 1.png", new Vector4(24f, 24f, 24f, 24f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Base Window 2.png", new Vector4(20f, 20f, 20f, 20f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Button 1.png", new Vector4(16f, 16f, 16f, 16f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Button 2.png", new Vector4(16f, 16f, 16f, 16f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Slot 1.png", new Vector4(12f, 12f, 12f, 12f)),
+                // Edge-to-edge 9-slice UI sprites (no outer transparent margins or protruding icons)
+                ("Assets/Space Gui Pack/Space UI Sliced/Slot 1.png", new Vector4(22f, 22f, 22f, 22f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Button 3.png", new Vector4(22f, 22f, 22f, 22f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Frame 1.png", new Vector4(14f, 14f, 14f, 14f)),
                 ("Assets/Space Gui Pack/Space UI Sliced/Input 2.png", new Vector4(14f, 14f, 14f, 14f)),
-                ("Assets/Space Gui Pack/Space UI Sliced/Bar.png", new Vector4(8f, 4f, 8f, 4f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Small_panel.png", new Vector4(20f, 20f, 20f, 20f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Bar Green.png", new Vector4(12f, 6f, 12f, 6f)),
                 ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png", new Vector4(18f, 18f, 18f, 18f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/small_main_but.png", new Vector4(14f, 14f, 14f, 14f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/big_main_but.png", new Vector4(16f, 16f, 16f, 16f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Buttons/but_HeavyFrame.png", new Vector4(14f, 14f, 14f, 14f)),
                 ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png", new Vector4(16f, 16f, 16f, 16f)),
-                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png", new Vector4(8f, 4f, 8f, 4f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png", new Vector4(12f, 6f, 12f, 6f)),
             };
 
             foreach (var spec in uiSpriteSpecs)
@@ -539,9 +534,14 @@ namespace TacSim.Editor
                     importer.spriteImportMode = SpriteImportMode.Single;
                     dirty = true;
                 }
-                if (importer.spriteBorder == Vector4.zero)
+                if (importer.spriteBorder != spec.border)
                 {
                     importer.spriteBorder = spec.border;
+                    dirty = true;
+                }
+                if (!importer.isReadable)
+                {
+                    importer.isReadable = true;
                     dirty = true;
                 }
                 if (dirty)

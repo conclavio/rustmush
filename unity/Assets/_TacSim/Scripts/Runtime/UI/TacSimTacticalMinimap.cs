@@ -138,14 +138,17 @@ namespace TacSim.UI
                 _root = null;
             }
 
-            _root = CreatePanel(hudRoot, "TacticalMinimap", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -320f), new Vector2(-16f, -72f), new Color(0.03f, 0.06f, 0.10f, 0.91f));
+            _root = CreatePanel(hudRoot, "TacticalMinimap", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -348f), new Vector2(-16f, -112f), new Color(0.03f, 0.06f, 0.10f, 0.91f));
             _rootRect = _root.GetComponent<RectTransform>();
 
             // Header bar (24px)
             var headerBar = CreatePanel(_root.transform, "MinimapHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 0f), new Color(0.06f, 0.12f, 0.20f, 0.95f));
             SetRect(headerBar.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero);
 
-            _headerText = CreateText(headerBar.transform, "DECK 1 — STATION", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.52f, 0.90f, 1f));
+            _headerText = CreateText(headerBar.transform, "DECK 1 — STATION", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.52f, 0.90f, 1f));
+            _headerText.resizeTextForBestFit = true;
+            _headerText.resizeTextMinSize = 8;
+            _headerText.resizeTextMaxSize = 11;
             SetRect(_headerText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 0f), new Vector2(-30f, 0f));
 
             var colBtn = CreateSmallButton(headerBar.transform, "—", new Color(0.16f, 0.26f, 0.38f), ToggleCollapsed, out _collapseBtnLabel);
@@ -485,7 +488,7 @@ namespace TacSim.UI
         private void ApplyDockPlacement()
         {
             if (_rootRect == null) return;
-            float h = IsCollapsed ? 24f : 248f;
+            float h = IsCollapsed ? 24f : 236f;
             if (IsDockedMidLeft)
             {
                 // Dock neatly on Mid-Left below Player Unit Frame (`y = -164`) and well above CommsDrawer
@@ -493,7 +496,8 @@ namespace TacSim.UI
             }
             else
             {
-                SetRect(_rootRect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -72f - h), new Vector2(-16f, -72f));
+                // Dock neatly below the Top-Right Clock & Network Status pill (`y = -108..-68`)
+                SetRect(_rootRect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-232f, -112f - h), new Vector2(-16f, -112f));
             }
         }
 
@@ -719,8 +723,8 @@ namespace TacSim.UI
             string low = $"{room.EntryId} {room.Name}".ToLowerInvariant();
             if (low.Contains("arrivals")) return "ARR";
             if (low.Contains("concourse")) return "CONC";
-            if (low.Contains("registry") || low.Contains("co-op") || low.Contains("coop")) return "CO-OP";
             if (low.Contains("chandlery")) return "CHND";
+            if (low.Contains("registry") || low.Contains("co-op") || low.Contains("coop")) return "CO-OP";
             if (low.Contains("exchange")) return "EXCH";
             if (low.Contains("berth") || low.Contains("gallery") || low.Contains("dock")) return "BERTH";
             if (low.Contains("commons") || low.Contains("bar") || low.Contains("cantina") || low.Contains("saloon")) return "BAR";
@@ -797,6 +801,12 @@ namespace TacSim.UI
                 Color32 doorColor = touchesActiveRoom ? activeDoorColor : openDoorColor;
                 int halfSpan = touchesActiveRoom ? 6 : 5;
 
+                // Compute segment midpoint when portal.at encodes a full shared-wall segment [PortalA, PortalB]
+                // so doorway indicators sit centered on the shared wall rather than pinned to the segment's min corner.
+                Vector3 portalMid = (ex.HasExplicitPortal && ex.PortalB.sqrMagnitude > 0.01f)
+                    ? (ex.PortalA + ex.PortalB) * 0.5f
+                    : ex.PortalA;
+
                 // Shared horizontal wall (Y constant) -> doorway sits on horizontal border
                 if (Mathf.Abs(rA.MaxY - rB.MinY) < 0.25f || Mathf.Abs(rB.MaxY - rA.MinY) < 0.25f)
                 {
@@ -804,7 +814,9 @@ namespace TacSim.UI
                     float xMin = Mathf.Max(rA.MinX, rB.MinX);
                     float xMax = Mathf.Min(rA.MaxX, rB.MaxX);
                     if (xMax - xMin < 2.2f) continue;
-                    float cx = ex.HasExplicitPortal ? Mathf.Clamp(ex.PortalA.x, xMin + 1.5f, xMax - 1.5f) : (xMin + xMax) * 0.5f;
+                    float marginX = Mathf.Min(3.5f, (xMax - xMin) * 0.25f);
+                    bool usableExplicitX = ex.HasExplicitPortal && portalMid.x >= xMin - 0.5f && portalMid.x <= xMax + 0.5f;
+                    float cx = usableExplicitX ? Mathf.Clamp(portalMid.x, xMin + marginX, xMax - marginX) : (xMin + xMax) * 0.5f;
                     Vector2 dUv = atlasToUv(cx, yShared);
                     if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
                     DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: true, ex.Locked, doorColor, openGapColor, lockedDoorColor, jambColor, halfSpan);
@@ -817,7 +829,9 @@ namespace TacSim.UI
                     float yMin = Mathf.Max(rA.MinY, rB.MinY);
                     float yMax = Mathf.Min(rA.MaxY, rB.MaxY);
                     if (yMax - yMin < 2.2f) continue;
-                    float cy = ex.HasExplicitPortal ? Mathf.Clamp(ex.PortalA.z, yMin + 1.5f, yMax - 1.5f) : (yMin + yMax) * 0.5f;
+                    float marginY = Mathf.Min(3.5f, (yMax - yMin) * 0.25f);
+                    bool usableExplicitY = ex.HasExplicitPortal && portalMid.z >= yMin - 0.5f && portalMid.z <= yMax + 0.5f;
+                    float cy = usableExplicitY ? Mathf.Clamp(portalMid.z, yMin + marginY, yMax - marginY) : (yMin + yMax) * 0.5f;
                     Vector2 dUv = atlasToUv(xShared, cy);
                     if (dUv.x < 0f || dUv.x > 1f || dUv.y < 0f || dUv.y > 1f) continue;
                     DrawDoorwayThresholdPx(UvToPx(dUv), isHorizontalWall: false, ex.Locked, doorColor, openGapColor, lockedDoorColor, jambColor, halfSpan);

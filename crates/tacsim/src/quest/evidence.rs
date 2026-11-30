@@ -22,6 +22,7 @@ const TRADE_PREFIX: &str = "tacsim:quest_trade:";
 const MAX_WATCHES: usize = 128;
 const MAX_TRADE_BOOKS: usize = 8_192;
 const MAX_PURCHASE_HOLDS: usize = 8;
+const MAX_CUMULATIVE_RECEIPTS: usize = 32;
 const MAX_TRADE_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,9 +174,13 @@ pub enum ObjectiveProof {
     },
     MarketPurchase {
         purchase: TradeReceipt,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extra_purchases: Vec<TradeReceipt>,
     },
     MarketSale {
         sale: TradeReceipt,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        extra_sales: Vec<TradeReceipt>,
     },
     ShipRefit {
         actor: ObjId,
@@ -244,33 +249,38 @@ impl ObjectiveProof {
                     && purchase.settled_at <= sale.accepted_at
             }
             (
-                Self::MarketPurchase { purchase },
+                Self::MarketPurchase {
+                    purchase,
+                    extra_purchases,
+                },
                 Objective::MarketPurchase {
                     market,
                     commodity,
                     quantity,
                 },
-            ) => {
-                purchase.check()?;
-                purchase.purchase
-                    && purchase.market == *market
-                    && purchase.commodity == *commodity
-                    && purchase.quantity >= *quantity
-            }
+            ) => check_cumulative_market_receipts(
+                purchase,
+                extra_purchases,
+                true,
+                market,
+                commodity,
+                *quantity,
+            )?,
             (
-                Self::MarketSale { sale },
+                Self::MarketSale { sale, extra_sales },
                 Objective::MarketSale {
                     market,
                     commodity,
                     quantity,
                 },
-            ) => {
-                sale.check()?;
-                !sale.purchase
-                    && sale.market == *market
-                    && sale.commodity == *commodity
-                    && sale.quantity >= *quantity
-            }
+            ) => check_cumulative_market_receipts(
+                sale,
+                extra_sales,
+                false,
+                market,
+                commodity,
+                *quantity,
+            )?,
             (Self::ShipRefit { actor, hull, unit }, Objective::ShipRefit { unit: expected }) => {
                 actor.0 != 0
                     && hull.0 != 0
@@ -384,15 +394,22 @@ impl ObjectiveProof {
                         && purchase.accepted_at >= accepted.at_utc
                         && sale.settled_at <= checked.at_utc
                 }
-                Self::MarketPurchase { purchase } => {
-                    purchase.actor == actor
-                        && purchase.accepted_at >= accepted.at_utc
-                        && purchase.settled_at <= checked.at_utc
-                }
-                Self::MarketSale { sale } => {
-                    sale.actor == actor
-                        && sale.accepted_at >= accepted.at_utc
-                        && sale.settled_at <= checked.at_utc
+                Self::MarketPurchase {
+                    purchase,
+                    extra_purchases,
+                } => std::iter::once(purchase)
+                    .chain(extra_purchases.iter())
+                    .all(|r| {
+                        r.actor == actor
+                            && r.accepted_at >= accepted.at_utc
+                            && r.settled_at <= checked.at_utc
+                    }),
+                Self::MarketSale { sale, extra_sales } => {
+                    std::iter::once(sale).chain(extra_sales.iter()).all(|r| {
+                        r.actor == actor
+                            && r.accepted_at >= accepted.at_utc
+                            && r.settled_at <= checked.at_utc
+                    })
                 }
                 Self::SurfaceMine { receipt } => {
                     receipt.actor == actor
@@ -628,6 +645,38 @@ pub fn proof_current(
     }
 }
 
+fn check_cumulative_market_receipts(
+    primary: &TradeReceipt,
+    extras: &[TradeReceipt],
+    expected_purchase: bool,
+    market: &str,
+    commodity: &str,
+    quantity: u64,
+) -> Result<bool, String> {
+    if extras.len() >= MAX_CUMULATIVE_RECEIPTS {
+        return Ok(false);
+    }
+    let mut quotes = BTreeSet::new();
+    let mut contracts = BTreeSet::new();
+    let mut transactions = BTreeSet::new();
+    let mut total = 0u64;
+    for r in std::iter::once(primary).chain(extras.iter()) {
+        r.check()?;
+        if r.purchase != expected_purchase
+            || r.actor != primary.actor
+            || r.market != market
+            || r.commodity != commodity
+            || !quotes.insert(r.quote)
+            || !contracts.insert(r.contract)
+            || !transactions.insert(r.transaction)
+        {
+            return Ok(false);
+        }
+        total = total.saturating_add(r.quantity);
+    }
+    Ok(total >= quantity)
+}
+
 fn is_market_objective(objective: &Objective) -> bool {
     matches!(
         objective,
@@ -654,10 +703,80 @@ impl TradeWatch {
     fn is_satisfied(&self) -> bool {
         match &self.objective {
             Objective::Trade { .. } => self.purchase.is_some() && self.sale.is_some(),
-            Objective::MarketPurchase { .. } => self.purchase.is_some(),
-            Objective::MarketSale { .. } => self.sale.is_some(),
+            Objective::MarketPurchase { quantity, .. } => {
+                self.purchase.is_some()
+                    || self
+                        .candidates
+                        .iter()
+                        .map(|r| r.quantity)
+                        .fold(0u64, u64::saturating_add)
+                        >= *quantity
+            }
+            Objective::MarketSale { quantity, .. } => {
+                self.sale.is_some()
+                    || self
+                        .candidates
+                        .iter()
+                        .map(|r| r.quantity)
+                        .fold(0u64, u64::saturating_add)
+                        >= *quantity
+            }
             _ => false,
         }
+    }
+    fn matches_market_lot(&self, receipt: &TradeReceipt) -> bool {
+        if receipt.accepted_at < self.accepted.at_utc {
+            return false;
+        }
+        match &self.objective {
+            Objective::MarketPurchase {
+                market, commodity, ..
+            } => receipt.purchase && receipt.market == *market && receipt.commodity == *commodity,
+            Objective::MarketSale {
+                market, commodity, ..
+            } => !receipt.purchase && receipt.market == *market && receipt.commodity == *commodity,
+            _ => false,
+        }
+    }
+    fn remember_market_lot(&mut self, receipt: TradeReceipt) -> bool {
+        if !self.matches_market_lot(&receipt) {
+            return false;
+        }
+        match &self.objective {
+            Objective::MarketPurchase { quantity, .. } if receipt.quantity >= *quantity => {
+                if self.purchase.as_ref() == Some(&receipt) {
+                    return false;
+                }
+                self.purchase = Some(receipt);
+                self.candidates.clear();
+                return true;
+            }
+            Objective::MarketSale { quantity, .. } if receipt.quantity >= *quantity => {
+                if self.sale.as_ref() == Some(&receipt) {
+                    return false;
+                }
+                self.sale = Some(receipt);
+                self.candidates.clear();
+                return true;
+            }
+            Objective::MarketPurchase { .. } if self.purchase.is_some() => return false,
+            Objective::MarketSale { .. } if self.sale.is_some() => return false,
+            _ => {}
+        }
+        if self.candidates.iter().any(|existing| {
+            existing.contract == receipt.contract
+                || existing.quote == receipt.quote
+                || existing.transaction == receipt.transaction
+        }) {
+            return false;
+        }
+        if self.candidates.len() >= MAX_CUMULATIVE_RECEIPTS {
+            return false;
+        }
+        self.candidates.push(receipt);
+        self.candidates
+            .sort_by_key(|r| (r.accepted_at, r.settled_at, r.quote, r.contract));
+        true
     }
     fn matches_purchase(&self, receipt: &TradeReceipt) -> bool {
         let Objective::Trade {
@@ -769,8 +888,15 @@ impl TradeBook {
         for watch in &self.watches {
             watch.key.check()?;
             watch.objective.check()?;
+            let max_candidates = match &watch.objective {
+                Objective::Trade { .. } => MAX_PURCHASE_HOLDS,
+                Objective::MarketPurchase { .. } | Objective::MarketSale { .. } => {
+                    MAX_CUMULATIVE_RECEIPTS
+                }
+                _ => 0,
+            };
             if !is_market_objective(&watch.objective)
-                || watch.candidates.len() > MAX_PURCHASE_HOLDS
+                || watch.candidates.len() > max_candidates
                 || watch.checkpoint.len() > 64
                 || CanonicalId::new(&watch.checkpoint).is_err()
                 || !seen.insert((watch.key.clone(), watch.checkpoint.clone()))
@@ -809,8 +935,20 @@ impl TradeBook {
                     }
                 }
                 Objective::MarketPurchase { .. } => {
-                    if !watch.candidates.is_empty() || watch.sale.is_some() {
+                    if watch.sale.is_some()
+                        || (watch.purchase.is_some() && !watch.candidates.is_empty())
+                    {
                         return Err("invalid market purchase watch".into());
+                    }
+                    let mut contracts = BTreeSet::new();
+                    for candidate in &watch.candidates {
+                        candidate.check()?;
+                        if candidate.actor != self.actor
+                            || !watch.matches_market_lot(candidate)
+                            || !contracts.insert(candidate.contract)
+                        {
+                            return Err("invalid market purchase lot".into());
+                        }
                     }
                     if let Some(purchase) = &watch.purchase {
                         purchase.check()?;
@@ -821,21 +959,37 @@ impl TradeBook {
                         }
                         ObjectiveProof::MarketPurchase {
                             purchase: purchase.clone(),
+                            extra_purchases: Vec::new(),
                         }
                         .check(&watch.objective)?;
                     }
                 }
                 Objective::MarketSale { .. } => {
-                    if !watch.candidates.is_empty() || watch.purchase.is_some() {
+                    if watch.purchase.is_some()
+                        || (watch.sale.is_some() && !watch.candidates.is_empty())
+                    {
                         return Err("invalid market sale watch".into());
+                    }
+                    let mut contracts = BTreeSet::new();
+                    for candidate in &watch.candidates {
+                        candidate.check()?;
+                        if candidate.actor != self.actor
+                            || !watch.matches_market_lot(candidate)
+                            || !contracts.insert(candidate.contract)
+                        {
+                            return Err("invalid market sale lot".into());
+                        }
                     }
                     if let Some(sale) = &watch.sale {
                         sale.check()?;
                         if sale.actor != self.actor || sale.accepted_at < watch.accepted.at_utc {
                             return Err("invalid quest sale".into());
                         }
-                        ObjectiveProof::MarketSale { sale: sale.clone() }
-                            .check(&watch.objective)?;
+                        ObjectiveProof::MarketSale {
+                            sale: sale.clone(),
+                            extra_sales: Vec::new(),
+                        }
+                        .check(&watch.objective)?;
                     }
                 }
                 _ => return Err("invalid quest trade watch".into()),
@@ -1244,29 +1398,8 @@ fn apply_receipt_in_place(
                     changed = true;
                 }
             }
-            Objective::MarketPurchase {
-                market,
-                commodity,
-                quantity,
-            } if receipt.purchase
-                && receipt.market == *market
-                && receipt.commodity == *commodity
-                && receipt.quantity >= *quantity =>
-            {
-                watch.purchase = Some(receipt.clone());
-                changed = true;
-            }
-            Objective::MarketSale {
-                market,
-                commodity,
-                quantity,
-            } if !receipt.purchase
-                && receipt.market == *market
-                && receipt.commodity == *commodity
-                && receipt.quantity >= *quantity =>
-            {
-                watch.sale = Some(receipt.clone());
-                changed = true;
+            Objective::MarketPurchase { .. } | Objective::MarketSale { .. } => {
+                changed |= watch.remember_market_lot(receipt.clone());
             }
             _ => {}
         }
@@ -1833,6 +1966,97 @@ fn trade_proof(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> Option<
     Some(ObjectiveProof::Trade { purchase, sale })
 }
 
+fn collect_cumulative_market_lots(
+    w: &World,
+    row: &QuestRecord,
+    checkpoint: &Checkpoint,
+    expected_purchase: bool,
+    market: &str,
+    commodity: &str,
+    quantity: u64,
+) -> Option<(TradeReceipt, Vec<TradeReceipt>)> {
+    let mut receipts_by_contract: BTreeMap<u64, TradeReceipt> = BTreeMap::new();
+    if let Some(store) = w.module_state::<TradeEvidenceStore>()
+        && !store.unreadable.contains(&row.actor)
+        && let Some(book) = store.books.get(&row.actor)
+        && book.check().is_ok()
+        && let Some(watch) = book.watches.iter().find(|watch| {
+            watch.key == row.key
+                && watch.checkpoint == checkpoint.id
+                && watch.accepted == row.accepted
+                && watch.objective == checkpoint.objective
+        })
+    {
+        let primary_slot = if expected_purchase {
+            &watch.purchase
+        } else {
+            &watch.sale
+        };
+        if let Some(primary) = primary_slot.clone()
+            && paid_transaction(w, primary.contract, primary.transaction, primary.settled_at)
+        {
+            return Some((primary, Vec::new()));
+        }
+        for candidate in &watch.candidates {
+            if candidate.actor == row.actor
+                && candidate.purchase == expected_purchase
+                && candidate.market == market
+                && candidate.commodity == commodity
+                && candidate.accepted_at >= row.accepted.at_utc
+                && paid_transaction(
+                    w,
+                    candidate.contract,
+                    candidate.transaction,
+                    candidate.settled_at,
+                )
+            {
+                receipts_by_contract.insert(candidate.contract, candidate.clone());
+            }
+        }
+    }
+    if let Some(market_store) = w.module_state::<MarketStore>() {
+        for q in market_store.quotes() {
+            let Some(receipt) = from_quote(w, q) else {
+                continue;
+            };
+            if receipt.actor == row.actor
+                && receipt.purchase == expected_purchase
+                && receipt.market == market
+                && receipt.commodity == commodity
+                && receipt.accepted_at >= row.accepted.at_utc
+            {
+                receipts_by_contract
+                    .entry(receipt.contract)
+                    .or_insert(receipt);
+            }
+        }
+    }
+    let mut lots: Vec<TradeReceipt> = receipts_by_contract.into_values().collect();
+    lots.sort_by_key(|r| (r.accepted_at, r.settled_at, r.quote, r.contract));
+    if let Some(single) = lots.iter().find(|r| r.quantity >= quantity) {
+        return Some((single.clone(), Vec::new()));
+    }
+    let mut chosen = Vec::new();
+    let mut seen_quotes = BTreeSet::new();
+    let mut seen_txs = BTreeSet::new();
+    let mut total = 0u64;
+    for lot in lots {
+        if !seen_quotes.insert(lot.quote) || !seen_txs.insert(lot.transaction) {
+            continue;
+        }
+        total = total.saturating_add(lot.quantity);
+        chosen.push(lot);
+        if total >= quantity {
+            let primary = chosen.remove(0);
+            return Some((primary, chosen));
+        }
+        if chosen.len() >= MAX_CUMULATIVE_RECEIPTS {
+            break;
+        }
+    }
+    None
+}
+
 fn market_purchase_proof(
     w: &World,
     row: &QuestRecord,
@@ -1846,42 +2070,12 @@ fn market_purchase_proof(
     else {
         return None;
     };
-    if let Some(store) = w.module_state::<TradeEvidenceStore>()
-        && !store.unreadable.contains(&row.actor)
-        && let Some(book) = store.books.get(&row.actor)
-        && book.check().is_ok()
-        && let Some(watch) = book.watches.iter().find(|watch| {
-            watch.key == row.key
-                && watch.checkpoint == checkpoint.id
-                && watch.accepted == row.accepted
-                && watch.objective == checkpoint.objective
-        })
-        && let Some(purchase) = watch.purchase.clone()
-        && paid_transaction(
-            w,
-            purchase.contract,
-            purchase.transaction,
-            purchase.settled_at,
-        )
-    {
-        return Some(ObjectiveProof::MarketPurchase { purchase });
-    }
-    let market_store = w.module_state::<MarketStore>()?;
-    for q in market_store.quotes() {
-        let Some(receipt) = from_quote(w, q) else {
-            continue;
-        };
-        if receipt.actor == row.actor
-            && receipt.purchase
-            && receipt.market == *market
-            && receipt.commodity == *commodity
-            && receipt.quantity >= *quantity
-            && receipt.accepted_at >= row.accepted.at_utc
-        {
-            return Some(ObjectiveProof::MarketPurchase { purchase: receipt });
-        }
-    }
-    None
+    let (purchase, extra_purchases) =
+        collect_cumulative_market_lots(w, row, checkpoint, true, market, commodity, *quantity)?;
+    Some(ObjectiveProof::MarketPurchase {
+        purchase,
+        extra_purchases,
+    })
 }
 
 fn market_sale_proof(
@@ -1897,37 +2091,9 @@ fn market_sale_proof(
     else {
         return None;
     };
-    if let Some(store) = w.module_state::<TradeEvidenceStore>()
-        && !store.unreadable.contains(&row.actor)
-        && let Some(book) = store.books.get(&row.actor)
-        && book.check().is_ok()
-        && let Some(watch) = book.watches.iter().find(|watch| {
-            watch.key == row.key
-                && watch.checkpoint == checkpoint.id
-                && watch.accepted == row.accepted
-                && watch.objective == checkpoint.objective
-        })
-        && let Some(sale) = watch.sale.clone()
-        && paid_transaction(w, sale.contract, sale.transaction, sale.settled_at)
-    {
-        return Some(ObjectiveProof::MarketSale { sale });
-    }
-    let market_store = w.module_state::<MarketStore>()?;
-    for q in market_store.quotes() {
-        let Some(receipt) = from_quote(w, q) else {
-            continue;
-        };
-        if receipt.actor == row.actor
-            && !receipt.purchase
-            && receipt.market == *market
-            && receipt.commodity == *commodity
-            && receipt.quantity >= *quantity
-            && receipt.accepted_at >= row.accepted.at_utc
-        {
-            return Some(ObjectiveProof::MarketSale { sale: receipt });
-        }
-    }
-    None
+    let (sale, extra_sales) =
+        collect_cumulative_market_lots(w, row, checkpoint, false, market, commodity, *quantity)?;
+    Some(ObjectiveProof::MarketSale { sale, extra_sales })
 }
 
 fn ship_refit_proof(w: &World, actor: ObjId, expected_unit: &str) -> Option<ObjectiveProof> {
@@ -2157,14 +2323,29 @@ pub(crate) fn capture(
             "Paid purchase of {} {} at {}, followed by a paid delivery sale of {} at {} from the same hold.",
             purchase.quantity, purchase.commodity, purchase.market, sale.quantity, sale.market
         ),
-        Some(ObjectiveProof::MarketPurchase { purchase }) => format!(
-            "Paid purchase of {} {} at {} settled.",
-            purchase.quantity, purchase.commodity, purchase.market
-        ),
-        Some(ObjectiveProof::MarketSale { sale }) => format!(
-            "Paid sale of {} {} at {} settled.",
-            sale.quantity, sale.commodity, sale.market
-        ),
+        Some(ObjectiveProof::MarketPurchase {
+            purchase,
+            extra_purchases,
+        }) => {
+            let total = std::iter::once(purchase)
+                .chain(extra_purchases.iter())
+                .map(|r| r.quantity)
+                .fold(0u64, u64::saturating_add);
+            format!(
+                "Paid purchase of {} {} at {} settled.",
+                total, purchase.commodity, purchase.market
+            )
+        }
+        Some(ObjectiveProof::MarketSale { sale, extra_sales }) => {
+            let total = std::iter::once(sale)
+                .chain(extra_sales.iter())
+                .map(|r| r.quantity)
+                .fold(0u64, u64::saturating_add);
+            format!(
+                "Paid sale of {} {} at {} settled.",
+                total, sale.commodity, sale.market
+            )
+        }
         Some(ObjectiveProof::ShipRefit { unit, .. }) => {
             format!("Your active ship is refitted to {unit}.")
         }
@@ -2267,15 +2448,15 @@ pub(crate) fn completion_ready(w: &World, row: &QuestRecord) -> bool {
                 purchase.settled_at,
             ) && paid_transaction(w, sale.contract, sale.transaction, sale.settled_at)
         }
-        Some(ObjectiveProof::MarketPurchase { purchase }) => paid_transaction(
-            w,
-            purchase.contract,
-            purchase.transaction,
-            purchase.settled_at,
-        ),
-        Some(ObjectiveProof::MarketSale { sale }) => {
-            paid_transaction(w, sale.contract, sale.transaction, sale.settled_at)
-        }
+        Some(ObjectiveProof::MarketPurchase {
+            purchase,
+            extra_purchases,
+        }) => std::iter::once(purchase)
+            .chain(extra_purchases.iter())
+            .all(|r| paid_transaction(w, r.contract, r.transaction, r.settled_at)),
+        Some(ObjectiveProof::MarketSale { sale, extra_sales }) => std::iter::once(sale)
+            .chain(extra_sales.iter())
+            .all(|r| paid_transaction(w, r.contract, r.transaction, r.settled_at)),
         _ => true,
     })
 }
@@ -3101,5 +3282,109 @@ mod tests {
         );
         assert_eq!(actions.len(), 1);
         assert!(matches!(actions[0], PruneAction::Delete(id) if id == actor_done));
+    }
+
+    #[test]
+    fn cumulative_market_purchase_lots_satisfy_objective_and_reject_duplicates() {
+        let actor = ObjId(77);
+        let accepted = Stamp {
+            at_ic: 100,
+            at_utc: 100,
+        };
+        let checked = Stamp {
+            at_ic: 200,
+            at_utc: 200,
+        };
+        let objective = Objective::MarketPurchase {
+            market: "ceres".into(),
+            commodity: "propellant".into(),
+            quantity: 70,
+        };
+        let make_lot = |id: u64, qty: u64| TradeReceipt {
+            actor,
+            quote: id,
+            contract: id,
+            transaction: id,
+            market: "ceres".into(),
+            commodity: "propellant".into(),
+            quantity: qty,
+            hold: 10,
+            purchase: true,
+            accepted_at: 110 + id as i64,
+            settled_at: 115 + id as i64,
+        };
+
+        // Buying 7 lots of 10t propellant satisfies the 70t cumulative requirement
+        let lots: Vec<TradeReceipt> = (1..=7).map(|i| make_lot(i, 10)).collect();
+        let proof = ObjectiveProof::MarketPurchase {
+            purchase: lots[0].clone(),
+            extra_purchases: lots[1..].to_vec(),
+        };
+        assert!(
+            proof
+                .check_for(&objective, actor, &accepted, &checked)
+                .is_ok()
+        );
+
+        // 6 lots (60t < 70t) must fail
+        let short_proof = ObjectiveProof::MarketPurchase {
+            purchase: lots[0].clone(),
+            extra_purchases: lots[1..6].to_vec(),
+        };
+        assert!(
+            short_proof
+                .check_for(&objective, actor, &accepted, &checked)
+                .is_err()
+        );
+
+        // Duplicate contract/tx IDs must never double-count toward the target
+        let dup_proof = ObjectiveProof::MarketPurchase {
+            purchase: make_lot(1, 40),
+            extra_purchases: vec![make_lot(1, 40)],
+        };
+        assert!(
+            dup_proof
+                .check_for(&objective, actor, &accepted, &checked)
+                .is_err()
+        );
+
+        // TradeWatch accumulates partial lots cleanly until satisfied
+        let mut watch = TradeWatch {
+            key: QuestKey {
+                source: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel".into(),
+                booking: None,
+                actor: Some(actor),
+            },
+            checkpoint: "buy_propellant".into(),
+            accepted: accepted.clone(),
+            objective: objective.clone(),
+            candidates: Vec::new(),
+            purchase: None,
+            sale: None,
+        };
+        for lot in &lots[..6] {
+            assert!(watch.remember_market_lot(lot.clone()));
+            assert!(!watch.is_satisfied());
+        }
+        assert!(watch.remember_market_lot(lots[6].clone()));
+        assert!(watch.is_satisfied());
+        let book = TradeBook {
+            schema: 1,
+            actor,
+            watches: vec![watch],
+        };
+        assert!(book.check().is_ok());
+
+        // Legacy serialized single-lot JSON without extra_purchases still deserializes cleanly
+        let legacy_json = serde_json::json!({
+            "kind": "market_purchase",
+            "purchase": make_lot(10, 70)
+        });
+        let decoded: ObjectiveProof = serde_json::from_value(legacy_json).unwrap();
+        assert!(
+            decoded
+                .check_for(&objective, actor, &accepted, &checked)
+                .is_ok()
+        );
     }
 }

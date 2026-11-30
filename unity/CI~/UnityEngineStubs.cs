@@ -881,6 +881,7 @@ namespace UnityEngine
         public Texture2D(int width, int height, TextureFormat textureFormat, bool mipChain) : this(width, height) { }
         public Texture2D(int width, int height, TextureFormat textureFormat, bool mipChain, bool linear) : this(width, height) { }
         public static Texture2D whiteTexture { get; } = new Texture2D(4, 4);
+        public bool isReadable { get; set; } = true;
         public void SetPixel(int x, int y, Color color) { }
         public void SetPixels32(Color32[] colors) { _pixels32 = colors; }
         public Color32[] GetPixels32() => _pixels32 ?? new Color32[Math.Max(1, width * height)];
@@ -1064,6 +1065,11 @@ namespace UnityEngine
         LeftShoulder, RightShoulder, LeftUpperArm, RightUpperArm, LeftLowerArm, RightLowerArm, LeftHand, RightHand
     }
 
+    public class Animation : Behaviour
+    {
+        public void Stop() { }
+    }
+
     public class Animator : Behaviour
     {
         public RuntimeAnimatorController runtimeAnimatorController { get; set; }
@@ -1198,6 +1204,8 @@ namespace UnityEngine
             public Camera pressEventCamera { get; set; }
         }
         public interface IPointerClickHandler { void OnPointerClick(PointerEventData eventData); }
+        public interface IPointerDownHandler { void OnPointerDown(PointerEventData eventData); }
+        public interface IPointerUpHandler { void OnPointerUp(PointerEventData eventData); }
         public interface IDragHandler { void OnDrag(PointerEventData eventData); }
         public interface IScrollHandler { void OnScroll(PointerEventData eventData); }
     }
@@ -1352,6 +1360,32 @@ namespace UnityEngine
             public float value { get; set; }
             public float size { get; set; } = 0.2f;
             public int numberOfSteps { get; set; }
+        }
+
+        public class Slider : Selectable
+        {
+            public enum Direction { LeftToRight, RightToLeft, BottomToTop, TopToBottom }
+            public RectTransform fillRect { get; set; }
+            public RectTransform handleRect { get; set; }
+            public Direction direction { get; set; }
+            public float minValue { get; set; }
+            public float maxValue { get; set; } = 1f;
+            public bool wholeNumbers { get; set; }
+            private float _value;
+            public float value
+            {
+                get => _value;
+                set
+                {
+                    float next = wholeNumbers ? Mathf.Round(Mathf.Clamp(value, minValue, maxValue)) : Mathf.Clamp(value, minValue, maxValue);
+                    if (Mathf.Abs(_value - next) > 0.0001f)
+                    {
+                        _value = next;
+                        onValueChanged.Invoke(_value);
+                    }
+                }
+            }
+            public UnityEvent<float> onValueChanged { get; set; } = new UnityEvent<float>();
         }
 
         public class ScrollRect : EventSystems.UIBehaviour
@@ -1706,6 +1740,7 @@ namespace UnityEditor
         public TextureImporterType textureType { get; set; }
         public SpriteImportMode spriteImportMode { get; set; }
         public UnityEngine.Vector4 spriteBorder { get; set; }
+        public bool isReadable { get; set; }
     }
 
     public class SerializedProperty

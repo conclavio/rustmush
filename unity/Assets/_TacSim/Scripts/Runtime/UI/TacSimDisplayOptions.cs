@@ -70,7 +70,7 @@ namespace TacSim.UI
         private const string PrefArenaRings = "TacSim_ArenaShowRings";
         private const string PrefArenaPopups = "TacSim_ArenaShowPopups";
 
-        private static readonly int[] UiScalePresetsPct = { 85, 100, 125, 150, 175, 200 };
+        private static readonly int[] UiScalePresetsPct = { 100, 125, 135, 150, 175, 200 };
         private static readonly int[] VolumeStepPresets = { 0, 25, 50, 75, 100 };
         private static readonly int[] SensPresets = { 50, 75, 100, 125, 150, 200 };
         private static readonly int[] FovPresets = { 55, 62, 72, 80 };
@@ -82,6 +82,11 @@ namespace TacSim.UI
         public event Action OnArenaVfxPreferencesChanged;
 
         public bool IsOpen => _modalOverlay != null && _modalOverlay.activeSelf;
+        public bool IsAnyInputFocused =>
+            (_customWidthInput != null && _customWidthInput.isFocused) ||
+            (_customHeightInput != null && _customHeightInput.isFocused);
+        public int SelectedUiScalePct => _selectedUiScalePct;
+        public TacSimResolutionChoice SelectedResolutionForTests => GetSelectedResolution();
         public TacSimOptionsTab ActiveTab { get; private set; } = TacSimOptionsTab.Display;
         public string ArenaShakeButtonSnapshot => _arenaShakeBtnLabel != null ? _arenaShakeBtnLabel.text : string.Empty;
         public string ArenaRingsButtonSnapshot => _arenaRingsBtnLabel != null ? _arenaRingsBtnLabel.text : string.Empty;
@@ -97,8 +102,13 @@ namespace TacSim.UI
 
         // Tab 0: Display
         private Text _resolutionValueText;
+        private InputField _customWidthInput;
+        private InputField _customHeightInput;
+        private Slider _uiScaleSlider;
+        private Text _uiScaleReadoutText;
         private Text _qualityValueText;
         private Text _liveStatusText;
+        private bool _suppressScaleSliderCallback;
         private readonly List<Image> _modeButtonImages = new List<Image>();
         private readonly List<Image> _scaleButtonImages = new List<Image>();
         private List<TacSimResolutionChoice> _resolutionChoices = new List<TacSimResolutionChoice>();
@@ -230,8 +240,14 @@ namespace TacSim.UI
             }
 
             TryAdd(maxW, maxH);
+            TryAdd(5120, 1440);
             TryAdd(3840, 2160);
+            TryAdd(3840, 2000);
+            TryAdd(3840, 1600);
             TryAdd(3440, 1440);
+            TryAdd(3200, 2000);
+            TryAdd(3200, 1800);
+            TryAdd(2560, 1600);
             TryAdd(2560, 1440);
             TryAdd(2560, 1080);
             TryAdd(2240, 1260);
@@ -310,8 +326,8 @@ namespace TacSim.UI
                 "DisplayOptionsCard",
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(-360f, -312f),
-                new Vector2(360f, 312f),
+                new Vector2(-372f, -346f),
+                new Vector2(372f, 346f),
                 new Color(0.06f, 0.10f, 0.16f, 0.985f));
 
             CreatePanel(card.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.88f, 1f, 0.95f));
@@ -365,89 +381,176 @@ namespace TacSim.UI
             var modeLbl = CreateText(body, "DISPLAY MODE  (F11 TOGGLES FULLSCREEN)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
             SetRect(modeLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -24f), new Vector2(-22f, -2f));
 
+            var modeRow = CreatePanel(body, "DisplayModeRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -60f), new Vector2(-22f, -26f), Color.clear);
+            var modeHlg = modeRow.AddComponent<HorizontalLayoutGroup>();
+            modeHlg.spacing = 8f;
+            modeHlg.childControlWidth = true;
+            modeHlg.childControlHeight = true;
+            modeHlg.childForceExpandWidth = true;
+
             string[] modeLabels = { "Windowed", "Borderless Fullscreen", "Fullscreen" };
             for (int i = 0; i < modeLabels.Length; i++)
             {
                 int captured = i;
-                float xMin = 22f + i * 228f;
-                var btn = CreateButton(body, modeLabels[i], new Color(0.14f, 0.24f, 0.34f), () =>
+                var btn = CreateButton(modeRow.transform, modeLabels[i], new Color(0.14f, 0.24f, 0.34f), () =>
                 {
                     _selectedMode = (TacSimDisplayModeOption)captured;
                     if (_selectedMode != TacSimDisplayModeOption.Windowed)
                         SelectNearestResolution(GetMonitorWidth(), GetMonitorHeight());
                     RefreshVisualState();
                 });
-                SetRect(btn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xMin, -62f), new Vector2(xMin + 220f, -28f));
                 _modeButtonImages.Add(btn.GetComponent<Image>());
             }
 
-            // 2. Resolution selector + quick presets
+            // 2. Resolution selector + ultrawide quick presets + Custom W x H input
             var resLbl = CreateText(body, "WINDOW / SCREEN RESOLUTION", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
-            SetRect(resLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -92f), new Vector2(-22f, -70f));
+            SetRect(resLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -88f), new Vector2(-22f, -66f));
 
             var prevResBtn = CreateButton(body, "<", new Color(0.16f, 0.28f, 0.40f), () => StepResolution(+1));
-            SetRect(prevResBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, -130f), new Vector2(70f, -96f));
+            SetRect(prevResBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, -124f), new Vector2(70f, -92f));
 
-            var resBox = CreatePanel(body, "ResolutionBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(78f, -130f), new Vector2(-78f, -96f), new Color(0.09f, 0.14f, 0.22f, 0.96f));
+            var resBox = CreatePanel(body, "ResolutionBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(78f, -124f), new Vector2(-78f, -92f), new Color(0.09f, 0.14f, 0.22f, 0.96f));
             _resolutionValueText = CreateText(resBox.transform, "1920 x 1080", 14, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(_resolutionValueText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             var nextResBtn = CreateButton(body, ">", new Color(0.16f, 0.28f, 0.40f), () => StepResolution(-1));
-            SetRect(nextResBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-70f, -130f), new Vector2(-22f, -96f));
+            SetRect(nextResBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-70f, -124f), new Vector2(-22f, -92f));
 
-            var presetRow = new (string label, int w, int h)[]
+            int monW = GetMonitorWidth();
+            int monH = GetMonitorHeight();
+            var presetChoices = new List<(string label, int w, int h)>
             {
-                ("1600x900", 1600, 900),
                 ("1920x1080", 1920, 1080),
-                ("2560x1440", 2560, 1440),
-                ("Native", GetMonitorWidth(), GetMonitorHeight())
+                ("2560x1440", 2560, 1440)
             };
-            for (int i = 0; i < presetRow.Length; i++)
+            if (monW >= 3200 && monH >= 2000)
+                presetChoices.Add(("3200x2000", 3200, 2000));
+            else
+                presetChoices.Add(("1600x900", 1600, 900));
+            if (monW >= 3840 && monH >= 2000)
+                presetChoices.Add(("3840x2000", 3840, 2000));
+            else if (monW >= 3440 && monH >= 1440)
+                presetChoices.Add(("3440x1440", 3440, 1440));
+            presetChoices.Add(("Native", monW, monH));
+
+            var presetStrip = CreatePanel(body, "ResolutionPresetsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -158f), new Vector2(-22f, -130f), Color.clear);
+            var pHlg = presetStrip.AddComponent<HorizontalLayoutGroup>();
+            pHlg.spacing = 6f;
+            pHlg.childControlWidth = true;
+            pHlg.childControlHeight = true;
+            pHlg.childForceExpandWidth = true;
+
+            for (int i = 0; i < presetChoices.Count; i++)
             {
-                var p = presetRow[i];
-                float xMin = 22f + i * 170f;
-                var pBtn = CreateButton(body, p.label, new Color(0.12f, 0.22f, 0.30f), () =>
+                var p = presetChoices[i];
+                var pBtn = CreateButton(presetStrip.transform, p.label, new Color(0.12f, 0.22f, 0.30f), () =>
                 {
-                    SelectNearestResolution(p.w, p.h);
+                    SelectOrInsertResolution(p.w, p.h);
                     RefreshVisualState();
                 });
-                SetRect(pBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xMin, -166f), new Vector2(xMin + 162f, -136f));
+                var pTxt = pBtn.GetComponentInChildren<Text>();
+                if (pTxt != null) { pTxt.resizeTextForBestFit = true; pTxt.resizeTextMinSize = 9; pTxt.resizeTextMaxSize = 12; }
             }
 
-            // 3. UI Scale (live preview!)
-            var scaleLbl = CreateText(body, "UI / HUD SCALE  (LIVE PREVIEW — HELPS ON HIGH-DPI / ULTRAWIDE)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
-            SetRect(scaleLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -196f), new Vector2(-22f, -174f));
+            // Custom W x H numeric entry row
+            var customRow = CreatePanel(body, "CustomResolutionRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -196f), new Vector2(-22f, -164f), Color.clear);
+            var customLbl = CreateText(customRow.transform, "CUSTOM (W x H):", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
+            SetRect(customLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0f), new Vector2(126f, 0f));
+
+            _customWidthInput = CreateNumericInputField(customRow.transform, "Width", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(130f, 0f), new Vector2(246f, 0f));
+            var xLbl = CreateText(customRow.transform, "x", 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.72f, 0.86f, 0.96f));
+            SetRect(xLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(248f, 0f), new Vector2(268f, 0f));
+            _customHeightInput = CreateNumericInputField(customRow.transform, "Height", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(270f, 0f), new Vector2(386f, 0f));
+
+            var applyCustomBtn = CreateButton(customRow.transform, "USE CUSTOM", new Color(0.16f, 0.42f, 0.56f), () =>
+            {
+                TryApplyCustomResolution(
+                    _customWidthInput != null ? _customWidthInput.text : string.Empty,
+                    _customHeightInput != null ? _customHeightInput.text : string.Empty,
+                    applyNow: true);
+            });
+            SetRect(applyCustomBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(396f, 0f), Vector2.zero);
+
+            // 3. UI Scale (Live Slider 75%-200% + Quick Chips)
+            var scaleLbl = CreateText(body, "UI / HUD SCALE  (LIVE SLIDER — 75% TO 200%, IDEAL FOR HIGH-DPI / ULTRAWIDE)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
+            SetRect(scaleLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -224f), new Vector2(-22f, -202f));
+
+            var sliderRow = CreatePanel(body, "UiScaleSliderRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -258f), new Vector2(-22f, -226f), Color.clear);
+            var minusScaleBtn = CreateButton(sliderRow.transform, "-5%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(_selectedUiScalePct - 5));
+            SetRect(minusScaleBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 2f), new Vector2(54f, -2f));
+
+            _uiScaleSlider = CreateScaleSlider(sliderRow.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(62f, 4f), new Vector2(-132f, -4f));
+            _uiScaleSlider.onValueChanged.AddListener(val =>
+            {
+                if (_suppressScaleSliderCallback) return;
+                SetUiScalePct(Mathf.RoundToInt(val));
+            });
+
+            var plusScaleBtn = CreateButton(sliderRow.transform, "+5%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(_selectedUiScalePct + 5));
+            SetRect(plusScaleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-124f, 2f), new Vector2(-70f, -2f));
+
+            var readoutBox = CreatePanel(sliderRow.transform, "ScaleReadoutBox", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-64f, 2f), new Vector2(0f, -2f), new Color(0.09f, 0.16f, 0.25f, 0.96f));
+            _uiScaleReadoutText = CreateText(readoutBox.transform, "100%", 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.55f, 0.95f, 1f));
+            SetRect(_uiScaleReadoutText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            var scalePresetsRow = CreatePanel(body, "UiScalePresetsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -296f), new Vector2(-22f, -264f), Color.clear);
+            var spHlg = scalePresetsRow.AddComponent<HorizontalLayoutGroup>();
+            spHlg.spacing = 6f;
+            spHlg.childControlWidth = true;
+            spHlg.childControlHeight = true;
+            spHlg.childForceExpandWidth = true;
 
             for (int i = 0; i < UiScalePresetsPct.Length; i++)
             {
                 int pct = UiScalePresetsPct[i];
-                float xMin = 22f + i * 114f;
-                var sBtn = CreateButton(body, $"{pct}%", new Color(0.14f, 0.24f, 0.34f), () =>
-                {
-                    _selectedUiScalePct = pct;
-                    ApplyUiScaleToAllCanvasScalers(_selectedUiScalePct / 100f);
-                    RefreshVisualState();
-                });
-                SetRect(sBtn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xMin, -234f), new Vector2(xMin + 106f, -200f));
+                var sBtn = CreateButton(scalePresetsRow.transform, $"{pct}%", new Color(0.14f, 0.24f, 0.34f), () => SetUiScalePct(pct));
                 _scaleButtonImages.Add(sBtn.GetComponent<Image>());
             }
 
             // 4. Graphics Quality
             var qualLbl = CreateText(body, "GRAPHICS QUALITY PRESET", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
-            SetRect(qualLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -264f), new Vector2(-22f, -242f));
+            SetRect(qualLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(22f, -326f), new Vector2(-22f, -304f));
 
             var prevQ = CreateButton(body, "<", new Color(0.16f, 0.28f, 0.40f), () => StepQuality(-1));
-            SetRect(prevQ.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, -302f), new Vector2(70f, -268f));
+            SetRect(prevQ.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, -362f), new Vector2(70f, -330f));
 
-            var qBox = CreatePanel(body, "QualityBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(78f, -302f), new Vector2(-78f, -268f), new Color(0.09f, 0.14f, 0.22f, 0.96f));
+            var qBox = CreatePanel(body, "QualityBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(78f, -362f), new Vector2(-78f, -330f), new Color(0.09f, 0.14f, 0.22f, 0.96f));
             _qualityValueText = CreateText(qBox.transform, "High", 14, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(_qualityValueText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             var nextQ = CreateButton(body, ">", new Color(0.16f, 0.28f, 0.40f), () => StepQuality(+1));
-            SetRect(nextQ.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-70f, -302f), new Vector2(-22f, -268f));
+            SetRect(nextQ.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-70f, -362f), new Vector2(-22f, -330f));
 
             _liveStatusText = CreateText(body, "", 12, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.68f, 0.84f, 0.94f));
             SetRect(_liveStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(22f, 10f), new Vector2(-22f, 38f));
+        }
+
+        public void SetUiScalePct(int pct)
+        {
+            _selectedUiScalePct = Mathf.Clamp(pct, Mathf.RoundToInt(MinUiScale * 100f), Mathf.RoundToInt(MaxUiScale * 100f));
+            ApplyUiScaleToAllCanvasScalers(_selectedUiScalePct / 100f);
+            RefreshVisualState();
+        }
+
+        public bool TryApplyCustomResolution(string rawWidth, string rawHeight, bool applyNow = false)
+        {
+            if (!int.TryParse((rawWidth ?? string.Empty).Trim(), out int w) ||
+                !int.TryParse((rawHeight ?? string.Empty).Trim(), out int h))
+            {
+                if (_liveStatusText != null)
+                    _liveStatusText.text = "Enter valid integer Width and Height (e.g. 3840 x 2000).";
+                return false;
+            }
+            int maxW = Math.Max(3840, GetMonitorWidth());
+            int maxH = Math.Max(2160, GetMonitorHeight());
+            int clampedW = Mathf.Clamp(w, 1024, maxW);
+            int clampedH = Mathf.Clamp(h, 600, maxH);
+            SelectOrInsertResolution(clampedW, clampedH);
+            if (applyNow)
+                ApplyAndSaveSelections();
+            else
+                RefreshVisualState();
+            return true;
         }
 
         private void BuildAudioTab(Transform body)
@@ -874,7 +977,7 @@ namespace TacSim.UI
                 int w = PlayerPrefs.GetInt(PrefWidth, Screen.width);
                 int h = PlayerPrefs.GetInt(PrefHeight, Screen.height);
                 SelectOrInsertResolution(w, h);
-                _selectedUiScalePct = Mathf.Clamp(PlayerPrefs.GetInt(PrefUiScalePct, 100), 85, 200);
+                _selectedUiScalePct = Mathf.Clamp(PlayerPrefs.GetInt(PrefUiScalePct, 100), 75, 200);
                 _selectedQualityIndex = PlayerPrefs.GetInt(PrefQuality, QualitySettings.GetQualityLevel());
             }
             else
@@ -991,8 +1094,21 @@ namespace TacSim.UI
                 if (_scaleButtonImages[i] != null)
                     _scaleButtonImages[i].color = (UiScalePresetsPct[i] == _selectedUiScalePct) ? activeCol : idleCol;
             }
+            var selRes = GetSelectedResolution();
             if (_resolutionValueText != null)
-                _resolutionValueText.text = GetSelectedResolution().Label;
+                _resolutionValueText.text = selRes.Label;
+            if (_customWidthInput != null && !_customWidthInput.isFocused)
+                _customWidthInput.SetTextWithoutNotify(selRes.Width.ToString());
+            if (_customHeightInput != null && !_customHeightInput.isFocused)
+                _customHeightInput.SetTextWithoutNotify(selRes.Height.ToString());
+            if (_uiScaleSlider != null)
+            {
+                _suppressScaleSliderCallback = true;
+                _uiScaleSlider.value = _selectedUiScalePct;
+                _suppressScaleSliderCallback = false;
+            }
+            if (_uiScaleReadoutText != null)
+                _uiScaleReadoutText.text = $"{_selectedUiScalePct}%";
             if (_qualityValueText != null)
             {
                 string[] names = QualitySettings.names;
@@ -1126,6 +1242,63 @@ namespace TacSim.UI
             var txt = CreateText(go.transform, label, 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
             return btn;
+        }
+
+        private InputField CreateNumericInputField(Transform parent, string placeholderText, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var go = new GameObject("Input_" + placeholderText, typeof(RectTransform), typeof(Image), typeof(InputField));
+            go.transform.SetParent(parent, false);
+            SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
+            var img = go.GetComponent<Image>();
+            TacSimUiTheme.ApplyInputChrome(img, new Color(0.08f, 0.13f, 0.21f, 0.98f));
+
+            var ph = CreateText(go.transform, placeholderText, 12, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.50f, 0.64f, 0.76f, 0.85f));
+            SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+
+            var txt = CreateText(go.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+
+            var input = go.GetComponent<InputField>();
+            input.targetGraphic = img;
+            input.placeholder = ph;
+            input.textComponent = txt;
+            input.contentType = InputField.ContentType.IntegerNumber;
+            input.characterLimit = 5;
+            return input;
+        }
+
+        private Slider CreateScaleSlider(Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var go = new GameObject("UiScaleSlider", typeof(RectTransform), typeof(Slider));
+            go.transform.SetParent(parent, false);
+            SetRect(go.GetComponent<RectTransform>(), anchorMin, anchorMax, offsetMin, offsetMax);
+
+            var bg = CreatePanel(go.transform, "TrackBg", new Vector2(0f, 0.30f), new Vector2(1f, 0.70f), Vector2.zero, Vector2.zero, new Color(0.08f, 0.14f, 0.22f, 0.96f));
+            var fillArea = new GameObject("FillArea", typeof(RectTransform));
+            fillArea.transform.SetParent(go.transform, false);
+            SetRect(fillArea.GetComponent<RectTransform>(), new Vector2(0f, 0.30f), new Vector2(1f, 0.70f), new Vector2(6f, 0f), new Vector2(-6f, 0f));
+
+            var fill = CreatePanel(fillArea.transform, "Fill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.22f, 0.76f, 0.94f, 0.95f));
+            TacSimUiTheme.ApplyPanelChrome(fill.GetComponent<Image>(), new Color(0.22f, 0.76f, 0.94f, 0.95f), TacSimUiTheme.ChromeKind.BarFill);
+
+            var handleArea = new GameObject("HandleSlideArea", typeof(RectTransform));
+            handleArea.transform.SetParent(go.transform, false);
+            SetRect(handleArea.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+
+            var handle = CreatePanel(handleArea.transform, "Handle", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(-9f, 0f), new Vector2(9f, 0f), new Color(0.76f, 0.95f, 1f, 1f));
+            var handleImg = handle.GetComponent<Image>();
+            TacSimUiTheme.ApplySlotChrome(handleImg, new Color(0.76f, 0.95f, 1f, 1f));
+
+            var slider = go.GetComponent<Slider>();
+            slider.direction = Slider.Direction.LeftToRight;
+            slider.minValue = Mathf.RoundToInt(MinUiScale * 100f);
+            slider.maxValue = Mathf.RoundToInt(MaxUiScale * 100f);
+            slider.wholeNumbers = true;
+            slider.fillRect = fill.GetComponent<RectTransform>();
+            slider.handleRect = handle.GetComponent<RectTransform>();
+            slider.targetGraphic = handleImg;
+            slider.value = _selectedUiScalePct;
+            return slider;
         }
 
         private static void SetRect(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax)

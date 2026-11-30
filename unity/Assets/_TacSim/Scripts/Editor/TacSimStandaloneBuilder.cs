@@ -234,6 +234,7 @@ namespace TacSim.Editor
         {
             UrpBootstrap.EnsureUrpAssigned();
             AssetPackImporter.EnsureIdaFaberHumanoidRigs();
+            AssetPackImporter.ConfigureSciFiUiSprites();
             var catalog = AssetPackImporter.PopulateOrRefreshCatalog();
 
             bool allowGraybox = string.Equals(

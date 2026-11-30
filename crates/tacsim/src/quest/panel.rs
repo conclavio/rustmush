@@ -993,6 +993,7 @@ mod tests {
                 accepted_at: 105,
                 settled_at: 110,
             },
+            extra_purchases: Vec::new(),
         };
         assert!(
             buy_proof
@@ -1024,6 +1025,7 @@ mod tests {
                 accepted_at: 105,
                 settled_at: 115,
             },
+            extra_sales: Vec::new(),
         };
         assert!(
             sell_proof

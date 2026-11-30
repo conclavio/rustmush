@@ -1540,48 +1540,51 @@ namespace TacSim.UI
 
         private void BuildPinnedTrackerCard(Transform hudRoot)
         {
-            // Docked cleanly below TacticalMinimap (`-232..-16`, `-320..-72`) on right edge
+            // Docked cleanly below TacticalMinimap (`-232..-16`, `-348..-112`) on right edge
             _trackerRoot = CreatePanel(
                 hudRoot,
                 "PinnedObjectiveTracker",
                 new Vector2(1f, 1f),
                 new Vector2(1f, 1f),
-                new Vector2(-232f, -478f),
-                new Vector2(-16f, -328f),
-                new Color(0.03f, 0.06f, 0.11f, 0.92f));
+                new Vector2(-232f, -530f),
+                new Vector2(-16f, -354f),
+                new Color(0.03f, 0.06f, 0.11f, 0.94f));
             _trackerRect = _trackerRoot.GetComponent<RectTransform>();
 
-            var hdrBar = CreatePanel(_trackerRoot.transform, "TrackerHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -24f), Vector2.zero, new Color(0.16f, 0.22f, 0.28f, 0.97f));
+            var hdrBar = CreatePanel(_trackerRoot.transform, "TrackerHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -28f), Vector2.zero, new Color(0.16f, 0.22f, 0.28f, 0.97f));
             _trackerHeaderText = CreateText(hdrBar.transform, "OBJECTIVE [J]", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.44f));
+            _trackerHeaderText.resizeTextForBestFit = true;
+            _trackerHeaderText.resizeTextMinSize = 8;
+            _trackerHeaderText.resizeTextMaxSize = 10;
             SetRect(_trackerHeaderText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-82f, 0f));
 
             _trackerCycleBtn = CreateSmallButton(hdrBar.transform, "▸", new Color(0.24f, 0.32f, 0.44f), () => CycleTrackedQuest(), out _);
-            SetRect(_trackerCycleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 2f), new Vector2(-56f, -2f));
+            SetRect(_trackerCycleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 3f), new Vector2(-56f, -3f));
             _trackerCycleBtn.gameObject.SetActive(false);
 
             var openBtn = CreateSmallButton(hdrBar.transform, "J", new Color(0.16f, 0.38f, 0.50f), () => SetOpen(true), out _);
-            SetRect(openBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-52f, 2f), new Vector2(-30f, -2f));
+            SetRect(openBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-52f, 3f), new Vector2(-30f, -3f));
 
             var colBtn = CreateSmallButton(hdrBar.transform, "—", new Color(0.16f, 0.26f, 0.38f), ToggleTrackerCollapsed, out _trackerCollapseLbl);
-            SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 2f), new Vector2(-4f, -2f));
+            SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-26f, 3f), new Vector2(-4f, -3f));
 
-            _trackerBody = CreatePanel(_trackerRoot.transform, "TrackerBody", Vector2.zero, Vector2.one, new Vector2(0f, 0f), new Vector2(0f, -24f), Color.clear);
+            _trackerBody = CreatePanel(_trackerRoot.transform, "TrackerBody", Vector2.zero, Vector2.one, new Vector2(0f, 0f), new Vector2(0f, -28f), Color.clear);
             _trackerDetailText = CreateText(_trackerBody.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.95f, 1f));
             _trackerDetailText.supportRichText = true;
             _trackerDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _trackerDetailText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_trackerDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 26f), new Vector2(-8f, -6f));
+            SetRect(_trackerDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 28f), new Vector2(-10f, -6f));
 
             _trackerActionBtn = CreateSmallButton(_trackerBody.transform, "DIALOG", new Color(0.56f, 0.40f, 0.12f), TriggerTrackerQuickAction, out _trackerActionLbl);
-            SetRect(_trackerActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(6f, 4f), new Vector2(102f, 22f));
+            SetRect(_trackerActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(6f, 5f), new Vector2(102f, 24f));
             _trackerActionBtn.gameObject.SetActive(false);
 
             _trackerNavBtn = CreateSmallButton(_trackerBody.transform, "NAV", new Color(0.62f, 0.46f, 0.10f), () => TriggerTrackerWayfinder(), out _);
-            SetRect(_trackerNavBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(106f, 4f), new Vector2(148f, 22f));
+            SetRect(_trackerNavBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(106f, 5f), new Vector2(148f, 24f));
             _trackerNavBtn.gameObject.SetActive(false);
 
             var unpinBtn = CreateSmallButton(_trackerBody.transform, "UNPIN", new Color(0.36f, 0.16f, 0.18f), ClearPinnedObjective, out _);
-            SetRect(unpinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-62f, 4f), new Vector2(-6f, 22f));
+            SetRect(unpinBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-62f, 5f), new Vector2(-6f, 24f));
 
             _trackerRoot.SetActive(false);
         }
@@ -3201,7 +3204,7 @@ namespace TacSim.UI
             if (_trackerBody != null) _trackerBody.SetActive(!_trackerCollapsed);
             if (_trackerCollapseLbl != null) _trackerCollapseLbl.text = _trackerCollapsed ? "+" : "—";
             if (_trackerRect != null)
-                _trackerRect.offsetMin = new Vector2(-232f, _trackerCollapsed ? -352f : -478f);
+                _trackerRect.offsetMin = new Vector2(-232f, _trackerCollapsed ? -382f : -530f);
         }
 
         public void SyncTrackerVisibility(TacSimActiveStage stage, bool rightCornerBusy)
