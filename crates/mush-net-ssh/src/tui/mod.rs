@@ -18,6 +18,7 @@
 //! room's one-letter exits are keys (D-I-19).
 //!
 
+pub mod action_bar;
 pub mod app;
 mod backend;
 mod cockpit_text;

@@ -7933,4 +7933,57 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
     expect(voyEntry?.insert).toBe("+ship/orders");
   });
+
+  it("Wave 191: Unified WoW-style context-swapping bottom numbered action bar across Station Walk, Ship Deck, Space Helm, and Surface Rig", async () => {
+    const app = new GameApp();
+    app.tacsim.observePortTrade({ enabled: true, venue: "ceres" });
+    app.tacsim.ambient.atlasPack = "neighborhood.ceres_freeport";
+    app.tacsim.ambient.port = "ceres";
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.serverStationRoomEntry = "room.c04_concourse";
+    app.tacsim.physicalLocationKey = "room.c04_concourse";
+    const cmds: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    // 1. Station Walk stance badge + numbered slots [1]..[N]
+    const walkBar = screen.getByRole("toolbar", { name: "unified context action bar" });
+    expect(walkBar.getAttribute("data-context")).toBe("station-walk");
+    expect(walkBar.textContent).toContain("Station Walk");
+    const firstWalkSlot = walkBar.querySelector('button[data-slot="1"]') as HTMLButtonElement;
+    expect(firstWalkSlot).toBeTruthy();
+
+    // 2. Boarding ship swaps stance badge seamlessly to Ship Deck
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.ambient.docked = true;
+    app.tacsim.ambient.port = "ceres";
+    await tick();
+    expect(walkBar.getAttribute("data-context")).toBe("ship-deck");
+    expect(walkBar.textContent).toContain("Ship Deck");
+
+    // 3. Seating at Bridge Helm swaps stance badge seamlessly to Space Helm + pressing digit '1' triggers slot 1
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.selectedDestination = "stickney";
+    await tick();
+    expect(walkBar.getAttribute("data-context")).toBe("space-helm");
+    expect(walkBar.textContent).toContain("Space Helm");
+    const helmSlot1 = walkBar.querySelector('button[data-slot="1"]') as HTMLButtonElement;
+    expect(helmSlot1.textContent).toContain("Plan Stickney Yards");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
+    await tick();
+    expect(cmds).toContain("+ship/plan stickney");
+    deck.unmount();
+
+    // 4. Quarry screen displays matching Surface Rig bottom action bar (`[1]`–`[8]`)
+    const quarry = render(QuarryScreen, { props: { app } });
+    await tick();
+    const rigBar = screen.getByRole("toolbar", { name: "surface rig action bar" });
+    expect(rigBar.getAttribute("data-context")).toBe("surface-rig");
+    expect(rigBar.textContent).toContain("Surface Rig");
+    expect(rigBar.querySelectorAll("button[data-slot]").length).toBe(8);
+    quarry.unmount();
+  });
 });

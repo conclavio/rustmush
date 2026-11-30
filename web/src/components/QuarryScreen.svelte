@@ -29,6 +29,7 @@
     normalizeGoodSlug,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
+  import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
 
   let { app }: { app: GameApp } = $props();
 
@@ -278,6 +279,91 @@
     app.refreshQuarry();
   }
 
+  // Wave 191: Unified WoW-style bottom Surface Rig numbered action bar (`[1]`–`[8]`, click-to-prefill)
+  const quarryActionSlots = $derived.by((): ContextActionSlot[] => {
+    const rig = q.selectedRig ?? 1;
+    const retDest = questReturnDest;
+    const canReturn = Boolean(retDest && questMiningHoldState !== "recover");
+    return [
+      {
+        id: "rig.scan",
+        label: "Scan Site",
+        title: rigPrefill(rig, "scan go"),
+        tone: questMining && !questMining.scanDone ? "quest" : "default",
+        onTrigger: () => prefill(rigPrefill(rig, "scan go")),
+      },
+      {
+        id: "rig.sound",
+        label: "Sound Pocket",
+        title: rigPrefill(rig, "sound go"),
+        tone: questMining && questMining.scanDone && !questMining.soundDone ? "quest" : "default",
+        onTrigger: () => prefill(rigPrefill(rig, "sound go")),
+      },
+      {
+        id: "rig.mine",
+        label: "Core / Drill",
+        title: rigPrefill(rig, "mine go"),
+        tone:
+          questMining && questMining.scanDone && questMining.soundDone && !questMining.mineDone
+            ? "quest"
+            : "ready",
+        onTrigger: () => prefill(rigPrefill(rig, "mine go")),
+      },
+      {
+        id: "rig.claim",
+        label: "Stake Claim",
+        title: "+claim/stake",
+        onTrigger: () => prefill("+claim/stake"),
+      },
+      {
+        id: "rig.unload",
+        label: "Unload Hopper",
+        title: rigPrefill(rig, "unload"),
+        onTrigger: () => prefill(rigPrefill(rig, "unload")),
+      },
+      {
+        id: "rig.recover",
+        label: "Ramp Recover",
+        title: rigPrefill(rig, "recover go"),
+        tone: questMiningHoldState === "recover" ? "recover" : "default",
+        onTrigger: () => prefill(rigPrefill(rig, "recover go")),
+      },
+      canReturn && retDest
+        ? {
+            id: "rig.return",
+            label: `Sail → ${retDest.portLabel}`,
+            title: `+ship/plan ${retDest.portId}`,
+            tone: "ready",
+            onTrigger: () => prefill(`+ship/plan ${retDest.portId}`),
+          }
+        : q.mode === "ground"
+          ? {
+              id: "rig.site",
+              label: "Site Map",
+              title: "Switch to surface site map",
+              onTrigger: () => {
+                app.quarry.mode = "site";
+                app.refreshQuarry();
+              },
+            }
+          : {
+              id: "rig.ground",
+              label: "Planet Map",
+              title: "Switch to planetary ground chart",
+              onTrigger: () => {
+                app.quarry.mode = "ground";
+                app.refreshQuarry();
+              },
+            },
+      {
+        id: "rig.exit",
+        label: "Exit Bay",
+        title: "+tv/bay out",
+        onTrigger: () => prefill("+tv/bay out"),
+      },
+    ];
+  });
+
   /** The paint clock (ms): ticks each second while one of the viewer's rigs has a leg. */
   let now = $state(Date.now());
   $effect(() => {
@@ -326,6 +412,7 @@
   }
 </script>
 
+<div class="quarry-shell">
 <div class="quarry">
   <div class="rigs">
     <h3>rigs</h3>
@@ -739,13 +826,27 @@
     {/if}
   </div>
 </div>
+<ContextActionBar
+  context="Surface Rig"
+  slots={quarryActionSlots}
+  ariaLabel="surface rig action bar"
+  compact={true}
+/>
+</div>
 
 <style>
+  .quarry-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
   .quarry {
     display: flex;
     gap: 0.75rem;
     padding: 0.5rem 0.75rem;
-    height: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
     box-sizing: border-box;
     overflow: auto;
   }
