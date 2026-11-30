@@ -200,12 +200,23 @@ namespace TacSim.UI
         private string _surfReturnPortId = string.Empty;
         private static readonly string[] SurfaceFamilyNames = { "volatiles", "metals", "strategic", "carbon" };
 
-        // Diegetic OOC Simulator Selector Console Modal (`room.simulator_lobby`)
+        // Diegetic OOC Simulator & Onboard Ship Engineering Simulator Modal (`room.simulator_lobby` / `interior:engineering`)
         private GameObject _arenaLobbyModal;
+        private Text _arenaLobbyTitleText;
+        private Text _arenaLobbyRelayText;
         private Text _arenaLobbySummaryText;
         private Text _arenaLobbyChassisSpecText;
         private Text _arenaLobbyLiveRosterText;
+        private Text _arenaLobbyTournamentText;
         private Text _arenaLobbyReplayHintText;
+        private GameObject _arenaLobbyReplayBox;
+        private Button _arenaLobbyStartBtn;
+        private Text _arenaLobbyStartBtnLabel;
+        private GameObject _arenaLobbyWalkRedBtn;
+        private GameObject _arenaLobbyWalkBlueBtn;
+        private GameObject _arenaLobbyBoardBtn;
+        private GameObject _arenaLobbyRangeBtn;
+        private GameObject _arenaLobbyReturnIcBtn;
         private readonly List<Image> _teamBtnImages = new List<Image>();
         private readonly List<Image> _unitBtnImages = new List<Image>();
         private readonly List<Image> _aiFillBtnImages = new List<Image>();
@@ -1669,16 +1680,35 @@ namespace TacSim.UI
         private void BuildArenaLobbyModal(Transform parent)
         {
             _recentReplayPills.Clear();
-            _arenaLobbyModal = CreatePanel(parent, "OocArenaLobbyModal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-460f, -336f), new Vector2(460f, 336f), new Color(0.04f, 0.07f, 0.12f, 0.99f));
+            _arenaLobbyModal = CreatePanel(parent, "OocArenaLobbyModal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-470f, -388f), new Vector2(470f, 388f), new Color(0.04f, 0.07f, 0.12f, 0.99f));
 
-            var hdr = CreateTxt(_arenaLobbyModal.transform, "OOC SIMULATOR SELECTOR CONSOLE — RED vs BLUE", 20, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.58f, 0.48f));
-            SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -46f), new Vector2(-130f, -8f));
+            _arenaLobbyTitleText = CreateTxt(_arenaLobbyModal.transform, "OOC SIMULATOR SELECTOR CONSOLE — RED vs BLUE", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.58f, 0.48f));
+            SetRect(_arenaLobbyTitleText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -40f), new Vector2(-130f, -6f));
+
+            _arenaLobbyRelayText = CreateTxt(_arenaLobbyModal.transform, "Hull-isolated combat simulation & Co-op Async Tournaments", 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.64f, 0.86f, 0.96f));
+            _arenaLobbyRelayText.supportRichText = true;
+            SetRect(_arenaLobbyRelayText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -58f), new Vector2(-130f, -38f));
 
             var closeBtn = CreateBtn(_arenaLobbyModal.transform, "CLOSE [ESC]", new Color(0.42f, 0.16f, 0.18f), () => _arenaLobbyModal.SetActive(false));
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-120f, -44f), new Vector2(-16f, -10f));
 
+            // Row 0 (Wave 196): 1-Click Async Sim Tournament Drills (works instantly from Engineering while in transit!)
+            var drillRow = CreateRow(_arenaLobbyModal.transform, "AsyncTournamentDrillsRow", -102f, -64f);
+            CreateBtn(drillRow, "DRILL: GUNNERY (1v3)", new Color(0.16f, 0.46f, 0.56f), () => LaunchTournamentDrill("gunnery"));
+            CreateBtn(drillRow, "DRILL: GAUNTLET (1v2)", new Color(0.20f, 0.42f, 0.58f), () => LaunchTournamentDrill("gauntlet"));
+            CreateBtn(drillRow, "DRILL: HOLD FORD (2v2)", new Color(0.42f, 0.34f, 0.14f), () => LaunchTournamentDrill("ford_hold"));
+            CreateBtn(drillRow, "DRILL: BIPED DUEL (1v1)", new Color(0.28f, 0.44f, 0.28f), () => LaunchTournamentDrill("biped_duel"));
+            CreateBtn(drillRow, "LEADERBOARD", new Color(0.24f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke("sim tournament"));
+
+            // Async Tournament Leaderboard Strip
+            var tourBox = CreatePanel(_arenaLobbyModal.transform, "AsyncTournamentBoardBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -158f), new Vector2(-20f, -108f), new Color(0.05f, 0.09f, 0.14f, 0.96f));
+            CreatePanel(tourBox.transform, "TourAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(1.0f, 0.76f, 0.24f, 0.95f));
+            _arenaLobbyTournamentText = CreateTxt(tourBox.transform, "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Launch any standardized drill above — deterministic ledger digests rank across all vessels.", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.94f, 1f));
+            _arenaLobbyTournamentText.supportRichText = true;
+            SetRect(_arenaLobbyTournamentText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+
             // Row 1: Claim Team Slot (`SIM TEAM red|blue`)
-            var teamRow = CreateRow(_arenaLobbyModal.transform, "TeamRow", -98f, -54f);
+            var teamRow = CreateRow(_arenaLobbyModal.transform, "TeamRow", -204f, -164f);
             var redBtn = CreateBtn(teamRow, "CLAIM RED TEAM SLOT (SIM TEAM RED)", new Color(0.68f, 0.18f, 0.18f), () =>
             {
                 if (_arena != null) _arena.SelectedLobbyTeam = "red";
@@ -1695,7 +1725,7 @@ namespace TacSim.UI
             _teamBtnImages.Add(blueBtn.GetComponent<Image>());
 
             // Row 2: Select Unit Chassis (`SIM UNIT <type>`)
-            var unitRow = CreateRow(_arenaLobbyModal.transform, "UnitRow", -148f, -104f);
+            var unitRow = CreateRow(_arenaLobbyModal.transform, "UnitRow", -252f, -210f);
             (string id, string label)[] units =
             {
                 ("line_tank", "Line Tank"),
@@ -1718,14 +1748,14 @@ namespace TacSim.UI
             }
 
             // Chassis Tactical Dossier Strip (authentic specs from crates/tacsim/content/units/*.json)
-            var specCard = CreatePanel(_arenaLobbyModal.transform, "LobbyChassisSpecCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -196f), new Vector2(-20f, -154f), new Color(0.05f, 0.10f, 0.16f, 0.96f));
+            var specCard = CreatePanel(_arenaLobbyModal.transform, "LobbyChassisSpecCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -298f), new Vector2(-20f, -258f), new Color(0.05f, 0.10f, 0.16f, 0.96f));
             CreatePanel(specCard.transform, "SpecAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.32f, 0.88f, 1.0f, 0.95f));
             _arenaLobbyChassisSpecText = CreateTxt(specCard.transform, ResolveChassisTacticalSpecs("line_tank"), 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.94f, 1f));
             _arenaLobbyChassisSpecText.supportRichText = true;
             SetRect(_arenaLobbyChassisSpecText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-10f, -2f));
 
             // Row 3: AI Wingman Fill (`SIM AI <n>`)
-            var aiRow = CreateRow(_arenaLobbyModal.transform, "AiFillRow", -248f, -204f);
+            var aiRow = CreateRow(_arenaLobbyModal.transform, "AiFillRow", -346f, -304f);
             (int count, string label)[] aiFills =
             {
                 (1, "SIM AI 1 (1v1)"),
@@ -1746,7 +1776,7 @@ namespace TacSim.UI
             }
 
             // Row 4: Match Rule (`SIM MODE skirmish|hold`)
-            var modeRow = CreateRow(_arenaLobbyModal.transform, "ModeRow", -298f, -254f);
+            var modeRow = CreateRow(_arenaLobbyModal.transform, "ModeRow", -392f, -352f);
             (string mode, string label)[] modes =
             {
                 ("skirmish", "SIM MODE SKIRMISH (ELIMINATION)"),
@@ -1765,61 +1795,73 @@ namespace TacSim.UI
             }
 
             // Row 4b: 1-Click Quick Match Presets (emits exact verified `sim ai <n>` + `sim mode <mode>` sequence)
-            var quickRow = CreateRow(_arenaLobbyModal.transform, "LobbyQuickPresetsRow", -340f, -304f);
+            var quickRow = CreateRow(_arenaLobbyModal.transform, "LobbyQuickPresetsRow", -432f, -398f);
             CreateBtn(quickRow, "QUICK: 1v1 DUEL", new Color(0.22f, 0.34f, 0.46f), () => ApplyLobbyQuickPreset(1, "skirmish"));
             CreateBtn(quickRow, "QUICK: 4v4 SKIRMISH", new Color(0.24f, 0.40f, 0.38f), () => ApplyLobbyQuickPreset(4, "skirmish"));
             CreateBtn(quickRow, "QUICK: 6v6 HOLD ZONE", new Color(0.46f, 0.32f, 0.14f), () => ApplyLobbyQuickPreset(6, "hold"));
 
-            // Live Centre Status, Ready Checklist & Claimed Slots Readout
+            // Live Centre / Bay Status, Ready Checklist & Claimed Slots Readout
             _arenaLobbySummaryText = CreateTxt(_arenaLobbyModal.transform, "", 12, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.86f, 0.94f, 1f));
             _arenaLobbySummaryText.supportRichText = true;
-            SetRect(_arenaLobbySummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -384f), new Vector2(-20f, -346f));
+            SetRect(_arenaLobbySummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -474f), new Vector2(-20f, -438f));
 
             _arenaLobbyLiveRosterText = CreateTxt(_arenaLobbyModal.transform, DefaultLobbyRosterHint, 12, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.68f, 0.90f, 0.84f));
             _arenaLobbyLiveRosterText.supportRichText = true;
-            SetRect(_arenaLobbyLiveRosterText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -434f), new Vector2(-20f, -386f));
+            SetRect(_arenaLobbyLiveRosterText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -520f), new Vector2(-20f, -476f));
 
-            // Row 5: Start Boarding & Enter Pod Bays
-            var startRow = CreateRow(_arenaLobbyModal.transform, "SimStartAndBayRow", -488f, -440f);
-            CreateBtn(startRow, "OPEN PODS (SIM START)", new Color(0.16f, 0.54f, 0.36f), () =>
-                OnCommandRequested?.Invoke("sim start"));
-            CreateBtn(startRow, "WALK TO RED BAY", new Color(0.56f, 0.18f, 0.20f), () =>
+            // Row 5: Start Boarding & Enter Pod Bays (adapts cleanly for Onboard Ship Engineering vs OOC Centre)
+            var startRow = CreateRow(_arenaLobbyModal.transform, "SimStartAndBayRow", -572f, -526f);
+            _arenaLobbyStartBtn = CreateBtn(startRow, "OPEN PODS (SIM START)", new Color(0.16f, 0.54f, 0.36f), () =>
+            {
+                if (_arena != null && _arena.IsShipSimBay)
+                    _arenaLobbyModal.SetActive(false);
+                OnCommandRequested?.Invoke("sim start");
+            });
+            _arenaLobbyStartBtnLabel = _arenaLobbyStartBtn.GetComponentInChildren<Text>();
+            _arenaLobbyRangeBtn = CreateBtn(startRow, "TARGET RANGE (3 TARGETS)", new Color(0.48f, 0.36f, 0.14f), () =>
+            {
+                _arenaLobbyModal.SetActive(false);
+                OnCommandRequested?.Invoke("sim range 3");
+                OnCommandRequested?.Invoke("sim start");
+            }).gameObject;
+            _arenaLobbyRangeBtn.SetActive(false);
+            _arenaLobbyWalkRedBtn = CreateBtn(startRow, "WALK TO RED BAY", new Color(0.56f, 0.18f, 0.20f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("red");
-            });
-            CreateBtn(startRow, "WALK TO BLUE BAY", new Color(0.16f, 0.38f, 0.68f), () =>
+            }).gameObject;
+            _arenaLobbyWalkBlueBtn = CreateBtn(startRow, "WALK TO BLUE BAY", new Color(0.16f, 0.38f, 0.68f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("blue");
-            });
-            CreateBtn(startRow, "BOARD POD (BOARD)", new Color(0.52f, 0.34f, 0.12f), () =>
+            }).gameObject;
+            _arenaLobbyBoardBtn = CreateBtn(startRow, "BOARD POD (BOARD)", new Color(0.52f, 0.34f, 0.12f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("board");
-            });
+            }).gameObject;
 
-            // Row 6: Centre Management, Match History & Return IC
-            var mgmtRow = CreateRow(_arenaLobbyModal.transform, "SimMgmtRow", -540f, -496f);
+            // Row 6: Centre / Bay Management, Match History & Return IC
+            var mgmtRow = CreateRow(_arenaLobbyModal.transform, "SimMgmtRow", -622f, -578f);
             CreateBtn(mgmtRow, "SIM STATUS", new Color(0.16f, 0.28f, 0.40f), () => OnCommandRequested?.Invoke("sim status"));
             CreateBtn(mgmtRow, "MATCH HISTORY", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
             CreateBtn(mgmtRow, "SIM LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
             CreateBtn(mgmtRow, "SIM ABORT", new Color(0.46f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("sim abort"));
-            CreateBtn(mgmtRow, "RETURN TO IC PORT (+ic)", new Color(0.16f, 0.40f, 0.36f), () =>
+            _arenaLobbyReturnIcBtn = CreateBtn(mgmtRow, "RETURN TO IC PORT (+ic)", new Color(0.16f, 0.40f, 0.36f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("+ic");
-            });
+            }).gameObject;
 
             // Row 7: Pooled Quick-Launch 3D Match Replay Pills (populated from authoritative `SIM HISTORY` lines)
-            var replayBox = CreatePanel(_arenaLobbyModal.transform, "LobbyRecentReplaysBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -600f), new Vector2(-20f, -548f), new Color(0.05f, 0.08f, 0.13f, 0.94f));
-            var rLbl = CreateTxt(replayBox.transform, "RECENT 3D REPLAYS:", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1.0f, 0.80f, 0.36f));
+            _arenaLobbyReplayBox = CreatePanel(_arenaLobbyModal.transform, "LobbyRecentReplaysBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -682f), new Vector2(-20f, -630f), new Color(0.05f, 0.08f, 0.13f, 0.94f));
+            var rLbl = CreateTxt(_arenaLobbyReplayBox.transform, "RECENT 3D REPLAYS:", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1.0f, 0.80f, 0.36f));
             SetRect(rLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(10f, 4f), new Vector2(148f, -4f));
 
-            _arenaLobbyReplayHintText = CreateTxt(replayBox.transform, "Click MATCH HISTORY above to load clickable 3D Replay Theater buttons.", 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.64f, 0.78f, 0.88f));
+            _arenaLobbyReplayHintText = CreateTxt(_arenaLobbyReplayBox.transform, "Click MATCH HISTORY above to load clickable 3D Replay Theater buttons.", 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.64f, 0.78f, 0.88f));
             SetRect(_arenaLobbyReplayHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(154f, 4f), new Vector2(-10f, -4f));
 
-            var replayBtnsRow = CreatePanel(replayBox.transform, "RecentReplayPillsRow", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(154f, 7f), new Vector2(-10f, -7f), Color.clear);
+            var replayBtnsRow = CreatePanel(_arenaLobbyReplayBox.transform, "RecentReplayPillsRow", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(154f, 7f), new Vector2(-10f, -7f), Color.clear);
             var rpHlg = replayBtnsRow.AddComponent<HorizontalLayoutGroup>();
             rpHlg.spacing = 6f;
             rpHlg.childControlWidth = true;
@@ -1841,6 +1883,19 @@ namespace TacSim.UI
 
             _arenaLobbyModal.SetActive(false);
         }
+
+        private void LaunchTournamentDrill(string drillSlug)
+        {
+            if (string.IsNullOrWhiteSpace(drillSlug)) return;
+            if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
+            OnCommandRequested?.Invoke($"sim drill {drillSlug}");
+        }
+
+        public bool IsArenaLobbyModalOpen => _arenaLobbyModal != null && _arenaLobbyModal.activeSelf;
+        public string LobbyTitleSnapshot => _arenaLobbyTitleText != null ? _arenaLobbyTitleText.text : string.Empty;
+        public string LobbyRelaySnapshot => _arenaLobbyRelayText != null ? _arenaLobbyRelayText.text : string.Empty;
+        public string LobbyTournamentSnapshot => _arenaLobbyTournamentText != null ? _arenaLobbyTournamentText.text : string.Empty;
+        public void LaunchTournamentDrillForTests(string drillSlug) => LaunchTournamentDrill(drillSlug);
 
         public string LobbyChassisSpecSnapshot => _arenaLobbyChassisSpecText != null ? _arenaLobbyChassisSpecText.text : string.Empty;
         public string LobbySummarySnapshot => _arenaLobbySummaryText != null ? _arenaLobbySummaryText.text : string.Empty;
@@ -1984,6 +2039,79 @@ namespace TacSim.UI
         public void RefreshLobbySelectionHighlights()
         {
             if (_arena == null) return;
+            bool shipBay = _arena.IsShipSimBay;
+            if (_arenaLobbyTitleText != null)
+            {
+                if (shipBay)
+                {
+                    string rig = !string.IsNullOrWhiteSpace(_arena.ShipSimRigName) ? _arena.ShipSimRigName.ToUpperInvariant() : "ONBOARD ENGINEERING SIMULATOR";
+                    string hull = !string.IsNullOrWhiteSpace(_arena.ShipSimHullName) ? $" — {_arena.ShipSimHullName.ToUpperInvariant()}" : string.Empty;
+                    _arenaLobbyTitleText.text = $"{rig}{hull}";
+                    _arenaLobbyTitleText.color = new Color(0.45f, 0.90f, 1.0f);
+                }
+                else
+                {
+                    _arenaLobbyTitleText.text = "OOC SIMULATOR SELECTOR CONSOLE — RED vs BLUE";
+                    _arenaLobbyTitleText.color = new Color(1f, 0.58f, 0.48f);
+                }
+            }
+            if (_arenaLobbyRelayText != null)
+            {
+                if (shipBay)
+                {
+                    string relay = !string.IsNullOrWhiteSpace(_arena.ShipSimRelaySummary)
+                        ? _arena.ShipSimRelaySummary
+                        : (_arena.ShipSimRelayDelaySeconds > 0
+                            ? $"Under way — ~{_arena.ShipSimRelayDelaySeconds} IC s one-way light delay; pods run hull-isolated, tournament digests sync async."
+                            : "Docked — local hull LAN (0 IC s relay to port).");
+                    _arenaLobbyRelayText.text = $"<color=#77EECC>HULL-ISOLATED BAY ({_arena.ShipSimMaxPods} PODS · MAX {_arena.ShipSimMaxAi}v{_arena.ShipSimMaxAi} AI):</color> {MushProtocol.EscapeUnityRichText(relay)}";
+                }
+                else
+                {
+                    _arenaLobbyRelayText.text = "OOC Simulator Centre terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
+                }
+            }
+            if (_arenaLobbyStartBtnLabel != null)
+                _arenaLobbyStartBtnLabel.text = shipBay ? "JACK IN & LAUNCH (SIM START)" : "OPEN PODS (SIM START)";
+            if (_arenaLobbyRangeBtn != null) _arenaLobbyRangeBtn.SetActive(shipBay);
+            if (_arenaLobbyWalkRedBtn != null) _arenaLobbyWalkRedBtn.SetActive(!shipBay);
+            if (_arenaLobbyWalkBlueBtn != null) _arenaLobbyWalkBlueBtn.SetActive(!shipBay);
+            if (_arenaLobbyBoardBtn != null) _arenaLobbyBoardBtn.SetActive(!shipBay);
+            if (_arenaLobbyReturnIcBtn != null) _arenaLobbyReturnIcBtn.SetActive(!shipBay);
+            if (_arenaLobbyReplayBox != null) _arenaLobbyReplayBox.SetActive(!shipBay);
+
+            if (_arenaLobbyTournamentText != null)
+            {
+                if (_arena.TournamentDrills != null && _arena.TournamentDrills.Count > 0)
+                {
+                    var sb = new System.Text.StringBuilder(256);
+                    sb.Append("<color=#FFCC55><b>CO-OP ASYNC TOURNAMENT LEADERS:</b></color> ");
+                    for (int i = 0; i < _arena.TournamentDrills.Count; i++)
+                    {
+                        var d = _arena.TournamentDrills[i];
+                        if (i > 0) sb.Append("  |  ");
+                        string dSlug = MushProtocol.EscapeUnityRichText((d.Id ?? string.Empty).ToUpperInvariant());
+                        if (d.Leaderboard != null && d.Leaderboard.Count > 0)
+                        {
+                            var top = d.Leaderboard[0];
+                            string pName = MushProtocol.EscapeUnityRichText(top.PilotName ?? string.Empty);
+                            sb.Append($"<b>{dSlug}</b>: {pName} <color=#77FFAA>{top.Score}</color>");
+                        }
+                        else
+                        {
+                            sb.Append($"<b>{dSlug}</b>: <color=#88AABB>open</color>");
+                        }
+                        if (d.MyBestScore > 0)
+                            sb.Append($" <color=#FFE066>(You #{d.MyBestRank}: {d.MyBestScore})</color>");
+                    }
+                    _arenaLobbyTournamentText.text = sb.ToString();
+                }
+                else
+                {
+                    _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Click any drill button above to launch a deterministic solo run — verified ledger digests rank across all ships.";
+                }
+            }
+
             int teamIdx = _arena.SelectedLobbyTeam.StartsWith("b", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             if (_teamBtnImages.Count >= 2)
             {
@@ -2009,14 +2137,18 @@ namespace TacSim.UI
             {
                 string tColor = teamIdx == 0 ? "#FF6655" : "#55AAFF";
                 string mState = string.IsNullOrEmpty(_arena.LiveLobbyMatchState) ? "IDLE" : _arena.LiveLobbyMatchState.ToUpperInvariant();
-                int sideN = Mathf.Clamp(_arena.SelectedLobbyAiCount, 1, 6);
+                int maxCap = shipBay ? Mathf.Max(1, _arena.ShipSimMaxAi) : 6;
+                int sideN = Mathf.Clamp(_arena.SelectedLobbyAiCount, 1, maxCap);
                 string nextStep = string.Equals(mState, "BOARDING", StringComparison.OrdinalIgnoreCase)
                     ? "<color=#66FFAA>WALK TO BAY & BOARD POD</color>"
                     : (string.Equals(mState, "RUNNING", StringComparison.OrdinalIgnoreCase)
                         ? "<color=#FFCC55>MATCH IN PROGRESS</color>"
-                        : "<color=#88EEFF>CLICK OPEN PODS (SIM START)</color>");
+                        : (shipBay
+                            ? "<color=#88EEFF>CLICK A DRILL OR JACK IN (SIM START)</color>"
+                            : "<color=#88EEFF>CLICK OPEN PODS (SIM START)</color>"));
+                string prefix = shipBay ? "BAY" : "CENTRE";
                 _arenaLobbySummaryText.text =
-                    $"CENTRE: <b>{MushProtocol.EscapeUnityRichText(mState)}</b>   |   CHECKLIST: " +
+                    $"{prefix}: <b>{MushProtocol.EscapeUnityRichText(mState)}</b>   |   CHECKLIST: " +
                     $"<color={tColor}><b>{MushProtocol.EscapeUnityRichText(_arena.SelectedLobbyTeam.ToUpperInvariant())}</b></color> · " +
                     $"<b>{MushProtocol.EscapeUnityRichText(_arena.SelectedLobbyUnit.ToUpperInvariant())}</b> · " +
                     $"<b>{sideN}v{sideN} {MushProtocol.EscapeUnityRichText(_arena.SelectedLobbyMode.ToUpperInvariant())}</b>  ->  {nextStep}";
@@ -2026,7 +2158,9 @@ namespace TacSim.UI
             {
                 _arenaLobbyLiveRosterText.text = !string.IsNullOrEmpty(_arena.LiveLobbySlotSummary)
                     ? _arena.LiveLobbySlotSummary
-                    : DefaultLobbyRosterHint;
+                    : (shipBay
+                        ? "Engineering pods clear — train solo against AI, run an Async Tournament drill, or invite shipmates standing in Engineering."
+                        : DefaultLobbyRosterHint);
             }
 
             RefreshRecentReplayPills();

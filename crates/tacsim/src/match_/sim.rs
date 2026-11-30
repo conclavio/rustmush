@@ -126,14 +126,20 @@ pub enum Selector {
     /// [`crate::match_::lobby::mind`]. `SIM AI MIND` is [`Selector::Ai`]'s,
     /// read before its number.
     Mind,
+    /// **`SIM TOURNAMENT [<drill>]`** (Wave 196): Co-op Async Sim Tournament drills,
+    /// personal bests and verified digest leaderboards.
+    Tournament,
+    /// **`SIM DRILL <id>`** (Wave 196): launch a standardized Async Sim Tournament
+    /// drill inside your ship's Engineering simulator bay.
+    Drill,
 }
 
 impl Selector {
-    /// The fourteen words, in help order (16b cut V.2 added `history`, ninth;
+    /// The sixteen words, in help order (16b cut V.2 added `history`, ninth;
     /// 16b cut V.3 `report`, tenth; 16b cut I.1 `replay`, eleventh; 16b cut O.1
     /// `mode`, twelfth; 16b cut O.3 `range`, thirteenth; 17b cut M5.1 `mind`,
-    /// fourteenth).
-    pub const ALL: [(Selector, &'static str); 14] = [
+    /// fourteenth; Wave 196 `tournament` and `drill`, fifteenth and sixteenth).
+    pub const ALL: [(Selector, &'static str); 16] = [
         (Selector::PartyId, "team"),
         (Selector::Leave, "leave"),
         (Selector::Start, "start"),
@@ -148,6 +154,8 @@ impl Selector {
         (Selector::Mode, "mode"),
         (Selector::Range, "range"),
         (Selector::Mind, "mind"),
+        (Selector::Tournament, "tournament"),
+        (Selector::Drill, "drill"),
     ];
 
     /// One word, however it was spelled.
@@ -207,7 +215,15 @@ pub fn sim_command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                          SIM REPORT [match] | SIM REPLAY <match> [<m:ss> | next | prev] \
                          [<callsign>] | SIM MODE [skirmish|hold] | SIM RANGE [<n>] | \
                          SIM MIND [<mind> [PROFILE <p>, …] | none] | \
-                         SIM AI MIND [[red|blue] <mind> [PROFILE <p>] | none]";
+                         SIM AI MIND [[red|blue] <mind> [PROFILE <p>] | none] | \
+                         SIM TOURNAMENT [<drill>] | SIM DRILL <drill>";
+    // Wave 196: ships carry their own hull-isolated simulator bay in Engineering.
+    if crate::match_::ship_sim::in_ship_sim_context(ctx.w, ctx.actor) {
+        let Some((selector, rest)) = selector_of(ctx) else {
+            return Err(CmdError::msg(format!("Usage: {USAGE}")));
+        };
+        return crate::match_::ship_sim::handle_sim(ctx, selector, &rest).map_err(refusal);
+    }
     // **Where before what** (16b cut F.4 residual). The deleted gate answered
     // every spelling of the verb outside the centre with the one
     // [`crate::match_::OUTSIDE_CENTRE`] line, and taking it away put the parser
@@ -384,6 +400,14 @@ pub fn sim_command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             })?;
             lobby::mind(ctx, request).map_err(refusal)
         }
+        // Wave 196: Async Sim Tournament leaderboard (accessible in OOC Centre and
+        // onboard Engineering simulator bays).
+        Selector::Tournament => {
+            crate::match_::ship_sim::show_tournament(ctx, &rest).map_err(refusal)
+        }
+        Selector::Drill => Err(CmdError::msg(
+            "Async Tournament drills launch from your ship's Engineering combat simulator bay (`SIM DRILL gunnery` aboard ship).",
+        )),
     }
 }
 
@@ -628,9 +652,14 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    lead, from their own holdings, or staff (SIM AI MIND red Standard PROFILE \
                    Hunter), during selection, with one profile; bare, it reads what each side's \
                    fill is chosen to carry, as far as you may know it.\n\
+                   SIM TOURNAMENT [id] view the Co-op Async Sim Tournament drills, personal bests \
+                   and verified digest leaderboards.\n\
+                   SIM DRILL <id>      launch a standardized deterministic tournament drill inside \
+                   your ship's Engineering simulator bay (gunnery, gauntlet, ford_hold, biped_duel).\n\
                    The switch spelling (SIM/STATUS) is the same command. All of it works in \
-                   the simulator lobby, the two team rooms and the pods; anywhere else every \
-                   spelling of SIM answers only where the simulator is."
+                   the simulator lobby, the two team rooms, the pods, and any ship's Engineering \
+                   simulator bay; anywhere else every spelling of SIM answers only where the \
+                   simulator is."
                 .into(),
             ..CommandSpec::default()
         },
@@ -656,9 +685,9 @@ mod tests {
         // seven with `unit`, 16b cut D.3 eight with `concede`, 16b cut V.2
         // nine with `history`, 16b cut V.3 ten with `report`, 16b cut I.1
         // eleven with `replay`, 16b cut O.1 twelve with `mode`, 16b cut O.3
-        // thirteen with `range`, and 17b cut M5.1 fourteen with `mind` (was
-        // 13 at 17b cut M4.7).
-        assert_eq!(switches.len(), 14);
+        // thirteen with `range`, 17b cut M5.1 fourteen with `mind`, and Wave 196
+        // sixteen with `tournament` and `drill`.
+        assert_eq!(switches.len(), 16);
         for (selector, name) in Selector::ALL {
             assert!(switches.iter().any(|switch| switch == name), "{name}");
             assert_eq!(Selector::parse(name), Some(selector));

@@ -2782,6 +2782,13 @@ pub(crate) fn authorise_seat(
         .match_of_unit(unit)
         .ok_or(IntentRefusal::NoMatch)?;
 
+    // Wave 196: onboard ship simulator pods run virtual RAM-only units whose seat
+    // authority is tracked directly on `MatchBook::ship_sims` without mutating
+    // world FocusState or real IC ControlLeaseView.
+    if crate::match_::ship_sim::is_virtual_seat(ctx.w, actor, unit) {
+        return Ok(match_id);
+    }
+
     // (2) Focus. A proxy seat's focus is keyed on the NPC being driven, so the
     // driving actor is the subject of every check below.
     let driver = mush_sim::focus::driving_actor(ctx.w, actor);
@@ -2994,6 +3001,7 @@ pub fn send_control(
         && let Some(pilot) = pilot
     {
         crate::match_::lobby::slot_left(ctx, pilot);
+        crate::match_::ship_sim::slot_left(ctx, pilot);
     }
     // **16b cut Q.3**: and the panel's half. Gated on the *binding* having
     // actually gone rather than on the state word, so three channels releasing
@@ -3928,6 +3936,21 @@ fn note_cards_from_tape(ctx: &mut Ctx<'_>, match_id: MatchId, events: &[LedgerEv
 /// anyway, because a black box that lost a page is not a reason to wedge the
 /// match that is still running.
 fn on_chunk(ctx: &mut Ctx<'_>, match_id: MatchId, seq: u64, bytes: &[u8]) {
+    // Wave 196: onboard ship simulator matches are ephemeral per-ship drills; acknowledge
+    // the chunk immediately so the arena task never stalls, without writing `log:match.<id>`
+    // files to disk.
+    if crate::match_::ship_sim::hosts(ctx.w, match_id) {
+        if let Some(registry) = ctx.w.module_state_mut::<ArenaRegistry>() {
+            let tasks = registry.tasks.clone();
+            let _ = tasks.offer(
+                match_id,
+                ArenaMsg::LedgerAck {
+                    upto_chunk_seq: seq,
+                },
+            );
+        }
+        return;
+    }
     // Doc 40 cut FR.4: a chunk that opens a segment moves the field onto that segment's log.
     crate::field::segment::note_chunk(ctx, match_id, bytes);
     // Doc 32 cut CF.2: a field's black box is its own log, never `log:match.<id>`.
@@ -4105,6 +4128,10 @@ fn on_chunk(ctx: &mut Ctx<'_>, match_id: MatchId, seq: u64, bytes: &[u8]) {
 /// not hold live (an end already processed, a staff reset) is dropped with a
 /// `debug` line: its result has deleted, or is about to delete, both documents.
 fn on_snapshot(ctx: &mut Ctx<'_>, match_id: MatchId, snapshot: Arc<crate::arena::Snapshot>) {
+    // Wave 196: onboard ship simulator runs are ephemeral; skip persisted live snapshots.
+    if crate::match_::ship_sim::hosts(ctx.w, match_id) {
+        return;
+    }
     // Doc 32 cut CF.2: a field's snapshot is its host's, beside its live record.
     if crate::field::hosts(ctx.w, match_id) {
         crate::field::on_snapshot(ctx, match_id, snapshot);
@@ -4263,6 +4290,12 @@ fn on_ended(
     // Doc 32 cut CF.2: a field's end is its host's demotion, never a match's finish.
     if crate::field::hosts(ctx.w, match_id) {
         crate::field::close::on_ended(ctx, match_id, end, units);
+        return;
+    }
+    // Wave 196: onboard ship Engineering simulator matches finalize locally & post
+    // verified async tournament digests without touching real world custody.
+    if crate::match_::ship_sim::hosts(ctx.w, match_id) {
+        crate::match_::ship_sim::on_ended(ctx, match_id, end, digest, units);
         return;
     }
     say_due_orders(ctx, Some(match_id));

@@ -701,6 +701,10 @@ namespace TacSim.World
                         var mist = Instantiate(Catalog.shipVentMistPrefab, worldFloorCenter + new Vector3(0f, 0.35f, -3.4f), Quaternion.identity, cRoot);
                         mist.name = "EngineeringCoolantMist";
                     }
+                    // Wave 196: Onboard Engineering Combat Simulator Bay — two hull-isolated armored
+                    // training pods + interactive tactical tournament console tucked into the forward
+                    // engineering alcoves so pilots can train during long interplanetary transits.
+                    BuildEngineeringSimulatorBay(cRoot, comp, floorY);
                     break;
 
                 case "crew":
@@ -753,6 +757,116 @@ namespace TacSim.World
                     }
                     break;
             }
+        }
+
+        private void BuildEngineeringSimulatorBay(Transform cRoot, ShipCompartmentDef comp, float floorY)
+        {
+            var bayRoot = new GameObject("EngineeringCombatSimBay").transform;
+            bayRoot.SetParent(cRoot, false);
+
+            Material shellMat = UrpMaterialFactory.GetOpaque("SimPodShell", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.48f);
+            Material trimMat = UrpMaterialFactory.GetOpaque("SimPodTrim", new Color(0.10f, 0.13f, 0.18f), 0.40f, 0.52f);
+            Material visorCyanMat = UrpMaterialFactory.GetEmissive("SimPodVisorCyan", new Color(0.12f, 0.58f, 0.78f), new Color(0.24f, 0.85f, 1.0f) * 1.45f);
+            Material beaconAmberMat = UrpMaterialFactory.GetEmissive("SimPodBeaconAmber", new Color(0.85f, 0.52f, 0.10f), new Color(1.0f, 0.72f, 0.22f) * 1.35f);
+
+            // Two angled hull-isolated armored combat simulator pods flanking forward Engineering
+            for (int podIdx = 1; podIdx <= 2; podIdx++)
+            {
+                bool portSide = podIdx == 1;
+                float xOff = portSide ? -2.35f : 2.35f;
+                float zOff = 1.45f;
+                float yaw = portSide ? 125f : -125f;
+
+                var podGo = new GameObject($"ShipSimPod_{podIdx}");
+                podGo.transform.SetParent(bayRoot, false);
+                podGo.transform.position = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x + xOff, floorY, comp.LocalCenter.z + zOff);
+                podGo.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+                // Recessed armored cradle plinth
+                CreateChildBox(podGo.transform, "PodBase", new Vector3(0f, 0.12f, 0f), new Vector3(1.18f, 0.24f, 1.56f), shellMat, false);
+                // Side bolster walls + armrests
+                CreateChildBox(podGo.transform, "PodSideL", new Vector3(-0.52f, 0.62f, -0.04f), new Vector3(0.14f, 0.86f, 1.36f), trimMat, false);
+                CreateChildBox(podGo.transform, "PodSideR", new Vector3(0.52f, 0.62f, -0.04f), new Vector3(0.14f, 0.86f, 1.36f), trimMat, false);
+                // Back shroud & upper acoustic cowl
+                CreateChildBox(podGo.transform, "PodBackCowl", new Vector3(0f, 0.96f, -0.62f), new Vector3(1.16f, 1.46f, 0.18f), shellMat, false);
+                CreateChildBox(podGo.transform, "PodCanopyHood", new Vector3(0f, 1.62f, -0.18f), new Vector3(1.14f, 0.14f, 0.96f), shellMat, false);
+                // Glowing holographic tactical canopy arc & status beacon
+                CreateChildBox(podGo.transform, "PodHoloVisor", new Vector3(0f, 1.32f, 0.36f), new Vector3(0.92f, 0.42f, 0.05f), visorCyanMat, false);
+                CreateChildBox(podGo.transform, "PodStatusLed", new Vector3(0f, 1.72f, 0.22f), new Vector3(0.46f, 0.05f, 0.06f), beaconAmberMat, false);
+
+                if (Catalog != null && Catalog.shipHelmSeatPrefab != null)
+                {
+                    PrefabFittingHelper.SpawnGrounded(
+                        Catalog.shipHelmSeatPrefab,
+                        podGo.transform,
+                        $"SimPodSeat_{podIdx}",
+                        podGo.transform.position + podGo.transform.rotation * new Vector3(0f, 0.24f, -0.16f),
+                        podGo.transform.rotation,
+                        0.95f,
+                        1.10f,
+                        keepColliders: false);
+                }
+                else
+                {
+                    CreateChildBox(podGo.transform, "PodSeatPan", new Vector3(0f, 0.48f, -0.12f), new Vector3(0.74f, 0.14f, 0.72f), trimMat, false);
+                    CreateChildBox(podGo.transform, "PodSeatBack", new Vector3(0f, 0.98f, -0.44f), new Vector3(0.72f, 0.92f, 0.14f), trimMat, false);
+                }
+
+                var col = podGo.AddComponent<BoxCollider>();
+                col.size = new Vector3(1.30f, 1.80f, 1.65f);
+                col.center = new Vector3(0f, 0.90f, 0f);
+
+                var wi = podGo.AddComponent<WorldInteractable>();
+                wi.kind = InteractableKind.StationServiceDesk;
+                wi.promptTitle = $"Combat Sim Pod #{podIdx} (Engineering)";
+                wi.promptSubtitle = "Hull-isolated combat training & Async Tournaments — [E] Open Sim Bay";
+                wi.commandOrKey = "desk:ship_sim";
+                wi.maxInteractDistance = 3.8f;
+                wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
+            }
+
+            // Dedicated Engineering Tactical Simulator & Async Tournament Console
+            var consoleGo = new GameObject("ShipSimBayConsole");
+            consoleGo.transform.SetParent(bayRoot, false);
+            consoleGo.transform.position = ShipInteriorWorldOrigin + new Vector3(comp.LocalCenter.x + 2.65f, floorY, comp.LocalCenter.z - 0.35f);
+            consoleGo.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+
+            CreateChildBox(consoleGo.transform, "ConsolePedestal", new Vector3(0f, 0.56f, 0f), new Vector3(1.35f, 1.12f, 0.62f), shellMat, false);
+            CreateChildBox(consoleGo.transform, "ConsoleScreen", new Vector3(0f, 1.24f, 0.08f), new Vector3(1.22f, 0.54f, 0.06f), visorCyanMat, false);
+            CreateChildBox(consoleGo.transform, "ConsoleHeaderBar", new Vector3(0f, 1.56f, 0.08f), new Vector3(1.22f, 0.08f, 0.08f), beaconAmberMat, false);
+
+            var cCol = consoleGo.AddComponent<BoxCollider>();
+            cCol.size = new Vector3(1.45f, 1.70f, 0.78f);
+            cCol.center = new Vector3(0f, 0.85f, 0f);
+
+            var cWi = consoleGo.AddComponent<WorldInteractable>();
+            cWi.kind = InteractableKind.StationServiceDesk;
+            cWi.promptTitle = "Engineering Combat Simulator & Async Tournament Console";
+            cWi.promptSubtitle = "Launch solo drills, co-op AI skirmishes, or view Co-op Leaderboard [E]";
+            cWi.commandOrKey = "desk:ship_sim";
+            cWi.maxInteractDistance = 3.8f;
+            cWi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
+        }
+
+        private static GameObject CreateChildBox(Transform parent, string name, Vector3 localPos, Vector3 localScale, Material mat, bool keepCollider)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = localScale;
+            var r = go.GetComponent<Renderer>();
+            if (r != null && mat != null) r.sharedMaterial = mat;
+            if (!keepCollider)
+            {
+                var c = go.GetComponent<Collider>();
+                if (c != null)
+                {
+                    if (Application.isPlaying) Destroy(c);
+                    else DestroyImmediate(c);
+                }
+            }
+            return go;
         }
 
         public void UpdateCargoVisualFill(int loadedTonnes)

@@ -9,7 +9,7 @@ import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 
 function makeApp(
   quests: QuestsStore,
-  activeModal: "coop" | "rig" | "sailing" | "trade",
+  activeModal: "coop" | "rig" | "sailing" | "trade" | "sim",
   stowage = {
     cargoKg: 0,
     cargoMaxKg: 100_000,
@@ -2987,5 +2987,62 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: /Open Exchange \(Fuel & Cargo\)/i }));
     expect(enrolled.tacsim.activeModal).toBe("trade");
     r2.unmount();
+  });
+
+  it("Wave 196: renders Onboard Engineering Simulator Bay, light-delay relay & dispatches Async Tournament drills", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "sim");
+    (app.tacsim.trade as unknown as { simulator: unknown }).simulator = {
+      isShipSim: true,
+      rigName: "Stickney Commercial Defense Rig",
+      hullName: "Phoenix",
+      maxPods: 2,
+      maxAiPerSide: 3,
+      relayDelayS: 222,
+      relaySummary: "Under way — ~222 IC s one-way light delay",
+      activeDrill: null,
+      matchState: "idle",
+      aiFill: 1,
+      myTeam: "",
+      myUnit: "line_tank",
+      slots: [],
+      tournaments: [
+        {
+          id: "gunnery",
+          title: "Belt Gunnery Qualification",
+          summary: "1v3 target drones",
+          mode: "skirmish",
+          playerUnit: "tacsim.unit.line_tank",
+          enemyCount: 3,
+          targetS: 180,
+          myBestScore: 9850,
+          myBestRank: 1,
+          leaderboard: [
+            {
+              rank: 1,
+              pilotName: "Ada",
+              hullName: "Phoenix",
+              shipClass: "Dray",
+              score: 9850,
+              elapsedMs: 65_000,
+              outcome: "win",
+              digest: "abc123def456",
+              relayDelayS: 222,
+            },
+          ],
+        },
+      ],
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toContain("STICKNEY COMMERCIAL DEFENSE RIG — PHOENIX");
+    expect(r.container.textContent).toContain("~222 IC s light delay");
+    expect(r.container.textContent).toContain("GUNNERY: Ada (9850 pts)");
+    expect(r.container.textContent).toContain("You #1 (9850)");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Drill: Gunnery (1v3)" }));
+    expect(onCmd).toHaveBeenCalledWith("SIM DRILL gunnery");
+    expect(app.tacsim.closeModal).toHaveBeenCalled();
+    r.unmount();
   });
 });

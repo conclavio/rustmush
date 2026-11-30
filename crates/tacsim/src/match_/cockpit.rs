@@ -709,6 +709,9 @@ pub struct Seat {
 /// resolution names both, and the verbs take it.
 #[must_use]
 pub fn flying(w: &World, actor: ObjId) -> Option<Seat> {
+    if let Some(seat) = crate::match_::ship_sim::flying_seat(w, actor) {
+        return Some(seat);
+    }
     let driver = mush_sim::focus::driving_actor(w, actor);
     let focus = w
         .module_state::<mush_sim::FocusState>()?

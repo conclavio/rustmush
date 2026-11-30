@@ -416,6 +416,17 @@ impl WorldObserver for LobbyEntry {
         if ctx.w.get(*who).map(|object| object.kind) != Some(ObjKind::Player) {
             return;
         }
+        // Wave 196: if a pilot seated in an onboard Engineering simulator pod leaves
+        // Engineering, release their virtual pod cleanly.
+        if let Some(seat) = crate::match_::ship_sim::seated(ctx.w, *who)
+            && seat.engineering_room != *to
+        {
+            crate::match_::ship_sim::eject_if_seated(
+                ctx,
+                *who,
+                "You step out of Engineering; your onboard simulator pod disconnects cleanly.",
+            );
+        }
         if centre::centre_object(ctx.w, centre::LOBBY_ENTRY) != Some(*to) {
             return;
         }

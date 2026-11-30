@@ -205,6 +205,10 @@ export interface DecodedRoomAmbient {
   simMyUnit: string | null;
   simInPod: boolean;
   simSlots: SimulatorSlotInfo[];
+  hasShipSim: boolean;
+  shipSimRigName: string | null;
+  shipSimMaxPods: number;
+  shipSimRelayDelayS: number;
 }
 
 export interface VisibleRoomActor {
@@ -1787,6 +1791,10 @@ export function decodeTacsimRoomAmbient(view: RoomView | null): DecodedRoomAmbie
     simMyUnit: tac ? asStr(tac["my_unit"]) || null : null,
     simInPod: tac ? asBool(tac["in_pod"], false) : false,
     simSlots,
+    hasShipSim: tac ? asBool(tac["has_ship_sim"], false) : false,
+    shipSimRigName: tac ? asStr(tac["rig_name"]) || null : null,
+    shipSimMaxPods: tac ? Math.trunc(asNum(tac["max_pods"], 2)) : 2,
+    shipSimRelayDelayS: tac ? Math.trunc(asNum(tac["relay_delay_s"], 0)) : 0,
   };
 }
 
@@ -2730,6 +2738,15 @@ export function contextualQuickActions(
         { label: "Go to Bridge", action: "ui:goto_bridge", accent: true },
         { label: "Ship Status", action: "+ship" },
         { label: "Sailing Plan", action: "ui:open_sailing" },
+      ];
+    }
+    if (comp.includes("engineering")) {
+      return [
+        { label: "Combat Sim Bay", action: "ui:open_sim", accent: true, tone: "ready" },
+        { label: "Drill: Gunnery", action: "SIM DRILL gunnery", tone: "quest" },
+        { label: "Async Leaderboard", action: "SIM TOURNAMENT" },
+        { label: "Ship Status", action: "+ship" },
+        { label: "Hold Manifest", action: "+ship/hold" },
       ];
     }
     if (comp.includes("bay")) {

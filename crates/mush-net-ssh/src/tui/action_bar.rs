@@ -105,6 +105,7 @@ pub struct ActionBarInput<'a> {
     pub ore_stowed: bool,
     pub low_supplies: bool,
     pub has_local_payday: bool,
+    pub in_engineering: bool,
     pub weapons_free: bool,
     pub quarry_ground_mode: bool,
     pub quest_mining_step: Option<&'a str>,
@@ -217,6 +218,60 @@ impl ContextActionBar {
                     "Quarry",
                     ActionSlotTone::Default,
                     ActionSlotCommand::SwitchScreen(b'q'),
+                ),
+                slot(
+                    8,
+                    "Quests",
+                    ActionSlotTone::Quest,
+                    ActionSlotCommand::OpenQuests,
+                ),
+            ],
+            ActionBarContext::ShipDeck if input.in_engineering => vec![
+                slot(
+                    1,
+                    "Sim Bay",
+                    ActionSlotTone::Ready,
+                    ActionSlotCommand::Prefill("SIM STATUS".to_string()),
+                ),
+                slot(
+                    2,
+                    "Drill: Gunnery",
+                    ActionSlotTone::Quest,
+                    ActionSlotCommand::Prefill("SIM DRILL gunnery".to_string()),
+                ),
+                slot(
+                    3,
+                    "Async Board",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("SIM TOURNAMENT".to_string()),
+                ),
+                slot(
+                    4,
+                    "Start Sim",
+                    ActionSlotTone::Ready,
+                    ActionSlotCommand::Prefill("SIM START".to_string()),
+                ),
+                slot(
+                    5,
+                    "Hold",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("+ship/hold".to_string()),
+                ),
+                slot(
+                    6,
+                    "Ship",
+                    ActionSlotTone::Default,
+                    ActionSlotCommand::Prefill("+ship".to_string()),
+                ),
+                slot(
+                    7,
+                    "Ashore",
+                    if input.has_local_payday || input.low_supplies {
+                        ActionSlotTone::Ready
+                    } else {
+                        ActionSlotTone::Default
+                    },
+                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
                 ),
                 slot(
                     8,
@@ -771,5 +826,25 @@ mod tests {
             .collect();
         assert!(focused_ascii.contains("<Lock: B1 140m>"));
         assert!(focused_ascii.contains("*1*"));
+
+        // Wave 196: Ship Deck inside Engineering swaps to Onboard Combat Simulator Bay slots
+        let eng = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::ShipDeck),
+            in_engineering: true,
+            focus_summary: Some("Eng Sim Bay (~222s lag)"),
+            ..Default::default()
+        })
+        .expect("engineering ship deck bar");
+        assert_eq!(eng.slot(1).unwrap().label, "Sim Bay");
+        assert_eq!(
+            eng.slot(1).unwrap().command,
+            ActionSlotCommand::Prefill("SIM STATUS".to_string())
+        );
+        assert_eq!(eng.slot(2).unwrap().label, "Drill: Gunnery");
+        assert_eq!(
+            eng.slot(2).unwrap().command,
+            ActionSlotCommand::Prefill("SIM DRILL gunnery".to_string())
+        );
+        assert_eq!(eng.slot(3).unwrap().label, "Async Board");
     }
 }

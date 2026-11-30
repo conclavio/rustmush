@@ -542,6 +542,9 @@ impl Centre {
 pub enum SimError {
     #[error("{reason}")]
     MindAdmission { reason: String },
+    /// Onboard Engineering simulator or Async Tournament validation message.
+    #[error("{0}")]
+    InvalidInput(String),
     /// This world has no simulator centre (no OOC pack at version 4).
     #[error("This server has no simulator center.")]
     NoCentre,
