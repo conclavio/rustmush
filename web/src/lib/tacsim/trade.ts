@@ -1223,6 +1223,215 @@ export function computeRouteSupplyTopUps(
   };
 }
 
+export interface VendorQuickBuyPlan {
+  ask: PortListingRow;
+  slug: string;
+  qty: number;
+  isTopUp: boolean;
+  capacityFull: boolean;
+  routeBoosted: boolean;
+  reservedFuelMinor: number;
+  costMinor: number;
+  costText: string;
+  buttonLabel: string;
+}
+
+/**
+ * Wave 175: Picks the cheapest in-stock port ask for a canonical commodity slug.
+ */
+export function pickCheapestVendorAsk(
+  asks: readonly PortListingRow[],
+  wantSlug: string,
+): PortListingRow | null {
+  const target = canonicalCargoGoodSlug(wantSlug);
+  if (!target || asks.length === 0) return null;
+  let best: PortListingRow | null = null;
+  for (const ask of asks) {
+    if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+    const slug = canonicalCargoGoodSlug(ask.goodId) || canonicalCargoGoodSlug(ask.itemName);
+    if (slug !== target) continue;
+    if (
+      !best ||
+      ask.unitPriceMinor < best.unitPriceMinor ||
+      (ask.unitPriceMinor === best.unitPriceMinor && ask.listingId < best.listingId)
+    ) {
+      best = ask;
+    }
+  }
+  return best;
+}
+
+/**
+ * Wave 175: Picks the best funded bid matching held ship cargo for a vendor NPC modal,
+ * prioritizing an active sell-only quest commodity and skipping unfunded bids & consumables.
+ */
+export function pickBestFundedVendorBid(
+  bids: readonly PortListingRow[],
+  stowage: StowageSnapshot,
+  questSellSlug?: string | null,
+): { bid: PortListingRow; qty: number; sellAll: boolean; isQuest: boolean } | null {
+  const offers = computeSellableCargoOffers(bids, stowage);
+  if (offers.length === 0) return null;
+  const wantQuest = questSellSlug ? canonicalCargoGoodSlug(questSellSlug) : "";
+  if (wantQuest) {
+    const qMatch = offers.find(
+      (o) =>
+        canonicalCargoGoodSlug(o.bid.goodId) === wantQuest ||
+        canonicalCargoGoodSlug(o.bid.itemName) === wantQuest,
+    );
+    if (qMatch) {
+      return { bid: qMatch.bid, qty: qMatch.sellQty, sellAll: qMatch.sellAll, isQuest: true };
+    }
+  }
+  const top = offers[0]!;
+  return { bid: top.bid, qty: top.sellQty, sellAll: top.sellAll, isQuest: false };
+}
+
+/**
+ * Wave 175: Computes a route-aware, fuel-safe 1-click NPC vendor buy plan:
+ * - For propellant & provisions (including active Step 2 quest prompts), boosts target to cover
+ *   live `sky.chart` corridor burn/crew-days so new pilots never under-buy fuel and have to walk
+ *   back off their ship.
+ * - For commercial cargo (metals, industrial_parts, etc.), reserves credits needed for missing
+ *   route fuel/stores so clicking Buy at a merchant never drains fuel money.
+ */
+export function computeVendorQuickBuyPlan(params: {
+  ask: PortListingRow;
+  slug: string;
+  isQuestTarget: boolean;
+  questTargetQty: number;
+  routes: readonly ChartRouteSupplyInput[];
+  targetPort: string | null | undefined;
+  asks: readonly PortListingRow[];
+  goodsById: ReadonlyMap<string, GoodItemDef>;
+  stowage: StowageSnapshot;
+  creditsMinor: number;
+}): VendorQuickBuyPlan {
+  const {
+    ask,
+    isQuestTarget,
+    questTargetQty,
+    routes,
+    targetPort,
+    asks,
+    goodsById,
+    stowage,
+    creditsMinor,
+  } = params;
+  const slug = canonicalCargoGoodSlug(params.slug || ask.goodId);
+  const target = (targetPort || "stickney").trim().toLowerCase();
+  const matchedRoute = routes.find(
+    (r) =>
+      r.venue.toLowerCase() === target ||
+      r.body.toLowerCase() === target ||
+      r.to.toLowerCase().includes(target),
+  );
+  const passage = matchedRoute?.loaded ?? matchedRoute?.empty ?? null;
+  const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
+  const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
+
+  const haveQty =
+    slug === "propellant"
+      ? Math.floor(Math.max(0, stowage.propellantKg) / 1000)
+      : slug === "provisions"
+        ? Math.max(0, Math.floor(stowage.provisionsCrewDays))
+        : (stowage.cargoLines ?? []).reduce(
+            (acc, l) => (canonicalCargoGoodSlug(l.good) === slug ? acc + l.qty : acc),
+            0,
+          );
+
+  let routeBoosted = false;
+  let desiredQty: number;
+  if (slug === "propellant") {
+    if (isQuestTarget && questTargetQty > 0) {
+      const targetTotal = Math.max(questTargetQty, needFuelT);
+      routeBoosted = needFuelT > questTargetQty;
+      desiredQty = Math.max(1, targetTotal - haveQty);
+    } else {
+      desiredQty = Math.max(70, needFuelT);
+    }
+  } else if (slug === "provisions") {
+    if (isQuestTarget && questTargetQty > 0) {
+      const targetTotal = Math.max(questTargetQty, needStoresD);
+      routeBoosted = needStoresD > questTargetQty;
+      desiredQty = Math.max(1, targetTotal - haveQty);
+    } else {
+      desiredQty = Math.max(30, needStoresD);
+    }
+  } else {
+    desiredQty =
+      isQuestTarget && questTargetQty > 0
+        ? Math.max(1, questTargetQty - haveQty)
+        : slug === "metals"
+          ? 60
+          : slug === "industrial_parts"
+            ? 35
+            : 10;
+  }
+
+  let effectiveCredits = creditsMinor;
+  let reservedFuelMinor = 0;
+  if (slug !== "propellant" && slug !== "provisions" && creditsMinor > 0 && (needFuelT > 0 || needStoresD > 0)) {
+    const topUpPlan = computeRouteSupplyTopUps(routes, asks, goodsById, stowage, creditsMinor, targetPort);
+    const neededReserve = topUpPlan?.totalCostMinor ?? 0;
+    if (neededReserve > 0) {
+      const spendable = Math.max(0, creditsMinor - neededReserve);
+      if (!isQuestTarget || spendable >= ask.unitPriceMinor) {
+        reservedFuelMinor = neededReserve;
+        effectiveCredits = spendable;
+      }
+    }
+  }
+
+  let qty = 0;
+  let isTopUp = false;
+  let capacityFull = false;
+  if (reservedFuelMinor > 0 && effectiveCredits < ask.unitPriceMinor) {
+    // Check capacity first so a full hold reports capacityFull accurately.
+    const capProbe = computeSmartVendorQuickBuy(ask, slug, desiredQty, isQuestTarget, goodsById, stowage, 0);
+    capacityFull = capProbe.capacityFull;
+    qty = 0;
+  } else {
+    const smart = computeSmartVendorQuickBuy(
+      ask,
+      slug,
+      desiredQty,
+      isQuestTarget,
+      goodsById,
+      stowage,
+      effectiveCredits,
+    );
+    qty = smart.qty;
+    isTopUp = smart.isTopUp;
+    capacityFull = smart.capacityFull;
+  }
+
+  const costMinor = ask.unitPriceMinor * qty;
+  const costText = `${(costMinor / 100).toFixed(2)}cr`;
+  const showTopUpPrefix =
+    isTopUp || (isQuestTarget && haveQty > 0 && (slug === "propellant" || slug === "provisions"));
+  const verb = showTopUpPrefix ? `Top Up +${qty}` : `Buy ${qty}`;
+  const tagSuffix = routeBoosted
+    ? " · Route-Ready"
+    : reservedFuelMinor > 0
+      ? " · fuel reserved"
+      : "";
+  const buttonLabel = `${verb} ${ask.itemName}${tagSuffix} (${costText})`;
+
+  return {
+    ask,
+    slug,
+    qty,
+    isTopUp: showTopUpPrefix,
+    capacityFull,
+    routeBoosted,
+    reservedFuelMinor,
+    costMinor,
+    costText,
+    buttonLabel,
+  };
+}
+
 export interface ProfitableCorridorLoadPlan {
   ask: PortListingRow;
   qty: number;

@@ -47,13 +47,15 @@
     computeRemainingFitUnits,
     computeRouteSupplyTopUps,
     computeSellableCargoOffers,
-    computeSmartVendorQuickBuy,
+    computeVendorQuickBuyPlan,
     CORRIDOR_DESTINATIONS,
     estimateDestinationCargoPayout,
     formatCorridorPlanCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
     getCorridorMarginHint,
+    pickBestFundedVendorBid,
+    pickCheapestVendorAsk,
     supportsKirkwoodViaOption,
     type PortListingRow,
   } from "$lib/tacsim/trade";
@@ -2661,53 +2663,32 @@
           npcNameLow.includes("wren") ||
           npcNameLow.includes("castillo") ||
           npcNameLow.includes("okonkwo")}
+        {@const vendorPreferredSlug =
+          npcNameLow.includes("dov") || npcNameLow.includes("okonkwo")
+            ? "provisions"
+            : npcNameLow.includes("rosalind") || npcNameLow.includes("qureshi")
+              ? "propellant"
+              : npcNameLow.includes("margit")
+                ? "metals"
+                : npcNameLow.includes("wren")
+                  ? "industrial_parts"
+                  : ""}
         {@const vendorQuickAsk = isVendorNpc
-          ? (trade.asks.find(
-              (a) =>
-                questTradeNeed?.wantsBuy &&
-                matchesQuestTradeRow(questTradeNeed, a, false),
-            ) ??
-            trade.asks.find((a) => {
-              const g = normalizeGoodSlug(a.goodId);
-              if (npcNameLow.includes("dov") || npcNameLow.includes("okonkwo"))
-                return g === "provisions";
-              if (npcNameLow.includes("rosalind") || npcNameLow.includes("qureshi"))
-                return g === "propellant";
-              if (npcNameLow.includes("margit")) return g === "metals";
-              if (npcNameLow.includes("wren")) return g === "industrial_parts";
-              return false;
-            }) ??
-            null)
+          ? ((questTradeNeed?.wantsBuy
+              ? pickCheapestVendorAsk(trade.asks, questTradeNeed.commoditySlug)
+              : null) ??
+            (vendorPreferredSlug
+              ? pickCheapestVendorAsk(trade.asks, vendorPreferredSlug)
+              : null))
           : null}
         {@const vendorQuickBid = isVendorNpc
-          ? (() => {
-              const heldBySlug = new Map<string, number>();
-              for (const line of st.cargoLines ?? []) {
-                if (line.qty > 0) {
-                  const s = normalizeGoodSlug(line.good);
-                  heldBySlug.set(s, (heldBySlug.get(s) ?? 0) + line.qty);
-                }
-              }
-              if (questTradeNeed?.wantsSell && !questTradeNeed.wantsBuy) {
-                const qHeld = heldBySlug.get(questTradeNeed.commoditySlug) ?? 0;
-                if (qHeld > 0) {
-                  const qBid = trade.bids.find(
-                    (b) =>
-                      b.quantity > 0 &&
-                      normalizeGoodSlug(b.goodId) === questTradeNeed.commoditySlug,
-                  );
-                  if (qBid) return { bid: qBid, qty: Math.min(qHeld, qBid.quantity), isQuest: true };
-                }
-              }
-              for (const [slug, held] of heldBySlug) {
-                if (held <= 0) continue;
-                const b = trade.bids.find(
-                  (row) => row.quantity > 0 && normalizeGoodSlug(row.goodId) === slug,
-                );
-                if (b) return { bid: b, qty: Math.min(held, b.quantity), isQuest: false };
-              }
-              return null;
-            })()
+          ? pickBestFundedVendorBid(
+              trade.bids,
+              st,
+              questTradeNeed?.wantsSell && !questTradeNeed.wantsBuy
+                ? questTradeNeed.commoditySlug
+                : null,
+            )
           : null}
         <header class="mhead">
           <div>
@@ -2734,49 +2715,33 @@
                   questTradeNeed.commoditySlug === vSlug &&
                   questTradeNeed.targetQuantity > 0,
               )}
-              {@const vDesiredQty = vIsQuestTarget && questTradeNeed
-                ? Math.max(
-                    1,
-                    questTradeNeed.targetQuantity -
-                      (vSlug === "propellant"
-                        ? Math.floor((st.propellantKg ?? 0) / 1000)
-                        : vSlug === "provisions"
-                          ? (st.provisionsCrewDays ?? 0)
-                          : (st.cargoLines ?? []).reduce(
-                              (acc, l) =>
-                                normalizeGoodSlug(l.good) === vSlug ? acc + l.qty : acc,
-                              0,
-                            )),
-                  )
-                : vSlug === "provisions"
-                  ? 30
-                  : vSlug === "propellant"
-                    ? 70
-                    : vSlug === "metals"
-                      ? 60
-                      : vSlug === "industrial_parts"
-                        ? 35
-                        : 10}
-              {@const vSmartBuy = computeSmartVendorQuickBuy(
-                vendorQuickAsk,
-                vSlug,
-                vDesiredQty,
-                vIsQuestTarget,
-                app.tacsim.goodsById,
-                st,
-                trade.creditsMinor,
-              )}
-              {#if vSmartBuy.qty > 0}
+              {@const vPlan = computeVendorQuickBuyPlan({
+                ask: vendorQuickAsk,
+                slug: vSlug,
+                isQuestTarget: vIsQuestTarget,
+                questTargetQty: vIsQuestTarget && questTradeNeed ? questTradeNeed.targetQuantity : 0,
+                routes: app.chart?.frame?.chart?.routes ?? [],
+                targetPort: questDestPort?.portId || app.tacsim.selectedDestination || "stickney",
+                asks: trade.asks,
+                goodsById: app.tacsim.goodsById,
+                stowage: st,
+                creditsMinor: trade.creditsMinor,
+              })}
+              {#if vPlan.qty > 0}
                 <button
                   type="button"
                   class="buybtn"
-                  onclick={() => app.tacsim.buyListingAtomic(vendorQuickAsk, vSmartBuy.qty)}
+                  onclick={() => app.tacsim.buyListingAtomic(vendorQuickAsk, vPlan.qty)}
                 >
-                  {vSmartBuy.isTopUp ? `Top Up +${vSmartBuy.qty}` : `Buy ${vSmartBuy.qty}`} {vendorQuickAsk.itemName} ({((vendorQuickAsk.unitPriceMinor * vSmartBuy.qty) / 100).toFixed(2)}cr)
+                  {vPlan.buttonLabel}
                 </button>
-              {:else if vSmartBuy.capacityFull}
+              {:else if vPlan.capacityFull}
                 <span class="muted" role="status" aria-label="vendor capacity full">
                   {vSlug === "propellant" ? "Fuel tank full" : vSlug === "provisions" ? "Provisions locker full" : "Cargo hold full"}
+                </span>
+              {:else if vPlan.reservedFuelMinor > 0}
+                <span class="muted" role="status" aria-label="vendor fuel reserve held">
+                  Holding {(vPlan.reservedFuelMinor / 100).toFixed(0)}cr for route fuel/stores
                 </span>
               {/if}
             {/if}
