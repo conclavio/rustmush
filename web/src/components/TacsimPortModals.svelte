@@ -589,6 +589,18 @@
   const selectedRouteTelemetry = $derived(
     routeTelemetryByPort.get(app.tacsim.selectedDestination) ?? null,
   );
+  const selectedRouteTopUpPlan = $derived.by(() => {
+    if (refitHoldReadiness && questCoopAction?.kind === "refit") return null;
+    const routes = app.chart?.frame?.chart?.routes ?? [];
+    return computeRouteSupplyTopUps(
+      routes,
+      trade.asks,
+      app.tacsim.goodsById,
+      st,
+      trade.creditsMinor,
+      app.tacsim.selectedDestination,
+    );
+  });
   const selectedDestCargoPayout = $derived(
     estimateDestinationCargoPayout(app.tacsim.selectedDestination, st),
   );
@@ -2346,6 +2358,31 @@
                       Step Ashore to Resupply (+ship/leave)
                     </button>
                   {:else}
+                    {#if selectedRouteTopUpPlan && selectedRouteTopUpPlan.items.length > 0}
+                      {#if selectedRouteTopUpPlan.canBuyAll}
+                        <button
+                          type="button"
+                          class="buybtn"
+                          onclick={() => {
+                            for (const tu of selectedRouteTopUpPlan.items) {
+                              app.tacsim.buyListingAtomic(tu.ask, tu.qty);
+                            }
+                          }}
+                        >
+                          Top Up All ({selectedRouteTopUpPlan.totalCostText})
+                        </button>
+                      {:else}
+                        {#each selectedRouteTopUpPlan.items as tu (tu.slug)}
+                          <button
+                            type="button"
+                            class="buybtn"
+                            onclick={() => app.tacsim.buyListingAtomic(tu.ask, tu.qty)}
+                          >
+                            {tu.label} ({tu.costText})
+                          </button>
+                        {/each}
+                      {/if}
+                    {/if}
                     <button
                       type="button"
                       class="qbtn-gold"
@@ -2382,6 +2419,7 @@
               <button
                 type="button"
                 class="sellbtn"
+                class:warn-undock={Boolean(selectedRouteTelemetry && !selectedRouteTelemetry.ready)}
                 onclick={() =>
                   onCmd(
                     formatCorridorPlanCommand(
@@ -2392,7 +2430,11 @@
                     ),
                   )}
               >
-                Clear & Undock ({selectedUndockCmd})
+                {#if selectedRouteTelemetry && !selectedRouteTelemetry.ready}
+                  {selectedRouteTelemetry.lowFuel ? "Low Fuel — " : "Low Stores — "}Clear & Undock ({selectedUndockCmd})
+                {:else}
+                  Clear & Undock ({selectedUndockCmd})
+                {/if}
               </button>
             </div>
           </div>
@@ -3830,6 +3872,12 @@
 
   .lrow.unfunded {
     opacity: 0.62;
+  }
+
+  .sellbtn.warn-undock {
+    background: rgba(154, 72, 16, 0.85);
+    border-color: #f97316;
+    color: #ffedd5;
   }
 
   .dest-card.quest-match,

@@ -24773,5 +24773,106 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave180_SailingPlanInlineTopUpAndLowSupplyUndockGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave180Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                var emitted = new List<string>();
+                coord.Hud.OnCommandSubmitted += emitted.Add;
+
+                coord.Hud.SolarMap.ApplyChartFrame(TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""sky.chart"", ""shape"": ""chart"", ""version"": 1 },
+                    ""chart"": {
+                        ""vantage"": { ""body"": ""ceres"", ""port"": ""ceres"" },
+                        ""scale"": { ""kind"": ""log"", ""au_max"": 10.0, ""r0_au"": 0.3 },
+                        ""bodies"": [],
+                        ""routes"": [
+                            {
+                                ""to"": ""Stickney Yards"",
+                                ""venue"": ""stickney"",
+                                ""body"": ""phobos"",
+                                ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                                ""empty"": { ""burn_t"": 45, ""crew_days"": 5, ""total_s"": 356451 },
+                                ""loaded"": { ""burn_t"": 50, ""crew_days"": 5, ""total_s"": 356451 }
+                            }
+                        ]
+                    }
+                }")));
+
+                // 1. Ashore with low fuel (10/50t) & low stores (2/5d) and live asks ->
+                //    Sailing Tab guards Undock in amber ("Low Fuel — Undock") and surfaces 1-click Top Up All (1630.00cr)
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""balance_text"": ""5000.00cr"", ""credits_minor"": 500000,
+                    ""listings"": [
+                        { ""id"": 42, ""side"": ""ask"", ""good"": ""propellant"", ""good_label"": ""Reaction Mass"", ""vendor_name"": ""Occator Depot"", ""available_qty"": 200, ""unit_price_minor"": 4000, ""price_text"": ""40.00cr"", ""funded"": true },
+                        { ""id"": 44, ""side"": ""ask"", ""good"": ""provisions"", ""good_label"": ""Voyage Provisions"", ""vendor_name"": ""Chandlery"", ""available_qty"": 50, ""unit_price_minor"": 1000, ""price_text"": ""10.00cr"", ""funded"": true }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.TradeState.SelectedDestinationPort = "stickney";
+                coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
+
+                Assert.AreEqual("Low Fuel — Undock", coord.Hud.SailingUndockLabelSnapshot);
+                Assert.Greater(coord.Hud.SailingUndockColorSnapshot.r, coord.Hud.SailingUndockColorSnapshot.g,
+                    "Low-fuel Undock button must tint warm amber");
+                Assert.IsTrue(coord.Hud.IsSailingQuickTopUpVisible);
+                StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.SailingQuickTopUpLabelSnapshot);
+                StringAssert.Contains("1-click top-up ready:", coord.Hud.SailingOutputSnapshot);
+
+                Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
+                CollectionAssert.AreEqual(
+                    new[] { "+market/buy #42=40 go max=160000", "+market/buy #44=3 go max=3000" },
+                    emitted);
+
+                // 2. Aboard docked with low fuel -> switches quick button to Step Ashore (Refuel) emitting +ship/leave
+                emitted.Clear();
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""ceres"",
+                    ""balance_text"": ""5000.00cr"", ""credits_minor"": 500000,
+                    ""listings"": [],
+                    ""ship"": {
+                        ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 10000, ""tank_limit_kg"": 80000, ""stores_days"": 2, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                Assert.IsTrue(coord.Hud.IsSailingQuickTopUpVisible);
+                Assert.AreEqual("Step Ashore (Refuel)", coord.Hud.SailingQuickTopUpLabelSnapshot);
+                Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
+                CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
+
+                // 3. Once fueled & stocked -> restores emerald "Clear & Undock" and hides quick top-up button
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#100"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 55000, ""tank_limit_kg"": 80000, ""stores_days"": 10, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
+                Assert.AreEqual("Clear & Undock", coord.Hud.SailingUndockLabelSnapshot);
+                Assert.Greater(coord.Hud.SailingUndockColorSnapshot.g, coord.Hud.SailingUndockColorSnapshot.r);
+                Assert.IsFalse(coord.Hud.IsSailingQuickTopUpVisible);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
