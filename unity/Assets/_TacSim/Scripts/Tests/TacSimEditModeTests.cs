@@ -24726,5 +24726,52 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave179_OrbitalTransitHudDisplaysHaulingCargoManifestAndFuel()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave179Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#99"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1,
+                            ""eta_ic_days"": ""2.1"",
+                            ""eta_real_seconds"": 7500,
+                            ""progress_permille"": 500
+                        },
+                        ""stowage"": {
+                            ""cargo_kg"": 40000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 38000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 9, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""qty"": 30 },
+                                { ""good"": ""volatiles"", ""label"": ""water ice"", ""qty"": 10 }
+                            ]
+                        }
+                    }
+                }"));
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 5f);
+
+                StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Fuel 38t", coord.Hud.HelmPrimarySummarySnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

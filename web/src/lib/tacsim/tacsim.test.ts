@@ -7037,4 +7037,97 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(fundedSellBtn.disabled).toBe(false);
     deck.unmount();
   });
+
+  it("Wave 179: Orbital Transit HUD & Cabin Cruise Strip display live cargo manifest payday and remaining fuel/stores", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.orbitalCruiseView = true;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      tacsimMode: "ship",
+      hullId: "#99",
+      hullName: "Drift Kestrel",
+      docked: false,
+    };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#99",
+        hull_name: "Drift Kestrel",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          eta_ic_days: "2.1",
+          eta_real_seconds: 7500,
+          progress_permille: 500,
+        },
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 48_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 38_000,
+          tank_limit_kg: 80_000,
+          stores_days: 9,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "metal concentrate", qty: 30, unit: "t", mass_kg: 30_000 },
+            { good: "volatiles", label: "water ice", qty: 10, unit: "t", mass_kg: 10_000 },
+          ],
+        },
+      },
+    });
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    // 1. Orbital Cruise HUD shows hauling manifest payday + remaining fuel/stores
+    const manifest = screen.getByLabelText("orbital transit manifest");
+    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(manifest.textContent).toContain("Fuel 38t · Stores 9d");
+
+    // 2. Switching to Bridge Interior keeps Orbital Cruise View button + shows live cabin transit status pill
+    await fireEvent.click(screen.getByRole("button", { name: "Bridge Interior" }));
+    await tick();
+    expect(screen.getByRole("button", { name: "Orbital Cruise View" })).toBeTruthy();
+    const cabinPill = screen.getByRole("status", { name: "cabin transit status" });
+    expect(cabinPill.textContent).toContain("Flip turnover 50%");
+    expect(cabinPill.textContent).toContain("→ Stickney Yards");
+    expect(cabinPill.textContent).toContain("Cargo ~9900cr");
+
+    // 3. Seating at Bridge Visor includes Cargo ~9900cr in visor title bar
+    app.tacsim.seatedAtBridgeHelm = true;
+    await tick();
+    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~9900cr");
+    deck.unmount();
+  });
 });

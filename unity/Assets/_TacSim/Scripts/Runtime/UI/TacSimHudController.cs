@@ -1336,9 +1336,15 @@ namespace TacSim.UI
                                 : "#66DDFF";
                 if (_helmPrimarySummaryText != null)
                 {
+                    string cargoNote = trade.TryEstimateDestinationCargoPayout(dest, out var transitPayout)
+                        ? $"  ·  <color=#88FFBB>Hauling {MushProtocol.EscapeUnityRichText(transitPayout.ItemSummary)} (~{transitPayout.EstimatedGrossMinor / 100}cr)</color>"
+                        : string.Empty;
+                    string fuelNote = trade.TankTonnes > 0
+                        ? $"  ·  <color=#99CBE8>Fuel {trade.TankTonnes}t</color>"
+                        : string.Empty;
                     _helmPrimarySummaryText.text = burnPhase == OrbitalBurnPhase.Departing
-                        ? $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>"
-                        : $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>";
+                        ? $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>{cargoNote}{fuelNote}"
+                        : $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>{cargoNote}{fuelNote}";
                 }
                 if (_helmTransitProgressFillRt != null)
                 {
