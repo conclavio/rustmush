@@ -7384,4 +7384,149 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave 185: Docked ship interior quick actions surface cargo payday and low-fuel refuel cues across Airlock, Hold, and Bridge", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.seatedAtBridgeHelm = false;
+    app.tacsim.ambient.hullName = "Drift Kestrel";
+    app.tacsim.ambient.docked = true;
+    app.tacsim.ambient.settledPad = false;
+    app.tacsim.ambient.port = "stickney";
+    app.tacsim.serverShipCompartment = "airlock";
+    app.tacsim.physicalLocationKey = "airlock";
+
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+
+    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~9900cr
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#105",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "stickney",
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 48_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "Metals", qty: 30 },
+            { good: "water_ice", label: "Water Ice", qty: 10 },
+          ],
+        },
+      },
+    });
+    const cmds: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~9900cr" });
+    expect(sellAirlockBtn.getAttribute("data-tone")).toBe("ready");
+    await fireEvent.click(sellAirlockBtn);
+    expect(cmds).toContain("+ship/leave");
+
+    // 2. Docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows amber Step Ashore (Refuel +40t)
+    cmds.length = 0;
+    app.tacsim.ambient.port = "ceres";
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#105",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    await tick();
+
+    const refuelBridgeBtn = screen.getByRole("button", { name: "Step Ashore (Refuel +40t)" });
+    expect(refuelBridgeBtn.getAttribute("data-tone")).toBe("warn");
+    await fireEvent.click(refuelBridgeBtn);
+    expect(cmds).toContain("+ship/leave");
+
+    // 3. Once refueled to 55t -> warning disappears and normal Bridge actions remain
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      ship: {
+        hull_id: "#105",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    await tick();
+    expect(screen.queryByRole("button", { name: /Step Ashore/i })).toBeNull();
+
+    deck.unmount();
+  });
 });

@@ -694,6 +694,46 @@
         stepAshoreReason = "arrived";
       }
     }
+    let dockedLocalCargoSellCr = 0;
+    let dockedRouteSupplyDeficit: { kind: "fuel" | "stores"; addAmount: number } | null = null;
+    if (dockedAtStationPort && !isUnderWay && liveStowage && !questRecoverRigFirst && !wantsRefit) {
+      const dockedPort = normalizePortVenueTarget(
+        app.tacsim.ambient?.port ?? app.tacsim.trade?.hullPort,
+      );
+      if (dockedPort) {
+        const localPayout = estimateDestinationCargoPayout(dockedPort, liveStowage);
+        if (localPayout && localPayout.estGrossMinor > 0) {
+          dockedLocalCargoSellCr = Math.floor(localPayout.estGrossMinor / 100);
+        } else if (!needsOriginRestock && !stepAshoreReason) {
+          const nextDest =
+            primaryDestPort.toLowerCase() === dockedPort
+              ? dockedPort === "stickney"
+                ? "ceres"
+                : "stickney"
+              : primaryDestPort;
+          const nextLow = nextDest.toLowerCase();
+          const routes = app.chart?.frame?.chart?.routes ?? [];
+          const matched = routes.find(
+            (r) =>
+              r.venue.toLowerCase() === nextLow ||
+              r.body.toLowerCase() === nextLow ||
+              r.to.toLowerCase().includes(nextLow),
+          );
+          const passage = matched?.loaded ?? matched?.empty ?? null;
+          if (passage && (passage.burn_t > 0 || passage.crew_days > 0)) {
+            const needFuelT = Math.ceil(passage.burn_t);
+            const needStoresD = Math.ceil(passage.crew_days);
+            const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000);
+            const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
+            if (needFuelT > 0 && haveFuelT < needFuelT) {
+              dockedRouteSupplyDeficit = { kind: "fuel", addAmount: needFuelT - haveFuelT };
+            } else if (needStoresD > 0 && haveStoresD < needStoresD) {
+              dockedRouteSupplyDeficit = { kind: "stores", addAmount: needStoresD - haveStoresD };
+            }
+          }
+        }
+      }
+    }
     return {
       wantsEnroll,
       wantsRefit,
@@ -707,6 +747,8 @@
       wantsTrade: Boolean(activeTrade && !questRecoverRigFirst),
       wantsSailing: Boolean(questDest && !arrivedAtQuestDest && !questRecoverRigFirst),
       hasVehicleBay: app.tacsim.shipTemplate.compartments.has("bay"),
+      dockedLocalCargoSellCr,
+      dockedRouteSupplyDeficit,
     };
   });
   const effectiveQuickActions = $derived(app.tacsim.quickActionsWithQuest(quickActionQuestCtx));
