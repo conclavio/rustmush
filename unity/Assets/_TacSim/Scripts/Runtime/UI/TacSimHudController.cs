@@ -833,6 +833,11 @@ namespace TacSim.UI
             _lastQuickActionDockedBeforeSurface = null;
             _lastQuickActionStepAshoreReason = DockedStepAshoreReason.None;
             _lastQuickActionSecondaryTurnInKey = null;
+            _lastQuickActionBerthLowSupplies = null;
+            _lastQuickActionBerthLowFuel = null;
+            _lastQuickActionBerthReady = null;
+            BerthBoardingSummarySnapshot = string.Empty;
+            IsBerthLowSuppliesWarning = false;
             if (Application.isPlaying && MushWsClient.LatestInstance != null && _boundWs == null)
                 BindWsClient(MushWsClient.LatestInstance);
 
@@ -3393,8 +3398,109 @@ namespace TacSim.UI
         private bool? _lastQuickActionDockedBeforeSurface;
         private DockedStepAshoreReason _lastQuickActionStepAshoreReason;
         private string _lastQuickActionSecondaryTurnInKey;
+        private bool? _lastQuickActionBerthLowSupplies;
+        private bool? _lastQuickActionBerthLowFuel;
+        private bool? _lastQuickActionBerthReady;
         private string _questBreadcrumbLabel = string.Empty;
         private string _questBreadcrumbCommand = string.Empty;
+
+        public string BerthBoardingSummarySnapshot { get; private set; } = string.Empty;
+        public bool IsBerthLowSuppliesWarning { get; private set; }
+
+        private void ComputeBerthBoardingReadiness(
+            string roomOrModeKey,
+            out bool lowSupplies,
+            out bool lowFuel,
+            out bool ready,
+            out string summary)
+        {
+            lowSupplies = false;
+            lowFuel = false;
+            ready = false;
+            summary = string.Empty;
+            bool isBerthRoom =
+                string.Equals(roomOrModeKey, "room.c01_berth_gallery", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(roomOrModeKey, "room.p01_berth_gallery", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(roomOrModeKey, "room.l01_berth_gallery", StringComparison.OrdinalIgnoreCase);
+            if (!isBerthRoom ||
+                _boundTradeState == null ||
+                string.IsNullOrEmpty(_boundTradeState.ShipHullId) ||
+                _boundTradeState.HasActiveVoyage ||
+                !string.IsNullOrEmpty(_boundTradeState.RecentArrivalPort))
+            {
+                return;
+            }
+            ComputeStep6MiningReadiness(out bool needsRigRecovery, out _);
+            if (needsRigRecovery) return;
+            var activeQuest = QuestJournal?.GetTrackedActiveQuest();
+            if (activeQuest != null &&
+                QuestJournal.TryGetSuggestedCommand(activeQuest, out _, out string sugCmd) &&
+                sugCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            string curPort = TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey);
+            string destCode = !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
+                ? _boundTradeState.SelectedDestinationPort
+                : "stickney";
+            string destLabel = string.Empty;
+            if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
+            {
+                destCode = qDest.PortId;
+                destLabel = qDest.PortLabel;
+            }
+            if (!string.IsNullOrEmpty(curPort) &&
+                string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
+            {
+                destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
+                destLabel = string.Empty;
+            }
+            var chartRoute = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
+            var passage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
+            if (passage == null || (passage.BurnTonnes <= 0.0 && passage.CrewDays <= 0.0))
+                return;
+            if (chartRoute != null && !string.IsNullOrWhiteSpace(chartRoute.To))
+                destLabel = chartRoute.To;
+            if (string.IsNullOrWhiteSpace(destLabel))
+                destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
+
+            int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
+            int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
+            int haveFuelT = _boundTradeState.TankTonnes;
+            int haveStoresD = _boundTradeState.StoresCrewDays;
+            lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
+            bool lowStores = needStoresD > 0 && haveStoresD < needStoresD;
+            lowSupplies = lowFuel || lowStores;
+            ready = !lowSupplies;
+
+            if (lowSupplies)
+            {
+                var missing = new List<string>(2);
+                if (lowFuel)
+                    missing.Add($"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)");
+                if (lowStores)
+                    missing.Add($"Low stores {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)");
+                summary = $"Berth Check → {destLabel}: {string.Join(" · ", missing)}";
+            }
+            else
+            {
+                string realEta = passage.TotalSeconds > 0.0
+                    ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
+                    : string.Empty;
+                string etaPart = passage.TotalSeconds > 0.0
+                    ? (!string.IsNullOrEmpty(realEta)
+                        ? $" · {realEta} (~{passage.TotalSeconds / 86400.0:0.0}d)"
+                        : $" · ~{passage.TotalSeconds / 86400.0:0.0}d")
+                    : string.Empty;
+                bool hasCargo = _boundTradeState.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout);
+                bool isEmptyCorridorHold = !hasCargo && _boundTradeState.HoldMassTonnes <= 0 &&
+                    !(QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var qm) && !qm.MineDone);
+                string cargoPart = hasCargo
+                    ? $" · Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr"
+                    : (isEmptyCorridorHold ? " · Hold empty" : string.Empty);
+                summary = $"Ready to Board → {destLabel}: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{etaPart}{cargoPart}";
+            }
+        }
 
         private bool ComputeRegistryRefitHoldBlocked()
         {
@@ -3565,6 +3671,14 @@ namespace TacSim.UI
             ComputeOriginPortDockedQuickActionState(out bool originRestockBlockedNow, out bool dockedStationBeforeSurfaceNow, out var stepAshoreReasonNow);
             MushActiveQuest secondaryReadyNow = QuestJournal?.FindSecondaryReadyTurnInQuest();
             string secondaryKeyNow = secondaryReadyNow != null ? (secondaryReadyNow.Key ?? string.Empty) : string.Empty;
+            ComputeBerthBoardingReadiness(
+                normalizedKey,
+                out bool berthLowSuppliesNow,
+                out bool berthLowFuelNow,
+                out bool berthReadyNow,
+                out string berthSummaryNow);
+            BerthBoardingSummarySnapshot = berthSummaryNow;
+            IsBerthLowSuppliesWarning = berthLowSuppliesNow;
             if (_lastQuickActionKey == normalizedKey &&
                 _lastQuickActionSeated == isSeatedAtHelm &&
                 _lastQuickActionUnderWay == isUnderWayNow &&
@@ -3574,6 +3688,9 @@ namespace TacSim.UI
                 _lastQuickActionOriginRestockBlocked == originRestockBlockedNow &&
                 _lastQuickActionDockedBeforeSurface == dockedStationBeforeSurfaceNow &&
                 _lastQuickActionStepAshoreReason == stepAshoreReasonNow &&
+                _lastQuickActionBerthLowSupplies == berthLowSuppliesNow &&
+                _lastQuickActionBerthLowFuel == berthLowFuelNow &&
+                _lastQuickActionBerthReady == berthReadyNow &&
                 string.Equals(_lastQuickActionSecondaryTurnInKey ?? string.Empty, secondaryKeyNow, StringComparison.Ordinal))
             {
                 if (_helmFlightBar != null)
@@ -3591,6 +3708,9 @@ namespace TacSim.UI
             _lastQuickActionDockedBeforeSurface = dockedStationBeforeSurfaceNow;
             _lastQuickActionStepAshoreReason = stepAshoreReasonNow;
             _lastQuickActionSecondaryTurnInKey = secondaryKeyNow;
+            _lastQuickActionBerthLowSupplies = berthLowSuppliesNow;
+            _lastQuickActionBerthLowFuel = berthLowFuelNow;
+            _lastQuickActionBerthReady = berthReadyNow;
 
             for (int i = _quickActionsContainer.childCount - 1; i >= 0; i--)
                 DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
@@ -3753,10 +3873,18 @@ namespace TacSim.UI
                 case "room.c01_berth_gallery":
                 case "room.p01_berth_gallery":
                 case "room.l01_berth_gallery":
+                    if (!needsRigRecoveryNow && berthLowSuppliesNow)
+                    {
+                        AddQuickBtn("[!] Top Up Supplies (Exchange)", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), tone: QuickActionTone.Warn);
+                    }
                     if (!crumbIsBoard)
                     {
                         if (needsRigRecoveryNow)
                             AddQuickBtn("[!] Board Ship (Recover)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Recover);
+                        else if (berthLowSuppliesNow)
+                            AddQuickBtn(berthLowFuelNow ? "Board Ship (Low Fuel)" : "Board Ship (Low Stores)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Warn);
+                        else if (berthReadyNow)
+                            AddQuickBtn("Board Ship (Ready)", () => OnCommandSubmitted?.Invoke("+ship/board"), tone: QuickActionTone.Ready);
                         else
                             AddQuickBtn("Board Ship", () => OnCommandSubmitted?.Invoke("+ship/board"));
                     }
@@ -4701,12 +4829,23 @@ namespace TacSim.UI
             {
                 ComputeStep6MiningReadiness(out bool curNeedsRec, out bool curOreReady);
                 ComputeOriginPortDockedQuickActionState(out bool curRestockBlocked, out bool curDockedBeforeSurf, out var curStepAshore);
+                ComputeBerthBoardingReadiness(
+                    _lastQuickActionKey,
+                    out bool curBerthLowSupplies,
+                    out bool curBerthLowFuel,
+                    out bool curBerthReady,
+                    out string curBerthSummary);
+                BerthBoardingSummarySnapshot = curBerthSummary;
+                IsBerthLowSuppliesWarning = curBerthLowSupplies;
                 if (_lastQuickActionRefitBlocked != ComputeRegistryRefitHoldBlocked() ||
                     _lastQuickActionNeedsRigRecovery != curNeedsRec ||
                     _lastQuickActionOreHoldReady != curOreReady ||
                     _lastQuickActionOriginRestockBlocked != curRestockBlocked ||
                     _lastQuickActionDockedBeforeSurface != curDockedBeforeSurf ||
-                    _lastQuickActionStepAshoreReason != curStepAshore)
+                    _lastQuickActionStepAshoreReason != curStepAshore ||
+                    _lastQuickActionBerthLowSupplies != curBerthLowSupplies ||
+                    _lastQuickActionBerthLowFuel != curBerthLowFuel ||
+                    _lastQuickActionBerthReady != curBerthReady)
                 {
                     RefreshContextualQuickActions(_lastQuickActionKey, _lastQuickActionSeated.Value);
                 }

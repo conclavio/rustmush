@@ -7244,4 +7244,144 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByRole("button", { name: /Top Up All/i })).toBeNull();
     deck.unmount();
   });
+
+  it("Wave 181: Berth Gallery pre-boarding readiness strip warns on low supplies and confirms ready ETA + cargo payout", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.serverStationRoomEntry = "room.c01_berth_gallery";
+    app.tacsim.physicalLocationKey = "room.c01_berth_gallery";
+    app.tacsim.ambient.ownHullName = "Drift Kestrel";
+    app.tacsim.ambient.ownHullDockedHere = true;
+
+    const realSkyChart = JSON.parse(
+      readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8"),
+    );
+    const stickneyRoute = realSkyChart.chart.routes.find(
+      (r: { venue?: string; body?: string }) => r.venue === "stickney" || r.body === "phobos",
+    );
+    if (stickneyRoute?.loaded) {
+      stickneyRoute.to = "Stickney Yards";
+      stickneyRoute.loaded.burn_t = 50;
+      stickneyRoute.loaded.crew_days = 5;
+      stickneyRoute.loaded.total_s = 356_451;
+    }
+    app.chart.applyKeyframe(realSkyChart);
+    app.tacsim.selectedDestination = "stickney";
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500_000,
+      listings: [],
+      ship: {
+        hull_id: "#101",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          cargo_l: 0,
+          cargo_limit_l: 120_000,
+          tank_kg: 10_000,
+          tank_limit_kg: 80_000,
+          stores_days: 2,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+
+    const cmds: string[] = [];
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
+    await tick();
+
+    // 1. Low fuel & stores -> amber Berth Check strip with Open Exchange & Board Anyway buttons
+    const strip = screen.getByRole("status", { name: "berth pre-boarding readiness" });
+    expect(strip.classList.contains("warn")).toBe(true);
+    expect(strip.textContent).toContain("Berth Check");
+    expect(strip.textContent).toContain("Low fuel 10/50t (+40t)");
+    expect(strip.textContent).toContain("Low stores 2/5d (+3d)");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Open Exchange \(Top Up\)/i }));
+    await tick();
+    expect(app.tacsim.activeModal).toBe("trade");
+    app.tacsim.closeModal();
+    await tick();
+
+    await fireEvent.click(screen.getByRole("button", { name: /Board Anyway \(\+ship\/board\)/i }));
+    expect(cmds).toContain("+ship/board");
+
+    // 2. Refueled + stocked + carrying 30t Metals & 10t Water Ice -> Ready to Board with ETA & Cargo payout
+    cmds.length = 0;
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      ship: {
+        hull_id: "#101",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 40_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 48_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 55_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [
+            { good: "metals", label: "Metals", qty: 30 },
+            { good: "water_ice", label: "Water Ice", qty: 10 },
+          ],
+        },
+      },
+    });
+    await tick();
+
+    const readyStrip = screen.getByRole("status", { name: "berth pre-boarding readiness" });
+    expect(readyStrip.classList.contains("ready")).toBe(true);
+    expect(readyStrip.textContent).toContain("Ready to Board");
+    expect(readyStrip.textContent).toContain("Fuel 55/50t");
+    expect(readyStrip.textContent).toContain("Stores 10/5d");
+    expect(readyStrip.textContent).toContain("~4h 08m real");
+    expect(readyStrip.textContent).toContain("Cargo ~9900cr");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Board Ship \(\+ship\/board\)/i }));
+    expect(cmds).toContain("+ship/board");
+
+    // 3. Leaving Berth Gallery hides the strip
+    app.tacsim.serverStationRoomEntry = "room.c07_exchange";
+    app.tacsim.physicalLocationKey = "room.c07_exchange";
+    await tick();
+    expect(screen.queryByRole("status", { name: "berth pre-boarding readiness" })).toBeNull();
+
+    deck.unmount();
+  });
 });
