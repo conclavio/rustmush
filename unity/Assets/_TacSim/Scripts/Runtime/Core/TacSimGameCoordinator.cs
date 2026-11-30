@@ -5071,6 +5071,8 @@ namespace TacSim.Core
                         Hud?.QuestJournal?.RefreshForChartUpdate();
                         if (Hud?.CharacterSheet != null && Hud.CharacterSheet.IsOpen)
                             Hud.CharacterSheet.RefreshContents();
+                        if (Hud?.OpsDirectory != null && Hud.OpsDirectory.IsOpen)
+                            Hud.OpsDirectory.RefreshModalContents();
                         Hud?.RefreshTradeTerminal();
                     }
                     else if (data != null && data.IsObject)
