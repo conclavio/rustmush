@@ -24680,5 +24680,51 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave178_TopBarDisplaysLiveShipVitalsAndUnfundedBidDescriptionBadge()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave178Root");
+            TacSim.Core.TacSimGameCoordinator coord = null;
+            try
+            {
+                coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+                coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                coord.Hud.UpdateTopBar("CERES EXCHANGE", "IC 12:00 UTC | HULL: DRIFT KESTREL");
+
+                // 1. Live TradeState update refreshes top-bar ship vitals automatically without waiting for room refresh
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": ""ceres"",
+                    ""balance_text"": ""5000.00cr"", ""credits_minor"": 500000,
+                    ""listings"": [
+                        { ""id"": 500, ""side"": ""bid"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""vendor_name"": ""Broke Broker"", ""available_qty"": 50, ""unit_price_minor"": 35000, ""price_text"": ""350.00cr"", ""funded"": false }
+                    ],
+                    ""ship"": {
+                        ""hull_id"": ""#98"", ""docked"": true, ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 20000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 50000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [{ ""good"": ""metals"", ""label"": ""Metals"", ""qty"": 20 }]
+                        }
+                    }
+                }"));
+                StringAssert.Contains("Fuel 50/80t · Stores 10d · Hold 20/100t", coord.Hud.TopBarShipAndClockSnapshot);
+
+                // 2. Unfunded bid card includes (unfunded) description cue
+                coord.Hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                StringAssert.Contains("(unfunded)", coord.Hud.FirstExchangeListingTextSnapshot);
+            }
+            finally
+            {
+                coord?.Hud?.QuestJournal?.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

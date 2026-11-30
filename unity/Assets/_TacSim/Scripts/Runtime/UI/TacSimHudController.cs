@@ -3262,16 +3262,29 @@ namespace TacSim.UI
             }
         }
 
+        private string _lastTopBarClockAndHullLabel = string.Empty;
+        public string TopBarShipAndClockSnapshot => _shipAndClockText != null ? (_shipAndClockText.text ?? string.Empty) : string.Empty;
+
         public void UpdateTopBar(string locationLabel, string clockAndHullLabel)
         {
             if (_locationText != null) _locationText.text = locationLabel;
-            if (_shipAndClockText != null)
+            _lastTopBarClockAndHullLabel = clockAndHullLabel ?? string.Empty;
+            RefreshTopBarShipVitals();
+        }
+
+        private void RefreshTopBarShipVitals()
+        {
+            if (_shipAndClockText == null) return;
+            string suffix = string.Empty;
+            if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
             {
-                string suffix = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                    ? $" | {_boundTradeState.FormatCompactVoyageEta(Time.unscaledTime)}"
-                    : string.Empty;
-                _shipAndClockText.text = (clockAndHullLabel ?? string.Empty) + suffix;
+                suffix = $" | {_boundTradeState.FormatCompactVoyageEta(Time.unscaledTime)}";
             }
+            else if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
+            {
+                suffix = $" | Fuel {_boundTradeState.TankTonnes}/{_boundTradeState.TankLimitTonnes}t · Stores {_boundTradeState.StoresCrewDays}d · Hold {_boundTradeState.HoldMassTonnes}/{_boundTradeState.HoldMassLimitTonnes}t";
+            }
+            _shipAndClockText.text = _lastTopBarClockAndHullLabel + suffix;
         }
 
         public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
@@ -4654,6 +4667,7 @@ namespace TacSim.UI
 
         public void RefreshTradeTerminal()
         {
+            RefreshTopBarShipVitals();
             RefreshEconomyPanelsQuestGuidance();
             if (_quickActionsContainer != null &&
                 _lastQuickActionKey != null &&
@@ -5743,7 +5757,10 @@ namespace TacSim.UI
                             askGuidance += $"  <color=#88CCDD>(Fits: {fitNow})</color>";
                     }
                 }
-                slot.Description.text = $"{questPrefix}{badge}  <b>{safeItem}</b>{measureInfo}   —   <b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color>   <color=#99B8CC>[{vendorClause}]</color>{askGuidance}";
+                string unfundedNote = row.IsWantedBid && !row.IsFunded
+                    ? "  <color=#CC8877>(unfunded)</color>"
+                    : string.Empty;
+                slot.Description.text = $"{questPrefix}{badge}  <b>{safeItem}</b>{measureInfo}   —   <b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color>   <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
 
                 if (!row.IsWantedBid)

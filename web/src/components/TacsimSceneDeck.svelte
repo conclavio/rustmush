@@ -750,16 +750,16 @@
     </button>
 
     {#if app.tacsim.isAboardShip && app.tacsim.ambient.hullName}
-      <span class="hull-pill">
+      <span class="hull-pill" aria-label="ship vitals summary">
         {#if activeVoyage}
           {app.tacsim.ambient.hullName} · → {activeVoyage.destination}{liveVoyageEtaText ? ` · ${liveVoyageEtaText}` : ""}
         {:else}
-          {app.tacsim.ambient.hullName} · {app.tacsim.ambient.docked ? "Docked" : "Under Way"}
+          {app.tacsim.ambient.hullName} · {app.tacsim.ambient.docked ? "Docked" : "Under Way"}{#if liveStowage}{" "}· Fuel {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.propellantMaxKg ?? 0) / 1000)}t · Stores {Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0))}d · Hold {Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000)}t{/if}
         {/if}
       </span>
     {:else if app.tacsim.ambient.ownHullName}
-      <span class="hull-pill">
-        {app.tacsim.ambient.ownHullName} · {app.tacsim.ambient.ownHullDockedHere ? "Cradled Here" : "Away"}
+      <span class="hull-pill" aria-label="ship vitals summary">
+        {app.tacsim.ambient.ownHullName} · {app.tacsim.ambient.ownHullDockedHere ? "Cradled Here" : "Away"}{#if liveStowage}{" "}· Fuel {Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.propellantMaxKg ?? 0) / 1000)}t · Stores {Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0))}d · Hold {Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000)}/{Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000)}t{/if}
       </span>
     {/if}
 

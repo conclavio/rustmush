@@ -6946,4 +6946,95 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~9900cr) ashore");
     deck.unmount();
   });
+
+  it("Wave 178: standard Exchange Ask buy is 1-click atomic, unfunded bids are disabled/badged, and top-bar hull pill shows live vitals", async () => {
+    let ws: FakeSocket | undefined;
+    const app = new GameApp({
+      url: "ws://example.test/ws",
+      webSocketFactory: (u) => {
+        ws = new FakeSocket(u);
+        return ws;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const socket = ws as unknown as FakeSocket;
+    socket.readyState = 1;
+    socket.onopen?.();
+    socket.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED, "sky.chart", "tacsim.quests"],
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = false;
+    app.tacsim.ambient = {
+      ...app.tacsim.ambient,
+      tacsimMode: "station",
+      port: "ceres",
+      ownHullName: "Drift Kestrel",
+      ownHullDockedHere: true,
+    };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      venue_label: "Ceres Freeport",
+      balance_minor: 500_000,
+      listings: [
+        { id: 42, side: "ask", good: "propellant", good_label: "Reaction Mass", vendor_name: "Occator Depot", available_qty: 200, unit_price_minor: 4000, price_text: "40.00cr", funded: true },
+        { id: 500, side: "bid", good: "metals", good_label: "Metal Concentrate", vendor_name: "Broke Broker", available_qty: 50, unit_price_minor: 35000, price_text: "350.00cr", funded: false },
+        { id: 501, side: "bid", good: "metals", good_label: "Metal Concentrate", vendor_name: "Kasei Metals", available_qty: 60, unit_price_minor: 28000, price_text: "280.00cr", funded: true },
+      ],
+      ship: {
+        hull_id: "#98",
+        hull_name: "Drift Kestrel",
+        docked: true,
+        port: "ceres",
+        stowage: {
+          cargo_kg: 20_000,
+          cargo_limit_kg: 100_000,
+          cargo_l: 24_000,
+          cargo_limit_l: 120_000,
+          tank_kg: 50_000,
+          tank_limit_kg: 80_000,
+          stores_days: 10,
+          stores_limit_days: 120,
+          items: [{ good: "metals", label: "Metals", qty: 20, unit: "t", mass_kg: 20_000 }],
+        },
+      },
+    });
+    app.tacsim.selectedQtyPreset = 10;
+    app.tacsim.openModal("trade");
+
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
+    await tick();
+
+    // 1. Top-bar hull pill shows live Fuel / Stores / Hold while ashore in station
+    const hullPill = screen.getByLabelText("ship vitals summary");
+    expect(hullPill.textContent).toContain("Drift Kestrel · Cradled Here");
+    expect(hullPill.textContent).toContain("Fuel 50/80t · Stores 10d · Hold 20/100t");
+
+    // 2. Standard Exchange Ask Buy button dispatches 1-click atomic +market/buy (not legacy +market/quote)
+    const beforeBuy = socket.sent.length;
+    const buyRowBtn = screen.getByRole("button", { name: /^Buy 10 t$/i });
+    await fireEvent.click(buyRowBtn);
+    await tick();
+    const afterBuy = socket.sent.slice(beforeBuy);
+    expect(afterBuy.some((raw) => raw.includes("+market/buy #42=10 go max=40000"))).toBe(true);
+    expect(afterBuy.some((raw) => raw.includes("+market/quote"))).toBe(false);
+
+    // 3. Unfunded bid shows (unfunded) and disables its Unfunded / All buttons, while funded bid #501 stays enabled
+    const unfundedBtn = screen.getByRole("button", { name: /^Unfunded$/i }) as HTMLButtonElement;
+    expect(unfundedBtn.disabled).toBe(true);
+    const fundedSellBtn = screen.getByRole("button", { name: /^Sell 10$/i }) as HTMLButtonElement;
+    expect(fundedSellBtn.disabled).toBe(false);
+    deck.unmount();
+  });
 });
