@@ -1041,7 +1041,15 @@ export function estimateDestinationCargoPayout(
             ? "Yard Fittings"
             : slug === "structural_alloys"
               ? "Alloys"
-              : line.label || slug;
+              : slug === "carbon_ore"
+                ? "Carbon Ore"
+                : slug === "metal_ore"
+                  ? "Metal Ore"
+                  : slug === "ice_ore"
+                    ? "Ice Ore"
+                    : slug === "strategic_ore"
+                      ? "Strategic Ore"
+                      : line.label || slug;
     heldBySlug.set(slug, { qty: (prev?.qty ?? 0) + qty, name: prev?.name || displayName });
   }
 
@@ -1053,9 +1061,15 @@ export function estimateDestinationCargoPayout(
     if (isStickney) {
       if (slug === "metals") refBidMinor = 28000;
       else if (slug === "volatiles") refBidMinor = 15000;
+      else if (slug === "strategic_ore") refBidMinor = 70000;
+      else if (slug === "carbon_ore") refBidMinor = 6000;
     } else if (isCeres) {
       if (slug === "industrial_parts") refBidMinor = 60000;
       else if (slug === "structural_alloys") refBidMinor = 45000;
+      else if (slug === "strategic_ore") refBidMinor = 60000;
+      else if (slug === "metal_ore") refBidMinor = 7000;
+      else if (slug === "carbon_ore") refBidMinor = 5000;
+      else if (slug === "ice_ore") refBidMinor = 3500;
     }
     if (refBidMinor <= 0) continue;
     const gross = info.qty * refBidMinor;

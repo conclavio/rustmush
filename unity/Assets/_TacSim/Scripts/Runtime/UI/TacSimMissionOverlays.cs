@@ -1483,8 +1483,56 @@ namespace TacSim.UI
                         bool pfOk = tankT > 0 && storesD > 0;
                         string pfCol = pfOk ? "#55EE99" : "#FFD166";
                         string pfTag = pfOk ? "[PRE-FLIGHT OK]" : "[CHECK BEFORE UNDOCK]";
-                        sb.AppendLine($"<color={pfCol}><b>{pfTag}</b></color> Fuel {tankT}t | Stores {storesD}d");
+                        string payoutNote = _tradeState.TryEstimateDestinationCargoPayout(retPortId, out var qOrePayout)
+                            ? $" | Cargo ~{qOrePayout.EstimatedGrossMinor / 100}cr"
+                            : string.Empty;
+                        sb.AppendLine($"<color={pfCol}><b>{pfTag}</b></color> Fuel {tankT}t | Stores {storesD}d{payoutNote}");
                     }
+                }
+            }
+            else if (_tradeState != null && !string.IsNullOrEmpty(_tradeState.ShipHullId))
+            {
+                // Wave 189: Sandbox prospector live ship return vitals, ore payout, & hopper recovery guard
+                int tankT = Mathf.Max(0, _tradeState.TankTonnes);
+                int tankMaxT = Mathf.Max(0, _tradeState.TankLimitTonnes);
+                int storesD = Mathf.Max(0, _tradeState.StoresCrewDays);
+                int holdT = Mathf.Max(0, _tradeState.HoldMassTonnes);
+                int holdMaxT = Mathf.Max(0, _tradeState.HoldMassLimitTonnes);
+                bool pfOk = tankT > 0 && storesD > 0;
+                string pfCol = pfOk ? "#55EE99" : "#FFD166";
+                string pfTag = pfOk ? "Pad Return Ready" : "Check Return Supplies";
+                sb.AppendLine($"<color={pfCol}><b>[{pfTag}]</b></color> Fuel {tankT}/{tankMaxT}t | Stores {storesD}d | Hold {holdT}/{holdMaxT}t");
+
+                bool hasCeresPay = _tradeState.TryEstimateDestinationCargoPayout("ceres", out var ceresPay);
+                bool hasStickneyPay = _tradeState.TryEstimateDestinationCargoPayout("stickney", out var stickneyPay);
+                bool hasPayout = hasCeresPay || hasStickneyPay;
+                string retPortId = hasCeresPay ? "ceres" : (hasStickneyPay ? "stickney" : "ceres");
+                var bestPay = hasCeresPay ? ceresPay : stickneyPay;
+                string retPortLabel = hasPayout ? bestPay.DestinationLabel : "Ceres Freeport";
+                if (hasPayout)
+                {
+                    sb.AppendLine($"<color=#66FFAA><b>Stowed Cargo:</b> {MushProtocol.EscapeUnityRichText(bestPay.ItemSummary)} · Est. ~{bestPay.EstimatedGrossMinor / 100}cr at {MushProtocol.EscapeUnityRichText(bestPay.DestinationLabel)}</color>");
+                }
+
+                if (_surface.HopperLoadedTonnes > 0)
+                {
+                    if (_surfRecoverBtnBg != null)
+                        _surfRecoverBtnBg.color = new Color(0.76f, 0.42f, 0.14f);
+                    sb.AppendLine($"<color=#FFCC66><b>Rig Hopper:</b> {_surface.HopperLoadedTonnes}t — recover rig (+tv/{_surface.AddressedRigSlot} recover go) before undocking</color>");
+                }
+                else if (holdT > 0 || hasPayout)
+                {
+                    _surfReturnPortId = retPortId;
+                    if (_surfReturnPortBtnLbl != null)
+                        _surfReturnPortBtnLbl.text = $"Return: {retPortId.ToUpperInvariant()}";
+                    if (_surfReturnPortBtn != null)
+                    {
+                        _surfReturnPortBtn.gameObject.SetActive(true);
+                        var retImg = _surfReturnPortBtn.GetComponent<Image>();
+                        if (retImg != null)
+                            retImg.color = new Color(0.18f, 0.56f, 0.34f);
+                    }
+                    sb.AppendLine($"<color=#66FFAA><b>Return:</b> {MushProtocol.EscapeUnityRichText(retPortLabel)} (+ship/plan {MushProtocol.EscapeUnityRichText(retPortId)})</color>");
                 }
             }
             for (int i = 0; i < _familyBtnLabels.Count && i < SurfaceFamilyNames.Length; i++)

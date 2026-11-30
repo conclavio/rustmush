@@ -304,6 +304,43 @@
     if (currentVenueId !== "ceres" && currentVenueId !== "stickney") return null;
     return preExpeditionSailingPreflight;
   });
+  // Wave 189: Live ship vitals, mined ore payout, & pad-return readiness in Dray-P Vehicle Bay
+  const rigVitals = $derived.by(() => {
+    const hasHull = Boolean(
+      app.tacsim.ambient?.ownHullName ||
+        app.tacsim.ambient?.hullName ||
+        st.cargoMaxKg > 0 ||
+        st.propellantMaxKg > 0,
+    );
+    if (!hasHull) return null;
+    const fuelT = Math.floor(Math.max(0, st.propellantKg) / 1000);
+    const fuelMaxT = Math.floor(Math.max(0, st.propellantMaxKg) / 1000);
+    const storesD = Math.max(0, Math.floor(st.provisionsCrewDays));
+    const holdT = Math.floor(Math.max(0, st.cargoKg) / 1000);
+    const holdMaxT = Math.floor(Math.max(0, st.cargoMaxKg) / 1000);
+    const lowFuel = fuelT <= 0;
+    const lowStores = storesD <= 0;
+    const settledPad = Boolean(app.tacsim.ambient?.settledPad);
+    const ceresPayout = estimateDestinationCargoPayout("ceres", st);
+    const stickneyPayout = estimateDestinationCargoPayout("stickney", st);
+    const bestPayout = ceresPayout
+      ? { portId: "ceres", payout: ceresPayout }
+      : stickneyPayout
+        ? { portId: "stickney", payout: stickneyPayout }
+        : null;
+    return {
+      fuelT,
+      fuelMaxT,
+      storesD,
+      holdT,
+      holdMaxT,
+      lowFuel,
+      lowStores,
+      ready: !lowFuel && !lowStores,
+      settledPad,
+      bestPayout,
+    };
+  });
   const needsRestockPropellant = $derived(
     Boolean(
       (questTradeReadyToSail && sailingPreflight && !sailingPreflight.propellantOk) ||
@@ -3220,7 +3257,7 @@
               <strong>{questMining.questTitle}</strong>
               <span class="muted">
                 {questMining.scanDone ? "[✓]" : "[ ]"} Scan · {questMining.soundDone ? "[✓]" : "[ ]"} Sound · {questMining.mineDone ? "[✓]" : "[ ]"} Mine {questMining.targetOreSlug}
-                · Hold: {questMiningHoldQty}t {questMining.targetOreSlug.replaceAll("_", " ")}
+                · Hold: {questMiningHoldQty}t {questMining.targetOreSlug.replaceAll("_", " ")}{#if questMiningHoldState === "stowed" && rigVitals?.bestPayout} · Est. ~{Math.round(rigVitals.bestPayout.payout.estGrossMinor / 100)}cr at {rigVitals.bestPayout.payout.destLabel}{/if}
               </span>
             </div>
             <div class="act-row">
@@ -3371,6 +3408,83 @@
               {/each}
             </div>
           {/if}
+        {:else if rigVitals}
+          <div
+            class="coop-charter-card"
+            class:ready={rigVitals.ready}
+            class:warn={!rigVitals.ready}
+            role="status"
+            aria-label="vehicle bay ship vitals and ore status"
+          >
+            <div class="cc-copy">
+              <span class="cc-badge">
+                {#if !rigVitals.ready}
+                  {rigVitals.settledPad ? "Check Return Supplies" : "Check Supplies"}
+                {:else}
+                  {rigVitals.settledPad ? "Surface Pad Ready" : "Bay Ready"}
+                {/if}
+              </span>
+              <span class="cc-vitals">
+                Fuel {rigVitals.fuelT}/{rigVitals.fuelMaxT}t · Stores {rigVitals.storesD}d · Hold {rigVitals.holdT}/{rigVitals.holdMaxT}t
+              </span>
+            </div>
+            {#if rigVitals.bestPayout}
+              <div class="cc-sub">
+                Stowed Cargo: {rigVitals.bestPayout.payout.itemSummary} · Est. ~{Math.round(rigVitals.bestPayout.payout.estGrossMinor / 100)}cr at {rigVitals.bestPayout.payout.destLabel}
+              </div>
+            {/if}
+            <div class="cc-btns">
+              {#if rigVitals.settledPad}
+                <button type="button" class="ghost sm" onclick={() => onCmd("+tv/1 recover go")}>
+                  Recover Rig 1 (+tv/1 recover go)
+                </button>
+                {#if rigVitals.bestPayout}
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    onclick={() => onCmd(`+ship/plan ${rigVitals.bestPayout!.portId}`)}
+                  >
+                    Return → {rigVitals.bestPayout.payout.destLabel} (+ship/plan {rigVitals.bestPayout.portId})
+                  </button>
+                {:else}
+                  <button type="button" class="ghost sm" onclick={() => onCmd("+ship/plan ceres")}>
+                    Return → Ceres Freeport (+ship/plan ceres)
+                  </button>
+                {/if}
+              {:else if !rigVitals.ready}
+                {#if app.tacsim.isAboardShip}
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => {
+                      onCmd("+ship/leave");
+                      app.tacsim.closeModal();
+                    }}
+                  >
+                    Step Ashore (+ship/leave)
+                  </button>
+                {/if}
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => (app.tacsim.activeModal = "trade")}
+                >
+                  Open Exchange
+                </button>
+              {:else}
+                <button type="button" class="buybtn sm" onclick={() => onCmd("+chart/ground")}>
+                  Ground Chart (+chart/ground)
+                </button>
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => (app.tacsim.activeModal = "sailing")}
+                >
+                  Sailing Plan
+                </button>
+              {/if}
+            </div>
+          </div>
         {/if}
         <p class="prose">
           Deploy a tracked Prospector Rig down the stern ramp onto a planetary surface site
@@ -4099,6 +4213,12 @@
     color: #dcfce7;
   }
 
+  .coop-charter-card.warn {
+    border-color: rgba(251, 191, 36, 0.58);
+    background: rgba(64, 42, 10, 0.68);
+    color: #fef3c7;
+  }
+
   .cc-copy {
     display: flex;
     flex-wrap: wrap;
@@ -4123,12 +4243,21 @@
     background: #34d399;
   }
 
+  .coop-charter-card.warn .cc-badge {
+    color: #451a03;
+    background: #fbbf24;
+  }
+
   .cc-vitals {
     color: #bae6fd;
   }
 
   .coop-charter-card.ready .cc-vitals {
     color: #a7f3d0;
+  }
+
+  .coop-charter-card.warn .cc-vitals {
+    color: #fde68a;
   }
 
   .cc-sub {

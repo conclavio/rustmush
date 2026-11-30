@@ -670,7 +670,15 @@ namespace TacSim.World
                             ? "Yard Fittings"
                             : slug == "structural_alloys"
                                 ? "Alloys"
-                                : (!string.IsNullOrEmpty(lot.Label) ? lot.Label : slug);
+                                : slug == "carbon_ore"
+                                    ? "Carbon Ore"
+                                    : slug == "metal_ore"
+                                        ? "Metal Ore"
+                                        : slug == "ice_ore"
+                                            ? "Ice Ore"
+                                            : slug == "strategic_ore"
+                                                ? "Strategic Ore"
+                                                : (!string.IsNullOrEmpty(lot.Label) ? lot.Label : slug);
                 if (heldBySlug.TryGetValue(slug, out var prev))
                     heldBySlug[slug] = (prev.qty + lot.Quantity, prev.name);
                 else
@@ -687,11 +695,17 @@ namespace TacSim.World
                 {
                     if (kv.Key == "metals") refBidMinor = 28000;
                     else if (kv.Key == "volatiles") refBidMinor = 15000;
+                    else if (kv.Key == "strategic_ore") refBidMinor = 70000;
+                    else if (kv.Key == "carbon_ore") refBidMinor = 6000;
                 }
                 else if (isCeres)
                 {
                     if (kv.Key == "industrial_parts") refBidMinor = 60000;
                     else if (kv.Key == "structural_alloys") refBidMinor = 45000;
+                    else if (kv.Key == "strategic_ore") refBidMinor = 60000;
+                    else if (kv.Key == "metal_ore") refBidMinor = 7000;
+                    else if (kv.Key == "carbon_ore") refBidMinor = 5000;
+                    else if (kv.Key == "ice_ore") refBidMinor = 3500;
                 }
                 if (refBidMinor <= 0) continue;
                 long gross = kv.Value.qty * refBidMinor;

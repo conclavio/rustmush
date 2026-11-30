@@ -25611,5 +25611,89 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave189_MinedOreDestinationPayout_AndSandboxSurfaceRigHudVitalsAndReturnGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave189SurfaceRigVitalsTestRoot");
+            try
+            {
+                var tradeState = new TacSimTradeAndShipState();
+                var surfaceGo = new UnityEngine.GameObject("Wave189SurfaceStage");
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                var surface = surfaceGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                surface.BuildSurfaceStage(null, "occator_rim");
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.BindTradeState(tradeState);
+                hud.Overlays.BindControllers(surface, null, null);
+                hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
+                    @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
+
+                // 1. Raw surface-mined ores evaluate canonical Ceres Freeport bid payouts
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#109"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""commons"",
+                        ""stowage"": {
+                            ""cargo_kg"": 6000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 0, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 10, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 4 },
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 2 }
+                            ]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(tradeState.TryEstimateDestinationCargoPayout("ceres", out var orePayout));
+                Assert.AreEqual("Ceres Freeport", orePayout.DestinationLabel);
+                Assert.AreEqual(6, orePayout.TotalTonnes);
+                Assert.AreEqual(34000L, orePayout.EstimatedGrossMinor);
+                Assert.AreEqual("4t Carbon Ore + 2t Metal Ore", orePayout.ItemSummary);
+
+                // 2. Sandbox prospector with 0t fuel & 2t ore still in rig hopper -> Check Return Supplies + Rig Hopper guard (Return button hidden)
+                surface.EnterSurfaceMode();
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 2, ""cap_t"": 4, ""charge_pct"": 82 }"));
+                hud.Overlays.RefreshSurfaceHud();
+                Assert.IsFalse(hud.Overlays.HasSurfaceQuestChecklist);
+                StringAssert.Contains("[Check Return Supplies]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("Fuel 0/80t | Stores 10d | Hold 6/100t", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("Est. ~340cr at Ceres Freeport", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("Rig Hopper:</b> 2t — recover rig (+tv/1 recover go)", hud.Overlays.SurfaceReadingsTextForTests);
+                Assert.IsFalse(hud.Overlays.IsSurfaceReturnPortButtonVisible, "Return button must stay hidden while rig hopper still holds unrecovered ore");
+
+                // 3. After recovering rig (hopper=0t) & fueled ship -> Pad Return Ready + Return button emits +ship/plan ceres
+                surface.ApplyTvStatusFrame(JsonNode.Parse(@"{ ""slot"": 1, ""load_t"": 0, ""cap_t"": 4, ""charge_pct"": 100 }"));
+                tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""ship"": {
+                        ""hull_id"": ""#109"", ""hull_name"": ""Drift Kestrel"", ""docked"": true, ""port"": ""commons"",
+                        ""stowage"": {
+                            ""cargo_kg"": 6000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 45000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 12, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""tacsim:carbon_ore"", ""label"": ""Carbon Ore"", ""qty"": 4 },
+                                { ""good"": ""tacsim:metal_ore"", ""label"": ""Metal Ore"", ""qty"": 2 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                StringAssert.Contains("[Pad Return Ready]", hud.Overlays.SurfaceReadingsTextForTests);
+                StringAssert.Contains("Fuel 45/80t | Stores 12d | Hold 6/100t", hud.Overlays.SurfaceReadingsTextForTests);
+                Assert.IsTrue(hud.Overlays.IsSurfaceReturnPortButtonVisible);
+                string sentCmd = null;
+                hud.Overlays.OnCommandRequested += c => sentCmd = c;
+                Assert.IsTrue(hud.Overlays.TriggerSurfaceReturnPortForTests());
+                Assert.AreEqual("+ship/plan ceres", sentCmd);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
