@@ -79,6 +79,31 @@ export function formatVoyageRealCountdown(seconds: number): string {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
+export interface SimulatorTournamentRow {
+  rank: number;
+  pilotName: string;
+  hullName: string;
+  shipClass: string;
+  score: number;
+  elapsedMs: number;
+  outcome: string;
+  digest: string;
+  relayDelayS: number;
+}
+
+export interface SimulatorTournamentDrill {
+  id: string;
+  title: string;
+  summary: string;
+  mode: string;
+  playerUnit: string;
+  enemyCount: number;
+  targetS: number;
+  myBestScore: number | null;
+  myBestRank: number | null;
+  leaderboard: SimulatorTournamentRow[];
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;
@@ -99,11 +124,20 @@ export interface PortTradeSnapshot {
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   simulator: {
+    isShipSim: boolean;
+    rigName: string | null;
+    hullName: string | null;
+    maxPods: number;
+    maxAiPerSide: number;
+    relayDelayS: number;
+    relaySummary: string | null;
+    activeDrill: string | null;
     matchState: string;
     aiFill: number;
     myTeam: string;
     myUnit: string;
     slots: SimulatorSlotInfo[];
+    tournaments: SimulatorTournamentDrill[];
   } | null;
 }
 
@@ -463,12 +497,62 @@ export function decodePortTradeFeed(
         });
       }
     }
+    const tournaments: SimulatorTournamentDrill[] = [];
+    const tArr = asArr(simObj["tournaments"]);
+    if (tArr) {
+      for (const tVal of tArr) {
+        const t = asObj(tVal);
+        if (!t) continue;
+        const leaderboard: SimulatorTournamentRow[] = [];
+        const lbArr = asArr(t["leaderboard"]);
+        if (lbArr) {
+          for (const rVal of lbArr) {
+            const r = asObj(rVal);
+            if (!r) continue;
+            leaderboard.push({
+              rank: Math.trunc(asNum(r["rank"], leaderboard.length + 1)),
+              pilotName: asStr(r["pilot_name"]),
+              hullName: asStr(r["hull_name"]),
+              shipClass: asStr(r["ship_class"]),
+              score: Math.trunc(asNum(r["score"], 0)),
+              elapsedMs: Math.trunc(asNum(r["elapsed_ms"], 0)),
+              outcome: asStr(r["outcome"]),
+              digest: asStr(r["digest"]),
+              relayDelayS: Math.trunc(asNum(r["relay_delay_s"], 0)),
+            });
+          }
+        }
+        const rawBestScore = t["my_best_score"];
+        const rawBestRank = t["my_best_rank"];
+        tournaments.push({
+          id: asStr(t["id"]),
+          title: asStr(t["title"]),
+          summary: asStr(t["summary"]),
+          mode: asStr(t["mode"], "skirmish"),
+          playerUnit: asStr(t["player_unit"], "line_tank"),
+          enemyCount: Math.trunc(asNum(t["enemy_count"], 1)),
+          targetS: Math.trunc(asNum(t["target_s"], 180)),
+          myBestScore: typeof rawBestScore === "number" ? Math.trunc(rawBestScore) : null,
+          myBestRank: typeof rawBestRank === "number" ? Math.trunc(rawBestRank) : null,
+          leaderboard,
+        });
+      }
+    }
     simulator = {
+      isShipSim: asBool(simObj["is_ship_sim"], false),
+      rigName: asStr(simObj["rig_name"]) || null,
+      hullName: asStr(simObj["hull_name"]) || null,
+      maxPods: Math.trunc(asNum(simObj["max_pods"], 2)),
+      maxAiPerSide: Math.trunc(asNum(simObj["max_ai_per_side"], 6)),
+      relayDelayS: Math.trunc(asNum(simObj["relay_delay_s"], 0)),
+      relaySummary: asStr(simObj["relay_summary"]) || null,
+      activeDrill: asStr(simObj["active_drill"]) || null,
       matchState: asStr(simObj["match_state"], "staging"),
       aiFill: Math.trunc(asNum(simObj["ai_fill"], 0)),
       myTeam: asStr(simObj["my_team"]),
       myUnit: asStr(simObj["my_unit"]).replace("tacsim.unit.", ""),
       slots,
+      tournaments,
     };
   } else if ("simulator" in root && root["simulator"] === null) {
     simulator = null;

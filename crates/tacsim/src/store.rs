@@ -205,6 +205,8 @@ pub struct TacsimStore {
     pub(crate) relay_foundry: Option<crate::relay_foundry::Foundry>,
     pub(crate) relay_foundry_held: bool,
     pub(crate) relay_proposals: BTreeMap<ObjId, crate::relay_foundry::Proposal>,
+    /// Wave 196: persisted Co-op Async Sim Tournament leaderboard (`tacsim:sim_tournament:v1`).
+    pub(crate) sim_tournament: crate::match_::ship_sim::TournamentBoard,
     /// Doc 35 cut SF.R8 (`D-35-12`): persisted space state (`tacsim:space:state`).
     pub(crate) space_state: Option<crate::space::SpacePersistedState>,
     /// Doc 35 cut SF.R10 (`35b` §5 #9, §8): whether a `tacsim:space:state` key was read at boot,
@@ -593,6 +595,12 @@ impl TacsimStore {
     #[must_use]
     pub fn config(&self) -> &TacsimConfig {
         &self.cfg
+    }
+
+    /// Wave 196: persisted Co-op Async Sim Tournament leaderboard.
+    #[must_use]
+    pub fn sim_tournament(&self) -> &crate::match_::ship_sim::TournamentBoard {
+        &self.sim_tournament
     }
 
     /// **The server's one think pool** (doc 44 unit MW.11, Q-44-28; `crate::minds::pool`):
@@ -2922,6 +2930,33 @@ pub(crate) fn put_freeport_arm(ctx: &mut Ctx<'_>, doc: &crate::stockpile::Freepo
     }
 }
 
+/// **Record an Async Sim Tournament run** (Wave 196): update RAM personal-best rankings
+/// and persist `tacsim:sim_tournament:v1`.
+pub(crate) fn record_sim_tournament_entry(
+    ctx: &mut Ctx<'_>,
+    entry: crate::match_::ship_sim::TournamentEntry,
+) -> (Option<usize>, bool) {
+    let Some(store) = ctx.w.module_state_mut::<TacsimStore>() else {
+        return (None, false);
+    };
+    let result = store.sim_tournament.record(entry);
+    let snapshot = store.sim_tournament.clone();
+    match serde_json::to_value(&snapshot) {
+        Ok(value) => push_op(
+            ctx.out,
+            ModuleWrite::JsonSet {
+                key: SmolStr::new_static(crate::match_::ship_sim::TOURNAMENT_KEY),
+                value,
+            },
+        ),
+        Err(error) => tracing::error!(
+            %error,
+            "tacsim: the sim tournament leaderboard did not serialize and was not written"
+        ),
+    }
+    result
+}
+
 /// **Write a port's running-cost record** (doc 48 unit EX.9): RAM, then one `JsonSet`.
 pub(crate) fn put_port_upkeep(ctx: &mut Ctx<'_>, doc: &crate::port::upkeep::PortUpkeep) {
     let key = crate::port::upkeep::upkeep_key(&doc.entry);
@@ -3321,6 +3356,16 @@ pub fn load(kv: &[(SmolStr, serde_json::Value)], cfg: TacsimConfig) -> TacsimSto
                 serde_json::from_value::<crate::relay_foundry::Foundry>(value.clone())
                     .ok()
                     .filter(|f| f.check().is_ok());
+        } else if key == crate::match_::ship_sim::TOURNAMENT_KEY {
+            match serde_json::from_value::<crate::match_::ship_sim::TournamentBoard>(value.clone())
+            {
+                Ok(board) if board.check().is_ok() => {
+                    store.sim_tournament = board;
+                }
+                _ => {
+                    tracing::warn!(%key, "tacsim: the sim tournament leaderboard is unreadable; skipped");
+                }
+            }
         } else if let Some(rest) = key.strip_prefix(crate::design::DESIGN_PREFIX) {
             // Doc 31 cut UD.3: a design registry row. One that will not read is
             // skipped loudly; the host skips it too, so it is not loaded.

@@ -3189,16 +3189,56 @@
         </form>
 
       {:else if modal === "sim"}
+        {@const isShipSimBay = Boolean(trade.simulator?.isShipSim || app.tacsim.ambient.hasShipSim)}
+        {@const shipRigName = trade.simulator?.rigName ?? app.tacsim.ambient.shipSimRigName ?? "Onboard Engineering Simulator"}
+        {@const shipHullName = trade.simulator?.hullName ?? app.tacsim.ambient.hullName ?? ""}
+        {@const relayDelayS = trade.simulator?.relayDelayS ?? app.tacsim.ambient.shipSimRelayDelayS ?? 0}
+        {@const tourDrills = trade.simulator?.tournaments ?? []}
         <header class="mhead">
           <div>
-            <h2>OOC TACTICAL SIMULATOR CONSOLE (6v6)</h2>
+            <h2>
+              {#if isShipSimBay}
+                {shipRigName.toUpperCase()}{shipHullName ? ` — ${shipHullName.toUpperCase()}` : ""}
+              {:else}
+                OOC TACTICAL SIMULATOR CONSOLE (6v6)
+              {/if}
+            </h2>
             <span class="sub">
-              State: <strong>{trade.simulator?.matchState ?? app.tacsim.ambient.simMatchState ?? "staging"}</strong>
+              State: <strong>{trade.simulator?.matchState ?? app.tacsim.ambient.simMatchState ?? "idle"}</strong>
               · AI Fill: <strong>{trade.simulator?.aiFill ?? app.tacsim.ambient.simAiFill}</strong>
+              {#if isShipSimBay}
+                · {relayDelayS > 0 ? `~${relayDelayS} IC s light delay (hull-isolated · async relay)` : "Docked (0 IC s local relay)"}
+              {/if}
             </span>
           </div>
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
+        <div class="act-row" aria-label="async tournament drills">
+          <span class="muted">Async Drills:</span>
+          <button type="button" class="buybtn" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); }}>Drill: Gunnery (1v3)</button>
+          <button type="button" class="buybtn" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL gauntlet"); }}>Drill: Gauntlet (1v2)</button>
+          <button type="button" class="ghost" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL ford_hold"); }}>Drill: Hold Ford (2v2)</button>
+          <button type="button" class="ghost" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL biped_duel"); }}>Drill: Biped Duel (1v1)</button>
+          <button type="button" class="qchip" onclick={() => onCmd("SIM TOURNAMENT")}>Leaderboard</button>
+        </div>
+        {#if tourDrills.length > 0}
+          <div class="sim-roster" aria-label="async tournament leaderboard">
+            {#each tourDrills as d (d.id)}
+              {@const leader = d.leaderboard[0]}
+              <span class="slot-chip">
+                <strong>{d.id.toUpperCase()}</strong>:
+                {#if leader}
+                  {leader.pilotName} ({leader.score} pts)
+                {:else}
+                  open
+                {/if}
+                {#if d.myBestScore !== null}
+                  · You #{d.myBestRank} ({d.myBestScore})
+                {/if}
+              </span>
+            {/each}
+          </div>
+        {/if}
         {#if simSlots.length > 0}
           <div class="sim-roster">
             {#each simSlots as s (`${s.team}-${s.index}`)}
@@ -3211,8 +3251,14 @@
         <div class="act-row">
           <button type="button" class="sellbtn" onclick={() => onCmd("SIM TEAM red")}>Join Red Team</button>
           <button type="button" class="buybtn" onclick={() => onCmd("SIM TEAM blue")}>Join Blue Team</button>
-          <button type="button" class="ghost" onclick={() => onCmd("SIM START")}>Start Match (SIM START)</button>
-          <button type="button" class="ghost" onclick={() => onCmd("board")}>Board Pod (board)</button>
+          <button type="button" class="ghost" onclick={() => { if (isShipSimBay) app.tacsim.closeModal(); onCmd("SIM START"); }}>
+            {isShipSimBay ? "Jack In & Launch (SIM START)" : "Start Match (SIM START)"}
+          </button>
+          {#if isShipSimBay}
+            <button type="button" class="ghost" onclick={() => onCmd("SIM RANGE 3")}>Target Range (3)</button>
+          {:else}
+            <button type="button" class="ghost" onclick={() => onCmd("board")}>Board Pod (board)</button>
+          {/if}
         </div>
         <div class="act-row">
           <span class="muted">Unit Chassis:</span>

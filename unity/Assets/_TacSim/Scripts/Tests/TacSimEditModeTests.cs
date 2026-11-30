@@ -26209,5 +26209,96 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave196_OnboardEngineeringSimulatorBayAndAsyncTournaments()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave196ShipSimTestRoot");
+            try
+            {
+                // 1. ShipInteriorController builds 2 Engineering Combat Sim Pods + interactive Tactical Sim Console
+                var shipGo = new UnityEngine.GameObject("ShipInteriorWave196");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
+                ship.BuildInterior(null, "tacsim.unit.dray");
+
+                int simPodCount = 0;
+                bool foundSimConsole = false;
+                int shipSimInteractables = 0;
+                foreach (var tr in shipGo.GetComponentsInChildren<UnityEngine.Transform>(true))
+                {
+                    if (tr.name.StartsWith("ShipSimPod_", System.StringComparison.Ordinal)) simPodCount++;
+                    if (tr.name == "ShipSimBayConsole") foundSimConsole = true;
+                }
+                foreach (var wi in shipGo.GetComponentsInChildren<TacSim.World.WorldInteractable>(true))
+                {
+                    if (wi.commandOrKey == "desk:ship_sim") shipSimInteractables++;
+                }
+                Assert.AreEqual(2, simPodCount, "Engineering must contain two 3D combat simulator pods");
+                Assert.IsTrue(foundSimConsole, "Engineering must contain the interactive ShipSimBayConsole");
+                Assert.AreEqual(3, shipSimInteractables, "Both sim pods and the bay console must emit desk:ship_sim");
+
+                // 2. MushRoomView parses Engineering ship-sim ambient fields
+                var roomJson = JsonNode.Parse(
+                    "{\"id\":\"#42\",\"name\":\"Engineering\",\"desc\":\"Drive room\",\"ambient\":{\"tacsim\":{" +
+                    "\"mode\":\"interior\",\"hull_id\":\"#10\",\"hull_name\":\"Phoenix\",\"mark\":\"FPC-D-0401\"," +
+                    "\"unit\":\"tacsim.unit.dray\",\"class\":\"Dray\",\"room\":\"engineering\",\"docked\":false," +
+                    "\"has_ship_sim\":true,\"rig_name\":\"Stickney Commercial Defense Rig\",\"max_pods\":2,\"relay_delay_s\":222}}}");
+                var rv = MushProtocol.ParseRoomView(roomJson);
+                Assert.IsNotNull(rv?.TacSim);
+                Assert.IsTrue(rv.TacSim.HasShipSim);
+                Assert.AreEqual("Stickney Commercial Defense Rig", rv.TacSim.ShipSimRigName);
+                Assert.AreEqual(2, rv.TacSim.ShipSimMaxPods);
+                Assert.AreEqual(222, rv.TacSim.ShipSimRelayDelaySeconds);
+
+                // 3. Engineering context action bar exposes Combat Sim Bay + Drill + Leaderboard
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var arenaGo = new UnityEngine.GameObject("ArenaStageWave196");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                hud.RefreshContextualQuickActions("interior:engineering", false);
+                Assert.AreEqual("Ship Deck", hud.ActiveActionBarContext);
+
+                // 4. Onboard Ship Sim Modal displays hull rig header, light-delay relay banner, leaderboard & dispatches drills
+                arena.IsShipSimBay = true;
+                arena.ShipSimRigName = "Stickney Commercial Defense Rig";
+                arena.ShipSimHullName = "Phoenix";
+                arena.ShipSimMaxPods = 2;
+                arena.ShipSimMaxAi = 3;
+                arena.ShipSimRelayDelaySeconds = 222;
+                arena.ShipSimRelaySummary = "Under way — ~222 IC s one-way light delay to relay; pods run hull-isolated, tournament scores sync async";
+                arena.TournamentDrills.Add(new TacSim.Net.TacSimTournamentDrill
+                {
+                    Id = "gunnery",
+                    Title = "Belt Gunnery Qualification",
+                    MyBestScore = 9850,
+                    MyBestRank = 1,
+                    Leaderboard = new System.Collections.Generic.List<TacSim.Net.TacSimTournamentRow>
+                    {
+                        new TacSim.Net.TacSimTournamentRow { Rank = 1, PilotName = "Ada", Score = 9850, HullName = "Phoenix" }
+                    }
+                });
+
+                hud.Overlays.ShowArenaLobbyModal(true);
+                Assert.IsTrue(hud.Overlays.IsArenaLobbyModalOpen);
+                StringAssert.Contains("STICKNEY COMMERCIAL DEFENSE RIG", hud.Overlays.LobbyTitleSnapshot);
+                StringAssert.Contains("222 IC s", hud.Overlays.LobbyRelaySnapshot);
+                StringAssert.Contains("GUNNERY", hud.Overlays.LobbyTournamentSnapshot);
+                StringAssert.Contains("9850", hud.Overlays.LobbyTournamentSnapshot);
+
+                string sentCmd = null;
+                hud.Overlays.OnCommandRequested += c => sentCmd = c;
+                hud.Overlays.LaunchTournamentDrillForTests("gunnery");
+                Assert.AreEqual("sim drill gunnery", sentCmd, "Clicking a tournament drill must dispatch `sim drill <id>`");
+                Assert.IsFalse(hud.Overlays.IsArenaLobbyModalOpen, "Launching a tournament drill must close the lobby modal");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

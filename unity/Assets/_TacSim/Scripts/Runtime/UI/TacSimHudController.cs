@@ -4343,8 +4343,16 @@ namespace TacSim.UI
                     break;
                 case "interior:passage":
                 case "interior:crew":
-                case "interior:engineering":
                     AddQuickBtn("Look Around", () => OnCommandSubmitted?.Invoke("look"));
+                    AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
+                    AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
+                    break;
+                case "interior:engineering":
+                    // Wave 196: Engineering houses the vessel's hull-isolated Combat Simulator Bay
+                    // and Co-op Async Sim Tournament terminal for transit training.
+                    AddQuickBtn("Combat Sim Bay", () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true);
+                    AddQuickBtn("Drill: Gunnery", () => OnCommandSubmitted?.Invoke("sim drill gunnery"));
+                    AddQuickBtn("Async Leaderboard", () => OnCommandSubmitted?.Invoke("sim tournament"));
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
                     break;

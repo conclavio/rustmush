@@ -4192,6 +4192,22 @@ impl TuiApp {
             .and_then(Value::as_str)
             .is_none_or(|g| !g.eq_ignore_ascii_case("hold"));
 
+        let in_engineering = self.room.as_ref().is_some_and(|rm| {
+            rm.ambient.get("tacsim").is_some_and(|t| {
+                t.get("has_ship_sim")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || t.get("room").and_then(Value::as_str) == Some("engineering")
+            })
+        });
+        let ship_sim_relay_s = self
+            .room
+            .as_ref()
+            .and_then(|rm| rm.ambient.get("tacsim"))
+            .and_then(|t| t.get("relay_delay_s"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+
         let focus_owned: Option<String> = match context {
             ActionBarContext::StationWalk => {
                 if let Some(lbl) = self.port_walk.focused_label() {
@@ -4201,7 +4217,13 @@ impl TuiApp {
                 }
             }
             ActionBarContext::ShipDeck => {
-                if let Some(p) = self.port_walk.docked_port_slug() {
+                if in_engineering {
+                    if ship_sim_relay_s > 0 {
+                        Some(format!("Eng Sim Bay (~{ship_sim_relay_s}s lag)"))
+                    } else {
+                        Some("Engineering · Combat Sim Bay".to_string())
+                    }
+                } else if let Some(p) = self.port_walk.docked_port_slug() {
                     Some(format!("Docked {}", p.to_ascii_uppercase()))
                 } else {
                     Some("Ship Deck".to_string())
@@ -4253,6 +4275,7 @@ impl TuiApp {
             ore_stowed,
             low_supplies,
             has_local_payday: false,
+            in_engineering,
             weapons_free,
             quarry_ground_mode: self.panels.quarry().mode == QuarryMode::Ground,
             quest_mining_step,

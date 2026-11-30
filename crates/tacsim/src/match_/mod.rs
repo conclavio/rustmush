@@ -98,6 +98,8 @@ pub mod report;
 /// 16b cut F.1: **the stock-tank reset** — doc 16 §3.3's *at every `Idle`
 /// transition each is reset to its `UnitSpec` by one `UnitMutationPlan`*.
 pub mod reset;
+/// Wave 196: **onboard ship Engineering combat simulator bay & async tournaments**.
+pub mod ship_sim;
 pub mod sim;
 // 16b cut AH.1 (16c N18): the first-time hints — five fixed lines, each said
 // once per ACCOUNT at its point of a first match, the `tacsim:tutorial:`
@@ -292,6 +294,10 @@ pub struct MatchBook {
     /// is dropped unsaid, set by the first boarding tick that holds one (the
     /// hatch lines' [`HATCH_HOLD_S`], for the same reason).
     resume_hold_until_s: Option<i64>,
+    /// **Wave 196** — per-ship hull-isolated Engineering simulator bays and active
+    /// virtual seats (RAM-only runtime state; tournament rankings persist on
+    /// [`crate::store::TacsimStore`]).
+    ship_sims: ship_sim::ShipSimBook,
 }
 
 /// **One opening cell staff chose for a centre slot** (16b cut U.4, 16c `T-52`;
@@ -317,6 +323,17 @@ impl MatchBook {
     #[must_use]
     pub fn new() -> MatchBook {
         MatchBook::default()
+    }
+
+    /// Per-ship onboard Engineering simulator bays.
+    #[must_use]
+    pub fn ship_sims(&self) -> &ship_sim::ShipSimBook {
+        &self.ship_sims
+    }
+
+    /// Mutable access to per-ship onboard Engineering simulator bays.
+    pub fn ship_sims_mut(&mut self) -> &mut ship_sim::ShipSimBook {
+        &mut self.ship_sims
     }
 
     /// **Owe one body its hatch line** (16b cut U.4, 16c `B-37`).

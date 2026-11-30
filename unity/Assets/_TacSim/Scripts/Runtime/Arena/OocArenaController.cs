@@ -447,13 +447,24 @@ namespace TacSim.Arena
             }
         }
 
-        // Diegetic Simulator Selector Console preferences (sent via live `sim` verbs in `room.simulator_lobby`)
+        // Diegetic Simulator Selector Console preferences (sent via live `sim` verbs in `room.simulator_lobby` or Ship Engineering)
         public string SelectedLobbyTeam { get; set; } = "red";
         public string SelectedLobbyUnit { get; set; } = "line_tank";
         public string SelectedLobbyMode { get; set; } = "skirmish";
         public int SelectedLobbyAiCount { get; set; } = 6;
         public string LiveLobbyMatchState { get; set; } = "idle";
         public string LiveLobbySlotSummary { get; set; } = string.Empty;
+
+        // Wave 196: Onboard Ship Engineering Simulator Bay & Async Sim Tournament state
+        public bool IsShipSimBay { get; set; }
+        public string ShipSimRigName { get; set; } = string.Empty;
+        public string ShipSimHullName { get; set; } = string.Empty;
+        public int ShipSimMaxPods { get; set; } = 2;
+        public int ShipSimMaxAi { get; set; } = 3;
+        public int ShipSimRelayDelaySeconds { get; set; }
+        public string ShipSimRelaySummary { get; set; } = string.Empty;
+        public string ActiveTournamentDrill { get; set; } = string.Empty;
+        public List<TacSimTournamentDrill> TournamentDrills { get; } = new List<TacSimTournamentDrill>();
 
         public event Action<string> OnLiveCockpitVerbRequested;
         public event Action OnRequestArenaMapSubscribe;

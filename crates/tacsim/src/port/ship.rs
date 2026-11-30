@@ -1443,6 +1443,9 @@ impl EventHook for ShipLook {
                 }
             }
         }
+        if tid.as_str() == crate::match_::ship_sim::ENGINEERING_ROOM_ID {
+            lines.push(crate::match_::ship_sim::engineering_look_line(w, &view));
+        }
         lines
             .into_iter()
             .map(|line| RichText::new().text(line))
@@ -1470,21 +1473,28 @@ impl EventHook for ShipLook {
                 }
                 Berth::UnderWay | Berth::Elsewhere => (false, false, None),
             };
-            return vec![(
-                SmolStr::new_static("tacsim"),
-                serde_json::json!({
-                    "mode": "interior",
-                    "hull_id": hull.to_string(),
-                    "hull_name": name_of(w, hull),
-                    "mark": view.row.mark,
-                    "unit": view.unit.to_string(),
-                    "class": view.class_word(),
-                    "room": tid.to_string(),
-                    "docked": docked,
-                    "settled_pad": settled_pad,
-                    "port": port_entry,
-                }),
-            )];
+            let is_engineering = tid.as_str() == crate::match_::ship_sim::ENGINEERING_ROOM_ID;
+            let mut ambient = serde_json::json!({
+                "mode": "interior",
+                "hull_id": hull.to_string(),
+                "hull_name": name_of(w, hull),
+                "mark": view.row.mark,
+                "unit": view.unit.to_string(),
+                "class": view.class_word(),
+                "room": tid.to_string(),
+                "docked": docked,
+                "settled_pad": settled_pad,
+                "port": port_entry,
+            });
+            if is_engineering && let Some(obj) = ambient.as_object_mut() {
+                let spec = crate::match_::ship_sim::ShipSimSpec::for_unit(view.unit.as_str());
+                let (delay_s, _) = crate::match_::ship_sim::relay_status(w, hull);
+                obj.insert("has_ship_sim".to_owned(), serde_json::json!(true));
+                obj.insert("rig_name".to_owned(), serde_json::json!(spec.rig_name));
+                obj.insert("max_pods".to_owned(), serde_json::json!(spec.max_pods));
+                obj.insert("relay_delay_s".to_owned(), serde_json::json!(delay_s));
+            }
+            return vec![(SmolStr::new_static("tacsim"), ambient)];
         }
         if let Some(map) = store.port_maps().find(|m| m.presentation == Some(room.0)) {
             let resolved_own = resolve_actor_hull(w, looker, Some(room), None);
@@ -1824,6 +1834,12 @@ pub(crate) fn simulator_lobby_json(
     looker: ObjId,
     room: ObjId,
 ) -> Option<serde_json::Value> {
+    // Wave 196: ships carry their own hull-isolated combat simulator bay in Engineering.
+    if let Some((view, tid)) = hull_of_room(w, room)
+        && tid.as_str() == crate::match_::ship_sim::ENGINEERING_ROOM_ID
+    {
+        return Some(crate::match_::ship_sim::bay_json(w, looker, &view));
+    }
     let sim_role = crate::match_::centre::room_role(w, room).or_else(|| {
         crate::match_::centre::pod_slot(w, room)
             .map(|(team, _)| crate::match_::centre::CentreRoom::Team(team))
@@ -1863,6 +1879,7 @@ pub(crate) fn simulator_lobby_json(
         }));
     }
     Some(serde_json::json!({
+        "is_ship_sim": false,
         "room": room_word,
         "in_pod": in_pod,
         "arena": centre.arena.as_str(),
@@ -1872,6 +1889,7 @@ pub(crate) fn simulator_lobby_json(
         "my_slot": my_slot,
         "my_unit": my_unit,
         "slots": slots_json,
+        "tournaments": crate::match_::ship_sim::tournaments_json(w, looker),
     }))
 }
 

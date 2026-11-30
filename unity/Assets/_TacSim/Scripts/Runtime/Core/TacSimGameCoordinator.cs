@@ -3583,13 +3583,31 @@ namespace TacSim.Core
                     break;
 
                 case "desk:sim_lobby":
+                    if (ArenaStage != null) ArenaStage.IsShipSimBay = false;
+                    RequestPortTradeRefresh();
                     Hud.Overlays?.ShowArenaLobbyModal(true);
+                    break;
+
+                case "desk:ship_sim":
+                    OpenOnboardShipSimModal();
                     break;
 
                 default:
                     ExecutePlayerCommand(deskKey);
                     break;
             }
+        }
+
+        private void OpenOnboardShipSimModal()
+        {
+            if (ArenaStage != null)
+            {
+                ArenaStage.IsShipSimBay = true;
+                if (string.IsNullOrEmpty(ArenaStage.ShipSimRigName))
+                    ArenaStage.ShipSimRigName = "Onboard Engineering Combat Simulator";
+            }
+            RequestPortTradeRefresh();
+            Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
@@ -3899,6 +3917,12 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
 
+            if (cmd == "ui:open_ship_sim")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenOnboardShipSimModal();
+                return;
+            }
             if (cmd == "ui:open_map" || cmd == "ui:solar_map")
             {
                 if (Audio != null) Audio.PlayUiClick();
@@ -4475,6 +4499,17 @@ namespace TacSim.Core
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
+                        if (ArenaStage != null && rv.TacSim.HasShipSim)
+                        {
+                            ArenaStage.IsShipSimBay = true;
+                            ArenaStage.ShipSimHullName = rv.TacSim.HullName ?? string.Empty;
+                            if (!string.IsNullOrEmpty(rv.TacSim.ShipSimRigName))
+                                ArenaStage.ShipSimRigName = rv.TacSim.ShipSimRigName;
+                            if (rv.TacSim.ShipSimMaxPods > 0)
+                                ArenaStage.ShipSimMaxPods = rv.TacSim.ShipSimMaxPods;
+                            ArenaStage.ShipSimRelayDelaySeconds = rv.TacSim.ShipSimRelayDelaySeconds;
+                            RequestPortTradeRefresh();
+                        }
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
                             $"{_currentClockStr} | {_currentHullBadge}");
@@ -4756,6 +4791,23 @@ namespace TacSim.Core
         private void ApplySimulatorTradeRoster(JsonNode simNode)
         {
             if (simNode == null || !simNode.IsObject || ArenaStage == null) return;
+            ArenaStage.IsShipSimBay = simNode.Bool("is_ship_sim", false);
+            string rigName = simNode.Str("rig_name", string.Empty);
+            if (!string.IsNullOrEmpty(rigName))
+                ArenaStage.ShipSimRigName = rigName;
+            string hullName = simNode.Str("hull_name", string.Empty);
+            if (!string.IsNullOrEmpty(hullName))
+                ArenaStage.ShipSimHullName = hullName;
+            int maxPods = simNode.Int("max_pods", 0);
+            if (maxPods > 0)
+                ArenaStage.ShipSimMaxPods = maxPods;
+            int maxAi = simNode.Int("max_ai_per_side", 0);
+            if (maxAi > 0)
+                ArenaStage.ShipSimMaxAi = maxAi;
+            ArenaStage.ShipSimRelayDelaySeconds = simNode.Int("relay_delay_s", 0);
+            ArenaStage.ShipSimRelaySummary = simNode.Str("relay_summary", string.Empty);
+            ArenaStage.ActiveTournamentDrill = simNode.Str("active_drill", string.Empty);
+
             string ms = simNode.Str("match_state", string.Empty);
             if (!string.IsNullOrEmpty(ms))
                 ArenaStage.LiveLobbyMatchState = ms;
@@ -4768,6 +4820,51 @@ namespace TacSim.Core
             string myUnit = simNode.Str("my_unit", string.Empty);
             if (!string.IsNullOrEmpty(myUnit))
                 ArenaStage.SelectedLobbyUnit = myUnit.Replace("tacsim.unit.", string.Empty);
+
+            var tourArr = simNode["tournaments"].AsArray();
+            if (tourArr != null)
+            {
+                ArenaStage.TournamentDrills.Clear();
+                for (int i = 0; i < tourArr.Count; i++)
+                {
+                    var d = tourArr[i];
+                    if (!d.IsObject) continue;
+                    var drill = new TacSimTournamentDrill
+                    {
+                        Id = d.Str("id", string.Empty),
+                        Title = d.Str("title", string.Empty),
+                        Summary = d.Str("summary", string.Empty),
+                        Mode = d.Str("mode", "skirmish"),
+                        PlayerUnit = d.Str("player_unit", "line_tank"),
+                        EnemyCount = d.Int("enemy_count", 1),
+                        TargetSeconds = d.Int("target_s", 180),
+                        MyBestScore = d.Int("my_best_score", 0),
+                        MyBestRank = d.Int("my_best_rank", 0)
+                    };
+                    var lbArr = d["leaderboard"].AsArray();
+                    if (lbArr != null)
+                    {
+                        for (int k = 0; k < lbArr.Count; k++)
+                        {
+                            var r = lbArr[k];
+                            if (!r.IsObject) continue;
+                            drill.Leaderboard.Add(new TacSimTournamentRow
+                            {
+                                Rank = r.Int("rank", k + 1),
+                                PilotName = r.Str("pilot_name", string.Empty),
+                                HullName = r.Str("hull_name", string.Empty),
+                                ShipClass = r.Str("ship_class", string.Empty),
+                                Score = r.Int("score", 0),
+                                ElapsedMs = r.Long("elapsed_ms", 0),
+                                Outcome = r.Str("outcome", string.Empty),
+                                Digest = r.Str("digest", string.Empty),
+                                RelayDelaySeconds = r.Int("relay_delay_s", 0)
+                            });
+                        }
+                    }
+                    ArenaStage.TournamentDrills.Add(drill);
+                }
+            }
 
             var slotsArr = simNode["slots"].AsArray();
             if (slotsArr != null && slotsArr.Count > 0)
@@ -5206,18 +5303,24 @@ namespace TacSim.Core
                         ArenaStage.ApplyLiveCockpitFrame(data);
                         if (ArenaStage.IsArenaActive)
                         {
+                            Hud?.Overlays?.ShowArenaLobbyModal(false);
                             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
                             BindCameraToArenaRig();
-                            Hud.UpdateTopBar(
-                                $"OOC SIMULATOR ARENA — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]",
-                                $"LIVE MATCH #{ArenaStage.State.MatchId} | WASD: Drive | LMB: Lock | SPACE: Fire");
+                            string arenaTitle = (_isAboardShip || ArenaStage.IsShipSimBay)
+                                ? $"ONBOARD SIMULATOR — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]"
+                                : $"OOC SIMULATOR ARENA — {ArenaStage.State.Callsign} [{ArenaStage.State.Mode.ToUpperInvariant()}]";
+                            string arenaSub = (_isAboardShip || ArenaStage.IsShipSimBay)
+                                ? $"ENGINEERING SIM BAY · WASD: Drive | LMB: Lock | SPACE: Fire | EXIT: Step Out"
+                                : $"LIVE MATCH #{ArenaStage.State.MatchId} | WASD: Drive | LMB: Lock | SPACE: Fire";
+                            Hud.UpdateTopBar(arenaTitle, arenaSub);
                         }
                         else if (wasActive)
                         {
                             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
                             CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
                             if (Player != null) CameraRig.SnapBehindTarget(Player.transform.eulerAngles.y);
-                            Audio?.SetSoundscape(AmbientSoundscape.StationRing);
+                            Audio?.SetSoundscape(_isAboardShip ? AmbientSoundscape.ShipInterior : AmbientSoundscape.StationRing);
+                            if (_isAboardShip) RequestPortTradeRefresh();
                         }
                     }
                     break;

@@ -59,6 +59,33 @@ namespace TacSim.Net
         public bool Seated;
     }
 
+    public sealed class TacSimTournamentRow
+    {
+        public int Rank;
+        public string PilotName;
+        public string HullName;
+        public string ShipClass;
+        public int Score;
+        public long ElapsedMs;
+        public string Outcome;
+        public string Digest;
+        public int RelayDelaySeconds;
+    }
+
+    public sealed class TacSimTournamentDrill
+    {
+        public string Id;
+        public string Title;
+        public string Summary;
+        public string Mode;
+        public string PlayerUnit;
+        public int EnemyCount;
+        public int TargetSeconds;
+        public int MyBestScore;
+        public int MyBestRank;
+        public List<TacSimTournamentRow> Leaderboard = new List<TacSimTournamentRow>();
+    }
+
     public sealed class TacSimRoomAmbient
     {
         public string Mode; // "interior" | "berth_gallery" | "simulator"
@@ -79,6 +106,12 @@ namespace TacSim.Net
         public TacSimStowageAmbient Stowage;
         public TacSimStowageAmbient OwnStowage;
         public List<TacSimDockedHullRef> DockedHulls = new List<TacSimDockedHullRef>();
+
+        // Onboard Ship Engineering Simulator Bay ambient (`mode == "interior"`, `room == "engineering"`)
+        public bool HasShipSim;
+        public string ShipSimRigName;
+        public int ShipSimMaxPods;
+        public int ShipSimRelayDelaySeconds;
 
         // OOC Simulator Centre structured ambient (`mode == "simulator"`)
         public string SimRoom;       // "lobby" | "red" | "blue"
@@ -728,6 +761,10 @@ namespace TacSim.Net
                         OwnHullDockedHere = tac.Bool("own_hull_docked_here", false),
                         Stowage = ParseStowageAmbient(tac["stowage"]),
                         OwnStowage = ParseStowageAmbient(tac["own_stowage"]),
+                        HasShipSim = tac.Bool("has_ship_sim", false),
+                        ShipSimRigName = tac.Str("rig_name", string.Empty),
+                        ShipSimMaxPods = tac.Int("max_pods", 2),
+                        ShipSimRelayDelaySeconds = tac.Int("relay_delay_s", 0),
                         SimRoom = mode == "simulator" ? tac.Str("room", string.Empty) : string.Empty,
                         SimInPod = tac.Bool("in_pod", false),
                         SimMatchState = tac.Str("match_state", string.Empty),

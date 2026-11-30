@@ -1090,6 +1090,11 @@ pub(super) fn floored(w: &World, held: &CockpitFrame) -> bool {
 /// [`CockpitError`], as the line the pilot sees.
 pub fn board(ctx: &mut Ctx<'_>) -> Result<(), CockpitError> {
     let actor = ctx.actor;
+    // Wave 196: boarding from a ship's Engineering compartment launches/boards the
+    // vessel's hull-isolated simulator pod.
+    if crate::match_::ship_sim::in_ship_sim_context(ctx.w, actor) {
+        return crate::match_::ship_sim::board(ctx);
+    }
     // **16b cut I.4**: nothing here unbinds a staff watcher, because a watcher
     // cannot reach this verb's success: `BOARD` needs the actor's own centre
     // slot (read below), `@arena/watch` refuses anybody who holds one — theirs
@@ -1459,6 +1464,10 @@ pub(crate) const EXIT_FINAL: &str =
 /// [`CockpitError`], as the line the pilot sees.
 pub fn exit(ctx: &mut Ctx<'_>) -> Result<(), CockpitError> {
     let actor = ctx.actor;
+    // Wave 196: exiting an onboard ship simulator pod steps cleanly back into Engineering.
+    if crate::match_::ship_sim::seated(ctx.w, actor).is_some() {
+        return crate::match_::ship_sim::exit(ctx);
+    }
     // **T11's guardrail** (16b cut K.2; `ProxyAct::Abandonment`'s station-lane
     // face, restored by this cut). A seat is tactical discretion: a driver lent
     // somebody else's crew member may not climb out of their unit and leave it
