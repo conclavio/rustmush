@@ -8659,4 +8659,65 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       unmount();
     }
   });
+
+  it("Wave 209: unified forward/reverse target cycling wraps cleanly across orbital rocks/ships and ground hostiles", async () => {
+    const {
+      extractOrbitalTargets,
+      orbitalTargetCommand,
+      pickNextOrbitalTarget,
+    } = await import("./space-fire");
+    const {
+      getLockedHostileIndex,
+      listLiveHostileContacts,
+      pickNextHostileDesignator,
+    } = await import("../cockpit");
+
+    const holotank = {
+      range_km: 500,
+      rocks: [{ id: "rock_beta", spectral: "metallic" }],
+      contacts: [
+        { id: "self_hull", you: true, kind: "ship" },
+        { id: "torp_1", kind: "torpedo", torpedo: true },
+        { id: "pirate_01", kind: "ship", relation: "hostile", name: "Raider One" },
+        { id: "escort_02", kind: "ship", relation: "neutral", name: "Freighter Two" },
+      ],
+    };
+
+    const orbitalTargets = extractOrbitalTargets(holotank);
+    expect(orbitalTargets.map((t) => t.id)).toEqual(["ROCK_BETA", "pirate_01", "escort_02"]);
+
+    const first = pickNextOrbitalTarget(holotank, null, 1);
+    expect(first?.target.id).toBe("ROCK_BETA");
+    expect(orbitalTargetCommand(first!.target)).toBe("+helm/approach ROCK_BETA");
+
+    const second = pickNextOrbitalTarget(holotank, "ROCK_BETA", 1);
+    expect(second?.target.id).toBe("pirate_01");
+    expect(orbitalTargetCommand(second!.target)).toBe("+tac/lock pirate_01");
+
+    const revWrap = pickNextOrbitalTarget(holotank, "ROCK_BETA", -1);
+    expect(revWrap?.target.id).toBe("escort_02");
+    expect(revWrap?.index).toBe(3);
+    expect(revWrap?.total).toBe(3);
+
+    const contacts = [
+      { designator: "F1", friendly: true, relation: "friend", reads_dead: false },
+      { designator: "A1", friendly: false, relation: "hostile", reads_dead: false },
+      { designator: "W9", friendly: false, relation: "hostile", reads_dead: true },
+      { designator: "B2", friendly: false, relation: "hostile", reads_dead: false },
+      { designator: "C3", friendly: false, relation: "unknown", reads_dead: null },
+    ] as unknown as Parameters<typeof listLiveHostileContacts>[0];
+
+    expect(listLiveHostileContacts(contacts).map((c) => c.designator)).toEqual(["A1", "B2", "C3"]);
+    expect(getLockedHostileIndex(contacts, "B2")).toEqual({ index: 2, total: 3 });
+    expect(pickNextHostileDesignator(contacts, "B2", 1)).toEqual({
+      designator: "C3",
+      index: 3,
+      total: 3,
+    });
+    expect(pickNextHostileDesignator(contacts, "A1", -1)).toEqual({
+      designator: "C3",
+      index: 3,
+      total: 3,
+    });
+  });
 });

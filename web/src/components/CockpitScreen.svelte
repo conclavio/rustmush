@@ -38,9 +38,12 @@
     composeWindow,
     contactText,
     damageText,
+    getLockedHostileIndex,
     labelPlan,
+    listLiveHostileContacts,
     markerOwners,
     NOT_IN_A_COCKPIT,
+    pickNextHostileDesignator,
     scanText,
     terrainCacheKey,
     WAITING_FOR_THE_MAP,
@@ -107,10 +110,16 @@
 
   const combatActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "danger" } => {
     if (!frame) return { text: "No Cockpit Signal", tone: "default" };
+    const hostiles = listLiveHostileContacts(frame.contacts);
     if (frame.lock_designator) {
+      const idx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
+      const idxStr = idx && idx.total > 1 ? ` (${idx.index}/${idx.total})` : "";
       const rangeStr = frame.lock_range_m != null ? ` · ${frame.lock_range_m}m` : "";
       const pctStr = frame.lock_percent != null ? ` · ${frame.lock_percent}%` : "";
-      return { text: `Lock: ${frame.lock_designator}${rangeStr}${pctStr}`, tone: "danger" };
+      return { text: `Lock: ${frame.lock_designator}${idxStr}${rangeStr}${pctStr}`, tone: "danger" };
+    }
+    if (hostiles.length > 0) {
+      return { text: `${hostiles.length} Hostile(s) · [Tab] Cycle / [3] Lock`, tone: "warn" };
     }
     if (frame.contacts.length > 0) {
       return { text: `${frame.contacts.length} Contact(s) · Press [3] Lock`, tone: "warn" };
@@ -118,7 +127,7 @@
     return { text: "Scope Clear · Press [4] Scan", tone: "default" };
   });
 
-  // Wave 191 + 203: Unified WoW-style bottom Ground Combat numbered action bar with live weapon cooldowns & heat sweep
+  // Wave 191 + 203 + 209: Unified WoW-style bottom Ground Combat numbered action bar with live weapon cooldowns, heat sweep, & hostile cycle lock
   const combatActionSlots = $derived.by((): ContextActionSlot[] => {
     if (frame === null) return [];
     const weaponsFree = frame.weapons_free !== false;
@@ -133,6 +142,23 @@
       primaryWpn && !primaryWpn.ready ? Math.min(1, primaryWpn.ready_in_ms / 10_000) : 0;
     const heatFrac =
       frame.heat && frame.heat.max > 0 ? Math.min(1, frame.heat.heat / frame.heat.max) : 0;
+    const hostiles = listLiveHostileContacts(frame.contacts);
+    const lockIdx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
+    const nextHostile =
+      frame.lock_designator && hostiles.length > 1
+        ? pickNextHostileDesignator(frame.contacts, frame.lock_designator, 1)
+        : null;
+    const lockBadge = frame.lock_designator
+      ? lockIdx && lockIdx.total > 1
+        ? frame.lock_percent != null
+          ? `${lockIdx.index}/${lockIdx.total} · ${frame.lock_percent}%`
+          : `${lockIdx.index}/${lockIdx.total}`
+        : frame.lock_percent != null
+          ? `${frame.lock_percent}%`
+          : "Locked"
+      : hostiles.length > 0
+        ? `${hostiles.length} Hostiles`
+        : undefined;
     return [
       {
         id: "combat.fire",
@@ -153,15 +179,12 @@
       },
       {
         id: "combat.lock",
-        label: "Lock Nearest",
-        title: "lock nearest",
+        label: nextHostile ? "Cycle Lock" : "Lock Nearest",
+        title: nextHostile ? `lock ${nextHostile.designator}` : "lock nearest",
         tone: "quest",
-        badge: frame.lock_designator
-          ? frame.lock_percent != null
-            ? `${frame.lock_percent}%`
-            : "Locked"
-          : undefined,
-        onTrigger: () => app.focusComposer("lock nearest"),
+        badge: lockBadge,
+        onTrigger: () =>
+          app.focusComposer(nextHostile ? `lock ${nextHostile.designator}` : "lock nearest"),
       },
       {
         id: "combat.scan",
@@ -573,7 +596,41 @@
       label(marker, cx, cy, MARKER_COLOURS.spot);
     }
   });
+
+  // Wave 209: Unified `[Tab]` / `[Shift+Tab]` hostile target cycling in Ground Combat
+  function onCockpitKeyDown(ev: KeyboardEvent): void {
+    if (
+      frame === null ||
+      ev.defaultPrevented ||
+      ev.isComposing ||
+      ev.key !== "Tab" ||
+      ev.ctrlKey ||
+      ev.altKey ||
+      ev.metaKey
+    ) {
+      return;
+    }
+    const tgt = ev.target as HTMLElement | null;
+    if (
+      tgt &&
+      (tgt.tagName === "INPUT" ||
+        tgt.tagName === "TEXTAREA" ||
+        tgt.tagName === "SELECT" ||
+        tgt.isContentEditable)
+    ) {
+      return;
+    }
+    if (typeof document !== "undefined" && document.querySelector('[role="dialog"], .tac-backdrop') !== null) {
+      return;
+    }
+    const next = pickNextHostileDesignator(frame.contacts, frame.lock_designator, ev.shiftKey ? -1 : 1);
+    if (!next) return;
+    ev.preventDefault();
+    app.focusComposer(`lock ${next.designator}`);
+  }
 </script>
+
+<svelte:window onkeydown={onCockpitKeyDown} />
 
 <div class="cockpit">
   {#if frame === null || view === null}

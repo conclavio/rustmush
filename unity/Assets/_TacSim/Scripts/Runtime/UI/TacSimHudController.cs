@@ -74,6 +74,7 @@ namespace TacSim.UI
         public event Action<CameraRigMode> OnCameraModeRequested;
         public event Action OnStandFromHelmRequested;
         public event Action OnCycleTargetRequested;
+        public event Action<int> OnCycleTargetDirectionRequested;
         public event Action OnCycleOrbitalCameraRequested;
         public event Action OnSpaceQuickFireRequested;
         public event Action OnCloseReplayRequested;
@@ -2975,7 +2976,11 @@ namespace TacSim.UI
             {
                 if (Input.GetKeyDown(KeyCode.Tab))
                 {
-                    OnCycleTargetRequested?.Invoke();
+                    int dir = (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) ? -1 : 1;
+                    if (OnCycleTargetDirectionRequested != null)
+                        OnCycleTargetDirectionRequested.Invoke(dir);
+                    else
+                        OnCycleTargetRequested?.Invoke();
                 }
                 else if (Input.GetKeyDown(KeyCode.V))
                 {

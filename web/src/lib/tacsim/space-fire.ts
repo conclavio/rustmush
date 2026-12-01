@@ -284,3 +284,127 @@ export function formatHeldLockSummary(snap: SpaceFireSnapshot): string {
   }
   return "No Lock Held";
 }
+
+export interface OrbitalCycleTarget {
+  id: string;
+  isRock: boolean;
+  label: string;
+}
+
+/**
+ * Wave 209: Extract targetable orbital ships and mineable rocks from a `space.holotank`
+ * keyframe in deterministic cycle order (rocks first, then external ship contacts,
+ * excluding own hull `you: true` and torpedoes).
+ */
+export function extractOrbitalTargets(holotankData: unknown): OrbitalCycleTarget[] {
+  const root = asObj(holotankData);
+  if (!root || root["refused"] === true || root["closed"] === true) {
+    return [];
+  }
+  const results: OrbitalCycleTarget[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (rawId: string, isRock: boolean, rawLabel: string): void => {
+    const trimmed = rawId.trim();
+    if (!trimmed) return;
+    const id = isRock ? trimmed.toUpperCase() : trimmed;
+    const key = id.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({
+      id,
+      isRock,
+      label: rawLabel.trim() || id,
+    });
+  };
+
+  const clusterObj = asObj(root["cluster"]);
+  const rocksArr = Array.isArray(root["rocks"])
+    ? root["rocks"]
+    : clusterObj && Array.isArray(clusterObj["rocks"])
+      ? clusterObj["rocks"]
+      : [];
+  for (const item of rocksArr) {
+    const rk = asObj(item);
+    if (!rk) continue;
+    const rawId =
+      typeof rk["id"] === "string"
+        ? rk["id"]
+        : typeof rk["letter"] === "string"
+          ? rk["letter"]
+          : "";
+    const label =
+      typeof rk["label"] === "string"
+        ? rk["label"]
+        : typeof rk["spectral"] === "string"
+          ? `Rock ${rawId.toUpperCase()} [${rk["spectral"]}]`
+          : `Rock ${rawId.toUpperCase()}`;
+    pushUnique(rawId, true, label);
+  }
+
+  const contactsArr = Array.isArray(root["contacts"])
+    ? root["contacts"]
+    : Array.isArray(root["blips"])
+      ? root["blips"]
+      : [];
+  for (const item of contactsArr) {
+    const c = asObj(item);
+    if (!c || c["you"] === true || c["torpedo"] === true) continue;
+    const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
+    if (kind === "torpedo" || kind === "missile") continue;
+    const rawId =
+      typeof c["designator"] === "string" && c["designator"].trim().length > 0
+        ? c["designator"]
+        : typeof c["id"] === "string"
+          ? c["id"]
+          : "";
+    if (!rawId.trim()) continue;
+    const isRock = kind === "rock" || kind === "asteroid";
+    const label =
+      typeof c["name"] === "string" && c["name"].trim().length > 0
+        ? c["name"]
+        : typeof c["label"] === "string" && c["label"].trim().length > 0
+          ? c["label"]
+          : rawId;
+    pushUnique(rawId, isRock, label);
+  }
+
+  return results;
+}
+
+/**
+ * Wave 209: Cycle forward (`+1`) or backward (`-1`) through orbital holotank targets,
+ * wrapping cleanly at both ends.
+ */
+export function pickNextOrbitalTarget(
+  holotankData: unknown,
+  currentLockedId: string | null,
+  direction: 1 | -1 = 1,
+): { target: OrbitalCycleTarget; index: number; total: number } | null {
+  const targets = extractOrbitalTargets(holotankData);
+  const total = targets.length;
+  if (total === 0) return null;
+  const step = direction < 0 ? -1 : 1;
+  const needle = currentLockedId ? currentLockedId.trim().toLowerCase() : "";
+  const curIdx = needle
+    ? targets.findIndex((t) => t.id.toLowerCase() === needle)
+    : -1;
+  const nextIdx =
+    curIdx < 0
+      ? step < 0
+        ? total - 1
+        : 0
+      : (curIdx + step + total) % total;
+  const picked = targets[nextIdx];
+  if (!picked) return null;
+  return {
+    target: picked,
+    index: nextIdx + 1,
+    total,
+  };
+}
+
+/** Server command for locking a ship or approaching an orbital asteroid rock. */
+export function orbitalTargetCommand(target: OrbitalCycleTarget): string {
+  return target.isRock ? `+helm/approach ${target.id}` : `+tac/lock ${target.id}`;
+}
