@@ -193,7 +193,7 @@ export interface ArticulatedSuitRig {
   hipsRestY: number;
 }
 
-export type AvatarEmoteKind = "none" | "wave" | "talk" | "interact" | "salute";
+export type AvatarEmoteKind = "none" | "wave" | "talk" | "interact" | "salute" | "think" | "handoff";
 export type AvatarIdleFidgetKind = "none" | "scan" | "wrist_slate" | "weight_shift";
 
 /** Wave 198: Infers a procedural upper-body avatar gesture from a player chat/pose/terminal command. */
@@ -452,6 +452,24 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
       emoteRightArmZ = -0.38 * eb;
       emoteRightElbowX = -1.72 * eb;
       emoteHeadX = -0.05 * eb;
+    } else if (emote === "think") {
+      // Wave 214: Contemplative chin-rest posture with subtle head tilt while npc.thinking is active
+      emoteRightArmX = (-1.43 + Math.sin(ep * 1.9) * 0.06) * eb;
+      emoteRightArmZ = 0.24 * eb;
+      emoteRightElbowX = -(1.82 + Math.cos(ep * 1.9) * 0.08) * eb;
+      emoteLeftArmX = -0.17 * eb;
+      emoteLeftElbowX = -0.31 * eb;
+      emoteHeadX = (-0.08 + Math.sin(ep * 1.3) * 0.04) * eb;
+      emoteHeadZ = (0.13 + Math.sin(ep * 0.9) * 0.035) * eb;
+    } else if (emote === "handoff") {
+      // Wave 214: Open-palm directional presentation gesture when referring a player to a colleague
+      emoteRightArmX = (-0.84 + Math.sin(ep * 3.6) * 0.14) * eb;
+      emoteRightArmZ = (-0.59 + Math.sin(ep * 2.8) * 0.12) * eb;
+      emoteRightElbowX = -(0.42 + Math.cos(ep * 3.6) * 0.16) * eb;
+      emoteLeftArmX = (-0.38 + Math.cos(ep * 3.2) * 0.10) * eb;
+      emoteLeftElbowX = -0.56 * eb;
+      emoteHeadX = Math.sin(ep * 3.2) * 0.08 * eb;
+      emoteHeadZ = -0.08 * eb;
     }
   }
 
@@ -575,6 +593,38 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   rig.rightArm.rotation.set(-s * armAmp * eKeep + emoteRightArmX, 0, -armClear + emoteRightArmZ);
   rig.leftElbow.rotation.set(-(elbowBase + Math.max(0, -armLag) * elbowSwing) * eKeep - 0.07 * idleRelax + emoteLeftElbowX + fidgetLeftElbowX, 0, 0);
   rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing) * eKeep - 0.07 * idleRelax + emoteRightElbowX, 0, 0);
+}
+
+/**
+ * Wave 214: Detects when an actor's spoken line begins with another present actor's full or given
+ * name followed by `,` or `:` (colleague handoff), returning that colleague's id so the speaker
+ * plays an open-palm `handoff` gesture and aims their conversational glance toward them.
+ */
+export function detectAddressedColleagueId(
+  speakerId: string,
+  speechText: string,
+  actors: readonly { id: string; name: string }[],
+): string | null {
+  if (!speechText || actors.length < 2) return null;
+  let trimmed = speechText.trimStart();
+  if (/^hey\s+/i.test(trimmed)) trimmed = trimmed.replace(/^hey\s+/i, "");
+  else if (/^hi\s+/i.test(trimmed)) trimmed = trimmed.replace(/^hi\s+/i, "");
+  const sep = trimmed.search(/[,:]/);
+  if (sep <= 0 || sep > 48) return null;
+  const lead = trimmed.slice(0, sep).trim().replace(/^@+/, "").toLowerCase();
+  if (lead.length < 2) return null;
+
+  for (const act of actors) {
+    if (!act || act.id === speakerId || !act.name) continue;
+    const full = act.name.trim().toLowerCase();
+    if (full === lead) return act.id;
+    const space = full.indexOf(" ");
+    if (space >= 2) {
+      const first = full.slice(0, space).replace(/^["']+|["']+$/g, "");
+      if (first === lead) return act.id;
+    }
+  }
+  return null;
 }
 
 /**
@@ -4272,16 +4322,30 @@ export class TacsimStage3D {
       }
       rec.turnRateRadPerSec +=
         (Math.max(-5, Math.min(5, rawTurnRate)) - rec.turnRateRadPerSec) * (1 - Math.exp(-10 * safeDt));
-      // Wave 198 + 211: Conversational turn-toward-speaker, head attention yaw/pitch & staggered living idle fidgets
+      // Wave 198 + 211 + 214: Conversational turn-toward-speaker/colleague, thinking chin-rest pose,
+      // open-palm colleague handoff gesture, and staggered living idle fidgets
       const speaking = rec.speechExpiresAt > nowWallMs;
+      const thinking = !speaking && rec.lastIsTyping && rec.isNpc;
+      let handoffColleague: SpawnedActorRecord | null = null;
+      if (speaking && rec.lastRenderedLabel) {
+        const allActorRefs: { id: string; name: string }[] = [];
+        for (const other of this.spawnedActors.values()) {
+          allActorRefs.push({ id: other.id, name: other.name });
+        }
+        const colleagueId = detectAddressedColleagueId(rec.id, rec.lastRenderedLabel, allActorRefs);
+        if (colleagueId) {
+          handoffColleague = this.spawnedActors.get(colleagueId) ?? null;
+        }
+      }
       let actorHeadLookRad = 0;
       let actorHeadPitchRad = 0;
       if (dist <= 0.05) {
+        const focusTargetPos = handoffColleague ? handoffColleague.group.position : this.playerGroup.position;
         const attn = computeConversationalActorAttention(
           rec.group.rotation.y,
           cur,
-          this.playerGroup.position,
-          speaking,
+          focusTargetPos,
+          speaking || thinking,
           safeDt,
         );
         rec.group.rotation.y = attn.nextBodyYawRad;
@@ -4289,7 +4353,7 @@ export class TacsimStage3D {
         actorHeadPitchRad = attn.headLookPitchRad;
       }
 
-      const canFidget = dist <= 0.05 && rec.locoBlend < 0.08 && !speaking;
+      const canFidget = dist <= 0.05 && rec.locoBlend < 0.08 && !speaking && !thinking;
       if (canFidget) {
         if (rec.idleFidget === "none") {
           rec.idleFidgetCooldown -= safeDt;
@@ -4324,6 +4388,15 @@ export class TacsimStage3D {
       rec.idleFidgetBlend +=
         (Math.max(0, targetFidgetBlend) - rec.idleFidgetBlend) * Math.min(1, safeDt * 7);
 
+      const actorEmote: AvatarEmoteKind = speaking
+        ? handoffColleague
+          ? "handoff"
+          : "talk"
+        : thinking
+          ? "think"
+          : "none";
+      const actorEmoteBlend = speaking ? 0.85 : thinking ? 0.78 : 0;
+
       applyFluidLocomotionPose(rec.rig, {
         walkPhase: rec.walkPhase,
         idlePhase: rec.idlePhase,
@@ -4333,8 +4406,8 @@ export class TacsimStage3D {
         forwardAccelMps2: 0,
         headLookYawRad: actorHeadLookRad,
         headLookPitchRad: actorHeadPitchRad,
-        emote: speaking ? "talk" : "none",
-        emoteBlend: speaking ? 0.85 : 0,
+        emote: actorEmote,
+        emoteBlend: actorEmoteBlend,
         emotePhase: rec.idlePhase * 1.4,
         idleFidget: rec.idleFidget,
         idleFidgetBlend: rec.idleFidgetBlend,

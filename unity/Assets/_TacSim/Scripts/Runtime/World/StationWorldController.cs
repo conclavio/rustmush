@@ -2606,6 +2606,53 @@ namespace TacSim.World
             }
         }
 
+        /// <summary>
+        /// Wave 214: Detects when an actor's spoken line explicitly opens with another present actor's
+        /// name or given name followed by `,` or `:` (a colleague referral handoff).
+        /// </summary>
+        public static bool TryDetectAddressedColleagueId(
+            string speakerId,
+            string speechText,
+            IReadOnlyDictionary<string, string> actorDisplayNames,
+            out string colleagueId)
+        {
+            colleagueId = null;
+            if (string.IsNullOrWhiteSpace(speechText) || actorDisplayNames == null || actorDisplayNames.Count < 2)
+                return false;
+            string trimmed = speechText.TrimStart();
+            if (trimmed.StartsWith("hey ", StringComparison.OrdinalIgnoreCase))
+                trimmed = trimmed.Substring(4).TrimStart();
+            else if (trimmed.StartsWith("hi ", StringComparison.OrdinalIgnoreCase))
+                trimmed = trimmed.Substring(3).TrimStart();
+            int sep = trimmed.IndexOfAny(new[] { ',', ':' });
+            if (sep <= 0 || sep > 48) return false;
+            string lead = trimmed.Substring(0, sep).Trim().TrimStart('@');
+            if (lead.Length < 2) return false;
+
+            foreach (var kv in actorDisplayNames)
+            {
+                if (string.Equals(kv.Key, speakerId, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(kv.Value))
+                    continue;
+                string full = kv.Value.Trim();
+                if (string.Equals(full, lead, StringComparison.OrdinalIgnoreCase))
+                {
+                    colleagueId = kv.Key;
+                    return true;
+                }
+                int space = full.IndexOf(' ');
+                if (space >= 2)
+                {
+                    string first = full.Substring(0, space).Trim('"', '\'');
+                    if (string.Equals(first, lead, StringComparison.OrdinalIgnoreCase))
+                    {
+                        colleagueId = kv.Key;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         public void ShowActorSpeech(string actorId, string actorName, string text)
         {
             string safeText = MushProtocol.EscapeUnityRichText(text);
@@ -2613,7 +2660,10 @@ namespace TacSim.World
             {
                 bb.ShowSpeech(safeText);
                 if (_actorSpawners.TryGetValue(actorId, out var sp) && sp != null)
-                    sp.TriggerEmote(CharacterEmoteKind.Talk, 3.2f);
+                {
+                    bool isHandoff = TryDetectAddressedColleagueId(actorId, text, _actorDisplayNames, out _);
+                    sp.TriggerEmote(isHandoff ? CharacterEmoteKind.Handoff : CharacterEmoteKind.Talk, 3.2f);
+                }
                 return;
             }
             if (!string.IsNullOrWhiteSpace(actorName))
@@ -2626,7 +2676,10 @@ namespace TacSim.World
                         if (_actorBillboards.TryGetValue(kv.Key, out var b2) && b2 != null)
                             b2.ShowSpeech(safeText);
                         if (_actorSpawners.TryGetValue(kv.Key, out var sp2) && sp2 != null)
-                            sp2.TriggerEmote(CharacterEmoteKind.Talk, 3.2f);
+                        {
+                            bool isHandoff = TryDetectAddressedColleagueId(kv.Key, text, _actorDisplayNames, out _);
+                            sp2.TriggerEmote(isHandoff ? CharacterEmoteKind.Handoff : CharacterEmoteKind.Talk, 3.2f);
+                        }
                         break;
                     }
                 }
@@ -2641,6 +2694,26 @@ namespace TacSim.World
         public void SetActorThinking(string actorId, string actorName, bool thinking)
         {
             SetActorTransientBubble(actorId, actorName, thinking, "thinking...", 18.0f);
+            if (!string.IsNullOrEmpty(actorId) && _actorSpawners.TryGetValue(actorId, out var sp) && sp != null)
+            {
+                if (thinking) sp.TriggerEmote(CharacterEmoteKind.Think, 18.0f);
+                else sp.ClearEmote(CharacterEmoteKind.Think);
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(actorName))
+            {
+                string trimmed = actorName.Trim();
+                foreach (var kv in _actorDisplayNames)
+                {
+                    if (string.Equals(kv.Value, trimmed, StringComparison.OrdinalIgnoreCase) &&
+                        _actorSpawners.TryGetValue(kv.Key, out var sp2) && sp2 != null)
+                    {
+                        if (thinking) sp2.TriggerEmote(CharacterEmoteKind.Think, 18.0f);
+                        else sp2.ClearEmote(CharacterEmoteKind.Think);
+                        break;
+                    }
+                }
+            }
         }
 
         public string GetActorSpeechText(string actorId)

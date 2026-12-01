@@ -4486,9 +4486,70 @@ impl PortWalkState {
         best.map(|(name, snippet, _)| (name, snippet))
     }
 
-    /// Wave 206 + 211: Cross-client living avatar posture & attention badge mirroring Unity/Web
+    /// Wave 214: Returns the first active room NPC currently marked as `npc.thinking`.
+    #[must_use]
+    pub fn active_thinking_npc(&self) -> Option<&str> {
+        self.actors
+            .iter()
+            .find(|a| a.npc && self.is_npc_thinking(&a.name))
+            .map(|a| a.name.as_str())
+    }
+
+    /// Wave 214: Detects when `speech_text` by `speaker_name` opens with another present room NPC's
+    /// full or given name followed by `,` or `:` (a colleague referral handoff), returning that
+    /// colleague's unambiguous short address name.
+    #[must_use]
+    pub fn detect_handoff_colleague(
+        &self,
+        speaker_name: &str,
+        speech_text: &str,
+    ) -> Option<String> {
+        let mut trimmed = speech_text.trim_start();
+        for opener in ["hey ", "hi "] {
+            if trimmed.len() > opener.len() && trimmed[..opener.len()].eq_ignore_ascii_case(opener)
+            {
+                trimmed = trimmed[opener.len()..].trim_start();
+                break;
+            }
+        }
+        let sep = trimmed.find([',', ':'])?;
+        if sep == 0 || sep > 48 {
+            return None;
+        }
+        let lead = trimmed[..sep].trim().trim_start_matches('@').to_lowercase();
+        if lead.chars().count() < 2 {
+            return None;
+        }
+        let speaker_low = primary_actor_name(speaker_name).to_lowercase();
+        let all_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
+        for a in &self.actors {
+            if !a.npc {
+                continue;
+            }
+            let full = primary_actor_name(&a.name);
+            let full_low = full.to_lowercase();
+            if full_low == speaker_low {
+                continue;
+            }
+            let first_matches = full
+                .split_whitespace()
+                .next()
+                .map(|w| {
+                    w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
+                        .to_lowercase()
+                })
+                .is_some_and(|w| w.chars().count() >= 2 && w == lead);
+            if full_low == lead || first_matches {
+                return Some(resolve_unambiguous_npc_address_name(&full, &all_names));
+            }
+        }
+        None
+    }
+
+    /// Wave 206 + 211 + 214: Cross-client living avatar posture & attention badge mirroring Unity/Web
     /// rigging states (`Seated: Helm`, `Climbing Stairs`/`Descending Stairs`, active emote,
-    /// `Walking`, `Listening: <speaker>`, `Attentive: <focused target>`, or `At Ease`).
+    /// `Walking`, `Listening: <speaker>` / `Listening: <speaker> -> <colleague>`, `Awaiting: <npc>…`,
+    /// `Attentive: <focused target>`, or `At Ease`).
     #[must_use]
     pub fn avatar_posture_badge(&self, now: Instant) -> String {
         if self.seated_at_helm {
@@ -4506,10 +4567,26 @@ impl PortWalkState {
         if self.held_fwd != 0 || self.held_strafe != 0 || recently_moved {
             return "Walking".to_string();
         }
-        if let Some((speaker, _)) = self.active_room_speaker(now)
+        if let Some((speaker, snippet)) = self.active_room_speaker(now)
             && !speaker.is_empty()
         {
+            if let Some(colleague) = self.detect_handoff_colleague(speaker, snippet) {
+                let all_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
+                let short_speaker = resolve_unambiguous_npc_address_name(speaker, &all_names);
+                return format!(
+                    "Listening: {} -> {}",
+                    truncate_str(&short_speaker, 14),
+                    truncate_str(&colleague, 14)
+                );
+            }
             return format!("Listening: {}", truncate_str(speaker, 24));
+        }
+        if let Some(thinking_npc) = self.active_thinking_npc()
+            && !thinking_npc.is_empty()
+        {
+            let all_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
+            let short = resolve_unambiguous_npc_address_name(thinking_npc, &all_names);
+            return format!("Awaiting: {}…", truncate_str(&short, 20));
         }
         if let Some(target) = self.interactables.get(self.focus_idx)
             && !target.label.is_empty()
@@ -17012,5 +17089,56 @@ mod tests {
         );
         assert_eq!(out.prefill_input.as_deref(), Some("say Margit, "));
         assert!(!st.drawer_open());
+    }
+
+    #[test]
+    fn wave214_rigging_pass6_thinking_awaiting_and_colleague_handoff_posture_badges() {
+        let t0 = Instant::now();
+        let mut st = PortWalkState::new();
+        st.actors = vec![
+            ActorEntry {
+                id: "#10".into(),
+                name: "Rosalind Qureshi-Mbeki".into(),
+                npc: true,
+                x_m: 0.0,
+                y_m: 0.0,
+                floor: 0,
+            },
+            ActorEntry {
+                id: "#11".into(),
+                name: "Margit Søndergaard-Achebe".into(),
+                npc: true,
+                x_m: 1.8,
+                y_m: 0.0,
+                floor: 0,
+            },
+        ];
+
+        // 1. Active npc.thinking shows Awaiting posture badge
+        st.set_npc_thinking("Rosalind Qureshi-Mbeki", true);
+        assert_eq!(st.avatar_posture_badge(t0), "Awaiting: Rosalind…");
+
+        // 2. Colleague handoff line transitions posture badge to `Listening: Rosalind -> Margit`
+        st.set_npc_thinking("Rosalind Qureshi-Mbeki", false);
+        st.insert_speech_bubble(
+            "#10".into(),
+            "Margit, Nick here wants to know about clearing.".into(),
+            t0 + Duration::from_secs(5),
+        );
+        assert_eq!(
+            st.avatar_posture_badge(t0 + Duration::from_secs(1)),
+            "Listening: Rosalind -> Margit"
+        );
+
+        // 3. Normal direct answer reverts to standard Listening badge
+        st.insert_speech_bubble(
+            "#11".into(),
+            "Nick, clearing settles at the end of the cycle.".into(),
+            t0 + Duration::from_secs(10),
+        );
+        assert_eq!(
+            st.avatar_posture_badge(t0 + Duration::from_secs(6)),
+            "Listening: Margit Søndergaard-Acheb"
+        );
     }
 }

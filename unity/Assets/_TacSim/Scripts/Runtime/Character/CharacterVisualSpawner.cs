@@ -15,7 +15,9 @@ namespace TacSim.Character
         Wave = 1,
         Talk = 2,
         Interact = 3,
-        Salute = 4
+        Salute = 4,
+        Think = 5,
+        Handoff = 6
     }
 
     /// <summary>
@@ -151,6 +153,11 @@ namespace TacSim.Character
                     if (_stairGradeBlend < -0.25f) return "Descending";
                     if (_sprintBlend > 0.45f) return "Sprinting";
                     return "Walking";
+                }
+                if (_emoteBlend > 0.25f)
+                {
+                    if (_activeEmote == CharacterEmoteKind.Think) return "Thinking";
+                    if (_activeEmote == CharacterEmoteKind.Handoff) return "Referring";
                 }
                 if (_idleFidgetBlend > 0.25f)
                 {
@@ -366,7 +373,22 @@ namespace TacSim.Character
             }
             _activeEmote = kind;
             _emoteElapsed = 0f;
-            _emoteDuration = Mathf.Clamp(durationSec, 0.45f, 5.0f);
+            float maxDur = kind == CharacterEmoteKind.Think ? 20.0f : 5.0f;
+            _emoteDuration = Mathf.Clamp(durationSec, 0.45f, maxDur);
+        }
+
+        /// <summary>
+        /// Wave 214: Clears a currently active emote if it matches `kind` (e.g., smoothly ending
+        /// `Think` when `npc.thinking` clears without interrupting an already-playing `Talk` or `Handoff`).
+        /// </summary>
+        public void ClearEmote(CharacterEmoteKind kind)
+        {
+            if (_activeEmote == kind)
+            {
+                _activeEmote = CharacterEmoteKind.None;
+                _emoteElapsed = 0f;
+                _emoteDuration = 0f;
+            }
         }
 
         /// <summary>
@@ -688,6 +710,28 @@ namespace TacSim.Character
                     _emoteLeftElbowFlexDeg = 0f;
                     _emoteHeadPitchDeg = -3f * e;
                     _emoteHeadRollDeg = 0f;
+                    break;
+
+                case CharacterEmoteKind.Think:
+                    // Wave 214: Contemplative chin-rest posture with subtle breathing nod while npc.thinking is active
+                    _emoteRightArmPitchDeg = (-82f + Mathf.Sin(p * 1.9f) * 3.5f) * e;
+                    _emoteRightArmRollDeg = 14f * e;
+                    _emoteRightElbowFlexDeg = (104f + Mathf.Cos(p * 1.9f) * 4.5f) * e;
+                    _emoteLeftArmPitchDeg = -10f * e;
+                    _emoteLeftElbowFlexDeg = 18f * e;
+                    _emoteHeadPitchDeg = (-4.5f + Mathf.Sin(p * 1.3f) * 2.5f) * e;
+                    _emoteHeadRollDeg = (7.5f + Mathf.Sin(p * 0.9f) * 2.0f) * e;
+                    break;
+
+                case CharacterEmoteKind.Handoff:
+                    // Wave 214: Open-palm directional presentation gesture when referring a player to a colleague
+                    _emoteRightArmPitchDeg = (-48f + Mathf.Sin(p * 3.6f) * 8f) * e;
+                    _emoteRightArmRollDeg = (-34f + Mathf.Sin(p * 2.8f) * 7f) * e;
+                    _emoteRightElbowFlexDeg = (24f + Mathf.Cos(p * 3.6f) * 9f) * e;
+                    _emoteLeftArmPitchDeg = (-22f + Mathf.Cos(p * 3.2f) * 6f) * e;
+                    _emoteLeftElbowFlexDeg = 32f * e;
+                    _emoteHeadPitchDeg = (Mathf.Sin(p * 3.2f) * 4.5f) * e;
+                    _emoteHeadRollDeg = -4.5f * e;
                     break;
             }
         }

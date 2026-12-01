@@ -27422,5 +27422,49 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave214_CharacterRiggingPass6_ThinkingPoseHandoffGestureAndColleagueDetection()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave214_RiggingPass6Test");
+            try
+            {
+                var spawner = rootGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                spawner.BuildNpcVisual(null, "Rosalind Qureshi-Mbeki", isRemotePlayer: false, isMale: false);
+
+                // 1. Think emote raises right arm/elbow into chin-rest posture and reports Thinking posture
+                spawner.TriggerEmote(TacSim.Character.CharacterEmoteKind.Think, 10.0f);
+                for (int i = 0; i < 20; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.05f);
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Think, spawner.ActiveEmote);
+                Assert.AreEqual("Thinking", spawner.CurrentPostureLabel);
+                Assert.Less(spawner.CurrentEmoteRightArmPitchDeg, -65f);
+                Assert.Greater(spawner.CurrentEmoteRightElbowFlexDeg, 85f);
+
+                // Clearing Think only clears Think (does not interrupt Handoff)
+                spawner.TriggerEmote(TacSim.Character.CharacterEmoteKind.Handoff, 3.2f);
+                for (int i = 0; i < 20; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.05f);
+                Assert.AreEqual("Referring", spawner.CurrentPostureLabel);
+                spawner.ClearEmote(TacSim.Character.CharacterEmoteKind.Think);
+                Assert.AreEqual(TacSim.Character.CharacterEmoteKind.Handoff, spawner.ActiveEmote);
+
+                // 2. Colleague handoff speech detector recognizes first name and full name referrals
+                var names = new Dictionary<string, string>
+                {
+                    { "#10", "Rosalind Qureshi-Mbeki" },
+                    { "#11", "Margit Søndergaard-Achebe" }
+                };
+                Assert.IsTrue(TacSim.World.StationWorldController.TryDetectAddressedColleagueId(
+                    "#10", "Margit, Nick here wants to ask about clearing.", names, out string colleagueId));
+                Assert.AreEqual("#11", colleagueId);
+                Assert.IsFalse(TacSim.World.StationWorldController.TryDetectAddressedColleagueId(
+                    "#10", "Nick, check the posted board.", names, out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
