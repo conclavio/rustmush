@@ -456,18 +456,18 @@ export function chartHeading(chart: ChartData): string {
 }
 
 export type SignalDelayRegime =
-  | "REAL-TIME VOICE"
-  | "DELAYED VOICE"
-  | "ASYNC RELAY"
-  | "DEEP-SPACE PACKET";
+  | "Real-Time Voice"
+  | "Delayed Voice"
+  | "Async Relay"
+  | "Deep-Space Packet";
 
 /** Wave 215: Classifies practical Belt comms link regime from one-way light lag in seconds. */
 export function classifySignalDelay(oneWayLagSeconds: number): SignalDelayRegime {
   const lag = Math.max(0, oneWayLagSeconds);
-  if (lag < 2) return "REAL-TIME VOICE";
-  if (lag < 60) return "DELAYED VOICE";
-  if (lag < 600) return "ASYNC RELAY";
-  return "DEEP-SPACE PACKET";
+  if (lag < 2) return "Real-Time Voice";
+  if (lag < 60) return "Delayed Voice";
+  if (lag < 600) return "Async Relay";
+  return "Deep-Space Packet";
 }
 
 function formatCompactMinutesSeconds(secs: number): string {

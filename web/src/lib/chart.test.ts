@@ -290,11 +290,11 @@ describe("the light-lag rings", () => {
 
 describe("Wave 215: signal-delay RTT comms regimes and launch-window savings", () => {
   it("classifies one-way lag into comms regimes and formats RTT summary", () => {
-    expect(classifySignalDelay(0.5)).toBe("REAL-TIME VOICE");
-    expect(classifySignalDelay(25)).toBe("DELAYED VOICE");
-    expect(classifySignalDelay(222)).toBe("ASYNC RELAY");
-    expect(classifySignalDelay(1602)).toBe("DEEP-SPACE PACKET");
-    expect(formatSignalDelaySummary(222)).toBe("3m 42s one-way · 7m 24s RTT [ASYNC RELAY]");
+    expect(classifySignalDelay(0.5)).toBe("Real-Time Voice");
+    expect(classifySignalDelay(25)).toBe("Delayed Voice");
+    expect(classifySignalDelay(222)).toBe("Async Relay");
+    expect(classifySignalDelay(1602)).toBe("Deep-Space Packet");
+    expect(formatSignalDelaySummary(222)).toBe("3m 42s one-way · 7m 24s RTT [Async Relay]");
   });
 
   it("summarizes cheapest fuel and fastest transit savings vs now", () => {

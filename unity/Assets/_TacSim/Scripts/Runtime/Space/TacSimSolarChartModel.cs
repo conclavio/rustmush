@@ -503,10 +503,10 @@ namespace TacSim.Space
         public static string ClassifySignalDelay(double oneWayLagSeconds)
         {
             double lag = Math.Max(0.0, oneWayLagSeconds);
-            if (lag < 2.0) return "REAL-TIME VOICE";
-            if (lag < 60.0) return "DELAYED VOICE";
-            if (lag < 600.0) return "ASYNC RELAY";
-            return "DEEP-SPACE PACKET";
+            if (lag < 2.0) return "Real-Time Voice";
+            if (lag < 60.0) return "Delayed Voice";
+            if (lag < 600.0) return "Async Relay";
+            return "Deep-Space Packet";
         }
 
         /// <summary>

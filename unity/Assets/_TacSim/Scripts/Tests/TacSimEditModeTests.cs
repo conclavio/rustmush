@@ -27470,12 +27470,12 @@ namespace TacSim.Tests
         [Test]
         public void Wave215_SolarMapSignalDelayRttCommsClassAndLaunchWindowSavings()
         {
-            Assert.AreEqual("REAL-TIME VOICE", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(0.4));
-            Assert.AreEqual("DELAYED VOICE", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(24.0));
-            Assert.AreEqual("ASYNC RELAY", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(222.0));
-            Assert.AreEqual("DEEP-SPACE PACKET", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(1602.0));
+            Assert.AreEqual("Real-Time Voice", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(0.4));
+            Assert.AreEqual("Delayed Voice", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(24.0));
+            Assert.AreEqual("Async Relay", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(222.0));
+            Assert.AreEqual("Deep-Space Packet", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(1602.0));
             Assert.AreEqual(
-                "3m 42s one-way · 7m 24s RTT [ASYNC RELAY]",
+                "3m 42s one-way · 7m 24s RTT [Async Relay]",
                 TacSim.Space.TacSimSolarChartFrame.FormatSignalDelaySummary(222.0));
 
             var frame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
@@ -27509,7 +27509,7 @@ namespace TacSim.Tests
             Assert.IsNotNull(frame);
             string dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("phobos"), frame.Routes[0]);
             StringAssert.Contains("7m 24s RTT", dossier);
-            StringAssert.Contains("ASYNC RELAY", dossier);
+            StringAssert.Contains("Async Relay", dossier);
             StringAssert.Contains("Cargo load delta: +14.0 t burn | +10.0 h", dossier);
             StringAssert.Contains("Save 11.5t fuel in +42d", dossier);
             StringAssert.Contains("Save 7.0h transit in +18d", dossier);

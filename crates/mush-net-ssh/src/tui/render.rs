@@ -5047,13 +5047,13 @@ pub struct ChartQuestContext<'a> {
 pub fn classify_signal_delay(one_way_lag_s: f64) -> &'static str {
     let lag = one_way_lag_s.max(0.0);
     if lag < 2.0 {
-        "REAL-TIME VOICE"
+        "Real-Time Voice"
     } else if lag < 60.0 {
-        "DELAYED VOICE"
+        "Delayed Voice"
     } else if lag < 600.0 {
-        "ASYNC RELAY"
+        "Async Relay"
     } else {
-        "DEEP-SPACE PACKET"
+        "Deep-Space Packet"
     }
 }
 
@@ -10344,13 +10344,13 @@ mod tests {
 
     #[test]
     fn wave215_solar_chart_signal_delay_rtt_and_launch_window_savings() {
-        assert_eq!(classify_signal_delay(0.5), "REAL-TIME VOICE");
-        assert_eq!(classify_signal_delay(25.0), "DELAYED VOICE");
-        assert_eq!(classify_signal_delay(222.0), "ASYNC RELAY");
-        assert_eq!(classify_signal_delay(1602.0), "DEEP-SPACE PACKET");
+        assert_eq!(classify_signal_delay(0.5), "Real-Time Voice");
+        assert_eq!(classify_signal_delay(25.0), "Delayed Voice");
+        assert_eq!(classify_signal_delay(222.0), "Async Relay");
+        assert_eq!(classify_signal_delay(1602.0), "Deep-Space Packet");
         assert_eq!(
             format_signal_delay_summary(222.0),
-            "3m 42s one-way · 7m 24s RTT [ASYNC RELAY]"
+            "3m 42s one-way · 7m 24s RTT [Async Relay]"
         );
 
         let frame = serde_json::json!({
@@ -10379,7 +10379,7 @@ mod tests {
         let briefs = format_chart_comms_and_window_briefs(&frame);
         assert_eq!(briefs.len(), 1);
         assert!(
-            briefs[0].contains("7m 24s RTT [ASYNC RELAY]"),
+            briefs[0].contains("7m 24s RTT [Async Relay]"),
             "{}",
             briefs[0]
         );
