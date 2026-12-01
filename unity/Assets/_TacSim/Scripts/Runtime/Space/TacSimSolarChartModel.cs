@@ -497,6 +497,68 @@ namespace TacSim.Space
             return $"{m}m {s:00}s";
         }
 
+        /// <summary>
+        /// Wave 215: Classifies practical Belt comms link regime from one-way light lag.
+        /// </summary>
+        public static string ClassifySignalDelay(double oneWayLagSeconds)
+        {
+            double lag = Math.Max(0.0, oneWayLagSeconds);
+            if (lag < 2.0) return "Real-Time Voice";
+            if (lag < 60.0) return "Delayed Voice";
+            if (lag < 600.0) return "Async Relay";
+            return "Deep-Space Packet";
+        }
+
+        /// <summary>
+        /// Wave 215: Compact one-way + round-trip signal-delay summary matching Web &amp; SSH TUI.
+        /// </summary>
+        public static string FormatSignalDelaySummary(double oneWayLagSeconds)
+        {
+            double lag = Math.Max(0.0, oneWayLagSeconds);
+            string oneWay = FormatLightLag(lag);
+            string rtt = FormatLightLag(lag * 2.0);
+            string regime = ClassifySignalDelay(lag);
+            return $"{oneWay} one-way · {rtt} RTT [{regime}]";
+        }
+
+        /// <summary>
+        /// Wave 215: Summarizes fuel/time savings of waiting for the cheapest/fastest 1-year launch
+        /// window versus departing today (`Now`).
+        /// </summary>
+        public static string FormatLaunchWindowSavings(SolarChartWindow win)
+        {
+            if (win == null || win.Now == null) return string.Empty;
+            if (win.Fastest == null && win.Cheapest == null)
+                return "Constant sky — launch cost identical any day";
+
+            var parts = new List<string>(2);
+            if (win.Cheapest != null)
+            {
+                double fuelSaved = win.Now.BurnTonnes - win.Cheapest.BurnTonnes;
+                if (fuelSaved >= 0.5)
+                {
+                    parts.Add(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Save {0:0.0}t fuel in +{1}d",
+                        fuelSaved,
+                        win.Cheapest.OffsetDays));
+                }
+            }
+            if (win.Fastest != null)
+            {
+                double hrsSaved = (win.Now.TotalSeconds - win.Fastest.TotalSeconds) / 3600.0;
+                if (hrsSaved >= 0.5)
+                {
+                    parts.Add(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Save {0:0.0}h transit in +{1}d",
+                        hrsSaved,
+                        win.Fastest.OffsetDays));
+                }
+            }
+            return parts.Count > 0 ? string.Join(" · ", parts) : "Optimal launch window now";
+        }
+
         public string BuildHeadingText()
         {
             string motion = Math.Abs(RatePermille) < 0.001
@@ -513,7 +575,7 @@ namespace TacSim.Space
             if (body != null)
             {
                 sb.AppendFormat(CultureInfo.InvariantCulture, "<b>{0}</b> ({1})\n", body.Label.ToUpperInvariant(), body.Id);
-                sb.AppendFormat(CultureInfo.InvariantCulture, "Orbit: <b>{0:0.000} AU</b>  |  Lon {1:0.1}°  Lat {2:+0.1;-0.1;0.0}°\n",
+                sb.AppendFormat(CultureInfo.InvariantCulture, "Orbit: <b>{0:0.000} AU</b>  |  Lon {1:0.0}°  Lat {2:+0.0;-0.0;0.0}°\n",
                     body.RadiusAu, body.LonDeg, body.LatDeg);
                 if (body.PeriodDays > 0.0)
                     sb.AppendFormat(CultureInfo.InvariantCulture, "Period: {0:0.0} d\n", body.PeriodDays);
@@ -527,6 +589,13 @@ namespace TacSim.Space
                     string lag = body.LagSeconds.HasValue ? FormatLightLag(body.LagSeconds.Value) : "—";
                     sb.AppendFormat(CultureInfo.InvariantCulture, "Range: <b>{0:0.000} AU</b>  |  Light Lag: <b>{1}</b>\n",
                         body.FromHereAu.Value, lag);
+                    if (body.LagSeconds.HasValue)
+                    {
+                        string rtt = FormatLightLag(body.LagSeconds.Value * 2.0);
+                        string regime = ClassifySignalDelay(body.LagSeconds.Value);
+                        string col = body.LagSeconds.Value < 60.0 ? "#66EE99" : (body.LagSeconds.Value < 600.0 ? "#FFCC66" : "#FF9966");
+                        sb.AppendFormat(CultureInfo.InvariantCulture, "Comms: <b>{0} RTT</b>  [<color={1}>{2}</color>]\n", rtt, col, regime);
+                    }
                 }
 
                 // List any moons orbiting this body
@@ -569,6 +638,18 @@ namespace TacSim.Space
                         "Empty hull: {0} | Burn {1:0.0} t\n",
                         FormatHours(route.Empty.TotalSeconds),
                         route.Empty.BurnTonnes);
+                    if (route.Loaded != null)
+                    {
+                        double extraBurn = route.Loaded.BurnTonnes - route.Empty.BurnTonnes;
+                        double extraHrs = (route.Loaded.TotalSeconds - route.Empty.TotalSeconds) / 3600.0;
+                        if (extraBurn >= 0.5 || extraHrs >= 0.5)
+                        {
+                            sb.AppendFormat(CultureInfo.InvariantCulture,
+                                "Cargo load delta: +{0:0.0} t burn | +{1:0.0} h\n",
+                                Math.Max(0.0, extraBurn),
+                                Math.Max(0.0, extraHrs));
+                        }
+                    }
                 }
                 if (route.Direct != null)
                 {
@@ -601,6 +682,9 @@ namespace TacSim.Space
                             sb.AppendFormat(CultureInfo.InvariantCulture, "Worst (+{0}d): {1} | {2:0.0} t burn\n",
                                 win.Worst.OffsetDays, FormatHours(win.Worst.TotalSeconds), win.Worst.BurnTonnes);
                         }
+                        string savings = FormatLaunchWindowSavings(win);
+                        if (!string.IsNullOrEmpty(savings))
+                            sb.AppendFormat(CultureInfo.InvariantCulture, "<color=#88EEAA>Window vs Now: {0}</color>\n", savings);
                     }
                 }
             }

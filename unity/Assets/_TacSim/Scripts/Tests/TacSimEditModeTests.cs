@@ -27466,5 +27466,53 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave215_SolarMapSignalDelayRttCommsClassAndLaunchWindowSavings()
+        {
+            Assert.AreEqual("Real-Time Voice", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(0.4));
+            Assert.AreEqual("Delayed Voice", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(24.0));
+            Assert.AreEqual("Async Relay", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(222.0));
+            Assert.AreEqual("Deep-Space Packet", TacSim.Space.TacSimSolarChartFrame.ClassifySignalDelay(1602.0));
+            Assert.AreEqual(
+                "3m 42s one-way · 7m 24s RTT [Async Relay]",
+                TacSim.Space.TacSimSolarChartFrame.FormatSignalDelaySummary(222.0));
+
+            var frame = TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
+                ""chart"": {
+                    ""date"": ""2351-05-13"",
+                    ""model"": ""kepler"",
+                    ""rate_permille"": 1000,
+                    ""vantage"": { ""port"": ""Ceres Freeport"", ""body"": ""ceres"", ""hull"": ""Dray"", ""payload_kg"": 100000, ""occupants"": 2 },
+                    ""bodies"": [
+                        { ""id"": ""ceres"", ""label"": ""Ceres"", ""glyph"": ""C"", ""r_au"": 2.77, ""lon_deg"": 0, ""lat_deg"": 0, ""here"": true },
+                        { ""id"": ""phobos"", ""label"": ""Phobos"", ""glyph"": ""p"", ""r_au"": 1.52, ""lon_deg"": 40, ""lat_deg"": 1, ""here"": false, ""from_here_au"": 0.445, ""lag_s"": 222 }
+                    ],
+                    ""routes"": [
+                        {
+                            ""to"": ""Stickney Yards"", ""venue"": ""stickney"", ""body"": ""phobos"",
+                            ""legs"": [{ ""from"": ""ceres"", ""to"": ""phobos"" }],
+                            ""loaded"": { ""total_s"": 252000, ""burn_t"": 54.0, ""crew_days"": 19 },
+                            ""empty"": { ""total_s"": 216000, ""burn_t"": 40.0, ""crew_days"": 15 }
+                        }
+                    ],
+                    ""window"": [
+                        {
+                            ""to"": ""Stickney Yards"",
+                            ""now"": { ""total_s"": 252000, ""burn_t"": 54.0, ""crew_days"": 19 },
+                            ""fastest"": { ""offset_days"": 18, ""total_s"": 226800, ""burn_t"": 50.0 },
+                            ""cheapest"": { ""offset_days"": 42, ""total_s"": 244800, ""burn_t"": 42.5 }
+                        }
+                    ]
+                }
+            }"));
+            Assert.IsNotNull(frame);
+            string dossier = frame.BuildBodyAndRouteDossier(frame.FindBody("phobos"), frame.Routes[0]);
+            StringAssert.Contains("7m 24s RTT", dossier);
+            StringAssert.Contains("Async Relay", dossier);
+            StringAssert.Contains("Cargo load delta: +14.0 t burn | +10.0 h", dossier);
+            StringAssert.Contains("Save 11.5t fuel in +42d", dossier);
+            StringAssert.Contains("Save 7.0h transit in +18d", dossier);
+        }
     }
 }
