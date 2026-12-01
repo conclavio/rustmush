@@ -19,6 +19,18 @@ namespace TacSim.Character
     }
 
     /// <summary>
+    /// Wave 206: Contextual living idle fidgets layered softly when standing still,
+    /// smoothly cancelling the instant the character walks, sprints, sits, or emotes.
+    /// </summary>
+    public enum CharacterIdleFidgetKind
+    {
+        None = 0,
+        ConcourseScan = 1,
+        WristSlateCheck = 2,
+        WeightShift = 3
+    }
+
+    /// <summary>
     /// Instantiates Ida Faber character prefabs (Stellar Trooper / Cyberpunk Street Fighter for player,
     /// Techwear Girls / Stellar Girl Astra / Stellar Girl Celeste for station cast), sanitizes any
     /// vendor hair/shader issues for URP, and drives grounded procedural Humanoid locomotion over
@@ -103,19 +115,48 @@ namespace TacSim.Character
         private int _footstepStrikeCount;
         public event Action<bool, bool> OnFootstepStrike;
 
+        // Wave 206: Living idle fidgets, contrapposto stance, landing/brake recoil & attention head-pitch
+        private CharacterIdleFidgetKind _activeIdleFidget = CharacterIdleFidgetKind.None;
+        private int _nextIdleFidgetIndex;
+        private float _idleStillSeconds;
+        private float _idleFidgetElapsed;
+        private float _idleFidgetDuration;
+        private float _idleFidgetBlend;
+        private float _idleFidgetLeftArmPitchDeg;
+        private float _idleFidgetLeftElbowFlexDeg;
+        private float _idleFidgetHeadYawDeg;
+        private float _idleFidgetHeadPitchDeg;
+        private float _idleFidgetHipRollDeg;
+        private float _headLookPitchDeg;
+        private float _landingRecoilBlend;
+        private float _prevVerticalSpeedMps;
+
         public float CurrentStairGradeBlend => _stairGradeBlend;
         public int FootstepStrikeCount => _footstepStrikeCount;
+        public CharacterIdleFidgetKind ActiveIdleFidget => _activeIdleFidget;
+        public float CurrentIdleFidgetBlend => _idleFidgetBlend;
+        public float CurrentLandingRecoilBlend => _landingRecoilBlend;
+        public float CurrentHeadLookPitchDeg => _headLookPitchDeg;
+        public float CurrentIdleFidgetLeftArmPitchDeg => _idleFidgetLeftArmPitchDeg;
+        public float CurrentIdleFidgetHeadYawDeg => _idleFidgetHeadYawDeg;
         public string CurrentPostureLabel
         {
             get
             {
                 if (_isSeated || _seatBlend > 0.45f) return "Seated";
+                if (_landingRecoilBlend > 0.25f) return "Bracing";
                 if (_locoBlend > 0.25f)
                 {
                     if (_stairGradeBlend > 0.25f) return "Climbing";
                     if (_stairGradeBlend < -0.25f) return "Descending";
                     if (_sprintBlend > 0.45f) return "Sprinting";
                     return "Walking";
+                }
+                if (_idleFidgetBlend > 0.25f)
+                {
+                    if (_activeIdleFidget == CharacterIdleFidgetKind.WristSlateCheck) return "Checking Slate";
+                    if (_activeIdleFidget == CharacterIdleFidgetKind.ConcourseScan) return "Scanning";
+                    if (_activeIdleFidget == CharacterIdleFidgetKind.WeightShift) return "At Ease";
                 }
                 return "Standing";
             }
@@ -277,9 +318,36 @@ namespace TacSim.Character
             _emoteDuration = Mathf.Clamp(durationSec, 0.45f, 5.0f);
         }
 
+        /// <summary>
+        /// Wave 206: Triggers a smooth knee-compression landing or hard-braking absorption recoil.
+        /// </summary>
+        public void TriggerLandingRecoil(float intensity = 0.85f)
+        {
+            float clamped = Mathf.Clamp01(intensity);
+            if (clamped > _landingRecoilBlend)
+                _landingRecoilBlend = clamped;
+        }
+
+        /// <summary>
+        /// Wave 206: Plays a contextual idle fidget (concourse gaze scan, wrist comm-slate check, or relaxed weight shift).
+        /// </summary>
+        public void TriggerIdleFidget(CharacterIdleFidgetKind kind, float durationSec = 2.6f)
+        {
+            if (kind == CharacterIdleFidgetKind.None)
+            {
+                _activeIdleFidget = CharacterIdleFidgetKind.None;
+                _idleFidgetElapsed = 0f;
+                _idleFidgetDuration = 0f;
+                return;
+            }
+            _activeIdleFidget = kind;
+            _idleFidgetElapsed = 0f;
+            _idleFidgetDuration = Mathf.Clamp(durationSec, 0.8f, 5.0f);
+        }
+
         public void UpdateLocomotion(float planarSpeedMps, bool isSprinting, bool isSeated, float dt)
         {
-            UpdateLocomotion(planarSpeedMps, isSprinting, isSeated, dt, 0f, 0f, 0f, 0f);
+            UpdateLocomotion(planarSpeedMps, isSprinting, isSeated, dt, 0f, 0f, 0f, 0f, 0f);
         }
 
         public void UpdateLocomotion(
@@ -290,12 +358,34 @@ namespace TacSim.Character
             float turnRateDegPerSec,
             float forwardAccelMps2,
             float targetHeadLookYawDeg = 0f,
-            float verticalSpeedMps = 0f)
+            float verticalSpeedMps = 0f,
+            float targetHeadLookPitchDeg = 0f)
         {
             float safeDt = Mathf.Max(0.0005f, dt);
             _planarSpeed = planarSpeedMps;
             _isSprinting = isSprinting;
             _isSeated = isSeated;
+
+            // Wave 206: Auto-trigger knee-compression recoil on step-down landing arrest or hard sprint braking
+            if (!isSeated)
+            {
+                if (_prevVerticalSpeedMps < -1.1f && verticalSpeedMps > -0.25f)
+                {
+                    float dropIntensity = Mathf.Clamp01((-_prevVerticalSpeedMps - 0.8f) / 2.2f);
+                    TriggerLandingRecoil(Mathf.Max(0.55f, dropIntensity));
+                }
+                else if (forwardAccelMps2 < -4.2f && planarSpeedMps > 1.2f)
+                {
+                    float brakeIntensity = Mathf.Clamp01((-forwardAccelMps2 - 3.6f) / 6.0f);
+                    TriggerLandingRecoil(Mathf.Clamp(brakeIntensity * 0.75f, 0.35f, 0.75f));
+                }
+            }
+            else
+            {
+                _landingRecoilBlend = 0f;
+            }
+            _prevVerticalSpeedMps = verticalSpeedMps;
+            _landingRecoilBlend = Mathf.MoveTowards(_landingRecoilBlend, 0f, safeDt * 2.8f);
 
             float targetLoco = (!isSeated && planarSpeedMps > 0.08f) ? Mathf.Clamp01(planarSpeedMps / 4.2f) : 0f;
             float targetSprint = (!isSeated && isSprinting && planarSpeedMps > 5.0f) ? 1f : 0f;
@@ -315,11 +405,13 @@ namespace TacSim.Character
             float targetAccelPitch = isSeated ? 0f : Mathf.Clamp(forwardAccelMps2 * 0.42f, -5.5f, 6.5f);
             float turnGlance = isSeated ? 0f : Mathf.Clamp(turnRateDegPerSec * 0.075f, -14f, 14f);
             float combinedHeadLook = Mathf.Clamp(targetHeadLookYawDeg + turnGlance, -28f, 28f);
+            float clampedHeadPitch = Mathf.Clamp(targetHeadLookPitchDeg, -16f, 14f);
 
             float damp = 1f - Mathf.Exp(-10f * safeDt);
             _turnBankDeg = Mathf.Lerp(_turnBankDeg, targetTurnBank, damp);
             _accelPitchDeg = Mathf.Lerp(_accelPitchDeg, targetAccelPitch, damp);
             _headLookYawDeg = Mathf.Lerp(_headLookYawDeg, combinedHeadLook, 1f - Mathf.Exp(-8f * safeDt));
+            _headLookPitchDeg = Mathf.Lerp(_headLookPitchDeg, clampedHeadPitch, 1f - Mathf.Exp(-8f * safeDt));
 
             _idleBreathPhase += safeDt * 2.15f;
             if (_idleBreathPhase > Mathf.PI * 200f)
@@ -361,6 +453,55 @@ namespace TacSim.Character
             }
             _emoteBlend = Mathf.MoveTowards(_emoteBlend, targetEmoteBlend, safeDt * 7.5f);
 
+            // Wave 206: Contextual living idle fidget scheduler (cancels smoothly on motion/seat/emote)
+            bool canRunIdleFidget = !isSeated && _locoBlend < 0.08f && _activeEmote == CharacterEmoteKind.None && _landingRecoilBlend < 0.15f;
+            if (!canRunIdleFidget)
+            {
+                _idleStillSeconds = 0f;
+                if (_activeIdleFidget != CharacterIdleFidgetKind.None)
+                {
+                    _activeIdleFidget = CharacterIdleFidgetKind.None;
+                    _idleFidgetElapsed = 0f;
+                    _idleFidgetDuration = 0f;
+                }
+            }
+            else if (_activeIdleFidget != CharacterIdleFidgetKind.None)
+            {
+                _idleFidgetElapsed += safeDt;
+                if (_idleFidgetElapsed >= _idleFidgetDuration)
+                {
+                    _activeIdleFidget = CharacterIdleFidgetKind.None;
+                    _idleFidgetElapsed = 0f;
+                    _idleFidgetDuration = 0f;
+                    _idleStillSeconds = 0f;
+                }
+            }
+            else
+            {
+                _idleStillSeconds += safeDt;
+                if (_idleStillSeconds >= 3.5f)
+                {
+                    _idleStillSeconds = 0f;
+                    CharacterIdleFidgetKind nextKind = (_nextIdleFidgetIndex % 3) switch
+                    {
+                        0 => CharacterIdleFidgetKind.ConcourseScan,
+                        1 => CharacterIdleFidgetKind.WristSlateCheck,
+                        _ => CharacterIdleFidgetKind.WeightShift
+                    };
+                    _nextIdleFidgetIndex = (_nextIdleFidgetIndex + 1) % 3;
+                    TriggerIdleFidget(nextKind, nextKind == CharacterIdleFidgetKind.WristSlateCheck ? 2.4f : 2.7f);
+                }
+            }
+
+            float targetFidgetBlend = 0f;
+            if (canRunIdleFidget && _activeIdleFidget != CharacterIdleFidgetKind.None && _idleFidgetDuration > 0.01f)
+            {
+                float fadeIn = Mathf.Clamp01(_idleFidgetElapsed / 0.35f);
+                float fadeOut = Mathf.Clamp01((_idleFidgetDuration - _idleFidgetElapsed) / 0.40f);
+                targetFidgetBlend = Mathf.Min(fadeIn, fadeOut);
+            }
+            _idleFidgetBlend = Mathf.MoveTowards(_idleFidgetBlend, targetFidgetBlend, safeDt * 4.5f);
+
             if (!isSeated && planarSpeedMps > 0.08f)
             {
                 float stairCadenceBoost = 1f + Mathf.Abs(_stairGradeBlend) * 0.14f;
@@ -388,6 +529,7 @@ namespace TacSim.Character
 
             EvaluateBiomechanicalPose();
             EvaluateEmotePose();
+            EvaluateIdleFidgetPose();
 
             if (_animator != null && _animator.runtimeAnimatorController != null)
             {
@@ -422,8 +564,9 @@ namespace TacSim.Character
             float kneeSwingAmp = (Mathf.Lerp(34f, 54f, _sprintBlend) + climbGrade * 24f - descendGrade * 6f) * b;
             float stanceCushion = (Mathf.Lerp(4f, 7f, _sprintBlend) + descendGrade * 12f) * b;
             float stairBaseBend = (climbGrade * 8f + descendGrade * 10f) * b;
-            _leftKneeFlexDeg = Mathf.Max(0f, c) * kneeSwingAmp + Mathf.Max(0f, -s) * stanceCushion + (2f * b) + stairBaseBend;
-            _rightKneeFlexDeg = Mathf.Max(0f, -c) * kneeSwingAmp + Mathf.Max(0f, s) * stanceCushion + (2f * b) + stairBaseBend;
+            float recoilKneeDeg = _landingRecoilBlend * 24f;
+            _leftKneeFlexDeg = Mathf.Max(0f, c) * kneeSwingAmp + Mathf.Max(0f, -s) * stanceCushion + (2f * b) + stairBaseBend + recoilKneeDeg;
+            _rightKneeFlexDeg = Mathf.Max(0f, -c) * kneeSwingAmp + Mathf.Max(0f, s) * stanceCushion + (2f * b) + stairBaseBend + recoilKneeDeg;
 
             // Full ankle roll: dorsiflexion on forward swing / heel-strike, plantarflexion push-off at rear toe-off
             float dorsiAmp = Mathf.Lerp(11f, 15f, _sprintBlend) * b;
@@ -498,6 +641,48 @@ namespace TacSim.Character
             }
         }
 
+        private void EvaluateIdleFidgetPose()
+        {
+            float f = _idleFidgetBlend;
+            if (f <= 0.001f || _activeIdleFidget == CharacterIdleFidgetKind.None)
+            {
+                _idleFidgetLeftArmPitchDeg = 0f;
+                _idleFidgetLeftElbowFlexDeg = 0f;
+                _idleFidgetHeadYawDeg = 0f;
+                _idleFidgetHeadPitchDeg = 0f;
+                _idleFidgetHipRollDeg = 0f;
+                return;
+            }
+
+            float p = _idleFidgetElapsed;
+            switch (_activeIdleFidget)
+            {
+                case CharacterIdleFidgetKind.ConcourseScan:
+                    _idleFidgetLeftArmPitchDeg = 0f;
+                    _idleFidgetLeftElbowFlexDeg = 0f;
+                    _idleFidgetHeadYawDeg = Mathf.Sin(p * 2.1f) * 18f * f;
+                    _idleFidgetHeadPitchDeg = -2.5f * f;
+                    _idleFidgetHipRollDeg = Mathf.Sin(p * 1.05f) * 2.2f * f;
+                    break;
+
+                case CharacterIdleFidgetKind.WristSlateCheck:
+                    _idleFidgetLeftArmPitchDeg = -46f * f;
+                    _idleFidgetLeftElbowFlexDeg = 68f * f;
+                    _idleFidgetHeadYawDeg = -12f * f;
+                    _idleFidgetHeadPitchDeg = 14f * f;
+                    _idleFidgetHipRollDeg = -2.0f * f;
+                    break;
+
+                case CharacterIdleFidgetKind.WeightShift:
+                    _idleFidgetLeftArmPitchDeg = -6f * f;
+                    _idleFidgetLeftElbowFlexDeg = 10f * f;
+                    _idleFidgetHeadYawDeg = 6f * Mathf.Sin(p * 1.4f) * f;
+                    _idleFidgetHeadPitchDeg = 1.5f * f;
+                    _idleFidgetHipRollDeg = 4.8f * f;
+                    break;
+            }
+        }
+
         private void ApplyFallbackArticulatedPose(float safeDt)
         {
             if (_leftLegFallback == null || _rightLegFallback == null)
@@ -544,44 +729,51 @@ namespace TacSim.Character
             float stairTorsoPitch = (climbGrade * 11f - descendGrade * 6.5f) * _locoBlend;
             float spineLean = (Mathf.Lerp(3.5f, 9.5f, _sprintBlend) * _locoBlend) + _accelPitchDeg + stairTorsoPitch;
 
-            // Double-frequency vertical pelvis bob + lateral stance weight shift
+            // Double-frequency vertical pelvis bob + lateral stance weight shift + Wave 206 landing cushion & contrapposto
+            float idleRelax = 1f - _locoBlend;
+            float recoilDip = -_landingRecoilBlend * 0.085f;
             float verticalBob = (-Mathf.Abs(c) * Mathf.Lerp(0.026f, 0.044f, _sprintBlend) +
                                  Mathf.Lerp(0.012f, 0.022f, _sprintBlend)) * _locoBlend
-                                + (breath * 0.006f * (1f - _locoBlend));
-            float lateralShift = (s * 0.022f * _locoBlend) + (idleSway * 0.008f);
+                                + (breath * 0.006f * idleRelax)
+                                + recoilDip;
+            float lateralShift = (s * 0.022f * _locoBlend) + (idleSway * 0.008f) + (_idleFidgetHipRollDeg * 0.0045f);
 
             if (_hipsFallback != null)
             {
                 _hipsFallback.localPosition = _hipsFallbackRestPos + new Vector3(lateralShift, verticalBob, 0f);
-                _hipsFallback.localRotation = Quaternion.Euler(0f, _pelvisYawDeg, _pelvisRollDeg + _turnBankDeg * 0.55f);
+                _hipsFallback.localRotation = Quaternion.Euler(
+                    _landingRecoilBlend * 4f,
+                    _pelvisYawDeg,
+                    _pelvisRollDeg + _turnBankDeg * 0.55f + _idleFidgetHipRollDeg);
             }
             if (_torsoFallback != null)
             {
-                float breathPitch = -breath * 1.1f * (1f - _locoBlend);
+                float breathPitch = -breath * 1.1f * idleRelax;
                 _torsoFallback.localRotation = Quaternion.Euler(
-                    spineLean + breathPitch,
-                    _chestCounterTwistDeg,
-                    _turnBankDeg * 0.45f + idleSway * 1.1f);
+                    spineLean + breathPitch + _landingRecoilBlend * 6.5f,
+                    _chestCounterTwistDeg + _idleFidgetHeadYawDeg * 0.22f,
+                    _turnBankDeg * 0.45f + idleSway * 1.1f - _idleFidgetHipRollDeg * 0.55f);
             }
             if (_headFallback != null)
             {
                 _headFallback.localRotation = Quaternion.Euler(
-                    -spineLean * 0.35f + breath * 0.5f * (1f - _locoBlend) + _emoteHeadPitchDeg,
-                    _headStabilizeYawDeg,
+                    -spineLean * 0.35f + breath * 0.5f * idleRelax + _headLookPitchDeg + _emoteHeadPitchDeg + _idleFidgetHeadPitchDeg,
+                    _headStabilizeYawDeg + _idleFidgetHeadYawDeg,
                     -_turnBankDeg * 0.35f + _emoteHeadRollDeg);
             }
 
-            _leftLegFallback.localRotation = Quaternion.Euler(-s * hipAmp, 0f, 0f);
-            _rightLegFallback.localRotation = Quaternion.Euler(s * hipAmp, 0f, 0f);
+            float contrappostoKneeDeg = (3.5f + Mathf.Max(0f, _idleFidgetHipRollDeg) * 1.2f) * idleRelax;
+            _leftLegFallback.localRotation = Quaternion.Euler(-s * hipAmp - _landingRecoilBlend * 12f, 0f, 0f);
+            _rightLegFallback.localRotation = Quaternion.Euler(s * hipAmp - _landingRecoilBlend * 12f - contrappostoKneeDeg * 0.5f, 0f, 0f);
             if (_leftKneeFallback != null) _leftKneeFallback.localRotation = Quaternion.Euler(_leftKneeFlexDeg, 0f, 0f);
-            if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(_rightKneeFlexDeg, 0f, 0f);
+            if (_rightKneeFallback != null) _rightKneeFallback.localRotation = Quaternion.Euler(_rightKneeFlexDeg + contrappostoKneeDeg, 0f, 0f);
 
-            float armOut = 3.5f + 2.5f * _locoBlend;
+            float armOut = 3.5f + 2.5f * _locoBlend + _landingRecoilBlend * 9f;
             float eKeep = 1f - _emoteBlend * 0.85f;
-            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(s * armAmp * eKeep + _emoteLeftArmPitchDeg, 0f, armOut);
+            if (_leftArmFallback != null) _leftArmFallback.localRotation = Quaternion.Euler(s * armAmp * eKeep + _emoteLeftArmPitchDeg + _idleFidgetLeftArmPitchDeg, 0f, armOut);
             if (_rightArmFallback != null) _rightArmFallback.localRotation = Quaternion.Euler(-s * armAmp * eKeep + _emoteRightArmPitchDeg, 0f, -armOut + _emoteRightArmRollDeg);
-            if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg * eKeep - (4f * (1f - _locoBlend)) - _emoteLeftElbowFlexDeg, 0f, 0f);
-            if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg * eKeep - (4f * (1f - _locoBlend)) - _emoteRightElbowFlexDeg, 0f, 0f);
+            if (_leftElbowFallback != null) _leftElbowFallback.localRotation = Quaternion.Euler(-_leftElbowFlexDeg * eKeep - (4f * idleRelax) - _emoteLeftElbowFlexDeg - _idleFidgetLeftElbowFlexDeg, 0f, 0f);
+            if (_rightElbowFallback != null) _rightElbowFallback.localRotation = Quaternion.Euler(-_rightElbowFlexDeg * eKeep - (4f * idleRelax) - _emoteRightElbowFlexDeg, 0f, 0f);
         }
 
         private void LateUpdate()
@@ -738,18 +930,50 @@ namespace TacSim.Character
                 if (_head != null)
                 {
                     _head.Rotate(upAxis, _headStabilizeYawDeg * 0.55f, UnityEngine.Space.World);
-                    _head.Rotate(pitchAxis, -spineLean * 0.35f, UnityEngine.Space.World);
+                    _head.Rotate(pitchAxis, -spineLean * 0.35f + _headLookPitchDeg, UnityEngine.Space.World);
                     _head.Rotate(forwardAxis, -_turnBankDeg * 0.35f, UnityEngine.Space.World);
                 }
             }
             else if (!_hasAuthoredLocomotionClips && _locoBlend <= 0.001f)
             {
-                // Subtle alive idle breathing & target glance even when standing still
+                // Subtle alive idle breathing, contrapposto fidgets & target attention look when standing still
                 float breath = Mathf.Sin(_idleBreathPhase);
+                if (_hips != null && Mathf.Abs(_idleFidgetHipRollDeg) > 0.1f)
+                    _hips.Rotate(forwardAxis, _idleFidgetHipRollDeg, UnityEngine.Space.World);
                 if (_chest != null)
+                {
                     _chest.Rotate(pitchAxis, -breath * 1.0f, UnityEngine.Space.World);
-                if (_head != null && Mathf.Abs(_headLookYawDeg) > 0.2f)
-                    _head.Rotate(upAxis, _headLookYawDeg, UnityEngine.Space.World);
+                    if (Mathf.Abs(_idleFidgetHeadYawDeg) > 0.1f)
+                        _chest.Rotate(upAxis, _idleFidgetHeadYawDeg * 0.20f, UnityEngine.Space.World);
+                }
+                if (_head != null)
+                {
+                    float combinedYaw = _headLookYawDeg + _idleFidgetHeadYawDeg;
+                    float combinedPitch = _headLookPitchDeg + _idleFidgetHeadPitchDeg;
+                    if (Mathf.Abs(combinedYaw) > 0.2f)
+                        _head.Rotate(upAxis, combinedYaw, UnityEngine.Space.World);
+                    if (Mathf.Abs(combinedPitch) > 0.2f)
+                        _head.Rotate(pitchAxis, combinedPitch, UnityEngine.Space.World);
+                }
+                if (_idleFidgetBlend > 0.001f)
+                {
+                    if (_leftUpperArm != null && Mathf.Abs(_idleFidgetLeftArmPitchDeg) > 0.1f)
+                        _leftUpperArm.Rotate(pitchAxis, _idleFidgetLeftArmPitchDeg, UnityEngine.Space.World);
+                    if (_leftLowerArm != null && Mathf.Abs(_idleFidgetLeftElbowFlexDeg) > 0.1f)
+                        _leftLowerArm.Rotate(pitchAxis, -_idleFidgetLeftElbowFlexDeg, UnityEngine.Space.World);
+                }
+            }
+
+            // Wave 206: Layer landing/braking knee compression cushion on Humanoid rigs
+            if (_landingRecoilBlend > 0.001f)
+            {
+                float r = _landingRecoilBlend;
+                if (_hips != null) _hips.position += Vector3.down * (0.085f * r);
+                if (_leftUpperLeg != null) _leftUpperLeg.Rotate(pitchAxis, -12f * r, UnityEngine.Space.World);
+                if (_rightUpperLeg != null) _rightUpperLeg.Rotate(pitchAxis, -12f * r, UnityEngine.Space.World);
+                if (_leftLowerLeg != null && _locoBlend <= 0.001f) _leftLowerLeg.Rotate(pitchAxis, 24f * r, UnityEngine.Space.World);
+                if (_rightLowerLeg != null && _locoBlend <= 0.001f) _rightLowerLeg.Rotate(pitchAxis, 24f * r, UnityEngine.Space.World);
+                if (_spine != null) _spine.Rotate(pitchAxis, 6.5f * r, UnityEngine.Space.World);
             }
 
             // Wave 198: Layer procedural upper-body expressive emotes over standing or walking Humanoid poses

@@ -26971,5 +26971,52 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave206_CharacterRiggingIdleFidgetsLandingRecoilAndHeadPitch_DriveArticulatedJointsCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave206_RiggingFidgetRecoilTest");
+            try
+            {
+                var spawner = rootGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                spawner.BuildPlayerVisual(null, TacSim.Core.PlayerAvatarPreset.StellarTrooperFemale);
+                Assert.IsTrue(spawner.HasArticulatedFallbackRig);
+
+                // 1. Standing still for > 3.5s schedules a contextual idle fidget (ConcourseScan)
+                for (int i = 0; i < 45; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.10f);
+                Assert.AreEqual(TacSim.Character.CharacterIdleFidgetKind.ConcourseScan, spawner.ActiveIdleFidget);
+                Assert.Greater(spawner.CurrentIdleFidgetBlend, 0.25f);
+                Assert.AreEqual("Scanning", spawner.CurrentPostureLabel);
+
+                // 2. Explicit WristSlateCheck lifts left arm cleanly & reports Checking Slate
+                spawner.TriggerIdleFidget(TacSim.Character.CharacterIdleFidgetKind.WristSlateCheck, 2.4f);
+                for (int i = 0; i < 8; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.08f, 0f, 0f, 0f, 0f, 10f);
+                Assert.Less(spawner.CurrentIdleFidgetLeftArmPitchDeg, -20f);
+                Assert.Greater(spawner.CurrentHeadLookPitchDeg, 4f);
+                Assert.AreEqual("Checking Slate", spawner.CurrentPostureLabel);
+
+                // 3. Starting to walk immediately cancels the idle fidget
+                spawner.UpdateLocomotion(4.2f, false, false, 0.08f);
+                Assert.AreEqual(TacSim.Character.CharacterIdleFidgetKind.None, spawner.ActiveIdleFidget);
+
+                // 4. Step-down landing arrest triggers knee-compression landing recoil & Bracing posture
+                spawner.UpdateLocomotion(2.0f, false, false, 0.05f, 0f, 0f, 0f, -2.2f, 0f);
+                spawner.UpdateLocomotion(0.5f, false, false, 0.05f, 0f, 0f, 0f, 0.0f, 0f);
+                Assert.Greater(spawner.CurrentLandingRecoilBlend, 0.35f);
+                Assert.Greater(spawner.CurrentLeftKneeFlexDeg, 10f);
+                Assert.AreEqual("Bracing", spawner.CurrentPostureLabel);
+
+                // 5. Recoil smoothly recovers back to neutral after ~0.5s
+                for (int i = 0; i < 12; i++)
+                    spawner.UpdateLocomotion(0f, false, false, 0.05f);
+                Assert.Less(spawner.CurrentLandingRecoilBlend, 0.05f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

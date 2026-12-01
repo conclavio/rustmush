@@ -8477,4 +8477,53 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       unmount();
     }
   });
+
+  it("Wave 206: applyFluidLocomotionPose drives living idle fidgets, landing knee recoil, and vertical attention head-pitch", () => {
+    const rig = createArticulatedSuitRig(0x3b6380, 0x38bdf8);
+
+    // 1. Baseline standing idle includes subtle contrapposto right-knee relaxation
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+    });
+    const baseHipsY = rig.hips.position.y;
+    const baseLeftArmX = rig.leftArm.rotation.x;
+    const baseLeftKneeX = rig.leftKnee.rotation.x;
+    expect(rig.rightKnee.rotation.x).toBeGreaterThan(baseLeftKneeX + 0.03);
+
+    // 2. Wrist comm-slate idle fidget lifts left arm/elbow and tilts head downward toward wrist
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      idleFidget: "wrist_slate",
+      idleFidgetBlend: 1,
+      idleFidgetPhase: 1.0,
+    });
+    expect(rig.leftArm.rotation.x).toBeLessThan(baseLeftArmX - 0.5);
+    expect(rig.leftElbow.rotation.x).toBeLessThan(-1.0);
+    expect(rig.head.rotation.x).toBeGreaterThan(0.18);
+
+    // 3. Landing / sprint-brake recoil compresses both knees and dips pelvis smoothly
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      landingRecoilBlend: 0.9,
+      headLookPitchRad: 0.16,
+    });
+    expect(rig.hips.position.y).toBeLessThan(baseHipsY - 0.05);
+    expect(rig.leftKnee.rotation.x).toBeGreaterThan(baseLeftKneeX + 0.30);
+    expect(rig.head.rotation.x).toBeGreaterThan(0.10);
+  });
 });
