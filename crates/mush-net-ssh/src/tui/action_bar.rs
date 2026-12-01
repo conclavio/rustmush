@@ -299,7 +299,7 @@ impl ContextActionBar {
                     3,
                     "Eng Sim",
                     ActionSlotTone::Default,
-                    ActionSlotCommand::Prefill("passage".to_string()),
+                    ActionSlotCommand::Prefill("go passage".to_string()),
                 ),
                 slot(
                     4,
@@ -373,7 +373,7 @@ impl ContextActionBar {
                     3,
                     "Eng Sim",
                     ActionSlotTone::Ready,
-                    ActionSlotCommand::Prefill("engineering".to_string()),
+                    ActionSlotCommand::Prefill("go engineering".to_string()),
                 ),
                 slot(
                     4,
@@ -1009,7 +1009,7 @@ mod tests {
         assert_eq!(hold.slot(3).unwrap().label, "Eng Sim");
         assert_eq!(
             hold.slot(3).unwrap().command,
-            ActionSlotCommand::Prefill("engineering".to_string())
+            ActionSlotCommand::Prefill("go engineering".to_string())
         );
     }
 }

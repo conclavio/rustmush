@@ -861,7 +861,7 @@ export class TacsimPortStore {
     } else {
       lines.push("", "Cargo hold is currently empty.");
     }
-    this.openDetailModal("CARGO HOLD MANIFEST CONSOLE", lines.join("\n"), "+ship/hold");
+    this.openDetailModal("Cargo Hold Manifest Console", lines.join("\n"), "+ship/hold");
   }
 
   openCrewShipLogModal(): void {
@@ -887,7 +887,7 @@ export class TacsimPortStore {
     } else {
       lines.push("", "Head down to Engineering during transit to post verified Co-op Async Sim Tournament runs.");
     }
-    this.openDetailModal("CREW QUARTERS — SHIP LOG & TOURNAMENT DESK", lines.join("\n"), "+ship/orders");
+    this.openDetailModal("Crew Quarters — Ship Log & Tournament Desk", lines.join("\n"), "+ship/orders");
   }
 
   closeModal(): void {

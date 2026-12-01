@@ -8259,13 +8259,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     app.tacsim.executeUiOrMushAction("ui:open_ship_hold");
     expect(app.tacsim.activeModal).toBe("detail");
-    expect(app.tacsim.detailModal?.title).toContain("CARGO HOLD MANIFEST");
+    expect(app.tacsim.detailModal?.title).toContain("Cargo Hold Manifest");
     expect(app.tacsim.detailModal?.body).toContain("Metal Concentrate");
     expect(sent).toContain("+ship/hold");
 
     app.tacsim.executeUiOrMushAction("ui:open_ship_log");
     expect(app.tacsim.activeModal).toBe("detail");
-    expect(app.tacsim.detailModal?.title).toContain("CREW QUARTERS");
+    expect(app.tacsim.detailModal?.title).toContain("Crew Quarters");
     expect(app.tacsim.detailModal?.body).toContain("Belt Gunnery Qualification");
     expect(app.tacsim.detailModal?.body).toContain("Rank #1 (10400 pts)");
     expect(sent).toContain("+ship/orders");
