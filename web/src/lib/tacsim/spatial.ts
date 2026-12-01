@@ -209,6 +209,58 @@ export interface DecodedRoomAmbient {
   shipSimRigName: string | null;
   shipSimMaxPods: number;
   shipSimRelayDelayS: number;
+  shipSimLastDebrief: SimulatorDebriefSummary | null;
+}
+
+export interface SimulatorDebriefSummary {
+  matchId: number;
+  drillId: string;
+  drillTitle: string;
+  outcome: string;
+  score: number;
+  elapsedMs: number;
+  kills: number;
+  hits: number;
+  shots: number;
+  integrityPct: number;
+  rank: number | null;
+  isNewPb: boolean;
+  previousBestScore: number | null;
+  digest: string;
+  relayDelayS: number;
+  nextDrillId: string;
+  nextDrillTitle: string;
+  finishedAtS: number;
+}
+
+export function decodeShipSimDebrief(raw: unknown): SimulatorDebriefSummary | null {
+  const obj = asObj(raw);
+  if (!obj) return null;
+  const drillId = asStr(obj["drill_id"]);
+  if (!drillId) return null;
+  const rawRank = obj["rank"];
+  const rawPrev = obj["previous_best_score"];
+  return {
+    matchId: Math.trunc(asNum(obj["match_id"], 0)),
+    drillId,
+    drillTitle: asStr(obj["drill_title"], drillId),
+    outcome: asStr(obj["outcome"], "complete"),
+    score: Math.trunc(asNum(obj["score"], 0)),
+    elapsedMs: Math.trunc(asNum(obj["elapsed_ms"], 0)),
+    kills: Math.trunc(asNum(obj["kills"], 0)),
+    hits: Math.trunc(asNum(obj["hits"], 0)),
+    shots: Math.trunc(asNum(obj["shots"], 0)),
+    integrityPct: Math.trunc(asNum(obj["integrity_pct"], 0)),
+    rank: typeof rawRank === "number" && Number.isFinite(rawRank) ? Math.trunc(rawRank) : null,
+    isNewPb: asBool(obj["is_new_pb"], false),
+    previousBestScore:
+      typeof rawPrev === "number" && Number.isFinite(rawPrev) ? Math.trunc(rawPrev) : null,
+    digest: asStr(obj["digest"]),
+    relayDelayS: Math.trunc(asNum(obj["relay_delay_s"], 0)),
+    nextDrillId: asStr(obj["next_drill_id"]),
+    nextDrillTitle: asStr(obj["next_drill_title"]),
+    finishedAtS: Math.trunc(asNum(obj["finished_at_s"], 0)),
+  };
 }
 
 export interface VisibleRoomActor {
@@ -1795,6 +1847,7 @@ export function decodeTacsimRoomAmbient(view: RoomView | null): DecodedRoomAmbie
     shipSimRigName: tac ? asStr(tac["rig_name"]) || null : null,
     shipSimMaxPods: tac ? Math.trunc(asNum(tac["max_pods"], 2)) : 2,
     shipSimRelayDelayS: tac ? Math.trunc(asNum(tac["relay_delay_s"], 0)) : 0,
+    shipSimLastDebrief: tac ? decodeShipSimDebrief(tac["last_debrief"]) : null,
   };
 }
 

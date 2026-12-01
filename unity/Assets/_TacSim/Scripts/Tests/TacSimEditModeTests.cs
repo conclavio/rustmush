@@ -26555,5 +26555,75 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave200_ShipSimDebriefCardPersonalBestAndRematchNextDrill_RenderAndDispatchCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave200_SimDebriefTest");
+            try
+            {
+                var arenaGo = new UnityEngine.GameObject("ArenaCtrlWave200");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.IsShipSimBay = true;
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                var sent = new System.Collections.Generic.List<string>();
+                hud.Overlays.OnCommandRequested += c => sent.Add(c);
+
+                // 1. Parse `last_debrief` wire payload into TacSimShipSimDebrief
+                var parsed = TacSim.Net.TacSimShipSimDebrief.TryParse(JsonNode.Parse(@"{
+                    ""match_id"": 9001,
+                    ""drill_id"": ""gunnery"",
+                    ""drill_title"": ""Belt Gunnery Qualification"",
+                    ""outcome"": ""win"",
+                    ""score"": 10950,
+                    ""elapsed_ms"": 62000,
+                    ""kills"": 3,
+                    ""hits"": 9,
+                    ""shots"": 10,
+                    ""integrity_pct"": 96,
+                    ""rank"": 1,
+                    ""is_new_pb"": true,
+                    ""previous_best_score"": 10400,
+                    ""digest"": ""abcdef012345"",
+                    ""relay_delay_s"": 222,
+                    ""next_drill_id"": ""gauntlet"",
+                    ""next_drill_title"": ""Scout Screen Skirmish"",
+                    ""finished_at_s"": 1700000000
+                }"));
+                Assert.IsNotNull(parsed);
+                Assert.AreEqual(9001UL, parsed.MatchId);
+                Assert.AreEqual(90, parsed.AccuracyPct);
+                Assert.IsTrue(parsed.IsNewPb);
+
+                arena.LastShipSimDebrief = parsed;
+                hud.Overlays.ShowArenaLobbyModal(true);
+
+                Assert.IsTrue(hud.Overlays.IsShipSimDebriefVisible, "Onboard ship sim bay must show Wave 200 debrief card");
+                StringAssert.Contains("NEW PERSONAL BEST #1 (+550 pts)", hud.Overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("10950 pts", hud.Overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("9/10 hits (90%)", hud.Overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("96% hull", hud.Overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("abcdef012345", hud.Overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("+222s lag", hud.Overlays.ShipSimDebriefSnapshot);
+
+                // 2. 1-click Re-fly and Next Drill buttons dispatch exact drill slugs and close modal
+                hud.Overlays.ClickDebriefReflyForTests();
+                Assert.IsTrue(sent.Contains("sim drill gunnery"));
+                Assert.IsFalse(hud.Overlays.IsArenaLobbyModalOpen);
+
+                hud.Overlays.ShowArenaLobbyModal(true);
+                hud.Overlays.ClickDebriefNextDrillForTests();
+                Assert.IsTrue(sent.Contains("sim drill gauntlet"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

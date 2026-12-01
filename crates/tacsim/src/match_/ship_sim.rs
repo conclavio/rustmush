@@ -254,6 +254,17 @@ pub fn find_drill(raw: &str) -> Option<&'static TournamentDrill> {
         .or_else(|| TOURNAMENT_DRILLS.iter().find(|d| d.id.starts_with(&needle)))
 }
 
+/// Return the next standardized Async Sim Tournament drill after `current_id`,
+/// cycling back to the first drill so pilots can flow straight through the gauntlet.
+#[must_use]
+pub fn next_drill_after(current_id: &str) -> &'static TournamentDrill {
+    let idx = TOURNAMENT_DRILLS
+        .iter()
+        .position(|d| d.id.eq_ignore_ascii_case(current_id.trim()))
+        .map_or(0, |i| (i + 1) % TOURNAMENT_DRILLS.len());
+    &TOURNAMENT_DRILLS[idx]
+}
+
 /// One persisted Async Sim Tournament leaderboard record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -559,6 +570,58 @@ pub struct VirtualSimSeat {
     pub engineering_room: ObjId,
 }
 
+/// Structured post-drill after-action telemetry kept on a ship's Engineering simulator bay
+/// so Unity, Web, and SSH TUI can render a debrief banner, celebrate new personal bests,
+/// and offer instant 1-click Re-fly / Next Drill triggers (Wave 200).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShipSimDebrief {
+    pub match_id: u64,
+    pub drill_id: String,
+    pub drill_title: String,
+    pub outcome: String,
+    pub score: u32,
+    pub elapsed_ms: i64,
+    pub kills: u8,
+    pub hits: u32,
+    pub shots: u32,
+    pub integrity_pct: u8,
+    pub rank: Option<usize>,
+    pub is_new_pb: bool,
+    pub previous_best_score: Option<u32>,
+    pub digest: String,
+    pub relay_delay_s: u64,
+    pub next_drill_id: &'static str,
+    pub next_drill_title: &'static str,
+    pub finished_at_s: i64,
+}
+
+impl ShipSimDebrief {
+    /// Project this debrief record into the wire JSON shape shared by `room.view` and `port.trade`.
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "match_id": self.match_id,
+            "drill_id": self.drill_id,
+            "drill_title": self.drill_title,
+            "outcome": self.outcome,
+            "score": self.score,
+            "elapsed_ms": self.elapsed_ms,
+            "kills": self.kills,
+            "hits": self.hits,
+            "shots": self.shots,
+            "integrity_pct": self.integrity_pct,
+            "rank": self.rank,
+            "is_new_pb": self.is_new_pb,
+            "previous_best_score": self.previous_best_score,
+            "digest": self.digest,
+            "relay_delay_s": self.relay_delay_s,
+            "next_drill_id": self.next_drill_id,
+            "next_drill_title": self.next_drill_title,
+            "finished_at_s": self.finished_at_s,
+        })
+    }
+}
+
 /// Live state of one ship's hull-isolated Engineering simulator bay.
 #[derive(Clone, Debug)]
 pub struct ShipSimBay {
@@ -576,6 +639,7 @@ pub struct ShipSimBay {
     pub enemy_units: Vec<ObjId>,
     pub engineering_room: Option<ObjId>,
     pub last_summary: Option<String>,
+    pub last_debrief: Option<ShipSimDebrief>,
     pub recent: VecDeque<ShipSimHistoryRow>,
 }
 
@@ -596,6 +660,7 @@ impl ShipSimBay {
             enemy_units: Vec::new(),
             engineering_room: None,
             last_summary: None,
+            last_debrief: None,
             recent: VecDeque::new(),
         }
     }
@@ -941,6 +1006,9 @@ pub fn bay_json(w: &World, looker: ObjId, view: &HullView<'_>) -> serde_json::Va
         "my_slot": my_slot,
         "my_unit": my_unit,
         "slots": slots_json,
+        "last_debrief": bay
+            .and_then(|b| b.last_debrief.as_ref())
+            .map(ShipSimDebrief::to_json),
         "tournaments": tournaments_json(w, looker),
     })
 }
@@ -2454,9 +2522,11 @@ pub fn on_ended(
     );
 
     let mut recorded_score: Option<u32> = None;
+    let mut recorded_debrief: Option<ShipSimDebrief> = None;
     let mut debrief_lines: Vec<String> = Vec::new();
     let mut history_label = "Custom Skirmish".to_owned();
     let mut outcome_word = outcome_label(end.reason).to_owned();
+    let finished_at_s = ctx.w.now();
 
     if let Some(drill_id) = active_drill
         && let Some(drill) = find_drill(drill_id)
@@ -2470,6 +2540,11 @@ pub fn on_ended(
             debrief_lines
                 .push("  Run aborted before completion; no tournament score recorded.".to_owned());
         } else if let Some((pilot_id, Some(pilot_unit), _)) = pilots.first().copied() {
+            let previous_best_score = ctx
+                .w
+                .module_state::<TacsimStore>()
+                .and_then(|s| s.sim_tournament().personal_best(drill.id, pilot_id))
+                .map(|(_, row)| row.score);
             let scored = score_drill(drill, end, pilot_unit, &enemy_units, returned);
             recorded_score = Some(scored.score);
             outcome_word = scored.outcome.to_owned();
@@ -2488,9 +2563,30 @@ pub fn on_ended(
                 outcome: scored.outcome.to_owned(),
                 digest: short_digest.clone(),
                 relay_delay_s,
-                recorded_at_s: ctx.w.now(),
+                recorded_at_s: finished_at_s,
             };
             let (rank, is_pb) = crate::store::record_sim_tournament_entry(ctx, entry);
+            let next_drill = next_drill_after(drill.id);
+            recorded_debrief = Some(ShipSimDebrief {
+                match_id: match_id.0,
+                drill_id: drill.id.to_owned(),
+                drill_title: drill.title.to_owned(),
+                outcome: scored.outcome.to_owned(),
+                score: scored.score,
+                elapsed_ms: end.t_ms,
+                kills: scored.kills,
+                hits: scored.hits,
+                shots: scored.shots,
+                integrity_pct: scored.integrity_pct,
+                rank,
+                is_new_pb: is_pb,
+                previous_best_score,
+                digest: short_digest.clone(),
+                relay_delay_s,
+                next_drill_id: next_drill.id,
+                next_drill_title: next_drill.title,
+                finished_at_s,
+            });
             let rank_str = match (rank, is_pb) {
                 (Some(r), true) => format!("NEW PERSONAL BEST — Rank #{r} on Co-op Leaderboard!"),
                 (Some(r), false) => {
@@ -2517,6 +2613,10 @@ pub fn on_ended(
             ));
             debrief_lines.push(format!("  {rank_str}"));
             debrief_lines.push(format!("  Telemetry: {relay_msg}"));
+            debrief_lines.push(format!(
+                "  Quick flow: Re-fly `SIM DRILL {}` | Next drill `SIM DRILL {}` ({}).",
+                drill.id, next_drill.id, next_drill.title
+            ));
         }
     } else {
         debrief_lines.push(format!(
@@ -2530,11 +2630,13 @@ pub fn on_ended(
         recorded_score.map_or_else(String::new, |s| format!(", {s} pts"))
     );
 
-    let finished_at_s = ctx.w.now();
     if let Some(book) = ctx.w.module_state_mut::<crate::match_::MatchBook>()
         && let Some(bay) = book.ship_sims_mut().bays.get_mut(&hull)
     {
         bay.last_summary = Some(summary_text);
+        if let Some(debrief) = recorded_debrief {
+            bay.last_debrief = Some(debrief);
+        }
         bay.recent.push_front(ShipSimHistoryRow {
             match_id,
             label: history_label,
@@ -2942,5 +3044,49 @@ mod tests {
         let with_run = crew_log_line(tw.world(), pilot, hull);
         assert!(with_run.contains("Last onboard run: Drill: Belt Gunnery Qualification: win"));
         assert!(with_run.contains("SIM TOURNAMENT"));
+    }
+
+    #[test]
+    fn wave200_next_drill_cycles_and_debrief_projects_telemetry_json() {
+        assert_eq!(next_drill_after("gunnery").id, "gauntlet");
+        assert_eq!(next_drill_after("gauntlet").id, "ford_hold");
+        assert_eq!(next_drill_after("ford_hold").id, "biped_duel");
+        assert_eq!(next_drill_after("biped_duel").id, "gunnery");
+        assert_eq!(next_drill_after("unknown").id, "gunnery");
+
+        let next = next_drill_after("gunnery");
+        let debrief = ShipSimDebrief {
+            match_id: 777,
+            drill_id: "gunnery".to_owned(),
+            drill_title: "Belt Gunnery Qualification".to_owned(),
+            outcome: "win".to_owned(),
+            score: 10_950,
+            elapsed_ms: 62_000,
+            kills: 3,
+            hits: 9,
+            shots: 10,
+            integrity_pct: 96,
+            rank: Some(1),
+            is_new_pb: true,
+            previous_best_score: Some(10_400),
+            digest: "abcdef012345".to_owned(),
+            relay_delay_s: 222,
+            next_drill_id: next.id,
+            next_drill_title: next.title,
+            finished_at_s: 1_700_000_000,
+        };
+        let j = debrief.to_json();
+        assert_eq!(j["match_id"].as_u64(), Some(777));
+        assert_eq!(j["drill_id"].as_str(), Some("gunnery"));
+        assert_eq!(j["score"].as_u64(), Some(10_950));
+        assert_eq!(j["previous_best_score"].as_u64(), Some(10_400));
+        assert_eq!(j["is_new_pb"].as_bool(), Some(true));
+        assert_eq!(j["rank"].as_u64(), Some(1));
+        assert_eq!(j["hits"].as_u64(), Some(9));
+        assert_eq!(j["shots"].as_u64(), Some(10));
+        assert_eq!(j["kills"].as_u64(), Some(3));
+        assert_eq!(j["integrity_pct"].as_u64(), Some(96));
+        assert_eq!(j["next_drill_id"].as_str(), Some("gauntlet"));
+        assert_eq!(j["next_drill_title"].as_str(), Some(next.title));
     }
 }

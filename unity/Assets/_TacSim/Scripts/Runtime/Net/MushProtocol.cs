@@ -86,6 +86,59 @@ namespace TacSim.Net
         public List<TacSimTournamentRow> Leaderboard = new List<TacSimTournamentRow>();
     }
 
+    public sealed class TacSimShipSimDebrief
+    {
+        public ulong MatchId;
+        public string DrillId;
+        public string DrillTitle;
+        public string Outcome;
+        public int Score;
+        public long ElapsedMs;
+        public int Kills;
+        public int Hits;
+        public int Shots;
+        public int IntegrityPct;
+        public int Rank;
+        public bool IsNewPb;
+        public int PreviousBestScore;
+        public string Digest;
+        public int RelayDelaySeconds;
+        public string NextDrillId;
+        public string NextDrillTitle;
+        public long FinishedAtSeconds;
+
+        public int AccuracyPct => Shots > 0 ? Math.Min(100, Math.Max(0, (int)Math.Round(Hits * 100.0 / Shots))) : 0;
+
+        public static TacSimShipSimDebrief TryParse(JsonNode node)
+        {
+            if (node == null || !node.IsObject) return null;
+            string drillId = node.Str("drill_id", string.Empty);
+            if (string.IsNullOrEmpty(drillId)) return null;
+            long rawMatchId = node.Long("match_id", 0);
+            return new TacSimShipSimDebrief
+            {
+                MatchId = rawMatchId > 0 ? (ulong)rawMatchId : 0UL,
+                DrillId = drillId,
+                DrillTitle = node.Str("drill_title", drillId),
+                Outcome = node.Str("outcome", "complete"),
+                Score = node.Int("score", 0),
+                ElapsedMs = node.Long("elapsed_ms", 0),
+                Kills = node.Int("kills", 0),
+                Hits = node.Int("hits", 0),
+                Shots = node.Int("shots", 0),
+                IntegrityPct = node.Int("integrity_pct", 0),
+                Rank = node.Int("rank", 0),
+                IsNewPb = node.Bool("is_new_pb", false),
+                PreviousBestScore = node.Int("previous_best_score", 0),
+                Digest = node.Str("digest", string.Empty),
+                RelayDelaySeconds = node.Int("relay_delay_s", 0),
+                NextDrillId = node.Str("next_drill_id", string.Empty),
+                NextDrillTitle = node.Str("next_drill_title", string.Empty),
+                FinishedAtSeconds = node.Long("finished_at_s", 0)
+            };
+        }
+    }
+
     public sealed class TacSimRoomAmbient
     {
         public string Mode; // "interior" | "berth_gallery" | "simulator"
@@ -112,6 +165,7 @@ namespace TacSim.Net
         public string ShipSimRigName;
         public int ShipSimMaxPods;
         public int ShipSimRelayDelaySeconds;
+        public TacSimShipSimDebrief ShipSimLastDebrief;
 
         // OOC Simulator Centre structured ambient (`mode == "simulator"`)
         public string SimRoom;       // "lobby" | "red" | "blue"
@@ -765,6 +819,7 @@ namespace TacSim.Net
                         ShipSimRigName = tac.Str("rig_name", string.Empty),
                         ShipSimMaxPods = tac.Int("max_pods", 2),
                         ShipSimRelayDelaySeconds = tac.Int("relay_delay_s", 0),
+                        ShipSimLastDebrief = TacSimShipSimDebrief.TryParse(tac["last_debrief"]),
                         SimRoom = mode == "simulator" ? tac.Str("room", string.Empty) : string.Empty,
                         SimInPod = tac.Bool("in_pod", false),
                         SimMatchState = tac.Str("match_state", string.Empty),
