@@ -31,6 +31,7 @@ namespace TacSim.Character
         public float CurrentPlanarSpeed => _currentPlanarSpeed;
         public float CurrentTurnRateDegPerSec => _smoothedTurnRateDegPerSec;
         public float CurrentForwardAccelMps2 => _smoothedForwardAccelMps2;
+        public float CurrentVerticalSpeedMps => _smoothedVerticalSpeedMps;
         public float CurrentYawDeg => _currentYawDeg;
 
         public const float TargetClickMaxDistanceM = 28f;
@@ -50,6 +51,7 @@ namespace TacSim.Character
         private float _currentYawDeg;
         private float _smoothedTurnRateDegPerSec;
         private float _smoothedForwardAccelMps2;
+        private float _smoothedVerticalSpeedMps;
         private Vector3 _lastPlanarDir = Vector3.forward;
         private Vector3 _savedWalkPosition;
         private Quaternion _savedWalkRotation = Quaternion.identity;
@@ -139,6 +141,7 @@ namespace TacSim.Character
             _currentYawDeg = yawDeg;
             _smoothedTurnRateDegPerSec = 0f;
             _smoothedForwardAccelMps2 = 0f;
+            _smoothedVerticalSpeedMps = 0f;
             if (_cc != null) _cc.enabled = wasEnabled && !PhysicsSuspended;
         }
 
@@ -309,11 +312,19 @@ namespace TacSim.Character
             }
 
             float animPlanarSpeed = _currentPlanarSpeed;
+            float rawVerticalMps = 0f;
             if (dt > 1e-4f && _cc.enabled)
             {
-                float actualPlanar = Vector3.ProjectOnPlane(transform.position - posBeforeMove, Vector3.up).magnitude / dt;
+                Vector3 deltaPos = transform.position - posBeforeMove;
+                float actualPlanar = Vector3.ProjectOnPlane(deltaPos, Vector3.up).magnitude / dt;
                 animPlanarSpeed = Mathf.Min(_currentPlanarSpeed, actualPlanar);
+                if (animPlanarSpeed > 0.15f)
+                    rawVerticalMps = Mathf.Clamp(deltaPos.y / dt, -4.5f, 4.5f);
             }
+            _smoothedVerticalSpeedMps = Mathf.Lerp(
+                _smoothedVerticalSpeedMps,
+                rawVerticalMps,
+                1f - Mathf.Exp(-10f * safeDt));
 
             float headLookYawDeg = 0f;
             var lookTarget = EffectiveTarget;
@@ -338,7 +349,8 @@ namespace TacSim.Character
                     dt,
                     _smoothedTurnRateDegPerSec,
                     _smoothedForwardAccelMps2,
-                    headLookYawDeg);
+                    headLookYawDeg,
+                    _smoothedVerticalSpeedMps);
 
             UpdateFocusedInteractable();
 

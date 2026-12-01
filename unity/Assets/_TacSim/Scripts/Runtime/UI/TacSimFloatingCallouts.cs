@@ -38,9 +38,12 @@ namespace TacSim.UI
         private Image _milestoneBg;
         private Image _milestoneAccent;
         private Text _milestoneText;
+        private Color _milestoneBgBase = new Color(0.06f, 0.09f, 0.14f, 0.94f);
         private Color _milestoneAccentBase = new Color(1.0f, 0.34f, 0.22f, 0.96f);
         private float _milestoneRemainSec;
         private float _milestoneTotalSec = 2.8f;
+
+        public bool HasThemedMilestoneBanner => _milestoneBg != null && _milestoneBg.sprite != null;
 
         public int ActivePopupCount
         {
@@ -182,7 +185,8 @@ namespace TacSim.UI
             mrt.anchoredPosition = new Vector2(0f, 205f);
             mrt.sizeDelta = new Vector2(460f, 36f);
             _milestoneBg = _milestoneRoot.GetComponent<Image>();
-            _milestoneBg.color = new Color(0.04f, 0.06f, 0.10f, 0.90f);
+            TacSimUiTheme.ApplyPanelChrome(_milestoneBg, new Color(0.06f, 0.09f, 0.14f, 0.94f), TacSimUiTheme.ChromeKind.Panel);
+            _milestoneBgBase = _milestoneBg.color;
             _milestoneBg.raycastTarget = false;
 
             var accentGo = new GameObject("Accent", typeof(RectTransform), typeof(Image));
@@ -193,7 +197,7 @@ namespace TacSim.UI
             art.offsetMin = new Vector2(0f, -3f);
             art.offsetMax = Vector2.zero;
             _milestoneAccent = accentGo.GetComponent<Image>();
-            _milestoneAccent.color = _milestoneAccentBase;
+            TacSimUiTheme.ApplyBarFillChrome(_milestoneAccent, _milestoneAccentBase);
             _milestoneAccent.raycastTarget = false;
 
             var mtGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
@@ -229,7 +233,7 @@ namespace TacSim.UI
                 _milestoneText.color = Color.white;
             }
             if (_milestoneAccent != null) _milestoneAccent.color = accentColor;
-            if (_milestoneBg != null) _milestoneBg.color = new Color(0.04f, 0.06f, 0.10f, 0.90f);
+            if (_milestoneBg != null) _milestoneBg.color = _milestoneBgBase;
             _milestoneRoot.SetActive(true);
         }
 
@@ -294,7 +298,7 @@ namespace TacSim.UI
                 {
                     float frac = Mathf.Clamp01(_milestoneRemainSec / Mathf.Max(0.01f, _milestoneTotalSec));
                     float alpha = frac < 0.25f ? (frac / 0.25f) : 1f;
-                    if (_milestoneBg != null) _milestoneBg.color = new Color(0.04f, 0.06f, 0.10f, 0.90f * alpha);
+                    if (_milestoneBg != null) _milestoneBg.color = new Color(_milestoneBgBase.r, _milestoneBgBase.g, _milestoneBgBase.b, _milestoneBgBase.a * alpha);
                     if (_milestoneAccent != null) _milestoneAccent.color = new Color(_milestoneAccentBase.r, _milestoneAccentBase.g, _milestoneAccentBase.b, _milestoneAccentBase.a * alpha);
                     if (_milestoneText != null) _milestoneText.color = new Color(1f, 1f, 1f, alpha);
                 }

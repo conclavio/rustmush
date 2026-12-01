@@ -245,6 +245,8 @@ export interface FluidLocomotionState {
   emote?: AvatarEmoteKind;
   emoteBlend?: number;
   emotePhase?: number;
+  /** Wave 202: Smoothed stair incline grade in [-1 (descending), +1 (climbing)]. */
+  stairGradeBlend?: number;
 }
 
 /** Smooth shortest-arc angular interpolation in radians (prevents 180-degree snap turns). */
@@ -472,9 +474,13 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   const armLag = Math.sin(st.walkPhase - 0.38);
   const idleSway = Math.sin(st.idlePhase * 0.5) * (1 - b);
 
-  const hipAmp = (0.40 + 0.26 * sp) * b;
-  const kneeAmp = (0.58 + 0.34 * sp) * b;
-  const armAmp = (0.34 + 0.28 * sp) * b;
+  const stairGrade = Math.max(-1, Math.min(1, st.stairGradeBlend ?? 0));
+  const climbGrade = Math.max(0, stairGrade);
+  const descendGrade = Math.max(0, -stairGrade);
+
+  const hipAmp = (0.40 + 0.26 * sp + 0.14 * climbGrade - 0.10 * descendGrade) * b;
+  const kneeAmp = (0.58 + 0.34 * sp + 0.42 * climbGrade - 0.10 * descendGrade) * b;
+  const armAmp = (0.34 + 0.28 * sp + 0.12 * climbGrade) * b;
   const elbowBase = (0.24 + 0.36 * sp) * b;
   const elbowSwing = (0.24 + 0.18 * sp) * b;
 
@@ -485,7 +491,8 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   const bankScale = (0.042 + 0.032 * sp) * Math.max(0.25, b);
   const turnBank = Math.max(-0.18, Math.min(0.18, -st.turnRateRadPerSec * bankScale));
   const accelPitch = Math.max(-0.10, Math.min(0.12, st.forwardAccelMps2 * 0.008));
-  const spineLean = (0.06 + 0.10 * sp) * b + accelPitch;
+  const stairTorsoPitch = (0.19 * climbGrade - 0.11 * descendGrade) * b;
+  const spineLean = (0.06 + 0.10 * sp) * b + accelPitch + stairTorsoPitch;
   const turnGlance = Math.max(-0.26, Math.min(0.26, st.turnRateRadPerSec * 0.09));
   const headLook = Math.max(-0.48, Math.min(0.48, (st.headLookYawRad ?? 0) + turnGlance));
   const headStabilizeYaw = -(pelvisYaw + chestCounterTwist) + headLook;
@@ -506,12 +513,13 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
     -turnBank * 0.35 + emoteHeadZ,
   );
 
-  // Articulated 2-segment legs (hip swing + forward-swing knee flexion + stance cushion)
-  const stanceCushion = (0.07 + 0.05 * sp) * b;
+  // Articulated 2-segment legs (hip swing + forward-swing knee flexion + stance cushion + Wave 202 stair bend)
+  const stanceCushion = (0.07 + 0.05 * sp + 0.20 * descendGrade) * b;
+  const stairBaseBend = (0.14 * climbGrade + 0.16 * descendGrade) * b;
   rig.leftLeg.rotation.set(-s * hipAmp, 0, 0);
   rig.rightLeg.rotation.set(s * hipAmp, 0, 0);
-  rig.leftKnee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, -s) * stanceCushion + 0.03 * b, 0, 0);
-  rig.rightKnee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, s) * stanceCushion + 0.03 * b, 0, 0);
+  rig.leftKnee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, -s) * stanceCushion + 0.03 * b + stairBaseBend, 0, 0);
+  rig.rightKnee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, s) * stanceCushion + 0.03 * b + stairBaseBend, 0, 0);
 
   // Articulated 2-segment arms (outward clearance + counter-swing + phase-lagged elbows + expressive emote blend)
   const armClear = 0.06 + 0.04 * b;
@@ -854,6 +862,9 @@ export class TacsimStage3D {
   private playerSprintBlend = 0;
   private playerTurnRateRadPerSec = 0;
   private playerForwardAccelMps2 = 0;
+  private playerStairGradeBlend = 0;
+  private playerLastStrideHalfStep = -1;
+  private playerFootstepCount = 0;
   private playerLastDirX = 0;
   private playerLastDirZ = 1;
   private seatedAtHelm = false;
@@ -3855,21 +3866,50 @@ export class TacsimStage3D {
     this.playerTurnRateRadPerSec +=
       (Math.max(-6, Math.min(6, rawTurnRate)) - this.playerTurnRateRadPerSec) * turnDamp;
 
+    const prevPlayerY = this.playerGroup.position.y;
     if (this.playerCurrentSpeed > 0.04) {
       const moveDist = this.playerCurrentSpeed * safeDt;
       this.tryMovePlayerAxis(this.playerLastDirX * moveDist, 0);
       this.tryMovePlayerAxis(0, this.playerLastDirZ * moveDist);
       this.snapPlayerToDeckOrStair();
     }
+    const rawVertMps =
+      !this.seatedAtHelm && this.playerCurrentSpeed > 0.15
+        ? Math.max(-4.5, Math.min(4.5, (this.playerGroup.position.y - prevPlayerY) / safeDt))
+        : 0;
+    const targetStairGrade =
+      Math.abs(rawVertMps) > 0.14 ? Math.max(-1, Math.min(1, rawVertMps / 1.4)) : 0;
+    this.playerStairGradeBlend +=
+      (targetStairGrade - this.playerStairGradeBlend) * (1 - Math.exp(-9 * safeDt));
 
     const targetLoco = Math.min(1, this.playerCurrentSpeed / 4.2);
     const targetSprint = sprint && this.playerCurrentSpeed > 4.8 ? 1 : 0;
     this.playerLocoBlend += (targetLoco - this.playerLocoBlend) * Math.min(1, safeDt * 9);
     this.playerSprintBlend += (targetSprint - this.playerSprintBlend) * Math.min(1, safeDt * 7);
     this.playerIdlePhase = (this.playerIdlePhase + safeDt * 2.15) % (Math.PI * 200);
-    if (this.playerCurrentSpeed > 0.08) {
-      const cadence = (7.4 + 4.2 * this.playerSprintBlend) * Math.max(0.5, Math.min(1.35, this.playerCurrentSpeed / 4.3));
-      this.playerWalkPhase = (this.playerWalkPhase + safeDt * cadence) % (Math.PI * 200);
+    if (!this.seatedAtHelm && this.playerCurrentSpeed > 0.08) {
+      const stairBoost = 1 + Math.abs(this.playerStairGradeBlend) * 0.14;
+      const cadence =
+        (7.4 + 4.2 * this.playerSprintBlend) *
+        Math.max(0.5, Math.min(1.35, this.playerCurrentSpeed / 4.3)) *
+        stairBoost;
+      this.playerWalkPhase += safeDt * cadence;
+      const halfStep = Math.floor(this.playerWalkPhase / Math.PI);
+      if (halfStep !== this.playerLastStrideHalfStep && this.playerLocoBlend > 0.2) {
+        this.playerLastStrideHalfStep = halfStep;
+        this.playerFootstepCount += 1;
+        tacsimAudio.playFootstep(
+          this.isAboardShip,
+          this.playerSprintBlend > 0.35,
+          Math.abs(this.playerStairGradeBlend) > 0.25,
+        );
+      }
+      if (this.playerWalkPhase > Math.PI * 200) {
+        this.playerWalkPhase -= Math.PI * 200;
+        this.playerLastStrideHalfStep = Math.floor(this.playerWalkPhase / Math.PI);
+      }
+    } else if (this.seatedAtHelm || this.playerLocoBlend < 0.05) {
+      this.playerLastStrideHalfStep = -1;
     }
 
     if (this.playerEmote !== "none") {
@@ -3910,6 +3950,7 @@ export class TacsimStage3D {
       emote: this.playerEmote,
       emoteBlend: this.playerEmoteBlend,
       emotePhase: this.playerEmoteElapsed,
+      stairGradeBlend: this.playerStairGradeBlend,
     });
   }
 

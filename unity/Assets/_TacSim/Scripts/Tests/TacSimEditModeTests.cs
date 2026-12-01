@@ -26705,5 +26705,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave202_StairClimbPosture_FootstepCadenceAndMilestoneBannerChrome_OperateCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave202_RiggingFootstepsUiTest");
+            try
+            {
+                // 1. Stair climb & descent posture + stride-synced footstep events
+                var vis = rootGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                vis.BuildPlayerVisual(null, TacSim.Core.PlayerAvatarPreset.StellarTrooperFemale);
+                int stairSteps = 0;
+                int totalSteps = 0;
+                vis.OnFootstepStrike += (_, isStair) =>
+                {
+                    totalSteps++;
+                    if (isStair) stairSteps++;
+                };
+
+                // Walk flat first to baseline knee flexion
+                float maxFlatKnee = 0f;
+                for (int i = 0; i < 30; i++)
+                {
+                    vis.UpdateLocomotion(3.4f, false, false, 0.05f, 0f, 0f, 0f, 0f);
+                    maxFlatKnee = UnityEngine.Mathf.Max(maxFlatKnee, UnityEngine.Mathf.Max(vis.CurrentLeftKneeFlexDeg, vis.CurrentRightKneeFlexDeg));
+                }
+                Assert.AreEqual("Walking", vis.CurrentPostureLabel);
+                Assert.Greater(totalSteps, 0, "Walking must emit stride-synced footstep strikes");
+
+                // Climb stairs (verticalSpeedMps = +1.3 m/s) -> higher knee lift & Climbing posture
+                float maxClimbKnee = 0f;
+                for (int i = 0; i < 30; i++)
+                {
+                    vis.UpdateLocomotion(3.4f, false, false, 0.05f, 0f, 0f, 0f, 1.3f);
+                    maxClimbKnee = UnityEngine.Mathf.Max(maxClimbKnee, UnityEngine.Mathf.Max(vis.CurrentLeftKneeFlexDeg, vis.CurrentRightKneeFlexDeg));
+                }
+                Assert.Greater(vis.CurrentStairGradeBlend, 0.5f);
+                Assert.AreEqual("Climbing", vis.CurrentPostureLabel);
+                Assert.Greater(maxClimbKnee, maxFlatKnee + 12f, "Stair climbing must drive noticeably higher knee lift");
+                Assert.Greater(stairSteps, 0, "Stair climbing must flag stair footstep strikes");
+
+                // Descend stairs (verticalSpeedMps = -1.3 m/s) -> Descending posture
+                for (int i = 0; i < 30; i++)
+                    vis.UpdateLocomotion(3.2f, false, false, 0.05f, 0f, 0f, 0f, -1.3f);
+                Assert.Less(vis.CurrentStairGradeBlend, -0.5f);
+                Assert.AreEqual("Descending", vis.CurrentPostureLabel);
+
+                // 2. Procedural footstep PCM waveforms & lazy audio allocation
+                float[] deckPcm = TacSim.Core.TacSimAudioSynthesizer.GenerateFootstepDeckSamples();
+                float[] metalPcm = TacSim.Core.TacSimAudioSynthesizer.GenerateFootstepMetalSamples();
+                Assert.Greater(deckPcm.Length, 500);
+                Assert.Greater(metalPcm.Length, 500);
+                var audio = rootGo.AddComponent<TacSim.Core.TacSimAudioSynthesizer>();
+                audio.InitializeAudioGraph();
+                int baseClips = audio.AllocatedClipCount;
+                audio.PlayFootstep(metallicDeck: false, isSprinting: false, isStairStep: false);
+                audio.PlayFootstep(metallicDeck: true, isSprinting: true, isStairStep: true);
+                Assert.AreEqual(baseClips + 2, audio.AllocatedClipCount, "Footstep clips must allocate lazily and track in AllocatedClipCount");
+                audio.DisposeClips();
+                Assert.AreEqual(0, audio.AllocatedClipCount);
+
+                // 3. Floating Callouts Milestone Banner uses 9-sliced sci-fi panel chrome
+                var callouts = rootGo.AddComponent<TacSim.UI.TacSimFloatingCallouts>();
+                callouts.BuildLayer(rootGo.transform, null);
+                Assert.IsTrue(callouts.HasThemedMilestoneBanner, "Milestone banner must use TacSimUiTheme 9-sliced panel chrome");
+                callouts.ShowMilestoneBanner("PERSONAL BEST — GUNNERY", UnityEngine.Color.cyan, 2.0f);
+                Assert.IsTrue(callouts.IsMilestoneBannerVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
