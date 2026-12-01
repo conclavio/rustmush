@@ -12,6 +12,7 @@
     exitMatchesQuestBreadcrumb,
     normalizePortVenueTarget,
   } from "$lib/tacsim/spatial";
+  import { applyNpcAddressPrefill, extractActiveRoomNpcChips } from "$lib/tacsim/trade";
   import {
     GUIDED_TOUR_KEYS,
     formatQuestHoldReadinessSummary,
@@ -34,6 +35,41 @@
   }
 
   const band = $derived(roomBand(app.roomView, app.screens.exits));
+
+  const roomNpcAddress = $derived.by(() =>
+    extractActiveRoomNpcChips(
+      app.roomView?.contents,
+      app.tacsim?.ambient?.npcIds,
+      app.tacsim?.ambient?.dormantNpcIds,
+      app.tacsim?.ambient?.playerIds,
+      4,
+    ),
+  );
+
+  function isNpcThinking(fullName: string, shortName: string): boolean {
+    const lowFull = fullName.toLowerCase();
+    const lowShort = shortName.toLowerCase();
+    return app.presence.thinking.some(
+      (t) => t.name.toLowerCase() === lowFull || t.name.toLowerCase() === lowShort,
+    );
+  }
+
+  function addressNpcInComposer(fullName: string): void {
+    const current = app.composer?.text() ?? "";
+    const next = applyNpcAddressPrefill(current, fullName, roomNpcAddress.allActorNames);
+    app.focusComposer(next);
+  }
+
+  const extraThinkingPills = $derived(
+    app.presence.thinking.filter(
+      (t) =>
+        !roomNpcAddress.chips.some(
+          (c) =>
+            c.fullName.toLowerCase() === t.name.toLowerCase() ||
+            c.shortName.toLowerCase() === t.name.toLowerCase(),
+        ),
+    ),
+  );
 
   const trackedQuest = $derived(
     app.quests
@@ -242,7 +278,26 @@
       {/if}
     {/if}
     <span class="grow"></span>
-    {#each app.presence.thinking as t (t.name)}
+    {#if roomNpcAddress.chips.length > 0}
+      <span class="npc-talk-chips" aria-label="quick address room npcs">
+        <span class="npc-talk-label">Talk:</span>
+        {#each roomNpcAddress.chips as npc (npc.fullName)}
+          {@const thinking = isNpcThinking(npc.fullName, npc.shortName)}
+          <button
+            type="button"
+            class="npc-chip"
+            class:thinking
+            title={thinking
+              ? `${npc.fullName} is thinking… (click to address as "${npc.shortName}, ")`
+              : `Address ${npc.fullName} directly ("say ${npc.shortName}, ")`}
+            onclick={() => addressNpcInComposer(npc.fullName)}
+          >
+            {npc.shortName}{#if thinking}…{/if}
+          </button>
+        {/each}
+      </span>
+    {/if}
+    {#each extraThinkingPills as t (t.name)}
       <span class="pill thinking" title="the NPC is thinking">{t.name}…</span>
     {/each}
     {#each app.presence.composing as c (c.name)}
@@ -385,6 +440,41 @@
   .pill.thinking {
     border-color: var(--c-npc);
     color: var(--c-npc);
+  }
+
+  .npc-talk-chips {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+  }
+
+  .npc-talk-label {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    letter-spacing: 0.03em;
+  }
+
+  .npc-chip {
+    border-radius: 999px;
+    padding: 0.05rem 0.52rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(14, 116, 144, 0.22);
+    color: #bae6fd;
+  }
+
+  .npc-chip:hover {
+    border-color: #38bdf8;
+    background: rgba(14, 116, 144, 0.38);
+  }
+
+  .npc-chip.thinking {
+    border-color: #fbbf24;
+    background: rgba(217, 119, 6, 0.28);
+    color: #fde68a;
   }
 
   .pill.typing {

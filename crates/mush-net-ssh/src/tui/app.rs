@@ -3400,7 +3400,10 @@ impl TuiApp {
         let active = data.get("active").and_then(Value::as_bool).unwrap_or(true);
         self.thinking.retain(|(n, _)| n != &name);
         if active && !name.is_empty() {
-            self.thinking.push((name, now));
+            self.thinking.push((name.clone(), now));
+        }
+        if !name.is_empty() {
+            self.port_walk.set_npc_thinking(&name, active);
         }
     }
 
