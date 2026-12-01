@@ -42,6 +42,7 @@
   } from "$lib/tacsim/economy";
   import {
     buildNpcTopics,
+    classifyShipSimMedal,
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
     computeRemainingFitUnits,
@@ -57,6 +58,7 @@
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
     suggestUniqueHullName,
+    summarizeShipSimCareer,
     supportsKirkwoodViaOption,
     type PortListingRow,
   } from "$lib/tacsim/trade";
@@ -3202,6 +3204,7 @@
         {@const shipHullName = trade.simulator?.hullName ?? app.tacsim.ambient.hullName ?? ""}
         {@const relayDelayS = trade.simulator?.relayDelayS ?? app.tacsim.ambient.shipSimRelayDelayS ?? 0}
         {@const tourDrills = trade.simulator?.tournaments ?? []}
+        {@const simCareer = summarizeShipSimCareer(tourDrills)}
         {@const lastDebrief = trade.simulator?.lastDebrief ?? app.tacsim.ambient.shipSimLastDebrief ?? null}
         <header class="mhead">
           <div>
@@ -3281,6 +3284,35 @@
             </div>
           </div>
         {/if}
+        {#if simCareer}
+          <div class="sim-career-bar" class:all-ace={simCareer.allAce} role="region" aria-label="simulator career medals">
+            <div class="sim-career-copy">
+              <span class="sim-career-head">{simCareer.allAce ? "★ ALL ACE CAREER" : "SIM CAREER"}</span>
+              <strong>{simCareer.clearedDrills}/{simCareer.totalDrills} Cleared</strong>
+              {#if simCareer.aceCount > 0}<span class="sim-medal-pill" data-medal="ace">{simCareer.aceCount} Ace</span>{/if}
+              {#if simCareer.goldCount > 0}<span class="sim-medal-pill" data-medal="gold">{simCareer.goldCount} Gold</span>{/if}
+              {#if simCareer.silverCount > 0}<span class="sim-medal-pill" data-medal="silver">{simCareer.silverCount} Silver</span>{/if}
+              {#if simCareer.bronzeCount > 0}<span class="sim-medal-pill" data-medal="bronze">{simCareer.bronzeCount} Bronze</span>{/if}
+              {#if simCareer.careerScore > 0}
+                <span class="muted">· <strong class="ok">{simCareer.careerScore} pts</strong></span>
+              {:else}
+                <span class="muted">· Run your first transit drill</span>
+              {/if}
+            </div>
+            {#if simCareer.recommendedDrillId}
+              <button
+                type="button"
+                class="qbtn-gold"
+                onclick={() => {
+                  app.tacsim.closeModal();
+                  onCmd(`SIM DRILL ${simCareer.recommendedDrillId}`);
+                }}
+              >
+                {simCareer.recommendedActionLabel}
+              </button>
+            {/if}
+          </div>
+        {/if}
         <div class="act-row" aria-label="async tournament drills">
           <span class="muted">Async Drills:</span>
           <button type="button" class="buybtn" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); }}>Drill: Gunnery (1v3)</button>
@@ -3332,7 +3364,11 @@
                       open
                     {/if}
                     {#if d.myBestScore !== null}
+                      {@const chipMedal = classifyShipSimMedal(d.myBestScore, d.myBestMedal)}
                       · You #{d.myBestRank} ({d.myBestScore})
+                      {#if chipMedal !== "None"}
+                        <span class="sim-medal-pill" data-medal={chipMedal.toLowerCase()}>{chipMedal}</span>
+                      {/if}
                     {/if}
                   </button>
                 {/each}
@@ -4658,5 +4694,43 @@
     border-color: rgba(56, 189, 248, 0.85);
     color: #7dd3fc;
     background: rgba(12, 64, 92, 0.86);
+  }
+
+  .sim-career-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-left: 3px solid #38bdf8;
+    background: rgba(10, 22, 36, 0.88);
+    font-size: 0.78rem;
+  }
+
+  .sim-career-bar.all-ace {
+    border-color: rgba(56, 189, 248, 0.75);
+    background: rgba(8, 36, 54, 0.92);
+  }
+
+  .sim-career-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .sim-career-head {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    color: #fde047;
+  }
+
+  .sim-career-bar.all-ace .sim-career-head {
+    color: #7dd3fc;
   }
 </style>

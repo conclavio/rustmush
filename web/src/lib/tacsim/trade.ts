@@ -110,6 +110,177 @@ export interface SimulatorTournamentDrill {
   leaderboard: SimulatorTournamentRow[];
 }
 
+export type ShipSimMedalTier = "Ace" | "Gold" | "Silver" | "Bronze" | "None";
+
+export interface ShipSimCareerSummary {
+  totalDrills: number;
+  clearedDrills: number;
+  aceCount: number;
+  goldCount: number;
+  silverCount: number;
+  bronzeCount: number;
+  careerScore: number;
+  allAce: boolean;
+  recommendedDrillId: string;
+  recommendedDrillTitle: string;
+  recommendedReason: string;
+  recommendedNextMedal: ShipSimMedalTier;
+  recommendedActionLabel: string;
+  medalTallyText: string;
+  plainSummaryText: string;
+}
+
+export function classifyShipSimMedal(
+  score: number | null | undefined,
+  explicitMedal?: string | null,
+): ShipSimMedalTier {
+  if (explicitMedal) {
+    const low = explicitMedal.trim().toLowerCase();
+    if (low === "ace") return "Ace";
+    if (low === "gold") return "Gold";
+    if (low === "silver") return "Silver";
+    if (low === "bronze") return "Bronze";
+  }
+  const s = typeof score === "number" && Number.isFinite(score) ? score : 0;
+  if (s >= 10_500) return "Ace";
+  if (s >= 9_000) return "Gold";
+  if (s >= 7_500) return "Silver";
+  if (s > 0) return "Bronze";
+  return "None";
+}
+
+function simMedalRank(medal: ShipSimMedalTier): number {
+  if (medal === "Ace") return 4;
+  if (medal === "Gold") return 3;
+  if (medal === "Silver") return 2;
+  if (medal === "Bronze") return 1;
+  return 0;
+}
+
+function nextSimMedalTier(medal: ShipSimMedalTier): ShipSimMedalTier {
+  if (medal === "Bronze") return "Silver";
+  if (medal === "Silver") return "Gold";
+  return "Ace";
+}
+
+/**
+ * Wave 205: Summarizes the pilot's onboard simulator medal cabinet and selects
+ * the deterministic next recommended drill (first uncleared -> lowest medal tier
+ * upgrade -> lowest-score Ace defense).
+ */
+export function summarizeShipSimCareer(
+  drills: readonly SimulatorTournamentDrill[] | null | undefined,
+): ShipSimCareerSummary | null {
+  if (!drills || drills.length === 0) return null;
+
+  let clearedDrills = 0;
+  let aceCount = 0;
+  let goldCount = 0;
+  let silverCount = 0;
+  let bronzeCount = 0;
+  let careerScore = 0;
+
+  let firstUncleared: SimulatorTournamentDrill | null = null;
+  let upgradeTarget: SimulatorTournamentDrill | null = null;
+  let upgradeRank = Number.POSITIVE_INFINITY;
+  let upgradeScore = Number.POSITIVE_INFINITY;
+  let upgradeMedal: ShipSimMedalTier = "None";
+  let defendTarget: SimulatorTournamentDrill | null = null;
+  let defendScore = Number.POSITIVE_INFINITY;
+
+  for (const d of drills) {
+    if (!d || !d.id) continue;
+    const score = typeof d.myBestScore === "number" && Number.isFinite(d.myBestScore) ? Math.max(0, Math.trunc(d.myBestScore)) : 0;
+    const medal = classifyShipSimMedal(score, d.myBestMedal);
+    const rank = simMedalRank(medal);
+
+    if (score > 0 || rank > 0) {
+      clearedDrills++;
+      careerScore += score;
+      if (rank === 4) aceCount++;
+      else if (rank === 3) goldCount++;
+      else if (rank === 2) silverCount++;
+      else if (rank === 1) bronzeCount++;
+
+      if (rank < 4) {
+        if (!upgradeTarget || rank < upgradeRank || (rank === upgradeRank && score < upgradeScore)) {
+          upgradeTarget = d;
+          upgradeRank = rank;
+          upgradeScore = score;
+          upgradeMedal = medal;
+        }
+      } else if (!defendTarget || score < defendScore) {
+        defendTarget = d;
+        defendScore = score;
+      }
+    } else if (!firstUncleared) {
+      firstUncleared = d;
+    }
+  }
+
+  const totalDrills = drills.length;
+  const allAce = totalDrills > 0 && aceCount === totalDrills;
+  const tallyParts: string[] = [];
+  if (aceCount > 0) tallyParts.push(`${aceCount} Ace`);
+  if (goldCount > 0) tallyParts.push(`${goldCount} Gold`);
+  if (silverCount > 0) tallyParts.push(`${silverCount} Silver`);
+  if (bronzeCount > 0) tallyParts.push(`${bronzeCount} Bronze`);
+  const medalTallyText = tallyParts.length > 0 ? tallyParts.join(" · ") : "No medals yet";
+
+  let recommendedDrillId = "";
+  let recommendedDrillTitle = "";
+  let recommendedReason = "";
+  let recommendedNextMedal: ShipSimMedalTier = "Bronze";
+  let recommendedActionLabel = "";
+
+  if (firstUncleared) {
+    const title = firstUncleared.title || firstUncleared.id;
+    recommendedDrillId = firstUncleared.id;
+    recommendedDrillTitle = title;
+    recommendedReason = "Next Uncleared";
+    recommendedNextMedal = "Bronze";
+    recommendedActionLabel = `Launch Next: ${title}`;
+  } else if (upgradeTarget) {
+    const title = upgradeTarget.title || upgradeTarget.id;
+    const nextMedal = nextSimMedalTier(upgradeMedal);
+    recommendedDrillId = upgradeTarget.id;
+    recommendedDrillTitle = title;
+    recommendedReason = `Upgrade ${upgradeMedal} -> ${nextMedal}`;
+    recommendedNextMedal = nextMedal;
+    recommendedActionLabel = `Chase ${nextMedal}: ${title}`;
+  } else if (defendTarget) {
+    const title = defendTarget.title || defendTarget.id;
+    recommendedDrillId = defendTarget.id;
+    recommendedDrillTitle = title;
+    recommendedReason = "All Ace · Defend";
+    recommendedNextMedal = "Ace";
+    recommendedActionLabel = `Defend Ace: ${title}`;
+  }
+
+  const plainSummaryText =
+    clearedDrills > 0
+      ? `${clearedDrills}/${totalDrills} Cleared · ${medalTallyText} · ${careerScore} pts`
+      : `0/${totalDrills} Cleared · Run your first transit drill`;
+
+  return {
+    totalDrills,
+    clearedDrills,
+    aceCount,
+    goldCount,
+    silverCount,
+    bronzeCount,
+    careerScore,
+    allAce,
+    recommendedDrillId,
+    recommendedDrillTitle,
+    recommendedReason,
+    recommendedNextMedal,
+    recommendedActionLabel,
+    medalTallyText,
+    plainSummaryText,
+  };
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;

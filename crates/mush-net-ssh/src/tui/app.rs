@@ -6828,6 +6828,9 @@ impl TuiApp {
                     ) {
                         rows.rows.push(PaneRow::plain(line));
                     }
+                    for line in self.port_walk.sim_honors_sheet_lines() {
+                        rows.rows.push(PaneRow::plain(line));
+                    }
                     rows
                 }
                 None => loading(),
