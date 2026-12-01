@@ -194,6 +194,7 @@ export interface ArticulatedSuitRig {
 }
 
 export type AvatarEmoteKind = "none" | "wave" | "talk" | "interact" | "salute";
+export type AvatarIdleFidgetKind = "none" | "scan" | "wrist_slate" | "weight_shift";
 
 /** Wave 198: Infers a procedural upper-body avatar gesture from a player chat/pose/terminal command. */
 export function inferAvatarEmoteFromCommand(cmd: string): AvatarEmoteKind {
@@ -240,6 +241,8 @@ export interface FluidLocomotionState {
   turnRateRadPerSec: number;
   forwardAccelMps2: number;
   headLookYawRad?: number;
+  /** Wave 206: Vertical attention pitch toward focused target in radians. */
+  headLookPitchRad?: number;
   seated?: boolean;
   seatedConsolePhase?: number;
   emote?: AvatarEmoteKind;
@@ -247,6 +250,12 @@ export interface FluidLocomotionState {
   emotePhase?: number;
   /** Wave 202: Smoothed stair incline grade in [-1 (descending), +1 (climbing)]. */
   stairGradeBlend?: number;
+  /** Wave 206: Knee-compression absorption recoil in [0, 1] from landings or sprint braking. */
+  landingRecoilBlend?: number;
+  /** Wave 206: Contextual living idle fidget layered softly when standing still. */
+  idleFidget?: AvatarIdleFidgetKind;
+  idleFidgetBlend?: number;
+  idleFidgetPhase?: number;
 }
 
 /** Smooth shortest-arc angular interpolation in radians (prevents 180-degree snap turns). */
@@ -477,6 +486,37 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   const stairGrade = Math.max(-1, Math.min(1, st.stairGradeBlend ?? 0));
   const climbGrade = Math.max(0, stairGrade);
   const descendGrade = Math.max(0, -stairGrade);
+  const recoil = Math.max(0, Math.min(1, st.landingRecoilBlend ?? 0));
+  const idleRelax = 1 - b;
+
+  // Wave 206: Contextual living idle fidget channels (fade out cleanly as locoBlend increases)
+  const fidgetKind: AvatarIdleFidgetKind = st.idleFidget ?? "none";
+  const fb = fidgetKind === "none" ? 0 : Math.max(0, Math.min(1, st.idleFidgetBlend ?? 0)) * idleRelax;
+  const fp = st.idleFidgetPhase ?? 0;
+  let fidgetLeftArmX = 0;
+  let fidgetLeftElbowX = 0;
+  let fidgetHeadYaw = 0;
+  let fidgetHeadPitch = 0;
+  let fidgetHipRoll = 0;
+  if (fb > 0.001) {
+    if (fidgetKind === "scan") {
+      fidgetHeadYaw = Math.sin(fp * 2.1) * 0.31 * fb;
+      fidgetHeadPitch = -0.044 * fb;
+      fidgetHipRoll = Math.sin(fp * 1.05) * 0.038 * fb;
+    } else if (fidgetKind === "wrist_slate") {
+      fidgetLeftArmX = -0.80 * fb;
+      fidgetLeftElbowX = -1.18 * fb;
+      fidgetHeadYaw = -0.21 * fb;
+      fidgetHeadPitch = 0.24 * fb;
+      fidgetHipRoll = -0.035 * fb;
+    } else if (fidgetKind === "weight_shift") {
+      fidgetLeftArmX = -0.10 * fb;
+      fidgetLeftElbowX = -0.17 * fb;
+      fidgetHeadYaw = Math.sin(fp * 1.4) * 0.10 * fb;
+      fidgetHeadPitch = 0.026 * fb;
+      fidgetHipRoll = 0.084 * fb;
+    }
+  }
 
   const hipAmp = (0.40 + 0.26 * sp + 0.14 * climbGrade - 0.10 * descendGrade) * b;
   const kneeAmp = (0.58 + 0.34 * sp + 0.42 * climbGrade - 0.10 * descendGrade) * b;
@@ -492,42 +532,49 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   const turnBank = Math.max(-0.18, Math.min(0.18, -st.turnRateRadPerSec * bankScale));
   const accelPitch = Math.max(-0.10, Math.min(0.12, st.forwardAccelMps2 * 0.008));
   const stairTorsoPitch = (0.19 * climbGrade - 0.11 * descendGrade) * b;
-  const spineLean = (0.06 + 0.10 * sp) * b + accelPitch + stairTorsoPitch;
+  const spineLean = (0.06 + 0.10 * sp) * b + accelPitch + stairTorsoPitch + recoil * 0.11;
   const turnGlance = Math.max(-0.26, Math.min(0.26, st.turnRateRadPerSec * 0.09));
   const headLook = Math.max(-0.48, Math.min(0.48, (st.headLookYawRad ?? 0) + turnGlance));
-  const headStabilizeYaw = -(pelvisYaw + chestCounterTwist) + headLook;
+  const headPitch = Math.max(-0.28, Math.min(0.25, st.headLookPitchRad ?? 0));
+  const headStabilizeYaw = -(pelvisYaw + chestCounterTwist) + headLook + fidgetHeadYaw;
 
-  // Double-frequency vertical bob + lateral stance weight shift
+  // Double-frequency vertical bob + lateral stance weight shift + Wave 206 landing cushion & contrapposto
   const bobAmp = 0.028 + 0.02 * sp;
-  const vertBob = (-Math.abs(c) * bobAmp + bobAmp * 0.45) * b + breath * 0.006 * (1 - b);
-  const latShift = s * 0.024 * b + idleSway * 0.008;
+  const vertBob = (-Math.abs(c) * bobAmp + bobAmp * 0.45) * b + breath * 0.006 * idleRelax - recoil * 0.085;
+  const latShift = s * 0.024 * b + idleSway * 0.008 + fidgetHipRoll * 0.25;
 
   rig.hips.position.set(latShift, rig.hipsRestY + vertBob, 0);
-  rig.hips.rotation.set(0, pelvisYaw, pelvisRoll + turnBank * 0.55);
+  rig.hips.rotation.set(recoil * 0.07, pelvisYaw, pelvisRoll + turnBank * 0.55 + fidgetHipRoll);
 
-  const breathPitch = -breath * 0.02 * (1 - b);
-  rig.torso.rotation.set(spineLean + breathPitch, chestCounterTwist, turnBank * 0.45 + idleSway * 0.02);
+  const breathPitch = -breath * 0.02 * idleRelax;
+  rig.torso.rotation.set(
+    spineLean + breathPitch,
+    chestCounterTwist + fidgetHeadYaw * 0.22,
+    turnBank * 0.45 + idleSway * 0.02 - fidgetHipRoll * 0.55,
+  );
   rig.head.rotation.set(
-    -spineLean * 0.35 + breath * 0.01 * (1 - b) + emoteHeadX,
+    -spineLean * 0.35 + breath * 0.01 * idleRelax + headPitch + emoteHeadX + fidgetHeadPitch,
     headStabilizeYaw,
     -turnBank * 0.35 + emoteHeadZ,
   );
 
-  // Articulated 2-segment legs (hip swing + forward-swing knee flexion + stance cushion + Wave 202 stair bend)
+  // Articulated 2-segment legs (hip swing + forward-swing knee flexion + stance cushion + Wave 202 stair bend + Wave 206 landing cushion & contrapposto)
   const stanceCushion = (0.07 + 0.05 * sp + 0.20 * descendGrade) * b;
   const stairBaseBend = (0.14 * climbGrade + 0.16 * descendGrade) * b;
-  rig.leftLeg.rotation.set(-s * hipAmp, 0, 0);
-  rig.rightLeg.rotation.set(s * hipAmp, 0, 0);
-  rig.leftKnee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, -s) * stanceCushion + 0.03 * b + stairBaseBend, 0, 0);
-  rig.rightKnee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, s) * stanceCushion + 0.03 * b + stairBaseBend, 0, 0);
+  const recoilKnee = recoil * 0.42;
+  const contrappostoKnee = (0.06 + Math.max(0, fidgetHipRoll) * 1.1) * idleRelax;
+  rig.leftLeg.rotation.set(-s * hipAmp - recoil * 0.21, 0, 0);
+  rig.rightLeg.rotation.set(s * hipAmp - recoil * 0.21 - contrappostoKnee * 0.5, 0, 0);
+  rig.leftKnee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, -s) * stanceCushion + 0.03 * b + stairBaseBend + recoilKnee, 0, 0);
+  rig.rightKnee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, s) * stanceCushion + 0.03 * b + stairBaseBend + recoilKnee + contrappostoKnee, 0, 0);
 
-  // Articulated 2-segment arms (outward clearance + counter-swing + phase-lagged elbows + expressive emote blend)
-  const armClear = 0.06 + 0.04 * b;
+  // Articulated 2-segment arms (outward clearance + counter-swing + phase-lagged elbows + expressive emote & idle fidget blend)
+  const armClear = 0.06 + 0.04 * b + recoil * 0.15;
   const eKeep = 1 - eb * 0.85;
-  rig.leftArm.rotation.set(s * armAmp * eKeep + emoteLeftArmX, 0, armClear);
+  rig.leftArm.rotation.set(s * armAmp * eKeep + emoteLeftArmX + fidgetLeftArmX, 0, armClear);
   rig.rightArm.rotation.set(-s * armAmp * eKeep + emoteRightArmX, 0, -armClear + emoteRightArmZ);
-  rig.leftElbow.rotation.set(-(elbowBase + Math.max(0, -armLag) * elbowSwing) * eKeep - 0.07 * (1 - b) + emoteLeftElbowX, 0, 0);
-  rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing) * eKeep - 0.07 * (1 - b) + emoteRightElbowX, 0, 0);
+  rig.leftElbow.rotation.set(-(elbowBase + Math.max(0, -armLag) * elbowSwing) * eKeep - 0.07 * idleRelax + emoteLeftElbowX + fidgetLeftElbowX, 0, 0);
+  rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing) * eKeep - 0.07 * idleRelax + emoteRightElbowX, 0, 0);
 }
 
 interface SpawnedActorRecord {
@@ -873,6 +920,16 @@ export class TacsimStage3D {
   private playerEmoteDuration = 0;
   private playerEmoteBlend = 0;
   private playerSeatedConsolePhase = 0;
+  private playerPrevVertMps = 0;
+  private playerLandingRecoilBlend = 0;
+  private playerIdleStillSec = 0;
+  private playerIdleFidget: AvatarIdleFidgetKind = "none";
+  private playerIdleFidgetIdx = 0;
+  private playerIdleFidgetElapsed = 0;
+  private playerIdleFidgetDuration = 0;
+  private playerIdleFidgetBlend = 0;
+  private playerHeadLookYawRad = 0;
+  private playerHeadLookPitchRad = 0;
 
   /** Wave 198: Updates whether the 3D player avatar is seated at the Bridge Helm console. */
   setSeatedAtHelm(seated: boolean): void {
@@ -3938,6 +3995,84 @@ export class TacsimStage3D {
       this.playerSeatedConsolePhase = (this.playerSeatedConsolePhase + safeDt * 2.6) % (Math.PI * 200);
     }
 
+    if (!this.seatedAtHelm) {
+      if (this.playerPrevVertMps < -1.1 && rawVertMps > -0.25) {
+        const dropInt = Math.max(0.55, Math.min(1, (-this.playerPrevVertMps - 0.8) / 2.2));
+        this.playerLandingRecoilBlend = Math.max(this.playerLandingRecoilBlend, dropInt);
+      } else if (this.playerForwardAccelMps2 < -4.2 && this.playerCurrentSpeed > 1.2) {
+        const brakeInt = Math.max(0.35, Math.min(0.75, ((-this.playerForwardAccelMps2 - 3.6) / 6.0) * 0.75));
+        this.playerLandingRecoilBlend = Math.max(this.playerLandingRecoilBlend, brakeInt);
+      }
+    } else {
+      this.playerLandingRecoilBlend = 0;
+    }
+    this.playerPrevVertMps = rawVertMps;
+    this.playerLandingRecoilBlend = Math.max(0, this.playerLandingRecoilBlend - safeDt * 2.8);
+
+    const canIdleFidget =
+      !this.seatedAtHelm &&
+      this.playerLocoBlend < 0.08 &&
+      this.playerEmote === "none" &&
+      this.playerLandingRecoilBlend < 0.15;
+    if (!canIdleFidget) {
+      this.playerIdleStillSec = 0;
+      this.playerIdleFidget = "none";
+      this.playerIdleFidgetElapsed = 0;
+      this.playerIdleFidgetDuration = 0;
+    } else if (this.playerIdleFidget !== "none") {
+      this.playerIdleFidgetElapsed += safeDt;
+      if (this.playerIdleFidgetElapsed >= this.playerIdleFidgetDuration) {
+        this.playerIdleFidget = "none";
+        this.playerIdleFidgetElapsed = 0;
+        this.playerIdleFidgetDuration = 0;
+        this.playerIdleStillSec = 0;
+      }
+    } else {
+      this.playerIdleStillSec += safeDt;
+      if (this.playerIdleStillSec >= 3.5) {
+        this.playerIdleStillSec = 0;
+        const seq: readonly AvatarIdleFidgetKind[] = ["scan", "wrist_slate", "weight_shift"];
+        this.playerIdleFidget = seq[this.playerIdleFidgetIdx % seq.length] ?? "scan";
+        this.playerIdleFidgetIdx = (this.playerIdleFidgetIdx + 1) % seq.length;
+        this.playerIdleFidgetElapsed = 0;
+        this.playerIdleFidgetDuration = this.playerIdleFidget === "wrist_slate" ? 2.4 : 2.7;
+      }
+    }
+    const targetFidgetBlend =
+      canIdleFidget && this.playerIdleFidget !== "none" && this.playerIdleFidgetDuration > 0.01
+        ? Math.min(
+            Math.min(1, this.playerIdleFidgetElapsed / 0.35),
+            Math.min(1, (this.playerIdleFidgetDuration - this.playerIdleFidgetElapsed) / 0.40),
+          )
+        : 0;
+    this.playerIdleFidgetBlend +=
+      (targetFidgetBlend - this.playerIdleFidgetBlend) * Math.min(1, safeDt * 6);
+
+    let targetYaw = 0;
+    let targetPitch = 0;
+    if (this.focusedInteractable) {
+      const dx = this.focusedInteractable.worldPos.x - this.playerGroup.position.x;
+      const dy = this.focusedInteractable.worldPos.y + 1.35 - (this.playerGroup.position.y + 1.55);
+      const dz = this.focusedInteractable.worldPos.z - this.playerGroup.position.z;
+      const planarSq = dx * dx + dz * dz;
+      if (planarSq > 0.09 && planarSq < 100) {
+        const bearing = Math.atan2(dx, dz);
+        let rel = (bearing - this.playerGroup.rotation.y) % (Math.PI * 2);
+        if (rel > Math.PI) rel -= Math.PI * 2;
+        if (rel < -Math.PI) rel += Math.PI * 2;
+        if (Math.abs(rel) < 1.3) {
+          targetYaw = Math.max(-0.45, Math.min(0.45, rel * 0.45));
+          targetPitch = Math.max(
+            -0.28,
+            Math.min(0.25, -Math.atan2(dy, Math.max(0.5, Math.sqrt(planarSq))) * 0.65),
+          );
+        }
+      }
+    }
+    const headAlpha = 1 - Math.exp(-8 * safeDt);
+    this.playerHeadLookYawRad += (targetYaw - this.playerHeadLookYawRad) * headAlpha;
+    this.playerHeadLookPitchRad += (targetPitch - this.playerHeadLookPitchRad) * headAlpha;
+
     applyFluidLocomotionPose(this.playerRig, {
       walkPhase: this.playerWalkPhase,
       idlePhase: this.playerIdlePhase,
@@ -3945,12 +4080,18 @@ export class TacsimStage3D {
       sprintBlend: this.playerSprintBlend,
       turnRateRadPerSec: this.playerTurnRateRadPerSec,
       forwardAccelMps2: this.playerForwardAccelMps2,
+      headLookYawRad: this.playerHeadLookYawRad,
+      headLookPitchRad: this.playerHeadLookPitchRad,
       seated: this.seatedAtHelm,
       seatedConsolePhase: this.playerSeatedConsolePhase,
       emote: this.playerEmote,
       emoteBlend: this.playerEmoteBlend,
       emotePhase: this.playerEmoteElapsed,
       stairGradeBlend: this.playerStairGradeBlend,
+      landingRecoilBlend: this.playerLandingRecoilBlend,
+      idleFidget: this.playerIdleFidget,
+      idleFidgetBlend: this.playerIdleFidgetBlend,
+      idleFidgetPhase: this.playerIdleFidgetElapsed,
     });
   }
 

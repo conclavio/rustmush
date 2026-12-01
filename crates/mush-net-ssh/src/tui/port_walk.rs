@@ -4216,6 +4216,34 @@ impl PortWalkState {
         self.deck_transition_cue.map(|(cue, _)| cue)
     }
 
+    /// Wave 206: Cross-client living avatar posture & attention badge mirroring Unity/Web rigging
+    /// states (`Seated: Helm`, `Climbing Stairs`/`Descending Stairs`, active emote, `Walking`,
+    /// `Attentive: <focused target>`, or `At Ease`).
+    #[must_use]
+    pub fn avatar_posture_badge(&self, now: Instant) -> String {
+        if self.seated_at_helm {
+            return "Seated: Helm".to_string();
+        }
+        if let Some((cue, _)) = self.deck_transition_cue {
+            return cue.to_string();
+        }
+        if let Some((emote, _)) = self.active_emote {
+            return emote.badge().to_string();
+        }
+        let recently_moved = self
+            .last_step_at
+            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(650));
+        if self.held_fwd != 0 || self.held_strafe != 0 || recently_moved {
+            return "Walking".to_string();
+        }
+        if let Some(target) = self.interactables.get(self.focus_idx)
+            && !target.label.is_empty()
+        {
+            return format!("Attentive: {}", truncate_str(&target.label, 24));
+        }
+        "At Ease".to_string()
+    }
+
     /// Advance 20 Hz continuous avatar walking, turning, doorway collision, and BFS room sync.
     pub fn tick(&mut self, dt: Duration, now: Instant) -> Vec<String> {
         let mut cmds = Vec::new();
@@ -5106,9 +5134,17 @@ impl PortWalkState {
         }
         if let Some((cue, _)) = self.deck_transition_cue {
             top.push_str(&format!("  |  {cue}"));
-        }
-        if let Some((emote, _)) = self.active_emote {
+        } else if let Some((emote, _)) = self.active_emote {
             top.push_str(&format!("  |  {}", emote.badge()));
+        } else if self.seated_at_helm {
+            top.push_str("  |  Seated: Helm");
+        } else if let Some(target) = self.interactables.get(self.focus_idx)
+            && !target.label.is_empty()
+        {
+            top.push_str(&format!(
+                "  |  Attentive: {}",
+                truncate_str(&target.label, 24)
+            ));
         }
         let step_suffix = self.quest_step_badge.as_str();
         let needs_rig_recovery = self.quest_mining_status.as_ref().is_some_and(|qm| {
@@ -16328,5 +16364,40 @@ mod tests {
         assert!(sheet_text.contains("Simulator Honors"));
         assert!(sheet_text.contains("2/3 Cleared · 1 Ace · 1 Gold · 20250 pts"));
         assert!(sheet_text.contains("Launch Next: Hold the Crossing"));
+    }
+
+    #[test]
+    fn wave206_avatar_posture_badge_tracks_seated_stairs_walking_and_focus_attention() {
+        let t0 = Instant::now();
+        let mut st = PortWalkState::new();
+        assert_eq!(st.avatar_posture_badge(t0), "At Ease");
+
+        // 1. Focused interactable surfaces Attentive posture
+        st.interactables.push(InteractableTarget {
+            label: "Maren Halvorsen".to_string(),
+            action: InteractAction::OpenDrawer(PortDrawerKind::Npc),
+            x_m: 1.0,
+            y_m: 1.0,
+            floor: 0,
+        });
+        st.focus_idx = 0;
+        assert_eq!(st.avatar_posture_badge(t0), "Attentive: Maren Halvorsen");
+
+        // 2. Recent step switches cleanly to Walking, then relaxes back after 650ms
+        st.last_step_at = Some(t0);
+        assert_eq!(
+            st.avatar_posture_badge(t0 + Duration::from_millis(200)),
+            "Walking"
+        );
+        assert_eq!(
+            st.avatar_posture_badge(t0 + Duration::from_millis(800)),
+            "Attentive: Maren Halvorsen"
+        );
+
+        // 3. Stair transition and Seated Helm take precedence cleanly
+        st.deck_transition_cue = Some(("Climbing Stairs", t0 + Duration::from_secs(2)));
+        assert_eq!(st.avatar_posture_badge(t0), "Climbing Stairs");
+        st.seated_at_helm = true;
+        assert_eq!(st.avatar_posture_badge(t0), "Seated: Helm");
     }
 }

@@ -327,17 +327,25 @@ namespace TacSim.Character
                 1f - Mathf.Exp(-10f * safeDt));
 
             float headLookYawDeg = 0f;
+            float headLookPitchDeg = 0f;
             var lookTarget = EffectiveTarget;
             if (lookTarget != null)
             {
-                Vector3 toTarget = lookTarget.transform.position - transform.position;
-                toTarget.y = 0f;
+                Vector3 targetEyePos = lookTarget.transform.position + Vector3.up * 1.35f;
+                Vector3 playerEyePos = transform.position + Vector3.up * 1.55f;
+                Vector3 toTarget3D = targetEyePos - playerEyePos;
+                Vector3 toTarget = new Vector3(toTarget3D.x, 0f, toTarget3D.z);
                 if (toTarget.sqrMagnitude > 0.09f && toTarget.sqrMagnitude < 100f)
                 {
                     float targetBearing = Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg;
                     float relYaw = Mathf.DeltaAngle(_currentYawDeg, targetBearing);
                     if (Mathf.Abs(relYaw) < 75f)
+                    {
                         headLookYawDeg = Mathf.Clamp(relYaw * 0.45f, -26f, 26f);
+                        float planarDist = toTarget.magnitude;
+                        float pitchDeg = -Mathf.Atan2(toTarget3D.y, Mathf.Max(0.5f, planarDist)) * Mathf.Rad2Deg;
+                        headLookPitchDeg = Mathf.Clamp(pitchDeg * 0.65f, -16f, 14f);
+                    }
                 }
             }
 
@@ -350,7 +358,8 @@ namespace TacSim.Character
                     _smoothedTurnRateDegPerSec,
                     _smoothedForwardAccelMps2,
                     headLookYawDeg,
-                    _smoothedVerticalSpeedMps);
+                    _smoothedVerticalSpeedMps,
+                    headLookPitchDeg);
 
             UpdateFocusedInteractable();
 
