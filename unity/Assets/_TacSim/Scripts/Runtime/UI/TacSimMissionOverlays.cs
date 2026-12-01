@@ -212,6 +212,12 @@ namespace TacSim.UI
         private readonly List<(string id, Image bg)> _tournamentFilterTabs = new List<(string id, Image bg)>();
         private Text _arenaLobbyReplayHintText;
         private GameObject _arenaLobbyReplayBox;
+        private GameObject _arenaLobbyDebriefBox;
+        private Image _arenaLobbyDebriefAccent;
+        private Text _arenaLobbyDebriefText;
+        private Button _arenaLobbyReflyBtn;
+        private Button _arenaLobbyNextDrillBtn;
+        private Text _arenaLobbyNextDrillLabel;
         private Button _arenaLobbyStartBtn;
         private Text _arenaLobbyStartBtnLabel;
         private GameObject _arenaLobbyWalkRedBtn;
@@ -1910,6 +1916,37 @@ namespace TacSim.UI
                 _recentReplayPills.Add(pill);
             }
 
+            // Row 7b (Wave 200): Onboard Engineering Sim After-Action Debrief, PB Badge & 1-Click Rematch / Next Drill
+            _arenaLobbyDebriefBox = CreatePanel(_arenaLobbyModal.transform, "LobbyShipSimDebriefBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -756f), new Vector2(-20f, -696f), new Color(0.06f, 0.11f, 0.17f, 0.97f));
+            var debriefAccentGo = CreatePanel(_arenaLobbyDebriefBox.transform, "DebriefAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(4f, 0f), new Color(1.0f, 0.80f, 0.28f, 0.98f));
+            _arenaLobbyDebriefAccent = debriefAccentGo.GetComponent<Image>();
+            _arenaLobbyDebriefText = CreateTxt(_arenaLobbyDebriefBox.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+            _arenaLobbyDebriefText.supportRichText = true;
+            SetRect(_arenaLobbyDebriefText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 4f), new Vector2(-290f, -4f));
+
+            var debriefBtns = CreatePanel(_arenaLobbyDebriefBox.transform, "DebriefActionButtons", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-282f, 10f), new Vector2(-10f, -10f), Color.clear);
+            var dbHlg = debriefBtns.AddComponent<HorizontalLayoutGroup>();
+            dbHlg.spacing = 6f;
+            dbHlg.childControlWidth = true;
+            dbHlg.childControlHeight = true;
+            dbHlg.childForceExpandWidth = true;
+            _arenaLobbyReflyBtn = CreateBtn(debriefBtns.transform, "RE-FLY DRILL", new Color(0.16f, 0.48f, 0.58f), () =>
+            {
+                if (_arena?.LastShipSimDebrief != null)
+                    LaunchTournamentDrill(_arena.LastShipSimDebrief.DrillId);
+            });
+            var reflyLbl = _arenaLobbyReflyBtn.GetComponentInChildren<Text>();
+            if (reflyLbl != null) reflyLbl.fontSize = 11;
+
+            _arenaLobbyNextDrillBtn = CreateBtn(debriefBtns.transform, "NEXT DRILL", new Color(0.46f, 0.34f, 0.12f), () =>
+            {
+                if (_arena?.LastShipSimDebrief != null && !string.IsNullOrEmpty(_arena.LastShipSimDebrief.NextDrillId))
+                    LaunchTournamentDrill(_arena.LastShipSimDebrief.NextDrillId);
+            });
+            _arenaLobbyNextDrillLabel = _arenaLobbyNextDrillBtn.GetComponentInChildren<Text>();
+            if (_arenaLobbyNextDrillLabel != null) _arenaLobbyNextDrillLabel.fontSize = 11;
+            _arenaLobbyDebriefBox.SetActive(false);
+
             _arenaLobbyModal.SetActive(false);
         }
 
@@ -1927,6 +1964,61 @@ namespace TacSim.UI
         {
             _selectedTournamentFilter = drillId ?? string.Empty;
             RefreshTournamentLeaderboardDisplay();
+        }
+
+        private void RefreshShipSimDebriefCard(bool shipBay)
+        {
+            if (_arenaLobbyDebriefBox == null) return;
+            var d = shipBay ? _arena?.LastShipSimDebrief : null;
+            if (d == null)
+            {
+                _arenaLobbyDebriefBox.SetActive(false);
+                return;
+            }
+
+            _arenaLobbyDebriefBox.SetActive(true);
+            bool isWin = string.Equals(d.Outcome, "win", StringComparison.OrdinalIgnoreCase);
+            if (_arenaLobbyDebriefAccent != null)
+            {
+                _arenaLobbyDebriefAccent.color = d.IsNewPb
+                    ? new Color(1.0f, 0.82f, 0.24f, 0.98f)
+                    : (isWin ? new Color(0.28f, 0.86f, 1.0f, 0.95f) : new Color(0.95f, 0.45f, 0.36f, 0.95f));
+            }
+
+            string safeTitle = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(d.DrillTitle) ? d.DrillId : d.DrillTitle);
+            string safeDigest = MushProtocol.EscapeUnityRichText(d.Digest ?? string.Empty);
+            string timeStr = TacSimArenaReplayModel.FormatClockText(d.ElapsedMs);
+            string lagStr = d.RelayDelaySeconds > 0 ? $"+{d.RelayDelaySeconds}s lag" : "port LAN";
+            string headline;
+            if (d.IsNewPb)
+            {
+                string rankPart = d.Rank > 0 ? $" #{d.Rank}" : string.Empty;
+                string deltaPart = d.PreviousBestScore > 0 && d.Score > d.PreviousBestScore
+                    ? $" (+{d.Score - d.PreviousBestScore} pts)"
+                    : string.Empty;
+                headline = $"<color=#FFE066><b>★ NEW PERSONAL BEST{rankPart}{deltaPart}</b></color> — <b>{safeTitle}</b>";
+            }
+            else
+            {
+                string outCol = isWin ? "#77FFAA" : "#FF9988";
+                string outTag = MushProtocol.EscapeUnityRichText((d.Outcome ?? "done").ToUpperInvariant());
+                headline = $"<color={outCol}><b>LAST DRILL ({outTag})</b></color> — <b>{safeTitle}</b>";
+            }
+
+            if (_arenaLobbyDebriefText != null)
+            {
+                _arenaLobbyDebriefText.text =
+                    $"{headline}\n" +
+                    $"<color=#77FFAA><b>{d.Score} pts</b></color> · {timeStr} · {d.Kills} kills · {d.Hits}/{d.Shots} hits ({d.AccuracyPct}%) · {d.IntegrityPct}% hull · {safeDigest} <color=#88AABB>({lagStr})</color>";
+            }
+
+            if (_arenaLobbyNextDrillBtn != null)
+            {
+                bool hasNext = !string.IsNullOrEmpty(d.NextDrillId);
+                _arenaLobbyNextDrillBtn.gameObject.SetActive(hasNext);
+                if (hasNext && _arenaLobbyNextDrillLabel != null)
+                    _arenaLobbyNextDrillLabel.text = $"NEXT: {d.NextDrillId.Replace('_', ' ').ToUpperInvariant()}";
+            }
         }
 
         private void RefreshTournamentLeaderboardDisplay()
@@ -2023,6 +2115,10 @@ namespace TacSim.UI
         public string LobbyTitleSnapshot => _arenaLobbyTitleText != null ? _arenaLobbyTitleText.text : string.Empty;
         public string LobbyRelaySnapshot => _arenaLobbyRelayText != null ? _arenaLobbyRelayText.text : string.Empty;
         public string LobbyTournamentSnapshot => _arenaLobbyTournamentText != null ? _arenaLobbyTournamentText.text : string.Empty;
+        public bool IsShipSimDebriefVisible => _arenaLobbyDebriefBox != null && _arenaLobbyDebriefBox.activeSelf;
+        public string ShipSimDebriefSnapshot => _arenaLobbyDebriefText != null ? _arenaLobbyDebriefText.text : string.Empty;
+        public void ClickDebriefReflyForTests() => _arenaLobbyReflyBtn?.onClick.Invoke();
+        public void ClickDebriefNextDrillForTests() => _arenaLobbyNextDrillBtn?.onClick.Invoke();
         public void LaunchTournamentDrillForTests(string drillSlug) => LaunchTournamentDrill(drillSlug);
 
         public string LobbyChassisSpecSnapshot => _arenaLobbyChassisSpecText != null ? _arenaLobbyChassisSpecText.text : string.Empty;
@@ -2208,6 +2304,7 @@ namespace TacSim.UI
             if (_arenaLobbyReturnIcBtn != null) _arenaLobbyReturnIcBtn.SetActive(!shipBay);
             if (_arenaLobbyReplayBox != null) _arenaLobbyReplayBox.SetActive(!shipBay);
 
+            RefreshShipSimDebriefCard(shipBay);
             RefreshTournamentLeaderboardDisplay();
 
             int teamIdx = _arena.SelectedLobbyTeam.StartsWith("b", StringComparison.OrdinalIgnoreCase) ? 1 : 0;

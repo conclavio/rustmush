@@ -3,11 +3,15 @@
 // Mirrors Unity's `TacSimTradeAndShipState.cs` and `TacSimGameCoordinator.cs`.
 
 import {
+  decodeShipSimDebrief,
   parseStowageNode,
   type DockedHullSummary,
+  type SimulatorDebriefSummary,
   type SimulatorSlotInfo,
   type StowageSnapshot,
 } from "./spatial";
+
+export type { SimulatorDebriefSummary };
 
 export const PORT_TRADE_FEED = "port.trade";
 export const TACSIM_CONTENT_FEED = "tacsim.content";
@@ -138,6 +142,7 @@ export interface PortTradeSnapshot {
     myUnit: string;
     slots: SimulatorSlotInfo[];
     tournaments: SimulatorTournamentDrill[];
+    lastDebrief?: SimulatorDebriefSummary | null;
   } | null;
 }
 
@@ -553,6 +558,7 @@ export function decodePortTradeFeed(
       myUnit: asStr(simObj["my_unit"]).replace("tacsim.unit.", ""),
       slots,
       tournaments,
+      lastDebrief: decodeShipSimDebrief(simObj["last_debrief"]),
     };
   } else if ("simulator" in root && root["simulator"] === null) {
     simulator = null;

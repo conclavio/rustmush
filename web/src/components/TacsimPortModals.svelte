@@ -3202,6 +3202,7 @@
         {@const shipHullName = trade.simulator?.hullName ?? app.tacsim.ambient.hullName ?? ""}
         {@const relayDelayS = trade.simulator?.relayDelayS ?? app.tacsim.ambient.shipSimRelayDelayS ?? 0}
         {@const tourDrills = trade.simulator?.tournaments ?? []}
+        {@const lastDebrief = trade.simulator?.lastDebrief ?? app.tacsim.ambient.shipSimLastDebrief ?? null}
         <header class="mhead">
           <div>
             <h2>
@@ -3221,6 +3222,57 @@
           </div>
           <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
         </header>
+        {#if lastDebrief}
+          {@const accPct = lastDebrief.shots > 0 ? Math.min(100, Math.max(0, Math.round((lastDebrief.hits * 100) / lastDebrief.shots))) : 0}
+          {@const pbDelta = lastDebrief.previousBestScore !== null && lastDebrief.score > lastDebrief.previousBestScore ? lastDebrief.score - lastDebrief.previousBestScore : 0}
+          {@const isWin = lastDebrief.outcome.toLowerCase() === "win"}
+          <div
+            class="sim-debrief-card"
+            class:pb={lastDebrief.isNewPb}
+            class:loss={!lastDebrief.isNewPb && !isWin}
+            role="status"
+            aria-label="last drill debrief"
+          >
+            <div class="sim-debrief-copy">
+              <div class="sim-debrief-head">
+                {#if lastDebrief.isNewPb}
+                  <span class="sim-debrief-badge pb">★ NEW PERSONAL BEST{lastDebrief.rank ? ` #${lastDebrief.rank}` : ""}{pbDelta > 0 ? ` (+${pbDelta} pts)` : ""}</span>
+                {:else}
+                  <span class="sim-debrief-badge">LAST DRILL · {lastDebrief.outcome.toUpperCase()}</span>
+                {/if}
+                <strong>{lastDebrief.drillTitle}</strong>
+              </div>
+              <div class="sim-debrief-stats">
+                <strong class="ok">{lastDebrief.score} pts</strong>
+                · {Math.floor(lastDebrief.elapsedMs / 60000)}:{String(Math.floor((lastDebrief.elapsedMs % 60000) / 1000)).padStart(2, "0")}
+                · {lastDebrief.kills} kills
+                · {lastDebrief.hits}/{lastDebrief.shots} hits ({accPct}%)
+                · {lastDebrief.integrityPct}% hull
+                {#if lastDebrief.digest}
+                  · <code>{lastDebrief.digest}</code> ({lastDebrief.relayDelayS > 0 ? `+${lastDebrief.relayDelayS}s lag` : "port LAN"})
+                {/if}
+              </div>
+            </div>
+            <div class="sim-debrief-actions">
+              <button
+                type="button"
+                class="buybtn"
+                onclick={() => { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.drillId}`); }}
+              >
+                Re-fly Drill
+              </button>
+              {#if lastDebrief.nextDrillId}
+                <button
+                  type="button"
+                  class="qchip"
+                  onclick={() => { app.tacsim.closeModal(); onCmd(`SIM DRILL ${lastDebrief.nextDrillId}`); }}
+                >
+                  Next: {lastDebrief.nextDrillId.replace("_", " ").toUpperCase()}
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/if}
         <div class="act-row" aria-label="async tournament drills">
           <span class="muted">Async Drills:</span>
           <button type="button" class="buybtn" onclick={() => { app.tacsim.closeModal(); onCmd("SIM DRILL gunnery"); }}>Drill: Gunnery (1v3)</button>
@@ -4430,6 +4482,73 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
+  }
+
+  .sim-debrief-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-left: 3px solid #38bdf8;
+    border-radius: 6px;
+    background: linear-gradient(90deg, rgba(14, 34, 52, 0.92), rgba(10, 18, 30, 0.88));
+  }
+
+  .sim-debrief-card.pb {
+    border-color: rgba(251, 191, 36, 0.6);
+    border-left-color: #fbbf24;
+    background: linear-gradient(90deg, rgba(66, 46, 12, 0.9), rgba(16, 22, 34, 0.9));
+  }
+
+  .sim-debrief-card.loss {
+    border-color: rgba(248, 113, 113, 0.45);
+    border-left-color: #f87171;
+  }
+
+  .sim-debrief-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+  }
+
+  .sim-debrief-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+  }
+
+  .sim-debrief-badge {
+    display: inline-block;
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+  }
+
+  .sim-debrief-badge.pb {
+    background: rgba(251, 191, 36, 0.22);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.6);
+  }
+
+  .sim-debrief-stats {
+    font-size: 0.78rem;
+    color: #cbd5e1;
+  }
+
+  .sim-debrief-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
   }
 
   .sim-tour-board {

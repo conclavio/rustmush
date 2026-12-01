@@ -3134,4 +3134,64 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(r.container.textContent).toContain("No verified runs posted yet");
     r.unmount();
   });
+
+  it("Wave 200: renders After-Action Drill Debrief banner with PB delta, accuracy, digest, and 1-click Re-fly / Next Drill actions", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "sim");
+    (app.tacsim.trade as unknown as { simulator: unknown }).simulator = {
+      isShipSim: true,
+      rigName: "Stickney Commercial Defense Rig",
+      hullName: "Phoenix",
+      maxPods: 2,
+      maxAiPerSide: 3,
+      relayDelayS: 222,
+      relaySummary: "Under way — ~222 IC s one-way light delay",
+      activeDrill: null,
+      matchState: "idle",
+      aiFill: 1,
+      myTeam: "",
+      myUnit: "line_tank",
+      slots: [],
+      tournaments: [],
+      lastDebrief: {
+        matchId: 9001,
+        drillId: "gunnery",
+        drillTitle: "Belt Gunnery Qualification",
+        outcome: "win",
+        score: 10950,
+        elapsedMs: 62_000,
+        kills: 3,
+        hits: 9,
+        shots: 10,
+        integrityPct: 96,
+        rank: 1,
+        isNewPb: true,
+        previousBestScore: 10400,
+        digest: "abcdef012345",
+        relayDelayS: 222,
+        nextDrillId: "gauntlet",
+        nextDrillTitle: "Scout Screen Skirmish",
+        finishedAtS: 1_700_000_000,
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    const debrief = screen.getByRole("status", { name: "last drill debrief" });
+    expect(debrief.classList.contains("pb")).toBe(true);
+    expect(debrief.textContent).toContain("NEW PERSONAL BEST #1 (+550 pts)");
+    expect(debrief.textContent).toContain("Belt Gunnery Qualification");
+    expect(debrief.textContent).toContain("10950 pts");
+    expect(debrief.textContent).toContain("9/10 hits (90%)");
+    expect(debrief.textContent).toContain("96% hull");
+    expect(debrief.textContent).toContain("abcdef012345");
+    expect(debrief.textContent).toContain("+222s lag");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Re-fly Drill" }));
+    expect(onCmd).toHaveBeenCalledWith("SIM DRILL gunnery");
+    expect(app.tacsim.closeModal).toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Next: GAUNTLET" }));
+    expect(onCmd).toHaveBeenCalledWith("SIM DRILL gauntlet");
+    r.unmount();
+  });
 });

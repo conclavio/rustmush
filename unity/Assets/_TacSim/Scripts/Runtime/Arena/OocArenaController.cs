@@ -480,6 +480,7 @@ namespace TacSim.Arena
         public int ShipSimRelayDelaySeconds { get; set; }
         public string ShipSimRelaySummary { get; set; } = string.Empty;
         public string ActiveTournamentDrill { get; set; } = string.Empty;
+        public TacSimShipSimDebrief LastShipSimDebrief { get; set; }
         public List<TacSimTournamentDrill> TournamentDrills { get; } = new List<TacSimTournamentDrill>();
 
         public event Action<string> OnLiveCockpitVerbRequested;
@@ -887,6 +888,7 @@ namespace TacSim.Arena
             ActiveReplayDoc = null;
             ActiveObserverPicture = null;
             LatestReplayFrame = null;
+            LastShipSimDebrief = null;
             ActiveSpectatorMatchId = 0;
             ReplayCursorMs = 0f;
             ReplayPlaying = false;
@@ -1879,6 +1881,7 @@ namespace TacSim.Arena
             ActiveReplayDoc = null;
             ActiveObserverPicture = null;
             LatestReplayFrame = null;
+            LastShipSimDebrief = null;
             ActiveSpectatorMatchId = 0;
             ReplayCursorMs = 0f;
             _pendingOpenKeyframeIndex = -1;

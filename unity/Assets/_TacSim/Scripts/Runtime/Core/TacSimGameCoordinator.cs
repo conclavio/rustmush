@@ -54,6 +54,7 @@ namespace TacSim.Core
         private bool _playerChoseBridgeInteriorForCurrentVoyage;
         private bool _awaitingInitialRoomSync;
         private bool _limboAutoEnterAttempted;
+        private ulong _lastCelebratedSimDebriefMatchId;
         private MushRoomView _lastRoomView;
         private string _serverStationRoomEntry;
         private string _serverShipCompartment;
@@ -2367,6 +2368,7 @@ namespace TacSim.Core
             _playerChoseBridgeInteriorForCurrentVoyage = false;
             _awaitingInitialRoomSync = true;
             _limboAutoEnterAttempted = false;
+            _lastCelebratedSimDebriefMatchId = 0UL;
             _lastRoomView = null;
             _serverStationRoomEntry = null;
             _serverShipCompartment = null;
@@ -4654,6 +4656,8 @@ namespace TacSim.Core
                             if (rv.TacSim.ShipSimMaxPods > 0)
                                 ArenaStage.ShipSimMaxPods = rv.TacSim.ShipSimMaxPods;
                             ArenaStage.ShipSimRelayDelaySeconds = rv.TacSim.ShipSimRelayDelaySeconds;
+                            if (rv.TacSim.ShipSimLastDebrief != null)
+                                ObserveShipSimDebrief(rv.TacSim.ShipSimLastDebrief);
                             RequestPortTradeRefresh();
                         }
                         Hud.UpdateTopBar(
@@ -4953,6 +4957,9 @@ namespace TacSim.Core
             ArenaStage.ShipSimRelayDelaySeconds = simNode.Int("relay_delay_s", 0);
             ArenaStage.ShipSimRelaySummary = simNode.Str("relay_summary", string.Empty);
             ArenaStage.ActiveTournamentDrill = simNode.Str("active_drill", string.Empty);
+            var parsedDebrief = TacSimShipSimDebrief.TryParse(simNode["last_debrief"]);
+            if (parsedDebrief != null)
+                ObserveShipSimDebrief(parsedDebrief);
 
             string ms = simNode.Str("match_state", string.Empty);
             if (!string.IsNullOrEmpty(ms))
@@ -5043,6 +5050,36 @@ namespace TacSim.Core
                 ArenaStage.LiveLobbySlotSummary = string.Empty;
             }
             Hud.Overlays?.RefreshLobbySelectionHighlights();
+        }
+
+        private void ObserveShipSimDebrief(TacSimShipSimDebrief debrief)
+        {
+            if (debrief == null || ArenaStage == null) return;
+            ArenaStage.LastShipSimDebrief = debrief;
+            if (debrief.MatchId > 0UL && debrief.MatchId != _lastCelebratedSimDebriefMatchId)
+            {
+                _lastCelebratedSimDebriefMatchId = debrief.MatchId;
+                string safeTitle = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(debrief.DrillTitle) ? debrief.DrillId : debrief.DrillTitle);
+                if (debrief.IsNewPb)
+                {
+                    Audio?.PlayMarketChime();
+                    string rankTag = debrief.Rank > 0 ? $"#{debrief.Rank} · " : string.Empty;
+                    string deltaTag = debrief.PreviousBestScore > 0 && debrief.Score > debrief.PreviousBestScore
+                        ? $" (+{debrief.Score - debrief.PreviousBestScore})"
+                        : string.Empty;
+                    Hud?.FloatingCallouts?.ShowMilestoneBanner(
+                        $"★ NEW SIM PERSONAL BEST: {safeTitle.ToUpperInvariant()} — {rankTag}{debrief.Score} PTS{deltaTag}",
+                        new Color(1f, 0.84f, 0.28f, 1f),
+                        4.0f);
+                }
+                else
+                {
+                    Hud?.FloatingCallouts?.ShowCallout(
+                        $"SIM DRILL COMPLETE: {safeTitle.ToUpperInvariant()} — {debrief.Score} PTS ({debrief.AccuracyPct}% ACC)",
+                        new Color(0.45f, 0.90f, 1.0f, 1f),
+                        3.0f);
+                }
+            }
         }
 
         public static bool IsLimboStartRoom(MushRoomView rv)

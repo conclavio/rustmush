@@ -378,6 +378,25 @@ struct SimulatorTournamentDrillInfo {
 }
 
 #[derive(Clone, Debug, Default)]
+struct SimulatorDebriefInfo {
+    drill_id: String,
+    drill_title: String,
+    outcome: String,
+    score: u64,
+    elapsed_ms: u64,
+    kills: u64,
+    hits: u64,
+    shots: u64,
+    integrity_pct: u64,
+    rank: Option<u64>,
+    is_new_pb: bool,
+    previous_best_score: Option<u64>,
+    digest: String,
+    relay_delay_s: u64,
+    next_drill_id: String,
+}
+
+#[derive(Clone, Debug, Default)]
 struct SimulatorState {
     is_ship_sim: bool,
     rig_name: Option<String>,
@@ -392,6 +411,7 @@ struct SimulatorState {
     my_unit: Option<String>,
     slots: Vec<SimulatorSlotInfo>,
     tournaments: Vec<SimulatorTournamentDrillInfo>,
+    last_debrief: Option<SimulatorDebriefInfo>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -3148,6 +3168,66 @@ impl PortWalkState {
                     my_unit: sim_obj.get("my_unit").and_then(Value::as_str).map(sanitize),
                     slots,
                     tournaments,
+                    last_debrief: sim_obj
+                        .get("last_debrief")
+                        .and_then(Value::as_object)
+                        .and_then(|d| {
+                            let drill_id = d
+                                .get("drill_id")
+                                .and_then(Value::as_str)
+                                .map(sanitize)
+                                .unwrap_or_default();
+                            if drill_id.is_empty() {
+                                return None;
+                            }
+                            Some(SimulatorDebriefInfo {
+                                drill_title: d
+                                    .get("drill_title")
+                                    .and_then(Value::as_str)
+                                    .map(sanitize)
+                                    .unwrap_or_else(|| drill_id.clone()),
+                                drill_id,
+                                outcome: d
+                                    .get("outcome")
+                                    .and_then(Value::as_str)
+                                    .map(sanitize)
+                                    .unwrap_or_else(|| "done".to_string()),
+                                score: d.get("score").and_then(Value::as_u64).unwrap_or(0),
+                                elapsed_ms: d
+                                    .get("elapsed_ms")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0),
+                                kills: d.get("kills").and_then(Value::as_u64).unwrap_or(0),
+                                hits: d.get("hits").and_then(Value::as_u64).unwrap_or(0),
+                                shots: d.get("shots").and_then(Value::as_u64).unwrap_or(0),
+                                integrity_pct: d
+                                    .get("integrity_pct")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0),
+                                rank: d.get("rank").and_then(Value::as_u64),
+                                is_new_pb: d
+                                    .get("is_new_pb")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false),
+                                previous_best_score: d
+                                    .get("previous_best_score")
+                                    .and_then(Value::as_u64),
+                                digest: d
+                                    .get("digest")
+                                    .and_then(Value::as_str)
+                                    .map(sanitize)
+                                    .unwrap_or_default(),
+                                relay_delay_s: d
+                                    .get("relay_delay_s")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0),
+                                next_drill_id: d
+                                    .get("next_drill_id")
+                                    .and_then(Value::as_str)
+                                    .map(sanitize)
+                                    .unwrap_or_default(),
+                            })
+                        }),
                 });
             }
         }
@@ -5414,6 +5494,34 @@ impl PortWalkState {
                     if count > 0 {
                         let span = count + 1;
                         self.sim_tour_filter = (self.sim_tour_filter + 1) % span;
+                    }
+                }
+                Key::Char('r' | 'R') => {
+                    if let Some(drill_id) = self
+                        .simulator
+                        .as_ref()
+                        .and_then(|s| s.last_debrief.as_ref())
+                        .map(|d| d.drill_id.clone())
+                        .filter(|id| !id.is_empty())
+                    {
+                        let cmd = format!("SIM DRILL {drill_id}");
+                        self.push_drawer_log(format!("[SIM] Re-fly {drill_id} ({cmd})"));
+                        out.commands.push(cmd);
+                        self.close_drawer();
+                    }
+                }
+                Key::Char('n' | 'N') => {
+                    if let Some(next_id) = self
+                        .simulator
+                        .as_ref()
+                        .and_then(|s| s.last_debrief.as_ref())
+                        .map(|d| d.next_drill_id.clone())
+                        .filter(|id| !id.is_empty())
+                    {
+                        let cmd = format!("SIM DRILL {next_id}");
+                        self.push_drawer_log(format!("[SIM] Next drill {next_id} ({cmd})"));
+                        out.commands.push(cmd);
+                        self.close_drawer();
                     }
                 }
                 Key::Enter => {
@@ -7810,6 +7918,62 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(relay, inner_w),
                         Style::default().fg(Color::DarkGray),
+                    )));
+                }
+                if let Some(ref sim) = self.simulator
+                    && let Some(ref deb) = sim.last_debrief
+                {
+                    let total_s = deb.elapsed_ms / 1000;
+                    let acc = deb
+                        .hits
+                        .saturating_mul(100)
+                        .checked_div(deb.shots)
+                        .map_or(0, |v| v.min(100));
+                    let lag = if deb.relay_delay_s > 0 {
+                        format!("+{}s", deb.relay_delay_s)
+                    } else {
+                        "LAN".to_string()
+                    };
+                    let head = if deb.is_new_pb {
+                        let rk = deb.rank.map_or_else(String::new, |r| format!(" #{r}"));
+                        let delta = deb
+                            .previous_best_score
+                            .filter(|&prev| deb.score > prev)
+                            .map_or_else(String::new, |prev| format!(" (+{})", deb.score - prev));
+                        format!("* NEW PB{rk}{delta} — {}", deb.drill_title)
+                    } else {
+                        format!(
+                            "Last Drill ({}) — {}",
+                            deb.outcome.to_ascii_uppercase(),
+                            deb.drill_title
+                        )
+                    };
+                    let next_hint = if deb.next_drill_id.is_empty() {
+                        "[r:re-fly]".to_string()
+                    } else {
+                        format!("[r:re-fly | n:next {}]", deb.next_drill_id)
+                    };
+                    let deb_line = format!(
+                        "{head}: {} pts · {:02}:{:02} · {}k {}/{} ({acc}%) {}% hull · {} ({lag}) {next_hint}",
+                        deb.score,
+                        total_s / 60,
+                        total_s % 60,
+                        deb.kills,
+                        deb.hits,
+                        deb.shots,
+                        deb.integrity_pct,
+                        deb.digest,
+                    );
+                    let deb_style = if deb.is_new_pb {
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(Color::Green)
+                    };
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(&deb_line, inner_w),
+                        deb_style,
                     )));
                 }
                 if let Some(ref sim) = self.simulator
@@ -15464,5 +15628,70 @@ mod tests {
                 .any(|i| i.action == InteractAction::Command("passage")),
             "Bridge must expose Engineering Sim Bay descent shortcut"
         );
+    }
+
+    #[test]
+    fn wave200_sim_debrief_decodes_renders_pb_and_triggers_refly_and_next_drill_hotkeys() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": true,
+                    "rig_name": "Stickney Commercial Defense Rig",
+                    "hull_name": "Phoenix",
+                    "max_pods": 2,
+                    "max_ai_per_side": 3,
+                    "relay_delay_s": 222,
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [],
+                    "last_debrief": {
+                        "match_id": 9001,
+                        "drill_id": "gunnery",
+                        "drill_title": "Belt Gunnery Qualification",
+                        "outcome": "win",
+                        "score": 10950,
+                        "elapsed_ms": 62000,
+                        "kills": 3,
+                        "hits": 9,
+                        "shots": 10,
+                        "integrity_pct": 96,
+                        "rank": 1,
+                        "is_new_pb": true,
+                        "previous_best_score": 10400,
+                        "digest": "abcdef012345",
+                        "relay_delay_s": 222,
+                        "next_drill_id": "gauntlet",
+                        "next_drill_title": "Scout Screen Skirmish"
+                    }
+                }
+            }),
+            now,
+        );
+        let deb = st
+            .simulator
+            .as_ref()
+            .and_then(|s| s.last_debrief.as_ref())
+            .expect("last_debrief decoded");
+        assert!(deb.is_new_pb);
+        assert_eq!(deb.score, 10950);
+        assert_eq!(deb.previous_best_score, Some(10400));
+        assert_eq!(deb.next_drill_id, "gauntlet");
+
+        // Open Sim drawer -> `r` launches Re-fly drill and closes drawer
+        let mut queries = Vec::new();
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        let refly = st.handle_key(Key::Char('r'), false, false, &[], now);
+        assert_eq!(refly.commands, vec!["SIM DRILL gunnery"]);
+        assert_eq!(st.drawer, None);
+
+        // Re-open Sim drawer -> `n` launches Next Drill and closes drawer
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        let next = st.handle_key(Key::Char('n'), false, false, &[], now);
+        assert_eq!(next.commands, vec!["SIM DRILL gauntlet"]);
+        assert_eq!(st.drawer, None);
     }
 }
