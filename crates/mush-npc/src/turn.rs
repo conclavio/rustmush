@@ -238,6 +238,16 @@ fn look_at(snap: &TurnSnapshot, target: &str) -> (String, bool) {
             return (d, false);
         }
     }
+    for c in &snap.scene.colleagues {
+        if c.name.eq_ignore_ascii_case(t) {
+            let d = if c.role.is_empty() {
+                format!("{} is here.", c.name)
+            } else {
+                format!("{}: {}", c.name, c.role)
+            };
+            return (d, false);
+        }
+    }
     (format!("You don't see \"{t}\" here."), true)
 }
 
@@ -355,6 +365,7 @@ mod tests {
                 room_name: "Office".into(),
                 room_desc: String::new(),
                 present: Vec::new(),
+                colleagues: Vec::new(),
                 time: "evening".into(),
                 weather: None,
                 exits: Vec::new(),
@@ -372,6 +383,7 @@ mod tests {
             interfaces: Vec::new(),
             command_guidance: Vec::new(),
             role_context: String::new(),
+            handoff_depth: 0,
         }
     }
 

@@ -41,12 +41,13 @@ use crate::memory::{
     record_key,
 };
 use crate::profile::{AgentProfile, NS, NpcTier, PROFILE_ATTR, SUMMARY_ATTR, THINKING_FEED};
-use crate::runtime::NpcHostState;
+use crate::runtime::{ActiveNpcHandoff, NpcHostState};
 use crate::snapshot::{
-    AgentGrounding, AppliedAction, MAX_PRESENT_DESCRIPTION_BYTES, MAX_SCENE_DESCRIPTION_BYTES,
-    MAX_SCENE_EXITS, MAX_SCENE_PRESENT, MAX_SCENE_TIME_BYTES, MAX_SCENE_WEATHER_BYTES,
-    MAX_SNAPSHOT_NAME_BYTES, NoGrounding, PresentPlayer, RecalledMemory, SceneView, StimulusLine,
-    TurnKind, TurnOutcome, TurnSnapshot, validate_agent_capability_profile,
+    AgentGrounding, AppliedAction, MAX_COLLEAGUE_ROLE_BYTES, MAX_PRESENT_DESCRIPTION_BYTES,
+    MAX_SCENE_COLLEAGUES, MAX_SCENE_DESCRIPTION_BYTES, MAX_SCENE_EXITS, MAX_SCENE_PRESENT,
+    MAX_SCENE_TIME_BYTES, MAX_SCENE_WEATHER_BYTES, MAX_SNAPSHOT_NAME_BYTES, NoGrounding,
+    PresentColleague, PresentPlayer, RecalledMemory, SceneView, StimulusLine, TurnKind,
+    TurnOutcome, TurnSnapshot, validate_agent_capability_profile,
 };
 use crate::stimulus::{SpeechKind, Stimulus};
 
@@ -524,14 +525,90 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
     let speaker = display_name(ctx.w, who);
     let line = format_speech(&speaker, kind, text);
     let sk = speech_kind(kind);
-    // Loop-breaker (cost control): an NPC's own speech (re-emitted as a `Said`
-    // event by `say_as_npc`) is recorded into other NPCs' memory buffers for
-    // context, but it must **never wake** another NPC — otherwise two enabled
-    // NPCs sharing a room ping-pong LLM turns forever while a single idle player
-    // is merely present. Every NPC turn stays player-driven: only player-sourced
-    // speech enqueues a waking stimulus.
     let speaker_is_npc = ctx.w.get(who).is_some_and(|o| o.kind == ObjKind::Npc);
     let targets = npcs_in(ctx.w, room);
+
+    if speaker_is_npc {
+        // Loop-breaker (cost control + bounded 1-hop handoff):
+        // Ordinary NPC speech is recorded into other NPCs' memory buffers for
+        // context and NEVER wakes another NPC. The sole exception is an
+        // explicitly armed depth-0 colleague handoff (`active_npc_handoff`),
+        // which can wake AT MOST ONE explicitly addressed enabled colleague at
+        // depth 1 on behalf of a live player in the same room. Depth-1 turns
+        // never arm `active_npc_handoff`, so NPC↔NPC feedback loops remain
+        // mechanically impossible.
+        let active_handoff = ctx
+            .state::<NpcHostState>()
+            .and_then(|h| h.active_npc_handoff)
+            .filter(|handoff| handoff.speaker == who && handoff.room == room);
+        let mut handoff_recipient: Option<(usize, ObjId)> = None;
+
+        for npc in targets {
+            if npc == who || !ctx.can_perceive(npc, who) {
+                continue;
+            }
+            let Some(profile) = read_profile(ctx.w, npc) else {
+                continue;
+            };
+            if !profile.enabled {
+                continue;
+            }
+            record_event(
+                ctx,
+                npc,
+                &line,
+                MemoryContext {
+                    speaker: Some(who),
+                    room: Some(room),
+                    kind: MemoryKind::Speech,
+                    ..MemoryContext::default()
+                },
+            );
+            if let Some(handoff) = active_handoff
+                && !ctx.w.in_exclusive_scene(npc)
+                && ctx.can_perceive(who, npc)
+                && ctx.can_perceive(npc, handoff.for_player)
+                && let Some(pos) = address_position_in_room(ctx.w, room, npc, text)
+            {
+                let better = handoff_recipient
+                    .is_none_or(|(best_pos, best_id)| (pos, npc.0) < (best_pos, best_id.0));
+                if better {
+                    handoff_recipient = Some((pos, npc));
+                }
+            }
+        }
+
+        if let (Some(handoff), Some((_, target))) = (active_handoff, handoff_recipient)
+            && is_connected_player(ctx.w, handoff.for_player)
+            && ctx.w.get(handoff.for_player).is_some_and(|o| {
+                o.location == Some(room) && !o.flags.intersects(Flags::DARK | Flags::GOING)
+            })
+            && let Some(h) = ctx.state_mut::<NpcHostState>()
+        {
+            // Consume the handoff window so at most one colleague can wake per
+            // depth-0 turn, transfer conversational focus for the player to the
+            // specialist colleague, and enqueue the depth-1 referral.
+            h.active_npc_handoff = None;
+            h.runtime_mut(who).clear_conversation(handoff.for_player);
+            h.runtime_mut(target)
+                .note_conversation(handoff.for_player, room, now);
+            h.enqueue(
+                target,
+                Stimulus::NpcHandoff {
+                    from_npc: who,
+                    for_player: handoff.for_player,
+                    text: text.to_string(),
+                    kind: sk,
+                },
+                now,
+            );
+        }
+        return;
+    }
+
+    // First pass: evaluate which perceivable enabled NPCs in this room are
+    // directly addressed or continuing an active conversation with `who`.
+    let mut evaluated: Vec<(ObjId, bool, bool, bool)> = Vec::new();
     for npc in targets {
         if npc == who {
             continue;
@@ -549,8 +626,58 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
         if !profile.enabled {
             continue;
         }
-        if speaker_is_npc {
-            // Context only — no wake.
+        let addresses_self = addresses_in_room(ctx.w, room, npc, text);
+        // A short follow-up belongs to the ongoing exchange unless the player
+        // explicitly addresses someone else. Merely referring to another person
+        // later in the sentence does not end the conversation.
+        let addresses_other = !addresses_self
+            && ctx.w.contents_of(room).iter().copied().any(|other| {
+                other != npc
+                    && other != who
+                    && ctx.w.get(other).is_some_and(|o| {
+                        matches!(o.kind, ObjKind::Npc | ObjKind::Player)
+                            && !o.flags.intersects(Flags::DARK | Flags::GOING)
+                    })
+                    && addresses_in_room(ctx.w, room, other, text)
+                    && ctx.can_perceive(npc, other)
+            });
+        let continuing = ctx
+            .state::<NpcHostState>()
+            .and_then(|h| h.runtime(npc))
+            .and_then(|rt| rt.focus_for(room, now))
+            == Some(who);
+        let directed = addresses_self
+            || (!addresses_other && (mentions_in_room(ctx.w, room, npc, text) || continuing));
+        let owns_reply = directed && !ctx.w.in_exclusive_scene(npc);
+        evaluated.push((npc, addresses_other, directed, owns_reply));
+    }
+
+    let short = crate::action::sanitize_line(text, INTEL_DETAIL_CAP);
+    let intel_detail = format!("said: {short}");
+
+    // Second pass: update focus, file informant intel, and enqueue stimuli.
+    // When another active perceivable NPC in the room is directly spoken to
+    // (`owns_reply`), unaddressed bystander NPCs still remember the line for
+    // room context and file any watched intel, but do NOT wake up to chime in.
+    for &(npc, addresses_other, directed, _) in &evaluated {
+        if let Some(h) = ctx.state_mut::<NpcHostState>() {
+            let rt = h.runtime_mut(npc);
+            if directed {
+                rt.note_conversation(who, room, now);
+            } else if addresses_other {
+                rt.clear_conversation(who);
+            }
+        }
+        // Informant loop (M12): the NPC perceived `who` (the can_perceive gate
+        // above passed), so it may file — gated further by the willingness /
+        // watch / notability rules inside `file_intel`.
+        file_intel(ctx, npc, who, IntelKind::Spoke, &intel_detail);
+
+        let other_npc_owns_reply = !directed
+            && evaluated.iter().any(|&(other, _, _, other_owns)| {
+                other != npc && other_owns && ctx.can_perceive(npc, other)
+            });
+        if other_npc_owns_reply {
             record_event(
                 ctx,
                 npc,
@@ -564,33 +691,6 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
             );
             continue;
         }
-        // A short follow-up belongs to the ongoing exchange unless the player
-        // explicitly addresses someone else. Merely referring to another person
-        // later in the sentence does not end the conversation.
-        let addresses_other = ctx.w.contents_of(room).iter().copied().any(|other| {
-            other != npc
-                && other != who
-                && ctx.w.get(other).is_some_and(|o| {
-                    matches!(o.kind, ObjKind::Npc | ObjKind::Player)
-                        && !o.flags.intersects(Flags::DARK | Flags::GOING)
-                })
-                && addresses(ctx.w, other, text)
-                && ctx.can_perceive(npc, other)
-        });
-        let continuing = ctx
-            .state::<NpcHostState>()
-            .and_then(|h| h.runtime(npc))
-            .and_then(|rt| rt.focus_for(room, now))
-            == Some(who);
-        let directed = !addresses_other && (mentions(ctx.w, npc, text) || continuing);
-        if let Some(h) = ctx.state_mut::<NpcHostState>() {
-            let rt = h.runtime_mut(npc);
-            if directed {
-                rt.note_conversation(who, room, now);
-            } else if addresses_other {
-                rt.clear_conversation(who);
-            }
-        }
         let stim = if directed {
             Stimulus::SpokenTo {
                 by: who,
@@ -603,11 +703,6 @@ fn on_said(ctx: &mut Ctx<'_>, who: ObjId, room: ObjId, kind: NarrativeKind, text
                 text: text.to_string(),
             }
         };
-        // Informant loop (M12): the NPC perceived `who` (the can_perceive gate
-        // above passed), so it may file — gated further by the willingness /
-        // watch / notability rules inside `file_intel`.
-        let short = crate::action::sanitize_line(text, INTEL_DETAIL_CAP);
-        file_intel(ctx, npc, who, IntelKind::Spoke, &format!("said: {short}"));
         remember_and_enqueue(ctx, npc, stim, &line, now);
     }
 }
@@ -624,17 +719,18 @@ fn on_moved(ctx: &mut Ctx<'_>, who: ObjId, from: Option<ObjId>, to: ObjId) {
     }
     let now = now_ms(ctx.w);
     let name = display_name(ctx.w, who);
-    // Arrival in `to`.
+    // Arrival in `to`: record in memory and file informant intel, but never
+    // wake an idle NPC just because a player walked into the room.
     for npc in npcs_in(ctx.w, to) {
         if npc == who || !enabled_npc(ctx.w, npc) {
             continue;
         }
-        // M11: an unseen (Obfuscated) arrival triggers no stimulus.
+        // M11: an unseen (Obfuscated) arrival triggers no memory or intel.
         if !ctx.can_perceive(npc, who) {
             continue;
         }
         file_intel(ctx, npc, who, IntelKind::Arrived, "arrived");
-        remember_and_enqueue(
+        remember_presence(
             ctx,
             npc,
             Stimulus::PlayerArrived { who },
@@ -642,7 +738,8 @@ fn on_moved(ctx: &mut Ctx<'_>, who: ObjId, from: Option<ObjId>, to: ObjId) {
             now,
         );
     }
-    // Departure from `from`.
+    // Departure from `from`: clear focus, record in memory, and file intel
+    // without waking an idle NPC.
     if let Some(from) = from {
         for npc in npcs_in(ctx.w, from) {
             if npc == who || !enabled_npc(ctx.w, npc) {
@@ -652,7 +749,7 @@ fn on_moved(ctx: &mut Ctx<'_>, who: ObjId, from: Option<ObjId>, to: ObjId) {
                 continue;
             }
             file_intel(ctx, npc, who, IntelKind::Departed, "left");
-            remember_and_enqueue(
+            remember_presence(
                 ctx,
                 npc,
                 Stimulus::PlayerLeft { who },
@@ -701,7 +798,7 @@ fn on_presence(ctx: &mut Ctx<'_>, who: ObjId, connected: bool) {
             continue;
         }
         file_intel(ctx, npc, who, kind, detail);
-        remember_and_enqueue(ctx, npc, stim_line(who), &format!("{name} {verb}."), now);
+        remember_presence(ctx, npc, stim_line(who), &format!("{name} {verb}."), now);
     }
 }
 
@@ -951,7 +1048,9 @@ fn remember_and_enqueue(ctx: &mut Ctx<'_>, npc: ObjId, stim: Stimulus, line: &st
         );
     }
     let kind = match &stim {
-        Stimulus::SpokenTo { .. } | Stimulus::StaffPoke { .. } => MemoryKind::DirectedSpeech,
+        Stimulus::SpokenTo { .. } | Stimulus::NpcHandoff { .. } | Stimulus::StaffPoke { .. } => {
+            MemoryKind::DirectedSpeech
+        }
         Stimulus::HeardInRoom { .. } => MemoryKind::Speech,
         Stimulus::GameEvent { .. } => MemoryKind::Outcome,
         _ => MemoryKind::Ambient,
@@ -972,6 +1071,33 @@ fn remember_and_enqueue(ctx: &mut Ctx<'_>, npc: ObjId, stim: Stimulus, line: &st
             h.runtime_mut(npc).clear_conversation(*who);
         }
         h.enqueue(npc, stim, now);
+    }
+}
+
+/// Record an arrival or departure into the NPC's memory (and clear conversation
+/// focus on departure) without waking an idle NPC. If the NPC already has a
+/// non-empty waking mailbox (for instance, a player spoke within the same
+/// coalescing window), attach the presence event as passive batch context.
+fn remember_presence(ctx: &mut Ctx<'_>, npc: ObjId, stim: Stimulus, line: &str, now: i64) {
+    let room = ctx.w.get(npc).and_then(|o| o.location);
+    record_event(
+        ctx,
+        npc,
+        line,
+        MemoryContext {
+            speaker: stim.subject(),
+            room,
+            addressee: None,
+            kind: MemoryKind::Ambient,
+        },
+    );
+    if let Some(h) = ctx.state_mut::<NpcHostState>() {
+        if let Stimulus::PlayerLeft { who } = &stim {
+            h.runtime_mut(npc).clear_conversation(*who);
+        }
+        if h.runtime(npc).is_some_and(|rt| !rt.mailbox.is_empty()) {
+            h.enqueue(npc, stim, now);
+        }
     }
 }
 
@@ -1637,6 +1763,29 @@ impl NpcTick {
         let interface_asker = (!profile.interfaces.is_empty())
             .then(|| strict_interface_asker(&batch))
             .flatten();
+        let handoff_for_player = batch.iter().rev().find_map(|stim| match stim {
+            Stimulus::NpcHandoff { for_player, .. } => Some(*for_player),
+            _ => None,
+        });
+        let (handoff_depth, handoff_origin) = if let Some(player) = handoff_for_player {
+            (1_u8, Some(player))
+        } else {
+            let player = batch
+                .iter()
+                .rev()
+                .find_map(|stim| match stim {
+                    Stimulus::SpokenTo { by, .. } => Some(*by),
+                    _ => None,
+                })
+                .or_else(|| {
+                    batch.iter().rev().find_map(|stim| match stim {
+                        Stimulus::HeardInRoom { by, .. } => Some(*by),
+                        _ => None,
+                    })
+                })
+                .filter(|&id| is_connected_player(ctx.w, id));
+            (0_u8, player)
+        };
         let snap = build_dialogue_snapshot(
             ctx,
             self.grounding.as_ref(),
@@ -1652,6 +1801,7 @@ impl NpcTick {
         if let Some(h) = ctx.state_mut::<NpcHostState>() {
             h.capture_memory_references(npc, correlation, &snap.recalled);
             h.capture_interface_asker(npc, correlation, interface_asker);
+            h.capture_handoff(npc, correlation, handoff_depth, handoff_origin);
             h.note_decision_context(npc, correlation, snap.knowledge.len(), snap.recalled.len());
         }
         if defer_turn(ctx, npc, correlation, &snap) {
@@ -1712,6 +1862,9 @@ impl AsyncCompletion for NpcCompletion {
         let captured_interface_asker = ctx
             .state::<NpcHostState>()
             .and_then(|h| h.interface_asker_for(npc, correlation));
+        let captured_handoff = ctx
+            .state::<NpcHostState>()
+            .and_then(|h| h.handoff_for(npc, correlation));
         let was_fold = ctx
             .state::<NpcHostState>()
             .and_then(|h| h.runtime(npc))
@@ -1853,6 +2006,15 @@ impl AsyncCompletion for NpcCompletion {
                     Some(_) => None,
                     None => asker,
                 };
+                // Only a depth-0 player-driven turn carries a single-hop
+                // colleague handoff budget; depth-1 handoff turns (and idle or
+                // unprompted completions) can never wake another NPC.
+                let mut handoff_budget = match captured_handoff {
+                    Some((0, Some(player))) => Some(player),
+                    _ => None,
+                };
+                let reply_target =
+                    asker.or_else(|| captured_handoff.and_then(|(_, player)| player));
                 for aa in actions {
                     if let NpcAction::Remember {
                         evidence, replaces, ..
@@ -1879,8 +2041,9 @@ impl AsyncCompletion for NpcCompletion {
                         room,
                         &aa,
                         correlation,
-                        asker,
+                        reply_target,
                         interface_asker,
+                        &mut handoff_budget,
                     );
                 }
             }
@@ -1926,10 +2089,27 @@ fn apply_action(
     correlation: u64,
     asker: Option<ObjId>,
     interface_asker: Option<ObjId>,
+    handoff_budget: &mut Option<ObjId>,
 ) {
     match &aa.action {
-        NpcAction::Say { text } => say_as_npc_to(ctx, npc, room, NarrativeKind::Say, text, asker),
-        NpcAction::Pose { text } => say_as_npc_to(ctx, npc, room, NarrativeKind::Pose, text, asker),
+        NpcAction::Say { text } => say_as_npc_with_handoff(
+            ctx,
+            npc,
+            room,
+            NarrativeKind::Say,
+            text,
+            asker,
+            Some(handoff_budget),
+        ),
+        NpcAction::Pose { text } => say_as_npc_with_handoff(
+            ctx,
+            npc,
+            room,
+            NarrativeKind::Pose,
+            text,
+            asker,
+            Some(handoff_budget),
+        ),
         NpcAction::Move { exit } => {
             // Re-validated exactly like a player's move: a locked / vanished
             // exit simply fails.
@@ -3685,7 +3865,7 @@ fn strict_interface_asker(batch: &[Stimulus]) -> Option<ObjId> {
                 Some(prev) if prev == *by => {}
                 Some(_) => return None,
             },
-            Stimulus::StaffPoke { .. } => return None,
+            Stimulus::StaffPoke { .. } | Stimulus::NpcHandoff { .. } => return None,
             Stimulus::PlayerArrived { .. }
             | Stimulus::PlayerLeft { .. }
             | Stimulus::AmbientTimer
@@ -3757,9 +3937,9 @@ fn build_dialogue_snapshot(
     let cue = batch
         .iter()
         .filter_map(|stim| match stim {
-            Stimulus::SpokenTo { text, .. } | Stimulus::HeardInRoom { text, .. } => {
-                Some(text.as_str())
-            }
+            Stimulus::SpokenTo { text, .. }
+            | Stimulus::HeardInRoom { text, .. }
+            | Stimulus::NpcHandoff { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect::<Vec<_>>()
@@ -3786,16 +3966,22 @@ fn build_dialogue_snapshot(
         .join(" ");
     let (summary, transcript, recalled) = memory_context(ctx, npc, &prioritized_present, &cue);
     let stimuli = batch.iter().map(|s| render_line(ctx.w, s)).collect();
-    // Attribution (P2-CORE-8): never derive `actor` from `StaffPoke` or
-    // undirected `HeardInRoom`. For NPCs fronting interfaces, require a single
-    // unambiguous `SpokenTo` speaker (`strict_interface_asker`) and withhold
-    // interface tools whenever no unambiguous asker exists.
+    // Attribution (P2-CORE-8): never derive `actor` from `StaffPoke`,
+    // `NpcHandoff`, or undirected `HeardInRoom`. For NPCs fronting interfaces,
+    // require a single unambiguous `SpokenTo` speaker (`strict_interface_asker`)
+    // and withhold interface tools whenever no unambiguous asker exists.
     let interface_asker = strict_interface_asker(batch);
+    let handoff_player = batch.iter().rev().find_map(|stim| match stim {
+        Stimulus::NpcHandoff { for_player, .. } => Some(*for_player),
+        _ => None,
+    });
+    let handoff_depth = u8::from(handoff_player.is_some());
     let actor = if !profile.interfaces.is_empty() {
         interface_asker
     } else {
         batch.iter().rev().find_map(|stim| match stim {
             Stimulus::SpokenTo { by, .. } => Some(*by),
+            Stimulus::NpcHandoff { for_player, .. } => Some(*for_player),
             _ => None,
         })
     };
@@ -3816,8 +4002,12 @@ fn build_dialogue_snapshot(
     {
         guidance_profile.command_refs.push("+standing".into());
     }
-    let command_guidance =
-        crate::interface::command_guidance_for(ctx.reg, ctx.w, &guidance_profile, actor);
+    let command_guidance = crate::interface::command_guidance_for(
+        ctx.reg,
+        ctx.w,
+        &guidance_profile,
+        actor.or(handoff_player),
+    );
 
     // World / semantic knowledge: per-NPC lore UNION resolved shared-pool
     // entries, filtered to Public — Guarded and Secret text never enters the
@@ -3844,6 +4034,7 @@ fn build_dialogue_snapshot(
         interfaces,
         command_guidance,
         role_context: crate::interface::role_context_for(ctx.reg, ctx.w, profile, npc),
+        handoff_depth,
     }
 }
 
@@ -3922,6 +4113,7 @@ fn build_summarize_snapshot(
         interfaces: Vec::new(),
         command_guidance: Vec::new(),
         role_context: String::new(),
+        handoff_depth: 0,
     }
 }
 
@@ -3939,6 +4131,23 @@ fn build_scene(ctx: &Ctx<'_>, npc: ObjId, room: ObjId, present: &[ObjId]) -> Sce
         .filter(|&p| p != npc && !is_dark(ctx.w, p) && !is_going(ctx.w, p))
         .take(MAX_SCENE_PRESENT)
         .map(|p| present_player(ctx, npc, p))
+        .collect();
+    let mut colleague_ids: Vec<ObjId> = npcs_in(ctx.w, room)
+        .into_iter()
+        .filter(|&other| {
+            other != npc
+                && !is_dark(ctx.w, other)
+                && !is_going(ctx.w, other)
+                && enabled_npc(ctx.w, other)
+                && !ctx.w.in_exclusive_scene(other)
+                && ctx.can_perceive(npc, other)
+        })
+        .collect();
+    colleague_ids.sort_by_key(|id| id.0);
+    let colleagues = colleague_ids
+        .into_iter()
+        .take(MAX_SCENE_COLLEAGUES)
+        .map(|other| present_colleague(ctx.w, other))
         .collect();
     let exits = ctx
         .w
@@ -3958,9 +4167,33 @@ fn build_scene(ctx: &Ctx<'_>, npc: ObjId, room: ObjId, present: &[ObjId]) -> Sce
         room_name,
         room_desc,
         present,
+        colleagues,
         time: bounded_text(ctx.ic_datetime(), MAX_SCENE_TIME_BYTES),
         weather,
         exits,
+    }
+}
+
+/// Public name + concise role summary for another enabled NPC in the room
+/// (public profile/description fields only — never guarded or secret lore).
+fn present_colleague(w: &World, other: ObjId) -> PresentColleague {
+    let role_raw = read_profile(w, other)
+        .and_then(|profile| {
+            let bg = profile.background.trim();
+            if !bg.is_empty() {
+                return Some(bg.to_string());
+            }
+            if let Some(short) = attr_text(w, other, "short_desc") {
+                return Some(short);
+            }
+            let persona = profile.persona.trim();
+            (!persona.is_empty()).then(|| persona.to_string())
+        })
+        .or_else(|| attr_text(w, other, "short_desc"))
+        .unwrap_or_default();
+    PresentColleague {
+        name: bounded_text(display_name(w, other), MAX_SNAPSHOT_NAME_BYTES),
+        role: bounded_text(role_raw, MAX_COLLEAGUE_ROLE_BYTES),
     }
 }
 
@@ -4096,42 +4329,64 @@ fn render_line(w: &World, s: &Stimulus) -> StimulusLine {
             text: text.clone(),
             directed: true,
             tag: speech_tag(*kind).to_string(),
+            handoff_for: None,
         },
         Stimulus::HeardInRoom { by, text } => StimulusLine {
             who: bounded_text(display_name(w, *by), MAX_SNAPSHOT_NAME_BYTES),
             text: text.clone(),
             directed: false,
             tag: "say".to_string(),
+            handoff_for: None,
+        },
+        Stimulus::NpcHandoff {
+            from_npc,
+            for_player,
+            text,
+            ..
+        } => StimulusLine {
+            who: bounded_text(display_name(w, *from_npc), MAX_SNAPSHOT_NAME_BYTES),
+            text: text.clone(),
+            directed: true,
+            tag: "handoff".to_string(),
+            handoff_for: Some(bounded_text(
+                display_name(w, *for_player),
+                MAX_SNAPSHOT_NAME_BYTES,
+            )),
         },
         Stimulus::PlayerArrived { who } => StimulusLine {
             who: bounded_text(display_name(w, *who), MAX_SNAPSHOT_NAME_BYTES),
             text: String::new(),
             directed: false,
             tag: "arrived".to_string(),
+            handoff_for: None,
         },
         Stimulus::PlayerLeft { who } => StimulusLine {
             who: bounded_text(display_name(w, *who), MAX_SNAPSHOT_NAME_BYTES),
             text: String::new(),
             directed: false,
             tag: "left".to_string(),
+            handoff_for: None,
         },
         Stimulus::AmbientTimer => StimulusLine {
             who: String::new(),
             text: String::new(),
             directed: false,
             tag: "ambient".to_string(),
+            handoff_for: None,
         },
         Stimulus::GameEvent { digest } => StimulusLine {
             who: String::new(),
             text: digest.clone(),
             directed: false,
             tag: "event".to_string(),
+            handoff_for: None,
         },
         Stimulus::StaffPoke { by, note } => StimulusLine {
             who: bounded_text(display_name(w, *by), MAX_SNAPSHOT_NAME_BYTES),
             text: note.clone(),
             directed: true,
             tag: "poke".to_string(),
+            handoff_for: None,
         },
     }
 }
@@ -4159,14 +4414,54 @@ fn say_as_npc_to(
     text: &str,
     addressee: Option<ObjId>,
 ) {
+    say_as_npc_with_handoff(ctx, npc, room, kind, text, addressee, None);
+}
+
+/// Emit NPC speech, optionally arming a transient single-hop colleague handoff
+/// window (`active_npc_handoff`) around `WorldEvent::Said` when `handoff_budget`
+/// holds a depth-0 origin player still present in `room`.
+fn say_as_npc_with_handoff(
+    ctx: &mut Ctx<'_>,
+    npc: ObjId,
+    room: ObjId,
+    kind: NarrativeKind,
+    text: &str,
+    addressee: Option<ObjId>,
+    handoff_budget: Option<&mut Option<ObjId>>,
+) {
     refresh_reply_focus(ctx, npc, room, addressee);
     emit_room(ctx, room, kind, npc, text);
+    let armed = handoff_budget
+        .as_deref()
+        .and_then(|budget| *budget)
+        .filter(|&for_player| {
+            is_connected_player(ctx.w, for_player)
+                && ctx.w.get(for_player).is_some_and(|o| {
+                    o.location == Some(room) && !o.flags.intersects(Flags::DARK | Flags::GOING)
+                })
+        });
+    if let Some(for_player) = armed
+        && let Some(h) = ctx.state_mut::<NpcHostState>()
+    {
+        h.active_npc_handoff = Some(ActiveNpcHandoff {
+            speaker: npc,
+            room,
+            for_player,
+        });
+    }
     ctx.emit_world_event(&WorldEvent::Said {
         who: npc,
         room,
         kind,
         text: text.to_string(),
     });
+    if let Some(h) = ctx.state_mut::<NpcHostState>() {
+        let consumed = armed.is_some() && h.active_npc_handoff.is_none();
+        h.active_npc_handoff = None;
+        if consumed && let Some(budget) = handoff_budget {
+            *budget = None;
+        }
+    }
     let name = display_name(ctx.w, npc);
     record_event(
         ctx,
@@ -4664,44 +4959,318 @@ fn npcs_in(w: &World, room: ObjId) -> Vec<ObjId> {
         .collect()
 }
 
-/// A leading name followed by a comma or colon is an explicit addressee.
-/// Unlike a name mentioned inside a question, this ends another conversation.
-fn addresses(w: &World, who: ObjId, text: &str) -> bool {
-    let Some(object) = w.get(who) else {
-        return false;
+/// Words too generic to act as standalone partial-name address tokens.
+const ADDRESS_PART_STOPWORDS: &[&str] = &[
+    "the", "a", "an", "of", "and", "dr", "mr", "ms", "mrs", "miss", "sir", "lady", "lord", "capt",
+    "captain", "chief", "officer", "clerk", "steward", "pilot", "doctor", "master", "old", "young",
+    "other",
+];
+
+/// Greeting/attention openers that unambiguously turn `<opener> <name> ...`
+/// into an explicit vocative even without a comma after `<name>`.
+const GREETING_OPENERS: &[&str] = &[
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "excuse me",
+    "pardon me",
+    "hello",
+    "hey",
+    "hi",
+    "yo",
+    "oi",
+];
+
+/// Conversational lead-ins that may precede `<name>,` / `<name>:` / `<name>!` /
+/// `<name>?` without requiring a comma before `<name>`, while NOT treating
+/// comma-less `<opener> <name> <verb>` as a vocative.
+const PUNCTUATED_OPENERS: &[&str] = &[
+    "morning", "evening", "listen", "please", "sorry", "well", "look", "say", "uh", "um",
+];
+
+/// Extract distinctive partial name tokens (given name, quoted nickname,
+/// surname, and hyphenated surname segments) from a display name.
+fn partial_name_tokens(full_name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push_unique = |tok: &str, min_chars: usize| {
+        let clean = tok
+            .trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
+            .to_lowercase();
+        if clean.chars().count() >= min_chars
+            && !ADDRESS_PART_STOPWORDS.contains(&clean.as_str())
+            && !out.contains(&clean)
+        {
+            out.push(clean);
+        }
     };
-    let lower = text.trim_start().to_lowercase();
-    std::iter::once(primary(&object.name))
-        .chain(object.aliases.iter().map(|a| a.as_str()))
-        .filter(|name| !name.is_empty())
-        .any(|name| {
-            lower
-                .strip_prefix(&name.to_lowercase())
-                .is_some_and(|rest| rest.trim_start().starts_with([',', ':']))
-        })
+
+    // Quoted nicknames inside a name, e.g. `Yusra "Ma" Petrossian` -> `ma`.
+    let mut chars = full_name.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if ch == '"' || ch == '\'' {
+            let start = idx + ch.len_utf8();
+            let mut end = None;
+            for (next_idx, next_ch) in chars.by_ref() {
+                if next_ch == ch {
+                    end = Some(next_idx);
+                    break;
+                }
+            }
+            if let Some(end) = end {
+                let nick = full_name[start..end].trim();
+                if !nick.contains(char::is_whitespace) {
+                    push_unique(nick, 2);
+                }
+            }
+        }
+    }
+
+    let words: Vec<&str> = full_name
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() >= 2 {
+        // First (given) name.
+        push_unique(words[0], 2);
+        // Last (surname) and hyphen-split surname segments.
+        if let Some(last) = words.last() {
+            push_unique(last, 3);
+            if last.contains('-') {
+                for seg in last.split('-') {
+                    push_unique(seg, 3);
+                }
+            }
+        }
+    }
+    out
 }
 
-/// Whether `text` mentions a full name or alias on word boundaries.
-fn mentions(w: &World, npc: ObjId, text: &str) -> bool {
-    let Some(o) = w.get(npc) else { return false };
+/// Exact name + aliases for `who`, plus partial name tokens (first name,
+/// surname, quoted nickname) that do not collide with any other visible living
+/// actor in `room`.
+fn address_candidates(w: &World, room: ObjId, who: ObjId) -> Vec<String> {
+    let Some(object) = w.get(who) else {
+        return Vec::new();
+    };
+    let mut candidates = Vec::new();
+    let mut push_cand = |raw: &str| {
+        let lower = raw.trim().to_lowercase();
+        if !lower.is_empty() && !candidates.contains(&lower) {
+            candidates.push(lower);
+        }
+    };
+    let primary_name = primary(&object.name);
+    push_cand(primary_name);
+    for alias in &object.aliases {
+        push_cand(alias);
+    }
+
+    let partials = partial_name_tokens(primary_name);
+    if partials.is_empty() {
+        return candidates;
+    }
+
+    // Collect every exact name, alias, and partial token claimed by any other
+    // visible actor in the room so partial matching stays unambiguous.
+    let mut other_tokens: Vec<String> = Vec::new();
+    for &other in w.contents_of(room) {
+        if other == who {
+            continue;
+        }
+        let Some(other_obj) = w.get(other) else {
+            continue;
+        };
+        if !matches!(other_obj.kind, ObjKind::Npc | ObjKind::Player)
+            || other_obj.flags.intersects(Flags::DARK | Flags::GOING)
+        {
+            continue;
+        }
+        let other_primary = primary(&other_obj.name);
+        let lower_primary = other_primary.trim().to_lowercase();
+        if !lower_primary.is_empty() {
+            other_tokens.push(lower_primary);
+        }
+        for alias in &other_obj.aliases {
+            let lower_alias = alias.trim().to_lowercase();
+            if !lower_alias.is_empty() {
+                other_tokens.push(lower_alias);
+            }
+        }
+        other_tokens.extend(partial_name_tokens(other_primary));
+    }
+
+    for token in partials {
+        if !other_tokens.iter().any(|other| other == &token) && !candidates.contains(&token) {
+            candidates.push(token);
+        }
+    }
+    candidates
+}
+
+fn strip_leading_opener(s: &str) -> Option<(usize, bool)> {
+    for opener in GREETING_OPENERS {
+        if let Some(rest) = s.strip_prefix(opener) {
+            let after_punct = rest.strip_prefix(',').unwrap_or(rest);
+            let after_ws = after_punct.trim_start();
+            if after_punct.len() > after_ws.len() {
+                return Some((s.len() - after_ws.len(), true));
+            }
+        }
+    }
+    for opener in PUNCTUATED_OPENERS {
+        if let Some(rest) = s.strip_prefix(opener) {
+            let after_punct = rest.strip_prefix(',').unwrap_or(rest);
+            let after_ws = after_punct.trim_start();
+            if after_punct.len() > after_ws.len() {
+                return Some((s.len() - after_ws.len(), false));
+            }
+        }
+    }
+    None
+}
+
+/// Match `cand` inside a leading vocative segment starting at `slice`
+/// (with byte offset `base` in `lower`). Supports `"Name, ..."`, `"Name: ..."`,
+/// `"Name!"`, `"Name?"`, bare `"Name"`, compound `"NameA and NameB, ..."`, and
+/// (when `allow_bare_rest` is true, e.g. after `"Hey "` or `"@"`) `"Name ..."`.
+fn match_leading_vocative(
+    slice: &str,
+    base: usize,
+    cand: &str,
+    allow_bare_rest: bool,
+) -> Option<usize> {
+    if let Some(rest) = slice.strip_prefix(cand) {
+        let next = rest.chars().next();
+        if next.is_none_or(|c| !c.is_alphanumeric()) {
+            let trimmed = rest.trim_start();
+            if trimmed.is_empty() || trimmed.starts_with([',', ':', '!', '?']) || allow_bare_rest {
+                return Some(base);
+            }
+        }
+    }
+    // Compound leading vocative: `"Bob and Joe, ..."` / `"Bob & Joe: ..."`.
+    if let Some(sep_pos) = slice.find([',', ':'])
+        && sep_pos <= 64
+    {
+        let head = &slice[..sep_pos];
+        for connector in [" and ", " & "] {
+            if let Some(conn_pos) = head.find(connector) {
+                let first = head[..conn_pos].trim();
+                let second = head[conn_pos + connector.len()..].trim();
+                if first == cand {
+                    return Some(base);
+                }
+                if second == cand {
+                    return Some(base + conn_pos + connector.len());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Return the earliest byte offset in `text.to_lowercase()` where `text`
+/// explicitly addresses `who` as a vocative (`"Bob, ..."`, `"Bob: ..."`,
+/// `"@Bob ..."`, `"Hey Bob ..."`, `"Bob and Joe, ..."`, or trailing
+/// `"..., Bob?"`), or `None` if `who` is not explicitly addressed.
+fn address_position_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> Option<usize> {
+    let candidates = address_candidates(w, room, who);
+    if candidates.is_empty() {
+        return None;
+    }
+    let lower = text.trim().to_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    let mut best: Option<usize> = None;
+    let mut note = |pos: usize| {
+        best = Some(best.map_or(pos, |cur| cur.min(pos)));
+    };
+
+    // 1. Leading `@Name` (`@Bob ...`, `@Bob, ...`, `@Bob`).
+    if let Some(after_at) = lower.strip_prefix('@') {
+        for cand in &candidates {
+            if let Some(pos) = match_leading_vocative(after_at, 1, cand, true) {
+                note(pos);
+            }
+        }
+    }
+
+    // 2. Direct leading vocative (`Bob, ...`, `Bob: ...`, `Bob?`, `Bob and Joe, ...`).
+    for cand in &candidates {
+        if let Some(pos) = match_leading_vocative(&lower, 0, cand, false) {
+            note(pos);
+        }
+    }
+
+    // 3. Leading greeting/attention opener (`Hey Bob, ...`, `Hey Bob ...`,
+    //    `Excuse me Rosalind ...`, `Well, Bob, ...`).
+    if let Some((offset, is_greeting)) = strip_leading_opener(&lower) {
+        let rest = &lower[offset..];
+        for cand in &candidates {
+            if let Some(pos) = match_leading_vocative(rest, offset, cand, is_greeting) {
+                note(pos);
+            }
+        }
+        // Allow one stacked opener, e.g. `"Hey, excuse me Rosalind, ..."`.
+        if let Some((offset2, is_greeting2)) = strip_leading_opener(rest) {
+            let rest2 = &rest[offset2..];
+            for cand in &candidates {
+                if let Some(pos) = match_leading_vocative(
+                    rest2,
+                    offset + offset2,
+                    cand,
+                    is_greeting || is_greeting2,
+                ) {
+                    note(pos);
+                }
+            }
+        }
+    }
+
+    // 4. Trailing vocative (`"How do I dock, Bob?"`, `"Thanks, Rosalind!"`).
+    let stripped_end = lower
+        .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '?' | '!' | '.' | '"' | '\''));
+    for cand in &candidates {
+        if let Some(before) = stripped_end.strip_suffix(cand) {
+            let before_trimmed = before.trim_end();
+            if before_trimmed.ends_with(',') {
+                note(before.len());
+            }
+        }
+    }
+
+    best
+}
+
+/// Whether `text` explicitly addresses `who` as a vocative in `room`.
+/// Unlike a name mentioned inside a question, this ends another conversation.
+fn addresses_in_room(w: &World, room: ObjId, who: ObjId, text: &str) -> bool {
+    address_position_in_room(w, room, who, text).is_some()
+}
+
+/// Whether `text` mentions any full name, alias, or room-unique name part of
+/// `npc` on word boundaries.
+fn mentions_in_room(w: &World, room: ObjId, npc: ObjId, text: &str) -> bool {
+    let candidates = address_candidates(w, room, npc);
+    if candidates.is_empty() {
+        return false;
+    }
     let lower = text.to_lowercase();
-    std::iter::once(primary(&o.name))
-        .chain(o.aliases.iter().map(|a| a.as_str()))
-        .filter(|name| !name.is_empty())
-        .any(|name| {
-            let name = name.to_lowercase();
-            lower.match_indices(&name).any(|(start, _)| {
-                let end = start + name.len();
-                lower[..start]
+    candidates.iter().any(|name| {
+        lower.match_indices(name).any(|(start, _)| {
+            let end = start + name.len();
+            lower[..start]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric())
+                && lower[end..]
                     .chars()
-                    .next_back()
+                    .next()
                     .is_none_or(|c| !c.is_alphanumeric())
-                    && lower[end..]
-                        .chars()
-                        .next()
-                        .is_none_or(|c| !c.is_alphanumeric())
-            })
         })
+    })
 }
 
 fn display_name(w: &World, id: ObjId) -> String {

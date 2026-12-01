@@ -107,6 +107,7 @@ async fn live_npc_dialogue_openrouter_smoke() {
                 personal_relation: Default::default(),
                 standing: None,
             }],
+            colleagues: Vec::new(),
             time: "late evening".into(),
             weather: Some("rain".into()),
             exits: vec!["out".into()],
@@ -120,6 +121,7 @@ async fn live_npc_dialogue_openrouter_smoke() {
             text: "Evening, barkeep. Cold night out there — what's good to drink?".into(),
             directed: true,
             tag: "say".into(),
+            handoff_for: None,
         }],
         actor: Some(ObjId(3)),
         fold_events: Vec::new(),
@@ -127,6 +129,7 @@ async fn live_npc_dialogue_openrouter_smoke() {
         interfaces: Vec::new(),
         command_guidance: Vec::new(),
         role_context: String::new(),
+        handoff_depth: 0,
     };
     let payload = serde_json::to_string(&snap).expect("serialize snapshot");
 

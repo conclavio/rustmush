@@ -342,6 +342,12 @@ pub struct NpcRuntime {
     /// calls only as `who`; `Some((corr, None))` forbids interface invocation
     /// on this turn (e.g. `StaffPoke`, ambient, or multi-speaker batches).
     pub(crate) captured_interface_asker: Option<(u64, Option<ObjId>)>,
+    /// Authoritative handoff hop state captured when `fire_dialogue` built the
+    /// turn snapshot: `(correlation, handoff_depth, origin_player)`. Only a
+    /// depth-0 turn with a live player `origin_player` may arm a single-hop
+    /// colleague handoff; depth-1 handoff turns (`handoff_depth >= 1`) are
+    /// mechanically prevented from waking any other NPC.
+    pub(crate) captured_handoff: Option<(u64, u8, Option<ObjId>)>,
     /// The newest correlation this NPC has issued or applied, in flight or
     /// not. The world allocates correlations monotonically, so a completion
     /// at or below this watermark is a replay.
@@ -450,6 +456,16 @@ impl NpcRuntime {
     }
 }
 
+/// Transient handoff context armed strictly around one depth-0 NPC's
+/// `WorldEvent::Said` emission so `on_said` can wake at most one explicitly
+/// addressed colleague NPC (at depth 1) for `for_player`.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ActiveNpcHandoff {
+    pub(crate) speaker: ObjId,
+    pub(crate) room: ObjId,
+    pub(crate) for_player: ObjId,
+}
+
 /// The module state slot: every NPC's runtime plus the shared long-term store
 /// and the `npc.thinking` panel handle.
 #[derive(Clone)]
@@ -482,6 +498,9 @@ pub struct NpcHostState {
     pub interface_audit: VecDeque<InterfaceAuditRow>,
     /// Doc 44 cut MW.18: the ambient timer's room windows.
     pub ambient: AmbientState,
+    /// Transient, non-persisted single-hop handoff window armed only while a
+    /// depth-0 NPC's `WorldEvent::Said` is firing synchronously on the world loop.
+    pub(crate) active_npc_handoff: Option<ActiveNpcHandoff>,
 }
 
 /// The most interface-ability audit rows kept.
@@ -541,6 +560,7 @@ impl NpcHostState {
             decision_requests: VecDeque::new(),
             interface_audit: VecDeque::new(),
             ambient: AmbientState::default(),
+            active_npc_handoff: None,
         }
     }
 
@@ -559,6 +579,7 @@ impl NpcHostState {
             decision_requests: VecDeque::new(),
             interface_audit: VecDeque::new(),
             ambient: AmbientState::default(),
+            active_npc_handoff: None,
         }
     }
 
@@ -640,6 +661,7 @@ impl NpcHostState {
         rt.correlation = Some(correlation);
         rt.captured_memory = None;
         rt.captured_interface_asker = None;
+        rt.captured_handoff = None;
         rt.last_correlation = Some(correlation);
         rt.last_turn_at = Some(now_ms);
         rt.dialogue_since_summary = true;
@@ -683,6 +705,7 @@ impl NpcHostState {
         #[derive(Copy, Clone, PartialEq, Eq)]
         enum BatchPartition {
             StaffPoke,
+            NpcHandoff,
             Direct(ObjId),
             Ambient,
             NonPoke,
@@ -693,6 +716,7 @@ impl NpcHostState {
         rt.correlation = Some(correlation);
         rt.captured_memory = None;
         rt.captured_interface_asker = None;
+        rt.captured_handoff = None;
         rt.last_correlation = Some(correlation);
         rt.last_turn_at = Some(now_ms);
         rt.dialogue_since_summary = true;
@@ -702,8 +726,8 @@ impl NpcHostState {
         // Same-speaker `HeardInRoom` / arrival / departure stimuli in the same
         // coalescing window as that speaker's direct `SpokenTo` stay in that
         // speaker's own `Direct(speaker)` partition (never split into a
-        // separate ambient turn), while any other speaker's speech and all
-        // `StaffPoke` stimuli remain strictly isolated (`P2-CORE-8`).
+        // separate ambient turn), while any other speaker's speech, colleague
+        // handoffs, and all `StaffPoke` stimuli remain strictly isolated (`P2-CORE-8`).
         let direct_speakers: std::collections::BTreeSet<ObjId> = if isolate_speakers {
             queued
                 .iter()
@@ -718,6 +742,9 @@ impl NpcHostState {
         let classify = |stim: &Stimulus| -> BatchPartition {
             if matches!(stim, Stimulus::StaffPoke { .. }) {
                 return BatchPartition::StaffPoke;
+            }
+            if matches!(stim, Stimulus::NpcHandoff { .. }) {
+                return BatchPartition::NpcHandoff;
             }
             if !isolate_speakers {
                 return BatchPartition::NonPoke;
@@ -799,6 +826,33 @@ impl NpcHostState {
             .and_then(|rt| rt.captured_interface_asker)
             .filter(|(captured, _)| *captured == correlation)
             .map(|(_, asker)| asker)
+    }
+
+    /// Capture this dialogue turn's handoff depth and origin player so
+    /// re-entry can enforce the strict 1-hop colleague handoff cap.
+    pub(crate) fn capture_handoff(
+        &mut self,
+        npc: ObjId,
+        correlation: u64,
+        depth: u8,
+        origin_player: Option<ObjId>,
+    ) {
+        let Some(rt) = self.runtimes.get_mut(&npc) else {
+            return;
+        };
+        if rt.in_flight && rt.correlation == Some(correlation) {
+            rt.captured_handoff = Some((correlation, depth, origin_player));
+        }
+    }
+
+    /// Read the captured `(handoff_depth, origin_player)` for `correlation`
+    /// before clearing the turn.
+    pub(crate) fn handoff_for(&self, npc: ObjId, correlation: u64) -> Option<(u8, Option<ObjId>)> {
+        self.runtime(npc)
+            .filter(|rt| rt.in_flight && rt.correlation == Some(correlation))
+            .and_then(|rt| rt.captured_handoff)
+            .filter(|(captured, _, _)| *captured == correlation)
+            .map(|(_, depth, origin_player)| (depth, origin_player))
     }
 
     /// Record how much the turn `correlation` showed the model (doc 44 cut MW.17). A
@@ -883,6 +937,7 @@ impl NpcHostState {
         rt.correlation = Some(correlation);
         rt.captured_memory = None;
         rt.captured_interface_asker = None;
+        rt.captured_handoff = None;
         rt.last_correlation = Some(correlation);
         rt.summarize_pending = false;
         rt.dialogue_since_summary = false;
@@ -953,6 +1008,7 @@ impl NpcHostState {
             rt.correlation = None;
             rt.captured_memory = None;
             rt.captured_interface_asker = None;
+            rt.captured_handoff = None;
             if !rt.mailbox.is_empty() && rt.pending_since.is_none() {
                 rt.pending_since = Some(now_ms);
             }
