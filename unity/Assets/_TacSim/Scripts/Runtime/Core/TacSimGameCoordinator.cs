@@ -822,7 +822,13 @@ namespace TacSim.Core
                         "LOOK",
                         () => ExecutePlayerCommand($"look {name}"),
                         isPlayer ? "PAGE" : "SAY",
-                        () => Hud.PrefillChatInput(isPlayer ? $"page {name}=" : $"say {name}, "));
+                        () =>
+                        {
+                            if (isPlayer)
+                                Hud.PrefillChatInput($"page {name}=");
+                            else
+                                Hud.PrefillAddressToNpc(name);
+                        });
                 };
                 Hud.OpsDirectory.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.OpsDirectory.OnCommandRequested += ExecutePlayerCommand;
@@ -1498,7 +1504,13 @@ namespace TacSim.Core
                     "LOOK",
                     () => ExecutePlayerCommand(lookCmd),
                     "SAY",
-                    () => Hud.PrefillChatInput(!string.IsNullOrEmpty(safeName) ? $"say {safeName}, " : "say "));
+                    () =>
+                    {
+                        if (!string.IsNullOrEmpty(safeName))
+                            Hud.PrefillAddressToNpc(safeName);
+                        else
+                            Hud.PrefillChatInput("say ");
+                    });
                 return;
             }
 
@@ -4621,6 +4633,7 @@ namespace TacSim.Core
         {
             _lastRoomView = rv;
             _nextMoveStepAllowedAt = Time.time + 0.22f;
+            SyncRoomNpcAddressChips(rv);
 
             if (rv.IcTime != null)
                 _currentClockStr = $"{rv.IcTime.Hour:D2}:{rv.IcTime.Minute:D2} IC ({rv.IcTime.TimeOfDay})";
@@ -5154,6 +5167,30 @@ namespace TacSim.Core
             }
         }
 
+        private void SyncRoomNpcAddressChips(MushRoomView rv)
+        {
+            if (Hud == null) return;
+            var npcNames = new List<string>();
+            var allActors = new List<string>();
+            if (rv != null && rv.Contents != null)
+            {
+                string selfId = _ws != null && _ws.ActiveCharacter != null ? _ws.ActiveCharacter.Id : string.Empty;
+                for (int i = 0; i < rv.Contents.Count; i++)
+                {
+                    var obj = rv.Contents[i];
+                    if (obj == null || string.IsNullOrWhiteSpace(obj.Name)) continue;
+                    bool isNpc = rv.NpcIds != null && rv.NpcIds.Contains(obj.Id);
+                    bool isDormant = rv.DormantNpcIds != null && rv.DormantNpcIds.Contains(obj.Id);
+                    bool isPlayer = rv.PlayerIds != null && rv.PlayerIds.Contains(obj.Id);
+                    if (isNpc || isPlayer)
+                        allActors.Add(obj.Name);
+                    if (isNpc && !isDormant && !string.Equals(obj.Id, selfId, StringComparison.Ordinal))
+                        npcNames.Add(obj.Name);
+                }
+            }
+            Hud.SetRoomNpcAddressTargets(npcNames, allActors);
+        }
+
         public static bool IsLimboStartRoom(MushRoomView rv)
         {
             if (rv == null) return false;
@@ -5381,6 +5418,7 @@ namespace TacSim.Core
                         else
                             StationWorld?.SetActorThinking(npcId, npcName, active);
                         Hud?.SetNpcModalThinking(npcName, active);
+                        Hud?.SetRoomNpcThinking(npcName, active);
                     }
                     break;
                 case "scenes":

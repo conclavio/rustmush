@@ -1949,3 +1949,192 @@ export function formatShipSimRunReceipt(d: SimulatorDebriefSummary): string {
   const lagPart = d.relayDelayS > 0 ? ` (+${d.relayDelayS}s lag)` : " (port LAN)";
   return `[SIM] ${title} · ${d.score} pts${medal} · ${mm}:${ss} · ${d.kills}K · ${accPct}% acc · ${d.integrityPct}% hull${rankPart}${digestPart}${lagPart}`;
 }
+
+const NPC_ADDRESS_STOPWORDS = new Set([
+  "the",
+  "a",
+  "an",
+  "of",
+  "and",
+  "dr",
+  "mr",
+  "ms",
+  "mrs",
+  "miss",
+  "sir",
+  "lady",
+  "lord",
+  "capt",
+  "captain",
+  "chief",
+  "officer",
+  "clerk",
+  "steward",
+  "pilot",
+  "doctor",
+  "master",
+  "old",
+  "young",
+  "other",
+]);
+
+function primaryActorName(raw: string): string {
+  const semi = raw.indexOf(";");
+  return (semi >= 0 ? raw.slice(0, semi) : raw).trim();
+}
+
+function extractQuotedNickname(primary: string): string {
+  for (let i = 0; i < primary.length; i++) {
+    const ch = primary[i];
+    if (ch !== '"' && ch !== "'") continue;
+    const close = primary.indexOf(ch, i + 1);
+    if (close > i + 1) {
+      const nick = primary.slice(i + 1, close).trim();
+      if (nick.length >= 2 && !/\s/.test(nick) && !NPC_ADDRESS_STOPWORDS.has(nick.toLowerCase())) {
+        return nick;
+      }
+    }
+  }
+  return "";
+}
+
+function distinctiveActorTokens(primary: string): string[] {
+  const out: string[] = [];
+  const nick = extractQuotedNickname(primary);
+  if (nick) out.push(nick.toLowerCase());
+  for (const part of primary.split(/\s+/)) {
+    const clean = part.replace(/^["',.:;()]+|["',.:;()]+$/g, "");
+    if (clean.length >= 2 && !NPC_ADDRESS_STOPWORDS.has(clean.toLowerCase())) {
+      out.push(clean.toLowerCase());
+      if (clean.includes("-")) {
+        for (const seg of clean.split("-")) {
+          if (seg.length >= 3 && !NPC_ADDRESS_STOPWORDS.has(seg.toLowerCase())) {
+            out.push(seg.toLowerCase());
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Wave 213: Resolves the shortest unambiguous address token for a room NPC
+ * (quoted nickname > unique first name > full primary name), mirroring server direct-address rules.
+ */
+export function resolveUnambiguousNpcAddressName(
+  targetName: string,
+  roomActorNames: readonly string[],
+): string {
+  const primary = primaryActorName(targetName);
+  if (!primary) return "";
+  const primaryLow = primary.toLowerCase();
+  const otherTokens = new Set<string>();
+  for (const other of roomActorNames) {
+    const otherPrimary = primaryActorName(other);
+    if (!otherPrimary || otherPrimary.toLowerCase() === primaryLow) continue;
+    otherTokens.add(otherPrimary.toLowerCase());
+    for (const tok of distinctiveActorTokens(otherPrimary)) {
+      otherTokens.add(tok);
+    }
+  }
+  const nick = extractQuotedNickname(primary);
+  if (nick && !otherTokens.has(nick.toLowerCase())) {
+    return nick;
+  }
+  const words = primary.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    const first = words[0]!.replace(/^["',.:;()]+|["',.:;()]+$/g, "");
+    if (
+      first.length >= 2 &&
+      !NPC_ADDRESS_STOPWORDS.has(first.toLowerCase()) &&
+      !otherTokens.has(first.toLowerCase())
+    ) {
+      return first;
+    }
+  }
+  return primary;
+}
+
+/**
+ * Wave 213: Prefills or swaps a `say <Npc>, ...` line cleanly without losing already-typed speech.
+ */
+export function applyNpcAddressPrefill(
+  currentInput: string,
+  targetName: string,
+  roomActorNames: readonly string[],
+): string {
+  const addr = resolveUnambiguousNpcAddressName(targetName, roomActorNames);
+  if (!addr) return "say ";
+  const prefix = `say ${addr}, `;
+  const trimmed = (currentInput ?? "").trimStart();
+  if (!trimmed) return prefix;
+
+  if (trimmed.toLowerCase().startsWith("say ")) {
+    const afterSay = trimmed.slice(4).trimStart();
+    if (!afterSay) return prefix;
+    const sepMatch = /^[^",:]{1,64}[,:]\s*(.*)$/.exec(afterSay);
+    if (sepMatch) {
+      const remainder = sepMatch[1]?.trimStart() ?? "";
+      return remainder ? `${prefix}${remainder}` : prefix;
+    }
+    return `${prefix}${afterSay}`;
+  }
+
+  if (
+    trimmed.startsWith("+") ||
+    trimmed.startsWith("@") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith(":") ||
+    trimmed.toLowerCase().startsWith("page ")
+  ) {
+    return prefix;
+  }
+  return `${prefix}${trimmed}`;
+}
+
+export interface RoomNpcAddressChip {
+  fullName: string;
+  shortName: string;
+}
+
+/**
+ * Wave 213: Extracts active (non-dormant) room NPC quick-address targets from a `RoomView`
+ * and decoded ambient manifest.
+ */
+export function extractActiveRoomNpcChips(
+  contents: readonly { id: string; name: string }[] | undefined | null,
+  npcIds: ReadonlySet<string> | undefined | null,
+  dormantNpcIds: ReadonlySet<string> | undefined | null,
+  playerIds: ReadonlySet<string> | undefined | null,
+  maxChips = 4,
+): { chips: RoomNpcAddressChip[]; allActorNames: string[] } {
+  if (!contents || contents.length === 0 || !npcIds || npcIds.size === 0) {
+    return { chips: [], allActorNames: [] };
+  }
+  const allActorNames: string[] = [];
+  const activeNpcNames: string[] = [];
+  const seenNpc = new Set<string>();
+  for (const obj of contents) {
+    if (!obj?.name) continue;
+    const isNpc = npcIds.has(obj.id);
+    const isDormant = dormantNpcIds?.has(obj.id) ?? false;
+    const isPlayer = playerIds?.has(obj.id) ?? false;
+    if (isNpc || isPlayer) {
+      allActorNames.push(obj.name);
+    }
+    if (isNpc && !isDormant) {
+      const primary = primaryActorName(obj.name);
+      const key = primary.toLowerCase();
+      if (primary && !seenNpc.has(key)) {
+        seenNpc.add(key);
+        activeNpcNames.push(primary);
+      }
+    }
+  }
+  const chips = activeNpcNames.slice(0, Math.max(0, maxChips)).map((fullName) => ({
+    fullName,
+    shortName: resolveUnambiguousNpcAddressName(fullName, allActorNames),
+  }));
+  return { chips, allActorNames };
+}

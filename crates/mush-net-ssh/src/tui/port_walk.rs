@@ -787,6 +787,146 @@ const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
 ];
 
 /// Per-connection spatial walk + port services state.
+const NPC_ADDRESS_STOPWORDS: &[&str] = &[
+    "the", "a", "an", "of", "and", "dr", "mr", "ms", "mrs", "miss", "sir", "lady", "lord", "capt",
+    "captain", "chief", "officer", "clerk", "steward", "pilot", "doctor", "master", "old", "young",
+    "other",
+];
+
+fn primary_actor_name(raw: &str) -> String {
+    raw.split(';').next().unwrap_or(raw).trim().to_string()
+}
+
+fn extract_quoted_nickname(primary: &str) -> Option<String> {
+    let mut chars = primary.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if ch == '"' || ch == '\'' {
+            let start = idx + ch.len_utf8();
+            for (end_idx, end_ch) in chars.by_ref() {
+                if end_ch == ch {
+                    let nick = primary[start..end_idx].trim();
+                    if nick.chars().count() >= 2
+                        && !nick.contains(char::is_whitespace)
+                        && !NPC_ADDRESS_STOPWORDS.contains(&nick.to_lowercase().as_str())
+                    {
+                        return Some(nick.to_string());
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn distinctive_actor_tokens(primary: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(nick) = extract_quoted_nickname(primary) {
+        out.push(nick.to_lowercase());
+    }
+    for part in primary.split_whitespace() {
+        let clean = part.trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
+        let low = clean.to_lowercase();
+        if clean.chars().count() >= 2 && !NPC_ADDRESS_STOPWORDS.contains(&low.as_str()) {
+            out.push(low.clone());
+            if clean.contains('-') {
+                for seg in clean.split('-') {
+                    let seg_low = seg.to_lowercase();
+                    if seg.chars().count() >= 3
+                        && !NPC_ADDRESS_STOPWORDS.contains(&seg_low.as_str())
+                    {
+                        out.push(seg_low);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Wave 213: Resolves the shortest unambiguous address token for a room NPC
+/// (quoted nickname > unique first name > full primary name), mirroring server direct-address rules.
+#[must_use]
+pub fn resolve_unambiguous_npc_address_name(target: &str, room_actor_names: &[String]) -> String {
+    let primary = primary_actor_name(target);
+    if primary.is_empty() {
+        return String::new();
+    }
+    let primary_low = primary.to_lowercase();
+    let mut other_tokens: HashSet<String> = HashSet::new();
+    for other in room_actor_names {
+        let other_primary = primary_actor_name(other);
+        let other_low = other_primary.to_lowercase();
+        if other_primary.is_empty() || other_low == primary_low {
+            continue;
+        }
+        other_tokens.insert(other_low);
+        for tok in distinctive_actor_tokens(&other_primary) {
+            other_tokens.insert(tok);
+        }
+    }
+    if let Some(nick) = extract_quoted_nickname(&primary)
+        && !other_tokens.contains(&nick.to_lowercase())
+    {
+        return nick;
+    }
+    let words: Vec<&str> = primary.split_whitespace().collect();
+    if words.len() >= 2 {
+        let first = words[0].trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
+        let first_low = first.to_lowercase();
+        if first.chars().count() >= 2
+            && !NPC_ADDRESS_STOPWORDS.contains(&first_low.as_str())
+            && !other_tokens.contains(&first_low)
+        {
+            return first.to_string();
+        }
+    }
+    primary
+}
+
+/// Wave 213: Builds or cleanly swaps a `say <Npc>, ...` composer prefill without dropping typed speech.
+#[must_use]
+pub fn apply_npc_address_prefill(
+    current_input: &str,
+    target: &str,
+    room_actor_names: &[String],
+) -> String {
+    let addr = resolve_unambiguous_npc_address_name(target, room_actor_names);
+    if addr.is_empty() {
+        return "say ".to_string();
+    }
+    let prefix = format!("say {addr}, ");
+    let trimmed = current_input.trim_start();
+    if trimmed.is_empty() {
+        return prefix;
+    }
+    if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("say ") {
+        let after_say = trimmed[4..].trim_start();
+        if after_say.is_empty() {
+            return prefix;
+        }
+        if let Some(sep) = after_say.find([',', ':'])
+            && sep > 0
+            && sep <= 64
+            && !after_say[..sep].contains('"')
+        {
+            let remainder = after_say[sep + 1..].trim_start();
+            return if remainder.is_empty() {
+                prefix
+            } else {
+                format!("{prefix}{remainder}")
+            };
+        }
+        return format!("{prefix}{after_say}");
+    }
+    if trimmed.starts_with(['+', '@', '/', ':'])
+        || (trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("page "))
+    {
+        return prefix;
+    }
+    format!("{prefix}{trimmed}")
+}
+
 /// Ready-to-turn-in quest handoff shown in the Trade drawer once Step 2/3/4/7 trade objectives complete.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestReadyTurnIn {
@@ -906,6 +1046,7 @@ pub struct PortWalkState {
     custom_hull_input: String,
     editing_hull_name: bool,
     selected_npc_name: String,
+    thinking_npcs: HashSet<String>,
     drawer_log: VecDeque<String>,
     drawer_log_scroll: usize,
 }
@@ -1025,6 +1166,7 @@ impl PortWalkState {
                 .to_string(),
             editing_hull_name: false,
             selected_npc_name: String::new(),
+            thinking_npcs: HashSet::new(),
             drawer_log: VecDeque::new(),
             drawer_log_scroll: 0,
         };
@@ -1045,6 +1187,59 @@ impl PortWalkState {
     #[must_use]
     pub fn camera(&self) -> WalkCamera {
         self.camera
+    }
+
+    /// Wave 213: Record live `npc.thinking` state for room NPC quick-address badges.
+    pub fn set_npc_thinking(&mut self, npc_name: &str, active: bool) {
+        let clean = primary_actor_name(npc_name);
+        if clean.is_empty() {
+            return;
+        }
+        let key = clean.to_lowercase();
+        let changed = if active {
+            self.thinking_npcs.insert(key)
+        } else {
+            self.thinking_npcs.remove(&key)
+        };
+        if changed {
+            self.bump_scene();
+        }
+    }
+
+    #[must_use]
+    pub fn is_npc_thinking(&self, npc_name: &str) -> bool {
+        let clean = primary_actor_name(npc_name).to_lowercase();
+        if clean.is_empty() {
+            return false;
+        }
+        if self.thinking_npcs.contains(&clean) {
+            return true;
+        }
+        let room_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
+        let short = resolve_unambiguous_npc_address_name(npc_name, &room_names).to_lowercase();
+        !short.is_empty() && self.thinking_npcs.contains(&short)
+    }
+
+    #[must_use]
+    pub fn room_npc_address_chips(&self) -> Vec<(String, String, bool)> {
+        let all_names: Vec<String> = self.actors.iter().map(|a| a.name.clone()).collect();
+        let mut out = Vec::new();
+        for actor in &self.actors {
+            if !actor.npc {
+                continue;
+            }
+            let full = primary_actor_name(&actor.name);
+            if full.is_empty() {
+                continue;
+            }
+            let short = resolve_unambiguous_npc_address_name(&full, &all_names);
+            let thinking = self.is_npc_thinking(&full);
+            out.push((full, short, thinking));
+            if out.len() >= 4 {
+                break;
+            }
+        }
+        out
     }
 
     #[must_use]
@@ -6097,12 +6292,34 @@ impl PortWalkState {
                         self.close_drawer();
                     }
                 }
+                Key::Char('t' | 'T') => {
+                    let room_names: Vec<String> =
+                        self.actors.iter().map(|a| a.name.clone()).collect();
+                    let target = if self.selected_npc_name.is_empty() {
+                        self.actors
+                            .first()
+                            .map(|a| a.name.as_str())
+                            .unwrap_or_default()
+                    } else {
+                        self.selected_npc_name.as_str()
+                    };
+                    let prefill = apply_npc_address_prefill("", target, &room_names);
+                    self.push_drawer_log(format!("[TALK] Prefilled `{prefill}` into composer."));
+                    self.close_drawer();
+                    out.prefill_input = Some(prefill);
+                }
                 Key::Enter => {
                     if let Some(&(_, question)) = NPC_TOPICS.get(self.cursor_row) {
                         let cmd = if self.selected_npc_name.is_empty() {
                             format!("say {question}")
                         } else {
-                            format!("say {}, {question}", self.selected_npc_name)
+                            let room_names: Vec<String> =
+                                self.actors.iter().map(|a| a.name.clone()).collect();
+                            let addr = resolve_unambiguous_npc_address_name(
+                                &self.selected_npc_name,
+                                &room_names,
+                            );
+                            format!("say {addr}, {question}")
                         };
                         out.commands.push(cmd);
                     }
@@ -8722,7 +8939,15 @@ impl PortWalkState {
                 let speaker = if self.selected_npc_name.is_empty() {
                     "Room".to_string()
                 } else {
-                    format!("{} (n: next)", self.selected_npc_name)
+                    let thinking_tag = if self.is_npc_thinking(&self.selected_npc_name) {
+                        " [thinking…]"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "{} (n: next | t: chat){thinking_tag}",
+                        self.selected_npc_name
+                    )
                 };
                 lines.push(Line::from(Span::styled(
                     truncate_str(&format!("Speaking with: {speaker}"), inner_w),
@@ -8730,6 +8955,24 @@ impl PortWalkState {
                         .fg(Color::Cyan)
                         .add_modifier(Modifier::BOLD),
                 )));
+                let chips = self.room_npc_address_chips();
+                if !chips.is_empty() {
+                    let chip_str = chips
+                        .iter()
+                        .map(|(_, short, thinking)| {
+                            if *thinking {
+                                format!("[{short}…]")
+                            } else {
+                                format!("[{short}]")
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(&format!("Quick address: {chip_str}"), inner_w),
+                        Style::default().fg(Color::LightCyan),
+                    )));
+                }
                 let npc_brief = self.selected_npc_quest_brief();
                 let recover_rig =
                     npc_brief.is_some_and(|b| b.status_line.contains("[RECOVER RIG FIRST]"));
@@ -16662,6 +16905,112 @@ mod tests {
             out.prefill_input.as_deref(),
             Some(format!("say {expected}").as_str())
         );
+        assert!(!st.drawer_open());
+    }
+
+    #[test]
+    fn wave213_room_npc_quick_address_resolves_short_names_swaps_prefix_and_tracks_thinking() {
+        let cast = vec![
+            "Rosalind Qureshi-Mbeki".to_string(),
+            "Margit Søndergaard-Achebe".to_string(),
+            "Yusra \"Ma\" Petrossian".to_string(),
+        ];
+        assert_eq!(
+            resolve_unambiguous_npc_address_name("Rosalind Qureshi-Mbeki", &cast),
+            "Rosalind"
+        );
+        assert_eq!(
+            resolve_unambiguous_npc_address_name("Margit Søndergaard-Achebe", &cast),
+            "Margit"
+        );
+        assert_eq!(
+            resolve_unambiguous_npc_address_name("Yusra \"Ma\" Petrossian", &cast),
+            "Ma"
+        );
+        let collided = vec!["Alex Smith".to_string(), "Alex Jones".to_string()];
+        assert_eq!(
+            resolve_unambiguous_npc_address_name("Alex Smith", &collided),
+            "Alex Smith"
+        );
+        assert_eq!(
+            apply_npc_address_prefill(
+                "say Rosalind, how do I sell ore?",
+                "Margit Søndergaard-Achebe",
+                &cast
+            ),
+            "say Margit, how do I sell ore?"
+        );
+        assert_eq!(
+            apply_npc_address_prefill("+market/list", "Rosalind Qureshi-Mbeki", &cast),
+            "say Rosalind, "
+        );
+
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.actors = vec![
+            ActorEntry {
+                id: "#10".into(),
+                name: "Rosalind Qureshi-Mbeki".into(),
+                npc: true,
+                x_m: 0.0,
+                y_m: 0.0,
+                floor: 0,
+            },
+            ActorEntry {
+                id: "#11".into(),
+                name: "Margit Søndergaard-Achebe".into(),
+                npc: true,
+                x_m: 1.5,
+                y_m: 0.0,
+                floor: 0,
+            },
+            ActorEntry {
+                id: "#20".into(),
+                name: "Nick".into(),
+                npc: false,
+                x_m: 0.5,
+                y_m: 1.0,
+                floor: 0,
+            },
+        ];
+        st.selected_npc_name = "Margit Søndergaard-Achebe".into();
+        st.set_npc_thinking("Margit Søndergaard-Achebe", true);
+
+        let chips = st.room_npc_address_chips();
+        assert_eq!(chips.len(), 2);
+        assert_eq!(chips[0].1, "Rosalind");
+        assert!(!chips[0].2);
+        assert_eq!(chips[1].1, "Margit");
+        assert!(chips[1].2);
+
+        st.drawer = Some(PortDrawerKind::Npc);
+        let backend = ratatui::backend::TestBackend::new(120, 24);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| st.draw_drawer_box(f, f.area(), true))
+            .expect("draw");
+        let buf = term.backend().buffer();
+        let mut rendered = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                rendered.push_str(buf[(x, y)].symbol());
+            }
+            rendered.push('\n');
+        }
+        assert!(
+            rendered.contains("[thinking…]"),
+            "Talk drawer must show live thinking badge: {rendered}"
+        );
+        assert!(
+            rendered.contains("[Rosalind] [Margit…]"),
+            "Talk drawer must render quick-address chips with thinking pulse: {rendered}"
+        );
+
+        let out = st.handle_key(Key::Char('t'), false, false, &[], now);
+        assert!(
+            out.commands.is_empty(),
+            "t quick-address must prefill, never auto-send"
+        );
+        assert_eq!(out.prefill_input.as_deref(), Some("say Margit, "));
         assert!(!st.drawer_open());
     }
 }

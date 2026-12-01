@@ -347,6 +347,40 @@ namespace TacSim.UI
         private int _pendingChatCaretToEndFrames;
         private const int MaxCommandHistory = 40;
 
+        // Wave 213: Dynamic Room NPC Quick-Address Chips & Live Thinking Indicators
+        private const int MaxRoomNpcQuickChips = 4;
+        private GameObject _roomNpcAddressRow;
+        private readonly List<Button> _roomNpcChipButtons = new List<Button>();
+        private readonly List<Text> _roomNpcChipLabels = new List<Text>();
+        private readonly List<Image> _roomNpcChipImages = new List<Image>();
+        private readonly List<string> _roomNpcNames = new List<string>();
+        private readonly List<string> _roomAllActorNames = new List<string>();
+        private readonly HashSet<string> _thinkingNpcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        public bool IsRoomNpcAddressBarVisible => _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
+        public IReadOnlyList<string> VisibleRoomNpcChipLabelsForTests
+        {
+            get
+            {
+                var list = new List<string>();
+                for (int i = 0; i < _roomNpcChipButtons.Count; i++)
+                {
+                    if (_roomNpcChipButtons[i] != null && _roomNpcChipButtons[i].gameObject.activeSelf && i < _roomNpcChipLabels.Count && _roomNpcChipLabels[i] != null)
+                        list.Add(_roomNpcChipLabels[i].text);
+                }
+                return list;
+            }
+        }
+        public string CurrentChatInputTextForTests => _chatInput != null ? _chatInput.text : string.Empty;
+        public bool ClickRoomNpcAddressChipForTests(int index)
+        {
+            if (index < 0 || index >= _roomNpcChipButtons.Count) return false;
+            var btn = _roomNpcChipButtons[index];
+            if (btn == null || !btn.gameObject.activeSelf) return false;
+            btn.onClick.Invoke();
+            return true;
+        }
+
         // Slice 1C: Visual Commodity Exchange, Dual Hold Bars & Sailing Plan Terminal
         private GameObject _tradePanel;
         private TacSimTradeAndShipState _boundTradeState;
@@ -1248,6 +1282,44 @@ namespace TacSim.UI
             _commsScrollRect.vertical = true;
             _commsScrollRect.movementType = ScrollRect.MovementType.Clamped;
             _commsScrollRect.scrollSensitivity = 28f;
+
+            // Wave 213: Dynamic Room NPC Quick-Address Bar (auto-hidden when 0 active NPCs are in room)
+            _roomNpcAddressRow = CreatePanel(commsPanel.transform, "RoomNpcAddressBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 62f), new Vector2(-10f, 80f), new Color(0.05f, 0.11f, 0.18f, 0.90f));
+            var npcRowHlg = _roomNpcAddressRow.AddComponent<HorizontalLayoutGroup>();
+            npcRowHlg.spacing = 4f;
+            npcRowHlg.padding = new RectOffset(4, 4, 1, 1);
+            npcRowHlg.childControlWidth = true;
+            npcRowHlg.childControlHeight = true;
+            npcRowHlg.childForceExpandWidth = false;
+            var npcTag = CreateText(_roomNpcAddressRow.transform, "TALK:", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.56f, 0.86f, 0.98f));
+            var npcTagLe = npcTag.gameObject.AddComponent<LayoutElement>();
+            npcTagLe.preferredWidth = 36f;
+            npcTagLe.flexibleWidth = 0f;
+            _roomNpcChipButtons.Clear();
+            _roomNpcChipLabels.Clear();
+            _roomNpcChipImages.Clear();
+            for (int c = 0; c < MaxRoomNpcQuickChips; c++)
+            {
+                int slotIdx = c;
+                var chipBtn = CreateButton(_roomNpcAddressRow.transform, "NPC", new Color(0.11f, 0.28f, 0.38f, 0.95f), () => HandleRoomNpcQuickChipClicked(slotIdx));
+                var le = chipBtn.gameObject.AddComponent<LayoutElement>();
+                le.flexibleWidth = 1f;
+                le.minWidth = 48f;
+                var lbl = chipBtn.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.fontSize = 10;
+                    lbl.fontStyle = FontStyle.Bold;
+                    lbl.resizeTextForBestFit = true;
+                    lbl.resizeTextMinSize = 8;
+                    lbl.resizeTextMaxSize = 11;
+                }
+                chipBtn.gameObject.SetActive(false);
+                _roomNpcChipButtons.Add(chipBtn);
+                _roomNpcChipLabels.Add(lbl);
+                _roomNpcChipImages.Add(chipBtn.GetComponent<Image>());
+            }
+            _roomNpcAddressRow.SetActive(false);
 
             // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `WHO` | `CTRL+K`)
             var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
@@ -2361,6 +2433,226 @@ namespace TacSim.UI
             // re-apply MoveChatCaretToEnd() in LateUpdate for 2 frames so typing appends instead of overwriting "say ".
             _pendingChatCaretToEndFrames = 2;
             HandleInputComposingEdited(value, isNpcSayBox: false);
+        }
+
+        private static readonly HashSet<string> NpcAddressStopwords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "the", "a", "an", "of", "and", "dr", "mr", "ms", "mrs", "miss", "sir", "lady", "lord",
+            "capt", "captain", "chief", "officer", "clerk", "steward", "pilot", "doctor", "master",
+            "old", "young", "other"
+        };
+
+        private static string PrimaryObjectName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            int semi = raw.IndexOf(';');
+            return (semi >= 0 ? raw.Substring(0, semi) : raw).Trim();
+        }
+
+        private static string TryExtractQuotedNickname(string primaryName)
+        {
+            if (string.IsNullOrEmpty(primaryName)) return string.Empty;
+            for (int i = 0; i < primaryName.Length; i++)
+            {
+                char q = primaryName[i];
+                if (q != '"' && q != '\'') continue;
+                int close = primaryName.IndexOf(q, i + 1);
+                if (close > i + 1)
+                {
+                    string nick = primaryName.Substring(i + 1, close - i - 1).Trim();
+                    if (nick.Length >= 2 && nick.IndexOf(' ') < 0 && !NpcAddressStopwords.Contains(nick))
+                        return nick;
+                }
+            }
+            return string.Empty;
+        }
+
+        private static List<string> ExtractDistinctiveNameTokens(string primaryName)
+        {
+            var tokens = new List<string>();
+            if (string.IsNullOrWhiteSpace(primaryName)) return tokens;
+            string nick = TryExtractQuotedNickname(primaryName);
+            if (!string.IsNullOrEmpty(nick)) tokens.Add(nick);
+
+            string[] parts = primaryName.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string clean = parts[i].Trim('"', '\'', ',', '.', ':', ';', '(', ')');
+                if (clean.Length >= 2 && !NpcAddressStopwords.Contains(clean))
+                {
+                    tokens.Add(clean);
+                    if (clean.IndexOf('-') >= 0)
+                    {
+                        foreach (string seg in clean.Split('-'))
+                        {
+                            if (seg.Length >= 3 && !NpcAddressStopwords.Contains(seg))
+                                tokens.Add(seg);
+                        }
+                    }
+                }
+            }
+            return tokens;
+        }
+
+        /// <summary>
+        /// Wave 213: Resolves the shortest unambiguous address token for an NPC in the current room
+        /// (quoted nickname &gt; unique first name &gt; full primary name), mirroring server direct-address rules.
+        /// </summary>
+        public static string ResolveUnambiguousNpcAddressName(string targetName, IReadOnlyList<string> roomActorNames)
+        {
+            string primary = PrimaryObjectName(targetName);
+            if (string.IsNullOrEmpty(primary)) return string.Empty;
+
+            var otherTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (roomActorNames != null)
+            {
+                for (int i = 0; i < roomActorNames.Count; i++)
+                {
+                    string otherPrimary = PrimaryObjectName(roomActorNames[i]);
+                    if (string.IsNullOrEmpty(otherPrimary) || string.Equals(otherPrimary, primary, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    otherTokens.Add(otherPrimary);
+                    foreach (string tok in ExtractDistinctiveNameTokens(otherPrimary))
+                        otherTokens.Add(tok);
+                }
+            }
+
+            string nick = TryExtractQuotedNickname(primary);
+            if (!string.IsNullOrEmpty(nick) && !otherTokens.Contains(nick))
+                return nick;
+
+            string[] words = primary.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length >= 2)
+            {
+                string first = words[0].Trim('"', '\'', ',', '.', ':', ';', '(', ')');
+                if (first.Length >= 2 && !NpcAddressStopwords.Contains(first) && !otherTokens.Contains(first))
+                    return first;
+            }
+            return primary;
+        }
+
+        /// <summary>
+        /// Wave 213: Builds or cleanly swaps a `say &lt;Npc&gt;, ...` chat line without losing already-typed speech.
+        /// </summary>
+        public static string ApplyNpcAddressPrefill(string currentInput, string targetName, IReadOnlyList<string> roomActorNames)
+        {
+            string addr = ResolveUnambiguousNpcAddressName(targetName, roomActorNames);
+            if (string.IsNullOrEmpty(addr)) return "say ";
+            string prefix = $"say {addr}, ";
+            string raw = currentInput ?? string.Empty;
+            string trimmed = raw.TrimStart();
+            if (string.IsNullOrWhiteSpace(trimmed))
+                return prefix;
+
+            if (trimmed.StartsWith("say ", StringComparison.OrdinalIgnoreCase))
+            {
+                string afterSay = trimmed.Substring(4).TrimStart();
+                if (string.IsNullOrEmpty(afterSay))
+                    return prefix;
+                int sep = afterSay.IndexOfAny(new[] { ',', ':' });
+                if (sep > 0 && sep <= 64 && afterSay.Substring(0, sep).IndexOf('"') < 0)
+                {
+                    string remainder = afterSay.Substring(sep + 1).TrimStart();
+                    return string.IsNullOrEmpty(remainder) ? prefix : $"{prefix}{remainder}";
+                }
+                return $"{prefix}{afterSay}";
+            }
+
+            if (trimmed.StartsWith("+", StringComparison.Ordinal) ||
+                trimmed.StartsWith("@", StringComparison.Ordinal) ||
+                trimmed.StartsWith("/", StringComparison.Ordinal) ||
+                trimmed.StartsWith(":", StringComparison.Ordinal) ||
+                trimmed.StartsWith("page ", StringComparison.OrdinalIgnoreCase))
+                return prefix;
+
+            return $"{prefix}{trimmed}";
+        }
+
+        public void SetRoomNpcAddressTargets(IReadOnlyList<string> npcNames, IReadOnlyList<string> allRoomActorNames = null)
+        {
+            _roomNpcNames.Clear();
+            _roomAllActorNames.Clear();
+            if (npcNames != null)
+            {
+                for (int i = 0; i < npcNames.Count; i++)
+                {
+                    string n = PrimaryObjectName(npcNames[i]);
+                    if (!string.IsNullOrEmpty(n) && !_roomNpcNames.Contains(n))
+                        _roomNpcNames.Add(n);
+                }
+            }
+            if (allRoomActorNames != null && allRoomActorNames.Count > 0)
+            {
+                for (int i = 0; i < allRoomActorNames.Count; i++)
+                {
+                    string n = PrimaryObjectName(allRoomActorNames[i]);
+                    if (!string.IsNullOrEmpty(n))
+                        _roomAllActorNames.Add(n);
+                }
+            }
+            else
+            {
+                _roomAllActorNames.AddRange(_roomNpcNames);
+            }
+            _thinkingNpcNames.RemoveWhere(name => !_roomNpcNames.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)));
+            RefreshRoomNpcAddressBarVisuals();
+        }
+
+        public void SetRoomNpcThinking(string npcName, bool thinking)
+        {
+            string clean = PrimaryObjectName(npcName);
+            if (string.IsNullOrEmpty(clean)) return;
+            bool changed = thinking ? _thinkingNpcNames.Add(clean) : _thinkingNpcNames.Remove(clean);
+            if (changed)
+                RefreshRoomNpcAddressBarVisuals();
+        }
+
+        public void PrefillAddressToNpc(string npcName)
+        {
+            string current = _chatInput != null ? _chatInput.text : string.Empty;
+            string next = ApplyNpcAddressPrefill(current, npcName, _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames);
+            PrefillChatInput(next);
+        }
+
+        private void HandleRoomNpcQuickChipClicked(int slotIdx)
+        {
+            if (slotIdx < 0 || slotIdx >= _roomNpcNames.Count) return;
+            PrefillAddressToNpc(_roomNpcNames[slotIdx]);
+        }
+
+        private void RefreshRoomNpcAddressBarVisuals()
+        {
+            if (_roomNpcAddressRow == null) return;
+            int visibleCount = Math.Min(MaxRoomNpcQuickChips, _roomNpcNames.Count);
+            bool show = visibleCount > 0;
+            _roomNpcAddressRow.SetActive(show);
+            if (_commsViewportRect != null)
+            {
+                Vector2 offMin = _commsViewportRect.offsetMin;
+                offMin.y = show ? 84f : 64f;
+                _commsViewportRect.offsetMin = offMin;
+            }
+            IReadOnlyList<string> roomPool = _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames;
+            for (int i = 0; i < _roomNpcChipButtons.Count; i++)
+            {
+                bool active = i < visibleCount;
+                _roomNpcChipButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                string fullName = _roomNpcNames[i];
+                string shortAddr = ResolveUnambiguousNpcAddressName(fullName, roomPool);
+                bool thinking = _thinkingNpcNames.Contains(fullName) || _thinkingNpcNames.Contains(shortAddr);
+                if (i < _roomNpcChipLabels.Count && _roomNpcChipLabels[i] != null)
+                {
+                    _roomNpcChipLabels[i].text = thinking ? $"{shortAddr}…" : shortAddr;
+                    _roomNpcChipLabels[i].color = thinking ? new Color(1f, 0.88f, 0.48f) : new Color(0.84f, 0.96f, 1f);
+                }
+                if (i < _roomNpcChipImages.Count && _roomNpcChipImages[i] != null)
+                {
+                    _roomNpcChipImages[i].color = thinking
+                        ? new Color(0.36f, 0.25f, 0.08f, 0.96f)
+                        : new Color(0.11f, 0.28f, 0.38f, 0.95f);
+                }
+            }
         }
 
         private void MoveChatCaretToEnd()

@@ -27356,5 +27356,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave213_RoomNpcQuickAddressChips_ResolveShortNamesSwapPrefixAndShowThinking()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave213_NpcQuickAddressTest");
+            try
+            {
+                var roomCast = new List<string>
+                {
+                    "Rosalind Qureshi-Mbeki",
+                    "Margit Søndergaard-Achebe",
+                    "Yusra \"Ma\" Petrossian"
+                };
+                Assert.AreEqual("Rosalind", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Rosalind Qureshi-Mbeki", roomCast));
+                Assert.AreEqual("Margit", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Margit Søndergaard-Achebe", roomCast));
+                Assert.AreEqual("Ma", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Yusra \"Ma\" Petrossian", roomCast));
+
+                // Ambiguous first name falls back to full name
+                var collided = new List<string> { "Alex Smith", "Alex Jones" };
+                Assert.AreEqual("Alex Smith", TacSim.UI.TacSimHudController.ResolveUnambiguousNpcAddressName("Alex Smith", collided));
+
+                // Smart prefix swap preserves already-typed question
+                Assert.AreEqual(
+                    "say Margit, how do I sell ore?",
+                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("say Rosalind, how do I sell ore?", "Margit Søndergaard-Achebe", roomCast));
+                Assert.AreEqual(
+                    "say Rosalind, ",
+                    TacSim.UI.TacSimHudController.ApplyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki", roomCast));
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                Assert.IsFalse(hud.IsRoomNpcAddressBarVisible);
+
+                hud.SetRoomNpcAddressTargets(roomCast, roomCast);
+                Assert.IsTrue(hud.IsRoomNpcAddressBarVisible);
+                var chips = hud.VisibleRoomNpcChipLabelsForTests;
+                Assert.AreEqual(3, chips.Count);
+                Assert.AreEqual("Rosalind", chips[0]);
+                Assert.AreEqual("Margit", chips[1]);
+                Assert.AreEqual("Ma", chips[2]);
+
+                // Clicking chip 0 prefills, typing body, then clicking chip 1 swaps addressee cleanly
+                Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(0));
+                Assert.AreEqual("say Rosalind, ", hud.CurrentChatInputTextForTests);
+                hud.PrefillChatInput("say Rosalind, check the board?");
+                Assert.IsTrue(hud.ClickRoomNpcAddressChipForTests(1));
+                Assert.AreEqual("say Margit, check the board?", hud.CurrentChatInputTextForTests);
+
+                // Live thinking pulse adds ellipsis to the thinking NPC chip only
+                hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", true);
+                chips = hud.VisibleRoomNpcChipLabelsForTests;
+                Assert.AreEqual("Rosalind", chips[0]);
+                Assert.AreEqual("Margit…", chips[1]);
+
+                hud.SetRoomNpcThinking("Margit Søndergaard-Achebe", false);
+                Assert.AreEqual("Margit", hud.VisibleRoomNpcChipLabelsForTests[1]);
+
+                // Leaving to an empty room hides the chip bar cleanly
+                hud.SetRoomNpcAddressTargets(new List<string>());
+                Assert.IsFalse(hud.IsRoomNpcAddressBarVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

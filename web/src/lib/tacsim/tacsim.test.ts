@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import Game from "../../components/Game.svelte";
 import QuarryScreen from "../../components/QuarryScreen.svelte";
+import RoomBand from "../../components/RoomBand.svelte";
 import SheetPanel from "../../components/SheetPanel.svelte";
 import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
@@ -49,6 +50,7 @@ import {
   worldToAtlas2D,
 } from "./spatial";
 import {
+  applyNpcAddressPrefill,
   beginOneClickBuy,
   classifyFlipBurnPhase,
   computeMaxFitQuantity,
@@ -60,6 +62,7 @@ import {
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   estimateDestinationCargoPayout,
+  extractActiveRoomNpcChips,
   formatCorridorPlanCommand,
   formatRealTransitDuration,
   getCorridorMarginHint,
@@ -68,6 +71,7 @@ import {
   pickCheapestVendorAsk,
   PORT_TRADE_FEED,
   resolvePendingQuoteFromFeed,
+  resolveUnambiguousNpcAddressName,
   supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
 } from "./trade";
@@ -8939,6 +8943,106 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       expect(focusSpy).toHaveBeenCalledWith(`say ${receipt}`);
       expect(onCmd).not.toHaveBeenCalled();
       expect(app.tacsim.activeModal).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("Wave 213: resolves unambiguous NPC quick-address chips, swaps prefixes cleanly, and renders live thinking state in RoomBand", async () => {
+    const cast = [
+      "Rosalind Qureshi-Mbeki",
+      "Margit Søndergaard-Achebe",
+      'Yusra "Ma" Petrossian',
+    ];
+    expect(resolveUnambiguousNpcAddressName("Rosalind Qureshi-Mbeki", cast)).toBe("Rosalind");
+    expect(resolveUnambiguousNpcAddressName("Margit Søndergaard-Achebe", cast)).toBe("Margit");
+    expect(resolveUnambiguousNpcAddressName('Yusra "Ma" Petrossian', cast)).toBe("Ma");
+    expect(
+      resolveUnambiguousNpcAddressName("Alex Smith", ["Alex Smith", "Alex Jones"]),
+    ).toBe("Alex Smith");
+
+    expect(
+      applyNpcAddressPrefill(
+        "say Rosalind, how do I sell ore?",
+        "Margit Søndergaard-Achebe",
+        cast,
+      ),
+    ).toBe("say Margit, how do I sell ore?");
+    expect(applyNpcAddressPrefill("+market/list", "Rosalind Qureshi-Mbeki", cast)).toBe(
+      "say Rosalind, ",
+    );
+
+    const extracted = extractActiveRoomNpcChips(
+      [
+        { id: "#10", name: "Rosalind Qureshi-Mbeki" },
+        { id: "#11", name: "Margit Søndergaard-Achebe" },
+        { id: "#12", name: "Dormant Guard" },
+      ],
+      new Set(["#10", "#11", "#12"]),
+      new Set(["#12"]),
+      new Set(["#1"]),
+    );
+    expect(extracted.chips.map((c) => c.shortName)).toEqual(["Rosalind", "Margit"]);
+
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (url) => (ws = new FakeSocket(url)),
+      random: () => 1,
+    });
+    let draftText = "";
+    const focusSpy = vi.spyOn(app, "focusComposer").mockImplementation((prefill?: string) => {
+      draftText = prefill ?? "";
+    });
+    app.composer = {
+      focus: (prefill?: string) => {
+        draftText = prefill ?? "";
+      },
+      blur: () => {},
+      cycleMode: () => {},
+      text: () => draftText,
+      setText: (v: string) => {
+        draftText = v;
+      },
+    };
+    app.client.connect("tok", "7");
+    const sock = ws as unknown as FakeSocket;
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "room",
+        d: {
+          id: "#7",
+          name: "Exchange Hall",
+          desc: [{ text: "Busy trading floor." }],
+          contents: [
+            { id: "#10", name: "Rosalind Qureshi-Mbeki" },
+            { id: "#11", name: "Margit Søndergaard-Achebe" },
+          ],
+          exits: [],
+          ambient: {
+            occupants: { npcs: ["#10", "#11"], dormant: [], players: ["#1"], things: [] },
+          },
+        },
+      } as OutputEvent,
+      0,
+    );
+    app.presence.applyThinking({ name: "Margit Søndergaard-Achebe", active: true }, 1000);
+
+    const view = render(RoomBand, { props: { app, onCmd: vi.fn() } });
+    await tick();
+    try {
+      const rosalindBtn = screen.getByRole("button", { name: "Rosalind" });
+      const margitBtn = screen.getByRole("button", { name: "Margit…" });
+      expect(margitBtn.classList.contains("thinking")).toBe(true);
+
+      await fireEvent.click(rosalindBtn);
+      expect(focusSpy).toHaveBeenLastCalledWith("say Rosalind, ");
+
+      draftText = "say Rosalind, check ore bids?";
+      await fireEvent.click(margitBtn);
+      expect(focusSpy).toHaveBeenLastCalledWith("say Margit, check ore bids?");
     } finally {
       view.unmount();
     }
