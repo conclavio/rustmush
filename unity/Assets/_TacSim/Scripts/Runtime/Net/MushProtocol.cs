@@ -66,6 +66,7 @@ namespace TacSim.Net
         public string HullName;
         public string ShipClass;
         public int Score;
+        public string Medal;
         public long ElapsedMs;
         public string Outcome;
         public string Digest;
@@ -83,6 +84,7 @@ namespace TacSim.Net
         public int TargetSeconds;
         public int MyBestScore;
         public int MyBestRank;
+        public string MyBestMedal;
         public List<TacSimTournamentRow> Leaderboard = new List<TacSimTournamentRow>();
     }
 
@@ -93,6 +95,9 @@ namespace TacSim.Net
         public string DrillTitle;
         public string Outcome;
         public int Score;
+        public string Medal;
+        public string NextMedal;
+        public int NextMedalScore;
         public long ElapsedMs;
         public int Kills;
         public int Hits;
@@ -122,6 +127,9 @@ namespace TacSim.Net
                 DrillTitle = node.Str("drill_title", drillId),
                 Outcome = node.Str("outcome", "complete"),
                 Score = node.Int("score", 0),
+                Medal = node["medal"].IsNull ? string.Empty : node.Str("medal", string.Empty),
+                NextMedal = node["next_medal"].IsNull ? string.Empty : node.Str("next_medal", string.Empty),
+                NextMedalScore = node["next_medal_score"].IsNull ? 0 : node.Int("next_medal_score", 0),
                 ElapsedMs = node.Long("elapsed_ms", 0),
                 Kills = node.Int("kills", 0),
                 Hits = node.Int("hits", 0),

@@ -89,6 +89,7 @@ export interface SimulatorTournamentRow {
   hullName: string;
   shipClass: string;
   score: number;
+  medal?: string | null;
   elapsedMs: number;
   outcome: string;
   digest: string;
@@ -105,6 +106,7 @@ export interface SimulatorTournamentDrill {
   targetS: number;
   myBestScore: number | null;
   myBestRank: number | null;
+  myBestMedal?: string | null;
   leaderboard: SimulatorTournamentRow[];
 }
 
@@ -520,6 +522,7 @@ export function decodePortTradeFeed(
               hullName: asStr(r["hull_name"]),
               shipClass: asStr(r["ship_class"]),
               score: Math.trunc(asNum(r["score"], 0)),
+              ...(asStr(r["medal"]) ? { medal: asStr(r["medal"]) } : {}),
               elapsedMs: Math.trunc(asNum(r["elapsed_ms"], 0)),
               outcome: asStr(r["outcome"]),
               digest: asStr(r["digest"]),
@@ -539,6 +542,7 @@ export function decodePortTradeFeed(
           targetS: Math.trunc(asNum(t["target_s"], 180)),
           myBestScore: typeof rawBestScore === "number" ? Math.trunc(rawBestScore) : null,
           myBestRank: typeof rawBestRank === "number" ? Math.trunc(rawBestRank) : null,
+          ...(asStr(t["my_best_medal"]) ? { myBestMedal: asStr(t["my_best_medal"]) } : {}),
           leaderboard,
         });
       }

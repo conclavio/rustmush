@@ -522,6 +522,13 @@ export interface CockpitShipSim {
   target_s: number | null;
   my_best_score: number | null;
   my_best_rank: number | null;
+  my_best_medal?: string | null;
+  leader_pilot?: string | null;
+  leader_score?: number | null;
+  leader_elapsed_s?: number | null;
+  pace_target_label?: string | null;
+  pace_target_score?: number | null;
+  pace_target_s?: number | null;
   relay_delay_s: number;
   docked: boolean;
   voyage_dest: string | null;
@@ -1155,6 +1162,13 @@ function decodeShipSim(raw: unknown): CockpitShipSim | null {
   const rig_name = clean(raw.rig_name, "", 96);
   const hull_name = clean(raw.hull_name, "", 64);
   if (!rig_name && !hull_name) return null;
+  const my_best_medal = optStr(raw.my_best_medal, 24);
+  const leader_pilot = optStr(raw.leader_pilot, 64);
+  const leader_score = optInt(raw.leader_score);
+  const leader_elapsed_s = optInt(raw.leader_elapsed_s);
+  const pace_target_label = optStr(raw.pace_target_label, 32);
+  const pace_target_score = optInt(raw.pace_target_score);
+  const pace_target_s = optInt(raw.pace_target_s);
   return {
     rig_name,
     hull_name,
@@ -1165,6 +1179,13 @@ function decodeShipSim(raw: unknown): CockpitShipSim | null {
     target_s: optInt(raw.target_s),
     my_best_score: optInt(raw.my_best_score),
     my_best_rank: optInt(raw.my_best_rank),
+    ...(my_best_medal !== null ? { my_best_medal } : {}),
+    ...(leader_pilot !== null ? { leader_pilot } : {}),
+    ...(leader_score !== null ? { leader_score } : {}),
+    ...(leader_elapsed_s !== null ? { leader_elapsed_s } : {}),
+    ...(pace_target_label !== null ? { pace_target_label } : {}),
+    ...(pace_target_score !== null ? { pace_target_score } : {}),
+    ...(pace_target_s !== null ? { pace_target_s } : {}),
     relay_delay_s: int(raw.relay_delay_s, 0),
     docked: raw.docked === true,
     voyage_dest: optStr(raw.voyage_dest, 64),

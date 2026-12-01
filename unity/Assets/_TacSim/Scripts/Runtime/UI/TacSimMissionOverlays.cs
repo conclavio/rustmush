@@ -2043,6 +2043,19 @@ namespace TacSim.UI
             RefreshTournamentLeaderboardDisplay();
         }
 
+        private static string FormatMedalRichTag(string medal)
+        {
+            if (string.IsNullOrWhiteSpace(medal) || string.Equals(medal, "None", StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
+            string clean = MushProtocol.EscapeUnityRichText(medal.Trim());
+            string hex;
+            if (string.Equals(clean, "Ace", StringComparison.OrdinalIgnoreCase)) hex = "#55EEFF";
+            else if (string.Equals(clean, "Gold", StringComparison.OrdinalIgnoreCase)) hex = "#FFE066";
+            else if (string.Equals(clean, "Silver", StringComparison.OrdinalIgnoreCase)) hex = "#D8E6F2";
+            else hex = "#E59A5C";
+            return $" <color={hex}><b>[{clean}]</b></color>";
+        }
+
         private void RefreshShipSimDebriefCard(bool shipBay)
         {
             if (_arenaLobbyDebriefBox == null) return;
@@ -2084,9 +2097,13 @@ namespace TacSim.UI
 
             if (_arenaLobbyDebriefText != null)
             {
+                string medalTag = FormatMedalRichTag(d.Medal);
+                string nextMedalPart = !string.IsNullOrEmpty(d.NextMedal) && d.NextMedalScore > d.Score
+                    ? $" · <color=#99CCEE>+{d.NextMedalScore - d.Score} to {MushProtocol.EscapeUnityRichText(d.NextMedal)}</color>"
+                    : string.Empty;
                 _arenaLobbyDebriefText.text =
-                    $"{headline}\n" +
-                    $"<color=#77FFAA><b>{d.Score} pts</b></color> · {timeStr} · {d.Kills} kills · {d.Hits}/{d.Shots} hits ({d.AccuracyPct}%) · {d.IntegrityPct}% hull · {safeDigest} <color=#88AABB>({lagStr})</color>";
+                    $"{headline}{medalTag}\n" +
+                    $"<color=#77FFAA><b>{d.Score} pts</b></color>{nextMedalPart} · {timeStr} · {d.Kills} kills · {d.Hits}/{d.Shots} hits ({d.AccuracyPct}%) · {d.IntegrityPct}% hull · {safeDigest} <color=#88AABB>({lagStr})</color>";
             }
 
             if (_arenaLobbyNextDrillBtn != null)
@@ -2180,7 +2197,8 @@ namespace TacSim.UI
                             string timeStr = TacSimArenaReplayModel.FormatClockText(row.ElapsedMs);
                             string lagStr = row.RelayDelaySeconds > 0 ? $"+{row.RelayDelaySeconds}s lag" : "port LAN";
                             string rankCol = row.Rank == 1 ? "#FFE066" : (row.Rank == 2 ? "#D8E6F2" : "#B8D0E4");
-                            sb.Append($"\n<color={rankCol}><b>#{row.Rank}</b> {pName}</color> ({hull}) · <color=#77FFAA>{row.Score} pts</color> · {timeStr} · {digest} · <color=#88AABB>{lagStr}</color>");
+                            string rowMedal = FormatMedalRichTag(row.Medal);
+                            sb.Append($"\n<color={rankCol}><b>#{row.Rank}</b> {pName}</color> ({hull}) · <color=#77FFAA>{row.Score} pts</color>{rowMedal} · {timeStr} · {digest} · <color=#88AABB>{lagStr}</color>");
                         }
                     }
                 }
@@ -2847,8 +2865,19 @@ namespace TacSim.UI
                         string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(s.ActiveDrillTitle) ? s.ActiveDrillId.ToUpperInvariant() : s.ActiveDrillTitle);
                         string elapsed = TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs);
                         string par = s.DrillTargetSeconds > 0 ? $" / PAR {TacSimArenaReplayModel.FormatClockText(s.DrillTargetSeconds * 1000L)}" : string.Empty;
-                        string pb = s.DrillMyBestScore > 0 ? $" · <color=#FFE066>PB #{s.DrillMyBestRank} ({s.DrillMyBestScore})</color>" : string.Empty;
-                        drillPart = $"<color=#FFE066>DRILL: {title}</color> · {elapsed}{par}{pb}";
+                        string pb = s.DrillMyBestScore > 0 ? $" · <color=#FFE066>PB #{s.DrillMyBestRank} ({s.DrillMyBestScore}){FormatMedalRichTag(s.DrillMyBestMedal)}</color>" : string.Empty;
+                        string pacePart = string.Empty;
+                        if (!string.IsNullOrEmpty(s.DrillPaceTargetLabel) && s.DrillPaceTargetSeconds > 0)
+                        {
+                            long targetMs = s.DrillPaceTargetSeconds * 1000L;
+                            long deltaSec = (targetMs - s.ArenaClockMs) / 1000L;
+                            string safeTarget = MushProtocol.EscapeUnityRichText(s.DrillPaceTargetLabel);
+                            string targetClock = TacSimArenaReplayModel.FormatClockText(targetMs);
+                            string deltaCol = deltaSec >= 0 ? "#77FFAA" : "#FFAA55";
+                            string deltaStr = deltaSec >= 0 ? $"+{deltaSec}s" : $"{deltaSec}s";
+                            pacePart = $" · <color={deltaCol}>Pace {deltaStr} vs {safeTarget} {targetClock}</color>";
+                        }
+                        drillPart = $"<color=#FFE066>DRILL: {title}</color> · {elapsed}{par}{pb}{pacePart}";
                     }
                     else
                     {

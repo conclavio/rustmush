@@ -590,7 +590,13 @@
               <span class="ship-sim-meta">{formatSimClock(frame.t_ms / 1000)}{ssim.target_s ? ` / PAR ${formatSimClock(ssim.target_s)}` : ""}</span>
             {/if}
             {#if ssim.my_best_score !== null && ssim.my_best_rank !== null}
-              <span class="ship-sim-pb">PB #{ssim.my_best_rank} ({ssim.my_best_score})</span>
+              <span class="ship-sim-pb">PB #{ssim.my_best_rank} ({ssim.my_best_score}){#if ssim.my_best_medal && ssim.my_best_medal !== "None"}{" "}· {ssim.my_best_medal}{/if}</span>
+            {/if}
+            {#if ssim.pace_target_label && ssim.pace_target_s && frame.t_ms !== null}
+              {@const paceDeltaS = Math.trunc(ssim.pace_target_s - frame.t_ms / 1000)}
+              <span class="ship-sim-pace" class:behind={paceDeltaS < 0} data-ship-sim-pace>
+                Pace {paceDeltaS >= 0 ? `+${paceDeltaS}s` : `${paceDeltaS}s`} vs {ssim.pace_target_label} {formatSimClock(ssim.pace_target_s)}
+              </span>
             {/if}
           {:else}
             <span class="ship-sim-tag">ONBOARD SIM</span>
@@ -1401,6 +1407,15 @@
   .ship-sim-pb {
     color: #fde047;
     font-weight: 700;
+  }
+
+  .ship-sim-pace {
+    color: #6ee7b7;
+    font-weight: 700;
+  }
+
+  .ship-sim-pace.behind {
+    color: #fbbf24;
   }
 
   .ship-sim-docked {
