@@ -26,6 +26,7 @@ namespace TacSim.UI
         public event Action OnOpenGroundChartRequested;
         public event Action<string> OnArenaCockpitVerbRequested;
         public event Action<string> OnPrefillChatRequested;
+        public event Action<string> OnSimReceiptCopied;
         public event Action OnToggleVehicleCameraViewRequested;
         public event Action OnCycleArenaOpticsRequested;
 
@@ -236,6 +237,9 @@ namespace TacSim.UI
         private Button _arenaLobbyReflyBtn;
         private Button _arenaLobbyNextDrillBtn;
         private Text _arenaLobbyNextDrillLabel;
+        private Button _arenaLobbyCopyReceiptBtn;
+        private Text _arenaLobbyCopyReceiptLabel;
+        private Button _arenaLobbyShareReceiptBtn;
         private Button _arenaLobbyStartBtn;
         private Text _arenaLobbyStartBtnLabel;
         private GameObject _arenaLobbyWalkRedBtn;
@@ -2020,11 +2024,11 @@ namespace TacSim.UI
             _arenaLobbyDebriefAccent = debriefAccentGo.GetComponent<Image>();
             _arenaLobbyDebriefText = CreateTxt(_arenaLobbyDebriefBox.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
             _arenaLobbyDebriefText.supportRichText = true;
-            SetRect(_arenaLobbyDebriefText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 4f), new Vector2(-290f, -4f));
+            SetRect(_arenaLobbyDebriefText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 4f), new Vector2(-436f, -4f));
 
-            var debriefBtns = CreatePanel(_arenaLobbyDebriefBox.transform, "DebriefActionButtons", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-282f, 10f), new Vector2(-10f, -10f), Color.clear);
+            var debriefBtns = CreatePanel(_arenaLobbyDebriefBox.transform, "DebriefActionButtons", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-428f, 10f), new Vector2(-10f, -10f), Color.clear);
             var dbHlg = debriefBtns.AddComponent<HorizontalLayoutGroup>();
-            dbHlg.spacing = 6f;
+            dbHlg.spacing = 5f;
             dbHlg.childControlWidth = true;
             dbHlg.childControlHeight = true;
             dbHlg.childForceExpandWidth = true;
@@ -2034,7 +2038,7 @@ namespace TacSim.UI
                     LaunchTournamentDrill(_arena.LastShipSimDebrief.DrillId);
             });
             var reflyLbl = _arenaLobbyReflyBtn.GetComponentInChildren<Text>();
-            if (reflyLbl != null) reflyLbl.fontSize = 11;
+            if (reflyLbl != null) reflyLbl.fontSize = 10;
 
             _arenaLobbyNextDrillBtn = CreateBtn(debriefBtns.transform, "NEXT DRILL", new Color(0.46f, 0.34f, 0.12f), () =>
             {
@@ -2042,7 +2046,15 @@ namespace TacSim.UI
                     LaunchTournamentDrill(_arena.LastShipSimDebrief.NextDrillId);
             });
             _arenaLobbyNextDrillLabel = _arenaLobbyNextDrillBtn.GetComponentInChildren<Text>();
-            if (_arenaLobbyNextDrillLabel != null) _arenaLobbyNextDrillLabel.fontSize = 11;
+            if (_arenaLobbyNextDrillLabel != null) _arenaLobbyNextDrillLabel.fontSize = 10;
+
+            _arenaLobbyCopyReceiptBtn = CreateBtn(debriefBtns.transform, "COPY RECEIPT", new Color(0.18f, 0.30f, 0.46f), CopyLastSimReceiptToClipboard);
+            _arenaLobbyCopyReceiptLabel = _arenaLobbyCopyReceiptBtn.GetComponentInChildren<Text>();
+            if (_arenaLobbyCopyReceiptLabel != null) _arenaLobbyCopyReceiptLabel.fontSize = 10;
+
+            _arenaLobbyShareReceiptBtn = CreateBtn(debriefBtns.transform, "SHARE", new Color(0.20f, 0.40f, 0.32f), ShareLastSimReceiptToChat);
+            var shareLbl = _arenaLobbyShareReceiptBtn.GetComponentInChildren<Text>();
+            if (shareLbl != null) shareLbl.fontSize = 10;
             _arenaLobbyDebriefBox.SetActive(false);
 
             _arenaLobbyModal.SetActive(false);
@@ -2288,7 +2300,8 @@ namespace TacSim.UI
 
             string safeTitle = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(d.DrillTitle) ? d.DrillId : d.DrillTitle);
             string safeDigest = MushProtocol.EscapeUnityRichText(d.Digest ?? string.Empty);
-            string timeStr = TacSimArenaReplayModel.FormatClockText(d.ElapsedMs);
+            long totalS = Math.Max(0L, d.ElapsedMs / 1000L);
+            string timeStr = $"{totalS / 60L:00}:{totalS % 60L:00}";
             string lagStr = d.RelayDelaySeconds > 0 ? $"+{d.RelayDelaySeconds}s lag" : "port LAN";
             string headline;
             if (d.IsNewPb)
@@ -2324,7 +2337,56 @@ namespace TacSim.UI
                 if (hasNext && _arenaLobbyNextDrillLabel != null)
                     _arenaLobbyNextDrillLabel.text = $"NEXT: {d.NextDrillId.Replace('_', ' ').ToUpperInvariant()}";
             }
+            if (_arenaLobbyCopyReceiptLabel != null)
+                _arenaLobbyCopyReceiptLabel.text = "COPY RECEIPT";
         }
+
+        /// <summary>
+        /// Wave 212: Formats a deterministic, shareable Onboard Ship Simulator run receipt
+        /// including medal tier, score, elapsed clock, kills, accuracy, hull integrity, rank, and digest.
+        /// </summary>
+        public static string FormatShipSimRunReceipt(TacSimShipSimDebrief d)
+        {
+            if (d == null) return string.Empty;
+            string title = !string.IsNullOrWhiteSpace(d.DrillTitle) ? d.DrillTitle.Trim() : (d.DrillId ?? "Drill");
+            string medalPart = !string.IsNullOrWhiteSpace(d.Medal) &&
+                               !string.Equals(d.Medal, "None", StringComparison.OrdinalIgnoreCase)
+                ? $" ({d.Medal.Trim()})"
+                : string.Empty;
+            long totalS = Math.Max(0L, d.ElapsedMs / 1000L);
+            string timeStr = $"{totalS / 60L:00}:{totalS % 60L:00}";
+            string rankPart = d.Rank > 0 ? $" · #{d.Rank}" : string.Empty;
+            string digestPart = !string.IsNullOrWhiteSpace(d.Digest) ? $" · digest:{d.Digest.Trim()}" : string.Empty;
+            string lagPart = d.RelayDelaySeconds > 0 ? $" (+{d.RelayDelaySeconds}s lag)" : " (port LAN)";
+            return $"[SIM] {title} · {d.Score} pts{medalPart} · {timeStr} · {d.Kills}K · {d.AccuracyPct}% acc · {d.IntegrityPct}% hull{rankPart}{digestPart}{lagPart}";
+        }
+
+        private void CopyLastSimReceiptToClipboard()
+        {
+            var d = _arena?.LastShipSimDebrief;
+            if (d == null) return;
+            string receipt = FormatShipSimRunReceipt(d);
+            if (string.IsNullOrEmpty(receipt)) return;
+            GUIUtility.systemCopyBuffer = receipt;
+            if (_arenaLobbyCopyReceiptLabel != null)
+                _arenaLobbyCopyReceiptLabel.text = "COPIED!";
+            OnSimReceiptCopied?.Invoke(receipt);
+        }
+
+        private void ShareLastSimReceiptToChat()
+        {
+            var d = _arena?.LastShipSimDebrief;
+            if (d == null) return;
+            string receipt = FormatShipSimRunReceipt(d);
+            if (string.IsNullOrEmpty(receipt)) return;
+            if (_arenaLobbyModal != null)
+                _arenaLobbyModal.SetActive(false);
+            OnPrefillChatRequested?.Invoke($"say {receipt}");
+        }
+
+        public void ClickCopySimReceiptForTests() => _arenaLobbyCopyReceiptBtn?.onClick.Invoke();
+        public void ClickShareSimReceiptForTests() => _arenaLobbyShareReceiptBtn?.onClick.Invoke();
+        public string CopySimReceiptButtonLabelForTests => _arenaLobbyCopyReceiptLabel != null ? _arenaLobbyCopyReceiptLabel.text : string.Empty;
 
         private void RefreshTournamentLeaderboardDisplay()
         {

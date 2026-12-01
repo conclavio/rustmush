@@ -54,6 +54,7 @@
     formatCorridorPlanCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
+    formatShipSimRunReceipt,
     getCorridorMarginHint,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
@@ -81,6 +82,17 @@
   let debtIdDraft = $state<string>("1");
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
+  let copiedSimReceipt = $state<boolean>(false);
+
+  function copySimReceipt(receipt: string): void {
+    if (!receipt) return;
+    copiedSimReceipt = true;
+    try {
+      void navigator?.clipboard?.writeText?.(receipt);
+    } catch {
+      // Clipboard may be unavailable in non-secure / headless contexts
+    }
+  }
 
   function formatTourClock(ms: number): string {
     const s = Math.max(0, Math.floor(ms / 1000));
@@ -111,6 +123,9 @@
     }
     if (app.tacsim.activeModal !== "sailing") {
       lastAutoSailingPort = "";
+    }
+    if (app.tacsim.activeModal !== "sim") {
+      copiedSimReceipt = false;
     }
   });
 
@@ -3281,6 +3296,26 @@
                   Next: {lastDebrief.nextDrillId.replace("_", " ").toUpperCase()}
                 </button>
               {/if}
+              <button
+                type="button"
+                class="qchip"
+                data-sim-copy-receipt
+                onclick={() => copySimReceipt(formatShipSimRunReceipt(lastDebrief))}
+              >
+                {copiedSimReceipt ? "Copied!" : "Copy Receipt"}
+              </button>
+              <button
+                type="button"
+                class="qchip"
+                data-sim-share-receipt
+                onclick={() => {
+                  const receipt = formatShipSimRunReceipt(lastDebrief);
+                  app.tacsim.closeModal();
+                  app.focusComposer(`say ${receipt}`);
+                }}
+              >
+                Share in Chat
+              </button>
             </div>
           </div>
         {/if}

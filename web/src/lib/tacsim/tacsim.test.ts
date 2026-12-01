@@ -8831,4 +8831,116 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(far.nextBodyYawRad).toBeCloseTo(0.5, 4);
     expect(far.headLookYawRad).toBe(0);
   });
+
+  it("Wave 212: formats verified Sim Run Receipt and wires Copy Receipt + Share in Chat prefill", async () => {
+    const { formatShipSimRunReceipt } = await import("./trade");
+    const TacsimPortModals = (await import("../../components/TacsimPortModals.svelte")).default;
+
+    const receipt = formatShipSimRunReceipt({
+      matchId: 1,
+      drillId: "gunnery",
+      drillTitle: "Belt Gunnery Qualification",
+      outcome: "win",
+      score: 10900,
+      medal: "Ace",
+      nextMedal: null,
+      nextMedalScore: null,
+      elapsedMs: 54_000,
+      kills: 3,
+      hits: 11,
+      shots: 12,
+      integrityPct: 94,
+      rank: 1,
+      isNewPb: true,
+      previousBestScore: 9800,
+      digest: "abcdef012345",
+      relayDelayS: 222,
+      nextDrillId: "gauntlet",
+      nextDrillTitle: "Scout Screen Skirmish",
+      finishedAtS: 1000,
+    });
+    expect(receipt).toBe(
+      "[SIM] Belt Gunnery Qualification · 10900 pts (Ace) · 00:54 · 3K · 92% acc · 94% hull · #1 · digest:abcdef012345 (+222s lag)",
+    );
+
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (url) => (ws = new FakeSocket(url)),
+      random: () => 1,
+    });
+    const focusSpy = vi.spyOn(app, "focusComposer").mockImplementation(() => {});
+    app.client.connect("tok", "7");
+    const sock = ws as unknown as FakeSocket;
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: { proto: 1, server: "test", features: [], panels: [PORT_TRADE_FEED] },
+      } as OutputEvent,
+      0,
+    );
+    sock.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: PORT_TRADE_FEED,
+          kind: "keyframe",
+          data: {
+            listings: [],
+            simulator: {
+              is_ship_sim: true,
+              rig_name: "Stickney Commercial Defense Rig",
+              hull_name: "Phoenix",
+              max_pods: 2,
+              max_ai_per_side: 3,
+              relay_delay_s: 222,
+              match_state: "idle",
+              slots: [],
+              tournaments: [],
+              last_debrief: {
+                drill_id: "gunnery",
+                drill_title: "Belt Gunnery Qualification",
+                outcome: "win",
+                score: 10900,
+                medal: "Ace",
+                elapsed_ms: 54_000,
+                kills: 3,
+                hits: 11,
+                shots: 12,
+                integrity_pct: 94,
+                rank: 1,
+                is_new_pb: true,
+                digest: "abcdef012345",
+                relay_delay_s: 222,
+                next_drill_id: "gauntlet",
+              },
+            },
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+    app.tacsim.openModal("sim");
+
+    const onCmd = vi.fn();
+    const view = render(TacsimPortModals, { props: { app, onCmd } });
+    await tick();
+    try {
+      const copyBtn = screen.getByRole("button", { name: /Copy Receipt/i });
+      await fireEvent.click(copyBtn);
+      await tick();
+      expect(screen.getByRole("button", { name: /Copied!/i })).toBeTruthy();
+
+      const shareBtn = screen.getByRole("button", { name: /Share in Chat/i });
+      await fireEvent.click(shareBtn);
+      await tick();
+      expect(focusSpy).toHaveBeenCalledWith(`say ${receipt}`);
+      expect(onCmd).not.toHaveBeenCalled();
+      expect(app.tacsim.activeModal).toBeNull();
+    } finally {
+      view.unmount();
+    }
+  });
 });

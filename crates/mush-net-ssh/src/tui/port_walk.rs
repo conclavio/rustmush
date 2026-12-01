@@ -116,6 +116,9 @@ pub struct WalkKeyOutcome {
     /// When `[E]` targets an NPC with an `available` or `turn_in` quest marker,
     /// hands off directly to the TUI Quest Dialog (`(npc_id, npc_name)`).
     pub open_quest_for_npc: Option<(String, String)>,
+    /// Wave 212: Optional D-I-18 prefill line to place into the TUI composer without auto-sending
+    /// (e.g., `say [SIM] ...` when sharing a verified simulator run receipt).
+    pub prefill_input: Option<String>,
 }
 
 /// Active quest stowage/hold readiness computed against live ship tanks, stores, or cargo lots.
@@ -4216,6 +4219,58 @@ impl PortWalkState {
         self.deck_transition_cue.map(|(cue, _)| cue)
     }
 
+    /// Wave 212: Formats a deterministic, shareable Onboard Ship Simulator run receipt
+    /// mirroring Unity's `FormatShipSimRunReceipt` and Web's `formatShipSimRunReceipt`.
+    #[must_use]
+    pub fn format_last_sim_debrief_receipt(&self) -> Option<String> {
+        let deb = self.simulator.as_ref()?.last_debrief.as_ref()?;
+        let title = if deb.drill_title.trim().is_empty() {
+            if deb.drill_id.trim().is_empty() {
+                "Drill"
+            } else {
+                deb.drill_id.trim()
+            }
+        } else {
+            deb.drill_title.trim()
+        };
+        let medal = deb
+            .medal
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("none"))
+            .map_or_else(String::new, |m| format!(" ({m})"));
+        let total_s = deb.elapsed_ms / 1000;
+        let acc = if deb.shots > 0 {
+            ((deb.hits as f64 * 100.0) / deb.shots as f64)
+                .round()
+                .clamp(0.0, 100.0) as u64
+        } else {
+            0
+        };
+        let rank_part = deb
+            .rank
+            .filter(|&r| r > 0)
+            .map_or_else(String::new, |r| format!(" · #{r}"));
+        let digest_part = if deb.digest.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" · digest:{}", deb.digest.trim())
+        };
+        let lag_part = if deb.relay_delay_s > 0 {
+            format!(" (+{}s lag)", deb.relay_delay_s)
+        } else {
+            " (port LAN)".to_string()
+        };
+        Some(format!(
+            "[SIM] {title} · {} pts{medal} · {:02}:{:02} · {}K · {acc}% acc · {}% hull{rank_part}{digest_part}{lag_part}",
+            deb.score,
+            total_s / 60,
+            total_s % 60,
+            deb.kills,
+            deb.integrity_pct,
+        ))
+    }
+
     /// Wave 211: Returns the freshest currently speaking occupant `(display_name, speech_snippet)`
     /// in the active room/compartment whose speech bubble has not expired.
     #[must_use]
@@ -5973,6 +6028,15 @@ impl PortWalkState {
                             career.recommended_action_label
                         ));
                         out.commands.push(cmd);
+                        self.close_drawer();
+                    }
+                }
+                Key::Char('s' | 'S') => {
+                    if let Some(receipt) = self.format_last_sim_debrief_receipt() {
+                        self.push_drawer_log(
+                            "[SIM] Prefilled verified run receipt into composer.".to_string(),
+                        );
+                        out.prefill_input = Some(format!("say {receipt}"));
                         self.close_drawer();
                     }
                 }
@@ -8463,9 +8527,9 @@ impl PortWalkState {
                         )
                     };
                     let next_hint = if deb.next_drill_id.is_empty() {
-                        "[r:re-fly]".to_string()
+                        "[r:re-fly | s:share]".to_string()
                     } else {
-                        format!("[r:re-fly | n:next {}]", deb.next_drill_id)
+                        format!("[r:re-fly | n:next {} | s:share]", deb.next_drill_id)
                     };
                     let medal_tag = deb
                         .medal
@@ -16542,5 +16606,62 @@ mod tests {
             st.avatar_posture_badge(t0 + Duration::from_secs(6)),
             "At Ease"
         );
+    }
+
+    #[test]
+    fn wave212_sim_debrief_formats_verified_receipt_and_prefills_share_on_s() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": true,
+                    "rig_name": "Stickney Commercial Defense Rig",
+                    "hull_name": "Phoenix",
+                    "max_pods": 2,
+                    "max_ai_per_side": 3,
+                    "relay_delay_s": 222,
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [],
+                    "last_debrief": {
+                        "drill_id": "gunnery",
+                        "drill_title": "Belt Gunnery Qualification",
+                        "outcome": "win",
+                        "score": 10900,
+                        "medal": "Ace",
+                        "elapsed_ms": 54000,
+                        "kills": 3,
+                        "hits": 11,
+                        "shots": 12,
+                        "integrity_pct": 94,
+                        "rank": 1,
+                        "is_new_pb": true,
+                        "digest": "abcdef012345",
+                        "relay_delay_s": 222,
+                        "next_drill_id": "gauntlet"
+                    }
+                }
+            }),
+            now,
+        );
+        let expected = "[SIM] Belt Gunnery Qualification · 10900 pts (Ace) · 00:54 · 3K · 92% acc · 94% hull · #1 · digest:abcdef012345 (+222s lag)";
+        assert_eq!(
+            st.format_last_sim_debrief_receipt().as_deref(),
+            Some(expected)
+        );
+
+        st.drawer = Some(PortDrawerKind::Sim);
+        let out = st.handle_key(Key::Char('s'), false, false, &[], now);
+        assert!(
+            out.commands.is_empty(),
+            "share must prefill, never auto-send"
+        );
+        assert_eq!(
+            out.prefill_input.as_deref(),
+            Some(format!("say {expected}").as_str())
+        );
+        assert!(!st.drawer_open());
     }
 }
