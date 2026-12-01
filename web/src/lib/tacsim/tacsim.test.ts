@@ -79,6 +79,7 @@ import {
   formatMountStateLabel,
 } from "./space-fire";
 import { computeProceduralWaveformSamples } from "./audio";
+import ContextActionBar from "../../components/ContextActionBar.svelte";
 import {
   applyFluidLocomotionPose,
   computeQuestWayfinderPoints,
@@ -8435,5 +8436,45 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     }
     expect(deckPeak).toBeGreaterThan(0.15);
     expect(metalPeak).toBeGreaterThan(0.15);
+  });
+
+  it("Wave 203: ContextActionBar renders slot readiness badges and cooldown sweep fills cleanly", () => {
+    const fired: string[] = [];
+    const { container, unmount } = render(ContextActionBar, {
+      props: {
+        context: "Ground Combat",
+        focusSummary: "Lock: R1 · 480m · 84%",
+        focusTone: "danger",
+        slots: [
+          {
+            id: "combat.fire",
+            label: "Fire Main",
+            tone: "danger",
+            badge: "4s",
+            cooldownFrac: 0.4,
+            onTrigger: () => fired.push("fire"),
+          },
+          {
+            id: "combat.lock",
+            label: "Lock Nearest",
+            tone: "quest",
+            badge: "84%",
+            cooldownFrac: 0,
+            onTrigger: () => fired.push("lock"),
+          },
+        ],
+      },
+    });
+    try {
+      const badges = Array.from(container.querySelectorAll("[data-slot-badge]")).map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(badges).toEqual(["4s", "84%"]);
+      const sweeps = container.querySelectorAll("[data-slot-cooldown]");
+      expect(sweeps.length).toBe(1);
+      expect((sweeps[0] as HTMLElement).style.transform).toContain("scaleX(0.4)");
+    } finally {
+      unmount();
+    }
   });
 });

@@ -24,6 +24,10 @@
     extraClass?: string;
     ariaExpanded?: boolean;
     disabled?: boolean;
+    /** Wave 203: Compact readiness/ammo/state badge rendered inside the hotkey button (`Ready`, `3s`, `84%`). */
+    badge?: string;
+    /** Wave 203: Cooldown / heat / fill sweep fraction in `[0, 1]` drawn along the bottom edge of the slot. */
+    cooldownFrac?: number;
     onTrigger: () => void;
   }
 
@@ -152,6 +156,17 @@
         onclick={() => triggerSlot(idx, slot)}
       >
         <span class="ctx-slot-label">{slot.label}</span>
+        {#if slot.badge}
+          <span class="ctx-slot-badge" data-slot-badge>{slot.badge}</span>
+        {/if}
+        {#if typeof slot.cooldownFrac === "number" && slot.cooldownFrac > 0.01}
+          <span
+            class="ctx-slot-cooldown"
+            data-slot-cooldown
+            style="transform: scaleX({Math.max(0, Math.min(1, slot.cooldownFrac))});"
+            aria-hidden="true"
+          ></span>
+        {/if}
       </button>
     {/each}
   </div>
@@ -373,5 +388,48 @@
 
   .ctx-slot-label {
     white-space: nowrap;
+  }
+
+  .ctx-slot-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.24rem;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: #93c5fd;
+    background: rgba(4, 12, 22, 0.78);
+    border: 1px solid rgba(125, 211, 252, 0.34);
+    border-radius: 2px;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+
+  .ctx-slot-btn[data-tone="ready"] .ctx-slot-badge {
+    color: #6ee7b7;
+    border-color: rgba(52, 211, 153, 0.45);
+  }
+
+  .ctx-slot-btn[data-tone="warn"] .ctx-slot-badge,
+  .ctx-slot-btn[data-tone="quest"] .ctx-slot-badge {
+    color: #fde047;
+    border-color: rgba(251, 191, 36, 0.48);
+  }
+
+  .ctx-slot-btn[data-tone="danger"] .ctx-slot-badge,
+  .ctx-slot-btn[data-tone="recover"] .ctx-slot-badge {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.5);
+  }
+
+  .ctx-slot-cooldown {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    bottom: 1px;
+    height: 3px;
+    transform-origin: left center;
+    background: linear-gradient(90deg, rgba(251, 191, 36, 0.92), rgba(248, 113, 113, 0.95));
+    pointer-events: none;
   }
 </style>

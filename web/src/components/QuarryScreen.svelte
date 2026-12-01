@@ -304,6 +304,7 @@
         label: "Scan Site",
         title: rigPrefill(rig, "scan go"),
         tone: questMining && !questMining.scanDone ? "quest" : "default",
+        badge: questMining ? (questMining.scanDone ? "Done" : "Next") : undefined,
         onTrigger: () => prefill(rigPrefill(rig, "scan go")),
       },
       {
@@ -311,6 +312,7 @@
         label: "Sound Pocket",
         title: rigPrefill(rig, "sound go"),
         tone: questMining && questMining.scanDone && !questMining.soundDone ? "quest" : "default",
+        badge: questMining ? (questMining.soundDone ? "Done" : questMining.scanDone ? "Next" : undefined) : undefined,
         onTrigger: () => prefill(rigPrefill(rig, "sound go")),
       },
       {
@@ -321,6 +323,7 @@
           questMining && questMining.scanDone && questMining.soundDone && !questMining.mineDone
             ? "quest"
             : "ready",
+        badge: questMining ? (questMining.mineDone ? "Done" : questMining.soundDone ? "Next" : undefined) : undefined,
         onTrigger: () => prefill(rigPrefill(rig, "mine go")),
       },
       {

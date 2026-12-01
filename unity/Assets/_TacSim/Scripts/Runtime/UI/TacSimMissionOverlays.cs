@@ -129,13 +129,26 @@ namespace TacSim.UI
         private const int MaxPooledSpaceMountRows = 8;
         private readonly List<PooledSpaceMountRow> _spaceMountRowPool = new List<PooledSpaceMountRow>(MaxPooledSpaceMountRows);
 
+        // Wave 203: WoW-style slot readiness badge + bottom cooldown sweep chrome for every overlay hotkey button
+        private sealed class OverlaySlotChrome
+        {
+            public Text StatusBadgeText;
+            public Image CooldownSweepImage;
+            public RectTransform CooldownSweepRect;
+            public string LastStatusBadge = string.Empty;
+            public float LastCooldownFrac;
+        }
+
         // Wave 191: Unified WoW-style Context-Swapping Bottom Numbered Action Bar (`[1]`–`[8]`) slot tables
         private readonly List<Action> _spaceHelmSlotActions = new List<Action>(8);
         private readonly List<string> _spaceHelmSlotLabels = new List<string>(8);
+        private readonly List<OverlaySlotChrome> _spaceHelmSlotChrome = new List<OverlaySlotChrome>(8);
         private readonly List<Action> _surfaceSlotActions = new List<Action>(8);
         private readonly List<string> _surfaceSlotLabels = new List<string>(8);
+        private readonly List<OverlaySlotChrome> _surfaceSlotChrome = new List<OverlaySlotChrome>(8);
         private readonly List<Action> _arenaSlotActions = new List<Action>(8);
         private readonly List<string> _arenaSlotLabels = new List<string>(8);
+        private readonly List<OverlaySlotChrome> _arenaSlotChrome = new List<OverlaySlotChrome>(8);
 
         public bool IsSpaceHelmActionBarActive => _seatedAtHelm && _orbitalOpsBar != null && _orbitalOpsBar.activeSelf;
         public bool IsSurfaceActionBarActive => _surfaceHudRoot != null && _surfaceHudRoot.activeSelf;
@@ -531,10 +544,13 @@ namespace TacSim.UI
             _ruleChipPool.Clear();
             _spaceHelmSlotActions.Clear();
             _spaceHelmSlotLabels.Clear();
+            _spaceHelmSlotChrome.Clear();
             _surfaceSlotActions.Clear();
             _surfaceSlotLabels.Clear();
+            _surfaceSlotChrome.Clear();
             _arenaSlotActions.Clear();
             _arenaSlotLabels.Clear();
+            _arenaSlotChrome.Clear();
 
             if (gameplayHudRoot == null) return;
 
@@ -1353,6 +1369,61 @@ namespace TacSim.UI
                 if (_spaceMountRowPool[i].Root.activeSelf)
                     _spaceMountRowPool[i].Root.SetActive(false);
             }
+
+            // Wave 203: Drive live readiness badges & cooldown fill sweeps on Space Helm `[3]`–`[5]` weapon slots
+            ApplySpaceMountToActionSlot(mounts, "laser", 2);
+            ApplySpaceMountToActionSlot(mounts, "spinal", 3);
+            ApplySpaceMountToActionSlot(mounts, "tubes", 4);
+        }
+
+        private void ApplySpaceMountToActionSlot(IReadOnlyList<SpaceMountTelemetry> mounts, string family, int slotIndex)
+        {
+            SpaceMountTelemetry match = null;
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                if (string.Equals(mounts[i].Family, family, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = mounts[i];
+                    break;
+                }
+            }
+            if (match == null)
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, string.Empty, 0f);
+                return;
+            }
+            string st = (match.State ?? string.Empty).Trim().ToLowerInvariant();
+            if (st == "ready")
+            {
+                string badge = match.Rounds >= 0 ? $"{match.Rounds} rds" : "Ready";
+                SetOverlaySlotStatus("Space Helm", slotIndex, badge, 0f, new Color(0.45f, 1f, 0.72f, 0.96f));
+            }
+            else if (st == "cycling")
+            {
+                int sec = Mathf.Max(1, Mathf.CeilToInt(match.ReadyInMs / 1000f));
+                float frac = Mathf.Clamp01(match.ReadyInMs / 12000f);
+                SetOverlaySlotStatus("Space Helm", slotIndex, $"{sec}s", frac, new Color(1f, 0.78f, 0.34f, 0.96f));
+            }
+            else if (st == "too_hot")
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Hot", 1f, new Color(1f, 0.42f, 0.34f, 0.96f));
+            }
+            else if (st == "empty")
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Empty", 1f, new Color(1f, 0.42f, 0.34f, 0.96f));
+            }
+            else if (st == "down")
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Down", 1f, new Color(0.95f, 0.32f, 0.32f, 0.96f));
+            }
+            else if (st == "past_reach")
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, "Range", 0.5f, new Color(1f, 0.84f, 0.42f, 0.96f));
+            }
+            else
+            {
+                SetOverlaySlotStatus("Space Helm", slotIndex, string.Empty, 0f);
+            }
         }
 
         // ---- SLICE 3: PLANETARY SURFACE ROVER & QUARRY HUD ----
@@ -1451,6 +1522,12 @@ namespace TacSim.UI
 
             _surfaceHeaderText.text = $"{_surface.ActiveSiteTitle.ToUpperInvariant()} — RIG {_surface.AddressedRigSlot} [{_surface.ActiveOreFamily.ToUpperInvariant()}]";
             _surfaceGaugesText.text = $"HOPPER: {_surface.HopperLoadedTonnes} / {_surface.HopperCapacityTonnes} t   |   BATTERY: {_surface.BatteryPct}%   |   HOLD FREE: {_surface.HoldUnreservedTonnes} t";
+
+            float hopperFrac = _surface.HopperCapacityTonnes > 0
+                ? Mathf.Clamp01(_surface.HopperLoadedTonnes / (float)_surface.HopperCapacityTonnes)
+                : 0f;
+            SetOverlaySlotStatus("Surface Rig", 2, $"{_surface.BatteryPct}%", 1f - Mathf.Clamp01(_surface.BatteryPct / 100f), new Color(0.45f, 0.98f, 0.72f, 0.95f));
+            SetOverlaySlotStatus("Surface Rig", 4, _surface.HopperLoadedTonnes > 0 ? $"{_surface.HopperLoadedTonnes}t" : "Empty", hopperFrac, new Color(0.55f, 0.90f, 1f, 0.95f));
 
             if (_surfaceRigRow != null)
             {
@@ -2875,6 +2952,27 @@ namespace TacSim.UI
             if (_emconBtnLabel != null)
                 _emconBtnLabel.text = s.EmconSilent ? "EMCON: OFF" : "EMCON: ON";
 
+            // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
+            float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
+            SetOverlaySlotStatus(
+                "Ground Combat",
+                0,
+                !string.IsNullOrEmpty(s.LockedDesignator) ? $"{s.LockHitPercent}%" : "None",
+                0f,
+                !string.IsNullOrEmpty(s.LockedDesignator) ? new Color(1f, 0.84f, 0.36f, 0.96f) : new Color(0.65f, 0.78f, 0.88f, 0.85f));
+            SetOverlaySlotStatus(
+                "Ground Combat",
+                3,
+                s.EmconSilent ? "Silent" : "Active",
+                0f,
+                s.EmconSilent ? new Color(0.48f, 0.92f, 1f, 0.96f) : new Color(0.75f, 0.86f, 0.95f, 0.85f));
+            SetOverlaySlotStatus(
+                "Ground Combat",
+                4,
+                s.WeaponsFree ? "Free" : "Hold",
+                heatFrac,
+                heatFrac > 0.75f ? new Color(1f, 0.38f, 0.32f, 0.96f) : new Color(0.48f, 0.98f, 0.70f, 0.95f));
+
             RebuildKeySpotButtonsIfChanged();
             UpdateAdvanceButtonVisual();
             UpdateDetachmentCommandDeck(s);
@@ -3844,6 +3942,51 @@ namespace TacSim.UI
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 1f), new Vector2(-4f, -1f));
         }
 
+        private List<OverlaySlotChrome> ResolveSlotChromeList(string context)
+        {
+            if (context == "Space Helm") return _spaceHelmSlotChrome;
+            if (context == "Surface Rig") return _surfaceSlotChrome;
+            if (context == "Ground Combat") return _arenaSlotChrome;
+            return null;
+        }
+
+        public void SetOverlaySlotStatus(string context, int slotIndex, string statusBadge, float cooldownFrac = 0f, Color? tint = null)
+        {
+            var list = ResolveSlotChromeList(context);
+            if (list == null || slotIndex < 0 || slotIndex >= list.Count) return;
+            var chrome = list[slotIndex];
+            string cleanBadge = statusBadge ?? string.Empty;
+            float clampedFrac = Mathf.Clamp01(cooldownFrac);
+            chrome.LastStatusBadge = cleanBadge;
+            chrome.LastCooldownFrac = clampedFrac;
+            if (chrome.StatusBadgeText != null)
+            {
+                chrome.StatusBadgeText.text = cleanBadge;
+                chrome.StatusBadgeText.gameObject.SetActive(!string.IsNullOrEmpty(cleanBadge));
+                if (tint.HasValue) chrome.StatusBadgeText.color = tint.Value;
+            }
+            if (chrome.CooldownSweepRect != null && chrome.CooldownSweepImage != null)
+            {
+                chrome.CooldownSweepRect.anchorMax = new Vector2(clampedFrac, 0f);
+                chrome.CooldownSweepImage.gameObject.SetActive(clampedFrac > 0.01f);
+                if (tint.HasValue) chrome.CooldownSweepImage.color = tint.Value;
+            }
+        }
+
+        public string GetOverlaySlotStatusBadge(string context, int slotIndex)
+        {
+            var list = ResolveSlotChromeList(context);
+            if (list == null || slotIndex < 0 || slotIndex >= list.Count) return string.Empty;
+            return list[slotIndex].LastStatusBadge;
+        }
+
+        public float GetOverlaySlotCooldownFrac(string context, int slotIndex)
+        {
+            var list = ResolveSlotChromeList(context);
+            if (list == null || slotIndex < 0 || slotIndex >= list.Count) return 0f;
+            return list[slotIndex].LastCooldownFrac;
+        }
+
         private Button RegisterOverlayActionSlot(
             Transform parent,
             List<Action> slotActions,
@@ -3857,6 +4000,34 @@ namespace TacSim.UI
             slotActions.Add(onClick);
             slotLabels.Add(label);
             AttachSlotKeycapBadge(btn, slotNumber, new Color(0.58f, 0.92f, 1f, 0.95f));
+
+            var chrome = new OverlaySlotChrome();
+            var pip = CreateTxt(btn.transform, string.Empty, 9, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.52f, 0.98f, 0.74f, 0.96f));
+            SetRect(pip.rectTransform, new Vector2(0.35f, 1f), new Vector2(1f, 1f), new Vector2(0f, -13f), new Vector2(-4f, -1f));
+            pip.gameObject.SetActive(false);
+            chrome.StatusBadgeText = pip;
+
+            var sweepGo = new GameObject("CooldownSweep", typeof(RectTransform), typeof(Image));
+            sweepGo.transform.SetParent(btn.transform, false);
+            var srt = sweepGo.GetComponent<RectTransform>();
+            srt.anchorMin = new Vector2(0f, 0f);
+            srt.anchorMax = new Vector2(0f, 0f);
+            srt.offsetMin = new Vector2(2f, 1f);
+            srt.offsetMax = new Vector2(-2f, 4f);
+            var simg = sweepGo.GetComponent<Image>();
+            TacSimUiTheme.ApplyBarFillChrome(simg, new Color(1f, 0.78f, 0.34f, 0.92f));
+            simg.raycastTarget = false;
+            sweepGo.SetActive(false);
+            chrome.CooldownSweepImage = simg;
+            chrome.CooldownSweepRect = srt;
+
+            if (ReferenceEquals(slotActions, _spaceHelmSlotActions))
+                _spaceHelmSlotChrome.Add(chrome);
+            else if (ReferenceEquals(slotActions, _surfaceSlotActions))
+                _surfaceSlotChrome.Add(chrome);
+            else if (ReferenceEquals(slotActions, _arenaSlotActions))
+                _arenaSlotChrome.Add(chrome);
+
             return btn;
         }
 

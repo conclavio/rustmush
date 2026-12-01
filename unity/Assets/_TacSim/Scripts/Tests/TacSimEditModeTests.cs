@@ -26777,5 +26777,42 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave203_TacticalBracketsSciFiChromeAndOverlaySlotCooldownBadges_UpdateCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave203_BracketsAndActionBarTest");
+            try
+            {
+                // 1. TacSimTacticalBrackets skins all HUD schematics with 9-sliced sci-fi panel chrome
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                Assert.IsNotNull(hud.TacticalBrackets);
+                Assert.IsTrue(hud.TacticalBrackets.HasThemedHudSchematics,
+                    "All TacticalBrackets HUD schematics (quest banner, rover compass, arena armor, compass tape) must use 9-sliced sci-fi chrome");
+
+                // 2. Overlay action-bar slots display live readiness badges & cooldown sweep bars across all 3 vehicle stances
+                Assert.IsNotNull(hud.Overlays);
+                hud.Overlays.SetOverlaySlotStatus("Space Helm", 2, "Ready", 0f);
+                hud.Overlays.SetOverlaySlotStatus("Space Helm", 3, "6s", 0.5f);
+                hud.Overlays.SetOverlaySlotStatus("Surface Rig", 4, "42t", 0.42f);
+                hud.Overlays.SetOverlaySlotStatus("Ground Combat", 0, "84%", 0f);
+                hud.Overlays.SetOverlaySlotStatus("Ground Combat", 4, "Free", 0.65f);
+
+                Assert.AreEqual("Ready", hud.Overlays.GetOverlaySlotStatusBadge("Space Helm", 2));
+                Assert.AreEqual(0f, hud.Overlays.GetOverlaySlotCooldownFrac("Space Helm", 2), 0.001f);
+                Assert.AreEqual("6s", hud.Overlays.GetOverlaySlotStatusBadge("Space Helm", 3));
+                Assert.AreEqual(0.5f, hud.Overlays.GetOverlaySlotCooldownFrac("Space Helm", 3), 0.001f);
+                Assert.AreEqual("42t", hud.Overlays.GetOverlaySlotStatusBadge("Surface Rig", 4));
+                Assert.AreEqual(0.42f, hud.Overlays.GetOverlaySlotCooldownFrac("Surface Rig", 4), 0.001f);
+                Assert.AreEqual("84%", hud.Overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
+                Assert.AreEqual("Free", hud.Overlays.GetOverlaySlotStatusBadge("Ground Combat", 4));
+                Assert.AreEqual(0.65f, hud.Overlays.GetOverlaySlotCooldownFrac("Ground Combat", 4), 0.001f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
