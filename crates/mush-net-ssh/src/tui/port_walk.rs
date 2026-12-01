@@ -362,6 +362,7 @@ struct SimulatorTournamentRowInfo {
     pilot_name: String,
     hull_name: String,
     score: u64,
+    medal: Option<String>,
     elapsed_ms: i64,
     digest: String,
     relay_delay_s: u64,
@@ -374,7 +375,206 @@ struct SimulatorTournamentDrillInfo {
     target_s: u64,
     my_best_score: Option<u64>,
     my_best_rank: Option<u64>,
+    my_best_medal: Option<String>,
     leaderboard: Vec<SimulatorTournamentRowInfo>,
+}
+
+/// Wave 205: Cross-client onboard simulator career medal cabinet & next recommended drill.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShipSimCareerSummary {
+    pub total_drills: usize,
+    pub cleared_drills: usize,
+    pub ace_count: usize,
+    pub gold_count: usize,
+    pub silver_count: usize,
+    pub bronze_count: usize,
+    pub career_score: u64,
+    pub all_ace: bool,
+    pub recommended_drill_id: String,
+    pub recommended_drill_title: String,
+    pub recommended_action_label: String,
+    pub medal_tally_text: String,
+    pub plain_summary_text: String,
+}
+
+fn classify_ship_sim_medal(score: u64, explicit_medal: Option<&str>) -> &'static str {
+    if let Some(raw) = explicit_medal {
+        let t = raw.trim();
+        if t.eq_ignore_ascii_case("ace") {
+            return "Ace";
+        }
+        if t.eq_ignore_ascii_case("gold") {
+            return "Gold";
+        }
+        if t.eq_ignore_ascii_case("silver") {
+            return "Silver";
+        }
+        if t.eq_ignore_ascii_case("bronze") {
+            return "Bronze";
+        }
+    }
+    if score >= 10_500 {
+        "Ace"
+    } else if score >= 9_000 {
+        "Gold"
+    } else if score >= 7_500 {
+        "Silver"
+    } else if score > 0 {
+        "Bronze"
+    } else {
+        "None"
+    }
+}
+
+fn sim_medal_rank(medal: &str) -> u8 {
+    match medal {
+        "Ace" => 4,
+        "Gold" => 3,
+        "Silver" => 2,
+        "Bronze" => 1,
+        _ => 0,
+    }
+}
+
+fn next_sim_medal(medal: &str) -> &'static str {
+    match medal {
+        "Bronze" => "Silver",
+        "Silver" => "Gold",
+        _ => "Ace",
+    }
+}
+
+fn summarize_ship_sim_career(
+    drills: &[SimulatorTournamentDrillInfo],
+) -> Option<ShipSimCareerSummary> {
+    if drills.is_empty() {
+        return None;
+    }
+
+    let mut cleared_drills = 0usize;
+    let mut ace_count = 0usize;
+    let mut gold_count = 0usize;
+    let mut silver_count = 0usize;
+    let mut bronze_count = 0usize;
+    let mut career_score = 0u64;
+
+    let mut first_uncleared: Option<&SimulatorTournamentDrillInfo> = None;
+    let mut upgrade_target: Option<(&SimulatorTournamentDrillInfo, u8, u64, &'static str)> = None;
+    let mut defend_target: Option<(&SimulatorTournamentDrillInfo, u64)> = None;
+
+    for d in drills {
+        if d.id.is_empty() {
+            continue;
+        }
+        let score = d.my_best_score.unwrap_or(0);
+        let medal = classify_ship_sim_medal(score, d.my_best_medal.as_deref());
+        let rank = sim_medal_rank(medal);
+        if score > 0 || rank > 0 {
+            cleared_drills += 1;
+            career_score = career_score.saturating_add(score);
+            match rank {
+                4 => ace_count += 1,
+                3 => gold_count += 1,
+                2 => silver_count += 1,
+                1 => bronze_count += 1,
+                _ => {}
+            }
+            if rank < 4 {
+                let replace = match upgrade_target {
+                    None => true,
+                    Some((_, best_rank, best_score, _)) => {
+                        rank < best_rank || (rank == best_rank && score < best_score)
+                    }
+                };
+                if replace {
+                    upgrade_target = Some((d, rank, score, medal));
+                }
+            } else {
+                let replace = match defend_target {
+                    None => true,
+                    Some((_, best_score)) => score < best_score,
+                };
+                if replace {
+                    defend_target = Some((d, score));
+                }
+            }
+        } else if first_uncleared.is_none() {
+            first_uncleared = Some(d);
+        }
+    }
+
+    let total_drills = drills.len();
+    let all_ace = total_drills > 0 && ace_count == total_drills;
+    let mut tally = Vec::with_capacity(4);
+    if ace_count > 0 {
+        tally.push(format!("{ace_count} Ace"));
+    }
+    if gold_count > 0 {
+        tally.push(format!("{gold_count} Gold"));
+    }
+    if silver_count > 0 {
+        tally.push(format!("{silver_count} Silver"));
+    }
+    if bronze_count > 0 {
+        tally.push(format!("{bronze_count} Bronze"));
+    }
+    let medal_tally_text = if tally.is_empty() {
+        "No medals yet".to_string()
+    } else {
+        tally.join(" · ")
+    };
+
+    let (recommended_drill_id, recommended_drill_title, recommended_action_label) =
+        if let Some(d) = first_uncleared {
+            let title = if d.title.is_empty() {
+                d.id.clone()
+            } else {
+                d.title.clone()
+            };
+            let label = format!("Launch Next: {title}");
+            (d.id.clone(), title, label)
+        } else if let Some((d, _, _, medal)) = upgrade_target {
+            let title = if d.title.is_empty() {
+                d.id.clone()
+            } else {
+                d.title.clone()
+            };
+            let next = next_sim_medal(medal);
+            let label = format!("Chase {next}: {title}");
+            (d.id.clone(), title, label)
+        } else if let Some((d, _)) = defend_target {
+            let title = if d.title.is_empty() {
+                d.id.clone()
+            } else {
+                d.title.clone()
+            };
+            let label = format!("Defend Ace: {title}");
+            (d.id.clone(), title, label)
+        } else {
+            (String::new(), String::new(), String::new())
+        };
+
+    let plain_summary_text = if cleared_drills > 0 {
+        format!("{cleared_drills}/{total_drills} Cleared · {medal_tally_text} · {career_score} pts")
+    } else {
+        format!("0/{total_drills} Cleared · Run your first transit drill")
+    };
+
+    Some(ShipSimCareerSummary {
+        total_drills,
+        cleared_drills,
+        ace_count,
+        gold_count,
+        silver_count,
+        bronze_count,
+        career_score,
+        all_ace,
+        recommended_drill_id,
+        recommended_drill_title,
+        recommended_action_label,
+        medal_tally_text,
+        plain_summary_text,
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1910,6 +2110,44 @@ impl PortWalkState {
         }
     }
 
+    /// Wave 205: Returns the pilot's onboard simulator medal cabinet and next recommended drill.
+    #[must_use]
+    pub fn sim_career_summary(&self) -> Option<ShipSimCareerSummary> {
+        let sim = self.simulator.as_ref()?;
+        summarize_ship_sim_career(&sim.tournaments)
+    }
+
+    /// Wave 205: Renders compact Simulator Honors lines for the TUI Sheet pane when tournament
+    /// drills are present on the vessel/session (returns empty when no simulator telemetry exists).
+    #[must_use]
+    pub fn sim_honors_sheet_lines(&self) -> Vec<Line<'static>> {
+        let Some(career) = self.sim_career_summary() else {
+            return Vec::new();
+        };
+        let header_style = Style::default()
+            .fg(if career.all_ace {
+                Color::Cyan
+            } else {
+                Color::Yellow
+            })
+            .add_modifier(Modifier::BOLD);
+        let mut out = vec![
+            Line::from(""),
+            Line::from(Span::styled("Simulator Honors", header_style)),
+            Line::from(Span::raw(career.plain_summary_text)),
+        ];
+        if !career.recommended_action_label.is_empty() {
+            out.push(Line::from(Span::styled(
+                format!(
+                    "Next Drill: {} (SIM DRILL {})",
+                    career.recommended_action_label, career.recommended_drill_id
+                ),
+                Style::default().fg(Color::Cyan),
+            )));
+        }
+        out
+    }
+
     /// Best-effort current port slug across trade venue, docked ship port, or active station pack.
     #[must_use]
     pub fn current_port_slug(&self) -> Option<&str> {
@@ -3128,6 +3366,11 @@ impl PortWalkState {
                                         .map(sanitize)
                                         .unwrap_or_default(),
                                     score: row.get("score").and_then(Value::as_u64).unwrap_or(0),
+                                    medal: row
+                                        .get("medal")
+                                        .and_then(Value::as_str)
+                                        .filter(|s| !s.is_empty() && *s != "None")
+                                        .map(sanitize),
                                     elapsed_ms: row
                                         .get("elapsed_ms")
                                         .and_then(Value::as_i64)
@@ -3158,6 +3401,11 @@ impl PortWalkState {
                             target_s: t.get("target_s").and_then(Value::as_u64).unwrap_or(180),
                             my_best_score: t.get("my_best_score").and_then(Value::as_u64),
                             my_best_rank: t.get("my_best_rank").and_then(Value::as_u64),
+                            my_best_medal: t
+                                .get("my_best_medal")
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty() && *s != "None")
+                                .map(sanitize),
                             leaderboard,
                         });
                     }
@@ -5654,6 +5902,19 @@ impl PortWalkState {
                         self.close_drawer();
                     }
                 }
+                Key::Char('c' | 'C') => {
+                    if let Some(career) = self.sim_career_summary()
+                        && !career.recommended_drill_id.is_empty()
+                    {
+                        let cmd = format!("SIM DRILL {}", career.recommended_drill_id);
+                        self.push_drawer_log(format!(
+                            "[SIM] {} ({cmd})",
+                            career.recommended_action_label
+                        ));
+                        out.commands.push(cmd);
+                        self.close_drawer();
+                    }
+                }
                 Key::Enter => {
                     if let Some(&(label, cmd)) = SIM_LOADOUTS.get(self.cursor_row) {
                         out.commands.push(cmd.to_string());
@@ -8119,6 +8380,32 @@ impl PortWalkState {
                 if let Some(ref sim) = self.simulator
                     && !sim.tournaments.is_empty()
                 {
+                    if let Some(career) = summarize_ship_sim_career(&sim.tournaments) {
+                        let head = if career.all_ace {
+                            "* All Ace Career"
+                        } else {
+                            "Career"
+                        };
+                        let cta = if career.recommended_action_label.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · [c] {}", career.recommended_action_label)
+                        };
+                        let career_line = format!("{head}: {}{cta}", career.plain_summary_text);
+                        let career_style = if career.all_ace {
+                            Style::default()
+                                .fg(Color::Cyan)
+                                .add_modifier(Modifier::BOLD)
+                        } else {
+                            Style::default()
+                                .fg(Color::Yellow)
+                                .add_modifier(Modifier::BOLD)
+                        };
+                        lines.push(Line::from(Span::styled(
+                            truncate_str(&career_line, inner_w),
+                            career_style,
+                        )));
+                    }
                     let filter = self.sim_tour_filter.min(sim.tournaments.len());
                     if filter == 0 {
                         let mut chips: Vec<String> = Vec::new();
@@ -8173,8 +8460,12 @@ impl PortWalkState {
                                 } else {
                                     "LAN".to_string()
                                 };
+                                let medal_tag = match row.medal.as_deref() {
+                                    Some(m) if !m.is_empty() && m != "None" => format!(" [{m}]"),
+                                    _ => String::new(),
+                                };
                                 let entry = format!(
-                                    "  #{} {} ({}) {}pts {:02}:{:02} [{} {lag}]",
+                                    "  #{} {} ({}) {}pts{medal_tag} {:02}:{:02} [{} {lag}]",
                                     row.rank,
                                     row.pilot_name,
                                     row.hull_name,
@@ -15944,5 +16235,98 @@ mod tests {
         assert_eq!(deb.medal.as_deref(), Some("Gold"));
         assert_eq!(deb.next_medal.as_deref(), Some("Ace"));
         assert_eq!(deb.next_medal_score, Some(10_500));
+    }
+
+    #[test]
+    fn wave205_sim_career_cabinet_summarizes_medals_launches_recommended_on_c_and_renders_sheet_honors()
+     {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": true,
+                    "rig_name": "Stickney Commercial Defense Rig",
+                    "hull_name": "Phoenix",
+                    "max_pods": 2,
+                    "max_ai_per_side": 3,
+                    "relay_delay_s": 222,
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [
+                        {
+                            "id": "gunnery",
+                            "title": "Belt Gunnery Qualification",
+                            "target_s": 180,
+                            "my_best_score": 10850,
+                            "my_best_rank": 1,
+                            "my_best_medal": "Ace",
+                            "leaderboard": [
+                                {
+                                    "rank": 1,
+                                    "pilot_name": "Vega",
+                                    "hull_name": "Phoenix",
+                                    "score": 10850,
+                                    "medal": "Ace",
+                                    "elapsed_ms": 58000,
+                                    "digest": "11223344",
+                                    "relay_delay_s": 222
+                                }
+                            ]
+                        },
+                        {
+                            "id": "gauntlet",
+                            "title": "Scout Screen Skirmish",
+                            "target_s": 180,
+                            "my_best_score": 9400,
+                            "my_best_rank": 2,
+                            "my_best_medal": "Gold",
+                            "leaderboard": []
+                        },
+                        {
+                            "id": "ford_hold",
+                            "title": "Hold the Crossing",
+                            "target_s": 210,
+                            "my_best_score": null,
+                            "my_best_rank": null,
+                            "my_best_medal": null,
+                            "leaderboard": []
+                        }
+                    ]
+                }
+            }),
+            now,
+        );
+
+        let career = st.sim_career_summary().expect("career summary");
+        assert_eq!(career.cleared_drills, 2);
+        assert_eq!(career.total_drills, 3);
+        assert_eq!(career.ace_count, 1);
+        assert_eq!(career.gold_count, 1);
+        assert_eq!(career.career_score, 20_250);
+        assert_eq!(career.recommended_drill_id, "ford_hold");
+        assert_eq!(
+            career.recommended_action_label,
+            "Launch Next: Hold the Crossing"
+        );
+
+        // Pressing 'c' in the Sim drawer launches the recommended drill and closes the drawer
+        st.drawer = Some(PortDrawerKind::Sim);
+        let out = st.handle_key(Key::Char('c'), false, false, &[], now);
+        assert_eq!(out.commands, vec!["SIM DRILL ford_hold".to_string()]);
+        assert_eq!(st.drawer, None);
+
+        // Sheet honors surface summary and next drill
+        let sheet_text: String = st
+            .sim_honors_sheet_lines()
+            .into_iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(sheet_text.contains("Simulator Honors"));
+        assert!(sheet_text.contains("2/3 Cleared · 1 Ace · 1 Gold · 20250 pts"));
+        assert!(sheet_text.contains("Launch Next: Hold the Crossing"));
     }
 }

@@ -26903,5 +26903,73 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave205_ShipSimCareerMedalCabinet_PicksUnclearedThenLowestMedal_LaunchesRecommendedAndSurfacesInPilotDossier()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave205_SimCareerCabinetTest");
+            try
+            {
+                var arenaGo = new UnityEngine.GameObject("ArenaWave205");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                var dispatched = new System.Collections.Generic.List<string>();
+                hud.Overlays.OnCommandRequested += cmd => dispatched.Add(cmd);
+
+                // 1. Mixed progress: 1 Ace, 1 Gold, 1 Uncleared -> recommends first uncleared drill
+                arena.IsShipSimBay = true;
+                arena.ShipSimHullName = "Phoenix";
+                arena.TournamentDrills.Clear();
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "gunnery", Title = "Belt Gunnery Qualification", MyBestScore = 10850, MyBestRank = 1, MyBestMedal = "Ace" });
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "gauntlet", Title = "Scout Screen Skirmish", MyBestScore = 9400, MyBestRank = 2, MyBestMedal = "Gold" });
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "ford_hold", Title = "Hold the Crossing", MyBestScore = 0, MyBestRank = 0, MyBestMedal = "None" });
+
+                hud.Overlays.ShowArenaLobbyModal(true);
+                Assert.IsTrue(hud.Overlays.IsLobbyCareerBarVisible);
+                StringAssert.Contains("2/3 Cleared", hud.Overlays.LobbyCareerSnapshot);
+                StringAssert.Contains("1 Ace", hud.Overlays.LobbyCareerSnapshot);
+                StringAssert.Contains("1 Gold", hud.Overlays.LobbyCareerSnapshot);
+                StringAssert.Contains("20250 pts", hud.Overlays.LobbyCareerSnapshot);
+                Assert.AreEqual("Launch Next: Hold the Crossing", hud.Overlays.LobbyRecommendedDrillLabel);
+
+                hud.Overlays.ClickRecommendedDrillForTests();
+                Assert.AreEqual(1, dispatched.Count);
+                Assert.AreEqual("sim drill ford_hold", dispatched[0]);
+
+                // 2. All drills cleared, ford_hold at Silver -> recommends Chase Gold: Hold the Crossing
+                arena.TournamentDrills[2].MyBestScore = 8100;
+                arena.TournamentDrills[2].MyBestRank = 4;
+                arena.TournamentDrills[2].MyBestMedal = "Silver";
+                hud.Overlays.ShowArenaLobbyModal(true);
+                StringAssert.Contains("3/3 Cleared", hud.Overlays.LobbyCareerSnapshot);
+                StringAssert.Contains("1 Silver", hud.Overlays.LobbyCareerSnapshot);
+                Assert.AreEqual("Chase Gold: Hold the Crossing", hud.Overlays.LobbyRecommendedDrillLabel);
+
+                // 3. Pilot Character Sheet surfaces SIMULATOR HONORS with career tally + next recommendation
+                hud.CharacterSheet.BindSources(null, null, null, arena);
+                hud.CharacterSheet.SetOpen(true);
+                StringAssert.Contains("SIMULATOR HONORS:", hud.CharacterSheet.PilotSummarySnapshot);
+                StringAssert.Contains("3/3 Cleared", hud.CharacterSheet.PilotSummarySnapshot);
+                StringAssert.Contains("Chase Gold: Hold the Crossing", hud.CharacterSheet.PilotSummarySnapshot);
+
+                // 4. All Ace -> switches to Defend Ace on lowest-score Ace drill
+                arena.TournamentDrills[1].MyBestScore = 10600;
+                arena.TournamentDrills[1].MyBestMedal = "Ace";
+                arena.TournamentDrills[2].MyBestScore = 10700;
+                arena.TournamentDrills[2].MyBestMedal = "Ace";
+                var allAce = TacSim.UI.TacSimMissionOverlays.ComputeShipSimCareerSummary(arena.TournamentDrills);
+                Assert.IsTrue(allAce.AllAce);
+                Assert.AreEqual("gauntlet", allAce.RecommendedDrillId);
+                Assert.AreEqual("Defend Ace: Scout Screen Skirmish", allAce.RecommendedActionLabel);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

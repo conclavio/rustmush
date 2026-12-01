@@ -757,6 +757,22 @@ namespace TacSim.UI
                 }
             }
 
+            if (_arena != null && _arena.TournamentDrills != null && _arena.TournamentDrills.Count > 0)
+            {
+                var simCareer = TacSimMissionOverlays.ComputeShipSimCareerSummary(_arena.TournamentDrills);
+                if (simCareer != null)
+                {
+                    string headCol = simCareer.AllAce ? "#55EEFF" : "#FFE066";
+                    string nextPart = !string.IsNullOrEmpty(simCareer.RecommendedActionLabel)
+                        ? $"  |  <color=#77EEFF>Next:</color> {MushProtocol.EscapeUnityRichText(simCareer.RecommendedActionLabel)}"
+                        : string.Empty;
+                    sb.AppendFormat("<color={0}><b>SIMULATOR HONORS:</b></color> {1}{2}\n",
+                        headCol,
+                        MushProtocol.EscapeUnityRichText(simCareer.PlainSummaryText),
+                        nextPart);
+                }
+            }
+
             sb.Append("<color=#88AAC8>Shortcuts: [Ctrl+K] Palette  [F1] Keys/Macros  [J] Quests  [C] Sheet  [M] Chart  [G] Ground  [N] Nav</color>");
             _pilotSummaryText.text = sb.ToString();
         }

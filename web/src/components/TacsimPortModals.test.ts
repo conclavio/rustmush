@@ -3275,4 +3275,128 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(r.container.textContent).toContain("Ace");
     r.unmount();
   });
+
+  it("Wave 205: renders onboard simulator career medal cabinet and launches recommended next drill", async () => {
+    const { summarizeShipSimCareer } = await import("$lib/tacsim/trade");
+    const SheetPanel = (await import("./SheetPanel.svelte")).default;
+
+    const quests = new QuestsStore();
+    const app = makeApp(quests, "sim");
+    const onCmd = vi.fn();
+
+    const tournaments = [
+      {
+        id: "gunnery",
+        title: "Belt Gunnery Qualification",
+        summary: "1v3 target drones",
+        mode: "skirmish",
+        playerUnit: "line_tank",
+        enemyCount: 3,
+        targetS: 180,
+        myBestScore: 10850,
+        myBestRank: 1,
+        myBestMedal: "Ace",
+        leaderboard: [],
+      },
+      {
+        id: "gauntlet",
+        title: "Scout Screen Skirmish",
+        summary: "1v2 scouts",
+        mode: "skirmish",
+        playerUnit: "line_tank",
+        enemyCount: 2,
+        targetS: 180,
+        myBestScore: 9400,
+        myBestRank: 2,
+        myBestMedal: "Gold",
+        leaderboard: [],
+      },
+      {
+        id: "ford_hold",
+        title: "Hold the Crossing",
+        summary: "2v2 hold",
+        mode: "hold",
+        playerUnit: "line_tank",
+        enemyCount: 2,
+        targetS: 210,
+        myBestScore: null,
+        myBestRank: null,
+        myBestMedal: null,
+        leaderboard: [],
+      },
+    ];
+
+    (app.tacsim.trade as unknown as { simulator: unknown }).simulator = {
+      isShipSim: true,
+      rigName: "Stickney Commercial Defense Rig",
+      hullName: "Phoenix",
+      maxPods: 2,
+      maxAiPerSide: 3,
+      relayDelayS: 222,
+      relaySummary: "Under way — ~222 IC s one-way light delay",
+      activeDrill: null,
+      matchState: "idle",
+      aiFill: 1,
+      myTeam: "",
+      myUnit: "line_tank",
+      slots: [],
+      tournaments,
+      lastDebrief: null,
+    };
+
+    // 1. Modal career cabinet shows 2/3 Cleared, 1 Ace, 1 Gold, 20250 pts and recommends uncleared ford_hold
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    const bar = screen.getByRole("region", { name: "simulator career medals" });
+    expect(bar.textContent).toContain("2/3 Cleared");
+    expect(bar.textContent).toContain("1 Ace");
+    expect(bar.textContent).toContain("1 Gold");
+    expect(bar.textContent).toContain("20250 pts");
+
+    const recBtn = screen.getByRole("button", { name: "Launch Next: Hold the Crossing" });
+    await fireEvent.click(recBtn);
+    expect(onCmd).toHaveBeenCalledWith("SIM DRILL ford_hold");
+    r.unmount();
+
+    // 2. All drills cleared -> upgrades lowest medal tier (Silver -> Gold)
+    const upgraded = summarizeShipSimCareer([
+      ...tournaments.slice(0, 2),
+      { ...tournaments[2]!, myBestScore: 8100, myBestRank: 4, myBestMedal: "Silver" },
+    ]);
+    expect(upgraded?.clearedDrills).toBe(3);
+    expect(upgraded?.recommendedDrillId).toBe("ford_hold");
+    expect(upgraded?.recommendedActionLabel).toBe("Chase Gold: Hold the Crossing");
+
+    // 3. All Ace -> defends lowest-score Ace drill
+    const allAce = summarizeShipSimCareer([
+      tournaments[0]!,
+      { ...tournaments[1]!, myBestScore: 10600, myBestMedal: "Ace" },
+      { ...tournaments[2]!, myBestScore: 10700, myBestMedal: "Ace" },
+    ]);
+    expect(allAce?.allAce).toBe(true);
+    expect(allAce?.recommendedDrillId).toBe("gauntlet");
+    expect(allAce?.recommendedActionLabel).toBe("Defend Ace: Scout Screen Skirmish");
+
+    // 4. SheetPanel surfaces Simulator Honors card and focuses composer on CTA click
+    const focusComposer = vi.fn();
+    const sheetApp = {
+      ...app,
+      focusComposer,
+      refreshSheet: vi.fn(),
+      sheet: {
+        unavailable: false,
+        loaded: true,
+        approval: null,
+        schema: { sections: [] },
+        values: {},
+      },
+    } as unknown as GameApp;
+    const rs = render(SheetPanel, { props: { app: sheetApp } });
+    const honors = screen.getByLabelText("sheet simulator honors");
+    expect(honors.textContent).toContain("2/3 Cleared");
+    expect(honors.textContent).toContain("1 Ace");
+    expect(honors.textContent).toContain("20250 pts");
+    await fireEvent.click(screen.getByRole("button", { name: "Launch Next: Hold the Crossing" }));
+    expect(focusComposer).toHaveBeenCalledWith("SIM DRILL ford_hold");
+    rs.unmount();
+  });
 });

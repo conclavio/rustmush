@@ -39,6 +39,7 @@
     estimateDestinationCargoPayout,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
+    summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
@@ -287,6 +288,9 @@
       cargoPayout: route.cargoPayout,
     };
   });
+  const simCareerHonors = $derived(
+    summarizeShipSimCareer(app.tacsim?.trade?.simulator?.tournaments ?? []),
+  );
 
   // No poll: since interface cut I1 every command-side sheet write
   // republishes the keyframe to the subject (see web/README.md), so the
@@ -410,6 +414,44 @@
               {#if vesselCorridorTelemetry.lowFuel}Low fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t (+{vesselCorridorTelemetry.needFuelAdd}t){/if}{#if vesselCorridorTelemetry.lowFuel && vesselCorridorTelemetry.lowStores}{" "}·{" "}{/if}{#if vesselCorridorTelemetry.lowStores}Low stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d (+{vesselCorridorTelemetry.needStoresAdd}d){/if}{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
             {:else}
               → <strong>{vesselCorridorTelemetry.destLabel}</strong>: Fuel {vesselCorridorTelemetry.haveFuelT}/{vesselCorridorTelemetry.needFuelT}t · Stores {vesselCorridorTelemetry.haveStoresD}/{vesselCorridorTelemetry.needStoresD}d{#if vesselCorridorTelemetry.realEta}{" "}· {vesselCorridorTelemetry.realEta}{/if}{#if vesselCorridorTelemetry.transitDays}{" "}(~{vesselCorridorTelemetry.transitDays}d){/if}{#if vesselCorridorTelemetry.cargoPayout}{" "}· <span class="vc-payout">Cargo ~{Math.floor(vesselCorridorTelemetry.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
+            {/if}
+          </p>
+        </section>
+      {/if}
+      {#if simCareerHonors}
+        <section
+          class="block sim-honors"
+          class:all-ace={simCareerHonors.allAce}
+          aria-label="sheet simulator honors"
+        >
+          <div class="sh-head">
+            <h3>
+              Simulator Honors
+              <span class="sh-badge">
+                {simCareerHonors.allAce
+                  ? "All Ace"
+                  : `${simCareerHonors.clearedDrills}/${simCareerHonors.totalDrills} Cleared`}
+              </span>
+            </h3>
+            {#if simCareerHonors.recommendedDrillId}
+              <button
+                type="button"
+                class="qlog-btn"
+                onclick={() => app.focusComposer?.(`SIM DRILL ${simCareerHonors.recommendedDrillId}`)}
+              >
+                {simCareerHonors.recommendedActionLabel}
+              </button>
+            {/if}
+          </div>
+          <p class="sh-line">
+            {#if simCareerHonors.aceCount > 0}<span class="sh-medal" data-medal="ace">{simCareerHonors.aceCount} Ace</span>{/if}
+            {#if simCareerHonors.goldCount > 0}<span class="sh-medal" data-medal="gold">{simCareerHonors.goldCount} Gold</span>{/if}
+            {#if simCareerHonors.silverCount > 0}<span class="sh-medal" data-medal="silver">{simCareerHonors.silverCount} Silver</span>{/if}
+            {#if simCareerHonors.bronzeCount > 0}<span class="sh-medal" data-medal="bronze">{simCareerHonors.bronzeCount} Bronze</span>{/if}
+            {#if simCareerHonors.careerScore > 0}
+              <span class="sh-score">{simCareerHonors.careerScore} pts</span>
+            {:else}
+              <span class="muted">No drills cleared yet — launch from Engineering Sim Bay during transit</span>
             {/if}
           </p>
         </section>
@@ -1262,5 +1304,85 @@
   .vc-payout {
     color: #fde68a;
     font-weight: 600;
+  }
+
+  .sim-honors {
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    background: rgba(34, 24, 10, 0.42);
+    border-radius: 6px;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .sim-honors.all-ace {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(10, 36, 54, 0.5);
+  }
+
+  .sh-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+  }
+
+  .sh-badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.05rem 0.38rem;
+    border-radius: 4px;
+    font-size: 0.64rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: #fbbf24;
+    color: #451a03;
+  }
+
+  .sim-honors.all-ace .sh-badge {
+    background: #38bdf8;
+    color: #082f49;
+  }
+
+  .sh-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.32rem;
+    margin: 0.28rem 0 0;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .sh-medal {
+    padding: 0.04rem 0.34rem;
+    border-radius: 3px;
+    font-weight: 800;
+    border: 1px solid rgba(229, 154, 92, 0.55);
+    color: #f6c496;
+    background: rgba(74, 42, 16, 0.72);
+  }
+
+  .sh-medal[data-medal="silver"] {
+    border-color: rgba(203, 213, 225, 0.65);
+    color: #e2e8f0;
+    background: rgba(51, 65, 85, 0.78);
+  }
+
+  .sh-medal[data-medal="gold"] {
+    border-color: rgba(251, 191, 36, 0.75);
+    color: #fde047;
+    background: rgba(84, 58, 10, 0.82);
+  }
+
+  .sh-medal[data-medal="ace"] {
+    border-color: rgba(56, 189, 248, 0.85);
+    color: #7dd3fc;
+    background: rgba(12, 64, 92, 0.86);
+  }
+
+  .sh-score {
+    color: #6ee7b7;
+    font-weight: 700;
   }
 </style>
