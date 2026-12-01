@@ -27096,5 +27096,87 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave209_UnifiedTabAndShiftTabTargetCycling_WorksForwardAndReverseAcrossSpaceSurfaceAndArena()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave209_TargetCyclingTest");
+            try
+            {
+                // 1. Ground Combat hostile cycling skips friendlies & wrecks and wraps cleanly +1 / -1
+                var arenaGo = new UnityEngine.GameObject("ArenaWave209");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 777,
+                    ""seated"": true,
+                    ""t_ms"": 12000,
+                    ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""mode"": ""skirmish"",
+                    ""callsign"": ""R1"",
+                    ""party"": ""R"",
+                    ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 10,
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""friendly"": true, ""reads_dead"": false, ""range_m"": 120, ""cell"": [120, 120] },
+                        { ""designator"": ""B1"", ""friendly"": false, ""reads_dead"": false, ""range_m"": 320, ""cell"": [132, 128] },
+                        { ""designator"": ""B2"", ""friendly"": false, ""reads_dead"": true, ""range_m"": 380, ""cell"": [136, 130] },
+                        { ""designator"": ""B3"", ""friendly"": false, ""reads_dead"": false, ""range_m"": 440, ""cell"": [140, 132] },
+                        { ""designator"": ""B4"", ""friendly"": false, ""reads_dead"": false, ""range_m"": 510, ""cell"": [144, 134] }
+                    ]
+                }"));
+                Assert.IsTrue(arena.TryGetLockedHostileIndex(out int curIdx, out int totalHostiles));
+                Assert.AreEqual(1, curIdx);
+                Assert.AreEqual(3, totalHostiles);
+
+                Assert.IsTrue(arena.TryCycleHostileDesignator(+1, out string fwdDes, out int fwdIdx, out int fwdTotal));
+                Assert.AreEqual("B3", fwdDes);
+                Assert.AreEqual(2, fwdIdx);
+                Assert.AreEqual(3, fwdTotal);
+
+                Assert.IsTrue(arena.TryCycleHostileDesignator(-1, out string revDes, out int revIdx, out int revTotal));
+                Assert.AreEqual("B4", revDes);
+                Assert.AreEqual(3, revIdx);
+                Assert.AreEqual(3, revTotal);
+
+                // 2. Surface Rig ore-family cycling wraps forward (+1) and reverse (-1) cleanly
+                var surfGo = new UnityEngine.GameObject("SurfaceWave209");
+                surfGo.transform.SetParent(rootGo.transform, false);
+                var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                Assert.AreEqual("volatiles", surf.ActiveOreFamily);
+                Assert.AreEqual("metals", surf.CycleOreFamily(+1));
+                Assert.AreEqual("strategic", surf.CycleOreFamily(+1));
+                Assert.AreEqual("metals", surf.CycleOreFamily(-1));
+                Assert.AreEqual("volatiles", surf.CycleOreFamily(-1));
+                Assert.AreEqual("carbon", surf.CycleOreFamily(-1));
+
+                // 3. Space Flight orbital radar cycling supports both forward (+1) and reverse (-1)
+                var spaceGo = new UnityEngine.GameObject("SpaceWave209");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""contacts"": [
+                        { ""id"": ""ship_alpha"", ""kind"": ""ship"", ""x_km"": 12.0, ""y_km"": 3.0, ""z_km"": 0.0 },
+                        { ""id"": ""rock_beta"", ""kind"": ""rock"", ""x_km"": -8.0, ""y_km"": 6.0, ""z_km"": 0.0 },
+                        { ""id"": ""ship_gamma"", ""kind"": ""ship"", ""x_km"": 20.0, ""y_km"": -5.0, ""z_km"": 0.0 }
+                    ]
+                }"));
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s1, out bool r1, +1));
+                Assert.AreEqual("ship_alpha", s1);
+                Assert.IsFalse(r1);
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s2, out bool r2, +1));
+                Assert.AreEqual("ROCK_BETA", s2);
+                Assert.IsTrue(r2);
+                Assert.IsTrue(space.TryCycleNextRadarContact(out string s3, out bool r3, -1));
+                Assert.AreEqual("ship_alpha", s3);
+                Assert.IsFalse(r3);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

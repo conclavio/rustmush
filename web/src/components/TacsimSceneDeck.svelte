@@ -38,6 +38,8 @@
     formatMountAtLockEffect,
     formatMountMeta,
     formatMountStateLabel,
+    orbitalTargetCommand,
+    pickNextOrbitalTarget,
   } from "$lib/tacsim/space-fire";
   import {
     classifyFlipBurnPhase,
@@ -64,6 +66,7 @@
   let tacticalExpanded = $state(false);
   let arrivalWelcomeDismissed = $state(false);
   let bridgeHoloZoom = $state<0 | 1 | 2>(0);
+  let lastCycledOrbitalId = $state<string | null>(null);
   let nowMs = $state(Date.now());
   let dragStartY = 0;
   let dragStartH = 380;
@@ -1201,7 +1204,59 @@
     }
     onCmd("+chart/ground");
   }
+
+  // Wave 209: Unified `[Tab]` / `[Shift+Tab]` orbital target cycling when seated at the Bridge Visor or Orbital Cruise
+  function onSceneWindowKeyDown(ev: KeyboardEvent): void {
+    if (
+      !(showBridgeVisor || showOrbitalCruise3D) ||
+      ev.defaultPrevented ||
+      ev.isComposing ||
+      ev.key !== "Tab" ||
+      ev.ctrlKey ||
+      ev.altKey ||
+      ev.metaKey
+    ) {
+      return;
+    }
+    const tgt = ev.target as HTMLElement | null;
+    if (
+      tgt &&
+      (tgt.tagName === "INPUT" ||
+        tgt.tagName === "TEXTAREA" ||
+        tgt.tagName === "SELECT" ||
+        tgt.isContentEditable)
+    ) {
+      return;
+    }
+    if (
+      app.tacsim.activeModal !== null ||
+      app.quests.hasOpenOverlay ||
+      app.requests.current !== null ||
+      app.screens.helpOpen ||
+      app.screens.paletteOpen ||
+      (typeof document !== "undefined" &&
+        document.querySelector('[role="dialog"], .tac-backdrop') !== null)
+    ) {
+      return;
+    }
+    const currentId =
+      app.tacsim.spaceFire.lockId ??
+      app.tacsim.spaceFire.mining?.approachingRock ??
+      app.tacsim.spaceFire.mining?.matchedRock ??
+      lastCycledOrbitalId;
+    const next = pickNextOrbitalTarget(
+      app.picture.spaceHolotankData,
+      currentId,
+      ev.shiftKey ? -1 : 1,
+    );
+    if (!next) return;
+    ev.preventDefault();
+    lastCycledOrbitalId = next.target.id;
+    sendTacCmd(orbitalTargetCommand(next.target));
+  }
 </script>
+
+<svelte:window onkeydown={onSceneWindowKeyDown} />
 
 {#if app.tacsim.available}
   <div class="port-bar" role="toolbar" aria-label="port and ship actions">
@@ -1547,7 +1602,7 @@
 
         <div class="hud-hint">
           {#if showOrbitalCruise3D}
-            Drag orbit · Scroll zoom
+            Drag orbit · Scroll zoom · Tab / Shift+Tab cycle target
           {:else}
             WASD move · Shift sprint · Drag orbit · Scroll zoom · E / Click interact
           {/if}

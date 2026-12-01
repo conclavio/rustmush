@@ -8,6 +8,7 @@
 use mush_proto::ColorDepth;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use serde_json::Value;
 
 use super::port_walk::PortDrawerKind;
 
@@ -141,6 +142,92 @@ pub struct ActionBarInput<'a> {
     pub sim_recommended_drill_label: Option<&'a str>,
     /// Wave 207: Target medal badge for the recommended drill (e.g. `"Gold"`, `"Ace"`).
     pub sim_recommended_next_medal: Option<&'a str>,
+    /// Wave 209: Next live hostile designator to prefill (`lock <des>`) on Ground Combat Slot 3.
+    pub next_lock_designator: Option<&'a str>,
+}
+
+/// Wave 209: Extract live hostile/unidentified contact designators from an `arena.cockpit`
+/// keyframe (excluding own hull, friendlies, wrecks, and blank designators).
+#[must_use]
+pub fn live_hostile_designators(frame: &Value) -> Vec<String> {
+    let Some(contacts) = frame.get("contacts").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for c in contacts {
+        let Some(des) = c
+            .get("designator")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if c.get("friendly").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        if matches!(
+            c.get("relation").and_then(Value::as_str),
+            Some("own" | "friend")
+        ) {
+            continue;
+        }
+        if c.get("reads_dead").and_then(Value::as_bool) == Some(true) {
+            continue;
+        }
+        out.push(des.to_string());
+    }
+    out
+}
+
+/// Wave 209: 1-based `(index, total)` of the currently locked designator within live hostiles.
+#[must_use]
+pub fn locked_hostile_index(frame: &Value) -> Option<(usize, usize)> {
+    let locked = frame
+        .get("lock_designator")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let hostiles = live_hostile_designators(frame);
+    let total = hostiles.len();
+    if total == 0 {
+        return None;
+    }
+    let idx = hostiles
+        .iter()
+        .position(|d| d.eq_ignore_ascii_case(locked))?;
+    Some((idx + 1, total))
+}
+
+/// Wave 209: Cycle forward (`direction >= 0`) or reverse (`direction < 0`) across live hostiles,
+/// returning `(next_designator, one_based_index, total)`.
+#[must_use]
+pub fn cycle_hostile_designator(frame: &Value, direction: isize) -> Option<(String, usize, usize)> {
+    let hostiles = live_hostile_designators(frame);
+    let total = hostiles.len();
+    if total == 0 {
+        return None;
+    }
+    let locked = frame
+        .get("lock_designator")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let cur_idx = locked.and_then(|l| hostiles.iter().position(|d| d.eq_ignore_ascii_case(l)));
+    let next_idx = match cur_idx {
+        None => {
+            if direction < 0 {
+                total - 1
+            } else {
+                0
+            }
+        }
+        Some(i) => {
+            let step: isize = if direction < 0 { -1 } else { 1 };
+            (i as isize + step).rem_euclid(total as isize) as usize
+        }
+    };
+    Some((hostiles[next_idx].clone(), next_idx + 1, total))
 }
 
 /// Map Shift+1..8 characters (`!`, `@`, `#`, `$`, `%`, `^`, `&`, `*`) to 1-based slot index `1..=8`.
@@ -763,13 +850,27 @@ impl ContextActionBar {
                     ActionSlotTone::Danger,
                     ActionSlotCommand::Prefill("fire all".to_string()),
                 ),
-                slot(
-                    3,
-                    "Lock",
-                    ActionSlotTone::Quest,
-                    ActionSlotCommand::Prefill("lock nearest".to_string()),
-                )
-                .with_badge(input.lock_badge, false),
+                if let Some(next_des) = input
+                    .next_lock_designator
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    slot(
+                        3,
+                        "Next Lock",
+                        ActionSlotTone::Quest,
+                        ActionSlotCommand::Prefill(format!("lock {next_des}")),
+                    )
+                    .with_badge(input.lock_badge, false)
+                } else {
+                    slot(
+                        3,
+                        "Lock",
+                        ActionSlotTone::Quest,
+                        ActionSlotCommand::Prefill("lock nearest".to_string()),
+                    )
+                    .with_badge(input.lock_badge, false)
+                },
                 slot(
                     4,
                     "Scan",
@@ -1235,6 +1336,47 @@ mod tests {
         assert_eq!(
             transit_bridge.slot(7).unwrap().command,
             ActionSlotCommand::Prefill("go passage".to_string())
+        );
+    }
+
+    #[test]
+    fn wave209_ground_combat_action_bar_cycles_live_hostiles_and_shows_lock_index() {
+        let frame = serde_json::json!({
+            "lock_designator": "H1",
+            "lock_percent": 84,
+            "contacts": [
+                { "designator": "F1", "friendly": true, "relation": "friend", "reads_dead": false },
+                { "designator": "H1", "friendly": false, "relation": "hostile", "reads_dead": false },
+                { "designator": "W9", "friendly": false, "relation": "hostile", "reads_dead": true },
+                { "designator": "H2", "friendly": false, "relation": "hostile", "reads_dead": false },
+                { "designator": "U3", "friendly": false, "relation": "unknown", "reads_dead": null }
+            ]
+        });
+
+        assert_eq!(locked_hostile_index(&frame), Some((1, 3)));
+        assert_eq!(
+            cycle_hostile_designator(&frame, 1),
+            Some(("H2".to_string(), 2, 3))
+        );
+        assert_eq!(
+            cycle_hostile_designator(&frame, -1),
+            Some(("U3".to_string(), 3, 3))
+        );
+
+        let bar = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::GroundCombat),
+            lock_badge: Some("1/3 · 84%"),
+            next_lock_designator: Some("H2"),
+            ..Default::default()
+        })
+        .expect("ground combat bar");
+
+        let lock_slot = bar.slot(3).expect("slot 3");
+        assert_eq!(lock_slot.label, "Next Lock");
+        assert_eq!(lock_slot.badge.as_deref(), Some("1/3 · 84%"));
+        assert_eq!(
+            lock_slot.command,
+            ActionSlotCommand::Prefill("lock H2".to_string())
         );
     }
 }

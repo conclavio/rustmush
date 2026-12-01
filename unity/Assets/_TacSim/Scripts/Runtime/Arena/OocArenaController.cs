@@ -526,6 +526,70 @@ namespace TacSim.Arena
             return false;
         }
 
+        /// <summary>
+        /// Wave 209: Returns the 1-based index and total count of live hostile contacts for the active lock.
+        /// </summary>
+        public bool TryGetLockedHostileIndex(out int indexOneBased, out int totalHostiles)
+        {
+            indexOneBased = 0;
+            totalHostiles = 0;
+            if (State?.Contacts == null) return false;
+            string locked = State.LockedDesignator ?? string.Empty;
+            for (int i = 0; i < State.Contacts.Count; i++)
+            {
+                var ct = State.Contacts[i];
+                if (ct == null || ct.Friendly || ct.IsWreck || string.IsNullOrEmpty(ct.Designator))
+                    continue;
+                totalHostiles++;
+                if (!string.IsNullOrEmpty(locked) &&
+                    string.Equals(ct.Designator, locked, StringComparison.OrdinalIgnoreCase))
+                {
+                    indexOneBased = totalHostiles;
+                }
+            }
+            return indexOneBased > 0;
+        }
+
+        /// <summary>
+        /// Wave 209: Deterministically cycles live hostile contacts forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`)
+        /// starting from the currently locked designator.
+        /// </summary>
+        public bool TryCycleHostileDesignator(int direction, out string designator, out int indexOneBased, out int totalHostiles)
+        {
+            designator = string.Empty;
+            indexOneBased = 0;
+            totalHostiles = 0;
+            if (State?.Contacts == null || State.Contacts.Count == 0)
+                return false;
+
+            var hostiles = new List<string>(State.Contacts.Count);
+            string locked = State.LockedDesignator ?? string.Empty;
+            int curIdx = -1;
+            for (int i = 0; i < State.Contacts.Count; i++)
+            {
+                var ct = State.Contacts[i];
+                if (ct == null || ct.Friendly || ct.IsWreck || string.IsNullOrEmpty(ct.Designator))
+                    continue;
+                if (!string.IsNullOrEmpty(locked) &&
+                    string.Equals(ct.Designator, locked, StringComparison.OrdinalIgnoreCase))
+                {
+                    curIdx = hostiles.Count;
+                }
+                hostiles.Add(ct.Designator);
+            }
+
+            totalHostiles = hostiles.Count;
+            if (totalHostiles == 0) return false;
+
+            int dir = direction < 0 ? -1 : 1;
+            int nextIdx = curIdx < 0
+                ? (dir < 0 ? totalHostiles - 1 : 0)
+                : (curIdx + dir + totalHostiles) % totalHostiles;
+            designator = hostiles[nextIdx];
+            indexOneBased = nextIdx + 1;
+            return true;
+        }
+
         public IReadOnlyList<string> TryGetContactScanSections(ArenaContactState contact)
         {
             if (contact == null || State == null || contact.ConditionTable < 0 || contact.ConditionTable >= State.ScanTables.Count)

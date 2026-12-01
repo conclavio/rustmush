@@ -2411,3 +2411,67 @@ export function cockpitViewLines(view: CockpitView): string[] {
   lines.push(...view.notices);
   return lines;
 }
+
+/**
+ * Wave 209: Live hostile/unidentified contacts eligible for `[Tab]` / `[Shift+Tab]`
+ * target cycling (skips own hull, friendlies, wrecks, and blank designators).
+ */
+export function listLiveHostileContacts(contacts: readonly CockpitContact[]): CockpitContact[] {
+  return contacts.filter(
+    (c) =>
+      c.designator.trim().length > 0 &&
+      !c.friendly &&
+      c.relation !== "own" &&
+      c.relation !== "friend" &&
+      c.reads_dead !== true,
+  );
+}
+
+/**
+ * Wave 209: 1-based position of `currentLocked` within live hostile contacts, or `null`
+ * when unlocked or locked onto a non-hostile/destroyed contact.
+ */
+export function getLockedHostileIndex(
+  contacts: readonly CockpitContact[],
+  currentLocked: string | null,
+): { index: number; total: number } | null {
+  if (!currentLocked) return null;
+  const hostiles = listLiveHostileContacts(contacts);
+  if (hostiles.length === 0) return null;
+  const needle = currentLocked.trim().toLowerCase();
+  const idx = hostiles.findIndex((c) => c.designator.trim().toLowerCase() === needle);
+  if (idx < 0) return null;
+  return { index: idx + 1, total: hostiles.length };
+}
+
+/**
+ * Wave 209: Cycle forward (`+1`) or backward (`-1`) through live hostile contacts,
+ * wrapping smoothly at both ends.
+ */
+export function pickNextHostileDesignator(
+  contacts: readonly CockpitContact[],
+  currentLocked: string | null,
+  direction: 1 | -1 = 1,
+): { designator: string; index: number; total: number } | null {
+  const hostiles = listLiveHostileContacts(contacts);
+  const total = hostiles.length;
+  if (total === 0) return null;
+  const step = direction < 0 ? -1 : 1;
+  const needle = currentLocked ? currentLocked.trim().toLowerCase() : "";
+  const curIdx = needle
+    ? hostiles.findIndex((c) => c.designator.trim().toLowerCase() === needle)
+    : -1;
+  const nextIdx =
+    curIdx < 0
+      ? step < 0
+        ? total - 1
+        : 0
+      : (curIdx + step + total) % total;
+  const picked = hostiles[nextIdx];
+  if (!picked) return null;
+  return {
+    designator: picked.designator,
+    index: nextIdx + 1,
+    total,
+  };
+}

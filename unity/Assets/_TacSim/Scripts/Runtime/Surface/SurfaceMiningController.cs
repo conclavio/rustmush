@@ -599,11 +599,27 @@ namespace TacSim.Surface
             OnSurfaceTelemetryChanged?.Invoke();
         }
 
+        private static readonly string[] OreFamilyOrder = { "volatiles", "metals", "strategic", "carbon" };
+
         public void SetOreFamilyFilter(string family)
         {
             if (string.IsNullOrWhiteSpace(family)) return;
             ActiveOreFamily = family.Trim().ToLowerInvariant();
             OnSurfaceTelemetryChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Wave 209: Cycles the surface deposit scan family forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`).
+        /// </summary>
+        public string CycleOreFamily(int direction = 1)
+        {
+            int cur = Array.FindIndex(OreFamilyOrder, f => string.Equals(f, ActiveOreFamily, StringComparison.OrdinalIgnoreCase));
+            int dir = direction < 0 ? -1 : 1;
+            int next = cur < 0
+                ? (dir < 0 ? OreFamilyOrder.Length - 1 : 0)
+                : (cur + dir + OreFamilyOrder.Length) % OreFamilyOrder.Length;
+            SetOreFamilyFilter(OreFamilyOrder[next]);
+            return ActiveOreFamily;
         }
 
         public static bool TryParseHopperTonnes(string hopperText, out int loadedTonnes, out int capacityTonnes)

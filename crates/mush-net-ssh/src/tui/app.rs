@@ -4264,19 +4264,21 @@ impl TuiApp {
                 }
             }
             ActionBarContext::GroundCombat => {
-                let lock = self
-                    .panels
-                    .get(COCKPIT_FEED)
+                let cockpit = self.panels.get(COCKPIT_FEED);
+                let lock = cockpit
                     .and_then(|v| v.get("lock_designator"))
                     .and_then(Value::as_str);
-                let range_m = self
-                    .panels
-                    .get(COCKPIT_FEED)
+                let range_m = cockpit
                     .and_then(|v| v.get("lock_range_m"))
                     .and_then(Value::as_i64);
+                let idx_tag = cockpit
+                    .and_then(super::action_bar::locked_hostile_index)
+                    .filter(|&(_, total)| total > 1)
+                    .map(|(i, total)| format!(" ({i}/{total})"))
+                    .unwrap_or_default();
                 match (lock, range_m) {
-                    (Some(des), Some(rm)) => Some(format!("Lock: {des} {rm}m")),
-                    (Some(des), None) => Some(format!("Lock: {des}")),
+                    (Some(des), Some(rm)) => Some(format!("Lock: {des}{idx_tag} {rm}m")),
+                    (Some(des), None) => Some(format!("Lock: {des}{idx_tag}")),
                     _ => Some("No Lock".to_string()),
                 }
             }
@@ -4286,43 +4288,56 @@ impl TuiApp {
                 .then_some(s)
         });
 
-        let (primary_weapon_badge_owned, primary_weapon_cooling, lock_badge_owned, overheated) =
-            if matches!(context, ActionBarContext::GroundCombat) {
-                let cockpit = self.panels.get(COCKPIT_FEED);
-                let first_wpn = cockpit
-                    .and_then(|v| v.get("weapons"))
-                    .and_then(Value::as_array)
-                    .and_then(|arr| arr.first());
-                let (wpn_badge, wpn_cooling) = match first_wpn {
-                    Some(w) => {
-                        let ready = w.get("ready").and_then(Value::as_bool).unwrap_or(true);
-                        if ready {
-                            (Some("Ready".to_string()), false)
-                        } else {
-                            let ms = w.get("ready_in_ms").and_then(Value::as_u64).unwrap_or(1000);
-                            let sec = ms.div_ceil(1000).max(1);
-                            (Some(format!("{sec}s")), true)
-                        }
+        let (
+            primary_weapon_badge_owned,
+            primary_weapon_cooling,
+            lock_badge_owned,
+            next_lock_designator_owned,
+            overheated,
+        ) = if matches!(context, ActionBarContext::GroundCombat) {
+            let cockpit = self.panels.get(COCKPIT_FEED);
+            let first_wpn = cockpit
+                .and_then(|v| v.get("weapons"))
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first());
+            let (wpn_badge, wpn_cooling) = match first_wpn {
+                Some(w) => {
+                    let ready = w.get("ready").and_then(Value::as_bool).unwrap_or(true);
+                    if ready {
+                        (Some("Ready".to_string()), false)
+                    } else {
+                        let ms = w.get("ready_in_ms").and_then(Value::as_u64).unwrap_or(1000);
+                        let sec = ms.div_ceil(1000).max(1);
+                        (Some(format!("{sec}s")), true)
                     }
-                    None => (None, false),
-                };
-                let lock_badge = cockpit
-                    .and_then(|v| v.get("lock_designator"))
-                    .and_then(Value::as_str)
-                    .map(|_| {
-                        cockpit
-                            .and_then(|v| v.get("lock_percent"))
-                            .and_then(Value::as_u64)
-                            .map_or_else(|| "Locked".to_string(), |p| format!("{p}%"))
-                    });
-                let hot = cockpit
-                    .and_then(|v| v.pointer("/heat/overheated"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                (wpn_badge, wpn_cooling, lock_badge, hot)
-            } else {
-                (None, false, None, false)
+                }
+                None => (None, false),
             };
+            let lock_idx = cockpit.and_then(super::action_bar::locked_hostile_index);
+            let lock_pct = cockpit
+                .and_then(|v| v.get("lock_percent"))
+                .and_then(Value::as_u64);
+            let lock_badge = cockpit
+                .and_then(|v| v.get("lock_designator"))
+                .and_then(Value::as_str)
+                .map(|_| match (lock_idx, lock_pct) {
+                    (Some((idx, total)), Some(p)) if total > 1 => format!("{idx}/{total} · {p}%"),
+                    (Some((idx, total)), None) if total > 1 => format!("{idx}/{total}"),
+                    (_, Some(p)) => format!("{p}%"),
+                    (_, None) => "Locked".to_string(),
+                });
+            let next_lock_des = cockpit
+                .filter(|_| lock_idx.is_some_and(|(_, total)| total > 1))
+                .and_then(|frame| super::action_bar::cycle_hostile_designator(frame, 1))
+                .map(|(des, _, _)| des);
+            let hot = cockpit
+                .and_then(|v| v.pointer("/heat/overheated"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            (wpn_badge, wpn_cooling, lock_badge, next_lock_des, hot)
+        } else {
+            (None, false, None, None, false)
+        };
 
         let under_way = self
             .panels
@@ -4387,6 +4402,7 @@ impl TuiApp {
             sim_recommended_drill_id: sim_rec_id_owned.as_deref(),
             sim_recommended_drill_label: sim_rec_label_owned.as_deref(),
             sim_recommended_next_medal: sim_rec_medal_owned.as_deref(),
+            next_lock_designator: next_lock_designator_owned.as_deref(),
         })
     }
 

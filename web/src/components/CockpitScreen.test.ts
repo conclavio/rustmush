@@ -735,5 +735,91 @@ describe("interactive cockpit controls", () => {
     await fireEvent.dblClick(canvas, { clientX: 60 * 5 + 2, clientY: (64 - 1 - 40) * 5 + 2 });
     expect(app.helm).toHaveBeenLastCalledWith("DRIVE 60,40");
   });
+
+  it("Wave 209: Tab / Shift+Tab cycles live hostiles and action bar shows Cycle Lock + hostile index", async () => {
+    const { cockpit, app } = await seated();
+    const base = json("cockpit_frame.json") as Record<string, unknown>;
+    const contacts = [
+      {
+        designator: "F1",
+        alias: null,
+        class: "scout",
+        bearing_deg: 10,
+        relative_deg: 10,
+        band: "near",
+        range_m: 120,
+        age_ms: 0,
+        age_s: 0,
+        moving: false,
+        cell: [62, 42],
+        friendly: true,
+        relation: "friend",
+        party: "B",
+        condition: null,
+        aspect: "front",
+        reads_dead: false,
+        odds: [],
+        fatal: null,
+      },
+      {
+        designator: "H1",
+        alias: null,
+        class: "tank",
+        bearing_deg: 45,
+        relative_deg: 45,
+        band: "medium",
+        range_m: 320,
+        age_ms: 0,
+        age_s: 0,
+        moving: false,
+        cell: [65, 45],
+        friendly: false,
+        relation: "hostile",
+        party: "R",
+        condition: null,
+        aspect: "front",
+        reads_dead: false,
+        odds: [],
+        fatal: null,
+      },
+      {
+        designator: "H2",
+        alias: null,
+        class: "tank",
+        bearing_deg: 90,
+        relative_deg: 90,
+        band: "medium",
+        range_m: 410,
+        age_ms: 0,
+        age_s: 0,
+        moving: false,
+        cell: [68, 40],
+        friendly: false,
+        relation: "hostile",
+        party: "R",
+        condition: null,
+        aspect: "left",
+        reads_dead: false,
+        odds: [],
+        fatal: null,
+      },
+    ];
+    cockpit.applyFrame({
+      ...base,
+      contacts,
+      lock_designator: "H1",
+      lock_percent: 84,
+    });
+    await tick();
+
+    const cycleBtn = screen.getByRole("button", { name: /Cycle Lock/i });
+    expect(cycleBtn.textContent).toContain("1/2 · 84%");
+
+    await fireEvent.keyDown(window, { key: "Tab" });
+    expect(app.focusComposer).toHaveBeenLastCalledWith("lock H2");
+
+    await fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(app.focusComposer).toHaveBeenLastCalledWith("lock H2");
+  });
 });
 

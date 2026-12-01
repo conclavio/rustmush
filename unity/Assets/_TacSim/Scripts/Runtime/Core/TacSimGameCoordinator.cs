@@ -536,6 +536,7 @@ namespace TacSim.Core
             Hud.OnCameraModeRequested += SetCameraMode;
             Hud.OnStandFromHelmRequested += StandFromHelm;
             Hud.OnCycleTargetRequested += HandleCycleTarget;
+            Hud.OnCycleTargetDirectionRequested += HandleCycleTargetDirection;
             Hud.OnCycleOrbitalCameraRequested += HandleCycleOrbitalCamera;
             Hud.OnSpaceQuickFireRequested += HandleSpaceQuickFire;
             Hud.OnBugReportRequested += () =>
@@ -1076,7 +1077,6 @@ namespace TacSim.Core
         }
 
         private float _nextUnitFrameSyncAt;
-        private int _arenaCycleIdx = -1;
         private PlayerAvatarPreset _activeAvatarPreset = PlayerAvatarPreset.StellarTrooperFemale;
 
         private void PlotStationWayfinderRoute(string targetRoomEntry, bool autoWalk, bool isQuestObjective = false)
@@ -1555,12 +1555,17 @@ namespace TacSim.Core
             }
         }
 
-        public bool CycleWalkTargetForTest()
+        public bool CycleWalkTargetForTest(int direction = 1)
         {
-            return TryCycleWalkStageTarget();
+            return TryCycleWalkStageTarget(direction);
         }
 
-        private bool TryCycleWalkStageTarget()
+        public void CycleTargetForTest(int direction = 1)
+        {
+            HandleCycleTargetDirection(direction);
+        }
+
+        private bool TryCycleWalkStageTarget(int direction = 1)
         {
             if (Player == null) return false;
             List<WorldInteractable> candidates = ActiveStage == TacSimActiveStage.ShipInteriorWalk
@@ -1582,16 +1587,22 @@ namespace TacSim.Core
                     }
                 }
             }
-            int nextIdx = (curIdx + 1) % candidates.Count;
+            int dir = direction < 0 ? -1 : 1;
+            int nextIdx = curIdx < 0
+                ? (dir < 0 ? candidates.Count - 1 : 0)
+                : (curIdx + dir + candidates.Count) % candidates.Count;
             Player.SelectTarget(candidates[nextIdx]);
             return true;
         }
 
-        private void HandleCycleTarget()
+        private void HandleCycleTarget() => HandleCycleTargetDirection(1);
+
+        private void HandleCycleTargetDirection(int direction)
         {
+            int dir = direction < 0 ? -1 : 1;
             if (ActiveStage == TacSimActiveStage.ShipHelmSeated && SpaceStage != null)
             {
-                if (SpaceStage.TryCycleNextRadarContact(out string id, out bool isRock))
+                if (SpaceStage.TryCycleNextRadarContact(out string id, out bool isRock, dir))
                 {
                     if (MushProtocol.TryValidateSafeCommandToken(id, out string safeId))
                     {
@@ -1607,33 +1618,30 @@ namespace TacSim.Core
                     }
                 }
             }
+            else if (ActiveStage == TacSimActiveStage.PlanetarySurface && SurfaceStage != null)
+            {
+                string nextFam = SurfaceStage.CycleOreFamily(dir);
+                Hud?.Overlays?.RefreshSurfaceHud();
+                Hud?.RefreshUnifiedFocusAndStanceFeedback($"Scan Family: {nextFam.ToUpperInvariant()} [Tab]");
+            }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
             {
-                ArenaStage.CycleReplayFocusUnit(+1);
+                ArenaStage.CycleReplayFocusUnit(dir);
                 BindCameraToArenaRig();
                 Hud?.ReplayHud?.RefreshView();
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage?.State != null)
             {
-                var contacts = ArenaStage.State.Contacts;
-                if (contacts.Count > 0)
+                if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out int idx, out int total) &&
+                    MushProtocol.TryValidateSafeCommandToken(nextDes, out string safeDes))
                 {
-                    for (int step = 0; step < contacts.Count; step++)
-                    {
-                        _arenaCycleIdx = (_arenaCycleIdx + 1) % contacts.Count;
-                        var ct = contacts[_arenaCycleIdx];
-                        if (ct.Friendly || ct.IsWreck || string.IsNullOrEmpty(ct.Designator)) continue;
-                        if (MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDes))
-                        {
-                            HandleArenaCockpitVerb($"lock {safeDes}");
-                            break;
-                        }
-                    }
+                    HandleArenaCockpitVerb($"lock {safeDes}");
+                    Hud?.RefreshUnifiedFocusAndStanceFeedback($"Lock: {safeDes} ({idx}/{total})");
                 }
             }
             else if (ActiveStage == TacSimActiveStage.StationWalk || ActiveStage == TacSimActiveStage.ShipInteriorWalk)
             {
-                if (!TryCycleWalkStageTarget())
+                if (!TryCycleWalkStageTarget(dir))
                     ExecutePlayerCommand("look");
             }
             else

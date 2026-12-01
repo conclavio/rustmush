@@ -126,13 +126,25 @@ namespace TacSim.Space
 
         public bool TryCycleNextRadarContact(out string id, out bool isRock)
         {
+            return TryCycleNextRadarContact(out id, out isRock, direction: 1);
+        }
+
+        /// <summary>
+        /// Wave 209: Cycles orbital radar contacts forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`),
+        /// skipping torpedoes and wrapping seamlessly across the contact ring.
+        /// </summary>
+        public bool TryCycleNextRadarContact(out string id, out bool isRock, int direction)
+        {
             id = null;
             isRock = false;
             int count = _radarBlips.Count;
             if (count == 0) return false;
+            int dir = direction < 0 ? -1 : 1;
+            if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
+                _cycleBlipIndex = dir < 0 ? 0 : -1;
             for (int step = 0; step < count; step++)
             {
-                _cycleBlipIndex = (_cycleBlipIndex + 1) % count;
+                _cycleBlipIndex = (_cycleBlipIndex + dir + count) % count;
                 var b = _radarBlips[_cycleBlipIndex];
                 if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
                 id = b.Id;
