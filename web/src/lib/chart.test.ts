@@ -17,6 +17,8 @@ import {
   bodyLines,
   bodyPoints,
   chartHeading,
+  classifySignalDelay,
+  formatSignalDelaySummary,
   lagRing,
   orbitRadius,
   parseChartFrame,
@@ -24,6 +26,7 @@ import {
   routeLines,
   routePolyline,
   scaleCaption,
+  summarizeRouteWindowSavings,
   windowLines,
 } from "./chart";
 
@@ -282,5 +285,37 @@ describe("the light-lag rings", () => {
     expect(scaleCaption(fixture())).toBe(
       "scale: logarithmic past 0.3 AU, the edge at 10.3 AU; rings: light-minutes from here",
     );
+  });
+});
+
+describe("Wave 215: signal-delay RTT comms regimes and launch-window savings", () => {
+  it("classifies one-way lag into comms regimes and formats RTT summary", () => {
+    expect(classifySignalDelay(0.5)).toBe("REAL-TIME VOICE");
+    expect(classifySignalDelay(25)).toBe("DELAYED VOICE");
+    expect(classifySignalDelay(222)).toBe("ASYNC RELAY");
+    expect(classifySignalDelay(1602)).toBe("DEEP-SPACE PACKET");
+    expect(formatSignalDelaySummary(222)).toBe("3m 42s one-way · 7m 24s RTT [ASYNC RELAY]");
+  });
+
+  it("summarizes cheapest fuel and fastest transit savings vs now", () => {
+    expect(
+      summarizeRouteWindowSavings({
+        to: "Stickney Yards",
+        now: { total_s: 252_000, burn_t: 54, crew_days: 19 },
+        fastest: { offset_days: 18, total_s: 226_800, burn_t: 50 },
+        cheapest: { offset_days: 42, total_s: 244_800, burn_t: 42.5 },
+        worst: null,
+      }),
+    ).toBe("Save 11.5t fuel in +42d · Save 7.0h transit in +18d");
+
+    expect(
+      summarizeRouteWindowSavings({
+        to: "Stickney Yards",
+        now: { total_s: 200_000, burn_t: 40, crew_days: 12 },
+        fastest: { offset_days: 0, total_s: 200_000, burn_t: 40 },
+        cheapest: { offset_days: 0, total_s: 200_000, burn_t: 40 },
+        worst: null,
+      }),
+    ).toBe("Optimal launch window now");
   });
 });

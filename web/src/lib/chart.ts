@@ -454,3 +454,53 @@ export function chartHeading(chart: ChartData): string {
   const motion = chart.rate_permille === 0 ? "constant" : `moving, rate ${chart.rate_permille}`;
   return `The sky on ${chart.date} (${chart.model}; ${motion}), from ${chart.vantage.port} on ${chart.vantage.body}`;
 }
+
+export type SignalDelayRegime =
+  | "REAL-TIME VOICE"
+  | "DELAYED VOICE"
+  | "ASYNC RELAY"
+  | "DEEP-SPACE PACKET";
+
+/** Wave 215: Classifies practical Belt comms link regime from one-way light lag in seconds. */
+export function classifySignalDelay(oneWayLagSeconds: number): SignalDelayRegime {
+  const lag = Math.max(0, oneWayLagSeconds);
+  if (lag < 2) return "REAL-TIME VOICE";
+  if (lag < 60) return "DELAYED VOICE";
+  if (lag < 600) return "ASYNC RELAY";
+  return "DEEP-SPACE PACKET";
+}
+
+function formatCompactMinutesSeconds(secs: number): string {
+  const clamped = Math.max(0, secs);
+  const m = Math.floor(clamped / 60);
+  const s = Math.floor(clamped % 60);
+  return `${m}m ${String(s).padStart(2, "0")}s`;
+}
+
+/** Wave 215: Compact one-way + round-trip signal-delay summary matching Unity & SSH TUI. */
+export function formatSignalDelaySummary(oneWayLagSeconds: number): string {
+  const lag = Math.max(0, oneWayLagSeconds);
+  return `${formatCompactMinutesSeconds(lag)} one-way · ${formatCompactMinutesSeconds(lag * 2)} RTT [${classifySignalDelay(lag)}]`;
+}
+
+/** Wave 215: Summarizes fuel/time savings of waiting for the cheapest/fastest 1-year launch window vs Now. */
+export function summarizeRouteWindowSavings(win: ChartWindow | null | undefined): string {
+  if (!win || !win.now) return "";
+  if (!win.fastest && !win.cheapest) {
+    return "Constant sky — launch cost identical any day";
+  }
+  const parts: string[] = [];
+  if (win.cheapest) {
+    const fuelSaved = win.now.burn_t - win.cheapest.burn_t;
+    if (fuelSaved >= 0.5) {
+      parts.push(`Save ${fuelSaved.toFixed(1)}t fuel in +${win.cheapest.offset_days}d`);
+    }
+  }
+  if (win.fastest) {
+    const hrsSaved = (win.now.total_s - win.fastest.total_s) / 3600;
+    if (hrsSaved >= 0.5) {
+      parts.push(`Save ${hrsSaved.toFixed(1)}h transit in +${win.fastest.offset_days}d`);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : "Optimal launch window now";
+}

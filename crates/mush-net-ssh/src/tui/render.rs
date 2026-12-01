@@ -5042,6 +5042,130 @@ pub struct ChartQuestContext<'a> {
     pub voyage_transit_line: Option<String>,
 }
 
+/// Wave 215: Classifies practical Belt comms link regime from one-way light lag (seconds).
+#[must_use]
+pub fn classify_signal_delay(one_way_lag_s: f64) -> &'static str {
+    let lag = one_way_lag_s.max(0.0);
+    if lag < 2.0 {
+        "REAL-TIME VOICE"
+    } else if lag < 60.0 {
+        "DELAYED VOICE"
+    } else if lag < 600.0 {
+        "ASYNC RELAY"
+    } else {
+        "DEEP-SPACE PACKET"
+    }
+}
+
+fn format_lag_mmss(secs: f64) -> String {
+    let clamped = secs.max(0.0);
+    let m = (clamped / 60.0).floor() as u64;
+    let s = (clamped % 60.0).floor() as u64;
+    format!("{m}m {s:02}s")
+}
+
+/// Wave 215: Compact one-way + round-trip signal-delay summary matching Unity & Web.
+#[must_use]
+pub fn format_signal_delay_summary(one_way_lag_s: f64) -> String {
+    let lag = one_way_lag_s.max(0.0);
+    format!(
+        "{} one-way · {} RTT [{}]",
+        format_lag_mmss(lag),
+        format_lag_mmss(lag * 2.0),
+        classify_signal_delay(lag)
+    )
+}
+
+/// Wave 215: Extracts per-route signal-delay RTT and 1-year launch-window savings briefs from a
+/// `sky.chart` payload.
+#[must_use]
+pub fn format_chart_comms_and_window_briefs(data: &Value) -> Vec<String> {
+    let Some(chart) = data.get("chart") else {
+        return Vec::new();
+    };
+    let routes = chart
+        .get("routes")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let bodies = chart
+        .get("bodies")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let windows = chart
+        .get("window")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for route in routes {
+        let Some(to) = route.get("to").and_then(Value::as_str) else {
+            continue;
+        };
+        let body_id = route.get("body").and_then(Value::as_str).unwrap_or("");
+        let lag_s = bodies.iter().find_map(|b| {
+            let id = b.get("id").and_then(Value::as_str)?;
+            if id.eq_ignore_ascii_case(body_id)
+                && !b.get("here").and_then(Value::as_bool).unwrap_or(false)
+            {
+                b.get("lag_s").and_then(Value::as_f64)
+            } else {
+                None
+            }
+        });
+        let window_savings = windows.iter().find_map(|w| {
+            if !w
+                .get("to")
+                .and_then(Value::as_str)
+                .is_some_and(|wt| wt.eq_ignore_ascii_case(to))
+            {
+                return None;
+            }
+            let now = w.get("now")?;
+            let now_burn = now.get("burn_t").and_then(Value::as_f64)?;
+            let now_s = now.get("total_s").and_then(Value::as_f64)?;
+            let cheapest = w.get("cheapest").filter(|v| v.is_object());
+            let fastest = w.get("fastest").filter(|v| v.is_object());
+            if cheapest.is_none() && fastest.is_none() {
+                return Some("Constant sky — launch cost identical any day".to_string());
+            }
+            let mut parts = Vec::new();
+            if let Some(ch) = cheapest {
+                let saved = now_burn - ch.get("burn_t").and_then(Value::as_f64).unwrap_or(now_burn);
+                let offset = ch.get("offset_days").and_then(Value::as_i64).unwrap_or(0);
+                if saved >= 0.5 {
+                    parts.push(format!("Save {saved:.1}t fuel in +{offset}d"));
+                }
+            }
+            if let Some(fa) = fastest {
+                let saved_h =
+                    (now_s - fa.get("total_s").and_then(Value::as_f64).unwrap_or(now_s)) / 3600.0;
+                let offset = fa.get("offset_days").and_then(Value::as_i64).unwrap_or(0);
+                if saved_h >= 0.5 {
+                    parts.push(format!("Save {saved_h:.1}h transit in +{offset}d"));
+                }
+            }
+            Some(if parts.is_empty() {
+                "Optimal launch window now".to_string()
+            } else {
+                parts.join(" · ")
+            })
+        });
+        let mut segs = Vec::new();
+        if let Some(lag) = lag_s {
+            segs.push(format_signal_delay_summary(lag));
+        }
+        if let Some(win) = window_savings {
+            segs.push(win);
+        }
+        if !segs.is_empty() {
+            out.push(format!("{to}: {}", segs.join(" | ")));
+        }
+    }
+    out
+}
+
 /// Format a compact flip-and-burn corridor transit bar with a 50% flip midpoint marker
 /// for the SSH TUI Solar Chart pane (Wave 201).
 #[must_use]
@@ -5340,6 +5464,19 @@ pub fn render_chart_table_rows_with_quest_context(
     }
     if body_rows == 0 {
         return PaneRows::one("(the server sent no tables)");
+    }
+    let comms_briefs = format_chart_comms_and_window_briefs(data);
+    if !comms_briefs.is_empty() {
+        rows.push(PaneRow::plain(Line::from(Span::styled(
+            "comms & launch savings".to_owned(),
+            system,
+        ))));
+        for brief in comms_briefs {
+            rows.push(PaneRow::plain(Line::from(Span::styled(
+                clean(&brief),
+                Style::default().fg(Color::LightCyan),
+            ))));
+        }
     }
     PaneRows { rows }
 }
@@ -10203,5 +10340,58 @@ mod tests {
         let bar = chart_transit_bar_from_trade_panel(&trade, true).expect("transit bar");
         assert!(bar.contains("Flip @ 50%"), "{bar}");
         assert!(bar.contains("Flip in 30:00"), "{bar}");
+    }
+
+    #[test]
+    fn wave215_solar_chart_signal_delay_rtt_and_launch_window_savings() {
+        assert_eq!(classify_signal_delay(0.5), "REAL-TIME VOICE");
+        assert_eq!(classify_signal_delay(25.0), "DELAYED VOICE");
+        assert_eq!(classify_signal_delay(222.0), "ASYNC RELAY");
+        assert_eq!(classify_signal_delay(1602.0), "DEEP-SPACE PACKET");
+        assert_eq!(
+            format_signal_delay_summary(222.0),
+            "3m 42s one-way · 7m 24s RTT [ASYNC RELAY]"
+        );
+
+        let frame = serde_json::json!({
+            "chart": {
+                "bodies": [
+                    { "id": "ceres", "here": true },
+                    { "id": "phobos", "here": false, "lag_s": 222.0 }
+                ],
+                "routes": [
+                    { "to": "Stickney Yards", "body": "phobos" }
+                ],
+                "window": [
+                    {
+                        "to": "Stickney Yards",
+                        "now": { "total_s": 252000.0, "burn_t": 54.0, "crew_days": 19.0 },
+                        "fastest": { "offset_days": 18, "total_s": 226800.0, "burn_t": 50.0 },
+                        "cheapest": { "offset_days": 42, "total_s": 244800.0, "burn_t": 42.5 }
+                    }
+                ],
+                "lines": {
+                    "window": ["Stickney Yards: now 70.0 h, burn 54 t."],
+                    "sky": ["phobos 0.445 AU"]
+                }
+            }
+        });
+        let briefs = format_chart_comms_and_window_briefs(&frame);
+        assert_eq!(briefs.len(), 1);
+        assert!(
+            briefs[0].contains("7m 24s RTT [ASYNC RELAY]"),
+            "{}",
+            briefs[0]
+        );
+        assert!(
+            briefs[0].contains("Save 11.5t fuel in +42d"),
+            "{}",
+            briefs[0]
+        );
+        assert!(
+            briefs[0].contains("Save 7.0h transit in +18d"),
+            "{}",
+            briefs[0]
+        );
     }
 }

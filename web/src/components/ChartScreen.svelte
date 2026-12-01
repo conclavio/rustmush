@@ -16,12 +16,14 @@
     bodyLines,
     bodyPoints,
     chartHeading,
+    formatSignalDelaySummary,
     LAG_RING_MINUTES,
     lagRing,
     orbitRadius,
     routeLines,
     routePolyline,
     scaleCaption,
+    summarizeRouteWindowSavings,
     windowLines,
     type ChartPoint,
     type ChartRoute,
@@ -194,6 +196,17 @@
       }
       const cargoPayout =
         r && liveStowage ? estimateDestinationCargoPayout(r.venue || r.to, liveStowage) : null;
+      const destBody = r
+        ? chart.bodies.find((b) => b.id.toLowerCase() === r.body.toLowerCase())
+        : undefined;
+      const commsSummary =
+        destBody && !destBody.here && destBody.lag_s !== null
+          ? formatSignalDelaySummary(destBody.lag_s)
+          : "";
+      const destWin = r
+        ? chart.window.find((w) => w.to.toLowerCase() === r.to.toLowerCase())
+        : undefined;
+      const windowSavings = destWin ? summarizeRouteWindowSavings(destWin) : "";
       return {
         line,
         route: r,
@@ -201,6 +214,8 @@
         realEta,
         supply,
         cargoPayout,
+        commsSummary,
+        windowSavings,
       };
     });
     if (!questDest) return items;
@@ -482,7 +497,7 @@
                   title={routePort ? `Prefill +ship/plan ${routePort}` : undefined}
                   onclick={() => prefillRoutePlan(routePort)}
                 >
-                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr</span>{/if}
+                  {#if item.isQuest}<span class="qbadge">[QUEST]</span>{" "}{/if}{item.line}{#if item.realEta}{" "}<span class="passage-meta">{item.realEta}</span>{/if}{#if item.supply}{" "}<span class="passage-supply" class:ok={item.supply.ready} class:warn={!item.supply.ready}>{item.supply.text}</span>{/if}{#if item.cargoPayout}{" "}<span class="passage-payout">Cargo ~{Math.floor(item.cargoPayout.estGrossMinor / 100)}cr</span>{/if}{#if item.commsSummary}{" "}<span class="passage-comms">{item.commsSummary}</span>{/if}{#if item.windowSavings}{" "}<span class="passage-window">{item.windowSavings}</span>{/if}
                 </button>
               </li>
             {/each}
@@ -716,7 +731,9 @@
   }
   .passage-meta,
   .passage-supply,
-  .passage-payout {
+  .passage-payout,
+  .passage-comms,
+  .passage-window {
     display: inline-block;
     font-family: var(--mono, monospace);
     font-size: 0.72rem;
@@ -745,5 +762,15 @@
     color: #fde68a;
     background: rgba(113, 63, 18, 0.42);
     border: 1px solid rgba(250, 204, 21, 0.55);
+  }
+  .passage-comms {
+    color: #a5f3fc;
+    background: rgba(22, 78, 99, 0.42);
+    border: 1px solid rgba(34, 211, 238, 0.5);
+  }
+  .passage-window {
+    color: #c4b5fd;
+    background: rgba(76, 29, 149, 0.42);
+    border: 1px solid rgba(167, 139, 250, 0.5);
   }
 </style>
