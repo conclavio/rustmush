@@ -76,6 +76,7 @@ namespace TacSim.UI
         public event Action OnCycleTargetRequested;
         public event Action<int> OnCycleTargetDirectionRequested;
         public event Action OnCycleOrbitalCameraRequested;
+        public event Action OnCycleBridgeHoloZoomRequested;
         public event Action OnSpaceQuickFireRequested;
         public event Action OnCloseReplayRequested;
         public event Action OnEscapePressedWithNoModal;
@@ -1442,11 +1443,13 @@ namespace TacSim.UI
                     int pct = Mathf.RoundToInt(prog * 100f);
                     string phase = ShipInteriorController.ClassifyTransitBurnPhase(prog);
                     string dest = MushProtocol.EscapeUnityRichText(trade.VoyageDestination ?? "Corridor");
-                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag}</color> · <color=#FFCC55>{phase}</color> ({pct}% → {dest} · Flip @ 50%)";
+                    string flipCue = trade.FormatFlipBurnCountdown(Time.unscaledTime);
+                    string flipPart = !string.IsNullOrEmpty(flipCue) ? $"Flip @ 50% · {flipCue}" : "Flip @ 50%";
+                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag} [Z]</color> · <color=#FFCC55>{phase}</color> ({pct}% → {dest} · {flipPart})";
                 }
                 else
                 {
-                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag}</color> · Scroll / +/- to zoom · RMB orbit · Click planet to plan";
+                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag} [Z]</color> · [Z] / Scroll / +/- to zoom · RMB orbit · Click planet to plan";
                 }
             }
         }
@@ -1501,9 +1504,15 @@ namespace TacSim.UI
                     string fuelNote = trade.TankTonnes > 0
                         ? $"  ·  <color=#99CBE8>Fuel {trade.TankTonnes}t</color>"
                         : string.Empty;
+                    string flipCountdown = burnPhase == OrbitalBurnPhase.AccelBurn
+                        ? trade.FormatFlipBurnCountdown(unscaledTimeS)
+                        : string.Empty;
+                    string flipNote = !string.IsNullOrEmpty(flipCountdown)
+                        ? $"  ·  <color=#FFCC55>{flipCountdown}</color>"
+                        : string.Empty;
                     _helmPrimarySummaryText.text = burnPhase == OrbitalBurnPhase.Departing
                         ? $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>{cargoNote}{fuelNote}"
-                        : $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>{cargoNote}{fuelNote}";
+                        : $"<color={phaseHex}>{phaseTag}</color> → <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>{flipNote}{cargoNote}{fuelNote}";
                 }
                 if (_helmTransitProgressFillRt != null)
                 {
@@ -2985,6 +2994,10 @@ namespace TacSim.UI
                 else if (Input.GetKeyDown(KeyCode.V))
                 {
                     OnCycleOrbitalCameraRequested?.Invoke();
+                }
+                else if (Input.GetKeyDown(KeyCode.Z))
+                {
+                    OnCycleBridgeHoloZoomRequested?.Invoke();
                 }
                 else if (Input.GetKeyDown(KeyCode.T))
                 {

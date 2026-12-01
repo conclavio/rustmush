@@ -5095,6 +5095,39 @@ pub fn format_chart_transit_bar(
     format!("{phase} · {orig} {arrow} {dest} [{gauge}] {pct}% (Flip @ 50%){eta_tail}")
 }
 
+/// Wave 210: Compute a compact brachistochrone midpoint flip-burn countdown from live
+/// transit progress (`0..=100`) and optional remaining real-time ETA seconds.
+#[must_use]
+pub fn format_flip_countdown(progress_pct: u8, eta_real_seconds: Option<u64>) -> String {
+    let pct = progress_pct.min(100);
+    if pct < 47 {
+        if let Some(rem) = eta_real_seconds.filter(|&s| s > 0) {
+            let frac_to_flip = f64::from(50_u8.saturating_sub(pct));
+            let frac_rem = f64::from(100_u8.saturating_sub(pct).max(1));
+            let secs = (rem as f64 * (frac_to_flip / frac_rem)).round() as u64;
+            if secs > 0 {
+                let h = secs / 3600;
+                let m = (secs % 3600) / 60;
+                let s = secs % 60;
+                return if h > 0 {
+                    format!("Flip in {h:02}:{m:02}:{s:02}")
+                } else {
+                    format!("Flip in {m:02}:{s:02}")
+                };
+            }
+        }
+        let pct_left = 50_u8.saturating_sub(pct).max(1);
+        return format!("Flip in {pct_left}%");
+    }
+    if pct <= 53 {
+        "Flip Now".to_string()
+    } else if pct < 90 {
+        "Decel Burn".to_string()
+    } else {
+        "Final Approach".to_string()
+    }
+}
+
 /// Extract a live underway flip-burn transit bar from a `port.trade` panel frame, if underway.
 #[must_use]
 pub fn chart_transit_bar_from_trade_panel(trade: &Value, utf8: bool) -> Option<String> {
@@ -5118,7 +5151,14 @@ pub fn chart_transit_bar_from_trade_panel(trade: &Value, utf8: bool) -> Option<S
         .get("eta_ic_days")
         .and_then(Value::as_str)
         .unwrap_or("");
-    Some(format_chart_transit_bar(origin, dest, pct, eta, utf8))
+    let eta_real_seconds = voyage.get("eta_real_seconds").and_then(Value::as_u64);
+    let mut bar = format_chart_transit_bar(origin, dest, pct, eta, utf8);
+    if eta_real_seconds.is_some() {
+        let flip_cue = format_flip_countdown(pct, eta_real_seconds);
+        bar.push_str(" · ");
+        bar.push_str(&flip_cue);
+    }
+    Some(bar)
 }
 
 /// Quest-aware variant of [`render_chart_table_rows`] that prepends the active
@@ -10138,5 +10178,30 @@ mod tests {
                 .any(|l| l.contains("Pace +14s (#1 Ghost)") && l.contains("00:44/03:00")),
             "expected live Ghost-Pace split on drill row:\n{rows:?}"
         );
+    }
+
+    #[test]
+    fn wave210_chart_transit_bar_computes_brachistochrone_flip_countdown() {
+        assert_eq!(format_flip_countdown(0, Some(1000)), "Flip in 08:20");
+        assert_eq!(format_flip_countdown(25, Some(5400)), "Flip in 30:00");
+        assert_eq!(format_flip_countdown(50, Some(2400)), "Flip Now");
+        assert_eq!(format_flip_countdown(70, Some(1200)), "Decel Burn");
+        assert_eq!(format_flip_countdown(95, Some(120)), "Final Approach");
+
+        let trade = serde_json::json!({
+            "ship": {
+                "voyage": {
+                    "status": "under_way",
+                    "origin": "Ceres",
+                    "destination": "Stickney Yards",
+                    "progress_permille": 250,
+                    "eta_ic_days": "2.1d",
+                    "eta_real_seconds": 5400
+                }
+            }
+        });
+        let bar = chart_transit_bar_from_trade_panel(&trade, true).expect("transit bar");
+        assert!(bar.contains("Flip @ 50%"), "{bar}");
+        assert!(bar.contains("Flip in 30:00"), "{bar}");
     }
 }

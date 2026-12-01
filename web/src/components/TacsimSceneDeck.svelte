@@ -43,6 +43,7 @@
   } from "$lib/tacsim/space-fire";
   import {
     classifyFlipBurnPhase,
+    computeFlipBurnCountdown,
     estimateDestinationCargoPayout,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
@@ -494,6 +495,17 @@
     if (v.etaIcDays && v.etaUtc) return `ETA ${v.etaIcDays}d (~${v.etaUtc})`;
     if (v.etaIcDays) return `ETA ${v.etaIcDays}d`;
     return v.summary;
+  });
+  const liveVoyageFlipCountdown = $derived.by(() => {
+    const v = activeVoyage;
+    if (!v || v.status === "departing") return null;
+    const progress01 = Math.max(0, Math.min(1, (v.progressPermille ?? 0) / 1000));
+    let remS: number | null = null;
+    if (typeof v.etaRealSeconds === "number" && v.etaRealSeconds >= 0) {
+      const elapsedS = v.capturedAtMs ? Math.max(0, Math.floor((nowMs - v.capturedAtMs) / 1000)) : 0;
+      remS = Math.max(0, v.etaRealSeconds - elapsedS);
+    }
+    return computeFlipBurnCountdown(progress01, remS);
   });
   const liveVoyageProgressPct = $derived(
     Math.min(100, Math.max(3, Math.round((activeVoyage?.progressPermille ?? 0) / 10))),
@@ -1205,13 +1217,11 @@
     onCmd("+chart/ground");
   }
 
-  // Wave 209: Unified `[Tab]` / `[Shift+Tab]` orbital target cycling when seated at the Bridge Visor or Orbital Cruise
+  // Wave 209 + 210: Unified `[Tab]` / `[Shift+Tab]` orbital target cycling & `[Z]` Bridge Holo-Tank zoom cycle
   function onSceneWindowKeyDown(ev: KeyboardEvent): void {
     if (
-      !(showBridgeVisor || showOrbitalCruise3D) ||
       ev.defaultPrevented ||
       ev.isComposing ||
-      ev.key !== "Tab" ||
       ev.ctrlKey ||
       ev.altKey ||
       ev.metaKey
@@ -1237,6 +1247,14 @@
       (typeof document !== "undefined" &&
         document.querySelector('[role="dialog"], .tac-backdrop') !== null)
     ) {
+      return;
+    }
+    if (showBridgeHoloZoomToggle && (ev.key === "z" || ev.key === "Z") && !ev.repeat) {
+      ev.preventDefault();
+      bridgeHoloZoom = ((bridgeHoloZoom + 1) % 3) as 0 | 1 | 2;
+      return;
+    }
+    if (!(showBridgeVisor || showOrbitalCruise3D) || ev.key !== "Tab") {
       return;
     }
     const currentId =
@@ -1278,9 +1296,9 @@
         onclick={() => {
           bridgeHoloZoom = ((bridgeHoloZoom + 1) % 3) as 0 | 1 | 2;
         }}
-        title="Cycle Bridge Holo-Tank 3D close-up magnification (1× / 1.8× / 2.8×)"
+        title="Cycle Bridge Holo-Tank 3D close-up magnification [Z] (1× / 1.8× / 2.8×)"
       >
-        {bridgeHoloZoom === 0 ? "Holo Zoom: 1×" : bridgeHoloZoom === 1 ? "Holo Zoom: 1.8×" : "Holo Zoom: 2.8×"}
+        {bridgeHoloZoom === 0 ? "Holo Zoom: 1× [Z]" : bridgeHoloZoom === 1 ? "Holo Zoom: 1.8× [Z]" : "Holo Zoom: 2.8× [Z]"}
       </button>
     {/if}
 
@@ -1415,7 +1433,7 @@
         <div class="visor-bar">
           <span class="visor-title">
             {#if isUnderWay && activeVoyage}
-              Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText}){#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
+              Bridge Visor · {voyageFlipPhase.shortTag} → {activeVoyage.destination} ({liveVoyageEtaText}){#if liveVoyageFlipCountdown}{" "}· {liveVoyageFlipCountdown.label}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
             {:else}
               Bridge Flight Deck · Docked
             {/if}
@@ -1647,6 +1665,9 @@
                 {/if}
                 {#if liveVoyageEtaText}
                   <span class="ot-eta">· {liveVoyageEtaText}</span>
+                {/if}
+                {#if liveVoyageFlipCountdown}
+                  <span class="ot-eta" data-flip-countdown>· {liveVoyageFlipCountdown.label}</span>
                 {/if}
               </span>
               {#if transitCargoPayout || liveStowage}

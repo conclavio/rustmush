@@ -1174,6 +1174,54 @@ export function classifyFlipBurnPhase(
   };
 }
 
+export interface FlipBurnCountdown {
+  label: string;
+  secondsToFlip: number | null;
+  stage: "before_flip" | "flip" | "after_flip";
+}
+
+/**
+ * Wave 210: Computes the remaining real-time countdown to the 50% brachistochrone
+ * midpoint flip turnover during an underway interplanetary transit.
+ */
+export function computeFlipBurnCountdown(
+  progress01: number,
+  remainingRealSeconds: number | null | undefined,
+): FlipBurnCountdown {
+  const p = Number.isFinite(progress01) ? Math.max(0, Math.min(1, progress01)) : 0;
+  if (p < 0.47) {
+    if (
+      typeof remainingRealSeconds === "number" &&
+      Number.isFinite(remainingRealSeconds) &&
+      remainingRealSeconds > 0
+    ) {
+      const fracToFlip = Math.max(0, 0.5 - p);
+      const fracRem = Math.max(0.01, 1 - p);
+      const secs = Math.max(0, Math.round(remainingRealSeconds * (fracToFlip / fracRem)));
+      if (secs > 0) {
+        return {
+          label: `Flip in ${formatVoyageRealCountdown(secs)}`,
+          secondsToFlip: secs,
+          stage: "before_flip",
+        };
+      }
+    }
+    const pctToFlip = Math.max(1, Math.round((0.5 - p) * 100));
+    return {
+      label: `Flip in ${pctToFlip}%`,
+      secondsToFlip: null,
+      stage: "before_flip",
+    };
+  }
+  if (p <= 0.53) {
+    return { label: "Flip Now", secondsToFlip: 0, stage: "flip" };
+  }
+  if (p < 0.9) {
+    return { label: "Decel Burn", secondsToFlip: null, stage: "after_flip" };
+  }
+  return { label: "Final Approach", secondsToFlip: null, stage: "after_flip" };
+}
+
 export interface SellableCargoOffer {
   bid: PortListingRow;
   heldQty: number;
