@@ -8313,4 +8313,67 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave 201: renders Bridge Holo-Tank concentric rings, Flip-Burn Midpoint marker, and cycles 3D Holo Zoom close-up", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 50000,
+        holotankData: null,
+        voyageTransit: { origin: "Ceres", destination: "Stickney Yards", progress01: 0.28 },
+        roomRevision: 1,
+      });
+
+      expect(stage.getHolotankRangeRingCountForTest()).toBe(3);
+
+      const intern = stage as unknown as {
+        holotankContactsGroup: { children: Array<{ userData: Record<string, unknown> }> } | null;
+      };
+      const kinds = (intern.holotankContactsGroup?.children ?? []).map((c) => c.userData["holoKind"]);
+      expect(kinds).toContain("transit_origin");
+      expect(kinds).toContain("transit_dest");
+      expect(kinds).toContain("transit_flip");
+      expect(kinds).toContain("transit_self");
+
+      stage.setBridgeHoloZoomLevel(1);
+      expect(stage.getBridgeHoloZoomLevel()).toBe(1);
+      const midZoomDist = stage.getCameraDistanceToHolotankForTest() ?? 99;
+      expect(midZoomDist).toBeCloseTo(1.95, 1);
+
+      stage.setBridgeHoloZoomLevel(2);
+      expect(stage.getBridgeHoloZoomLevel()).toBe(2);
+      const closeZoomDist = stage.getCameraDistanceToHolotankForTest() ?? 99;
+      expect(closeZoomDist).toBeLessThan(midZoomDist);
+      expect(closeZoomDist).toBeCloseTo(1.12, 1);
+
+      stage.setBridgeHoloZoomLevel(0);
+      expect(stage.getBridgeHoloZoomLevel()).toBe(0);
+      const restoredDist = stage.getCameraDistanceToHolotankForTest() ?? 0;
+      expect(restoredDist).toBeGreaterThan(midZoomDist + 1.0);
+    } finally {
+      stage.dispose();
+    }
+  });
 });

@@ -264,6 +264,12 @@ namespace TacSim.UI
         private GameObject _helmFlightBar;
         private Text _helmStatusLabel;
         private Text _holoModeBtnLabel;
+        private GameObject _bridgeHoloCtrlStrip;
+        private Text _bridgeHoloReadoutText;
+        private Text _bridgeHoloModeChipLabel;
+        private Button _bridgeHoloZoomInBtn;
+        private Button _bridgeHoloZoomOutBtn;
+        private Button _bridgeHoloResetBtn;
         private GameObject _helmPrimaryRow;
         private GameObject _helmControlsRow;
         private Text _helmPrimarySummaryText;
@@ -762,6 +768,7 @@ namespace TacSim.UI
             if (_dockingPanel != null) _dockingPanel.SetActive(false);
             if (_interactBanner != null) _interactBanner.SetActive(false);
             if (_helmFlightBar != null) _helmFlightBar.SetActive(false);
+            if (_bridgeHoloCtrlStrip != null) _bridgeHoloCtrlStrip.SetActive(false);
 
             _logLines.Clear();
             _categorizedLogEntries.Clear();
@@ -1381,6 +1388,62 @@ namespace TacSim.UI
             _helmStatusLabel.gameObject.SetActive(false);
             _helmControlsRow.SetActive(false);
             _helmFlightBar.SetActive(false);
+
+            // Wave 201: Compact 9-sliced Bridge Holo-Tank Zoom & Flip-Burn Telemetry Strip (shown in ShipBridgeHolo mode)
+            _bridgeHoloCtrlStrip = CreatePanel(parent, "BridgeHoloControlsStrip", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 148f), new Vector2(-16f, 180f), new Color(0.03f, 0.08f, 0.14f, 0.92f));
+            _bridgeHoloReadoutText = CreateText(_bridgeHoloCtrlStrip.transform, "Bridge Holo · 1.6x · Solar Table", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
+            _bridgeHoloReadoutText.supportRichText = true;
+            SetRect(_bridgeHoloReadoutText.rectTransform, new Vector2(0f, 0f), new Vector2(0.56f, 1f), new Vector2(12f, 0f), new Vector2(-6f, 0f));
+
+            var holoBtnsRow = CreatePanel(_bridgeHoloCtrlStrip.transform, "BridgeHoloBtnsRow", new Vector2(0.56f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -4f), Color.clear);
+            var bhHlg = holoBtnsRow.AddComponent<HorizontalLayoutGroup>();
+            bhHlg.spacing = 5f;
+            bhHlg.childControlWidth = true;
+            bhHlg.childControlHeight = true;
+            bhHlg.childForceExpandWidth = true;
+
+            _bridgeHoloZoomInBtn = CreateButton(holoBtnsRow.transform, "Zoom +", new Color(0.14f, 0.42f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:holo_zoom_in"));
+            ConfigureTopStripButtonLabel(_bridgeHoloZoomInBtn);
+            _bridgeHoloZoomOutBtn = CreateButton(holoBtnsRow.transform, "Zoom -", new Color(0.14f, 0.34f, 0.48f), () => OnCommandSubmitted?.Invoke("ui:holo_zoom_out"));
+            ConfigureTopStripButtonLabel(_bridgeHoloZoomOutBtn);
+            var modeChipBtn = CreateButton(holoBtnsRow.transform, "Holo: Auto", new Color(0.18f, 0.32f, 0.50f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"));
+            _bridgeHoloModeChipLabel = modeChipBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(modeChipBtn);
+            _bridgeHoloResetBtn = CreateButton(holoBtnsRow.transform, "Reset", new Color(0.24f, 0.28f, 0.38f), () => OnCommandSubmitted?.Invoke("ui:holo_reset"));
+            ConfigureTopStripButtonLabel(_bridgeHoloResetBtn);
+            _bridgeHoloCtrlStrip.SetActive(false);
+        }
+
+        public bool IsBridgeHoloControlsVisible => _bridgeHoloCtrlStrip != null && _bridgeHoloCtrlStrip.activeSelf;
+        public string BridgeHoloReadoutSnapshot => _bridgeHoloReadoutText != null ? _bridgeHoloReadoutText.text : string.Empty;
+        public void ClickBridgeHoloZoomInForTests() => _bridgeHoloZoomInBtn?.onClick.Invoke();
+        public void ClickBridgeHoloZoomOutForTests() => _bridgeHoloZoomOutBtn?.onClick.Invoke();
+        public void ClickBridgeHoloResetForTests() => _bridgeHoloResetBtn?.onClick.Invoke();
+
+        public void UpdateBridgeHoloControlsStrip(bool visible, float zoomFactor, string modeLabel, TacSimTradeAndShipState trade)
+        {
+            if (_bridgeHoloCtrlStrip == null) return;
+            _bridgeHoloCtrlStrip.SetActive(visible);
+            if (!visible) return;
+            string safeMode = string.IsNullOrEmpty(modeLabel) ? "Holo: Auto" : modeLabel;
+            if (_bridgeHoloModeChipLabel != null)
+                _bridgeHoloModeChipLabel.text = safeMode;
+            if (_bridgeHoloReadoutText != null)
+            {
+                string mag = $"{Mathf.Clamp(zoomFactor, 1f, 6.5f):F1}x";
+                if (trade != null && trade.HasActiveVoyage)
+                {
+                    float prog = trade.GetVoyageProgress01();
+                    int pct = Mathf.RoundToInt(prog * 100f);
+                    string phase = ShipInteriorController.ClassifyTransitBurnPhase(prog);
+                    string dest = MushProtocol.EscapeUnityRichText(trade.VoyageDestination ?? "Corridor");
+                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag}</color> · <color=#FFCC55>{phase}</color> ({pct}% → {dest} · Flip @ 50%)";
+                }
+                else
+                {
+                    _bridgeHoloReadoutText.text = $"<color=#77EEFF>Bridge Holo · {mag}</color> · Scroll / +/- to zoom · RMB orbit · Click planet to plan";
+                }
+            }
         }
 
         public void SyncHelmBarMode()
@@ -1561,6 +1624,8 @@ namespace TacSim.UI
         {
             if (_holoModeBtnLabel != null)
                 _holoModeBtnLabel.text = string.IsNullOrEmpty(modeLabel) ? "HOLO: AUTO" : modeLabel;
+            if (_bridgeHoloModeChipLabel != null)
+                _bridgeHoloModeChipLabel.text = string.IsNullOrEmpty(modeLabel) ? "Holo: Auto" : modeLabel;
         }
 
         private void BuildTradeAndSailingTerminal(Transform parent)
@@ -4031,6 +4096,8 @@ namespace TacSim.UI
             {
                 if (_helmFlightBar != null)
                     _helmFlightBar.SetActive(isSeatedAtHelm);
+                if (!isSeatedAtHelm && _bridgeHoloCtrlStrip != null)
+                    _bridgeHoloCtrlStrip.SetActive(false);
                 Overlays?.SetHelmSeatedVisible(isSeatedAtHelm);
                 return;
             }

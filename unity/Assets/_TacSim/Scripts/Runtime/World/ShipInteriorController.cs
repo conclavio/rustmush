@@ -96,7 +96,16 @@ namespace TacSim.World
         public bool HasBridgeExteriorPlanet => _vistaPlanetTransform != null;
         public bool IsHoloShowingSolarSystem => !_holoShowingTacticalContacts && _lastSolarChart != null && _lastSolarChart.Bodies.Count > 0;
         public bool IsHoloShowingTransitArc { get; private set; }
+        public bool HasHoloFlipMidpointMarker { get; private set; }
         public float HoloTransitProgress01 => _holoTransitProgress01;
+
+        public static string ClassifyTransitBurnPhase(float progress01)
+        {
+            float p = Mathf.Clamp01(progress01);
+            if (p < 0.46f) return "Accel Burn";
+            if (p <= 0.54f) return "Flip & Turnover";
+            return "Decel Burn";
+        }
         public string HoloTransitRouteLabel => _holoTransitUnderWay
             ? $"{(string.IsNullOrEmpty(_holoTransitOrigin) ? "ORIGIN" : _holoTransitOrigin)} -> {(string.IsNullOrEmpty(_holoTransitDest) ? "CORRIDOR" : _holoTransitDest)}"
             : string.Empty;
@@ -220,6 +229,7 @@ namespace TacSim.World
             _holoTransitLastQuantizedPct = -1;
             _holoTransitShipMarker = null;
             IsHoloShowingTransitArc = false;
+            HasHoloFlipMidpointMarker = false;
             PopulateHoloBlips(null);
         }
 
@@ -2028,6 +2038,7 @@ namespace TacSim.World
             ClearHoloSolarOrbitRings();
             HasHoloQuestDestinationRing = false;
             IsHoloShowingTransitArc = false;
+            HasHoloFlipMidpointMarker = false;
             _holoTransitShipMarker = null;
 
             if (ActiveHoloMode == BridgeHoloMode.SolarSystem && _lastSolarChart != null && _lastSolarChart.Bodies.Count > 0)
@@ -2500,6 +2511,26 @@ namespace TacSim.World
                 shipGo.name = "HoloTransitOwnship";
                 _holoTransitShipMarker = shipGo.transform;
             }
+
+            // Wave 201: Glowing amber Flip-Burn Midpoint marker at 50% brachistochrone apex
+            Material flipMat = UrpMaterialFactory.GetHologramUnlit("HoloTransitFlip", new Color(1.0f, 0.80f, 0.24f, 0.96f));
+            Vector3 flipPos = EvalArc(0.5f);
+            var flipGo = CreateHoloSphere(_holotankBlipsRoot, flipPos, 0.058f, flipMat, clickableId: null, isSolar: false, isRock: false, stemMat: null);
+            if (flipGo != null)
+            {
+                flipGo.name = "HoloTransitFlipPoint";
+                var flipRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                flipRing.name = "HoloFlipHaloRing";
+                flipRing.transform.SetParent(flipGo.transform, false);
+                flipRing.transform.localPosition = Vector3.zero;
+                flipRing.transform.localScale = new Vector3(2.2f, 0.05f, 2.2f);
+                var frCol = flipRing.GetComponent<Collider>();
+                if (frCol != null) { if (Application.isPlaying) Destroy(frCol); else DestroyImmediate(frCol); }
+                flipRing.GetComponent<MeshRenderer>().sharedMaterial = flipMat;
+                AddHoloMicroLabel(flipGo.transform, "FLIP 50%", 1.1f, new Color(1.0f, 0.88f, 0.42f), 0.36f);
+                HasHoloFlipMidpointMarker = true;
+            }
+
             IsHoloShowingTransitArc = true;
         }
 

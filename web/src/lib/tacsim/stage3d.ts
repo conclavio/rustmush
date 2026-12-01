@@ -901,6 +901,8 @@ export class TacsimStage3D {
   private static readonly HOLO_UNSET = Symbol("holo-unset");
 
   private holotankContactsGroup: THREE.Group | null = null;
+  private holotankRangeRingsGroup: THREE.Group | null = null;
+  private bridgeHoloZoomLevel: 0 | 1 | 2 = 0;
   private holotankStatusBanner: {
     sprite: THREE.Sprite;
     canvas: HTMLCanvasElement;
@@ -1427,6 +1429,7 @@ export class TacsimStage3D {
       this.updateCargoFill(Math.round(stowageCargoKg / 1000));
       this.updateHolotank(holotankData, voyageTransit ?? null);
     } else if (!isAboardShip && serverStationRoomEntry) {
+      this.bridgeHoloZoomLevel = 0;
       const serverRoomChanged = serverStationRoomEntry !== prevServerRoom;
       const shouldReconcile =
         firstSync || modeChanged || packSwitched || serverRoomChanged || roomEventArrived;
@@ -2688,6 +2691,7 @@ export class TacsimStage3D {
       }
     }
     this.holotankContactsGroup = null;
+    this.holotankRangeRingsGroup = null;
     this.holotankStatusBanner = null;
     this.cargoPalletsGroup = null;
     this.lastCargoStacks = -1;
@@ -2842,6 +2846,30 @@ export class TacsimStage3D {
       );
       disc.position.set(0, fy + 1.08, bridge.localCenter.z + 0.4);
       this.shipRoot.add(disc);
+
+      // Wave 201: Concentric tactical holographic range rings above emitter disc
+      this.holotankRangeRingsGroup = new THREE.Group();
+      this.holotankRangeRingsGroup.position.set(0, fy + 1.12, bridge.localCenter.z + 0.4);
+      const ringSpecs: ReadonlyArray<[number, number, number]> = [
+        [0.24, 0.265, 0.56],
+        [0.46, 0.485, 0.44],
+        [0.69, 0.72, 0.34],
+      ];
+      for (const [rIn, rOut, op] of ringSpecs) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(rIn, rOut, 32),
+          new THREE.MeshBasicMaterial({
+            color: 0x44d8ff,
+            transparent: true,
+            opacity: op,
+            side: THREE.DoubleSide,
+          }),
+        );
+        ring.rotation.x = -Math.PI * 0.5;
+        ring.userData["holoKind"] = "holo_ring";
+        this.holotankRangeRingsGroup.add(ring);
+      }
+      this.shipRoot.add(this.holotankRangeRingsGroup);
 
       this.holotankContactsGroup = new THREE.Group();
       this.holotankContactsGroup.position.set(0, fy + 1.45, bridge.localCenter.z + 0.4);
@@ -3108,7 +3136,7 @@ export class TacsimStage3D {
       z: number,
       r: number,
       hex: number,
-      kind: "self" | "contact" | "transit_origin" | "transit_dest" | "transit_arc" | "transit_self",
+      kind: "self" | "contact" | "transit_origin" | "transit_dest" | "transit_arc" | "transit_flip" | "transit_self",
     ): THREE.Mesh => {
       const m = new THREE.Mesh(this.holoBlipGeo, this.getOrCreateHoloMat(hex));
       m.scale.setScalar(r);
@@ -3136,6 +3164,9 @@ export class TacsimStage3D {
         const traversed = t <= tShip;
         addBlip(ax, ay, az, traversed ? 0.022 : 0.016, traversed ? 0x44ffaa : 0x3f88b8, "transit_arc");
       }
+      // Wave 201: Glowing amber Flip-Burn Midpoint turnover marker at 50% apex
+      const [fx, fyMid, fz] = evalArc(0.5);
+      addBlip(fx, fyMid + 0.016, fz, 0.046, 0xffb347, "transit_flip");
       const [sx, sy, sz] = evalArc(tShip);
       this.holoTransitShipMesh = addBlip(sx, sy, sz, 0.068, 0x44ffaa, "transit_self");
       const origLbl = (voyageTransit.origin || "ORIGIN").trim().toUpperCase();
@@ -4038,7 +4069,44 @@ export class TacsimStage3D {
     }
   }
 
+  /** Wave 201: Cycle Bridge Holo-Tank 3D inspection magnification (0 = normal 1×, 1 = 1.8×, 2 = 2.8×). */
+  public setBridgeHoloZoomLevel(level: 0 | 1 | 2): void {
+    const clamped: 0 | 1 | 2 = level === 2 ? 2 : level === 1 ? 1 : 0;
+    if (this.bridgeHoloZoomLevel === clamped) return;
+    this.bridgeHoloZoomLevel = clamped;
+    this.updateCameraTransform();
+  }
+
+  public getBridgeHoloZoomLevel(): 0 | 1 | 2 {
+    return this.bridgeHoloZoomLevel;
+  }
+
+  public getHolotankRangeRingCountForTest(): number {
+    return this.holotankRangeRingsGroup?.children.length ?? 0;
+  }
+
+  public getCameraDistanceToHolotankForTest(): number | null {
+    if (!this.holotankContactsGroup) return null;
+    const worldTarget = this.holotankContactsGroup.position.clone().add(this.shipOrigin);
+    return this.camera.position.distanceTo(worldTarget);
+  }
+
   private updateCameraTransform(): void {
+    if (this.isAboardShip && this.bridgeHoloZoomLevel > 0 && this.holotankContactsGroup) {
+      const target = this.tmpVecA.copy(this.holotankContactsGroup.position).add(this.shipOrigin);
+      const zoomDist = this.bridgeHoloZoomLevel === 2 ? 1.12 : 1.95;
+      const zoomPitch = Math.max(0.42, Math.min(1.12, this.camPitchRad + 0.22));
+      const hDist = Math.cos(zoomPitch) * zoomDist;
+      const vDist = Math.sin(zoomPitch) * zoomDist;
+      this.tmpVecB.set(
+        -Math.sin(this.camYawRad) * hDist,
+        vDist,
+        -Math.cos(this.camYawRad) * hDist,
+      );
+      this.camera.position.copy(target).add(this.tmpVecB);
+      this.camera.lookAt(target);
+      return;
+    }
     const target = this.tmpVecA.copy(this.playerGroup.position);
     target.y += 1.55;
     const hDist = Math.cos(this.camPitchRad) * this.camDist;
