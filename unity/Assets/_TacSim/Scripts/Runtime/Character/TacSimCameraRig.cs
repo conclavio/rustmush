@@ -49,7 +49,7 @@ namespace TacSim.Character
         public float minWalkDistance = 1.6f;
         public float maxWalkDistance = 6.5f;
         public float bridgeHoloDistance = 2.55f;
-        public float minBridgeHoloDistance = 0.85f;
+        public float minBridgeHoloDistance = 0.65f;
         public float maxBridgeHoloDistance = 4.10f;
         public float orbitalDistance = 26f;
         public float orbitalTacticalDistance = 138f;
@@ -73,6 +73,25 @@ namespace TacSim.Character
         public bool IsArenaOpticsZoomed => ArenaOpticsZoomLevel > 0 && SupportsArenaOptics;
         public float ArenaOpticsMagnification => ArenaOpticsZoomLevel == 2 ? 4.0f : (ArenaOpticsZoomLevel == 1 ? 2.5f : 1.0f);
         public float TargetOpticsFov => ComputeTargetFov();
+        public float BridgeHoloZoomFactor => Mathf.Clamp(maxBridgeHoloDistance / Mathf.Max(0.45f, bridgeHoloDistance), 1.0f, 6.5f);
+
+        public float StepBridgeHoloZoom(int direction)
+        {
+            if (direction == 0) return BridgeHoloZoomFactor;
+            float step = 0.55f * (ZoomSpeedPct / 100f);
+            bridgeHoloDistance = Mathf.Clamp(
+                bridgeHoloDistance - Mathf.Sign(direction) * step,
+                minBridgeHoloDistance,
+                maxBridgeHoloDistance);
+            return BridgeHoloZoomFactor;
+        }
+
+        public void ResetBridgeHoloView()
+        {
+            bridgeHoloDistance = 2.55f;
+            _bridgeHoloYawDeg = -34f;
+            _bridgeHoloPitchDeg = 28f;
+        }
 
         private float _yawDeg = 0f;
         private float _pitchDeg = 16f;
@@ -467,6 +486,14 @@ namespace TacSim.Character
                 {
                     float zoomScale = ZoomSpeedPct / 100f;
                     bridgeHoloDistance = Mathf.Clamp(bridgeHoloDistance - scroll * 0.34f * zoomScale, minBridgeHoloDistance, maxBridgeHoloDistance);
+                }
+                if (!overUi && (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)))
+                {
+                    StepBridgeHoloZoom(+1);
+                }
+                else if (!overUi && (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)))
+                {
+                    StepBridgeHoloZoom(-1);
                 }
             }
             else

@@ -5028,6 +5028,86 @@ pub struct ChartQuestContext<'a> {
     pub can_finish_now: bool,
     pub preflight_line: Option<(String, bool)>,
     pub ore_stowed: Option<bool>,
+    pub voyage_transit_line: Option<String>,
+}
+
+/// Format a compact flip-and-burn corridor transit bar with a 50% flip midpoint marker
+/// for the SSH TUI Solar Chart pane (Wave 201).
+#[must_use]
+pub fn format_chart_transit_bar(
+    origin: &str,
+    destination: &str,
+    progress_pct: u8,
+    eta_str: &str,
+    utf8: bool,
+) -> String {
+    let pct = progress_pct.min(100);
+    let phase = if pct < 47 {
+        "Accel Burn"
+    } else if pct <= 53 {
+        "Flip & Turnover"
+    } else if pct >= 90 {
+        "Final Approach"
+    } else {
+        "Decel Burn"
+    };
+    let cursor = ((usize::from(pct)) * 19) / 100;
+    let flip_glyph = if utf8 { '◆' } else { '|' };
+    let mut gauge = String::with_capacity(20);
+    for idx in 0..20 {
+        if idx == cursor {
+            gauge.push('>');
+        } else if idx == 10 {
+            gauge.push(flip_glyph);
+        } else if idx < cursor {
+            gauge.push('=');
+        } else {
+            gauge.push('-');
+        }
+    }
+    let arrow = if utf8 { "→" } else { "->" };
+    let orig = if origin.trim().is_empty() {
+        "Origin"
+    } else {
+        origin.trim()
+    };
+    let dest = if destination.trim().is_empty() {
+        "Corridor"
+    } else {
+        destination.trim()
+    };
+    let eta_tail = if eta_str.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" · ETA {}", eta_str.trim())
+    };
+    format!("{phase} · {orig} {arrow} {dest} [{gauge}] {pct}% (Flip @ 50%){eta_tail}")
+}
+
+/// Extract a live underway flip-burn transit bar from a `port.trade` panel frame, if underway.
+#[must_use]
+pub fn chart_transit_bar_from_trade_panel(trade: &Value, utf8: bool) -> Option<String> {
+    let voyage = trade.pointer("/ship/voyage")?;
+    let status = voyage.get("status").and_then(Value::as_str)?;
+    if !status.eq_ignore_ascii_case("under_way") {
+        return None;
+    }
+    let origin = voyage.get("origin").and_then(Value::as_str).unwrap_or("");
+    let dest = voyage
+        .get("destination")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let permille = voyage
+        .get("progress_permille")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(1000);
+    let pct = (permille / 10) as u8;
+    let eta = voyage
+        .get("eta_ic_days")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    Some(format_chart_transit_bar(origin, dest, pct, eta, utf8))
 }
 
 /// Quest-aware variant of [`render_chart_table_rows`] that prepends the active
@@ -5078,6 +5158,18 @@ pub fn render_chart_table_rows_with_quest_context(
         .add_modifier(Modifier::BOLD);
     let step_badge = qc.step_badge;
     let mut rows = Vec::new();
+    if let Some(ref transit_bar) = qc.voyage_transit_line {
+        let transit_badge = Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD);
+        let transit_text = Style::default()
+            .fg(Color::LightCyan)
+            .add_modifier(Modifier::BOLD);
+        rows.push(PaneRow::plain(Line::from(vec![
+            Span::styled("Transit: ", transit_badge),
+            Span::styled(clean(transit_bar), transit_text),
+        ])));
+    }
     if qc.ore_stowed == Some(false) {
         let ore = qc
             .quest_mining
@@ -9928,5 +10020,71 @@ mod tests {
                 .any(|l| l.contains("Stickney Yards") && l.contains("64%") && l.contains("+222s")),
             "expected transit telemetry row:\n{rows:?}"
         );
+    }
+
+    #[test]
+    fn wave201_chart_transit_bar_shows_accel_flip_decel_phases_and_prepends_in_chart_table() {
+        let accel = format_chart_transit_bar("Ceres", "Stickney Yards", 28, "2.1d", true);
+        assert!(accel.contains("Accel Burn"), "{accel}");
+        assert!(accel.contains("28%"), "{accel}");
+        assert!(accel.contains("Flip @ 50%"), "{accel}");
+        assert!(accel.contains('◆'), "{accel}");
+        assert!(accel.contains("ETA 2.1d"), "{accel}");
+
+        let flip = format_chart_transit_bar("Ceres", "Stickney Yards", 50, "1.4d", true);
+        assert!(flip.contains("Flip & Turnover"), "{flip}");
+
+        let decel = format_chart_transit_bar("Ceres", "Stickney Yards", 75, "0.6d", false);
+        assert!(decel.contains("Decel Burn"), "{decel}");
+        assert!(decel.contains("->"), "{decel}");
+        assert!(decel.contains('|'), "{decel}");
+
+        let trade = serde_json::json!({
+            "ship": {
+                "voyage": {
+                    "status": "under_way",
+                    "origin": "Ceres",
+                    "destination": "Stickney Yards",
+                    "progress_permille": 280,
+                    "eta_ic_days": "2.1d"
+                }
+            }
+        });
+        let bar = chart_transit_bar_from_trade_panel(&trade, true);
+        assert!(
+            bar.as_deref()
+                .is_some_and(|s| s.contains("Accel Burn") && s.contains("28%"))
+        );
+
+        let theme = AnsiTheme::classic();
+        let store = PanelStore::new();
+        let ctx = RenderCtx {
+            theme: &theme,
+            depth: ColorDepth::Ansi16,
+            utf8: true,
+            store: &store,
+            selected_channel: None,
+            pane: None,
+            picture: None,
+        };
+        let chart = serde_json::json!({
+            "chart": {
+                "lines": {
+                    "sky": ["Ceres -> Stickney Yards 2.9d"]
+                }
+            }
+        });
+        let rows = render_chart_table_rows_with_quest_context(
+            &chart,
+            &ctx,
+            &ChartQuestContext {
+                voyage_transit_line: bar,
+                ..Default::default()
+            },
+        );
+        let first = rows.rows.first().map(PaneRow::text).unwrap_or_default();
+        assert!(first.contains("Transit:"), "{first}");
+        assert!(first.contains("Accel Burn"), "{first}");
+        assert!(first.contains("Flip @ 50%"), "{first}");
     }
 }

@@ -60,8 +60,9 @@ use super::quests::{
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,
-    QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED, dim_span_owned, floor_line,
-    legend_line, render_backlog_rows, render_channels_rows, render_chart_table_rows,
+    QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED,
+    chart_transit_bar_from_trade_panel, dim_span_owned, floor_line, legend_line,
+    render_backlog_rows, render_channels_rows, render_chart_table_rows,
     render_chart_table_rows_with_quest_context, render_cockpit_notices_rows, render_event,
     render_event_with_quest_context, render_quarry_side_rows_with_quest_context, render_rolls_rows,
     render_sheet_rows, render_vitals_rows, render_who_rail, status_line, tab_strip, vitals_line,
@@ -6711,6 +6712,10 @@ impl TuiApp {
                     } else {
                         None
                     };
+                    let voyage_transit_line = self
+                        .panels
+                        .get(PORT_TRADE_FEED)
+                        .and_then(|trade| chart_transit_bar_from_trade_panel(trade, ctx.utf8));
                     return render_chart_table_rows_with_quest_context(
                         data,
                         &ctx,
@@ -6723,6 +6728,7 @@ impl TuiApp {
                             can_finish_now: tracked_q.is_some_and(|q| q.can_finish_now),
                             preflight_line,
                             ore_stowed,
+                            voyage_transit_line,
                         },
                     );
                 }

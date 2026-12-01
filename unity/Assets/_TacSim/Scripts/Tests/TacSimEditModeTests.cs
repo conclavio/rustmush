@@ -26625,5 +26625,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave201_BridgeHoloZoomControlsAndFlipBurnMidpointMarker_UpdateCameraAndTransitArcCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave201_BridgeHoloZoomTest");
+            try
+            {
+                // 1. ShipInteriorController spawns glowing Flip-Burn Midpoint marker on active transit arc
+                var shipGo = new UnityEngine.GameObject("ShipInteriorWave201");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
+                ship.BuildInterior(null, "Dray");
+                ship.ApplyVoyageTransitToHolotank(underWay: true, originPort: "Ceres", destinationPort: "Stickney Yards", progress01: 0.28f);
+
+                Assert.IsTrue(ship.IsHoloShowingTransitArc, "Underway ship holotank must render corridor transit arc");
+                Assert.IsTrue(ship.HasHoloFlipMidpointMarker, "Transit arc must spawn Flip-Burn Midpoint marker at 50% apex");
+                Assert.AreEqual("Accel Burn", TacSim.World.ShipInteriorController.ClassifyTransitBurnPhase(0.28f));
+                Assert.AreEqual("Flip & Turnover", TacSim.World.ShipInteriorController.ClassifyTransitBurnPhase(0.50f));
+                Assert.AreEqual("Decel Burn", TacSim.World.ShipInteriorController.ClassifyTransitBurnPhase(0.75f));
+
+                // 2. CameraRig Bridge Holo zoom steps closer down to 0.65m and resets cleanly
+                var camGo = new UnityEngine.GameObject("CamWave201", typeof(UnityEngine.Camera));
+                camGo.transform.SetParent(rootGo.transform, false);
+                var rig = camGo.AddComponent<TacSim.Character.TacSimCameraRig>();
+                rig.ControlledCamera = camGo.GetComponent<UnityEngine.Camera>();
+                rig.SetMode(TacSim.Character.CameraRigMode.ShipBridgeHolo);
+                float initialZoom = rig.BridgeHoloZoomFactor;
+                float zoomedIn = rig.StepBridgeHoloZoom(+1);
+                Assert.Greater(zoomedIn, initialZoom, "StepBridgeHoloZoom(+1) must increase magnification");
+                float zoomedOut = rig.StepBridgeHoloZoom(-1);
+                Assert.AreEqual(initialZoom, zoomedOut, 0.05f);
+                rig.StepBridgeHoloZoom(+1);
+                rig.StepBridgeHoloZoom(+1);
+                rig.ResetBridgeHoloView();
+                Assert.AreEqual(2.55f, rig.bridgeHoloDistance, 0.01f);
+
+                // 3. Bridge Holo Controls Strip displays magnification + flip-burn phase and dispatches ui:holo_* controls
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var sent = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += c => sent.Add(c);
+
+                var trade = new TacSim.World.TacSimTradeAndShipState();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_name"": ""Phoenix"",
+                        ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""origin"": ""Ceres"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1,
+                            ""eta_ic_days"": ""2.1d"",
+                            ""progress_permille"": 280
+                        }
+                    }
+                }"));
+
+                hud.UpdateBridgeHoloControlsStrip(visible: true, zoomFactor: 2.4f, modeLabel: "Holo: Solar", trade: trade);
+                Assert.IsTrue(hud.IsBridgeHoloControlsVisible);
+                StringAssert.Contains("2.4x", hud.BridgeHoloReadoutSnapshot);
+                StringAssert.Contains("Accel Burn", hud.BridgeHoloReadoutSnapshot);
+                StringAssert.Contains("Flip @ 50%", hud.BridgeHoloReadoutSnapshot);
+
+                hud.ClickBridgeHoloZoomInForTests();
+                hud.ClickBridgeHoloZoomOutForTests();
+                hud.ClickBridgeHoloResetForTests();
+                Assert.IsTrue(sent.Contains("ui:holo_zoom_in"));
+                Assert.IsTrue(sent.Contains("ui:holo_zoom_out"));
+                Assert.IsTrue(sent.Contains("ui:holo_reset"));
+
+                hud.UpdateBridgeHoloControlsStrip(visible: false, zoomFactor: 1.0f, modeLabel: "Holo: Auto", trade: trade);
+                Assert.IsFalse(hud.IsBridgeHoloControlsVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

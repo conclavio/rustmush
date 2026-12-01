@@ -4109,6 +4109,28 @@ namespace TacSim.Core
             if (cmd == "ui:cycle_holo")
             {
                 CycleBridgeHoloTableMode();
+                RefreshBridgeHoloControlsStrip();
+                return;
+            }
+            if (cmd == "ui:holo_zoom_in")
+            {
+                Audio?.PlayUiClick();
+                CameraRig?.StepBridgeHoloZoom(+1);
+                RefreshBridgeHoloControlsStrip();
+                return;
+            }
+            if (cmd == "ui:holo_zoom_out")
+            {
+                Audio?.PlayUiClick();
+                CameraRig?.StepBridgeHoloZoom(-1);
+                RefreshBridgeHoloControlsStrip();
+                return;
+            }
+            if (cmd == "ui:holo_reset")
+            {
+                Audio?.PlayUiClick();
+                CameraRig?.ResetBridgeHoloView();
+                RefreshBridgeHoloControlsStrip();
                 return;
             }
             if (cmd == "ui:sync_helm_bar")
@@ -4428,6 +4450,19 @@ namespace TacSim.Core
                     mode == CameraRigMode.OrbitalExterior || mode == CameraRigMode.OrbitalTacticalHigh,
                     Time.unscaledTime);
             }
+            RefreshBridgeHoloControlsStrip();
+        }
+
+        private void RefreshBridgeHoloControlsStrip()
+        {
+            if (Hud == null) return;
+            bool showHoloStrip = Player != null &&
+                                 Player.IsSeatedAtHelm &&
+                                 CameraRig != null &&
+                                 CameraRig.Mode == CameraRigMode.ShipBridgeHolo;
+            float zoomFactor = CameraRig != null ? CameraRig.BridgeHoloZoomFactor : 1.0f;
+            string modeLbl = ShipInterior != null ? $"Holo: {ShipInterior.ActiveHoloMode}" : "Holo: Auto";
+            Hud.UpdateBridgeHoloControlsStrip(showHoloStrip, zoomFactor, modeLbl, TradeState);
         }
 
         private void HandleVoyageTransition(bool prevDocked, bool nowDocked, bool prevUnderWay, bool nowUnderWay, bool allowCinematic)

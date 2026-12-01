@@ -62,6 +62,7 @@
   let resizing = $state(false);
   let tacticalExpanded = $state(false);
   let arrivalWelcomeDismissed = $state(false);
+  let bridgeHoloZoom = $state<0 | 1 | 2>(0);
   let nowMs = $state(Date.now());
   let dragStartY = 0;
   let dragStartH = 380;
@@ -456,6 +457,21 @@
     app.tacsim.isAboardShip && app.tacsim.orbitalCruiseView && !dockingActive,
   );
   const showBridgeVisor = $derived(app.tacsim.seatedAtBridgeHelm && !showOrbitalCruise3D);
+  const showBridgeHoloZoomToggle = $derived(
+    app.tacsim.view3dOpen &&
+      app.tacsim.isAboardShip &&
+      !showBridgeVisor &&
+      !showOrbitalCruise3D &&
+      (app.tacsim.physicalLocationKey ?? app.tacsim.serverShipCompartment) === "bridge",
+  );
+  $effect(() => {
+    if (!showBridgeHoloZoomToggle) {
+      if (bridgeHoloZoom !== 0) bridgeHoloZoom = 0;
+      stage?.setBridgeHoloZoomLevel(0);
+      return;
+    }
+    stage?.setBridgeHoloZoomLevel(bridgeHoloZoom);
+  });
   const showTacticalStrip = $derived(
     tacticalExpanded ||
       app.tacsim.spaceFire.mounts.length > 0 ||
@@ -1148,6 +1164,20 @@
     >
       {app.tacsim.view3dOpen ? "3D ON" : "3D VIEW"}
     </button>
+
+    {#if showBridgeHoloZoomToggle}
+      <button
+        type="button"
+        class="btn3d"
+        class:on={bridgeHoloZoom > 0}
+        onclick={() => {
+          bridgeHoloZoom = ((bridgeHoloZoom + 1) % 3) as 0 | 1 | 2;
+        }}
+        title="Cycle Bridge Holo-Tank 3D close-up magnification (1× / 1.8× / 2.8×)"
+      >
+        {bridgeHoloZoom === 0 ? "Holo Zoom: 1×" : bridgeHoloZoom === 1 ? "Holo Zoom: 1.8×" : "Holo Zoom: 2.8×"}
+      </button>
+    {/if}
 
     {#if app.tacsim.isAboardShip && app.tacsim.ambient.hullName}
       <span class="hull-pill" aria-label="ship vitals summary">
