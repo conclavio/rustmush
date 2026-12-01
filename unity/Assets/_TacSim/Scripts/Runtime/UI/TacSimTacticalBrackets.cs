@@ -161,6 +161,15 @@ namespace TacSim.UI
         public bool ArenaCompassOrderBugVisible => _compassOrderBugPip != null && _compassOrderBugPip.gameObject.activeSelf;
         public bool IsSurfaceCompassVisible => _surfaceCompassWidget != null && _surfaceCompassWidget.activeSelf;
         public bool IsSpaceQuestBannerVisible => _spaceQuestBannerWidget != null && _spaceQuestBannerWidget.activeSelf;
+        public bool HasThemedHudSchematics =>
+            _spaceQuestBannerWidget != null &&
+            _surfaceCompassWidget != null &&
+            _arenaArmorWidget != null &&
+            _arenaCompassWidget != null &&
+            _spaceQuestBannerWidget.GetComponent<Image>()?.sprite != null &&
+            _surfaceCompassWidget.GetComponent<Image>()?.sprite != null &&
+            _arenaArmorWidget.GetComponent<Image>()?.sprite != null &&
+            _arenaCompassWidget.GetComponent<Image>()?.sprite != null;
         public string SpaceQuestBannerSnapshot => _spaceQuestBannerText != null ? _spaceQuestBannerText.text : string.Empty;
         public bool IsDockingReticleVisible => _dockingReticleWidget != null && _dockingReticleWidget.activeSelf;
 
@@ -1084,7 +1093,7 @@ namespace TacSim.UI
             var qrt = _spaceQuestBannerWidget.GetComponent<RectTransform>();
             SetRect(qrt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-240f, -86f), new Vector2(240f, -58f));
             var qbg = _spaceQuestBannerWidget.GetComponent<Image>();
-            qbg.color = new Color(0.11f, 0.08f, 0.02f, 0.88f);
+            TacSimUiTheme.ApplyPanelChrome(qbg, new Color(0.11f, 0.08f, 0.02f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
             qbg.raycastTarget = false;
             CreateStroke(_spaceQuestBannerWidget.transform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f), new Vector2(0f, 2f), new Color(1f, 0.82f, 0.24f, 0.92f));
             _spaceQuestBannerText = CreateText(_spaceQuestBannerWidget.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.90f, 0.45f, 1f));
@@ -1209,7 +1218,8 @@ namespace TacSim.UI
                 new Vector2(0.5f, 0f),
                 new Vector2(-215f, 72f),
                 new Vector2(215f, 102f),
-                new Color(0.03f, 0.07f, 0.11f, 0.88f));
+                new Color(0.03f, 0.07f, 0.11f, 0.90f));
+            TacSimUiTheme.ApplyPanelChrome(_surfaceCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.07f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
 
             var dotGo = CreatePanel(_surfaceCompassWidget.transform, "DrillLed", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(10f, -5f), new Vector2(20f, 5f), new Color(0.24f, 0.84f, 0.58f, 1f));
             _surfaceDrillIndicator = dotGo.GetComponent<Image>();
@@ -1231,6 +1241,7 @@ namespace TacSim.UI
                 new Vector2(-128f, 18f),
                 new Vector2(128f, 190f),
                 new Color(0.03f, 0.06f, 0.11f, 0.92f));
+            TacSimUiTheme.ApplyPanelChrome(_arenaArmorWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.92f), TacSimUiTheme.ChromeKind.Panel);
 
             var hdr = CreateText(_arenaArmorWidget.transform, "ARMOR INTEGRITY & HEAT", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.62f, 0.88f, 1f));
             SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(6f, -18f), new Vector2(-6f, -2f));
@@ -1246,6 +1257,7 @@ namespace TacSim.UI
             var heatBg = CreatePanel(_arenaArmorWidget.transform, "HeatBarBg", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(12f, 40f), new Vector2(-12f, 56f), new Color(0.10f, 0.14f, 0.20f, 1f));
             var heatFill = CreatePanel(heatBg.transform, "HeatBarFill", Vector2.zero, new Vector2(0.05f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.76f, 0.95f, 0.95f));
             _arenaHeatFill = heatFill.GetComponent<Image>();
+            TacSimUiTheme.ApplyBarFillChrome(_arenaHeatFill, new Color(0.24f, 0.76f, 0.95f, 0.95f));
             _arenaHeatLabel = CreateText(heatBg.transform, "HEAT 0/1000", 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(_arenaHeatLabel.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
@@ -1269,6 +1281,7 @@ namespace TacSim.UI
                 new Vector2(-ArenaCompassWidthPx * 0.5f, -160f),
                 new Vector2(ArenaCompassWidthPx * 0.5f, -122f),
                 new Color(0.03f, 0.06f, 0.11f, 0.90f));
+            TacSimUiTheme.ApplyPanelChrome(_arenaCompassWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.90f), TacSimUiTheme.ChromeKind.Panel);
             _arenaCompassWidget.GetComponent<Image>().raycastTarget = false;
 
             // Subtle top & bottom horizon hairlines + center bearing notch

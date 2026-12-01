@@ -118,16 +118,29 @@
     return { text: "Scope Clear · Press [4] Scan", tone: "default" };
   });
 
-  // Wave 191: Unified WoW-style bottom Ground Combat numbered action bar (`[1]`–`[8]`, click-to-prefill)
+  // Wave 191 + 203: Unified WoW-style bottom Ground Combat numbered action bar with live weapon cooldowns & heat sweep
   const combatActionSlots = $derived.by((): ContextActionSlot[] => {
     if (frame === null) return [];
     const weaponsFree = frame.weapons_free !== false;
+    const primaryWpn = frame.weapons[0] ?? null;
+    const readyCount = frame.weapons.filter((w) => w.ready).length;
+    const primaryBadge = primaryWpn
+      ? primaryWpn.ready
+        ? "Ready"
+        : `${Math.max(1, Math.ceil(primaryWpn.ready_in_ms / 1000))}s`
+      : undefined;
+    const primaryCooldown =
+      primaryWpn && !primaryWpn.ready ? Math.min(1, primaryWpn.ready_in_ms / 10_000) : 0;
+    const heatFrac =
+      frame.heat && frame.heat.max > 0 ? Math.min(1, frame.heat.heat / frame.heat.max) : 0;
     return [
       {
         id: "combat.fire",
         label: "Fire Main",
         title: "fire",
         tone: "danger",
+        badge: primaryBadge,
+        cooldownFrac: primaryCooldown,
         onTrigger: () => app.focusComposer("fire"),
       },
       {
@@ -135,6 +148,7 @@
         label: "Fire All",
         title: "fire all",
         tone: "danger",
+        badge: frame.weapons.length > 0 ? `${readyCount}/${frame.weapons.length}` : undefined,
         onTrigger: () => app.focusComposer("fire all"),
       },
       {
@@ -142,6 +156,11 @@
         label: "Lock Nearest",
         title: "lock nearest",
         tone: "quest",
+        badge: frame.lock_designator
+          ? frame.lock_percent != null
+            ? `${frame.lock_percent}%`
+            : "Locked"
+          : undefined,
         onTrigger: () => app.focusComposer("lock nearest"),
       },
       {
@@ -160,7 +179,9 @@
         id: "combat.gate",
         label: weaponsFree ? "Weapons Hold" : "Weapons Free",
         title: weaponsFree ? "fire hold" : "fire free",
-        tone: "warn",
+        tone: frame.heat?.overheated ? "danger" : "warn",
+        badge: frame.heat?.overheated ? "Hot" : weaponsFree ? "Free" : "Hold",
+        cooldownFrac: heatFrac,
         onTrigger: () => app.focusComposer(weaponsFree ? "fire hold" : "fire free"),
       },
       {

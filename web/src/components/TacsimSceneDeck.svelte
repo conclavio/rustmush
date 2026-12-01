@@ -865,11 +865,15 @@
         tone: dockTargetMatchesQuest ? "quest" : "default",
         onTrigger: () => handleAction("ui:dock_destination"),
       });
+      const totalMounts = app.tacsim.spaceFire.mounts.length;
+      const readyMounts = app.tacsim.spaceFire.mounts.filter((m) => m.state === "ready").length;
       slots.push({
         id: "helm.tactical",
         label: `Tactical ${showTacticalStrip ? "▾" : "▸"}`,
         title: "Toggle space tactical fire control strip",
         ariaExpanded: showTacticalStrip,
+        badge: totalMounts > 0 ? `${readyMounts}/${totalMounts}` : undefined,
+        cooldownFrac: totalMounts > 0 ? (totalMounts - readyMounts) / totalMounts : 0,
         onTrigger: () => (tacticalExpanded = !tacticalExpanded),
       });
       slots.push({

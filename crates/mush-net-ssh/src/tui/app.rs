@@ -4286,6 +4286,44 @@ impl TuiApp {
                 .then_some(s)
         });
 
+        let (primary_weapon_badge_owned, primary_weapon_cooling, lock_badge_owned, overheated) =
+            if matches!(context, ActionBarContext::GroundCombat) {
+                let cockpit = self.panels.get(COCKPIT_FEED);
+                let first_wpn = cockpit
+                    .and_then(|v| v.get("weapons"))
+                    .and_then(Value::as_array)
+                    .and_then(|arr| arr.first());
+                let (wpn_badge, wpn_cooling) = match first_wpn {
+                    Some(w) => {
+                        let ready = w.get("ready").and_then(Value::as_bool).unwrap_or(true);
+                        if ready {
+                            (Some("Ready".to_string()), false)
+                        } else {
+                            let ms = w.get("ready_in_ms").and_then(Value::as_u64).unwrap_or(1000);
+                            let sec = ms.div_ceil(1000).max(1);
+                            (Some(format!("{sec}s")), true)
+                        }
+                    }
+                    None => (None, false),
+                };
+                let lock_badge = cockpit
+                    .and_then(|v| v.get("lock_designator"))
+                    .and_then(Value::as_str)
+                    .map(|_| {
+                        cockpit
+                            .and_then(|v| v.get("lock_percent"))
+                            .and_then(Value::as_u64)
+                            .map_or_else(|| "Locked".to_string(), |p| format!("{p}%"))
+                    });
+                let hot = cockpit
+                    .and_then(|v| v.pointer("/heat/overheated"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                (wpn_badge, wpn_cooling, lock_badge, hot)
+            } else {
+                (None, false, None, false)
+            };
+
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
             dest_port,
@@ -4304,6 +4342,10 @@ impl TuiApp {
             quest_mining_step,
             focus_summary: focus_owned.as_deref(),
             active_slot,
+            primary_weapon_badge: primary_weapon_badge_owned.as_deref(),
+            primary_weapon_cooling,
+            lock_badge: lock_badge_owned.as_deref(),
+            overheated,
         })
     }
 

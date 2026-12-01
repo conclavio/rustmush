@@ -82,6 +82,18 @@ pub struct ActionBarSlot {
     pub label: String,
     pub tone: ActionSlotTone,
     pub command: ActionSlotCommand,
+    /// Wave 203: Optional compact readiness/cooldown tag (e.g., `"Ready"`, `"4s"`, `"84%"`, `"Hot"`).
+    pub badge: Option<String>,
+    /// Wave 203: Whether the slot is currently cycling / cooling down (dims slot label cleanly).
+    pub cooling: bool,
+}
+
+impl ActionBarSlot {
+    fn with_badge(mut self, badge: Option<impl Into<String>>, cooling: bool) -> Self {
+        self.badge = badge.map(Into::into).filter(|s| !s.trim().is_empty());
+        self.cooling = cooling;
+        self
+    }
 }
 
 /// Resolved context action bar ready for rendering and Shift+1..8 dispatch.
@@ -113,6 +125,14 @@ pub struct ActionBarInput<'a> {
     pub quest_mining_step: Option<&'a str>,
     pub focus_summary: Option<&'a str>,
     pub active_slot: Option<u8>,
+    /// Wave 203: Optional primary weapon readiness badge (e.g. `"Ready"` or `"4s"`).
+    pub primary_weapon_badge: Option<&'a str>,
+    /// Wave 203: True while primary weapon is cycling/cooling down.
+    pub primary_weapon_cooling: bool,
+    /// Wave 203: Optional target lock badge (e.g. `"84%"` or `"Locked"`).
+    pub lock_badge: Option<&'a str>,
+    /// Wave 203: True while combat platform reactor is overheated.
+    pub overheated: bool,
 }
 
 /// Map Shift+1..8 characters (`!`, `@`, `#`, `$`, `%`, `^`, `&`, `*`) to 1-based slot index `1..=8`.
@@ -158,6 +178,8 @@ impl ContextActionBar {
                 label: label.into(),
                 tone,
                 command,
+                badge: None,
+                cooling: false,
             }
         }
 
@@ -574,6 +596,10 @@ impl ContextActionBar {
                         ActionSlotTone::Default
                     },
                     ActionSlotCommand::Prefill(format!("+tv/{rig} scan go")),
+                )
+                .with_badge(
+                    (input.quest_mining_step == Some("scan")).then_some("Next"),
+                    false,
                 ),
                 slot(
                     2,
@@ -584,6 +610,10 @@ impl ContextActionBar {
                         ActionSlotTone::Default
                     },
                     ActionSlotCommand::Prefill(format!("+tv/{rig} sound go")),
+                )
+                .with_badge(
+                    (input.quest_mining_step == Some("sound")).then_some("Next"),
+                    false,
                 ),
                 slot(
                     3,
@@ -594,6 +624,10 @@ impl ContextActionBar {
                         ActionSlotTone::Ready
                     },
                     ActionSlotCommand::Prefill(format!("+tv/{rig} mine go")),
+                )
+                .with_badge(
+                    (input.quest_mining_step == Some("mine")).then_some("Next"),
+                    false,
                 ),
                 slot(
                     4,
@@ -650,7 +684,8 @@ impl ContextActionBar {
                     "Fire",
                     ActionSlotTone::Danger,
                     ActionSlotCommand::Prefill("fire".to_string()),
-                ),
+                )
+                .with_badge(input.primary_weapon_badge, input.primary_weapon_cooling),
                 slot(
                     2,
                     "Volley",
@@ -662,7 +697,8 @@ impl ContextActionBar {
                     "Lock",
                     ActionSlotTone::Quest,
                     ActionSlotCommand::Prefill("lock nearest".to_string()),
-                ),
+                )
+                .with_badge(input.lock_badge, false),
                 slot(
                     4,
                     "Scan",
@@ -682,12 +718,26 @@ impl ContextActionBar {
                     } else {
                         "Wpn Free"
                     },
-                    ActionSlotTone::Warn,
+                    if input.overheated {
+                        ActionSlotTone::Danger
+                    } else {
+                        ActionSlotTone::Warn
+                    },
                     ActionSlotCommand::Prefill(if input.weapons_free {
                         "fire hold".to_string()
                     } else {
                         "fire free".to_string()
                     }),
+                )
+                .with_badge(
+                    Some(if input.overheated {
+                        "Hot"
+                    } else if input.weapons_free {
+                        "Free"
+                    } else {
+                        "Hold"
+                    }),
+                    input.overheated,
                 ),
                 slot(
                     7,
@@ -790,7 +840,16 @@ impl ContextActionBar {
             } else {
                 format!(" {} ", s.slot)
             };
-            let piece_len = sep.chars().count() + keycap.len() + 1 + s.label.chars().count();
+            let badge_tail = s
+                .badge
+                .as_deref()
+                .map(|b| format!(" ({b})"))
+                .unwrap_or_default();
+            let piece_len = sep.chars().count()
+                + keycap.len()
+                + 1
+                + s.label.chars().count()
+                + badge_tail.chars().count();
             if used + piece_len > width {
                 break;
             }
@@ -821,6 +880,11 @@ impl ContextActionBar {
                     .fg(Color::Black)
                     .bg(Color::White)
                     .add_modifier(Modifier::BOLD)
+            } else if s.cooling {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::DarkGray)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
                     .fg(Color::Black)
@@ -837,6 +901,8 @@ impl ContextActionBar {
                 Style::default()
                     .fg(Color::White)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+            } else if s.cooling {
+                Style::default().fg(Color::DarkGray)
             } else if matches!(s.tone, ActionSlotTone::Default) {
                 Style::default().fg(Color::White)
             } else {
@@ -845,6 +911,16 @@ impl ContextActionBar {
             spans.push(Span::styled(keycap, key_style));
             spans.push(Span::raw(" "));
             spans.push(Span::styled(s.label.clone(), lbl_style));
+            if !badge_tail.is_empty() {
+                let badge_style = if mono {
+                    Style::default()
+                } else if s.cooling {
+                    Style::default().fg(Color::Yellow)
+                } else {
+                    Style::default().fg(Color::LightCyan)
+                };
+                spans.push(Span::styled(badge_tail, badge_style));
+            }
             used += piece_len;
         }
 
@@ -1011,5 +1087,36 @@ mod tests {
             hold.slot(3).unwrap().command,
             ActionSlotCommand::Prefill("go engineering".to_string())
         );
+    }
+
+    #[test]
+    fn wave203_action_bar_renders_slot_readiness_badges_and_cooling_dimming() {
+        let bar = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::GroundCombat),
+            weapons_free: true,
+            primary_weapon_badge: Some("4s"),
+            primary_weapon_cooling: true,
+            lock_badge: Some("84%"),
+            overheated: true,
+            ..Default::default()
+        })
+        .expect("ground combat bar");
+
+        let fire = bar.slot(1).expect("slot 1");
+        assert_eq!(fire.badge.as_deref(), Some("4s"));
+        assert!(fire.cooling);
+        assert_eq!(bar.slot(3).unwrap().badge.as_deref(), Some("84%"));
+        assert_eq!(bar.slot(6).unwrap().badge.as_deref(), Some("Hot"));
+        assert!(bar.slot(6).unwrap().cooling);
+
+        let rendered: String = bar
+            .render_line(180, true, ColorDepth::Ansi16)
+            .spans
+            .into_iter()
+            .map(|sp| sp.content.into_owned())
+            .collect();
+        assert!(rendered.contains("Fire (4s)"), "{rendered}");
+        assert!(rendered.contains("Lock (84%)"), "{rendered}");
+        assert!(rendered.contains("Wpn Hold (Hot)"), "{rendered}");
     }
 }
