@@ -110,6 +110,8 @@ namespace TacSim.UI
         public TacSimBugReportModal BugReportModal { get; private set; }
         public ChatLogTab ActiveChatTab { get; private set; } = ChatLogTab.All;
         public int QuickActionSlotCount => _quickSlotActions.Count;
+        public string GetQuickActionSlotLabel(int index) =>
+            (index >= 0 && index < _quickSlotLabels.Count) ? _quickSlotLabels[index] : string.Empty;
         public bool IsDockingHudVisible => _dockingPanel != null && _dockingPanel.activeSelf;
         public string DockingTelemetrySnapshot => _dockingTelemetryText != null ? _dockingTelemetryText.text : string.Empty;
         public TradeTerminalTab ActiveTradeTab { get; private set; } = TradeTerminalTab.Exchange;
@@ -261,6 +263,7 @@ namespace TacSim.UI
         private float _stancePulseUntilTime = -1f;
         private Transform _quickActionsContainer;
         private readonly List<Action> _quickSlotActions = new List<Action>();
+        private readonly List<string> _quickSlotLabels = new List<string>();
         private GameObject _helmFlightBar;
         private Text _helmStatusLabel;
         private Text _holoModeBtnLabel;
@@ -836,6 +839,7 @@ namespace TacSim.UI
             _tradeTabBtnImages.Clear();
             _chatTabImages.Clear();
             _quickSlotActions.Clear();
+            _quickSlotLabels.Clear();
             _listingCardPool.Clear();
             _emptyListingsRow = null;
             _emptyListingsText = null;
@@ -4121,6 +4125,7 @@ namespace TacSim.UI
             for (int i = _quickActionsContainer.childCount - 1; i >= 0; i--)
                 DestroySafe(_quickActionsContainer.GetChild(i).gameObject);
             _quickSlotActions.Clear();
+            _quickSlotLabels.Clear();
             HighlightedQuestQuickActionCount = 0;
 
             bool isShipDeck = normalizedKey.StartsWith("interior:", StringComparison.OrdinalIgnoreCase);
@@ -4409,28 +4414,60 @@ namespace TacSim.UI
                     AddQuickBtn(bridgeFlightQ ? "[Q] Take Helm" : "Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"), bridgeFlightQ);
                     AddQuickBtn((bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None), (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None) ? QuickActionTone.Ready : QuickActionTone.Default);
                     AddQuickBtn("Dry-Run +ship/plan", () => OnCommandSubmitted?.Invoke("+ship/plan"));
+                    var bridgeSimCareer = Overlays?.BoundArena != null
+                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
+                        : null;
+                    string engSimLabel = bridgeSimCareer != null
+                        ? $"Eng Sim Bay ({(bridgeSimCareer.AllAce ? "All Ace" : $"{bridgeSimCareer.ClearedDrills}/{bridgeSimCareer.TotalDrills}")})"
+                        : "Eng Sim Bay";
                     if (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                        AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
+                        AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: QuickActionTone.Ready);
                     else
-                        AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
+                        AddQuickBtn(engSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
                     break;
                 case "interior:crew":
+                    var crewSimCareer = Overlays?.BoundArena != null
+                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
+                        : null;
+                    string crewEngSimLabel = crewSimCareer != null
+                        ? $"Eng Sim Bay ({(crewSimCareer.AllAce ? "All Ace" : $"{crewSimCareer.ClearedDrills}/{crewSimCareer.TotalDrills}")})"
+                        : "Eng Sim Bay";
                     AddQuickBtn("Ship Log & Board", () => OnCommandSubmitted?.Invoke("ui:open_ship_log"), tone: QuickActionTone.Ready);
                     AddQuickBtn("Async Leaderboard", () => OnCommandSubmitted?.Invoke("sim tournament"));
-                    AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
+                    AddQuickBtn(crewEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     break;
                 case "interior:passage":
+                    var passageSimCareer = Overlays?.BoundArena != null
+                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
+                        : null;
+                    string passageEngSimLabel = passageSimCareer != null
+                        ? $"Eng Sim Bay ({(passageSimCareer.AllAce ? "All Ace" : $"{passageSimCareer.ClearedDrills}/{passageSimCareer.TotalDrills}")})"
+                        : "Eng Sim Bay";
                     AddQuickBtn("Look Around", () => OnCommandSubmitted?.Invoke("look"));
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
-                    AddQuickBtn("Eng Sim Bay", () => OnCommandSubmitted?.Invoke("ui:goto_engineering"));
+                    AddQuickBtn(passageEngSimLabel, () => OnCommandSubmitted?.Invoke("ui:goto_engineering"), tone: (_boundTradeState != null && _boundTradeState.HasActiveVoyage) ? QuickActionTone.Ready : QuickActionTone.Default);
                     break;
                 case "interior:engineering":
-                    // Wave 196: Engineering houses the vessel's hull-isolated Combat Simulator Bay
-                    // and Co-op Async Sim Tournament terminal for transit training.
-                    AddQuickBtn("Combat Sim Bay", () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true);
-                    AddQuickBtn("Drill: Gunnery", () => OnCommandSubmitted?.Invoke("sim drill gunnery"));
+                    // Wave 196 + Wave 207: Engineering houses the hull-isolated Combat Simulator Bay
+                    // and surfaces live career medal progress + 1-click recommended next drill on slot [2].
+                    var engSimCareer = Overlays?.BoundArena != null
+                        ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
+                        : null;
+                    string simBayBtnLabel = engSimCareer != null
+                        ? $"Combat Sim Bay ({(engSimCareer.AllAce ? "All Ace" : $"{engSimCareer.ClearedDrills}/{engSimCareer.TotalDrills}")})"
+                        : "Combat Sim Bay";
+                    AddQuickBtn(simBayBtnLabel, () => OnCommandSubmitted?.Invoke("ui:open_ship_sim"), isQuestHighlight: true, tone: QuickActionTone.Ready);
+                    if (engSimCareer != null && !string.IsNullOrEmpty(engSimCareer.RecommendedDrillId))
+                    {
+                        string recId = engSimCareer.RecommendedDrillId;
+                        AddQuickBtn(engSimCareer.RecommendedActionLabel, () => OnCommandSubmitted?.Invoke($"sim drill {recId}"), tone: QuickActionTone.Quest);
+                    }
+                    else
+                    {
+                        AddQuickBtn("Drill: Gunnery", () => OnCommandSubmitted?.Invoke("sim drill gunnery"));
+                    }
                     AddQuickBtn("Async Leaderboard", () => OnCommandSubmitted?.Invoke("sim tournament"));
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
@@ -6678,6 +6715,7 @@ namespace TacSim.UI
         {
             int slotNum = _quickSlotActions.Count + 1;
             _quickSlotActions.Add(onClick);
+            _quickSlotLabels.Add(label ?? string.Empty);
             if (tone == QuickActionTone.Default && isQuestHighlight)
                 tone = QuickActionTone.Quest;
             if (tone != QuickActionTone.Default)

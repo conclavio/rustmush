@@ -8526,4 +8526,110 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rig.leftKnee.rotation.x).toBeGreaterThan(baseLeftKneeX + 0.30);
     expect(rig.head.rotation.x).toBeGreaterThan(0.10);
   });
+
+  it("Wave 207: TacsimSceneDeck Engineering action bar shows sim career badge and swaps slot 2 to recommended drill", async () => {
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (url) => (ws = new FakeSocket(url)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const sock = ws as unknown as FakeSocket;
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    sock.deliver(
+      {
+        t: "room",
+        d: {
+          id: "r_eng",
+          name: "Phoenix — Engineering",
+          zone: null,
+          desc: [],
+          exits: [{ name: "passage", aliases: [] }],
+          contents: [],
+          ambient: {
+            tacsim: {
+              mode: "interior",
+              room: "engineering",
+              hull_name: "Phoenix",
+              has_ship_sim: true,
+              relay_delay_s: 222,
+            },
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+    sock.deliver(
+      {
+        t: "panel",
+        d: {
+          feed: PORT_TRADE_FEED,
+          kind: "keyframe",
+          data: {
+            listings: [],
+            simulator: {
+              is_ship_sim: true,
+              rig_name: "Stickney Commercial Defense Rig",
+              hull_name: "Phoenix",
+              max_pods: 2,
+              max_ai_per_side: 3,
+              relay_delay_s: 222,
+              match_state: "idle",
+              slots: [],
+              tournaments: [
+                {
+                  id: "gunnery",
+                  title: "Belt Gunnery Qualification",
+                  target_s: 180,
+                  my_best_score: 10900,
+                  my_best_rank: 1,
+                  my_best_medal: "Ace",
+                  leaderboard: [],
+                },
+                {
+                  id: "gauntlet",
+                  title: "Scout Screen Skirmish",
+                  target_s: 180,
+                  my_best_score: 8200,
+                  my_best_rank: 3,
+                  my_best_medal: "Silver",
+                  leaderboard: [],
+                },
+              ],
+            },
+          },
+        },
+      } as OutputEvent,
+      2,
+    );
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    try {
+      const simBayBtn = screen.getByRole("button", { name: /Combat Sim Bay/i });
+      expect(simBayBtn.textContent).toContain("2/2");
+
+      const recBtn = screen.getByRole("button", { name: /Chase Gold: Scout Screen Skirmish/i });
+      expect(recBtn.textContent).toContain("Gold");
+      await fireEvent.click(recBtn);
+      expect(onCmd).toHaveBeenCalledWith("SIM DRILL gauntlet");
+    } finally {
+      deck.unmount();
+    }
+  });
 });

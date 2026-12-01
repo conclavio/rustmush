@@ -44,6 +44,7 @@
     estimateDestinationCargoPayout,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
+    summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
   import PictureView from "./PictureView.svelte";
@@ -791,6 +792,16 @@
     };
   });
   const effectiveQuickActions = $derived(app.tacsim.quickActionsWithQuest(quickActionQuestCtx));
+  const simCareer = $derived(
+    summarizeShipSimCareer(app.tacsim.trade.simulator?.tournaments ?? []),
+  );
+  const simCareerBadge = $derived(
+    simCareer
+      ? simCareer.allAce
+        ? "All Ace"
+        : `${simCareer.clearedDrills}/${simCareer.totalDrills}`
+      : undefined,
+  );
   // Wave 191: Unified WoW-style Context-Swapping Numbered Bottom Action Bar (`[1]`–`[8]`)
   const sceneActionBarContext = $derived<ActionBarContext>(
     app.tacsim.view3dOpen && (showBridgeVisor || showOrbitalCruise3D)
@@ -854,6 +865,7 @@
           label: "Eng Sim Bay",
           title: "Stand down to Engineering Combat Simulator Bay",
           tone: "ready",
+          badge: simCareerBadge ?? "Transit",
           onTrigger: () => handleAction("ui:goto_engineering"),
         });
       }
@@ -906,6 +918,7 @@
                 label: "Eng Sim Bay",
                 title: "Head down to Engineering Combat Simulator Bay",
                 tone: "ready" as const,
+                badge: simCareerBadge ?? "Transit",
                 onTrigger: () => handleAction("ui:goto_engineering"),
               },
             ]
@@ -936,13 +949,46 @@
         },
       ];
     }
-    return effectiveQuickActions.map((qa) => ({
-      id: qa.action === "ui:sit_helm" || qa.action === "seat:helm" ? "ui:sit_helm" : `${qa.action}:${qa.label}`,
-      label: qa.label,
-      tone: qa.tone ?? "default",
-      accent: qa.accent,
-      onTrigger: () => handleAction(qa.action),
-    }));
+    return effectiveQuickActions.map((qa): ContextActionSlot => {
+      if (qa.action === "ui:open_sim" && simCareerBadge) {
+        return {
+          id: `${qa.action}:${qa.label}`,
+          label: qa.label,
+          tone: qa.tone ?? "ready",
+          accent: qa.accent,
+          badge: simCareerBadge,
+          onTrigger: () => handleAction(qa.action),
+        };
+      }
+      if (qa.action === "SIM DRILL gunnery" && simCareer?.recommendedDrillId) {
+        const recCmd = `SIM DRILL ${simCareer.recommendedDrillId}`;
+        return {
+          id: `sim.recommended:${simCareer.recommendedDrillId}`,
+          label: simCareer.recommendedActionLabel,
+          title: recCmd,
+          tone: "quest",
+          badge: simCareer.recommendedNextMedal !== "None" ? simCareer.recommendedNextMedal : undefined,
+          onTrigger: () => handleAction(recCmd),
+        };
+      }
+      if (qa.action === "ui:goto_engineering" && (simCareerBadge || isUnderWay)) {
+        return {
+          id: `${qa.action}:${qa.label}`,
+          label: qa.label,
+          tone: isUnderWay ? "ready" : (qa.tone ?? "default"),
+          accent: qa.accent,
+          badge: simCareerBadge ?? "Transit",
+          onTrigger: () => handleAction(qa.action),
+        };
+      }
+      return {
+        id: qa.action === "ui:sit_helm" || qa.action === "seat:helm" ? "ui:sit_helm" : `${qa.action}:${qa.label}`,
+        label: qa.label,
+        tone: qa.tone ?? "default",
+        accent: qa.accent,
+        onTrigger: () => handleAction(qa.action),
+      };
+    });
   });
   const sceneActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "recover" | "danger" } => {
     if (sceneActionBarContext === "Space Helm") {

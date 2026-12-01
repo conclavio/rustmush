@@ -4324,12 +4324,49 @@ impl TuiApp {
                 (None, false, None, false)
             };
 
+        let under_way = self
+            .panels
+            .get(PORT_TRADE_FEED)
+            .and_then(|v| v.pointer("/voyage/status"))
+            .and_then(Value::as_str)
+            .is_some_and(|s| s == "under_way" || s == "departing");
+        let sim_career = self.port_walk.sim_career_summary();
+        let sim_career_badge_owned = sim_career.as_ref().map(|c| {
+            if c.all_ace {
+                "All Ace".to_string()
+            } else {
+                format!("{}/{}", c.cleared_drills, c.total_drills)
+            }
+        });
+        let sim_rec_id_owned = sim_career
+            .as_ref()
+            .filter(|c| !c.recommended_drill_id.is_empty())
+            .map(|c| c.recommended_drill_id.clone());
+        let sim_rec_label_owned = sim_career
+            .as_ref()
+            .filter(|c| !c.recommended_action_label.is_empty())
+            .map(|c| c.recommended_action_label.clone());
+        let sim_rec_medal_owned = sim_career.as_ref().and_then(|c| {
+            if c.recommended_action_label.starts_with("Chase ") {
+                c.recommended_action_label
+                    .strip_prefix("Chase ")
+                    .and_then(|rest| rest.split(':').next())
+                    .map(str::to_string)
+            } else if c.recommended_action_label.starts_with("Defend ") {
+                Some("Ace".to_string())
+            } else if !c.recommended_drill_id.is_empty() {
+                Some("Next".to_string())
+            } else {
+                None
+            }
+        });
+
         ContextActionBar::build(&ActionBarInput {
             context: Some(context),
             dest_port,
             dest_label,
             rig_slot: self.quarry_rig().unwrap_or(1),
-            under_way: false,
+            under_way,
             needs_rig_recovery,
             ore_stowed,
             low_supplies,
@@ -4346,6 +4383,10 @@ impl TuiApp {
             primary_weapon_cooling,
             lock_badge: lock_badge_owned.as_deref(),
             overheated,
+            sim_career_badge: sim_career_badge_owned.as_deref(),
+            sim_recommended_drill_id: sim_rec_id_owned.as_deref(),
+            sim_recommended_drill_label: sim_rec_label_owned.as_deref(),
+            sim_recommended_next_medal: sim_rec_medal_owned.as_deref(),
         })
     }
 
