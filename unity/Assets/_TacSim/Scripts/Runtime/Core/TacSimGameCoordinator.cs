@@ -605,6 +605,7 @@ namespace TacSim.Core
                 Hud.Overlays.OnOpenGroundChartRequested += () => Hud.GroundChart?.SetOpen(true);
                 Hud.Overlays.OnArenaCockpitVerbRequested += HandleArenaCockpitVerb;
                 Hud.Overlays.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
+                Hud.Overlays.OnSimReceiptCopied += _ => Hud?.FloatingCallouts?.ShowCallout("SIM RECEIPT COPIED TO CLIPBOARD", new Color(0.45f, 0.94f, 1f, 1f), 1.6f);
                 Hud.Overlays.OnToggleVehicleCameraViewRequested += ToggleGroundVehicleCameraMode;
                 Hud.Overlays.OnCycleArenaOpticsRequested += CycleArenaOpticsZoom;
                 Hud.Overlays.OnOpsDrawerToggled += _ => Hud?.SyncHelmBarMode();

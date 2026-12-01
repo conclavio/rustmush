@@ -1928,3 +1928,24 @@ export function buildNpcTopics(npcName: string): Array<{ label: string; command:
     { label: "Ask about Stickney & Kirkwood lane", command: `say ${npcName}, how is the lane to Stickney looking?` },
   ];
 }
+
+/**
+ * Wave 212: Formats a deterministic, shareable Onboard Ship Simulator run receipt
+ * mirroring Unity's `FormatShipSimRunReceipt` and TUI's `format_last_sim_debrief_receipt`.
+ */
+export function formatShipSimRunReceipt(d: SimulatorDebriefSummary): string {
+  const title = (d.drillTitle || d.drillId || "Drill").trim();
+  const medal =
+    d.medal && d.medal.trim().length > 0 && d.medal.trim().toLowerCase() !== "none"
+      ? ` (${d.medal.trim()})`
+      : "";
+  const totalS = Math.max(0, Math.floor((d.elapsedMs || 0) / 1000));
+  const mm = String(Math.floor(totalS / 60)).padStart(2, "0");
+  const ss = String(totalS % 60).padStart(2, "0");
+  const accPct =
+    d.shots > 0 ? Math.min(100, Math.max(0, Math.round((d.hits * 100) / d.shots))) : 0;
+  const rankPart = d.rank && d.rank > 0 ? ` · #${d.rank}` : "";
+  const digestPart = d.digest && d.digest.trim().length > 0 ? ` · digest:${d.digest.trim()}` : "";
+  const lagPart = d.relayDelayS > 0 ? ` (+${d.relayDelayS}s lag)` : " (port LAN)";
+  return `[SIM] ${title} · ${d.score} pts${medal} · ${mm}:${ss} · ${d.kills}K · ${accPct}% acc · ${d.integrityPct}% hull${rankPart}${digestPart}${lagPart}`;
+}

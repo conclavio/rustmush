@@ -1058,6 +1058,11 @@ namespace UnityEngine
     }
 
     public enum AnimatorCullingMode { AlwaysAnimate = 0, CullUpdateTransforms = 1, CullCompletely = 2 }
+
+    public static class GUIUtility
+    {
+        public static string systemCopyBuffer { get; set; } = string.Empty;
+    }
     public enum HumanBodyBones
     {
         Hips, LeftUpperLeg, RightUpperLeg, LeftLowerLeg, RightLowerLeg, LeftFoot, RightFoot,

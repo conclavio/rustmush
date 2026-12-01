@@ -27292,5 +27292,69 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave212_ShipSimDebriefReceiptFormatting_CopyAndSharePrefill()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave212_SimReceiptTest");
+            try
+            {
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.IsShipSimBay = true;
+                arena.LastShipSimDebrief = TacSim.Net.TacSimShipSimDebrief.TryParse(JsonNode.Parse(@"{
+                    ""match_id"": 9002,
+                    ""drill_id"": ""gunnery"",
+                    ""drill_title"": ""Belt Gunnery Qualification"",
+                    ""outcome"": ""win"",
+                    ""score"": 10900,
+                    ""medal"": ""Ace"",
+                    ""elapsed_ms"": 54000,
+                    ""kills"": 3,
+                    ""hits"": 11,
+                    ""shots"": 12,
+                    ""integrity_pct"": 94,
+                    ""rank"": 1,
+                    ""is_new_pb"": true,
+                    ""digest"": ""abcdef012345"",
+                    ""relay_delay_s"": 222,
+                    ""next_drill_id"": ""gauntlet""
+                }"));
+                Assert.IsNotNull(arena.LastShipSimDebrief);
+
+                string receipt = TacSim.UI.TacSimMissionOverlays.FormatShipSimRunReceipt(arena.LastShipSimDebrief);
+                StringAssert.Contains("[SIM] Belt Gunnery Qualification", receipt);
+                StringAssert.Contains("10900 pts (Ace)", receipt);
+                StringAssert.Contains("00:54", receipt);
+                StringAssert.Contains("3K", receipt);
+                StringAssert.Contains("92% acc", receipt);
+                StringAssert.Contains("94% hull", receipt);
+                StringAssert.Contains("#1", receipt);
+                StringAssert.Contains("digest:abcdef012345", receipt);
+                StringAssert.Contains("+222s lag", receipt);
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+                hud.Overlays.ShowArenaLobbyModal(true);
+
+                string copied = string.Empty;
+                string prefill = string.Empty;
+                hud.Overlays.OnSimReceiptCopied += r => copied = r;
+                hud.Overlays.OnPrefillChatRequested += p => prefill = p;
+
+                hud.Overlays.ClickCopySimReceiptForTests();
+                Assert.AreEqual(receipt, copied);
+                Assert.AreEqual(receipt, UnityEngine.GUIUtility.systemCopyBuffer);
+                Assert.AreEqual("COPIED!", hud.Overlays.CopySimReceiptButtonLabelForTests);
+
+                hud.Overlays.ClickShareSimReceiptForTests();
+                Assert.AreEqual($"say {receipt}", prefill);
+                Assert.IsFalse(hud.Overlays.IsArenaLobbyModalOpen);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

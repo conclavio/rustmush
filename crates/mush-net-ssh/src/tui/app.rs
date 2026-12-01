@@ -3658,6 +3658,10 @@ impl TuiApp {
                     r.push_query((QUESTS_FEED.to_string(), Value::Null));
                 }
             }
+            if let Some(prefill) = out.prefill_input {
+                self.line.set(&prefill);
+                self.mode = Mode::Input;
+            }
             return;
         }
         match key {
@@ -3864,6 +3868,11 @@ impl TuiApp {
                     r.push_query((QUESTS_FEED.to_string(), Value::Null));
                 }
             }
+            if let Some(prefill) = out.prefill_input {
+                self.port_walk.stop_motion();
+                self.line.set(&prefill);
+                self.mode = Mode::Input;
+            }
             self.pixel.invalidate_last_sent();
             return true;
         }
@@ -3913,6 +3922,13 @@ impl TuiApp {
                 if self.manifest.panels.iter().any(|p| p == QUESTS_FEED) {
                     r.push_query((QUESTS_FEED.to_string(), Value::Null));
                 }
+                self.pixel.invalidate_last_sent();
+                return true;
+            }
+            if let Some(prefill) = out.prefill_input {
+                self.port_walk.stop_motion();
+                self.line.set(&prefill);
+                self.mode = Mode::Input;
                 self.pixel.invalidate_last_sent();
                 return true;
             }
