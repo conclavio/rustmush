@@ -8164,4 +8164,153 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rig.leftKnee.rotation.x).toBeGreaterThan(1.2);
     expect(Math.abs(rig.head.rotation.y)).toBeGreaterThan(0.05);
   });
+
+  it("Wave 199: spawns 3D Hold Manifest, Crew Log, and Engineering Sim consoles and routes ship terminal & Bridge-to-Engineering shortcuts", () => {
+    let sock!: FakeSocket;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => {
+        sock = new FakeSocket(u);
+        return sock;
+      },
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    sock.readyState = 1;
+    sock.onopen?.();
+    const sent: string[] = [];
+    const origSend = app.client.sendLine.bind(app.client);
+    vi.spyOn(app.client, "sendLine").mockImplementation((cmd: string) => {
+      sent.push(cmd);
+      return origSend(cmd);
+    });
+
+    // 1. Contextual quick actions across hold, crew, and bridge compartments
+    const holdActs = contextualQuickActions("hold", true, false, "ceres");
+    expect(holdActs.some((a) => a.action === "ui:open_ship_hold")).toBe(true);
+    expect(holdActs.some((a) => a.action === "ui:goto_engineering")).toBe(true);
+
+    const crewActs = contextualQuickActions("crew", true, false, "ceres");
+    expect(crewActs.some((a) => a.action === "ui:open_ship_log")).toBe(true);
+    expect(crewActs.some((a) => a.action === "ui:goto_engineering")).toBe(true);
+
+    const bridgeActs = contextualQuickActions("bridge", true, false, "ceres");
+    expect(bridgeActs.some((a) => a.action === "ui:goto_engineering")).toBe(true);
+
+    // 2. Live Hold Manifest and Crew Log modals hydrate stowage & async tournament PBs
+    app.tacsim.trade = {
+      ...app.tacsim.trade,
+      hullName: "Phoenix",
+      hullDocked: false,
+      stowage: {
+        cargoKg: 42000,
+        cargoMaxKg: 100000,
+        cargoL: 35000,
+        cargoMaxL: 120000,
+        propellantKg: 58000,
+        propellantMaxKg: 80000,
+        provisionsCrewDays: 45,
+        provisionsMaxCrewDays: 120,
+        cargoLines: [
+          { good: "metal_concentrate", label: "Metal Concentrate", qty: 42, unit: "t", massKg: 42000 },
+        ],
+      },
+      voyage: {
+        status: "under_way",
+        origin: "Ceres",
+        destination: "Stickney Yards",
+        leg: 1,
+        legs: 1,
+        etaIcDays: "2.4d",
+        etaUtc: "18:00 UTC",
+        etaRealSeconds: 3600,
+        progressPermille: 420,
+        summary: "Under way to Stickney Yards",
+      },
+      simulator: {
+        isShipSim: true,
+        rigName: "Dray Engineering Twin-Pod",
+        hullName: "Phoenix",
+        maxPods: 2,
+        maxAiPerSide: 4,
+        relayDelayS: 222,
+        relaySummary: "222s relay",
+        activeDrill: null,
+        matchState: "idle",
+        aiFill: 0,
+        myTeam: "",
+        myUnit: "",
+        slots: [],
+        tournaments: [
+          {
+            id: "gunnery",
+            title: "Belt Gunnery Qualification",
+            summary: "Target range",
+            mode: "skirmish",
+            playerUnit: "tacsim.unit.line_tank",
+            enemyCount: 2,
+            targetS: 180,
+            myBestScore: 10400,
+            myBestRank: 1,
+            leaderboard: [],
+          },
+        ],
+      },
+    };
+    app.tacsim.executeUiOrMushAction("ui:open_ship_hold");
+    expect(app.tacsim.activeModal).toBe("detail");
+    expect(app.tacsim.detailModal?.title).toContain("Cargo Hold Manifest");
+    expect(app.tacsim.detailModal?.body).toContain("Metal Concentrate");
+    expect(sent).toContain("+ship/hold");
+
+    app.tacsim.executeUiOrMushAction("ui:open_ship_log");
+    expect(app.tacsim.activeModal).toBe("detail");
+    expect(app.tacsim.detailModal?.title).toContain("Crew Quarters");
+    expect(app.tacsim.detailModal?.body).toContain("Belt Gunnery Qualification");
+    expect(app.tacsim.detailModal?.body).toContain("Rank #1 (10400 pts)");
+    expect(sent).toContain("+ship/orders");
+
+    // 3. Bridge-to-Engineering transit shortcut stands from helm & steps aft toward Engineering
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.seatedAtBridgeHelm = true;
+    sent.length = 0;
+    app.tacsim.executeUiOrMushAction("ui:goto_engineering");
+    expect(app.tacsim.seatedAtBridgeHelm).toBe(false);
+    expect(sent.length).toBe(1);
+
+    // 4. 3D Ship Interior spawns Hold Manifest, Crew Log, and Engineering Sim Bay interactables
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: app.tacsim.stationPack,
+        shipTemplate: app.tacsim.shipTemplate,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "hold",
+        ambient: app.tacsim.ambient,
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 42000,
+        holotankData: null,
+        roomRevision: 1,
+      });
+      const ids = stage.getShipInteractablesForTest().map((w) => w.id);
+      expect(ids).toContain("ship:hold_manifest");
+      expect(ids).toContain("ship:crew_log");
+      expect(ids).toContain("ship:sim_bay");
+    } finally {
+      stage.dispose();
+    }
+  });
 });

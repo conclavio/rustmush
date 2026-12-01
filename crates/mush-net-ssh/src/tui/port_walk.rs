@@ -6189,6 +6189,13 @@ impl PortWalkState {
                         floor: rfloor,
                         action: InteractAction::OpenDrawer(PortDrawerKind::Sailing),
                     });
+                    self.interactables.push(InteractableTarget {
+                        label: "Head Down to Engineering Sim Bay (passage)".to_string(),
+                        x_m: rcx - 1.6,
+                        y_m: rmin_y + 1.2,
+                        floor: rfloor,
+                        action: InteractAction::Command("passage"),
+                    });
                 }
                 "airlock" => {
                     let restock_ashore = self.is_docked_at_station_port()
@@ -6219,6 +6226,20 @@ impl PortWalkState {
                             action: InteractAction::OpenDrawer(PortDrawerKind::Trade),
                         },
                     );
+                    self.interactables.push(InteractableTarget {
+                        label: "Cargo Hold Manifest Console (+ship/hold)".to_string(),
+                        x_m: rcx - 1.8,
+                        y_m: rcy + 1.2,
+                        floor: rfloor,
+                        action: InteractAction::Command("+ship/hold"),
+                    });
+                    self.interactables.push(InteractableTarget {
+                        label: "Descend to Engineering Sim Bay (engineering)".to_string(),
+                        x_m: rcx + 1.8,
+                        y_m: rmin_y + 1.2,
+                        floor: rfloor,
+                        action: InteractAction::Command("engineering"),
+                    });
                     if self.ship_rooms.iter().any(|r| r.entry_id == "bay") {
                         let bay_recover = self.quest_mining_ore_stowed() == Some(false);
                         let docked_before_surface = self.is_docked_at_station_port()
@@ -6308,6 +6329,32 @@ impl PortWalkState {
                             action: InteractAction::Command("+tv/bay out"),
                         });
                     }
+                }
+                "crew" => {
+                    self.interactables.insert(
+                        0,
+                        InteractableTarget {
+                            label: "Crew Quarters Ship Log & Orders (+ship/orders)".to_string(),
+                            x_m: rcx - 1.6,
+                            y_m: rcy,
+                            floor: rfloor,
+                            action: InteractAction::Command("+ship/orders"),
+                        },
+                    );
+                    self.interactables.push(InteractableTarget {
+                        label: "Async Sim Tournament Board (SIM TOURNAMENT)".to_string(),
+                        x_m: rcx + 1.6,
+                        y_m: rcy,
+                        floor: rfloor,
+                        action: InteractAction::Command("SIM TOURNAMENT"),
+                    });
+                    self.interactables.push(InteractableTarget {
+                        label: "Head to Passage & Engineering Sim Bay (passage)".to_string(),
+                        x_m: rcx,
+                        y_m: rmax_y - 1.2,
+                        floor: rfloor,
+                        action: InteractAction::Command("passage"),
+                    });
                 }
                 "engineering" => {
                     self.interactables.insert(
@@ -15344,6 +15391,78 @@ mod tests {
         assert!(
             !top_expired.contains("[SALUTE]"),
             "emote badge must clear after expiry:\n{top_expired}"
+        );
+    }
+
+    #[test]
+    fn wave199_ship_interior_hold_crew_and_bridge_interactables_wire_consoles_and_shortcuts() {
+        let mut st = PortWalkState::new();
+        let make_ship_room = |comp: &str, name: &str| {
+            let mut ambient = std::collections::BTreeMap::new();
+            ambient.insert(
+                mush_proto::SmolStr::new_static("tacsim"),
+                serde_json::json!({
+                    "mode": "interior",
+                    "unit": "tacsim.unit.dray",
+                    "room": comp,
+                    "hull_name": "Phoenix",
+                    "docked": false,
+                    "has_hold_console": comp == "hold",
+                    "has_crew_log": comp == "crew",
+                }),
+            );
+            RoomView {
+                id: "#400".into(),
+                name: name.to_string(),
+                desc: String::new().into(),
+                exits: vec![],
+                contents: vec![],
+                zone: None,
+                ambient,
+            }
+        };
+
+        // 1. Cargo Hold exposes Manifest Console & Engineering Sim descent interactables
+        st.observe_room(&make_ship_room("hold", "Cargo Hold"), None);
+        assert!(
+            st.interactables
+                .iter()
+                .any(|i| i.action == InteractAction::Command("+ship/hold")),
+            "Cargo Hold must expose +ship/hold manifest console interactable"
+        );
+        assert!(
+            st.interactables
+                .iter()
+                .any(|i| i.action == InteractAction::Command("engineering")),
+            "Cargo Hold must expose Engineering Sim Bay descent interactable"
+        );
+
+        // 2. Crew Quarters exposes Ship Log (+ship/orders) & Async Tournament Board (SIM TOURNAMENT)
+        st.observe_room(&make_ship_room("crew", "Crew Compartment"), None);
+        assert!(
+            st.interactables
+                .iter()
+                .any(|i| i.action == InteractAction::Command("+ship/orders")),
+            "Crew Quarters must expose +ship/orders ship log interactable"
+        );
+        assert!(
+            st.interactables
+                .iter()
+                .any(|i| i.action == InteractAction::Command("SIM TOURNAMENT")),
+            "Crew Quarters must expose SIM TOURNAMENT board interactable"
+        );
+
+        // 3. Bridge preserves Helm primary while exposing Engineering Sim Bay shortcut (passage)
+        st.observe_room(&make_ship_room("bridge", "Bridge"), None);
+        assert_eq!(
+            st.interactables.first().map(|i| &i.action),
+            Some(&InteractAction::TakeBridgeHelm)
+        );
+        assert!(
+            st.interactables
+                .iter()
+                .any(|i| i.action == InteractAction::Command("passage")),
+            "Bridge must expose Engineering Sim Bay descent shortcut"
         );
     }
 }

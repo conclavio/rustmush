@@ -26470,5 +26470,90 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave199_ShipInteriorHoldCrewTerminalsAndBridgeToEngineeringShortcut_SpawnAndRouteCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave199_ShipTerminalsTest");
+            try
+            {
+                // 1. ShipInteriorController spawns Hold Manifest Console (desk:ship_hold) & Crew Log Terminal (desk:ship_log)
+                var shipGo = new UnityEngine.GameObject("ShipInteriorWave199");
+                shipGo.transform.SetParent(rootGo.transform, false);
+                var ship = shipGo.AddComponent<TacSim.World.ShipInteriorController>();
+                ship.BuildInterior(null, "Dray");
+
+                var triggers = shipGo.GetComponentsInChildren<TacSim.World.WorldInteractable>(true);
+                bool foundHold = false;
+                bool foundCrew = false;
+                for (int i = 0; i < triggers.Length; i++)
+                {
+                    if (triggers[i].commandOrKey == "desk:ship_hold") foundHold = true;
+                    if (triggers[i].commandOrKey == "desk:ship_log") foundCrew = true;
+                }
+                Assert.IsTrue(foundHold, "Cargo Hold must spawn interactive HoldManifestConsole (desk:ship_hold)");
+                Assert.IsTrue(foundCrew, "Crew Quarters must spawn interactive CrewLogTerminal (desk:ship_log)");
+
+                // 2. Contextual HUD Quick Actions expose Hold Manifest, Crew Ship Log, and Bridge-to-Engineering Sim Bay shortcut
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var sentCommands = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += c => sentCommands.Add(c);
+
+                hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
+                var holdBtns = hud.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                bool clickedHoldManifest = false;
+                for (int i = 0; i < holdBtns.Length; i++)
+                {
+                    var txt = holdBtns[i].GetComponentInChildren<UnityEngine.UI.Text>();
+                    if (txt != null && txt.text.Contains("Hold Manifest"))
+                    {
+                        holdBtns[i].onClick.Invoke();
+                        clickedHoldManifest = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(clickedHoldManifest, "interior:hold must expose Hold Manifest action button");
+                Assert.IsTrue(sentCommands.Contains("ui:open_ship_hold"));
+
+                sentCommands.Clear();
+                hud.RefreshContextualQuickActions("interior:crew", isSeatedAtHelm: false);
+                var crewBtns = hud.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                bool clickedCrewLog = false;
+                bool clickedCrewEng = false;
+                for (int i = 0; i < crewBtns.Length; i++)
+                {
+                    var txt = crewBtns[i].GetComponentInChildren<UnityEngine.UI.Text>();
+                    if (txt == null) continue;
+                    if (txt.text.Contains("Ship Log")) { crewBtns[i].onClick.Invoke(); clickedCrewLog = true; }
+                    if (txt.text.Contains("Eng Sim Bay")) { crewBtns[i].onClick.Invoke(); clickedCrewEng = true; }
+                }
+                Assert.IsTrue(clickedCrewLog, "interior:crew must expose Ship Log & Board button");
+                Assert.IsTrue(clickedCrewEng, "interior:crew must expose Eng Sim Bay button");
+                Assert.IsTrue(sentCommands.Contains("ui:open_ship_log"));
+                Assert.IsTrue(sentCommands.Contains("ui:goto_engineering"));
+
+                sentCommands.Clear();
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                var bridgeBtns = hud.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                bool clickedBridgeEng = false;
+                for (int i = 0; i < bridgeBtns.Length; i++)
+                {
+                    var txt = bridgeBtns[i].GetComponentInChildren<UnityEngine.UI.Text>();
+                    if (txt != null && txt.text.Contains("Eng Sim Bay"))
+                    {
+                        bridgeBtns[i].onClick.Invoke();
+                        clickedBridgeEng = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(clickedBridgeEng, "interior:bridge must expose Eng Sim Bay transit shortcut");
+                Assert.IsTrue(sentCommands.Contains("ui:goto_engineering"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

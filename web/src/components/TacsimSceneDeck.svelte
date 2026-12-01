@@ -89,6 +89,22 @@
       onCmd(hops[0]?.command ?? "bridge");
       return;
     }
+    if (act === "ui:goto_engineering") {
+      if (app.tacsim.seatedAtBridgeHelm) {
+        app.tacsim.standFromBridgeHelm();
+      }
+      if (app.tacsim.orbitalCruiseView) {
+        app.tacsim.setOrbitalCruiseView(false);
+      }
+      const fromComp = app.tacsim.physicalLocationKey ?? app.tacsim.serverShipCompartment ?? "bridge";
+      if (fromComp === "engineering") {
+        app.tacsim.openModal("sim");
+        return;
+      }
+      const hops = findShipExitPath(app.tacsim.shipTemplate, fromComp, "engineering");
+      onCmd(hops[0]?.command ?? "engineering");
+      return;
+    }
     if (act.startsWith("ui:") || act === "seat:helm") {
       if (act === "ui:sit_helm" || act === "seat:helm") {
         // Ensure PictureView renders immediately on helm handoff
@@ -817,6 +833,13 @@
           accent: true,
           onTrigger: () => app.tacsim.setOrbitalCruiseView(true),
         });
+        slots.push({
+          id: "helm.eng_sim",
+          label: "Eng Sim Bay",
+          title: "Stand down to Engineering Combat Simulator Bay",
+          tone: "ready",
+          onTrigger: () => handleAction("ui:goto_engineering"),
+        });
       }
       slots.push({
         id: "helm.dock",
@@ -856,6 +879,17 @@
           title: "Return to walkable ship interior",
           onTrigger: () => app.tacsim.setOrbitalCruiseView(false),
         },
+        ...(isUnderWay
+          ? [
+              {
+                id: "cruise.eng_sim",
+                label: "Eng Sim Bay",
+                title: "Head down to Engineering Combat Simulator Bay",
+                tone: "ready" as const,
+                onTrigger: () => handleAction("ui:goto_engineering"),
+              },
+            ]
+          : []),
         {
           id: "cruise.orders",
           label: "Orders",

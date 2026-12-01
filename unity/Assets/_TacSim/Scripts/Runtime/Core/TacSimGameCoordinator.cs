@@ -3603,10 +3603,116 @@ namespace TacSim.Core
                     OpenOnboardShipSimModal();
                     break;
 
+                case "desk:ship_hold":
+                    OpenShipHoldManifestModal();
+                    break;
+
+                case "desk:ship_log":
+                    OpenCrewShipLogModal();
+                    break;
+
                 default:
                     ExecutePlayerCommand(deskKey);
                     break;
             }
+        }
+
+        private void OpenShipHoldManifestModal()
+        {
+            string hullName = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullName)
+                ? TradeState.ShipHullName
+                : "Active Vessel";
+            string safeHull = MushProtocol.EscapeUnityRichText(hullName);
+            var sb = new System.Text.StringBuilder(320);
+            sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CARGO HOLD MANIFEST</b></color>\n");
+            if (TradeState != null)
+            {
+                sb.Append($"Cargo Mass: <b>{TradeState.HoldMassTonnes} / {TradeState.HoldMassLimitTonnes} t</b>  ·  ");
+                sb.Append($"Volume: <b>{TradeState.HoldVolumeM3:F1} / {TradeState.HoldVolumeLimitM3:F0} m³</b>\n");
+                sb.Append($"Reaction Tank: <b>{TradeState.TankTonnes} / {TradeState.TankLimitTonnes} t</b>  ·  ");
+                sb.Append($"Crew Stores: <b>{TradeState.StoresCrewDays} / {TradeState.StoresLimitCrewDays} crew-days</b>\n");
+                if (TradeState.CargoLots != null && TradeState.CargoLots.Count > 0)
+                {
+                    sb.Append("\n<b>Stowed Cargo Lots:</b>");
+                    for (int i = 0; i < TradeState.CargoLots.Count && i < 8; i++)
+                    {
+                        var lot = TradeState.CargoLots[i];
+                        string lotLabel = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lot.Label) ? lot.GoodId : lot.Label);
+                        sb.Append($"\n  • {lotLabel}: <b>{lot.Quantity}</b>");
+                    }
+                }
+                else
+                {
+                    sb.Append("\n<color=#88AABB>Cargo hold is currently empty.</color>");
+                }
+            }
+            var actions = new List<(string, Action)>
+            {
+                ("Audit Hold (+ship/hold)", () => ExecutePlayerCommand("+ship/hold")),
+                ("Ship Status (+ship)", () => ExecutePlayerCommand("+ship")),
+                ("Walk to Engineering Sim Bay", () =>
+                {
+                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    ExecutePlayerCommand("ui:goto_engineering");
+                }),
+                ("Walk to Bridge", () =>
+                {
+                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    PlotShipWayfinderRoute("bridge", autoWalk: true);
+                })
+            };
+            Hud?.ShowDetailModal("CARGO HOLD MANIFEST CONSOLE", sb.ToString(), actions);
+        }
+
+        private void OpenCrewShipLogModal()
+        {
+            string hullName = TradeState != null && !string.IsNullOrEmpty(TradeState.ShipHullName)
+                ? TradeState.ShipHullName
+                : "Active Vessel";
+            string safeHull = MushProtocol.EscapeUnityRichText(hullName);
+            var sb = new System.Text.StringBuilder(380);
+            sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CREW QUARTERS LOG &amp; TOURNAMENT JOURNAL</b></color>\n");
+            if (TradeState != null && TradeState.HasActiveVoyage)
+            {
+                string dest = MushProtocol.EscapeUnityRichText(TradeState.VoyageDestination ?? "Destination");
+                sb.Append($"Voyage Under Way: <b>→ {dest}</b> ({Mathf.RoundToInt(TradeState.GetVoyageProgress01() * 100f)}% · {MushProtocol.EscapeUnityRichText(TradeState.FormatCompactVoyageEta())})\n");
+            }
+            else if (TradeState != null && !string.IsNullOrEmpty(TradeState.ShipDockedPort))
+            {
+                string port = MushProtocol.EscapeUnityRichText(TacSimTradeAndShipState.FormatArrivalPortDisplayName(TradeState.ShipDockedPort));
+                sb.Append($"Status: <b>Docked at {port}</b>\n");
+            }
+            if (ArenaStage != null && ArenaStage.TournamentDrills != null && ArenaStage.TournamentDrills.Count > 0)
+            {
+                sb.Append("\n<color=#FFCC55><b>Co-op Async Sim Tournament Standing:</b></color>");
+                for (int i = 0; i < ArenaStage.TournamentDrills.Count; i++)
+                {
+                    var d = ArenaStage.TournamentDrills[i];
+                    string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(d.Title) ? d.Id : d.Title);
+                    string pb = d.MyBestScore > 0 ? $"<color=#77FFAA>Rank #{d.MyBestRank} ({d.MyBestScore} pts)</color>" : "<color=#88AABB>Not flown</color>";
+                    sb.Append($"\n  • {title}: {pb}");
+                }
+            }
+            else
+            {
+                sb.Append("\n<color=#88AABB>Head down to Engineering during transit to post verified Co-op Async Sim Tournament runs.</color>");
+            }
+            var actions = new List<(string, Action)>
+            {
+                ("Voyage Orders (+ship/orders)", () => ExecutePlayerCommand("+ship/orders")),
+                ("Async Leaderboard (SIM TOURNAMENT)", () => ExecutePlayerCommand("sim tournament")),
+                ("Walk to Engineering Sim Bay", () =>
+                {
+                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    ExecutePlayerCommand("ui:goto_engineering");
+                }),
+                ("Walk to Bridge", () =>
+                {
+                    Hud?.CloseDetailModal(cancelServerRequest: false);
+                    PlotShipWayfinderRoute("bridge", autoWalk: true);
+                })
+            };
+            Hud?.ShowDetailModal("CREW QUARTERS — SHIP LOG & TOURNAMENT DESK", sb.ToString(), actions);
         }
 
         private void OpenOnboardShipSimModal()
@@ -3935,6 +4041,29 @@ namespace TacSim.Core
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenOnboardShipSimModal();
+                return;
+            }
+            if (cmd == "ui:open_ship_hold")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenShipHoldManifestModal();
+                return;
+            }
+            if (cmd == "ui:open_ship_log")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                OpenCrewShipLogModal();
+                return;
+            }
+            if (cmd == "ui:goto_engineering")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                if (Player != null && Player.IsSeatedAtHelm)
+                    StandFromHelm();
+                if (ShipInterior != null && string.Equals(ShipInterior.ActiveCompartmentId, "engineering", StringComparison.OrdinalIgnoreCase))
+                    OpenOnboardShipSimModal();
+                else
+                    PlotShipWayfinderRoute("engineering", autoWalk: true);
                 return;
             }
             if (cmd == "ui:open_map" || cmd == "ui:solar_map")

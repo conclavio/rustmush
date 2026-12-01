@@ -4200,6 +4200,22 @@ impl TuiApp {
                     || t.get("room").and_then(Value::as_str) == Some("engineering")
             })
         });
+        let in_crew = self.room.as_ref().is_some_and(|rm| {
+            rm.ambient.get("tacsim").is_some_and(|t| {
+                t.get("has_crew_log")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || t.get("room").and_then(Value::as_str) == Some("crew")
+            })
+        });
+        let in_hold = self.room.as_ref().is_some_and(|rm| {
+            rm.ambient.get("tacsim").is_some_and(|t| {
+                t.get("has_hold_console")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    || t.get("room").and_then(Value::as_str) == Some("hold")
+            })
+        });
         let ship_sim_relay_s = self
             .room
             .as_ref()
@@ -4223,6 +4239,10 @@ impl TuiApp {
                     } else {
                         Some("Engineering · Combat Sim Bay".to_string())
                     }
+                } else if in_crew {
+                    Some("Crew Quarters · Ship Log & Board".to_string())
+                } else if in_hold {
+                    Some("Cargo Hold · Manifest Console".to_string())
                 } else if let Some(p) = self.port_walk.docked_port_slug() {
                     Some(format!("Docked {}", p.to_ascii_uppercase()))
                 } else {
@@ -4276,6 +4296,8 @@ impl TuiApp {
             low_supplies,
             has_local_payday: false,
             in_engineering,
+            in_crew,
+            in_hold,
             weapons_free,
             quarry_ground_mode: self.panels.quarry().mode == QuarryMode::Ground,
             quest_mining_step,

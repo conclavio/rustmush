@@ -684,6 +684,16 @@ namespace TacSim.World
                         PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, cRoot, "HoldSideConduit_Stbd", worldFloorCenter + new Vector3(4.05f, 1.85f, -1.5f), Quaternion.Euler(0f, -90f, 0f), 1.65f, false, scaleUpToTarget: false);
                     }
                     UpdateCargoVisualFill(20); // Default light dunnage until live +ship/hold arrives
+                    // Wave 199: Interactive Cargo Hold Manifest Console bolted beside the forward port walkway
+                    BuildShipUtilityTerminal(
+                        cRoot,
+                        "HoldManifestConsole",
+                        new Vector3(comp.LocalCenter.x - 1.55f, floorY, comp.LocalCenter.z + 3.4f),
+                        Quaternion.Euler(0f, 155f, 0f),
+                        new Color(0.95f, 0.72f, 0.22f),
+                        "Cargo Hold Manifest & Stowage Console",
+                        "Inspect cargo lots, reaction mass, provisions & market headroom (+ship/hold)",
+                        "desk:ship_hold");
                     break;
 
                 case "engineering":
@@ -731,6 +741,16 @@ namespace TacSim.World
                     }
                     if (Catalog != null && Catalog.stationCrateProp != null)
                         PrefabFittingHelper.SpawnGrounded(Catalog.stationCrateProp, cRoot, "ProvisionsLocker", worldFloorCenter + new Vector3(-2.4f, 0f, -2.2f), Quaternion.Euler(0f, 20f, 0f), 0.95f, 1.4f, true);
+                    // Wave 199: Interactive Crew Quarters Ship Log & Async Tournament Desk
+                    BuildShipUtilityTerminal(
+                        cRoot,
+                        "CrewLogTerminal",
+                        new Vector3(comp.LocalCenter.x - 2.35f, floorY, comp.LocalCenter.z - 0.55f),
+                        Quaternion.Euler(0f, 90f, 0f),
+                        new Color(0.28f, 0.86f, 1.0f),
+                        "Crew Quarters Ship Log & Tournament Desk",
+                        "Review voyage orders, hull status & Co-op Async Sim Tournament records",
+                        "desk:ship_log");
                     break;
 
                 case "bay":
@@ -757,6 +777,39 @@ namespace TacSim.World
                     }
                     break;
             }
+        }
+
+        private void BuildShipUtilityTerminal(
+            Transform cRoot,
+            string terminalName,
+            Vector3 localFloorPos,
+            Quaternion localRot,
+            Color screenAccent,
+            string promptTitle,
+            string promptSubtitle,
+            string deskKey)
+        {
+            var termGo = new GameObject(terminalName);
+            termGo.transform.SetParent(cRoot, false);
+            termGo.transform.position = ShipInteriorWorldOrigin + localFloorPos;
+            termGo.transform.rotation = localRot;
+
+            Material bodyMat = UrpMaterialFactory.GetOpaque($"{terminalName}_Body", new Color(0.16f, 0.20f, 0.26f), 0.55f, 0.50f);
+            Material screenMat = UrpMaterialFactory.GetEmissive($"{terminalName}_Screen", screenAccent * 0.45f, screenAccent * 1.35f);
+            CreateChildBox(termGo.transform, "Pedestal", new Vector3(0f, 0.52f, 0f), new Vector3(0.76f, 1.04f, 0.48f), bodyMat, false);
+            CreateChildBox(termGo.transform, "ConsoleScreen", new Vector3(0f, 1.18f, 0.14f), new Vector3(0.68f, 0.42f, 0.08f), screenMat, false);
+
+            var col = termGo.AddComponent<BoxCollider>();
+            col.size = new Vector3(1.1f, 1.8f, 1.0f);
+            col.center = new Vector3(0f, 0.9f, 0f);
+
+            var wi = termGo.AddComponent<WorldInteractable>();
+            wi.kind = InteractableKind.StationServiceDesk;
+            wi.promptTitle = promptTitle;
+            wi.promptSubtitle = promptSubtitle;
+            wi.commandOrKey = deskKey;
+            wi.maxInteractDistance = 3.8f;
+            wi.OnInteracted = item => OnInteractableTriggered?.Invoke(item);
         }
 
         private void BuildEngineeringSimulatorBay(Transform cRoot, ShipCompartmentDef comp, float floorY)

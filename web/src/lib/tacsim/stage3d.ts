@@ -1604,6 +1604,11 @@ export class TacsimStage3D {
     return this.spawnedActors.get(actorId)?.interactable ?? null;
   }
 
+  /** Read-only test inspection helper for ship-interior interactive consoles and props. */
+  getShipInteractablesForTest(): ReadonlyArray<WorldInteractable3D> {
+    return this.shipInteractables;
+  }
+
   // -- Avatar & Occupants ---------------------------------------------------
 
   private buildPlayerAvatar(): void {
@@ -2904,14 +2909,86 @@ export class TacsimStage3D {
   }
 
   private dressShipCompartment(comp: ShipCompartmentDef, floorY: number): void {
+    const consoleBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e2836, roughness: 0.48, metalness: 0.58 });
     if (comp.id === "hold") {
       this.cargoPalletsGroup = new THREE.Group();
       this.shipRoot.add(this.cargoPalletsGroup);
       this.updateCargoFill(20);
+      // Wave 199: Interactive Cargo Hold Manifest Console
+      const holdConsolePos = new THREE.Vector3(comp.localCenter.x - 1.95, floorY + 0.52, comp.localCenter.z + 2.35);
+      const ped = this.addShipBox(holdConsolePos, new THREE.Vector3(0.76, 1.04, 0.48), consoleBodyMat, true);
+      const screenMat = new THREE.MeshStandardMaterial({ color: 0xe69f28, emissive: 0xffb338, emissiveIntensity: 1.15 });
+      const scr = this.addShipBox(
+        new THREE.Vector3(holdConsolePos.x, floorY + 1.18, holdConsolePos.z + 0.12),
+        new THREE.Vector3(0.68, 0.42, 0.08),
+        screenMat,
+        false,
+      );
+      this.shipInteractables.push({
+        id: "ship:hold_manifest",
+        kind: "desk",
+        title: "Cargo Hold Manifest Console",
+        subtitle: "Inspect stowed lots, hold mass/volume & reaction tank (+ship/hold)",
+        actionOrKey: "ui:open_ship_hold",
+        worldPos: holdConsolePos.clone().add(this.shipOrigin),
+        maxDistance: 3.8,
+        meshTargets: [ped, scr],
+      });
     } else if (comp.id === "crew") {
       const bunkMat = new THREE.MeshStandardMaterial({ color: 0x38485c, roughness: 0.65 });
       this.addShipBox(new THREE.Vector3(comp.localCenter.x + 2.4, floorY + 0.45, comp.localCenter.z - 1.2), new THREE.Vector3(1.4, 0.42, 2.3), bunkMat, true);
       this.addShipBox(new THREE.Vector3(comp.localCenter.x + 2.4, floorY + 1.50, comp.localCenter.z - 1.2), new THREE.Vector3(1.4, 0.28, 2.3), bunkMat, false);
+      // Wave 199: Interactive Crew Quarters Ship Log & Async Tournament Desk
+      const logPos = new THREE.Vector3(comp.localCenter.x - 2.35, floorY + 0.52, comp.localCenter.z - 0.55);
+      const ped = this.addShipBox(logPos, new THREE.Vector3(0.76, 1.04, 0.48), consoleBodyMat, true);
+      const screenMat = new THREE.MeshStandardMaterial({ color: 0x28b8e6, emissive: 0x45dcff, emissiveIntensity: 1.2 });
+      const scr = this.addShipBox(
+        new THREE.Vector3(logPos.x + 0.12, floorY + 1.18, logPos.z),
+        new THREE.Vector3(0.08, 0.42, 0.68),
+        screenMat,
+        false,
+      );
+      this.shipInteractables.push({
+        id: "ship:crew_log",
+        kind: "desk",
+        title: "Crew Quarters Ship Log & Tournament Desk",
+        subtitle: "Review voyage orders, hull status & Co-op Async Sim Tournament records",
+        actionOrKey: "ui:open_ship_log",
+        worldPos: logPos.clone().add(this.shipOrigin),
+        maxDistance: 3.8,
+        meshTargets: [ped, scr],
+      });
+    } else if (comp.id === "engineering") {
+      // Engineering hull-isolated Combat Simulator Bay & Async Tournament Console
+      const visorMat = new THREE.MeshStandardMaterial({ color: 0x1ea8d8, emissive: 0x38d8ff, emissiveIntensity: 1.35 });
+      const beaconMat = new THREE.MeshStandardMaterial({ color: 0xe68a1c, emissive: 0xffb838, emissiveIntensity: 1.25 });
+      const podMeshes: THREE.Object3D[] = [];
+      for (const sx of [-2.35, 2.35]) {
+        const podPos = new THREE.Vector3(comp.localCenter.x + sx, floorY + 0.72, comp.localCenter.z + 1.45);
+        podMeshes.push(this.addShipBox(podPos, new THREE.Vector3(1.18, 1.44, 1.52), consoleBodyMat, true));
+        podMeshes.push(
+          this.addShipBox(
+            new THREE.Vector3(podPos.x, floorY + 1.28, podPos.z + 0.42),
+            new THREE.Vector3(0.92, 0.42, 0.08),
+            visorMat,
+            false,
+          ),
+        );
+      }
+      const simPos = new THREE.Vector3(comp.localCenter.x + 2.45, floorY + 0.56, comp.localCenter.z - 0.35);
+      const ped = this.addShipBox(simPos, new THREE.Vector3(0.68, 1.12, 1.32), consoleBodyMat, true);
+      const scr = this.addShipBox(new THREE.Vector3(simPos.x - 0.14, floorY + 1.26, simPos.z), new THREE.Vector3(0.08, 0.52, 1.18), visorMat, false);
+      const hdr = this.addShipBox(new THREE.Vector3(simPos.x - 0.14, floorY + 1.58, simPos.z), new THREE.Vector3(0.10, 0.08, 1.18), beaconMat, false);
+      this.shipInteractables.push({
+        id: "ship:sim_bay",
+        kind: "sim_pod",
+        title: "Engineering Combat Simulator & Async Tournament Bay",
+        subtitle: "Hull-isolated combat drills & Co-op Async Tournament Leaderboard [E]",
+        actionOrKey: "ui:open_sim",
+        worldPos: simPos.clone().add(this.shipOrigin),
+        maxDistance: 4.0,
+        meshTargets: [ped, scr, hdr, ...podMeshes],
+      });
     } else if (comp.id === "bay") {
       const cradleMat = new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.72, metalness: 0.4 });
       for (const slot of [1, 2]) {
