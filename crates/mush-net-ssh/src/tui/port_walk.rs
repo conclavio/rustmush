@@ -4216,9 +4216,29 @@ impl PortWalkState {
         self.deck_transition_cue.map(|(cue, _)| cue)
     }
 
-    /// Wave 206: Cross-client living avatar posture & attention badge mirroring Unity/Web rigging
-    /// states (`Seated: Helm`, `Climbing Stairs`/`Descending Stairs`, active emote, `Walking`,
-    /// `Attentive: <focused target>`, or `At Ease`).
+    /// Wave 211: Returns the freshest currently speaking occupant `(display_name, speech_snippet)`
+    /// in the active room/compartment whose speech bubble has not expired.
+    #[must_use]
+    pub fn active_room_speaker(&self, now: Instant) -> Option<(&str, &str)> {
+        let mut best: Option<(&str, &str, Instant)> = None;
+        for a in &self.actors {
+            let entry = self
+                .speech_bubbles
+                .get(&a.id)
+                .or_else(|| self.speech_bubbles.get(&a.name.to_ascii_lowercase()));
+            if let Some((snippet, exp)) = entry
+                && *exp > now
+                && best.is_none_or(|(_, _, prev_exp)| *exp > prev_exp)
+            {
+                best = Some((a.name.as_str(), snippet.as_str(), *exp));
+            }
+        }
+        best.map(|(name, snippet, _)| (name, snippet))
+    }
+
+    /// Wave 206 + 211: Cross-client living avatar posture & attention badge mirroring Unity/Web
+    /// rigging states (`Seated: Helm`, `Climbing Stairs`/`Descending Stairs`, active emote,
+    /// `Walking`, `Listening: <speaker>`, `Attentive: <focused target>`, or `At Ease`).
     #[must_use]
     pub fn avatar_posture_badge(&self, now: Instant) -> String {
         if self.seated_at_helm {
@@ -4235,6 +4255,11 @@ impl PortWalkState {
             .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(650));
         if self.held_fwd != 0 || self.held_strafe != 0 || recently_moved {
             return "Walking".to_string();
+        }
+        if let Some((speaker, _)) = self.active_room_speaker(now)
+            && !speaker.is_empty()
+        {
+            return format!("Listening: {}", truncate_str(speaker, 24));
         }
         if let Some(target) = self.interactables.get(self.focus_idx)
             && !target.label.is_empty()
@@ -16481,5 +16506,41 @@ mod tests {
         let strip_ascii = st.ship_deckplan_strip(false).expect("ascii deckplan strip");
         assert!(strip_ascii.contains("BRG^!"), "{strip_ascii}");
         assert!(strip_ascii.contains("HLDv"), "{strip_ascii}");
+    }
+
+    #[test]
+    fn wave211_room_speaker_switches_avatar_posture_badge_to_listening_and_expires() {
+        let t0 = Instant::now();
+        let mut st = PortWalkState::new();
+        st.actors.push(ActorEntry {
+            id: "#401".to_string(),
+            name: "Maren Halvorsen".to_string(),
+            npc: true,
+            x_m: 2.0,
+            y_m: 3.0,
+            floor: 0,
+        });
+        assert_eq!(st.active_room_speaker(t0), None);
+        assert_eq!(st.avatar_posture_badge(t0), "At Ease");
+
+        st.insert_speech_bubble(
+            "#401".to_string(),
+            "Welcome to Ceres Freeport, pilot.".to_string(),
+            t0 + Duration::from_secs(5),
+        );
+        assert_eq!(
+            st.active_room_speaker(t0 + Duration::from_secs(1)),
+            Some(("Maren Halvorsen", "Welcome to Ceres Freeport, pilot."))
+        );
+        assert_eq!(
+            st.avatar_posture_badge(t0 + Duration::from_secs(1)),
+            "Listening: Maren Halvorsen"
+        );
+        // Once the speech bubble expires, posture smoothly returns to At Ease
+        assert_eq!(st.active_room_speaker(t0 + Duration::from_secs(6)), None);
+        assert_eq!(
+            st.avatar_posture_badge(t0 + Duration::from_secs(6)),
+            "At Ease"
+        );
     }
 }

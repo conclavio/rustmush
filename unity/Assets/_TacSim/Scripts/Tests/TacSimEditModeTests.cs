@@ -27239,5 +27239,58 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave211_CharacterRiggingPass5_NpcConversationalTurnSpeechEmoteAndStaggeredIdleFidgets()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave211_RiggingPass5Test");
+            try
+            {
+                // 1. Conversational attention pivots body smoothly toward close/speaking listener and glances at mid-range
+                UnityEngine.Vector3 npcPos = UnityEngine.Vector3.zero;
+                UnityEngine.Vector3 listenerClose = new UnityEngine.Vector3(3.0f, 0.3f, 0.0f); // 90 deg east, 3m away
+                TacSim.Character.CharacterVisualSpawner.ComputeConversationalAttention(
+                    0f, npcPos, listenerClose, isSpeaking: false, dt: 0.5f,
+                    out float closeBodyYaw, out float closeHeadYaw, out float closeHeadPitch);
+                Assert.Greater(closeBodyYaw, 20f, "NPC within 4.2m should turn body smoothly toward listener");
+                Assert.Greater(closeHeadYaw, 10f, "NPC head should lead residual yaw toward listener");
+                Assert.Less(closeHeadPitch, 0f, "NPC looking up at slightly higher listener should pitch head upward");
+
+                // Speaking actor pivots even faster from mid-range (6m)
+                UnityEngine.Vector3 listenerMid = new UnityEngine.Vector3(6.0f, 0f, 0.0f);
+                TacSim.Character.CharacterVisualSpawner.ComputeConversationalAttention(
+                    0f, npcPos, listenerMid, isSpeaking: true, dt: 0.5f,
+                    out float speakBodyYaw, out _, out _);
+                Assert.Greater(speakBodyYaw, closeBodyYaw, "Speaking NPC should pivot body faster toward listener");
+
+                // Silent mid-range NPC (> 4.2m, < 7.5m) keeps body stance steady while glancing with head
+                TacSim.Character.CharacterVisualSpawner.ComputeConversationalAttention(
+                    30f, npcPos, listenerMid, isSpeaking: false, dt: 0.5f,
+                    out float midBodyYaw, out float midHeadYaw, out _);
+                Assert.AreEqual(30f, midBodyYaw, 0.01f);
+                Assert.Greater(midHeadYaw, 5f);
+
+                // 2. Staggered per-NPC living idle fidgets fire independently without requiring explicit triggers
+                var npcGo = new UnityEngine.GameObject("NpcStaggerWave211");
+                npcGo.transform.SetParent(rootGo.transform, false);
+                var spawner = npcGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                spawner.BuildNpcVisual(null, "Maren Halvorsen", isRemotePlayer: false, isMale: false);
+                bool observedFidget = false;
+                for (int step = 0; step < 120; step++)
+                {
+                    spawner.UpdateLocomotion(0f, false, false, 0.1f);
+                    if (spawner.ActiveIdleFidget != TacSim.Character.CharacterIdleFidgetKind.None && spawner.CurrentIdleFidgetBlend > 0.1f)
+                    {
+                        observedFidget = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(observedFidget, "Stationary NPC should organically trigger staggered Wave 206 living idle fidgets");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

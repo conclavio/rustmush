@@ -264,6 +264,57 @@ namespace TacSim.Character
             Color suit = Color.HSVToRGB(hue, 0.38f, 0.52f);
             Color accent = isRemotePlayer ? new Color(0.3f, 1f, 0.55f) * 1.5f : new Color(1.0f, 0.72f, 0.25f) * 1.5f;
             AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suit, accent);
+
+            // Wave 211: Stagger per-NPC breathing & living idle fidget cadences so crowds never move in lockstep
+            _idleBreathPhase = (h % 628u) * 0.01f;
+            _nextIdleFidgetIndex = (int)(h % 3u);
+            _idleStillSeconds = (h % 32u) * 0.12f;
+        }
+
+        /// <summary>
+        /// Wave 211: Computes natural conversational body-turn yaw and head attention yaw/pitch for
+        /// stationary NPCs &amp; crewmates facing an approaching or conversing listener.
+        /// Within 4.2m (interaction range) or while speaking within 7.5m, the actor smoothly pivots their
+        /// stance toward the listener; at mid-range (4.2m..7.5m) they glance softly with their head only.
+        /// </summary>
+        public static void ComputeConversationalAttention(
+            float currentBodyYawDeg,
+            Vector3 actorPos,
+            Vector3 listenerPos,
+            bool isSpeaking,
+            float dt,
+            out float nextBodyYawDeg,
+            out float headLookYawDeg,
+            out float headLookPitchDeg)
+        {
+            nextBodyYawDeg = currentBodyYawDeg;
+            headLookYawDeg = 0f;
+            headLookPitchDeg = 0f;
+
+            Vector3 delta = listenerPos - actorPos;
+            float flatSq = delta.x * delta.x + delta.z * delta.z;
+            if (flatSq <= 0.1225f || flatSq >= 56.25f) // < 0.35m or >= 7.5m
+                return;
+
+            float flatDist = Mathf.Sqrt(flatSq);
+            float bearingDeg = Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg;
+            float relDeg = Mathf.DeltaAngle(currentBodyYawDeg, bearingDeg);
+
+            if (isSpeaking || flatDist <= 4.2f)
+            {
+                float maxTurnDeg = (isSpeaking ? 135f : 68f) * Mathf.Max(0.001f, dt);
+                nextBodyYawDeg = Mathf.MoveTowardsAngle(currentBodyYawDeg, bearingDeg, maxTurnDeg);
+                float residualRel = Mathf.DeltaAngle(nextBodyYawDeg, bearingDeg);
+                headLookYawDeg = Mathf.Clamp(residualRel * 0.72f, -30f, 30f);
+                headLookPitchDeg = Mathf.Clamp(-Mathf.Atan2(delta.y, Mathf.Max(0.8f, flatDist)) * Mathf.Rad2Deg * 0.55f, -14f, 14f);
+                return;
+            }
+
+            if (Mathf.Abs(relDeg) < 82f)
+            {
+                headLookYawDeg = Mathf.Clamp(relDeg * 0.55f, -26f, 26f);
+                headLookPitchDeg = Mathf.Clamp(-Mathf.Atan2(delta.y, Mathf.Max(0.8f, flatDist)) * Mathf.Rad2Deg * 0.45f, -12f, 12f);
+            }
         }
 
         /// <summary>

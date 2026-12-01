@@ -8806,4 +8806,29 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       deck.unmount();
     }
   });
+
+  it("Wave 211: Character Rigging Pass #5 conversational NPC body-turn, speaking priority, and silent mid-range head glance", async () => {
+    const { computeConversationalActorAttention } = await import("./stage3d");
+    const npc = { x: 0, y: 0, z: 0 };
+
+    // Close listener (3m east) rotates body yaw smoothly and leads with head yaw + upward pitch
+    const close = computeConversationalActorAttention(0, npc, { x: 3, y: 0.35, z: 0 }, false, 0.5);
+    expect(close.nextBodyYawRad).toBeGreaterThan(0.4);
+    expect(close.headLookYawRad).toBeGreaterThan(0.2);
+    expect(close.headLookPitchRad).toBeLessThan(0);
+
+    // Speaking actor pivots faster from mid-range (6m east)
+    const speaking = computeConversationalActorAttention(0, npc, { x: 6, y: 0, z: 0 }, true, 0.5);
+    expect(speaking.nextBodyYawRad).toBeGreaterThan(close.nextBodyYawRad);
+
+    // Silent mid-range actor (6m, within glance cone) holds stance yaw steady and glances with head only
+    const mid = computeConversationalActorAttention(0.5, npc, { x: 6, y: 0, z: 0 }, false, 0.5);
+    expect(mid.nextBodyYawRad).toBeCloseTo(0.5, 4);
+    expect(mid.headLookYawRad).toBeGreaterThan(0.1);
+
+    // Out-of-range listener (> 7.5m) returns neutral attention
+    const far = computeConversationalActorAttention(0.5, npc, { x: 12, y: 0, z: 0 }, true, 0.5);
+    expect(far.nextBodyYawRad).toBeCloseTo(0.5, 4);
+    expect(far.headLookYawRad).toBe(0);
+  });
 });

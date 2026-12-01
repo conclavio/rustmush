@@ -43,6 +43,7 @@ namespace TacSim.World
         public static readonly Vector3 ShipInteriorWorldOrigin = new Vector3(0f, 160f, 0f);
 
         public TacSimAssetCatalog Catalog;
+        public Transform PlayerTransform;
         public ShipUnitTemplate Template { get; private set; }
         public string LoadedUnitId { get; private set; } = string.Empty;
         public Transform BridgeCameraAnchor { get; private set; }
@@ -1442,7 +1443,25 @@ namespace TacSim.World
                 else
                 {
                     actorGo.transform.position = targetPos;
-                    spawner?.UpdateLocomotion(0f, false, false, dt);
+                    float crewLookYaw = 0f;
+                    float crewLookPitch = 0f;
+                    bool isSpeaking = _crewBillboards.TryGetValue(kv.Key, out var speechBb) && speechBb != null && speechBb.IsSpeechActive;
+                    if (PlayerTransform != null)
+                    {
+                        float curYaw = actorGo.transform.eulerAngles.y;
+                        CharacterVisualSpawner.ComputeConversationalAttention(
+                            curYaw,
+                            targetPos,
+                            PlayerTransform.position,
+                            isSpeaking,
+                            dt,
+                            out float nextBodyYaw,
+                            out crewLookYaw,
+                            out crewLookPitch);
+                        if (Mathf.Abs(Mathf.DeltaAngle(curYaw, nextBodyYaw)) > 0.05f)
+                            actorGo.transform.rotation = Quaternion.Euler(0f, nextBodyYaw, 0f);
+                    }
+                    spawner?.UpdateLocomotion(0f, false, false, dt, 0f, 0f, crewLookYaw, 0f, crewLookPitch);
                 }
             }
         }
@@ -1840,6 +1859,8 @@ namespace TacSim.World
             if (!string.IsNullOrEmpty(actorId) && _crewBillboards.TryGetValue(actorId, out var bb) && bb != null)
             {
                 bb.ShowSpeech(safeText);
+                if (_crewSpawners.TryGetValue(actorId, out var sp) && sp != null)
+                    sp.TriggerEmote(CharacterEmoteKind.Talk, 3.2f);
                 return;
             }
             if (!string.IsNullOrWhiteSpace(actorName))
@@ -1851,6 +1872,8 @@ namespace TacSim.World
                     {
                         if (_crewBillboards.TryGetValue(kv.Key, out var b2) && b2 != null)
                             b2.ShowSpeech(safeText);
+                        if (_crewSpawners.TryGetValue(kv.Key, out var sp2) && sp2 != null)
+                            sp2.TriggerEmote(CharacterEmoteKind.Talk, 3.2f);
                         break;
                     }
                 }
