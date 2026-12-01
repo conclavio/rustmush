@@ -112,6 +112,69 @@ export interface SimulatorTournamentDrill {
 
 export type ShipSimMedalTier = "Ace" | "Gold" | "Silver" | "Bronze" | "None";
 
+export type TournamentBoardScope = "all" | "this_hull" | "my_best";
+
+/**
+ * Wave 216: Formats a run's elapsed time against drill PAR target (`-X.Xs vs PAR`,
+ * `+X.Xs vs PAR`, or `ON PAR`), matching Unity & SSH TUI.
+ */
+export function formatSimSplitPaceDelta(elapsedMs: number, targetS: number): string {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(targetS) || elapsedMs <= 0 || targetS <= 0) {
+    return "";
+  }
+  const deltaMs = elapsedMs - targetS * 1000;
+  if (Math.abs(deltaMs) < 50) return "ON PAR";
+  const absSec = (Math.abs(deltaMs) / 1000).toFixed(1);
+  return `${deltaMs < 0 ? "-" : "+"}${absSec}s vs PAR`;
+}
+
+/**
+ * Wave 216: Formats a pilot's score delta against the current drill #1 leader.
+ */
+export function formatSimLeaderGap(
+  myScore: number | null | undefined,
+  leaderScore: number | null | undefined,
+): string {
+  if (
+    typeof myScore !== "number" ||
+    typeof leaderScore !== "number" ||
+    !Number.isFinite(myScore) ||
+    !Number.isFinite(leaderScore) ||
+    myScore <= 0 ||
+    leaderScore <= 0
+  ) {
+    return "";
+  }
+  if (myScore > leaderScore) return "Leads #1";
+  if (myScore === leaderScore) return "Tied #1";
+  return `-${Math.trunc(leaderScore - myScore)} to #1`;
+}
+
+/**
+ * Wave 216: Filters tournament leaderboard rows by scope (`all`, `this_hull`, `my_best`).
+ */
+export function filterTournamentRows(
+  rows: readonly SimulatorTournamentRow[] | null | undefined,
+  scope: TournamentBoardScope,
+  activeHullName: string | null | undefined,
+  myBestRank: number | null | undefined,
+  myBestScore: number | null | undefined,
+): SimulatorTournamentRow[] {
+  if (!rows || rows.length === 0) return [];
+  if (scope === "all") return [...rows];
+  const hullNeedle = (activeHullName ?? "").trim().toLowerCase();
+  return rows.filter((row) => {
+    if (scope === "this_hull") {
+      if (!hullNeedle) return false;
+      const h = (row.hullName ?? "").trim().toLowerCase();
+      return h === hullNeedle || h.includes(hullNeedle);
+    }
+    const matchesRank = typeof myBestRank === "number" && myBestRank > 0 && row.rank === myBestRank;
+    const matchesScore = typeof myBestScore === "number" && myBestScore > 0 && row.score === myBestScore;
+    return matchesRank || matchesScore;
+  });
+}
+
 export interface ShipSimCareerSummary {
   totalDrills: number;
   clearedDrills: number;

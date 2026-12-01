@@ -15,10 +15,12 @@ import { describe, expect, it } from "vitest";
 
 import { decodeArenaMap, markerLegend, type ArenaMap } from "./cockpit";
 import {
+  collectReplayHighlightTimesMs,
   composeReplayWindow,
   decodeObserver,
   decodeReplay,
   decodeReplayGrid,
+  findAdjacentReplayHighlightMs,
   frameAt,
   isObserverCleared,
   LIVE_LABEL,
@@ -402,5 +404,45 @@ describe("the live picture", () => {
     // A replay has no status lines, so its golden is unchanged.
     const r = theReplay();
     expect(replayView(r, frameAt(r, 0), null, 0).status).toEqual([]);
+  });
+});
+
+describe("Wave 216: replay combat-highlight key-moment jump", () => {
+  it("collects deduplicated hit/wreck timestamps and steps prev/next cleanly", () => {
+    const doc: Replay = {
+      match: 99,
+      arena: "proving_ground",
+      cell_cm: 100,
+      width: 32,
+      height: 32,
+      summary_ms: 5000,
+      end_ms: 60_000,
+      outcome: "red",
+      reason: "elimination",
+      mode: "skirmish",
+      roster: [
+        { callsign: "RA", team: "red" },
+        { callsign: "BA", team: "blue" },
+      ],
+      keyframes: [],
+      shots: [
+        { t_ms: 12_000, shooter: 0, target: 1, outcome: "miss" },
+        { t_ms: 18_000, shooter: 0, target: 1, outcome: "hit" },
+        { t_ms: 24_000, shooter: 1, target: 0, outcome: "hit" },
+      ],
+      destroyed: [
+        [24_000, 1],
+        [41_000, 0],
+      ],
+      truncated: false,
+      cut: [],
+    };
+    expect(collectReplayHighlightTimesMs(doc)).toEqual([18_000, 24_000, 41_000]);
+    expect(findAdjacentReplayHighlightMs(doc, 0, 1)).toBe(18_000);
+    expect(findAdjacentReplayHighlightMs(doc, 18_000, 1)).toBe(24_000);
+    expect(findAdjacentReplayHighlightMs(doc, 24_000, 1)).toBe(41_000);
+    expect(findAdjacentReplayHighlightMs(doc, 41_000, 1)).toBeNull();
+    expect(findAdjacentReplayHighlightMs(doc, 41_000, -1)).toBe(24_000);
+    expect(findAdjacentReplayHighlightMs(doc, 18_000, -1)).toBeNull();
   });
 });

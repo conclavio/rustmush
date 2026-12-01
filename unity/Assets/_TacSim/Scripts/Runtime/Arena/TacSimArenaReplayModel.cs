@@ -504,6 +504,60 @@ namespace TacSim.Arena
             }
         }
 
+        /// <summary>
+        /// Wave 216: Collects sorted, deduplicated combat highlight timestamps (wrecks and hit shots)
+        /// for prev/next key-moment jump controls across Unity, Web, and SSH TUI.
+        /// </summary>
+        public static void CollectCombatHighlightTimesMs(ArenaReplayDocument doc, List<long> results)
+        {
+            results.Clear();
+            if (doc == null) return;
+            for (int i = 0; i < doc.Destroyed.Count; i++)
+                results.Add(doc.Destroyed[i].TimeMs);
+            for (int i = 0; i < doc.Shots.Count; i++)
+            {
+                if (string.Equals(doc.Shots[i].Outcome, "hit", StringComparison.OrdinalIgnoreCase))
+                    results.Add(doc.Shots[i].TimeMs);
+            }
+            if (results.Count <= 1) return;
+            results.Sort();
+            int write = 1;
+            for (int i = 1; i < results.Count; i++)
+            {
+                if (results[i] != results[write - 1])
+                    results[write++] = results[i];
+            }
+            if (write < results.Count)
+                results.RemoveRange(write, results.Count - write);
+        }
+
+        /// <summary>
+        /// Wave 216: Finds the next (`delta &gt;= 0`) or previous (`delta &lt; 0`) combat highlight
+        /// timestamp relative to `cursorMs`, or `null` when none exists in that direction.
+        /// </summary>
+        public static long? FindAdjacentCombatHighlightMs(ArenaReplayDocument doc, float cursorMs, int delta)
+        {
+            if (doc == null) return null;
+            var times = new List<long>(doc.Destroyed.Count + doc.Shots.Count);
+            CollectCombatHighlightTimesMs(doc, times);
+            if (times.Count == 0) return null;
+
+            if (delta >= 0)
+            {
+                for (int i = 0; i < times.Count; i++)
+                {
+                    if (times[i] > cursorMs + 1f) return times[i];
+                }
+                return null;
+            }
+
+            for (int i = times.Count - 1; i >= 0; i--)
+            {
+                if (times[i] < cursorMs - 1f) return times[i];
+            }
+            return null;
+        }
+
         public static string FormatClockText(long ms)
         {
             long s = Math.Max(0L, ms) / 1000L;

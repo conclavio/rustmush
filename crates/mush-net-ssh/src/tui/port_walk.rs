@@ -382,6 +382,102 @@ struct SimulatorTournamentDrillInfo {
     leaderboard: Vec<SimulatorTournamentRowInfo>,
 }
 
+/// Wave 216: Onboard simulator tournament leaderboard scope filter (`ALL HULLS` / `THIS HULL` / `MY BEST`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SimTournamentScope {
+    #[default]
+    All,
+    ThisHull,
+    MyBest,
+}
+
+impl SimTournamentScope {
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::All => Self::ThisHull,
+            Self::ThisHull => Self::MyBest,
+            Self::MyBest => Self::All,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All Hulls",
+            Self::ThisHull => "This Hull",
+            Self::MyBest => "My Best",
+        }
+    }
+}
+
+/// Wave 216: Formats a run's elapsed time against drill PAR target (`-X.Xs vs PAR`,
+/// `+X.Xs vs PAR`, or `ON PAR`), matching Unity & Web.
+#[must_use]
+pub fn format_sim_split_pace_delta(elapsed_ms: i64, target_s: u64) -> String {
+    if elapsed_ms <= 0 || target_s == 0 {
+        return String::new();
+    }
+    let target_ms = i64::try_from(target_s)
+        .unwrap_or(i64::MAX)
+        .saturating_mul(1_000);
+    let delta_ms = elapsed_ms.saturating_sub(target_ms);
+    if delta_ms.abs() < 50 {
+        return "ON PAR".to_string();
+    }
+    let sign = if delta_ms < 0 { "-" } else { "+" };
+    let abs_tenths = (delta_ms.unsigned_abs() + 50) / 100;
+    format!("{sign}{}.{}s vs PAR", abs_tenths / 10, abs_tenths % 10)
+}
+
+/// Wave 216: Formats a pilot's score delta against the current drill #1 leader.
+#[must_use]
+pub fn format_sim_leader_gap(my_score: Option<u64>, leader_score: Option<u64>) -> String {
+    let (Some(me), Some(lead)) = (my_score, leader_score) else {
+        return String::new();
+    };
+    if me == 0 || lead == 0 {
+        return String::new();
+    }
+    if me > lead {
+        "Leads #1".to_string()
+    } else if me == lead {
+        "Tied #1".to_string()
+    } else {
+        format!("-{} to #1", lead - me)
+    }
+}
+
+fn filter_tournament_rows<'a>(
+    rows: &'a [SimulatorTournamentRowInfo],
+    scope: SimTournamentScope,
+    active_hull: &str,
+    my_best_rank: Option<u64>,
+    my_best_score: Option<u64>,
+) -> Vec<&'a SimulatorTournamentRowInfo> {
+    if scope == SimTournamentScope::All {
+        return rows.iter().collect();
+    }
+    let hull_needle = active_hull.trim().to_ascii_lowercase();
+    rows.iter()
+        .filter(|row| match scope {
+            SimTournamentScope::All => true,
+            SimTournamentScope::ThisHull => {
+                if hull_needle.is_empty() {
+                    return false;
+                }
+                let h = row.hull_name.trim().to_ascii_lowercase();
+                h == hull_needle || h.contains(&hull_needle)
+            }
+            SimTournamentScope::MyBest => {
+                let rank_match = my_best_rank.is_some_and(|r| r > 0 && row.rank == r);
+                let score_match = my_best_score.is_some_and(|s| s > 0 && row.score == s);
+                rank_match || score_match
+            }
+        })
+        .collect()
+}
+
 /// Wave 205: Cross-client onboard simulator career medal cabinet & next recommended drill.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShipSimCareerSummary {
@@ -1037,6 +1133,7 @@ pub struct PortWalkState {
     drawer: Option<PortDrawerKind>,
     trade_subtab: usize,    // 0 = Buy Asks, 1 = Sell Bids
     sim_tour_filter: usize, // 0 = ALL leaders, 1..=N = specific drill index
+    sim_tour_scope: SimTournamentScope,
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
@@ -1153,6 +1250,7 @@ impl PortWalkState {
             drawer: None,
             trade_subtab: 0,
             sim_tour_filter: 0,
+            sim_tour_scope: SimTournamentScope::All,
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
@@ -6262,6 +6360,9 @@ impl PortWalkState {
                         self.sim_tour_filter = (self.sim_tour_filter + 1) % span;
                     }
                 }
+                Key::Char('v' | 'V') => {
+                    self.sim_tour_scope = self.sim_tour_scope.cycle();
+                }
                 Key::Char('r' | 'R') => {
                     if let Some(drill_id) = self
                         .simulator
@@ -8835,8 +8936,20 @@ impl PortWalkState {
                         }
                         _ => String::new(),
                     };
+                    let deb_pace = sim
+                        .tournaments
+                        .iter()
+                        .find(|d| d.id.eq_ignore_ascii_case(&deb.drill_id))
+                        .map(|d| {
+                            format_sim_split_pace_delta(
+                                i64::try_from(deb.elapsed_ms).unwrap_or(i64::MAX),
+                                d.target_s,
+                            )
+                        })
+                        .filter(|p| !p.is_empty())
+                        .map_or_else(String::new, |p| format!(" ({p})"));
                     let deb_line = format!(
-                        "{head}{medal_tag}: {} pts{next_medal_gap} · {:02}:{:02} · {}k {}/{} ({acc}%) {}% hull · {} ({lag}) {next_hint}",
+                        "{head}{medal_tag}: {} pts{next_medal_gap} · {:02}:{:02}{deb_pace} · {}k {}/{} ({acc}%) {}% hull · {} ({lag}) {next_hint}",
                         deb.score,
                         total_s / 60,
                         total_s % 60,
@@ -8888,33 +9001,61 @@ impl PortWalkState {
                         )));
                     }
                     let filter = self.sim_tour_filter.min(sim.tournaments.len());
+                    let active_hull = sim.hull_name.as_deref().unwrap_or("");
+                    let scope = self.sim_tour_scope;
+                    let scope_tag = scope.label();
                     if filter == 0 {
                         let mut chips: Vec<String> = Vec::new();
                         for d in &sim.tournaments {
+                            let filtered = filter_tournament_rows(
+                                &d.leaderboard,
+                                scope,
+                                active_hull,
+                                d.my_best_rank,
+                                d.my_best_score,
+                            );
+                            if scope == SimTournamentScope::MyBest
+                                && d.my_best_score.is_none()
+                                && filtered.is_empty()
+                            {
+                                continue;
+                            }
                             let tag = d.id.to_ascii_uppercase();
-                            let chip = if let Some(top) = d.leaderboard.first() {
+                            let chip = if let Some(top) = filtered.first() {
                                 format!("{tag}:{} {}", top.pilot_name, top.score)
-                            } else {
+                            } else if scope == SimTournamentScope::All {
                                 format!("{tag}:open")
+                            } else {
+                                format!("{tag}:none")
                             };
                             chips.push(chip);
                         }
                         lines.push(Line::from(Span::styled(
                             truncate_str(
-                                &format!("Async [ALL | h/l filter]: {}", chips.join(" | ")),
+                                &format!(
+                                    "Async [ALL | {scope_tag} | h/l drill · v scope]: {}",
+                                    chips.join(" | ")
+                                ),
                                 inner_w,
                             ),
                             Style::default().fg(Color::Yellow),
                         )));
                     } else if let Some(drill) = sim.tournaments.get(filter - 1) {
+                        let leader_score = drill.leaderboard.first().map(|r| r.score);
+                        let gap = format_sim_leader_gap(drill.my_best_score, leader_score);
+                        let gap_part = if gap.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" · {gap}")
+                        };
                         let pb = match (drill.my_best_rank, drill.my_best_score) {
-                            (Some(r), Some(s)) => format!(" · PB #{r} ({s})"),
+                            (Some(r), Some(s)) => format!(" · PB #{r} ({s}){gap_part}"),
                             _ => String::new(),
                         };
                         lines.push(Line::from(Span::styled(
                             truncate_str(
                                 &format!(
-                                    "Async [{} | h/l filter] PAR {:02}:{:02}{pb}",
+                                    "Async [{} | {scope_tag} | h/l drill · v scope] PAR {:02}:{:02}{pb}",
                                     drill.title,
                                     drill.target_s / 60,
                                     drill.target_s % 60
@@ -8925,17 +9066,35 @@ impl PortWalkState {
                                 .fg(Color::Yellow)
                                 .add_modifier(Modifier::BOLD),
                         )));
-                        if drill.leaderboard.is_empty() {
+                        let filtered = filter_tournament_rows(
+                            &drill.leaderboard,
+                            scope,
+                            active_hull,
+                            drill.my_best_rank,
+                            drill.my_best_score,
+                        );
+                        if filtered.is_empty() {
+                            let msg = if scope == SimTournamentScope::All {
+                                "  No verified runs yet — launch drill below!".to_string()
+                            } else {
+                                format!(
+                                    "  No verified runs matching {scope_tag} — press [v] to switch scope."
+                                )
+                            };
                             lines.push(Line::from(Span::styled(
-                                truncate_str(
-                                    "  No verified runs yet — launch drill below!",
-                                    inner_w,
-                                ),
+                                truncate_str(&msg, inner_w),
                                 Style::default().fg(Color::DarkGray),
                             )));
                         } else {
-                            for row in drill.leaderboard.iter().take(3) {
+                            for row in filtered.into_iter().take(3) {
                                 let secs = (row.elapsed_ms / 1_000).max(0);
+                                let pace =
+                                    format_sim_split_pace_delta(row.elapsed_ms, drill.target_s);
+                                let pace_part = if pace.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" ({pace})")
+                                };
                                 let lag = if row.relay_delay_s > 0 {
                                     format!("+{}s", row.relay_delay_s)
                                 } else {
@@ -8946,7 +9105,7 @@ impl PortWalkState {
                                     _ => String::new(),
                                 };
                                 let entry = format!(
-                                    "  #{} {} ({}) {}pts{medal_tag} {:02}:{:02} [{} {lag}]",
+                                    "  #{} {} ({}) {}pts{medal_tag} {:02}:{:02}{pace_part} [{} {lag}]",
                                     row.rank,
                                     row.pilot_name,
                                     row.hull_name,
@@ -17139,6 +17298,163 @@ mod tests {
         assert_eq!(
             st.avatar_posture_badge(t0 + Duration::from_secs(6)),
             "Listening: Margit Søndergaard-Acheb"
+        );
+    }
+
+    #[test]
+    fn wave216_sim_tournament_scope_filter_split_pace_delta_and_v_key() {
+        assert_eq!(format_sim_split_pace_delta(167_500, 180), "-12.5s vs PAR");
+        assert_eq!(format_sim_split_pace_delta(184_200, 180), "+4.2s vs PAR");
+        assert_eq!(format_sim_split_pace_delta(180_010, 180), "ON PAR");
+        assert_eq!(
+            format_sim_leader_gap(Some(9_750), Some(10_400)),
+            "-650 to #1"
+        );
+        assert_eq!(format_sim_leader_gap(Some(10_400), Some(10_400)), "Tied #1");
+        assert_eq!(
+            format_sim_leader_gap(Some(10_800), Some(10_400)),
+            "Leads #1"
+        );
+
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": true,
+                    "rig_name": "Stickney Commercial Defense Rig",
+                    "hull_name": "Phoenix",
+                    "max_pods": 2,
+                    "max_ai_per_side": 3,
+                    "relay_delay_s": 222,
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "last_debrief": {
+                        "match_id": 77,
+                        "drill_id": "gunnery",
+                        "drill_title": "Belt Gunnery Qualification",
+                        "outcome": "win",
+                        "score": 9750,
+                        "medal": "Gold",
+                        "next_medal": "Ace",
+                        "next_medal_score": 10500,
+                        "elapsed_ms": 82000,
+                        "kills": 3,
+                        "hits": 8,
+                        "shots": 10,
+                        "integrity_pct": 91,
+                        "rank": 2,
+                        "is_new_pb": true,
+                        "digest": "bbb222",
+                        "relay_delay_s": 222
+                    },
+                    "tournaments": [
+                        {
+                            "id": "gunnery",
+                            "title": "Belt Gunnery Qualification",
+                            "target_s": 100,
+                            "my_best_score": 9750,
+                            "my_best_rank": 2,
+                            "my_best_medal": "Gold",
+                            "leaderboard": [
+                                {
+                                    "rank": 1,
+                                    "pilot_name": "Ada",
+                                    "hull_name": "Vanguard",
+                                    "score": 10400,
+                                    "medal": "Gold",
+                                    "elapsed_ms": 68000,
+                                    "digest": "aaa111",
+                                    "relay_delay_s": 0
+                                },
+                                {
+                                    "rank": 2,
+                                    "pilot_name": "Nick",
+                                    "hull_name": "Phoenix",
+                                    "score": 9750,
+                                    "medal": "Gold",
+                                    "elapsed_ms": 82000,
+                                    "digest": "bbb222",
+                                    "relay_delay_s": 222
+                                },
+                                {
+                                    "rank": 3,
+                                    "pilot_name": "Bo",
+                                    "hull_name": "Phoenix",
+                                    "score": 8900,
+                                    "medal": "Silver",
+                                    "elapsed_ms": 105500,
+                                    "digest": "ccc333",
+                                    "relay_delay_s": 222
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }),
+            now,
+        );
+
+        let mut queries = Vec::new();
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        st.handle_key(Key::Char('l'), false, false, &[], now);
+        assert_eq!(st.sim_tour_filter, 1);
+        assert_eq!(st.sim_tour_scope, SimTournamentScope::All);
+
+        let render_text = |state: &PortWalkState| {
+            let backend = ratatui::backend::TestBackend::new(140, 32);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            term.draw(|f| state.draw_modal_overlay(f, f.area(), true))
+                .expect("draw");
+            let buf = term.backend().buffer();
+            let mut txt = String::new();
+            for y in 0..buf.area.height {
+                for x in 0..buf.area.width {
+                    txt.push_str(buf[(x, y)].symbol());
+                }
+                txt.push('\n');
+            }
+            txt
+        };
+
+        let all_txt = render_text(&st);
+        assert!(
+            all_txt.contains("-18.0s vs PAR"),
+            "debrief/row split pace: {all_txt}"
+        );
+        assert!(all_txt.contains("-650 to #1"), "leader gap: {all_txt}");
+        assert!(all_txt.contains("Ada"), "ALL HULLS includes Ada: {all_txt}");
+
+        // Press `v` -> This Hull (Phoenix only: hides Ada, keeps Nick & Bo)
+        st.handle_key(Key::Char('v'), false, false, &[], now);
+        assert_eq!(st.sim_tour_scope, SimTournamentScope::ThisHull);
+        let hull_txt = render_text(&st);
+        assert!(hull_txt.contains("This Hull"), "scope badge: {hull_txt}");
+        assert!(
+            !hull_txt.contains("Ada"),
+            "This Hull excludes Vanguard: {hull_txt}"
+        );
+        assert!(
+            hull_txt.contains("Nick"),
+            "This Hull keeps Phoenix Nick: {hull_txt}"
+        );
+        assert!(
+            hull_txt.contains("Bo"),
+            "This Hull keeps Phoenix Bo: {hull_txt}"
+        );
+
+        // Press `v` -> My Best (keeps Nick only)
+        st.handle_key(Key::Char('v'), false, false, &[], now);
+        assert_eq!(st.sim_tour_scope, SimTournamentScope::MyBest);
+        let pb_txt = render_text(&st);
+        assert!(pb_txt.contains("My Best"), "scope badge: {pb_txt}");
+        assert!(pb_txt.contains("#2 Nick"), "My Best keeps Nick: {pb_txt}");
+        assert!(
+            !pb_txt.contains("#3 Bo"),
+            "My Best filters out Bo: {pb_txt}"
         );
     }
 }

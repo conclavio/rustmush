@@ -439,6 +439,61 @@ impl<'a> Document<'a> {
     pub fn summary_ms(&self) -> i64 {
         self.int("summary_ms")
     }
+
+    /// Wave 216: Sorted, deduplicated combat highlight timestamps (wrecks and
+    /// `hit` shots) matching Unity & Web replay highlight jump controls.
+    #[must_use]
+    pub fn combat_highlight_times_ms(&self) -> Vec<i64> {
+        let mut times: Vec<i64> = Vec::new();
+        for (t, _) in self.destroyed() {
+            times.push(t);
+        }
+        for (t, _, _, outcome) in self.shots() {
+            if outcome.eq_ignore_ascii_case("hit") {
+                times.push(t);
+            }
+        }
+        times.sort_unstable();
+        times.dedup();
+        times
+    }
+
+    /// Wave 216: Finds the next (`delta >= 0`) or previous (`delta < 0`)
+    /// keyframe index corresponding to a combat highlight relative to
+    /// `current_keyframe`, or `None` when none exists in that direction.
+    #[must_use]
+    pub fn adjacent_highlight_keyframe(
+        &self,
+        current_keyframe: usize,
+        delta: i32,
+    ) -> Option<usize> {
+        let count = self.keyframe_count();
+        if count == 0 {
+            return None;
+        }
+        let cur_idx = current_keyframe.min(count - 1);
+        let highlights = self.combat_highlight_times_ms();
+        if highlights.is_empty() {
+            return None;
+        }
+        let kf_for_time = |t: i64| -> usize {
+            (0..count)
+                .find(|&i| self.horizon(i) >= t)
+                .unwrap_or(count - 1)
+        };
+        if delta >= 0 {
+            highlights
+                .iter()
+                .map(|&t| kf_for_time(t))
+                .find(|&kf| kf > cur_idx)
+        } else {
+            highlights
+                .iter()
+                .rev()
+                .map(|&t| kf_for_time(t))
+                .find(|&kf| kf < cur_idx)
+        }
+    }
 }
 
 /// **One unit of a live picture** (16b cut I.4): a positional row of the
@@ -1456,5 +1511,43 @@ mod tests {
             }))
             .is_none()
         );
+    }
+
+    #[test]
+    fn wave216_replay_combat_highlight_keyframe_jump() {
+        let raw = serde_json::json!({
+            "schema": { "id": "arena.replay", "version": 1, "shape": "replay" },
+            "match": 99,
+            "end_ms": 60_000,
+            "roster": [
+                { "callsign": "RA", "team": "red" },
+                { "callsign": "BA", "team": "blue" }
+            ],
+            "keyframes": [
+                [0, [[1, 1, 0], [8, 8, 180]]],
+                [15_000, [[2, 2, 0], [7, 7, 180]]],
+                [25_000, [[3, 3, 0], [6, 6, 180]]],
+                [45_000, [[4, 4, 0], [5, 5, 180]]]
+            ],
+            "shots": [
+                [12_000, 0, 1, "miss"],
+                [18_000, 0, 1, "hit"],
+                [24_000, 1, 0, "hit"]
+            ],
+            "destroyed": [
+                [24_000, 1],
+                [41_000, 0]
+            ]
+        });
+        let doc = Document::of(&raw).expect("replay document");
+        assert_eq!(
+            doc.combat_highlight_times_ms(),
+            vec![18_000, 24_000, 41_000]
+        );
+        assert_eq!(doc.adjacent_highlight_keyframe(0, 1), Some(2));
+        assert_eq!(doc.adjacent_highlight_keyframe(2, 1), Some(3));
+        assert_eq!(doc.adjacent_highlight_keyframe(3, 1), None);
+        assert_eq!(doc.adjacent_highlight_keyframe(3, -1), Some(2));
+        assert_eq!(doc.adjacent_highlight_keyframe(1, -1), None);
     }
 }

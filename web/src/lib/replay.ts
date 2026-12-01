@@ -774,3 +774,52 @@ export function replayViewLines(view: ReplayView): string[] {
   lines.push(...view.status);
   return lines;
 }
+
+/**
+ * Wave 216: Sorted, deduplicated combat highlight timestamps (wrecks and `hit`
+ * shots) for prev/next key-moment jump controls across Unity, Web, and SSH TUI.
+ */
+export function collectReplayHighlightTimesMs(doc: Replay | null | undefined): number[] {
+  if (!doc) return [];
+  const raw: number[] = [];
+  for (const [t] of doc.destroyed) {
+    raw.push(t);
+  }
+  for (const shot of doc.shots) {
+    if (shot.outcome === "hit") {
+      raw.push(shot.t_ms);
+    }
+  }
+  if (raw.length <= 1) return raw;
+  raw.sort((a, b) => a - b);
+  const out: number[] = [raw[0]!];
+  for (let i = 1; i < raw.length; i++) {
+    if (raw[i] !== out[out.length - 1]) {
+      out.push(raw[i]!);
+    }
+  }
+  return out;
+}
+
+/**
+ * Wave 216: Finds the next (`delta >= 0`) or previous (`delta < 0`) combat
+ * highlight timestamp relative to `cursorMs`, or `null` when none exists.
+ */
+export function findAdjacentReplayHighlightMs(
+  doc: Replay | null | undefined,
+  cursorMs: number,
+  delta: number,
+): number | null {
+  const times = collectReplayHighlightTimesMs(doc);
+  if (times.length === 0) return null;
+  if (delta >= 0) {
+    for (const t of times) {
+      if (t > cursorMs + 1) return t;
+    }
+    return null;
+  }
+  for (let i = times.length - 1; i >= 0; i--) {
+    if (times[i]! < cursorMs - 1) return times[i]!;
+  }
+  return null;
+}

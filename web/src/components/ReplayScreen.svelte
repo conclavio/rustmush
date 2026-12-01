@@ -43,6 +43,7 @@
   } from "$lib/cockpit";
   import {
     composeReplayWindow,
+    findAdjacentReplayHighlightMs,
     frameAt,
     liveView,
     replayView,
@@ -170,6 +171,12 @@
       ev.preventDefault();
       lookMdeg = 0;
       localReplay?.forget();
+    } else if (ev.key === "[" && !live) {
+      ev.preventDefault();
+      app.replay.stepHighlight(-1);
+    } else if (ev.key === "]" && !live) {
+      ev.preventDefault();
+      app.replay.stepHighlight(1);
     }
   }
 
@@ -213,6 +220,12 @@
         : null,
   );
   const focusCallsign = $derived(doc?.roster[app.replay.focus]?.callsign ?? null);
+  const prevHighlightMs = $derived(
+    !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, -1) : null,
+  );
+  const nextHighlightMs = $derived(
+    !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, 1) : null,
+  );
 
   const CANVAS_MAX = 560;
   const cellPx = $derived(
@@ -440,6 +453,14 @@
           <button type="button" class="play" aria-label={app.replay.playing ? "pause" : "play"} onclick={togglePlay}
             >{app.replay.playing ? "pause" : "play"}</button
           >
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="previous combat highlight"
+            title="Jump to previous hit or wreck ([)"
+            disabled={prevHighlightMs === null}
+            onclick={() => app.replay.stepHighlight(-1)}>prev hit</button
+          >
           <input
             type="range"
             aria-label="arena time"
@@ -449,6 +470,14 @@
             value={app.replay.cursorMs}
             oninput={onScrub}
           />
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="next combat highlight"
+            title="Jump to next hit or wreck (])"
+            disabled={nextHighlightMs === null}
+            onclick={() => app.replay.stepHighlight(1)}>next hit</button
+          >
           <span class="clock">{view.clock}</span>
         </div>
       {/if}
