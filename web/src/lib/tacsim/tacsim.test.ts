@@ -8632,4 +8632,31 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       deck.unmount();
     }
   });
+
+  it("Wave 208: TacsimMinimap ship deckplan renders hatch connectors, stair chevrons, and Engineering Sim Bay beacon", async () => {
+    const TacsimMinimap = (await import("../../components/TacsimMinimap.svelte")).default;
+    const shipTemplate = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const stationPack = parseNeighborhoodPack(readRepoContent("atlas/neighborhood.ceres_freeport.json"));
+    const onCmd = vi.fn();
+    const { container, unmount } = render(TacsimMinimap, {
+      props: {
+        stationPack,
+        shipTemplate,
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "passage",
+        onCmd,
+      },
+    });
+    try {
+      const hatches = container.querySelectorAll("[data-ship-hatch]");
+      expect(hatches.length).toBeGreaterThanOrEqual(4);
+      const simBeacon = container.querySelector("[data-sim-beacon='true']");
+      expect(simBeacon).not.toBeNull();
+      expect(container.textContent).toContain("▲");
+      expect(container.textContent).toContain("▼");
+    } finally {
+      unmount();
+    }
+  });
 });

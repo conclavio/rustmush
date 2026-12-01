@@ -64,6 +64,71 @@
     computeStationMinimapLayout(stationPack, inspectedFloor, activeRoomEntry, 180),
   );
   const shipBoxes = $derived(computeShipMinimapLayout(shipTemplate, activeShipCompartment));
+  const shipHatchLinks = $derived.by(() => {
+    const byId = new Map(shipBoxes.map((b) => [b.id.toLowerCase(), b]));
+    const pairs: ReadonlyArray<readonly [string, string, "up" | "down" | null]> = [
+      ["bridge", "passage", "up"],
+      ["crew", "passage", null],
+      ["passage", "airlock", null],
+      ["passage", "hold", "down"],
+      ["bay", "hold", null],
+      ["hold", "engineering", null],
+    ];
+    const links: Array<{
+      key: string;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      touchesActive: boolean;
+      stair: "up" | "down" | null;
+      sx: number;
+      sy: number;
+    }> = [];
+    for (const [aId, bId, stair] of pairs) {
+      const a = byId.get(aId);
+      const b = byId.get(bId);
+      if (!a || !b) continue;
+      const vertical = Math.abs(a.cy - b.cy) >= Math.abs(a.cx - b.cx);
+      let x1: number;
+      let y1: number;
+      let x2: number;
+      let y2: number;
+      let sx: number;
+      let sy: number;
+      if (vertical) {
+        const mx = (Math.max(a.x, b.x) + Math.min(a.x + a.w, b.x + b.w)) * 0.5;
+        const my = a.cy < b.cy ? (a.y + a.h + b.y) * 0.5 : (b.y + b.h + a.y) * 0.5;
+        x1 = mx;
+        y1 = my - 4;
+        x2 = mx;
+        y2 = my + 4;
+        sx = mx + 10;
+        sy = my + 3;
+      } else {
+        const mx = a.cx < b.cx ? (a.x + a.w + b.x) * 0.5 : (b.x + b.w + a.x) * 0.5;
+        const my = (Math.max(a.y, b.y) + Math.min(a.y + a.h, b.y + b.h)) * 0.5;
+        x1 = mx - 4;
+        y1 = my;
+        x2 = mx + 4;
+        y2 = my;
+        sx = mx;
+        sy = my - 6;
+      }
+      links.push({
+        key: `${aId}-${bId}`,
+        x1,
+        y1,
+        x2,
+        y2,
+        touchesActive: a.isActive || b.isActive,
+        stair,
+        sx,
+        sy,
+      });
+    }
+    return links;
+  });
 
   const questRoomObj = $derived(questRoomEntry ? stationPack.rooms.get(questRoomEntry) ?? null : null);
   const questFloorDelta = $derived(
@@ -152,6 +217,7 @@
             {@const isQuestComp =
               Boolean(questShipCompartment) &&
               comp.id.toLowerCase() === (questShipCompartment ?? "").toLowerCase()}
+            {@const isSimBay = comp.id.toLowerCase() === "engineering"}
             <g
               class="mm-room"
               role="button"
@@ -174,13 +240,23 @@
                 class="mm-rect"
                 class:active={comp.isActive}
                 class:quest={isQuestComp}
+                class:sim-bay={isSimBay && !isQuestComp && !comp.isActive}
                 class:recover={isQuestComp && questRecoverRig}
               />
-              <text x={comp.cx} y={comp.cy + 3} class="mm-lbl" class:active={comp.isActive} class:quest={isQuestComp}>
+              <text x={comp.cx} y={comp.cy + 3} class="mm-lbl" class:active={comp.isActive} class:quest={isQuestComp} class:sim-bay={isSimBay && !isQuestComp && !comp.isActive}>
                 {comp.shortCode}
               </text>
               {#if comp.isActive}
                 <circle cx={comp.x + 7} cy={comp.y + 7} r="3" class="mm-player-dot" />
+              {/if}
+              {#if isSimBay}
+                <circle
+                  cx={comp.x + comp.w - 6}
+                  cy={comp.y + 6}
+                  r="3"
+                  class="mm-sim-dot"
+                  data-sim-beacon="true"
+                />
               {/if}
               {#if isQuestComp}
                 <circle
@@ -192,6 +268,28 @@
                 />
               {/if}
             </g>
+          {/each}
+          {#each shipHatchLinks as link (link.key)}
+            <line
+              x1={link.x1}
+              y1={link.y1}
+              x2={link.x2}
+              y2={link.y2}
+              class="mm-door"
+              class:active-door={link.touchesActive}
+              data-ship-hatch={link.key}
+            />
+            {#if link.stair}
+              <text
+                x={link.sx}
+                y={link.sy}
+                class="mm-stair"
+                class:up={link.stair === "up"}
+                class:down={link.stair === "down"}
+              >
+                {link.stair === "up" ? "▲" : "▼"}
+              </text>
+            {/if}
           {/each}
         </svg>
       {:else}
@@ -420,6 +518,12 @@
     stroke-width: 1.6;
   }
 
+  .mm-rect.sim-bay {
+    fill: #103044;
+    stroke: #48d0f5;
+    stroke-width: 1.4;
+  }
+
   .mm-lbl {
     fill: #a8c8e4;
     font-size: 7.5px;
@@ -436,9 +540,20 @@
     fill: #fef08a;
   }
 
+  .mm-lbl.sim-bay {
+    fill: #7dd3fc;
+  }
+
   .mm-player-dot {
     fill: #6effb4;
     stroke: #07121e;
+    stroke-width: 1;
+    pointer-events: none;
+  }
+
+  .mm-sim-dot {
+    fill: #38bdf8;
+    stroke: #061826;
     stroke-width: 1;
     pointer-events: none;
   }

@@ -62,7 +62,15 @@ namespace TacSim.UI
             return _stationRoomLabelTextByEntry.TryGetValue(roomEntryId, out string lbl) ? lbl : string.Empty;
         }
         public bool LastShipMinimapHasQuestBeacon { get; private set; }
+        public int LastShipMinimapLabelCount { get; private set; }
+        public int LastShipMinimapHatchCount { get; private set; }
+        public bool LastShipMinimapHasSimBeacon { get; private set; }
         public string QuestShipCompartment { get; private set; } = string.Empty;
+        public string GetShipMinimapCompartmentLabelForTests(string compId)
+        {
+            if (string.IsNullOrEmpty(compId)) return string.Empty;
+            return _stationRoomLabelTextByEntry.TryGetValue(compId, out string lbl) ? lbl : string.Empty;
+        }
         public Texture2D MinimapTexture => _mapTex;
         public Color32 SampleMinimapPixelForTests(int x, int y)
         {
@@ -336,7 +344,7 @@ namespace TacSim.UI
                 return;
             _nextRedrawAt = Time.unscaledTime + 0.12f;
 
-            if (stage != TacSimActiveStage.StationWalk)
+            if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
                 HideStationRoomLabels();
 
             switch (stage)
@@ -926,11 +934,31 @@ namespace TacSim.UI
             DrawCircleOutline(center, 8.5f, ring);
         }
 
+        public static string ResolveShipCompartmentShortCode(string compId)
+        {
+            string key = (compId ?? string.Empty).Trim().ToLowerInvariant();
+            switch (key)
+            {
+                case "bridge": return "BRG";
+                case "passage": return "PSG";
+                case "crew": return "CRW";
+                case "airlock": return "LCK";
+                case "hold": return "HLD";
+                case "bay": return "BAY";
+                case "engineering": return "SIM";
+                default: return key.Length > 3 ? key.Substring(0, 3).ToUpperInvariant() : key.ToUpperInvariant();
+            }
+        }
+
         private void DrawShipInteriorMinimap(Vector3 playerWorldPos, float playerYawDeg)
         {
             ClearPixels(new Color32(8, 14, 24, 255));
             _shipCompHitRects.Clear();
+            HideStationRoomLabels();
             LastShipMinimapHasQuestBeacon = false;
+            LastShipMinimapLabelCount = 0;
+            LastShipMinimapHatchCount = 0;
+            LastShipMinimapHasSimBeacon = false;
 
             string activeId = _ship != null ? _ship.ActiveCompartmentId : "bridge";
             string effectiveTarget = QuestShipCompartment ?? string.Empty;
@@ -978,17 +1006,23 @@ namespace TacSim.UI
                 ("engineering", new Rect(0.74f, 0.16f, 0.18f, 0.24f)),
             };
 
+            var rectById = new Dictionary<string, Rect>(layout.Length, StringComparer.OrdinalIgnoreCase);
             bool recoverBayTarget = _questRecoverRigFirst &&
                 string.Equals(QuestShipCompartment, "bay", StringComparison.OrdinalIgnoreCase);
             Vector2 activeCenter = new Vector2(0.5f, 0.5f);
             Vector2? beaconCenter = null;
+            Vector2? simCenter = null;
+            int labelIdx = 0;
+
             for (int i = 0; i < layout.Length; i++)
             {
                 var item = layout[i];
+                rectById[item.id] = item.r;
                 _shipCompHitRects.Add((item.r, item.id));
                 bool isCur = string.Equals(item.id, activeId, StringComparison.OrdinalIgnoreCase);
                 bool isQuest = !string.IsNullOrEmpty(effectiveTarget) &&
                                string.Equals(item.id, effectiveTarget, StringComparison.OrdinalIgnoreCase);
+                bool isSimBay = string.Equals(item.id, "engineering", StringComparison.OrdinalIgnoreCase);
                 Color32 questFill = recoverBayTarget
                     ? new Color32(82, 26, 28, 255)
                     : (_questOreHoldReady ? new Color32(18, 66, 46, 255) : new Color32(62, 52, 22, 255));
@@ -997,14 +1031,79 @@ namespace TacSim.UI
                     : (_questOreHoldReady ? new Color32(84, 238, 152, 255) : new Color32(255, 214, 48, 255));
                 Color32 fill = isCur
                     ? new Color32(28, 92, 118, 255)
-                    : (isQuest ? questFill : new Color32(18, 34, 52, 255));
+                    : (isQuest ? questFill : (isSimBay ? new Color32(16, 48, 68, 255) : new Color32(18, 34, 52, 255)));
                 Color32 border = isQuest
                     ? questBorder
-                    : (isCur ? new Color32(102, 234, 255, 255) : new Color32(66, 98, 128, 255));
+                    : (isCur ? new Color32(102, 234, 255, 255) : (isSimBay ? new Color32(72, 208, 245, 255) : new Color32(66, 98, 128, 255)));
                 FillRectUv(item.r.min, item.r.max, fill);
                 DrawRectOutlineUv(item.r.min, item.r.max, border);
+
+                string shortCode = ResolveShipCompartmentShortCode(item.id);
+                Color lblCol = isCur
+                    ? new Color(0.88f, 0.99f, 1.0f, 1f)
+                    : (isQuest ? new Color(1.0f, 0.93f, 0.54f, 1f) : (isSimBay ? new Color(0.55f, 0.94f, 1.0f, 1f) : new Color(0.72f, 0.84f, 0.94f, 0.95f)));
+                PlaceStationRoomLabel(ref labelIdx, item.id, shortCode, item.r.min, item.r.max, lblCol);
+                LastShipMinimapLabelCount++;
+
                 if (isCur) activeCenter = item.r.center;
                 if (isQuest) beaconCenter = item.r.center;
+                if (isSimBay) simCenter = new Vector2(item.r.xMax - 0.035f, item.r.yMax - 0.035f);
+            }
+
+            // Wave 208: Draw hatch / stair connectors linking adjacent compartments
+            var hatchLinks = new (string a, string b, bool isStair)[]
+            {
+                ("bridge",  "passage",     true),
+                ("crew",    "passage",     false),
+                ("passage", "airlock",     false),
+                ("passage", "hold",        true),
+                ("bay",     "hold",        false),
+                ("hold",    "engineering", false),
+            };
+            Color32 activeHatchCol = new Color32(150, 255, 224, 255);
+            Color32 normalHatchCol = new Color32(95, 206, 190, 255);
+            for (int h = 0; h < hatchLinks.Length; h++)
+            {
+                var link = hatchLinks[h];
+                if (!rectById.TryGetValue(link.a, out var rA) || !rectById.TryGetValue(link.b, out var rB))
+                    continue;
+                bool touchesActive = string.Equals(link.a, activeId, StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(link.b, activeId, StringComparison.OrdinalIgnoreCase);
+                Color32 hCol = touchesActive ? activeHatchCol : normalHatchCol;
+                Vector2 midUv = (rA.center + rB.center) * 0.5f;
+                Vector2 pA = UvToPx(rA.center);
+                Vector2 pB = UvToPx(rB.center);
+                Vector2 segMid = UvToPx(midUv);
+                bool verticalLink = Mathf.Abs(rA.center.y - rB.center.y) >= Mathf.Abs(rA.center.x - rB.center.x);
+                if (verticalLink)
+                {
+                    float yEdge = rA.center.y > rB.center.y ? (rA.yMin + rB.yMax) * 0.5f : (rB.yMin + rA.yMax) * 0.5f;
+                    float xMid = (Mathf.Max(rA.xMin, rB.xMin) + Mathf.Min(rA.xMax, rB.xMax)) * 0.5f;
+                    segMid = UvToPx(new Vector2(xMid, yEdge));
+                    DrawLine(new Vector2(segMid.x, segMid.y - 4f), new Vector2(segMid.x, segMid.y + 4f), hCol);
+                    DrawLine(new Vector2(segMid.x - 1f, segMid.y - 4f), new Vector2(segMid.x - 1f, segMid.y + 4f), hCol);
+                }
+                else
+                {
+                    float xEdge = rA.center.x < rB.center.x ? (rA.xMax + rB.xMin) * 0.5f : (rB.xMax + rA.xMin) * 0.5f;
+                    float yMid = (Mathf.Max(rA.yMin, rB.yMin) + Mathf.Min(rA.yMax, rB.yMax)) * 0.5f;
+                    segMid = UvToPx(new Vector2(xEdge, yMid));
+                    DrawLine(new Vector2(segMid.x - 4f, segMid.y), new Vector2(segMid.x + 4f, segMid.y), hCol);
+                    DrawLine(new Vector2(segMid.x - 4f, segMid.y - 1f), new Vector2(segMid.x + 4f, segMid.y - 1f), hCol);
+                }
+                if (link.isStair)
+                {
+                    bool goesUp = string.Equals(link.a, "bridge", StringComparison.OrdinalIgnoreCase);
+                    DrawStairChevronPx(new Vector2(segMid.x + 10f, segMid.y), goesUp);
+                }
+                LastShipMinimapHatchCount++;
+            }
+
+            if (simCenter.HasValue)
+            {
+                Vector2 sPx = UvToPx(simCenter.Value);
+                DrawFilledCircle(sPx, 2.5f, new Color32(84, 232, 255, 255));
+                LastShipMinimapHasSimBeacon = true;
             }
             if (beaconCenter.HasValue)
             {

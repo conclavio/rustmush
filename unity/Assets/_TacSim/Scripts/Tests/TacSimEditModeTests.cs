@@ -27066,5 +27066,35 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave208_ShipInteriorMinimap_DrawsCompartmentShortCodesHatchConnectorsAndSimBayBeacon()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave208_ShipMinimapDeckplanTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+
+                hud.Minimap.SyncMinimap(
+                    TacSim.Core.TacSimActiveStage.ShipInteriorWalk,
+                    UnityEngine.Vector3.zero,
+                    0f,
+                    rightCornerOccupied: false,
+                    forceRedraw: true);
+
+                Assert.AreEqual(7, hud.Minimap.LastShipMinimapLabelCount);
+                Assert.AreEqual(6, hud.Minimap.LastShipMinimapHatchCount);
+                Assert.IsTrue(hud.Minimap.LastShipMinimapHasSimBeacon);
+                Assert.AreEqual("BRG", hud.Minimap.GetShipMinimapCompartmentLabelForTests("bridge"));
+                Assert.AreEqual("PSG", hud.Minimap.GetShipMinimapCompartmentLabelForTests("passage"));
+                Assert.AreEqual("LCK", hud.Minimap.GetShipMinimapCompartmentLabelForTests("airlock"));
+                Assert.AreEqual("SIM", hud.Minimap.GetShipMinimapCompartmentLabelForTests("engineering"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
