@@ -59,6 +59,7 @@ import {
   decodeObserver,
   decodeReplay,
   decodeReplayGrid,
+  findAdjacentReplayHighlightMs,
   isObserverCleared,
   liveAsReplay,
   type ObserverPicture,
@@ -399,6 +400,23 @@ export class ReplayStore {
       return;
     }
     this.cursorMs = Math.min(Math.max(0, Math.trunc(ms)), this.endMs);
+  }
+
+  /**
+   * Wave 216: Jump to the previous (`delta < 0`) or next (`delta >= 0`) combat
+   * highlight (hit shot or wreck) and pause playback on that timestamp.
+   */
+  stepHighlight(delta: number): boolean {
+    if (this.live || this.doc === null) {
+      return false;
+    }
+    const target = findAdjacentReplayHighlightMs(this.doc, this.cursorMs, delta);
+    if (target === null) {
+      return false;
+    }
+    this.playing = false;
+    this.seek(target);
+    return true;
   }
 
   /** The focus to the next roster unit, wrapping. */

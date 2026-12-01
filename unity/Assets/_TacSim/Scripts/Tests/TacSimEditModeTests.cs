@@ -27514,5 +27514,116 @@ namespace TacSim.Tests
             StringAssert.Contains("Save 11.5t fuel in +42d", dossier);
             StringAssert.Contains("Save 7.0h transit in +18d", dossier);
         }
+
+        [Test]
+        public void Wave216_SimTournamentScopeFilterSplitPaceDeltaAndReplayHighlights()
+        {
+            // 1. Split-pace delta vs PAR & #1 point gap helpers
+            Assert.AreEqual("-12.5s vs PAR", TacSim.UI.TacSimMissionOverlays.FormatSimSplitPaceDelta(167_500L, 180));
+            Assert.AreEqual("+4.2s vs PAR", TacSim.UI.TacSimMissionOverlays.FormatSimSplitPaceDelta(184_200L, 180));
+            Assert.AreEqual("ON PAR", TacSim.UI.TacSimMissionOverlays.FormatSimSplitPaceDelta(180_010L, 180));
+            Assert.AreEqual("-650 to #1", TacSim.UI.TacSimMissionOverlays.FormatSimLeaderGap(9_750, 10_400));
+            Assert.AreEqual("Tied #1", TacSim.UI.TacSimMissionOverlays.FormatSimLeaderGap(10_400, 10_400));
+            Assert.AreEqual("Leads #1", TacSim.UI.TacSimMissionOverlays.FormatSimLeaderGap(10_800, 10_400));
+
+            // 2. Scope filtering (All / ThisHull / MyBest)
+            var rows = new List<TacSimTournamentRow>
+            {
+                new TacSimTournamentRow { Rank = 1, PilotName = "Ada", HullName = "Vanguard", Score = 10_400, ElapsedMs = 68_000, Digest = "aaa111" },
+                new TacSimTournamentRow { Rank = 2, PilotName = "Nick", HullName = "Phoenix", Score = 9_750, ElapsedMs = 82_000, Digest = "bbb222" },
+                new TacSimTournamentRow { Rank = 3, PilotName = "Bo", HullName = "Phoenix", Score = 8_900, ElapsedMs = 95_000, Digest = "ccc333" },
+            };
+            var allRows = TacSim.UI.TacSimMissionOverlays.FilterTournamentRows(rows, TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.All, "Phoenix", 2, 9_750);
+            Assert.AreEqual(3, allRows.Count);
+            var hullRows = TacSim.UI.TacSimMissionOverlays.FilterTournamentRows(rows, TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.ThisHull, "Phoenix", 2, 9_750);
+            Assert.AreEqual(2, hullRows.Count);
+            Assert.AreEqual("Nick", hullRows[0].PilotName);
+            var pbRows = TacSim.UI.TacSimMissionOverlays.FilterTournamentRows(rows, TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.MyBest, "Phoenix", 2, 9_750);
+            Assert.AreEqual(1, pbRows.Count);
+            Assert.AreEqual("Nick", pbRows[0].PilotName);
+
+            // 3. Live modal scope cycling + debrief split-pace telemetry
+            var root = new UnityEngine.GameObject("Wave216OverlaysTest");
+            try
+            {
+                var canvas = root.AddComponent<UnityEngine.Canvas>();
+                var arenaGo = new UnityEngine.GameObject("Wave216Arena");
+                arenaGo.transform.SetParent(root.transform);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.IsShipSimBay = true;
+                arena.ShipSimHullName = "Phoenix";
+                arena.TournamentDrills.Add(new TacSimTournamentDrill
+                {
+                    Id = "gunnery",
+                    Title = "Belt Gunnery Qualification",
+                    TargetSeconds = 100,
+                    MyBestScore = 9_750,
+                    MyBestRank = 2,
+                    MyBestMedal = "Gold",
+                    Leaderboard = rows
+                });
+                arena.LastShipSimDebrief = new TacSimShipSimDebrief
+                {
+                    DrillId = "gunnery",
+                    DrillTitle = "Belt Gunnery Qualification",
+                    Outcome = "win",
+                    Score = 9_750,
+                    Medal = "Gold",
+                    ElapsedMs = 82_000,
+                    Kills = 3,
+                    Hits = 8,
+                    Shots = 10,
+                    IntegrityPct = 91,
+                    Rank = 2,
+                    Digest = "bbb222",
+                    RelayDelaySeconds = 222
+                };
+
+                var hud = root.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                var overlays = hud.Overlays;
+                overlays.BindControllers(null, arena, null);
+                overlays.ShowArenaLobbyModal(true);
+                overlays.SelectTournamentLeaderboardFilter("gunnery");
+
+                StringAssert.Contains("-18.0s vs PAR", overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("-650 to #1", overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("Ada", overlays.TournamentLeaderboardSnapshot);
+
+                overlays.ClickTournamentScopeForTests();
+                Assert.AreEqual(TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.ThisHull, overlays.SelectedTournamentScope);
+                Assert.AreEqual("SCOPE: This Hull", overlays.TournamentScopeButtonLabelForTests);
+                StringAssert.DoesNotContain("Ada", overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("Nick", overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("-18.0s vs PAR", overlays.TournamentLeaderboardSnapshot);
+
+                overlays.ClickTournamentScopeForTests();
+                Assert.AreEqual(TacSim.UI.TacSimMissionOverlays.TournamentBoardScope.MyBest, overlays.SelectedTournamentScope);
+                StringAssert.Contains("Nick", overlays.TournamentLeaderboardSnapshot);
+                StringAssert.DoesNotContain("Bo", overlays.TournamentLeaderboardSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+
+            // 4. Replay combat-highlight key-moment jump helper
+            var replayDoc = new TacSim.Arena.ArenaReplayDocument { EndMs = 60_000 };
+            replayDoc.Shots.Add(new TacSim.Arena.ArenaReplayShot { TimeMs = 12_000, ShooterIndex = 0, TargetIndex = 1, Outcome = "miss" });
+            replayDoc.Shots.Add(new TacSim.Arena.ArenaReplayShot { TimeMs = 18_000, ShooterIndex = 0, TargetIndex = 1, Outcome = "hit" });
+            replayDoc.Shots.Add(new TacSim.Arena.ArenaReplayShot { TimeMs = 24_000, ShooterIndex = 1, TargetIndex = 0, Outcome = "hit" });
+            replayDoc.Destroyed.Add(new TacSim.Arena.ArenaReplayWreck(24_000, 1));
+            replayDoc.Destroyed.Add(new TacSim.Arena.ArenaReplayWreck(41_000, 0));
+
+            var highlights = new List<long>();
+            TacSim.Arena.TacSimArenaReplayModel.CollectCombatHighlightTimesMs(replayDoc, highlights);
+            CollectionAssert.AreEqual(new long[] { 18_000, 24_000, 41_000 }, highlights);
+            Assert.AreEqual(18_000L, TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 0f, +1));
+            Assert.AreEqual(24_000L, TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 18_000f, +1));
+            Assert.AreEqual(41_000L, TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 24_000f, +1));
+            Assert.IsNull(TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 41_000f, +1));
+            Assert.AreEqual(24_000L, TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 41_000f, -1));
+            Assert.IsNull(TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 18_000f, -1));
+        }
     }
 }

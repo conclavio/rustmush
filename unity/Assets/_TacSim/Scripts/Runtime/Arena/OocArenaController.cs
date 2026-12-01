@@ -1910,33 +1910,7 @@ namespace TacSim.Arena
         public bool StepReplayToEvent(int delta)
         {
             if (!IsReplayModeActive || ActiveReplayDoc == null) return false;
-            var eventTimes = new List<long>(ActiveReplayDoc.Destroyed.Count + ActiveReplayDoc.Shots.Count);
-            for (int i = 0; i < ActiveReplayDoc.Destroyed.Count; i++)
-                eventTimes.Add(ActiveReplayDoc.Destroyed[i].TimeMs);
-            for (int i = 0; i < ActiveReplayDoc.Shots.Count; i++)
-            {
-                if (string.Equals(ActiveReplayDoc.Shots[i].Outcome, "hit", StringComparison.OrdinalIgnoreCase))
-                    eventTimes.Add(ActiveReplayDoc.Shots[i].TimeMs);
-            }
-            if (eventTimes.Count == 0) return false;
-            eventTimes.Sort();
-
-            float cur = ReplayCursorMs;
-            long? target = null;
-            if (delta >= 0)
-            {
-                for (int i = 0; i < eventTimes.Count; i++)
-                {
-                    if (eventTimes[i] > cur + 1f) { target = eventTimes[i]; break; }
-                }
-            }
-            else
-            {
-                for (int i = eventTimes.Count - 1; i >= 0; i--)
-                {
-                    if (eventTimes[i] < cur - 1f) { target = eventTimes[i]; break; }
-                }
-            }
+            long? target = TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(ActiveReplayDoc, ReplayCursorMs, delta);
             if (!target.HasValue) return false;
             ReplayPlaying = false;
             SeekReplayMs(target.Value);

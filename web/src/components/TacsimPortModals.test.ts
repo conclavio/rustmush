@@ -3399,4 +3399,120 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(focusComposer).toHaveBeenCalledWith("SIM DRILL ford_hold");
     rs.unmount();
   });
+
+  it("Wave 216: filters Async Tournament Leaderboard by scope (ALL HULLS / THIS HULL / MY BEST) and displays PAR split-pace delta & #1 gap", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "sim");
+    (app.tacsim.trade as unknown as { simulator: unknown }).simulator = {
+      isShipSim: true,
+      rigName: "Stickney Commercial Defense Rig",
+      hullName: "Phoenix",
+      maxPods: 2,
+      maxAiPerSide: 3,
+      relayDelayS: 222,
+      relaySummary: "Under way — ~222 IC s one-way light delay",
+      activeDrill: null,
+      matchState: "idle",
+      aiFill: 1,
+      myTeam: "",
+      myUnit: "line_tank",
+      slots: [],
+      lastDebrief: {
+        matchId: 77,
+        drillId: "gunnery",
+        drillTitle: "Belt Gunnery Qualification",
+        outcome: "win",
+        score: 9750,
+        medal: "Gold",
+        nextMedal: "Ace",
+        nextMedalScore: 10500,
+        elapsedMs: 82_000,
+        kills: 3,
+        hits: 8,
+        shots: 10,
+        integrityPct: 91,
+        rank: 2,
+        isNewPb: true,
+        previousBestScore: 9100,
+        digest: "bbb222",
+        relayDelayS: 222,
+        nextDrillId: "gauntlet",
+        nextDrillTitle: "Scout Screen Skirmish",
+        finishedAtS: 1000,
+      },
+      tournaments: [
+        {
+          id: "gunnery",
+          title: "Belt Gunnery Qualification",
+          summary: "1v3 target drones",
+          mode: "skirmish",
+          playerUnit: "tacsim.unit.line_tank",
+          enemyCount: 3,
+          targetS: 100,
+          myBestScore: 9750,
+          myBestRank: 2,
+          myBestMedal: "Gold",
+          leaderboard: [
+            {
+              rank: 1,
+              pilotName: "Ada",
+              hullName: "Vanguard",
+              shipClass: "Corvette",
+              score: 10400,
+              medal: "Gold",
+              elapsedMs: 68_000,
+              outcome: "win",
+              digest: "aaa111",
+              relayDelayS: 0,
+            },
+            {
+              rank: 2,
+              pilotName: "Nick",
+              hullName: "Phoenix",
+              shipClass: "Dray",
+              score: 9750,
+              medal: "Gold",
+              elapsedMs: 82_000,
+              outcome: "win",
+              digest: "bbb222",
+              relayDelayS: 222,
+            },
+            {
+              rank: 3,
+              pilotName: "Bo",
+              hullName: "Phoenix",
+              shipClass: "Dray",
+              score: 8900,
+              medal: "Silver",
+              elapsedMs: 105_500,
+              outcome: "win",
+              digest: "ccc333",
+              relayDelayS: 222,
+            },
+          ],
+        },
+      ],
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    const debrief = screen.getByLabelText("last drill debrief");
+    expect(debrief.textContent).toContain("-18.0s vs PAR");
+
+    await fireEvent.click(screen.getByRole("tab", { name: "GUNNERY" }));
+    const board = screen.getByLabelText("async tournament leaderboard");
+    expect(board.textContent).toContain("-650 to #1");
+    expect(board.textContent).toContain("Ada");
+    expect(board.textContent).toContain("-32.0s vs PAR");
+    expect(board.textContent).toContain("+5.5s vs PAR");
+
+    await fireEvent.click(screen.getByRole("button", { name: "THIS HULL" }));
+    expect(board.textContent).not.toContain("Ada");
+    expect(board.textContent).toContain("Nick");
+    expect(board.textContent).toContain("Bo");
+
+    await fireEvent.click(screen.getByRole("button", { name: "MY BEST" }));
+    expect(board.textContent).toContain("Nick");
+    expect(board.textContent).not.toContain("Bo");
+    r.unmount();
+  });
 });

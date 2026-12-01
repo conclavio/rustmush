@@ -51,10 +51,13 @@
     computeVendorQuickBuyPlan,
     CORRIDOR_DESTINATIONS,
     estimateDestinationCargoPayout,
+    filterTournamentRows,
     formatCorridorPlanCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
     formatShipSimRunReceipt,
+    formatSimLeaderGap,
+    formatSimSplitPaceDelta,
     getCorridorMarginHint,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
@@ -62,6 +65,7 @@
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
     type PortListingRow,
+    type TournamentBoardScope,
   } from "$lib/tacsim/trade";
 
   let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
@@ -82,6 +86,7 @@
   let debtIdDraft = $state<string>("1");
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
+  let selectedSimTourScope = $state<TournamentBoardScope>("all");
   let copiedSimReceipt = $state<boolean>(false);
 
   function copySimReceipt(receipt: string): void {
@@ -3244,6 +3249,8 @@
           {@const accPct = lastDebrief.shots > 0 ? Math.min(100, Math.max(0, Math.round((lastDebrief.hits * 100) / lastDebrief.shots))) : 0}
           {@const pbDelta = lastDebrief.previousBestScore !== null && lastDebrief.score > lastDebrief.previousBestScore ? lastDebrief.score - lastDebrief.previousBestScore : 0}
           {@const isWin = lastDebrief.outcome.toLowerCase() === "win"}
+          {@const debriefDrill = tourDrills.find((d) => d.id.toLowerCase() === lastDebrief.drillId.toLowerCase()) ?? null}
+          {@const debriefPace = debriefDrill ? formatSimSplitPaceDelta(lastDebrief.elapsedMs, debriefDrill.targetS) : ""}
           <div
             class="sim-debrief-card"
             class:pb={lastDebrief.isNewPb}
@@ -3271,6 +3278,9 @@
                   · <span class="muted">+{lastDebrief.nextMedalScore - lastDebrief.score} to {lastDebrief.nextMedal}</span>
                 {/if}
                 · {Math.floor(lastDebrief.elapsedMs / 60000)}:{String(Math.floor((lastDebrief.elapsedMs % 60000) / 1000)).padStart(2, "0")}
+                {#if debriefPace}
+                  <span class="sim-pace-pill" class:ahead={debriefPace.startsWith("-") || debriefPace === "ON PAR"}>{debriefPace}</span>
+                {/if}
                 · {lastDebrief.kills} kills
                 · {lastDebrief.hits}/{lastDebrief.shots} hits ({accPct}%)
                 · {lastDebrief.integrityPct}% hull
@@ -3359,68 +3369,107 @@
         {#if tourDrills.length > 0}
           {@const activeTourDrill = selectedSimTourDrill === "all" ? null : (tourDrills.find((d) => d.id === selectedSimTourDrill) ?? null)}
           <div class="sim-tour-board" aria-label="async tournament leaderboard">
-            <div class="sim-tour-tabs" role="tablist" aria-label="tournament drill filter">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedSimTourDrill === "all"}
-                class="qchip"
-                class:active={selectedSimTourDrill === "all"}
-                onclick={() => (selectedSimTourDrill = "all")}
-              >
-                ALL LEADERS
-              </button>
-              {#each tourDrills as d (d.id)}
+            <div class="sim-tour-controls">
+              <div class="sim-tour-tabs" role="tablist" aria-label="tournament drill filter">
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={selectedSimTourDrill === d.id}
+                  aria-selected={selectedSimTourDrill === "all"}
                   class="qchip"
-                  class:active={selectedSimTourDrill === d.id}
-                  onclick={() => (selectedSimTourDrill = d.id)}
+                  class:active={selectedSimTourDrill === "all"}
+                  onclick={() => (selectedSimTourDrill = "all")}
                 >
-                  {d.id.toUpperCase()}
+                  ALL LEADERS
                 </button>
-              {/each}
+                {#each tourDrills as d (d.id)}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedSimTourDrill === d.id}
+                    class="qchip"
+                    class:active={selectedSimTourDrill === d.id}
+                    onclick={() => (selectedSimTourDrill = d.id)}
+                  >
+                    {d.id.toUpperCase()}
+                  </button>
+                {/each}
+              </div>
+              <div class="sim-tour-scope" role="group" aria-label="tournament scope filter">
+                <button
+                  type="button"
+                  class="qchip"
+                  class:active={selectedSimTourScope === "all"}
+                  onclick={() => (selectedSimTourScope = "all")}
+                >
+                  ALL HULLS
+                </button>
+                <button
+                  type="button"
+                  class="qchip"
+                  class:active={selectedSimTourScope === "this_hull"}
+                  onclick={() => (selectedSimTourScope = "this_hull")}
+                >
+                  THIS HULL
+                </button>
+                <button
+                  type="button"
+                  class="qchip"
+                  class:active={selectedSimTourScope === "my_best"}
+                  onclick={() => (selectedSimTourScope = "my_best")}
+                >
+                  MY BEST
+                </button>
+              </div>
             </div>
             {#if activeTourDrill === null}
               <div class="sim-roster">
                 {#each tourDrills as d (d.id)}
-                  {@const leader = d.leaderboard[0]}
-                  <button
-                    type="button"
-                    class="slot-chip tour-chip"
-                    onclick={() => (selectedSimTourDrill = d.id)}
-                  >
-                    <strong>{d.id.toUpperCase()}</strong>:
-                    {#if leader}
-                      {leader.pilotName} ({leader.score} pts)
-                    {:else}
-                      open
-                    {/if}
-                    {#if d.myBestScore !== null}
-                      {@const chipMedal = classifyShipSimMedal(d.myBestScore, d.myBestMedal)}
-                      · You #{d.myBestRank} ({d.myBestScore})
-                      {#if chipMedal !== "None"}
-                        <span class="sim-medal-pill" data-medal={chipMedal.toLowerCase()}>{chipMedal}</span>
+                  {@const filteredRows = filterTournamentRows(d.leaderboard, selectedSimTourScope, shipHullName, d.myBestRank, d.myBestScore)}
+                  {@const leader = filteredRows[0]}
+                  {@const topOverallScore = d.leaderboard[0]?.score ?? null}
+                  {@const leaderGap = formatSimLeaderGap(d.myBestScore, topOverallScore)}
+                  {#if selectedSimTourScope !== "my_best" || d.myBestScore !== null || filteredRows.length > 0}
+                    <button
+                      type="button"
+                      class="slot-chip tour-chip"
+                      onclick={() => (selectedSimTourDrill = d.id)}
+                    >
+                      <strong>{d.id.toUpperCase()}</strong>:
+                      {#if leader}
+                        {leader.pilotName} ({leader.score} pts)
+                      {:else}
+                        {selectedSimTourScope === "all" ? "open" : "no match"}
                       {/if}
-                    {/if}
-                  </button>
+                      {#if d.myBestScore !== null}
+                        {@const chipMedal = classifyShipSimMedal(d.myBestScore, d.myBestMedal)}
+                        · You #{d.myBestRank} ({d.myBestScore}){#if leaderGap} · {leaderGap}{/if}
+                        {#if chipMedal !== "None"}
+                          <span class="sim-medal-pill" data-medal={chipMedal.toLowerCase()}>{chipMedal}</span>
+                        {/if}
+                      {/if}
+                    </button>
+                  {/if}
                 {/each}
               </div>
             {:else}
+              {@const filteredDetailRows = filterTournamentRows(activeTourDrill.leaderboard, selectedSimTourScope, shipHullName, activeTourDrill.myBestRank, activeTourDrill.myBestScore)}
+              {@const detailLeaderGap = formatSimLeaderGap(activeTourDrill.myBestScore, activeTourDrill.leaderboard[0]?.score ?? null)}
               <div class="sim-tour-detail">
                 <div class="sim-tour-head">
                   <strong>{activeTourDrill.title}</strong>
                   <span class="muted">
                     PAR {formatTourClock(activeTourDrill.targetS * 1000)}
                     {#if activeTourDrill.myBestScore !== null && activeTourDrill.myBestRank !== null}
-                      · <strong class="cr">Your PB #{activeTourDrill.myBestRank} ({activeTourDrill.myBestScore} pts)</strong>
+                      · <strong class="cr">Your PB #{activeTourDrill.myBestRank} ({activeTourDrill.myBestScore} pts){#if detailLeaderGap} · {detailLeaderGap}{/if}</strong>
                     {/if}
                   </span>
                 </div>
-                {#if activeTourDrill.leaderboard.length === 0}
-                  <p class="muted">No verified runs posted yet. Launch this drill above to post the first cryptographic digest.</p>
+                {#if filteredDetailRows.length === 0}
+                  <p class="muted">
+                    {selectedSimTourScope === "all"
+                      ? "No verified runs posted yet. Launch this drill above to post the first cryptographic digest."
+                      : `No verified runs matching ${selectedSimTourScope === "this_hull" ? "This Hull" : "My Best"} yet. Switch scope or launch this drill above.`}
+                  </p>
                 {:else}
                   <table class="sim-tour-table">
                     <thead>
@@ -3435,7 +3484,8 @@
                       </tr>
                     </thead>
                     <tbody>
-                      {#each activeTourDrill.leaderboard as row (`${activeTourDrill.id}-${row.rank}-${row.pilotName}`)}
+                      {#each filteredDetailRows as row (`${activeTourDrill.id}-${row.rank}-${row.pilotName}`)}
+                        {@const rowPace = formatSimSplitPaceDelta(row.elapsedMs, activeTourDrill.targetS)}
                         <tr>
                           <td><strong>#{row.rank}</strong></td>
                           <td>{row.pilotName}</td>
@@ -3446,7 +3496,12 @@
                               <span class="sim-medal-pill" data-medal={row.medal.toLowerCase()}>{row.medal}</span>
                             {/if}
                           </td>
-                          <td>{formatTourClock(row.elapsedMs)}</td>
+                          <td>
+                            {formatTourClock(row.elapsedMs)}
+                            {#if rowPace}
+                              <span class="sim-pace-pill" class:ahead={rowPace.startsWith("-") || rowPace === "ON PAR"}>{rowPace}</span>
+                            {/if}
+                          </td>
                           <td class="mono">{row.digest}</td>
                           <td class="muted">{row.relayDelayS > 0 ? `+${row.relayDelayS}s` : "LAN"}</td>
                         </tr>
@@ -4767,5 +4822,38 @@
 
   .sim-career-bar.all-ace .sim-career-head {
     color: #7dd3fc;
+  }
+
+  .sim-tour-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .sim-tour-scope {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .sim-pace-pill {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.04rem 0.34rem;
+    border-radius: 3px;
+    margin-left: 0.25rem;
+    border: 1px solid rgba(251, 146, 60, 0.55);
+    color: #fed7aa;
+    background: rgba(124, 45, 18, 0.45);
+  }
+
+  .sim-pace-pill.ahead {
+    border-color: rgba(52, 211, 153, 0.6);
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.48);
   }
 </style>

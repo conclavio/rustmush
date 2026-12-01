@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using TacSim.Arena;
 using TacSim.Net;
@@ -228,6 +229,9 @@ namespace TacSim.UI
         private Text _arenaLobbyRecommendedBtnLabel;
         private string _recommendedDrillId = string.Empty;
         private string _selectedTournamentFilter = string.Empty;
+        private TournamentBoardScope _selectedTournamentScope = TournamentBoardScope.All;
+        private Button _tournamentScopeBtn;
+        private Text _tournamentScopeBtnLabel;
         private readonly List<(string id, Image bg)> _tournamentFilterTabs = new List<(string id, Image bg)>();
         private Text _arenaLobbyReplayHintText;
         private GameObject _arenaLobbyReplayBox;
@@ -1840,6 +1844,9 @@ namespace TacSim.UI
                 if (tLbl != null) tLbl.fontSize = 10;
                 _tournamentFilterTabs.Add((filterId, tb.GetComponent<Image>()));
             }
+            _tournamentScopeBtn = CreateBtn(tabBar.transform, "SCOPE: All Hulls", new Color(0.16f, 0.30f, 0.38f), CycleTournamentScopeFilter);
+            _tournamentScopeBtnLabel = _tournamentScopeBtn.GetComponentInChildren<Text>();
+            if (_tournamentScopeBtnLabel != null) _tournamentScopeBtnLabel.fontSize = 10;
             _arenaLobbyTournamentText = CreateTxt(tourBox.transform, "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Launch any standardized drill above — deterministic ledger digests rank across all vessels.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _arenaLobbyTournamentText.supportRichText = true;
             SetRect(_arenaLobbyTournamentText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 6f), new Vector2(-10f, -34f));
@@ -2067,13 +2074,121 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"sim drill {drillSlug}");
         }
 
+        public enum TournamentBoardScope
+        {
+            All = 0,
+            ThisHull = 1,
+            MyBest = 2
+        }
+
         public string SelectedTournamentFilter => _selectedTournamentFilter;
+        public TournamentBoardScope SelectedTournamentScope => _selectedTournamentScope;
+        public string TournamentScopeButtonLabelForTests => _tournamentScopeBtnLabel != null ? _tournamentScopeBtnLabel.text : string.Empty;
         public string TournamentLeaderboardSnapshot => _arenaLobbyTournamentText != null ? _arenaLobbyTournamentText.text : string.Empty;
 
         public void SelectTournamentLeaderboardFilter(string drillId)
         {
             _selectedTournamentFilter = drillId ?? string.Empty;
             RefreshTournamentLeaderboardDisplay();
+        }
+
+        public void SelectTournamentScopeFilter(TournamentBoardScope scope)
+        {
+            _selectedTournamentScope = scope;
+            RefreshTournamentLeaderboardDisplay();
+        }
+
+        public void CycleTournamentScopeFilter()
+        {
+            _selectedTournamentScope = _selectedTournamentScope switch
+            {
+                TournamentBoardScope.All => TournamentBoardScope.ThisHull,
+                TournamentBoardScope.ThisHull => TournamentBoardScope.MyBest,
+                _ => TournamentBoardScope.All
+            };
+            RefreshTournamentLeaderboardDisplay();
+        }
+
+        public void ClickTournamentScopeForTests() => _tournamentScopeBtn?.onClick.Invoke();
+
+        /// <summary>
+        /// Wave 216: Formats a run's elapsed time against drill PAR target (`-X.Xs vs PAR`, `+X.Xs vs PAR`, or `ON PAR`).
+        /// </summary>
+        public static string FormatSimSplitPaceDelta(long elapsedMs, int targetSeconds)
+        {
+            if (targetSeconds <= 0 || elapsedMs <= 0) return string.Empty;
+            long deltaMs = elapsedMs - targetSeconds * 1000L;
+            if (Math.Abs(deltaMs) < 50L) return "ON PAR";
+            double absSec = Math.Abs(deltaMs) / 1000.0;
+            string sign = deltaMs < 0 ? "-" : "+";
+            return string.Format(CultureInfo.InvariantCulture, "{0}{1:0.0}s vs PAR", sign, absSec);
+        }
+
+        /// <summary>
+        /// Wave 216: Formats a pilot's score delta against the current drill #1 leader.
+        /// </summary>
+        public static string FormatSimLeaderGap(int myScore, int leaderScore)
+        {
+            if (myScore <= 0 || leaderScore <= 0) return string.Empty;
+            if (myScore > leaderScore) return "Leads #1";
+            if (myScore == leaderScore) return "Tied #1";
+            return string.Format(CultureInfo.InvariantCulture, "-{0} to #1", leaderScore - myScore);
+        }
+
+        /// <summary>
+        /// Wave 216: Filters tournament leaderboard rows by active scope (`All`, `ThisHull`, `MyBest`).
+        /// </summary>
+        public static List<TacSimTournamentRow> FilterTournamentRows(
+            IReadOnlyList<TacSimTournamentRow> rows,
+            TournamentBoardScope scope,
+            string activeHullName,
+            int myBestRank,
+            int myBestScore)
+        {
+            var result = new List<TacSimTournamentRow>();
+            if (rows == null || rows.Count == 0) return result;
+            if (scope == TournamentBoardScope.All)
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    if (rows[i] != null) result.Add(rows[i]);
+                }
+                return result;
+            }
+            string hullNeedle = (activeHullName ?? string.Empty).Trim();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (row == null) continue;
+                if (scope == TournamentBoardScope.ThisHull)
+                {
+                    if (!string.IsNullOrEmpty(hullNeedle) &&
+                        !string.IsNullOrEmpty(row.HullName) &&
+                        (string.Equals(row.HullName.Trim(), hullNeedle, StringComparison.OrdinalIgnoreCase) ||
+                         row.HullName.IndexOf(hullNeedle, StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        result.Add(row);
+                    }
+                }
+                else if (scope == TournamentBoardScope.MyBest)
+                {
+                    bool matchesRank = myBestRank > 0 && row.Rank == myBestRank;
+                    bool matchesScore = myBestScore > 0 && row.Score == myBestScore;
+                    if (matchesRank || matchesScore)
+                        result.Add(row);
+                }
+            }
+            return result;
+        }
+
+        private static string FormatTournamentScopeLabel(TournamentBoardScope scope)
+        {
+            return scope switch
+            {
+                TournamentBoardScope.ThisHull => "This Hull",
+                TournamentBoardScope.MyBest => "My Best",
+                _ => "All Hulls"
+            };
         }
 
         public sealed class ShipSimCareerSummary
@@ -2325,9 +2440,27 @@ namespace TacSim.UI
                 string nextMedalPart = !string.IsNullOrEmpty(d.NextMedal) && d.NextMedalScore > d.Score
                     ? $" · <color=#99CCEE>+{d.NextMedalScore - d.Score} to {MushProtocol.EscapeUnityRichText(d.NextMedal)}</color>"
                     : string.Empty;
+                string splitPacePart = string.Empty;
+                if (_arena != null && _arena.TournamentDrills != null && !string.IsNullOrEmpty(d.DrillId))
+                {
+                    for (int i = 0; i < _arena.TournamentDrills.Count; i++)
+                    {
+                        var td = _arena.TournamentDrills[i];
+                        if (td != null && string.Equals(td.Id, d.DrillId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            string pace = FormatSimSplitPaceDelta(d.ElapsedMs, td.TargetSeconds);
+                            if (!string.IsNullOrEmpty(pace))
+                            {
+                                string paceCol = pace.StartsWith("-", StringComparison.Ordinal) || pace == "ON PAR" ? "#66EEBB" : "#FFBB77";
+                                splitPacePart = $" <color={paceCol}>({pace})</color>";
+                            }
+                            break;
+                        }
+                    }
+                }
                 _arenaLobbyDebriefText.text =
                     $"{headline}{medalTag}\n" +
-                    $"<color=#77FFAA><b>{d.Score} pts</b></color>{nextMedalPart} · {timeStr} · {d.Kills} kills · {d.Hits}/{d.Shots} hits ({d.AccuracyPct}%) · {d.IntegrityPct}% hull · {safeDigest} <color=#88AABB>({lagStr})</color>";
+                    $"<color=#77FFAA><b>{d.Score} pts</b></color>{nextMedalPart} · {timeStr}{splitPacePart} · {d.Kills} kills · {d.Hits}/{d.Shots} hits ({d.AccuracyPct}%) · {d.IntegrityPct}% hull · {safeDigest} <color=#88AABB>({lagStr})</color>";
             }
 
             if (_arenaLobbyNextDrillBtn != null)
@@ -2399,6 +2532,19 @@ namespace TacSim.UI
                     ? new Color(0.54f, 0.38f, 0.10f, 0.98f)
                     : new Color(0.12f, 0.18f, 0.28f, 0.92f);
             }
+            string scopeLabel = FormatTournamentScopeLabel(_selectedTournamentScope);
+            if (_tournamentScopeBtnLabel != null)
+                _tournamentScopeBtnLabel.text = $"SCOPE: {scopeLabel}";
+            if (_tournamentScopeBtn != null)
+            {
+                var sImg = _tournamentScopeBtn.GetComponent<Image>();
+                if (sImg != null)
+                {
+                    sImg.color = _selectedTournamentScope == TournamentBoardScope.All
+                        ? new Color(0.16f, 0.30f, 0.38f, 0.94f)
+                        : new Color(0.18f, 0.48f, 0.42f, 0.98f);
+                }
+            }
 
             if (_arenaLobbyTournamentText == null) return;
             if (_arena == null || _arena.TournamentDrills == null || _arena.TournamentDrills.Count == 0)
@@ -2407,32 +2553,48 @@ namespace TacSim.UI
                 return;
             }
 
+            string activeHull = _arena.ShipSimHullName ?? string.Empty;
             var sb = new System.Text.StringBuilder(512);
             if (string.IsNullOrEmpty(_selectedTournamentFilter))
             {
-                sb.Append("<color=#FFCC55><b>CO-OP ASYNC TOURNAMENT LEADERS</b></color> <color=#88AABB>(click a drill tab above for ranked entries)</color>");
+                string scopeTag = _selectedTournamentScope == TournamentBoardScope.All
+                    ? "(click a drill tab above for ranked entries)"
+                    : $"[{scopeLabel}{(_selectedTournamentScope == TournamentBoardScope.ThisHull && !string.IsNullOrEmpty(activeHull) ? ": " + MushProtocol.EscapeUnityRichText(activeHull) : string.Empty)}]";
+                sb.Append($"<color=#FFCC55><b>CO-OP ASYNC TOURNAMENT LEADERS</b></color> <color=#88AABB>{scopeTag}</color>");
                 for (int i = 0; i < _arena.TournamentDrills.Count; i++)
                 {
                     var d = _arena.TournamentDrills[i];
+                    var filtered = FilterTournamentRows(d.Leaderboard, _selectedTournamentScope, activeHull, d.MyBestRank, d.MyBestScore);
+                    if (_selectedTournamentScope == TournamentBoardScope.MyBest && d.MyBestScore <= 0 && filtered.Count == 0)
+                        continue;
+
                     string dSlug = MushProtocol.EscapeUnityRichText((d.Id ?? string.Empty).ToUpperInvariant());
                     string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(d.Title) ? dSlug : d.Title);
                     sb.Append("\n");
-                    if (d.Leaderboard != null && d.Leaderboard.Count > 0)
+                    if (filtered.Count > 0)
                     {
-                        var top = d.Leaderboard[0];
+                        var top = filtered[0];
                         string pName = MushProtocol.EscapeUnityRichText(top.PilotName ?? string.Empty);
                         string hull = MushProtocol.EscapeUnityRichText(top.HullName ?? string.Empty);
                         string timeStr = TacSimArenaReplayModel.FormatClockText(top.ElapsedMs);
-                        sb.Append($"<b>{dSlug}</b> ({title}): #1 {pName} <color=#88CCEE>({hull})</color> · <color=#77FFAA>{top.Score} pts</color> · {timeStr}");
+                        string pace = FormatSimSplitPaceDelta(top.ElapsedMs, d.TargetSeconds);
+                        string pacePart = !string.IsNullOrEmpty(pace) ? $" ({pace})" : string.Empty;
+                        sb.Append($"<b>{dSlug}</b> ({title}): #{top.Rank} {pName} <color=#88CCEE>({hull})</color> · <color=#77FFAA>{top.Score} pts</color> · {timeStr}{pacePart}");
                     }
                     else
                     {
-                        sb.Append($"<b>{dSlug}</b> ({title}): <color=#88AABB>No verified runs yet — set the pace!</color>");
+                        string emptyMsg = _selectedTournamentScope == TournamentBoardScope.All
+                            ? "No verified runs yet — set the pace!"
+                            : $"No runs matching {scopeLabel} yet";
+                        sb.Append($"<b>{dSlug}</b> ({title}): <color=#88AABB>{emptyMsg}</color>");
                     }
                     if (d.MyBestScore > 0)
                     {
                         string myMedal = FormatMedalRichTag(ClassifyShipSimMedal(d.MyBestScore, d.MyBestMedal));
-                        sb.Append($" <color=#FFE066>[Your PB #{d.MyBestRank}: {d.MyBestScore}]</color>{myMedal}");
+                        int leaderScore = d.Leaderboard != null && d.Leaderboard.Count > 0 ? d.Leaderboard[0].Score : 0;
+                        string gap = FormatSimLeaderGap(d.MyBestScore, leaderScore);
+                        string gapPart = !string.IsNullOrEmpty(gap) ? $" · {gap}" : string.Empty;
+                        sb.Append($" <color=#FFE066>[Your PB #{d.MyBestRank}: {d.MyBestScore}]{gapPart}</color>{myMedal}");
                     }
                 }
             }
@@ -2455,26 +2617,36 @@ namespace TacSim.UI
                 {
                     string title = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(chosen.Title) ? chosen.Id : chosen.Title);
                     string parStr = chosen.TargetSeconds > 0 ? $" · PAR {TacSimArenaReplayModel.FormatClockText(chosen.TargetSeconds * 1000L)}" : string.Empty;
-                    string pbStr = chosen.MyBestScore > 0 ? $" · <color=#FFE066>YOUR PB #{chosen.MyBestRank} ({chosen.MyBestScore} pts)</color>" : string.Empty;
-                    sb.Append($"<color=#FFCC55><b>{title.ToUpperInvariant()}</b></color>{parStr}{pbStr}");
-                    if (chosen.Leaderboard == null || chosen.Leaderboard.Count == 0)
+                    int leaderScore = chosen.Leaderboard != null && chosen.Leaderboard.Count > 0 ? chosen.Leaderboard[0].Score : 0;
+                    string gap = FormatSimLeaderGap(chosen.MyBestScore, leaderScore);
+                    string gapPart = !string.IsNullOrEmpty(gap) ? $" · {gap}" : string.Empty;
+                    string pbStr = chosen.MyBestScore > 0 ? $" · <color=#FFE066>YOUR PB #{chosen.MyBestRank} ({chosen.MyBestScore} pts){gapPart}</color>" : string.Empty;
+                    string scopeHead = _selectedTournamentScope == TournamentBoardScope.All ? string.Empty : $" <color=#66EEBB>[{scopeLabel}]</color>";
+                    sb.Append($"<color=#FFCC55><b>{title.ToUpperInvariant()}</b></color>{scopeHead}{parStr}{pbStr}");
+                    var filtered = FilterTournamentRows(chosen.Leaderboard, _selectedTournamentScope, activeHull, chosen.MyBestRank, chosen.MyBestScore);
+                    if (filtered.Count == 0)
                     {
-                        sb.Append("\n<color=#88AABB>No verified runs recorded yet. Launch this drill above to post the first cryptographic digest!</color>");
+                        string emptyMsg = _selectedTournamentScope == TournamentBoardScope.All
+                            ? "No verified runs recorded yet. Launch this drill above to post the first cryptographic digest!"
+                            : $"No verified runs matching {scopeLabel} yet. Switch scope or launch this drill above!";
+                        sb.Append($"\n<color=#88AABB>{emptyMsg}</color>");
                     }
                     else
                     {
-                        int rows = Math.Min(chosen.Leaderboard.Count, 4);
+                        int rows = Math.Min(filtered.Count, 4);
                         for (int r = 0; r < rows; r++)
                         {
-                            var row = chosen.Leaderboard[r];
+                            var row = filtered[r];
                             string pName = MushProtocol.EscapeUnityRichText(row.PilotName ?? string.Empty);
                             string hull = MushProtocol.EscapeUnityRichText(row.HullName ?? string.Empty);
                             string digest = MushProtocol.EscapeUnityRichText(row.Digest ?? string.Empty);
                             string timeStr = TacSimArenaReplayModel.FormatClockText(row.ElapsedMs);
+                            string pace = FormatSimSplitPaceDelta(row.ElapsedMs, chosen.TargetSeconds);
+                            string pacePart = !string.IsNullOrEmpty(pace) ? $" ({pace})" : string.Empty;
                             string lagStr = row.RelayDelaySeconds > 0 ? $"+{row.RelayDelaySeconds}s lag" : "port LAN";
                             string rankCol = row.Rank == 1 ? "#FFE066" : (row.Rank == 2 ? "#D8E6F2" : "#B8D0E4");
                             string rowMedal = FormatMedalRichTag(row.Medal);
-                            sb.Append($"\n<color={rankCol}><b>#{row.Rank}</b> {pName}</color> ({hull}) · <color=#77FFAA>{row.Score} pts</color>{rowMedal} · {timeStr} · {digest} · <color=#88AABB>{lagStr}</color>");
+                            sb.Append($"\n<color={rankCol}><b>#{row.Rank}</b> {pName}</color> ({hull}) · <color=#77FFAA>{row.Score} pts</color>{rowMedal} · {timeStr}{pacePart} · {digest} · <color=#88AABB>{lagStr}</color>");
                         }
                     }
                 }
