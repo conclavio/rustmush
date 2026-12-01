@@ -86,6 +86,22 @@ namespace TacSim.Character
             return BridgeHoloZoomFactor;
         }
 
+        /// <summary>
+        /// Wave 210: Cycles the Bridge Holo-Tank magnification through 3 quick-zoom presets
+        /// (1.6x overview -> 2.8x close-up -> 4.8x tactical inspection -> wrap to 1.6x) on `[Z]`.
+        /// </summary>
+        public float CycleBridgeHoloZoomPreset()
+        {
+            if (bridgeHoloDistance > 1.95f)
+                bridgeHoloDistance = 1.45f;
+            else if (bridgeHoloDistance > 1.05f)
+                bridgeHoloDistance = 0.85f;
+            else
+                bridgeHoloDistance = 2.55f;
+            bridgeHoloDistance = Mathf.Clamp(bridgeHoloDistance, minBridgeHoloDistance, maxBridgeHoloDistance);
+            return BridgeHoloZoomFactor;
+        }
+
         public void ResetBridgeHoloView()
         {
             bridgeHoloDistance = 2.55f;

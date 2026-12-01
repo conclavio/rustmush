@@ -538,6 +538,7 @@ namespace TacSim.Core
             Hud.OnCycleTargetRequested += HandleCycleTarget;
             Hud.OnCycleTargetDirectionRequested += HandleCycleTargetDirection;
             Hud.OnCycleOrbitalCameraRequested += HandleCycleOrbitalCamera;
+            Hud.OnCycleBridgeHoloZoomRequested += HandleCycleBridgeHoloZoom;
             Hud.OnSpaceQuickFireRequested += HandleSpaceQuickFire;
             Hud.OnBugReportRequested += () =>
             {
@@ -1530,6 +1531,22 @@ namespace TacSim.Core
                 ? "CAMERA: TACTICAL HIGH-ORBIT"
                 : (next == CameraRigMode.OrbitalExterior ? "CAMERA: ORBITAL CHASE" : "CAMERA: BRIDGE HOLO-TANK");
             Hud?.FloatingCallouts?.ShowCallout(lbl, new Color(0.38f, 0.92f, 1f, 1f), 1.6f);
+        }
+
+        private void HandleCycleBridgeHoloZoom()
+        {
+            if (CameraRig == null || CameraRig.Mode != CameraRigMode.ShipBridgeHolo)
+                return;
+            Audio?.PlayUiClick();
+            float mag = CameraRig.CycleBridgeHoloZoomPreset();
+            RefreshBridgeHoloControlsStrip();
+            Hud?.FloatingCallouts?.ShowCallout($"BRIDGE HOLO ZOOM: {mag:F1}x [Z]", new Color(0.45f, 0.94f, 1f, 1f), 1.4f);
+        }
+
+        public float CycleBridgeHoloZoomForTest()
+        {
+            HandleCycleBridgeHoloZoom();
+            return CameraRig != null ? CameraRig.BridgeHoloZoomFactor : 1f;
         }
 
         private void CycleBridgeHoloTableMode()
@@ -4134,6 +4151,11 @@ namespace TacSim.Core
                 Audio?.PlayUiClick();
                 CameraRig?.StepBridgeHoloZoom(-1);
                 RefreshBridgeHoloControlsStrip();
+                return;
+            }
+            if (cmd == "ui:holo_zoom_cycle")
+            {
+                HandleCycleBridgeHoloZoom();
                 return;
             }
             if (cmd == "ui:holo_reset")

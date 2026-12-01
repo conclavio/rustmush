@@ -750,6 +750,43 @@ namespace TacSim.World
             return h > 0 ? $"{h:00}:{m:00}:{s:00}" : $"{m:00}:{s:00}";
         }
 
+        /// <summary>
+        /// Wave 210: Computes real seconds remaining until the 50% brachistochrone midpoint flip
+        /// turnover while accelerating (`progress01 &lt; 0.47`). Returns -1 once at/past flip or if ETA is unknown.
+        /// </summary>
+        public static long ComputeSecondsToFlip(float progress01, long remainingRealSeconds)
+        {
+            float p = Mathf.Clamp01(progress01);
+            if (p >= 0.47f || remainingRealSeconds <= 0L)
+                return -1L;
+            double fracToFlip = Math.Max(0.0, 0.50 - p);
+            double fracRem = Math.Max(0.01, 1.0 - p);
+            return Math.Max(0L, (long)Math.Round(remainingRealSeconds * (fracToFlip / fracRem)));
+        }
+
+        /// <summary>
+        /// Wave 210: Formats a compact brachistochrone flip-burn milestone readout for HUD strips.
+        /// </summary>
+        public string FormatFlipBurnCountdown(float currentUnscaledTimeS = -1f)
+        {
+            if (!IsVoyageUnderWay) return string.Empty;
+            float p = GetVoyageProgress01();
+            if (p < 0.47f)
+            {
+                long liveSecs = currentUnscaledTimeS >= 0f ? GetRemainingRealSeconds(currentUnscaledTimeS) : VoyageEtaRealSeconds;
+                long flipSecs = ComputeSecondsToFlip(p, liveSecs);
+                if (flipSecs > 0L)
+                    return $"Flip in {FormatRealCountdown(flipSecs)}";
+                int pctToFlip = Math.Max(1, Mathf.RoundToInt((0.50f - p) * 100f));
+                return $"Flip in {pctToFlip}%";
+            }
+            if (p <= 0.53f)
+                return "Flip Now";
+            if (p < 0.90f)
+                return "Decel Burn";
+            return "Final Approach";
+        }
+
         public float GetVoyageProgress01()
         {
             if (!IsVoyageUnderWay) return 0f;

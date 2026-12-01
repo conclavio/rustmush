@@ -27178,5 +27178,66 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave210_BridgeHoloZoomPresetsAndFlipBurnCountdown_ComputeAndRenderAccurately()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave210_HoloZoomFlipCountdownTest");
+            try
+            {
+                // 1. Brachistochrone time-to-flip calculation & formatting across all phases
+                Assert.AreEqual(500L, TacSim.World.TacSimTradeAndShipState.ComputeSecondsToFlip(0.0f, 1000L));
+                Assert.AreEqual(250L, TacSim.World.TacSimTradeAndShipState.ComputeSecondsToFlip(0.25f, 750L));
+                Assert.AreEqual(-1L, TacSim.World.TacSimTradeAndShipState.ComputeSecondsToFlip(0.50f, 500L));
+
+                var trade = new TacSim.World.TacSimTradeAndShipState();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_name"": ""Phoenix"",
+                        ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""origin"": ""Ceres"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1,
+                            ""legs"": 1,
+                            ""eta_ic_days"": ""2.1"",
+                            ""eta_real_seconds"": 5400,
+                            ""progress_permille"": 250
+                        }
+                    }
+                }"));
+                // At 25% progress with 5400s remaining -> (0.25/0.75)*5400 = 1800s = 30:00
+                Assert.AreEqual("Flip in 30:00", trade.FormatFlipBurnCountdown(-1f));
+
+                // 2. CameraRig [Z] quick-zoom presets cycle 1.6x -> 2.8x -> 4.8x -> wrap back to 1.6x
+                var camGo = new UnityEngine.GameObject("CamWave210");
+                camGo.transform.SetParent(rootGo.transform, false);
+                var rig = camGo.AddComponent<TacSim.Character.TacSimCameraRig>();
+                rig.ResetBridgeHoloView();
+                float z0 = rig.BridgeHoloZoomFactor;
+                float z1 = rig.CycleBridgeHoloZoomPreset();
+                float z2 = rig.CycleBridgeHoloZoomPreset();
+                float z3 = rig.CycleBridgeHoloZoomPreset();
+                Assert.Greater(z1, z0);
+                Assert.Greater(z2, z1);
+                Assert.AreEqual(z0, z3, 0.05f);
+
+                // 3. Bridge Holo-Tank controls strip displays [Z] tag + Flip @ 50% + live Flip in 30:00 countdown
+                var hudGo = new UnityEngine.GameObject("HudWave210");
+                hudGo.transform.SetParent(rootGo.transform, false);
+                var hud = hudGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.UpdateBridgeHoloControlsStrip(true, z1, "Holo: Auto", trade);
+                StringAssert.Contains("[Z]", hud.BridgeHoloReadoutSnapshot);
+                StringAssert.Contains("Flip @ 50%", hud.BridgeHoloReadoutSnapshot);
+                StringAssert.Contains("Flip in 30:00", hud.BridgeHoloReadoutSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

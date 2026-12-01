@@ -8720,4 +8720,90 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       total: 3,
     });
   });
+
+  it("Wave 210: computes brachistochrone flip countdown and cycles Bridge Holo-Tank zoom on [Z]", async () => {
+    const { computeFlipBurnCountdown } = await import("./trade");
+    expect(computeFlipBurnCountdown(0.0, 1000)).toEqual({
+      label: "Flip in 08:20",
+      secondsToFlip: 500,
+      stage: "before_flip",
+    });
+    expect(computeFlipBurnCountdown(0.25, 5400)).toEqual({
+      label: "Flip in 30:00",
+      secondsToFlip: 1800,
+      stage: "before_flip",
+    });
+    expect(computeFlipBurnCountdown(0.5, 2400).label).toBe("Flip Now");
+    expect(computeFlipBurnCountdown(0.7, 1200).label).toBe("Decel Burn");
+    expect(computeFlipBurnCountdown(0.95, 120).label).toBe("Final Approach");
+
+    let ws: FakeSocket | null = null;
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (url) => (ws = new FakeSocket(url)),
+      random: () => 1,
+    });
+    app.client.connect("tok", "7");
+    const sock = ws as unknown as FakeSocket;
+    sock.readyState = 1;
+    sock.onopen?.();
+    sock.deliver(
+      {
+        t: "hello",
+        d: {
+          proto: 1,
+          server: "test",
+          features: [],
+          panels: [PORT_TRADE_FEED, TACSIM_CONTENT_FEED],
+        },
+      } as OutputEvent,
+      0,
+    );
+    sock.deliver(
+      {
+        t: "room",
+        d: {
+          id: "r_bridge",
+          name: "Phoenix — Bridge",
+          zone: null,
+          desc: [],
+          exits: [{ name: "passage", aliases: [] }],
+          contents: [],
+          ambient: {
+            tacsim: {
+              mode: "interior",
+              room: "bridge",
+              hull_name: "Phoenix",
+              docked: false,
+            },
+          },
+        },
+      } as OutputEvent,
+      1,
+    );
+    app.tacsim.view3dOpen = true;
+    app.tacsim.setOrbitalCruiseView(false);
+
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    try {
+      const btn = screen.getByRole("button", { name: /Holo Zoom: 1× \[Z\]/i });
+      expect(btn).toBeTruthy();
+
+      await fireEvent.keyDown(window, { key: "z" });
+      await tick();
+      expect(screen.getByRole("button", { name: /Holo Zoom: 1\.8× \[Z\]/i })).toBeTruthy();
+
+      await fireEvent.keyDown(window, { key: "Z" });
+      await tick();
+      expect(screen.getByRole("button", { name: /Holo Zoom: 2\.8× \[Z\]/i })).toBeTruthy();
+
+      await fireEvent.keyDown(window, { key: "z" });
+      await tick();
+      expect(screen.getByRole("button", { name: /Holo Zoom: 1× \[Z\]/i })).toBeTruthy();
+    } finally {
+      deck.unmount();
+    }
+  });
 });
