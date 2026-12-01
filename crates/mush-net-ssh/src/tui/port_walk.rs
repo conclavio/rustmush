@@ -665,6 +665,7 @@ pub struct PortWalkState {
     npc_quest_briefs: Vec<NpcQuestBrief>,
     speech_bubbles: HashMap<String, (String, Instant)>,
     active_emote: Option<(WalkEmoteKind, Instant)>,
+    deck_transition_cue: Option<(&'static str, Instant)>,
     interactables: Vec<InteractableTarget>,
     focus_idx: usize,
 
@@ -783,6 +784,7 @@ impl PortWalkState {
             npc_quest_briefs: Vec::new(),
             speech_bubbles: HashMap::new(),
             active_emote: None,
+            deck_transition_cue: None,
             interactables: Vec::new(),
             focus_idx: 0,
             goods_meta: default_goods_meta(),
@@ -2469,6 +2471,7 @@ impl PortWalkState {
     /// Observe a live `RoomView` from the server.
     pub fn observe_room(&mut self, view: &RoomView, self_name: Option<&str>) {
         let was_aboard = self.aboard_ship;
+        let prev_deck_rank = self.current_deck_rank();
         let clean_name = sanitize(&view.name);
         self.room_title = clean_name.clone();
         let clean_self = self_name.map(sanitize);
@@ -2609,6 +2612,18 @@ impl PortWalkState {
                 self.pending_move_target = None;
             }
             let now = self.last_tick.unwrap_or_else(Instant::now);
+            let new_deck_rank = Self::ship_compartment_deck_rank(&comp);
+            if !was_aboard {
+                self.deck_transition_cue = None;
+            } else if let Some(prev) = prev_deck_rank {
+                if new_deck_rank > prev {
+                    self.deck_transition_cue =
+                        Some(("Climbing Stairs", now + Duration::from_millis(2400)));
+                } else if new_deck_rank < prev {
+                    self.deck_transition_cue =
+                        Some(("Descending Stairs", now + Duration::from_millis(2400)));
+                }
+            }
             self.advance_pending_interaction_move(now);
             if !was_aboard
                 || !self
@@ -2750,6 +2765,22 @@ impl PortWalkState {
             self.pending_move_target = None;
         }
         let now = self.last_tick.unwrap_or_else(Instant::now);
+        let new_floor = self
+            .rooms
+            .iter()
+            .find(|r| r.entry_id == entry)
+            .map(|r| r.floor);
+        if was_aboard {
+            self.deck_transition_cue = None;
+        } else if let (Some(prev), Some(next)) = (prev_deck_rank, new_floor) {
+            if next > prev {
+                self.deck_transition_cue =
+                    Some(("Climbing Stairs", now + Duration::from_millis(2400)));
+            } else if next < prev {
+                self.deck_transition_cue =
+                    Some(("Descending Stairs", now + Duration::from_millis(2400)));
+            }
+        }
         self.advance_pending_interaction_move(now);
         if was_aboard
             || !self
@@ -3850,6 +3881,79 @@ impl PortWalkState {
         self.active_emote.map(|(kind, _)| kind)
     }
 
+    /// Vertical deck rank for ship interior compartments (`0 = Lower`, `1 = Main`, `2 = Upper`).
+    #[must_use]
+    pub fn ship_compartment_deck_rank(comp: &str) -> i64 {
+        match comp.trim().to_ascii_lowercase().as_str() {
+            "bridge" => 2,
+            "hold" | "engineering" | "bay" => 0,
+            _ => 1,
+        }
+    }
+
+    fn current_deck_rank(&self) -> Option<i64> {
+        if self.aboard_ship {
+            if self.active_location_key.is_empty() && self.server_location_key.is_empty() {
+                return None;
+            }
+            let key = if self.active_location_key.is_empty() {
+                self.server_location_key.as_str()
+            } else {
+                self.active_location_key.as_str()
+            };
+            Some(Self::ship_compartment_deck_rank(key))
+        } else {
+            let key = if self.active_location_key.is_empty() {
+                self.server_location_key.as_str()
+            } else {
+                self.active_location_key.as_str()
+            };
+            self.rooms
+                .iter()
+                .find(|r| r.entry_id == key)
+                .map(|r| r.floor)
+        }
+    }
+
+    /// Wave 202: Crisp deck/floor footing badge for the walk HUD top line.
+    #[must_use]
+    pub fn deck_footing_badge(&self) -> Option<&'static str> {
+        if self.aboard_ship {
+            let key = if self.active_location_key.is_empty() {
+                self.server_location_key.as_str()
+            } else {
+                self.active_location_key.as_str()
+            };
+            if key.is_empty() {
+                return None;
+            }
+            return Some(match Self::ship_compartment_deck_rank(key) {
+                2 => "Deck: Upper",
+                0 => "Deck: Lower",
+                _ => "Deck: Main",
+            });
+        }
+        let multi_floor = self
+            .rooms
+            .first()
+            .is_some_and(|first| self.rooms.iter().any(|r| r.floor != first.floor));
+        if !multi_floor {
+            return None;
+        }
+        match self.current_deck_rank()? {
+            f if f >= 2 => Some("Floor 3"),
+            1 => Some("Floor 2"),
+            0 => Some("Floor 1"),
+            _ => Some("Lower Deck"),
+        }
+    }
+
+    /// Active brief stair/ladder vertical transition cue (`Climbing Stairs` / `Descending Stairs`).
+    #[must_use]
+    pub fn active_deck_transition_cue(&self) -> Option<&'static str> {
+        self.deck_transition_cue.map(|(cue, _)| cue)
+    }
+
     /// Advance 20 Hz continuous avatar walking, turning, doorway collision, and BFS room sync.
     pub fn tick(&mut self, dt: Duration, now: Instant) -> Vec<String> {
         let mut cmds = Vec::new();
@@ -3862,6 +3966,12 @@ impl PortWalkState {
             && now >= exp
         {
             self.active_emote = None;
+            self.bump_scene();
+        }
+        if let Some((_, exp)) = self.deck_transition_cue
+            && now >= exp
+        {
+            self.deck_transition_cue = None;
             self.bump_scene();
         }
 
@@ -4729,6 +4839,12 @@ impl PortWalkState {
             "{mode_word} ({cam_name})  |  {}  |  {wallet}  |  drawing {encoder_name}",
             self.room_title,
         );
+        if let Some(deck) = self.deck_footing_badge() {
+            top.push_str(&format!("  |  {deck}"));
+        }
+        if let Some((cue, _)) = self.deck_transition_cue {
+            top.push_str(&format!("  |  {cue}"));
+        }
         if let Some((emote, _)) = self.active_emote {
             top.push_str(&format!("  |  {}", emote.badge()));
         }
@@ -15693,5 +15809,62 @@ mod tests {
         let next = st.handle_key(Key::Char('n'), false, false, &[], now);
         assert_eq!(next.commands, vec!["SIM DRILL gauntlet"]);
         assert_eq!(st.drawer, None);
+    }
+
+    #[test]
+    fn wave202_deck_footing_badge_and_stair_transition_cues_track_vertical_movement() {
+        let t0 = Instant::now();
+        let mut st = PortWalkState::new();
+        st.last_tick = Some(t0);
+        let ship_room = |comp: &str, title: &str| {
+            let mut ambient = std::collections::BTreeMap::new();
+            ambient.insert(
+                "tacsim".into(),
+                serde_json::json!({
+                    "mode": "interior",
+                    "room": comp,
+                    "hull_name": "Phoenix",
+                    "docked": true,
+                    "port": "ceres"
+                }),
+            );
+            RoomView {
+                id: "#100".into(),
+                name: title.into(),
+                zone: None,
+                desc: "".into(),
+                exits: Vec::new(),
+                contents: Vec::new(),
+                ambient,
+            }
+        };
+
+        // 1. Start on Main deck (Passage) -> Deck: Main, no transition cue
+        st.observe_room(
+            &ship_room("passage", "Phoenix - Central Passage"),
+            Some("Pilot"),
+        );
+        assert_eq!(st.deck_footing_badge(), Some("Deck: Main"));
+        assert_eq!(st.active_deck_transition_cue(), None);
+
+        // 2. Climb up to Bridge -> Deck: Upper + Climbing Stairs cue
+        st.observe_room(&ship_room("bridge", "Phoenix - Bridge"), Some("Pilot"));
+        assert_eq!(st.deck_footing_badge(), Some("Deck: Upper"));
+        assert_eq!(st.active_deck_transition_cue(), Some("Climbing Stairs"));
+        let (top_up, _) = st.hud_lines("kitty");
+        assert!(top_up.contains("Deck: Upper"), "{top_up}");
+        assert!(top_up.contains("Climbing Stairs"), "{top_up}");
+
+        // 3. Descend to Engineering -> Deck: Lower + Descending Stairs cue
+        st.observe_room(
+            &ship_room("engineering", "Phoenix - Engineering"),
+            Some("Pilot"),
+        );
+        assert_eq!(st.deck_footing_badge(), Some("Deck: Lower"));
+        assert_eq!(st.active_deck_transition_cue(), Some("Descending Stairs"));
+
+        // 4. Transition cue expires cleanly after 3s
+        let _ = st.tick(Duration::from_millis(50), t0 + Duration::from_secs(3));
+        assert_eq!(st.active_deck_transition_cue(), None);
     }
 }

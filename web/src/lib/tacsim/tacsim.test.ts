@@ -78,6 +78,7 @@ import {
   formatMountMeta,
   formatMountStateLabel,
 } from "./space-fire";
+import { computeProceduralWaveformSamples } from "./audio";
 import {
   applyFluidLocomotionPose,
   computeQuestWayfinderPoints,
@@ -8375,5 +8376,64 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } finally {
       stage.dispose();
     }
+  });
+
+  it("Wave 202: drives stair-climb/descent rig posture and synthesizes deck/metal footstep PCM waveforms", () => {
+    const rig = createArticulatedSuitRig(0x38bdf8, 0x7dd3fc);
+
+    // 1. Flat walk baseline vs stair climb high-knee flexion & forward torso pitch
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0.25,
+      idlePhase: 0,
+      locoBlend: 1,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      stairGradeBlend: 0,
+    });
+    const flatKnee = rig.leftKnee.rotation.x;
+    const flatTorsoPitch = rig.torso.rotation.x;
+
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0.25,
+      idlePhase: 0,
+      locoBlend: 1,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      stairGradeBlend: 1,
+    });
+    expect(rig.leftKnee.rotation.x).toBeGreaterThan(flatKnee + 0.35);
+    expect(rig.torso.rotation.x).toBeGreaterThan(flatTorsoPitch + 0.14);
+
+    // 2. Stair descent leans torso slightly back relative to flat walk
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0.25,
+      idlePhase: 0,
+      locoBlend: 1,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      stairGradeBlend: -1,
+    });
+    expect(rig.torso.rotation.x).toBeLessThan(flatTorsoPitch - 0.08);
+
+    // 3. Procedural deck & metallic footstep waveforms stay bounded in [-1, 1] with non-zero energy
+    const deckSamples = computeProceduralWaveformSamples("footstep_deck", 22_050);
+    const metalSamples = computeProceduralWaveformSamples("footstep_metal", 22_050);
+    expect(deckSamples.length).toBeGreaterThan(500);
+    expect(metalSamples.length).toBeGreaterThan(500);
+    let deckPeak = 0;
+    let metalPeak = 0;
+    for (const s of deckSamples) {
+      expect(Math.abs(s)).toBeLessThanOrEqual(1);
+      deckPeak = Math.max(deckPeak, Math.abs(s));
+    }
+    for (const s of metalSamples) {
+      expect(Math.abs(s)).toBeLessThanOrEqual(1);
+      metalPeak = Math.max(metalPeak, Math.abs(s));
+    }
+    expect(deckPeak).toBeGreaterThan(0.15);
+    expect(metalPeak).toBeGreaterThan(0.15);
   });
 });

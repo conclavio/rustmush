@@ -15,7 +15,9 @@ export type ProceduralSfxKind =
   | "radar_ping"
   | "laser_pulse"
   | "railgun_crack"
-  | "torpedo_launch";
+  | "torpedo_launch"
+  | "footstep_deck"
+  | "footstep_metal";
 
 export function sanitizeSampleRate(sampleRate: number, fallback = 22_050): number {
   const safe = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : fallback;
@@ -189,6 +191,51 @@ export function computeProceduralWaveformSamples(
       }
       return out;
     }
+
+    case "footstep_deck": {
+      const n = Math.max(1, Math.floor(sr * 0.075));
+      const out = new Float32Array(n);
+      let phase = 0;
+      let rng = 0xa11c_e202;
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const u = i / Math.max(1, n - 1);
+        const freq = 115 + (52 - 115) * u;
+        phase += (freq / sr) * Math.PI * 2;
+        rng = (Math.imul(rng, 1_664_525) + 1_013_904_223) >>> 0;
+        const white = (rng & 0xffff) / 32_768 - 1;
+        lp = lp * 0.84 + white * 0.16;
+        const env = Math.min(1, t / 0.002) * Math.exp(-t * 48) * endFadeRamp(i, n, fadeOutSamples);
+        out[i] = Math.max(-1, Math.min(1, (Math.sin(phase) * 0.55 + lp * 0.32) * env));
+      }
+      return out;
+    }
+
+    case "footstep_metal": {
+      const n = Math.max(1, Math.floor(sr * 0.095));
+      const out = new Float32Array(n);
+      let pLow = 0;
+      let pRing = 0;
+      let rng = 0x0511_f202;
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const u = i / Math.max(1, n - 1);
+        const fLow = 145 + (68 - 145) * u;
+        pLow += (fLow / sr) * Math.PI * 2;
+        pRing += (512 / sr) * Math.PI * 2;
+        rng = (Math.imul(rng, 1_664_525) + 1_013_904_223) >>> 0;
+        const white = (rng & 0xffff) / 32_768 - 1;
+        lp = lp * 0.72 + white * 0.28;
+        const attack = Math.min(1, t / 0.002);
+        const thudEnv = attack * Math.exp(-t * 42) * endFadeRamp(i, n, fadeOutSamples);
+        const ringEnv = attack * Math.exp(-t * 28) * endFadeRamp(i, n, fadeOutSamples);
+        const s = Math.sin(pLow) * thudEnv * 0.48 + Math.sin(pRing) * ringEnv * 0.22 + lp * thudEnv * 0.24;
+        out[i] = Math.max(-1, Math.min(1, s));
+      }
+      return out;
+    }
   }
 }
 
@@ -310,6 +357,12 @@ export class TacsimWebAudio {
 
   playTorpedoLaunch(): boolean {
     return this.play("torpedo_launch", 0.34);
+  }
+
+  /** Wave 202: Soft stride-synced footstep tap (station matte deck vs resonant ship metal). */
+  playFootstep(metallic: boolean, sprinting = false, onStair = false): boolean {
+    const vol = (sprinting ? 0.16 : 0.11) + (onStair ? 0.03 : 0);
+    return this.play(metallic ? "footstep_metal" : "footstep_deck", vol);
   }
 
   /** Trigger diegetic weapon/sensor SFX matching an outbound helm/tactical line. */

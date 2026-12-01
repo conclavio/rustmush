@@ -97,6 +97,30 @@ namespace TacSim.Character
         private float _emoteHeadPitchDeg;
         private float _emoteHeadRollDeg;
 
+        // Wave 202: Stair climb/descent incline posture & stride-synced footstep cadence
+        private float _stairGradeBlend;
+        private int _lastStrideHalfStep = -1;
+        private int _footstepStrikeCount;
+        public event Action<bool, bool> OnFootstepStrike;
+
+        public float CurrentStairGradeBlend => _stairGradeBlend;
+        public int FootstepStrikeCount => _footstepStrikeCount;
+        public string CurrentPostureLabel
+        {
+            get
+            {
+                if (_isSeated || _seatBlend > 0.45f) return "Seated";
+                if (_locoBlend > 0.25f)
+                {
+                    if (_stairGradeBlend > 0.25f) return "Climbing";
+                    if (_stairGradeBlend < -0.25f) return "Descending";
+                    if (_sprintBlend > 0.45f) return "Sprinting";
+                    return "Walking";
+                }
+                return "Standing";
+            }
+        }
+
         public float CurrentTurnBankDeg => _turnBankDeg;
         public float CurrentAccelPitchDeg => _accelPitchDeg;
         public float CurrentPelvisYawDeg => _pelvisYawDeg;
@@ -255,7 +279,7 @@ namespace TacSim.Character
 
         public void UpdateLocomotion(float planarSpeedMps, bool isSprinting, bool isSeated, float dt)
         {
-            UpdateLocomotion(planarSpeedMps, isSprinting, isSeated, dt, 0f, 0f, 0f);
+            UpdateLocomotion(planarSpeedMps, isSprinting, isSeated, dt, 0f, 0f, 0f, 0f);
         }
 
         public void UpdateLocomotion(
@@ -265,7 +289,8 @@ namespace TacSim.Character
             float dt,
             float turnRateDegPerSec,
             float forwardAccelMps2,
-            float targetHeadLookYawDeg = 0f)
+            float targetHeadLookYawDeg = 0f,
+            float verticalSpeedMps = 0f)
         {
             float safeDt = Mathf.Max(0.0005f, dt);
             _planarSpeed = planarSpeedMps;
@@ -275,10 +300,14 @@ namespace TacSim.Character
             float targetLoco = (!isSeated && planarSpeedMps > 0.08f) ? Mathf.Clamp01(planarSpeedMps / 4.2f) : 0f;
             float targetSprint = (!isSeated && isSprinting && planarSpeedMps > 5.0f) ? 1f : 0f;
             float targetSeat = isSeated ? 1f : 0f;
+            float targetStairGrade = (!isSeated && planarSpeedMps > 0.15f && Mathf.Abs(verticalSpeedMps) > 0.14f)
+                ? Mathf.Clamp(verticalSpeedMps / 1.4f, -1f, 1f)
+                : 0f;
 
             _locoBlend = Mathf.MoveTowards(_locoBlend, targetLoco, safeDt * 7.5f);
             _sprintBlend = Mathf.MoveTowards(_sprintBlend, targetSprint, safeDt * 6.0f);
             _seatBlend = Mathf.MoveTowards(_seatBlend, targetSeat, safeDt * 6.5f);
+            _stairGradeBlend = Mathf.Lerp(_stairGradeBlend, targetStairGrade, 1f - Mathf.Exp(-9f * safeDt));
 
             // Smooth secondary inertia: lean organically into turns & pitch subtly on start/stop
             float bankScale = Mathf.Lerp(0.030f, 0.052f, _sprintBlend) * Mathf.Max(0.25f, _locoBlend);
@@ -334,10 +363,27 @@ namespace TacSim.Character
 
             if (!isSeated && planarSpeedMps > 0.08f)
             {
-                float cadenceRadPerSec = Mathf.Lerp(6.8f, 11.4f, _sprintBlend) * Mathf.Clamp(planarSpeedMps / 4.6f, 0.50f, 1.35f);
+                float stairCadenceBoost = 1f + Mathf.Abs(_stairGradeBlend) * 0.14f;
+                float cadenceRadPerSec = Mathf.Lerp(6.8f, 11.4f, _sprintBlend) *
+                                         Mathf.Clamp(planarSpeedMps / 4.6f, 0.50f, 1.35f) *
+                                         stairCadenceBoost;
                 _walkCyclePhase += safeDt * cadenceRadPerSec;
+                int halfStep = Mathf.FloorToInt(_walkCyclePhase / Mathf.PI);
+                if (halfStep != _lastStrideHalfStep && _locoBlend > 0.20f)
+                {
+                    _lastStrideHalfStep = halfStep;
+                    _footstepStrikeCount++;
+                    OnFootstepStrike?.Invoke(isSprinting && _sprintBlend > 0.35f, Mathf.Abs(_stairGradeBlend) > 0.25f);
+                }
                 if (_walkCyclePhase > Mathf.PI * 200f)
+                {
                     _walkCyclePhase -= Mathf.PI * 200f;
+                    _lastStrideHalfStep = Mathf.FloorToInt(_walkCyclePhase / Mathf.PI);
+                }
+            }
+            else if (isSeated || _locoBlend < 0.05f)
+            {
+                _lastStrideHalfStep = -1;
             }
 
             EvaluateBiomechanicalPose();
@@ -370,11 +416,14 @@ namespace TacSim.Character
             _chestCounterTwistDeg = -_pelvisYawDeg * 1.25f;
             _headStabilizeYawDeg = -(_pelvisYawDeg + _chestCounterTwistDeg) + _headLookYawDeg;
 
-            // Knee flexion: peak during forward swing + subtle heel-strike shock absorption
-            float kneeSwingAmp = Mathf.Lerp(34f, 54f, _sprintBlend) * b;
-            float stanceCushion = Mathf.Lerp(4f, 7f, _sprintBlend) * b;
-            _leftKneeFlexDeg = Mathf.Max(0f, c) * kneeSwingAmp + Mathf.Max(0f, -s) * stanceCushion + (2f * b);
-            _rightKneeFlexDeg = Mathf.Max(0f, -c) * kneeSwingAmp + Mathf.Max(0f, s) * stanceCushion + (2f * b);
+            // Knee flexion: peak during forward swing + subtle heel-strike shock absorption + Wave 202 high-knee stair climb
+            float climbGrade = Mathf.Max(0f, _stairGradeBlend);
+            float descendGrade = Mathf.Max(0f, -_stairGradeBlend);
+            float kneeSwingAmp = (Mathf.Lerp(34f, 54f, _sprintBlend) + climbGrade * 24f - descendGrade * 6f) * b;
+            float stanceCushion = (Mathf.Lerp(4f, 7f, _sprintBlend) + descendGrade * 12f) * b;
+            float stairBaseBend = (climbGrade * 8f + descendGrade * 10f) * b;
+            _leftKneeFlexDeg = Mathf.Max(0f, c) * kneeSwingAmp + Mathf.Max(0f, -s) * stanceCushion + (2f * b) + stairBaseBend;
+            _rightKneeFlexDeg = Mathf.Max(0f, -c) * kneeSwingAmp + Mathf.Max(0f, s) * stanceCushion + (2f * b) + stairBaseBend;
 
             // Full ankle roll: dorsiflexion on forward swing / heel-strike, plantarflexion push-off at rear toe-off
             float dorsiAmp = Mathf.Lerp(11f, 15f, _sprintBlend) * b;
@@ -488,9 +537,12 @@ namespace TacSim.Character
             float s = Mathf.Sin(_walkCyclePhase);
             float c = Mathf.Cos(_walkCyclePhase);
 
-            float hipAmp = Mathf.Lerp(24f, 38f, _sprintBlend) * _locoBlend;
-            float armAmp = Mathf.Lerp(20f, 36f, _sprintBlend) * _locoBlend;
-            float spineLean = (Mathf.Lerp(3.5f, 9.5f, _sprintBlend) * _locoBlend) + _accelPitchDeg;
+            float climbGrade = Mathf.Max(0f, _stairGradeBlend);
+            float descendGrade = Mathf.Max(0f, -_stairGradeBlend);
+            float hipAmp = (Mathf.Lerp(24f, 38f, _sprintBlend) + climbGrade * 8f - descendGrade * 6f) * _locoBlend;
+            float armAmp = (Mathf.Lerp(20f, 36f, _sprintBlend) + climbGrade * 7f) * _locoBlend;
+            float stairTorsoPitch = (climbGrade * 11f - descendGrade * 6.5f) * _locoBlend;
+            float spineLean = (Mathf.Lerp(3.5f, 9.5f, _sprintBlend) * _locoBlend) + _accelPitchDeg + stairTorsoPitch;
 
             // Double-frequency vertical pelvis bob + lateral stance weight shift
             float verticalBob = (-Mathf.Abs(c) * Mathf.Lerp(0.026f, 0.044f, _sprintBlend) +
@@ -620,9 +672,12 @@ namespace TacSim.Character
                 float s = Mathf.Sin(_walkCyclePhase);
                 float c = Mathf.Cos(_walkCyclePhase);
 
-                float hipAmp = Mathf.Lerp(23f, 37f, _sprintBlend) * _locoBlend;
-                float armAmp = Mathf.Lerp(19f, 35f, _sprintBlend) * _locoBlend;
-                float spineLean = (Mathf.Lerp(3.2f, 8.8f, _sprintBlend) * _locoBlend) + _accelPitchDeg;
+                float climbGrade = Mathf.Max(0f, _stairGradeBlend);
+                float descendGrade = Mathf.Max(0f, -_stairGradeBlend);
+                float hipAmp = (Mathf.Lerp(23f, 37f, _sprintBlend) + climbGrade * 8f - descendGrade * 6f) * _locoBlend;
+                float armAmp = (Mathf.Lerp(19f, 35f, _sprintBlend) + climbGrade * 7f) * _locoBlend;
+                float stairTorsoPitch = (climbGrade * 10.5f - descendGrade * 6.0f) * _locoBlend;
+                float spineLean = (Mathf.Lerp(3.2f, 8.8f, _sprintBlend) * _locoBlend) + _accelPitchDeg + stairTorsoPitch;
 
                 // Pelvis yaw + lateral hip drop + weight shift onto stance leg
                 if (_hips != null)

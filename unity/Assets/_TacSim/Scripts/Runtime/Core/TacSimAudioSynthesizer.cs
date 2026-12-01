@@ -62,6 +62,8 @@ namespace TacSim.Core
         private AudioClip _killConfirmChordClip;
         private AudioClip _hitConfirmTickClip;
         private AudioClip _armorImpactThudClip;
+        private AudioClip _footstepDeckClip;
+        private AudioClip _footstepMetalClip;
 
         private static double MonotonicSeconds() =>
             Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -103,6 +105,8 @@ namespace TacSim.Core
             DestroyClip(ref _killConfirmChordClip);
             DestroyClip(ref _hitConfirmTickClip);
             DestroyClip(ref _armorImpactThudClip);
+            DestroyClip(ref _footstepDeckClip);
+            DestroyClip(ref _footstepMetalClip);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -132,6 +136,8 @@ namespace TacSim.Core
             if (_killConfirmChordClip != null) c++;
             if (_hitConfirmTickClip != null) c++;
             if (_armorImpactThudClip != null) c++;
+            if (_footstepDeckClip != null) c++;
+            if (_footstepMetalClip != null) c++;
             return c;
         }
 
@@ -316,6 +322,30 @@ namespace TacSim.Core
             if (_hitConfirmTickClip == null)
                 _hitConfirmTickClip = BuildClipFromSamples("HitConfirmTick", GenerateHitConfirmTickSamples());
             PlayOneShotIfUnmuted(_hitConfirmTickClip, isCrit ? 0.64f : 0.44f);
+        }
+
+        /// <summary>
+        /// Wave 202: Stride-synced soft footstep tap (matte deck on station vs resonant plate aboard ship).
+        /// Lazy-allocated so baseline <see cref="AllocatedClipCount"/> stays unchanged until movement occurs.
+        /// </summary>
+        public void PlayFootstep(bool metallicDeck, bool isSprinting = false, bool isStairStep = false)
+        {
+            AudioClip clip;
+            if (metallicDeck)
+            {
+                if (_footstepMetalClip == null)
+                    _footstepMetalClip = BuildClipFromSamples("FootstepMetal", GenerateFootstepMetalSamples());
+                clip = _footstepMetalClip;
+            }
+            else
+            {
+                if (_footstepDeckClip == null)
+                    _footstepDeckClip = BuildClipFromSamples("FootstepDeck", GenerateFootstepDeckSamples());
+                clip = _footstepDeckClip;
+            }
+            float gain = isSprinting ? 0.28f : 0.19f;
+            if (isStairStep) gain += 0.05f;
+            PlayOneShotIfUnmuted(clip, gain);
         }
 
         public void PlayArmorImpactThud()
@@ -693,6 +723,63 @@ namespace TacSim.Core
                     crunchEnv *= r;
                 }
                 float sig = Mathf.Sin(phase) * bodyEnv * 0.62f + lpNoise * crunchEnv * 0.38f;
+                buf[i] = Mathf.Clamp(sig, -1f, 1f);
+            }
+            return buf;
+        }
+
+        public static float[] GenerateFootstepDeckSamples()
+        {
+            int samples = (int)(SampleRate * 0.075f);
+            float[] buf = new float[samples];
+            float phase = 0f;
+            uint rng = 0xA11CE202u;
+            int ramp = Math.Max(1, (int)(SampleRate * 0.002f));
+            float lpNoise = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)SampleRate;
+                float u = i / (float)Math.Max(1, samples - 1);
+                float freq = Mathf.Lerp(115f, 52f, u);
+                phase += (freq / SampleRate) * Mathf.PI * 2f;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng >> 9) / (float)(1 << 23)) * 2f - 1f;
+                lpNoise = lpNoise * 0.84f + white * 0.16f;
+                float env = Mathf.Exp(-t * 48f);
+                if (i < ramp) env *= i / (float)ramp;
+                float sig = (Mathf.Sin(phase) * 0.55f + lpNoise * 0.32f) * env;
+                buf[i] = Mathf.Clamp(sig, -1f, 1f);
+            }
+            return buf;
+        }
+
+        public static float[] GenerateFootstepMetalSamples()
+        {
+            int samples = (int)(SampleRate * 0.095f);
+            float[] buf = new float[samples];
+            float pLow = 0f, pRing = 0f;
+            uint rng = 0x511F202u;
+            int ramp = Math.Max(1, (int)(SampleRate * 0.002f));
+            float lpNoise = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = i / (float)SampleRate;
+                float u = i / (float)Math.Max(1, samples - 1);
+                float fLow = Mathf.Lerp(145f, 68f, u);
+                pLow += (fLow / SampleRate) * Mathf.PI * 2f;
+                pRing += (512f / SampleRate) * Mathf.PI * 2f;
+                rng = rng * 1664525u + 1013904223u;
+                float white = ((rng >> 9) / (float)(1 << 23)) * 2f - 1f;
+                lpNoise = lpNoise * 0.72f + white * 0.28f;
+                float thudEnv = Mathf.Exp(-t * 42f);
+                float ringEnv = Mathf.Exp(-t * 28f);
+                if (i < ramp)
+                {
+                    float r = i / (float)ramp;
+                    thudEnv *= r;
+                    ringEnv *= r;
+                }
+                float sig = Mathf.Sin(pLow) * thudEnv * 0.48f + Mathf.Sin(pRing) * ringEnv * 0.22f + lpNoise * thudEnv * 0.24f;
                 buf[i] = Mathf.Clamp(sig, -1f, 1f);
             }
             return buf;

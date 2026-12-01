@@ -203,6 +203,8 @@ namespace TacSim.Core
                 Player.VisualSpawner = Player.GetComponent<CharacterVisualSpawner>() ?? Player.gameObject.AddComponent<CharacterVisualSpawner>();
             if (!Player.VisualSpawner.HasActiveVisual)
                 Player.VisualSpawner.BuildPlayerVisual(AssetCatalog, PlayerAvatarPreset.StellarTrooperFemale);
+            Player.VisualSpawner.OnFootstepStrike -= HandlePlayerFootstepStrike;
+            Player.VisualSpawner.OnFootstepStrike += HandlePlayerFootstepStrike;
             if (StationWorld != null && Player != null)
                 StationWorld.PlayerTransform = Player.transform;
 
@@ -5861,6 +5863,11 @@ namespace TacSim.Core
                 : (level == 1 ? "OPTICS: 2.5x GUNNER ZOOM" : "OPTICS: 1.0x WIDE VIEW");
             Color col = level > 0 ? new Color(0.36f, 0.96f, 1f, 1f) : new Color(0.75f, 0.90f, 1f, 1f);
             Hud?.FloatingCallouts?.ShowCallout(label, col, 1.2f);
+        }
+
+        private void HandlePlayerFootstepStrike(bool isSprinting, bool isStairStep)
+        {
+            Audio?.PlayFootstep(ActiveStage == TacSimActiveStage.ShipInteriorWalk, isSprinting, isStairStep);
         }
     }
 }
