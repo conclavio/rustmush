@@ -1888,6 +1888,26 @@ namespace TacSim.World
         public void SetActorThinking(string actorId, string actorName, bool thinking)
         {
             SetActorTransientBubble(actorId, actorName, thinking, "thinking...", 18.0f);
+            if (!string.IsNullOrEmpty(actorId) && _crewSpawners.TryGetValue(actorId, out var sp) && sp != null)
+            {
+                if (thinking) sp.TriggerEmote(CharacterEmoteKind.Think, 18.0f);
+                else sp.ClearEmote(CharacterEmoteKind.Think);
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(actorName))
+            {
+                string trimmed = actorName.Trim();
+                foreach (var kv in _crewDisplayNames)
+                {
+                    if (string.Equals(kv.Value, trimmed, StringComparison.OrdinalIgnoreCase) &&
+                        _crewSpawners.TryGetValue(kv.Key, out var sp2) && sp2 != null)
+                    {
+                        if (thinking) sp2.TriggerEmote(CharacterEmoteKind.Think, 18.0f);
+                        else sp2.ClearEmote(CharacterEmoteKind.Think);
+                        break;
+                    }
+                }
+            }
         }
 
         public string GetActorSpeechText(string actorId)

@@ -90,6 +90,7 @@ import {
   computeShipCompartmentSpawnOffset,
   computeShipQuestWayfinderPoints,
   createArticulatedSuitRig,
+  detectAddressedColleagueId,
   formatActorInteractPrompt,
   inferAvatarEmoteFromCommand,
   lerpAngleShortestRad,
@@ -9046,5 +9047,51 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } finally {
       view.unmount();
     }
+  });
+
+  it("Wave 214: Character Rigging Pass #6 articulates think/handoff poses and detects colleague referrals", () => {
+    const actors = [
+      { id: "#10", name: "Rosalind Qureshi-Mbeki" },
+      { id: "#11", name: "Margit Søndergaard-Achebe" },
+    ];
+    expect(
+      detectAddressedColleagueId("#10", "Margit, Nick here wants to know about clearing.", actors),
+    ).toBe("#11");
+    expect(
+      detectAddressedColleagueId("#10", "Hey Margit: check berth four.", actors),
+    ).toBe("#11");
+    expect(
+      detectAddressedColleagueId("#10", "Nick, check the exchange board.", actors),
+    ).toBeNull();
+
+    const rig = createArticulatedSuitRig(0x285678, 0x44e0ff);
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0.4,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      emote: "think",
+      emoteBlend: 1,
+      emotePhase: 0.5,
+    });
+    expect(rig.rightArm.rotation.x).toBeLessThan(-1.2);
+    expect(rig.rightElbow.rotation.x).toBeLessThan(-1.6);
+    expect(rig.head.rotation.z).toBeGreaterThan(0.08);
+
+    applyFluidLocomotionPose(rig, {
+      walkPhase: 0,
+      idlePhase: 0.4,
+      locoBlend: 0,
+      sprintBlend: 0,
+      turnRateRadPerSec: 0,
+      forwardAccelMps2: 0,
+      emote: "handoff",
+      emoteBlend: 1,
+      emotePhase: 0.5,
+    });
+    expect(rig.rightArm.rotation.z).toBeLessThan(-0.4);
+    expect(rig.rightArm.rotation.x).toBeLessThan(-0.5);
   });
 });
