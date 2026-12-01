@@ -7204,6 +7204,55 @@ impl PortWalkState {
         self.drawer_log_scroll = 0;
     }
 
+    /// Wave 208: Compact labeled hull deckplan schematic matching Unity/Web compartment codes
+    /// (`BRG`, `PSG`, `CRW`, `LCK`, `HLD`, `BAY`, `SIM`), deck elevation arrows (`^`/`v`), and
+    /// active compartment highlight.
+    #[must_use]
+    pub fn ship_deckplan_strip(&self, utf8: bool) -> Option<String> {
+        if !self.aboard_ship {
+            return None;
+        }
+        let active = if self.active_location_key.is_empty() {
+            self.server_location_key.as_str()
+        } else {
+            self.active_location_key.as_str()
+        };
+        let quest_target = self.quest_ship_target.as_deref().unwrap_or("");
+        let has_bay = self.ship_rooms.iter().any(|r| r.entry_id == "bay");
+        let up = if utf8 { "▲" } else { "^" };
+        let dn = if utf8 { "▼" } else { "v" };
+        let link = if utf8 { "─" } else { "-" };
+
+        let tag = |id: &str, code: &str, suffix: &str| -> String {
+            let is_cur = active.eq_ignore_ascii_case(id);
+            let is_q = !quest_target.is_empty() && quest_target.eq_ignore_ascii_case(id);
+            let qmark = if is_q { "!" } else { "" };
+            if is_cur {
+                format!("[{code}{suffix}{qmark}]")
+            } else {
+                format!("{code}{suffix}{qmark}")
+            }
+        };
+
+        let lower_wing = if has_bay {
+            format!(
+                "{}/{}",
+                tag("bay", "BAY", ""),
+                tag("engineering", "SIM", "*")
+            )
+        } else {
+            tag("engineering", "SIM", "*")
+        };
+        Some(format!(
+            "Deck: {}{link}{}({}/{}){link}{}({lower_wing})",
+            tag("bridge", "BRG", up),
+            tag("passage", "PSG", ""),
+            tag("crew", "CRW", ""),
+            tag("airlock", "LCK", ""),
+            tag("hold", "HLD", dn),
+        ))
+    }
+
     fn stowage_gauge_lines(&self, utf8: bool) -> Vec<Line<'static>> {
         let st = &self.stowage;
         let wallet = if self.balance_text.is_empty() {
@@ -7212,7 +7261,7 @@ impl PortWalkState {
             self.balance_text.clone()
         };
         if !self.stowage_loaded {
-            return vec![
+            let mut rows = vec![
                 Line::from(vec![
                     Span::styled("Wallet: ", Style::default().fg(Color::Gray)),
                     Span::styled(
@@ -7227,6 +7276,13 @@ impl PortWalkState {
                 gauge_row("Reaction", 0.0, 1.0, "--".to_string(), utf8),
                 gauge_row("Stores", 0.0, 1.0, "--".to_string(), utf8),
             ];
+            if let Some(strip) = self.ship_deckplan_strip(utf8) {
+                rows.push(Line::from(Span::styled(
+                    strip,
+                    Style::default().fg(Color::Cyan),
+                )));
+            }
+            return rows;
         }
         let readiness = self.quest_stowage_readiness();
         let hold_label = if readiness.as_ref().is_some_and(|r| r.gauge_kind == "cargo") {
@@ -7305,6 +7361,12 @@ impl PortWalkState {
                     r.label, r.current_qty, r.target_qty, r.unit
                 ),
                 Style::default().fg(col).add_modifier(Modifier::BOLD),
+            )));
+        }
+        if let Some(strip) = self.ship_deckplan_strip(utf8) {
+            rows.push(Line::from(Span::styled(
+                strip,
+                Style::default().fg(Color::Cyan),
             )));
         }
         rows
@@ -16399,5 +16461,25 @@ mod tests {
         assert_eq!(st.avatar_posture_badge(t0), "Climbing Stairs");
         st.seated_at_helm = true;
         assert_eq!(st.avatar_posture_badge(t0), "Seated: Helm");
+    }
+
+    #[test]
+    fn wave208_ship_deckplan_strip_highlights_active_compartment_stairs_and_sim_bay() {
+        let mut st = PortWalkState::new();
+        assert_eq!(st.ship_deckplan_strip(true), None);
+
+        st.aboard_ship = true;
+        st.active_location_key = "engineering".to_string();
+        st.quest_ship_target = Some("bridge".to_string());
+
+        let strip_utf8 = st.ship_deckplan_strip(true).expect("utf8 deckplan strip");
+        assert!(strip_utf8.contains("BRG▲!"), "{strip_utf8}");
+        assert!(strip_utf8.contains("PSG(CRW/LCK)"), "{strip_utf8}");
+        assert!(strip_utf8.contains("HLD▼"), "{strip_utf8}");
+        assert!(strip_utf8.contains("[SIM*]"), "{strip_utf8}");
+
+        let strip_ascii = st.ship_deckplan_strip(false).expect("ascii deckplan strip");
+        assert!(strip_ascii.contains("BRG^!"), "{strip_ascii}");
+        assert!(strip_ascii.contains("HLDv"), "{strip_ascii}");
     }
 }
