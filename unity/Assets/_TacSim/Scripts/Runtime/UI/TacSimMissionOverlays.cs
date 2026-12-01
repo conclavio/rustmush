@@ -2426,6 +2426,7 @@ namespace TacSim.UI
         public string LobbyTournamentSnapshot => _arenaLobbyTournamentText != null ? _arenaLobbyTournamentText.text : string.Empty;
         public bool IsShipSimDebriefVisible => _arenaLobbyDebriefBox != null && _arenaLobbyDebriefBox.activeSelf;
         public string ShipSimDebriefSnapshot => _arenaLobbyDebriefText != null ? _arenaLobbyDebriefText.text : string.Empty;
+        public TacSim.Arena.OocArenaController BoundArena => _arena;
         public bool IsLobbyCareerBarVisible => _arenaLobbyCareerBar != null && _arenaLobbyCareerBar.activeSelf;
         public string LobbyCareerSnapshot => _arenaLobbyCareerText != null ? _arenaLobbyCareerText.text : string.Empty;
         public string LobbyRecommendedDrillLabel => _arenaLobbyRecommendedBtnLabel != null ? _arenaLobbyRecommendedBtnLabel.text : string.Empty;

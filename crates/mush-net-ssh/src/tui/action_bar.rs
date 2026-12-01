@@ -133,6 +133,14 @@ pub struct ActionBarInput<'a> {
     pub lock_badge: Option<&'a str>,
     /// Wave 203: True while combat platform reactor is overheated.
     pub overheated: bool,
+    /// Wave 207: Compact onboard simulator career progress badge (e.g. `"2/4"` or `"All Ace"`).
+    pub sim_career_badge: Option<&'a str>,
+    /// Wave 207: Recommended next simulator drill slug for Engineering Slot 2 (`SIM DRILL <id>`).
+    pub sim_recommended_drill_id: Option<&'a str>,
+    /// Wave 207: Recommended next simulator drill button label (e.g. `"Chase Gold: Gauntlet"`).
+    pub sim_recommended_drill_label: Option<&'a str>,
+    /// Wave 207: Target medal badge for the recommended drill (e.g. `"Gold"`, `"Ace"`).
+    pub sim_recommended_next_medal: Option<&'a str>,
 }
 
 /// Map Shift+1..8 characters (`!`, `@`, `#`, `$`, `%`, `^`, `&`, `*`) to 1-based slot index `1..=8`.
@@ -256,13 +264,33 @@ impl ContextActionBar {
                     "Sim Bay",
                     ActionSlotTone::Ready,
                     ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Sim),
-                ),
-                slot(
-                    2,
-                    "Drill: Gunnery",
-                    ActionSlotTone::Quest,
-                    ActionSlotCommand::Prefill("SIM DRILL gunnery".to_string()),
-                ),
+                )
+                .with_badge(input.sim_career_badge, false),
+                if let Some(rec_id) = input
+                    .sim_recommended_drill_id
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    let rec_label = input
+                        .sim_recommended_drill_label
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("Next Drill");
+                    slot(
+                        2,
+                        rec_label,
+                        ActionSlotTone::Quest,
+                        ActionSlotCommand::Prefill(format!("SIM DRILL {rec_id}")),
+                    )
+                    .with_badge(input.sim_recommended_next_medal, false)
+                } else {
+                    slot(
+                        2,
+                        "Drill: Gunnery",
+                        ActionSlotTone::Quest,
+                        ActionSlotCommand::Prefill("SIM DRILL gunnery".to_string()),
+                    )
+                },
                 slot(
                     3,
                     "Async Board",
@@ -287,16 +315,25 @@ impl ContextActionBar {
                     ActionSlotTone::Default,
                     ActionSlotCommand::Prefill("+ship".to_string()),
                 ),
-                slot(
-                    7,
-                    "Ashore",
-                    if input.has_local_payday || input.low_supplies {
-                        ActionSlotTone::Ready
-                    } else {
-                        ActionSlotTone::Default
-                    },
-                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
-                ),
+                if input.under_way {
+                    slot(
+                        7,
+                        "Bridge",
+                        ActionSlotTone::Default,
+                        ActionSlotCommand::Prefill("go passage".to_string()),
+                    )
+                } else {
+                    slot(
+                        7,
+                        "Ashore",
+                        if input.has_local_payday || input.low_supplies {
+                            ActionSlotTone::Ready
+                        } else {
+                            ActionSlotTone::Default
+                        },
+                        ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                    )
+                },
                 slot(
                     8,
                     "Quests",
@@ -320,9 +357,14 @@ impl ContextActionBar {
                 slot(
                     3,
                     "Eng Sim",
-                    ActionSlotTone::Default,
+                    if input.under_way {
+                        ActionSlotTone::Ready
+                    } else {
+                        ActionSlotTone::Default
+                    },
                     ActionSlotCommand::Prefill("go passage".to_string()),
-                ),
+                )
+                .with_badge(input.sim_career_badge, false),
                 slot(
                     4,
                     "Sailing",
@@ -341,16 +383,25 @@ impl ContextActionBar {
                     ActionSlotTone::Default,
                     ActionSlotCommand::Prefill("+ship".to_string()),
                 ),
-                slot(
-                    7,
-                    "Ashore",
-                    if input.has_local_payday || input.low_supplies {
-                        ActionSlotTone::Ready
-                    } else {
-                        ActionSlotTone::Default
-                    },
-                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
-                ),
+                if input.under_way {
+                    slot(
+                        7,
+                        "Orders",
+                        ActionSlotTone::Default,
+                        ActionSlotCommand::Prefill("+ship/orders".to_string()),
+                    )
+                } else {
+                    slot(
+                        7,
+                        "Ashore",
+                        if input.has_local_payday || input.low_supplies {
+                            ActionSlotTone::Ready
+                        } else {
+                            ActionSlotTone::Default
+                        },
+                        ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                    )
+                },
                 slot(
                     8,
                     "Quests",
@@ -396,7 +447,8 @@ impl ContextActionBar {
                     "Eng Sim",
                     ActionSlotTone::Ready,
                     ActionSlotCommand::Prefill("go engineering".to_string()),
-                ),
+                )
+                .with_badge(input.sim_career_badge, false),
                 slot(
                     4,
                     "Ship",
@@ -415,16 +467,25 @@ impl ContextActionBar {
                     ActionSlotTone::Default,
                     ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Sailing),
                 ),
-                slot(
-                    7,
-                    "Ashore",
-                    if input.has_local_payday || input.low_supplies {
-                        ActionSlotTone::Ready
-                    } else {
-                        ActionSlotTone::Default
-                    },
-                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
-                ),
+                if input.under_way {
+                    slot(
+                        7,
+                        "Orders",
+                        ActionSlotTone::Default,
+                        ActionSlotCommand::Prefill("+ship/orders".to_string()),
+                    )
+                } else {
+                    slot(
+                        7,
+                        "Ashore",
+                        if input.has_local_payday || input.low_supplies {
+                            ActionSlotTone::Ready
+                        } else {
+                            ActionSlotTone::Default
+                        },
+                        ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                    )
+                },
                 slot(
                     8,
                     "Quests",
@@ -491,16 +552,26 @@ impl ContextActionBar {
                     ActionSlotTone::Default,
                     ActionSlotCommand::Prefill("+chart/ground".to_string()),
                 ),
-                slot(
-                    7,
-                    "Ashore",
-                    if input.has_local_payday || input.low_supplies {
-                        ActionSlotTone::Ready
-                    } else {
-                        ActionSlotTone::Default
-                    },
-                    ActionSlotCommand::Prefill("+ship/leave".to_string()),
-                ),
+                if input.under_way {
+                    slot(
+                        7,
+                        "Eng Sim",
+                        ActionSlotTone::Ready,
+                        ActionSlotCommand::Prefill("go passage".to_string()),
+                    )
+                    .with_badge(input.sim_career_badge.or(Some("Transit")), false)
+                } else {
+                    slot(
+                        7,
+                        "Ashore",
+                        if input.has_local_payday || input.low_supplies {
+                            ActionSlotTone::Ready
+                        } else {
+                            ActionSlotTone::Default
+                        },
+                        ActionSlotCommand::Prefill("+ship/leave".to_string()),
+                    )
+                },
                 slot(
                     8,
                     "Quests",
@@ -1118,5 +1189,52 @@ mod tests {
         assert!(rendered.contains("Fire (4s)"), "{rendered}");
         assert!(rendered.contains("Lock (84%)"), "{rendered}");
         assert!(rendered.contains("Wpn Hold (Hot)"), "{rendered}");
+    }
+
+    #[test]
+    fn wave207_engineering_and_transit_ship_deck_action_bar_wires_career_badge_and_recommended_drill()
+     {
+        let eng = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::ShipDeck),
+            in_engineering: true,
+            under_way: true,
+            sim_career_badge: Some("2/3"),
+            sim_recommended_drill_id: Some("gauntlet"),
+            sim_recommended_drill_label: Some("Chase Gold: Gauntlet"),
+            sim_recommended_next_medal: Some("Gold"),
+            ..Default::default()
+        })
+        .expect("engineering bar");
+
+        assert_eq!(eng.slot(1).unwrap().badge.as_deref(), Some("2/3"));
+        assert_eq!(eng.slot(2).unwrap().label, "Chase Gold: Gauntlet");
+        assert_eq!(eng.slot(2).unwrap().badge.as_deref(), Some("Gold"));
+        assert_eq!(
+            eng.slot(2).unwrap().command,
+            ActionSlotCommand::Prefill("SIM DRILL gauntlet".to_string())
+        );
+        // Under way swaps docked-only Ashore to Bridge return route
+        assert_eq!(eng.slot(7).unwrap().label, "Bridge");
+        assert_eq!(
+            eng.slot(7).unwrap().command,
+            ActionSlotCommand::Prefill("go passage".to_string())
+        );
+
+        let transit_bridge = ContextActionBar::build(&ActionBarInput {
+            context: Some(ActionBarContext::ShipDeck),
+            under_way: true,
+            sim_career_badge: Some("2/3"),
+            ..Default::default()
+        })
+        .expect("transit bridge bar");
+        assert_eq!(transit_bridge.slot(7).unwrap().label, "Eng Sim");
+        assert_eq!(
+            transit_bridge.slot(7).unwrap().badge.as_deref(),
+            Some("2/3")
+        );
+        assert_eq!(
+            transit_bridge.slot(7).unwrap().command,
+            ActionSlotCommand::Prefill("go passage".to_string())
+        );
     }
 }

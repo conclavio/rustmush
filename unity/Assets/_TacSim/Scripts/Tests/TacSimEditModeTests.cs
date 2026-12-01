@@ -27018,5 +27018,53 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave207_EngineeringAndBridgeActionBar_SurfacesSimCareerBadgeAndRecommendedNextDrillSlot()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave207_SmartEngActionBarTest");
+            try
+            {
+                var arenaGo = new UnityEngine.GameObject("ArenaWave207");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                var fired = new System.Collections.Generic.List<string>();
+                hud.OnCommandSubmitted += cmd => fired.Add(cmd);
+
+                arena.IsShipSimBay = true;
+                arena.TournamentDrills.Clear();
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "gunnery", Title = "Belt Gunnery Qualification", MyBestScore = 10900, MyBestRank = 1, MyBestMedal = "Ace" });
+                arena.TournamentDrills.Add(new TacSimTournamentDrill { Id = "gauntlet", Title = "Scout Screen Skirmish", MyBestScore = 8200, MyBestRank = 3, MyBestMedal = "Silver" });
+
+                // 1. Engineering bottom bar slot [1] shows career tally (2/2) and slot [2] launches recommended Chase Gold drill
+                hud.RefreshContextualQuickActions("interior:engineering", isSeatedAtHelm: false);
+                StringAssert.Contains("Combat Sim Bay (2/2)", hud.GetQuickActionSlotLabel(0));
+                Assert.AreEqual("Chase Gold: Scout Screen Skirmish", hud.GetQuickActionSlotLabel(1));
+                Assert.IsTrue(hud.TriggerContextActionSlot(1));
+                Assert.AreEqual(1, fired.Count);
+                Assert.AreEqual("sim drill gauntlet", fired[0]);
+
+                // 2. Bridge bottom bar Eng Sim Bay shortcut carries the live career progress badge
+                hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+                bool foundEngBadge = false;
+                for (int i = 0; i < hud.QuickActionSlotCount; i++)
+                {
+                    if (hud.GetQuickActionSlotLabel(i).Contains("Eng Sim Bay (2/2)"))
+                    {
+                        foundEngBadge = true;
+                        break;
+                    }
+                }
+                Assert.IsTrue(foundEngBadge, "Bridge action bar should display Eng Sim Bay (2/2) career badge");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
