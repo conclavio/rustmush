@@ -1846,3 +1846,47 @@ describe("the campaign layer (doc 32 cut CF.4)", () => {
     expect(composeWindow(theMap(), plain, 39, 20).legend).toBeUndefined();
   });
 });
+
+describe("Wave 197 onboard ship simulator cockpit telemetry", () => {
+  it("decodes optional ship_sim drill and transit telemetry and omits it on ordinary frames", () => {
+    expect(theFrame().ship_sim).toBeUndefined();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const enriched = decodeCockpitFrame({
+      ...raw,
+      ship_sim: {
+        rig_name: "Stickney Commercial Defense Rig",
+        hull_name: "Phoenix",
+        ship_class: "Dray",
+        mode: "skirmish",
+        active_drill: "gunnery",
+        drill_title: "Belt Gunnery Qualification",
+        target_s: 180,
+        my_best_score: 10400,
+        my_best_rank: 1,
+        relay_delay_s: 222,
+        docked: false,
+        voyage_dest: "Stickney Yards",
+        voyage_eta_s: 750,
+        voyage_pct: 64,
+        voyage_summary: "→ Stickney Yards (leg 1/1) · ETA 1.2d",
+      },
+    });
+    expect(enriched?.ship_sim).toEqual({
+      rig_name: "Stickney Commercial Defense Rig",
+      hull_name: "Phoenix",
+      ship_class: "Dray",
+      mode: "skirmish",
+      active_drill: "gunnery",
+      drill_title: "Belt Gunnery Qualification",
+      target_s: 180,
+      my_best_score: 10400,
+      my_best_rank: 1,
+      relay_delay_s: 222,
+      docked: false,
+      voyage_dest: "Stickney Yards",
+      voyage_eta_s: 750,
+      voyage_pct: 64,
+      voyage_summary: "→ Stickney Yards (leg 1/1) · ETA 1.2d",
+    });
+  });
+});

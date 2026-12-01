@@ -3270,6 +3270,63 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
                 .map(|line| PaneRow::plain(Line::from(line))),
         );
     }
+    // Wave 197: Onboard Ship Engineering Simulator drill & transit telemetry lines
+    if let Some(ssim) = data.get("ship_sim").and_then(Value::as_object) {
+        let hull = ssim
+            .get("hull_name")
+            .and_then(Value::as_str)
+            .map(clean)
+            .unwrap_or_default();
+        let drill_line = match ssim
+            .get("drill_title")
+            .or_else(|| ssim.get("active_drill"))
+            .and_then(Value::as_str)
+        {
+            Some(title) if !title.is_empty() => {
+                let elapsed_s = data
+                    .get("t_ms")
+                    .and_then(Value::as_i64)
+                    .map_or(0, |ms| (ms / 1_000).max(0));
+                let par = ssim
+                    .get("target_s")
+                    .and_then(Value::as_u64)
+                    .map_or_else(String::new, |t| format!("/{:02}:{:02}", t / 60, t % 60));
+                format!(
+                    "Drill: {} {:02}:{:02}{par}",
+                    truncate_chars(&clean(title), 18),
+                    elapsed_s / 60,
+                    elapsed_s % 60
+                )
+            }
+            _ => format!("Pod: {}", truncate_chars(&hull, 24)),
+        };
+        rows.push(PaneRow::plain(Line::from(Span::styled(drill_line, system))));
+        let docked = ssim.get("docked").and_then(Value::as_bool).unwrap_or(false);
+        let lag_s = ssim
+            .get("relay_delay_s")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        let transit_line = if !docked {
+            match ssim.get("voyage_dest").and_then(Value::as_str) {
+                Some(dest) if !dest.is_empty() => {
+                    let pct = ssim
+                        .get("voyage_pct")
+                        .and_then(Value::as_u64)
+                        .map_or_else(String::new, |p| format!(" {p}%"));
+                    let lag = if lag_s > 0 {
+                        format!(" +{lag_s}s")
+                    } else {
+                        String::new()
+                    };
+                    format!("-> {}{pct}{lag}", truncate_chars(&clean(dest), 16))
+                }
+                _ => format!("Under way +{lag_s}s lag"),
+            }
+        } else {
+            "Docked · port relay live".to_string()
+        };
+        rows.push(PaneRow::plain(Line::from(Span::raw(transit_line))));
+    }
     PaneRows { rows }
 }
 
@@ -9824,6 +9881,52 @@ mod tests {
         assert!(
             ready_txt.contains("[Q] Enter Vehicle Bay (+tv/bay in)"),
             "{ready_txt}"
+        );
+    }
+
+    #[test]
+    fn wave197_cockpit_status_renders_ship_sim_drill_and_transit_telemetry() {
+        let theme = AnsiTheme::classic();
+        let store = PanelStore::new();
+        let ctx = RenderCtx {
+            theme: &theme,
+            depth: ColorDepth::Ansi16,
+            utf8: true,
+            store: &store,
+            selected_channel: None,
+            pane: None,
+            picture: None,
+        };
+        let mut frame = cockpit(serde_json::json!([5, 5]), serde_json::json!([]));
+        let baseline_len = render_cockpit_status_rows(&frame, &ctx).rows.len();
+
+        frame["t_ms"] = serde_json::json!(72_000);
+        frame["ship_sim"] = serde_json::json!({
+            "rig_name": "Stickney Commercial Defense Rig",
+            "hull_name": "Phoenix",
+            "active_drill": "gunnery",
+            "drill_title": "Belt Gunnery Qualification",
+            "target_s": 180,
+            "relay_delay_s": 222,
+            "docked": false,
+            "voyage_dest": "Stickney Yards",
+            "voyage_pct": 64
+        });
+        let rows: Vec<String> = render_cockpit_status_rows(&frame, &ctx)
+            .rows
+            .iter()
+            .map(PaneRow::text)
+            .collect();
+        assert_eq!(rows.len(), baseline_len + 2);
+        assert!(
+            rows.iter()
+                .any(|l| l.contains("Drill:") && l.contains("01:12/03:00")),
+            "expected drill clock/par row:\n{rows:?}"
+        );
+        assert!(
+            rows.iter()
+                .any(|l| l.contains("Stickney Yards") && l.contains("64%") && l.contains("+222s")),
+            "expected transit telemetry row:\n{rows:?}"
         );
     }
 }

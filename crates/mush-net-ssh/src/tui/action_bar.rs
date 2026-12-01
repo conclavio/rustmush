@@ -231,7 +231,7 @@ impl ContextActionBar {
                     1,
                     "Sim Bay",
                     ActionSlotTone::Ready,
-                    ActionSlotCommand::Prefill("SIM STATUS".to_string()),
+                    ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Sim),
                 ),
                 slot(
                     2,
@@ -838,7 +838,7 @@ mod tests {
         assert_eq!(eng.slot(1).unwrap().label, "Sim Bay");
         assert_eq!(
             eng.slot(1).unwrap().command,
-            ActionSlotCommand::Prefill("SIM STATUS".to_string())
+            ActionSlotCommand::OpenWalkDrawer(PortDrawerKind::Sim)
         );
         assert_eq!(eng.slot(2).unwrap().label, "Drill: Gunnery");
         assert_eq!(

@@ -359,6 +359,23 @@
     });
   }
 
+  function formatSimClock(totalSec: number): string {
+    const s = Math.max(0, Math.floor(totalSec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function formatCompactEta(totalSec: number): string {
+    const s = Math.max(0, Math.floor(totalSec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+    if (m > 0) return `${m}m ${String(rem).padStart(2, "0")}s`;
+    return `${rem}s`;
+  }
+
   /** Clicking a contact marker on the arena window locks that contact. */
   function onMapClick(ev: MouseEvent): void {
     const w = win;
@@ -541,6 +558,41 @@
   {#if frame === null || view === null}
     <p class="muted pad">{NOT_IN_A_COCKPIT}</p>
   {:else}
+    {#if frame.ship_sim}
+      {@const ssim = frame.ship_sim}
+      <div class="ship-sim-banner" aria-label="onboard ship simulator telemetry">
+        <div class="ship-sim-left">
+          {#if ssim.active_drill}
+            <span class="ship-sim-tag">DRILL</span>
+            <strong>{ssim.drill_title ?? ssim.active_drill}</strong>
+            {#if frame.t_ms !== null}
+              <span class="ship-sim-meta">{formatSimClock(frame.t_ms / 1000)}{ssim.target_s ? ` / PAR ${formatSimClock(ssim.target_s)}` : ""}</span>
+            {/if}
+            {#if ssim.my_best_score !== null && ssim.my_best_rank !== null}
+              <span class="ship-sim-pb">PB #{ssim.my_best_rank} ({ssim.my_best_score})</span>
+            {/if}
+          {:else}
+            <span class="ship-sim-tag">ONBOARD SIM</span>
+            <strong>{ssim.hull_name}</strong>
+            <span class="ship-sim-meta">{ssim.rig_name}</span>
+          {/if}
+        </div>
+        <div class="ship-sim-right">
+          {#if !ssim.docked && ssim.voyage_dest}
+            <span>
+              TRANSIT → <strong>{ssim.voyage_dest}</strong>
+              {#if ssim.voyage_pct !== null} ({ssim.voyage_pct}%){/if}
+              {#if ssim.voyage_eta_s !== null && ssim.voyage_eta_s > 0} · ETA {formatCompactEta(ssim.voyage_eta_s)}{/if}
+              {#if ssim.relay_delay_s > 0} · +{ssim.relay_delay_s}s lag{/if}
+            </span>
+          {:else if !ssim.docked}
+            <span>{ssim.hull_name} UNDER WAY{ssim.relay_delay_s > 0 ? ` · +${ssim.relay_delay_s}s lag` : ""}</span>
+          {:else}
+            <span class="ship-sim-docked">{ssim.hull_name} DOCKED · PORT RELAY LIVE</span>
+          {/if}
+        </div>
+      </div>
+    {/if}
     <!-- Doc 21 cut G.3c: the first-person picture top-left, the arena map and contacts stacked beside it. -->
     <div class="top-deck">
       <PictureView {app} headingDeg={frame.heading_deg} {frame} {prefill} />
@@ -1284,5 +1336,53 @@
 
   .pad {
     padding: 0.8rem;
+  }
+
+  .ship-sim-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem 0.9rem;
+    padding: 0.34rem 0.65rem;
+    margin-bottom: 0.35rem;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-left: 3px solid #38bdf8;
+    border-radius: 5px;
+    background: rgba(8, 24, 38, 0.92);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: #dbeafe;
+  }
+
+  .ship-sim-left,
+  .ship-sim-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .ship-sim-tag {
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    background: #38bdf8;
+    color: #082f49;
+  }
+
+  .ship-sim-meta {
+    color: #93c5fd;
+  }
+
+  .ship-sim-pb {
+    color: #fde047;
+    font-weight: 700;
+  }
+
+  .ship-sim-docked {
+    color: #6ee7b7;
   }
 </style>

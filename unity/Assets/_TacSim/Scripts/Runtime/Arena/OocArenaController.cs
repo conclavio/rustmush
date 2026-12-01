@@ -370,6 +370,22 @@ namespace TacSim.Arena
         public int MatchHits;
         public int MatchMisses;
 
+        // Wave 197: Onboard Ship Engineering Simulator drill & transit telemetry (from `arena.cockpit` `ship_sim`)
+        public bool IsShipSimPod;
+        public string ShipSimRigName = string.Empty;
+        public string ShipSimHullName = string.Empty;
+        public string ActiveDrillId = string.Empty;
+        public string ActiveDrillTitle = string.Empty;
+        public int DrillTargetSeconds;
+        public int DrillMyBestScore;
+        public int DrillMyBestRank;
+        public int ShipSimRelayDelaySeconds;
+        public bool ShipSimDocked;
+        public string ShipSimVoyageDest = string.Empty;
+        public int ShipSimVoyageEtaSeconds;
+        public int ShipSimVoyageProgressPct;
+        public string ShipSimVoyageSummary = string.Empty;
+
         public readonly List<ArenaWeaponSlotState> Weapons = new List<ArenaWeaponSlotState>();
         public readonly List<ArenaContactState> Contacts = new List<ArenaContactState>();
         public readonly List<ArenaSectionState> Sections = new List<ArenaSectionState>();
@@ -2486,6 +2502,43 @@ namespace TacSim.Arena
                 State.Detachment = null;
                 State.DetachmentProjectionInvalid = false;
                 _lastNotifiedDetachmentOrderKey = string.Empty;
+            }
+
+            // Wave 197: Onboard Ship Engineering Simulator drill & transit telemetry
+            var shipSimNode = d["ship_sim"];
+            if (shipSimNode != null && shipSimNode.IsObject)
+            {
+                State.IsShipSimPod = true;
+                State.ShipSimRigName = shipSimNode.Str("rig_name", string.Empty);
+                State.ShipSimHullName = shipSimNode.Str("hull_name", string.Empty);
+                State.ActiveDrillId = shipSimNode["active_drill"].IsNull ? string.Empty : shipSimNode.Str("active_drill", string.Empty);
+                State.ActiveDrillTitle = shipSimNode["drill_title"].IsNull ? string.Empty : shipSimNode.Str("drill_title", string.Empty);
+                State.DrillTargetSeconds = shipSimNode["target_s"].IsNull ? 0 : shipSimNode.Int("target_s", 0);
+                State.DrillMyBestScore = shipSimNode["my_best_score"].IsNull ? 0 : shipSimNode.Int("my_best_score", 0);
+                State.DrillMyBestRank = shipSimNode["my_best_rank"].IsNull ? 0 : shipSimNode.Int("my_best_rank", 0);
+                State.ShipSimRelayDelaySeconds = shipSimNode.Int("relay_delay_s", 0);
+                State.ShipSimDocked = shipSimNode.Bool("docked", false);
+                State.ShipSimVoyageDest = shipSimNode["voyage_dest"].IsNull ? string.Empty : shipSimNode.Str("voyage_dest", string.Empty);
+                State.ShipSimVoyageEtaSeconds = shipSimNode["voyage_eta_s"].IsNull ? 0 : shipSimNode.Int("voyage_eta_s", 0);
+                State.ShipSimVoyageProgressPct = shipSimNode["voyage_pct"].IsNull ? 0 : Mathf.Clamp(shipSimNode.Int("voyage_pct", 0), 0, 100);
+                State.ShipSimVoyageSummary = shipSimNode["voyage_summary"].IsNull ? string.Empty : shipSimNode.Str("voyage_summary", string.Empty);
+            }
+            else
+            {
+                State.IsShipSimPod = false;
+                State.ShipSimRigName = string.Empty;
+                State.ShipSimHullName = string.Empty;
+                State.ActiveDrillId = string.Empty;
+                State.ActiveDrillTitle = string.Empty;
+                State.DrillTargetSeconds = 0;
+                State.DrillMyBestScore = 0;
+                State.DrillMyBestRank = 0;
+                State.ShipSimRelayDelaySeconds = 0;
+                State.ShipSimDocked = false;
+                State.ShipSimVoyageDest = string.Empty;
+                State.ShipSimVoyageEtaSeconds = 0;
+                State.ShipSimVoyageProgressPct = 0;
+                State.ShipSimVoyageSummary = string.Empty;
             }
 
             var notices = d["notices"].AsArray();

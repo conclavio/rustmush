@@ -3497,6 +3497,7 @@ fn on_frames(
         // Doc 32 cut CF.4 (Q-CF-49, Q-CF-50): a field's campaign layer, sensed ground and rig
         // panel; nothing on a simulator frame.
         let payload = crate::port::site_map::cockpit_payload(ctx.w, &*ctx, pilot, payload);
+        let payload = crate::match_::ship_sim::cockpit_payload(ctx.w, pilot, payload);
         feed.keyframe_to(ctx, Audience::Actor(pilot), payload);
         // **16b cut AP.3** (16c N19): the digest, AFTER the keyframe — a panel
         // client composes the frame before it rings anything, and the line
@@ -4944,10 +4945,11 @@ impl CockpitQuery {
                         &held.ranges,
                     ),
                 );
-                match reads {
+                let payload = match reads {
                     Some(reads) => crate::port::site_map::cockpit_payload(w, reads, actor, payload),
                     None => payload,
-                }
+                };
+                crate::match_::ship_sim::cockpit_payload(w, actor, payload)
             });
         mush_proto::OutputEvent::Panel {
             feed: SmolStr::new_static(FRAME_FEED),

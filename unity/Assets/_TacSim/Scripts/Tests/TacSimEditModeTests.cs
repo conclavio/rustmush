@@ -26300,5 +26300,106 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave197_OnboardSimCockpitDrillBannerAndLeaderboardTabs_ParseTelemetryAndFilterDrills()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave197_OnboardSimTelemetryAndLeaderboardTest");
+            try
+            {
+                var arenaGo = new UnityEngine.GameObject("ArenaWave197");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                // 1. Live `arena.cockpit` frame carrying `ship_sim` activates Onboard Drill & Transit Telemetry Banner
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 281474976710657, ""seated"": true, ""t_ms"": 72000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 12,
+                    ""ship_sim"": {
+                        ""rig_name"": ""Stickney Commercial Defense Rig"",
+                        ""hull_name"": ""Phoenix"",
+                        ""active_drill"": ""gunnery"",
+                        ""drill_title"": ""Belt Gunnery Qualification"",
+                        ""target_s"": 180,
+                        ""my_best_score"": 10400,
+                        ""my_best_rank"": 1,
+                        ""relay_delay_s"": 222,
+                        ""docked"": false,
+                        ""voyage_dest"": ""Stickney Yards"",
+                        ""voyage_eta_s"": 750,
+                        ""voyage_pct"": 64
+                    }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+
+                Assert.IsTrue(arena.State.IsShipSimPod, "ship_sim payload must mark cockpit as onboard ship sim pod");
+                Assert.AreEqual("gunnery", arena.State.ActiveDrillId);
+                Assert.AreEqual(64, arena.State.ShipSimVoyageProgressPct);
+                Assert.IsTrue(hud.Overlays.IsShipSimDrillBannerVisible, "Onboard Drill & Transit banner must show during ship sim pod session");
+                StringAssert.Contains("Belt Gunnery Qualification", hud.Overlays.ShipSimDrillBannerSnapshot);
+                StringAssert.Contains("3:00", hud.Overlays.ShipSimDrillBannerSnapshot);
+                StringAssert.Contains("Stickney Yards", hud.Overlays.ShipSimDrillBannerSnapshot);
+                StringAssert.Contains("64%", hud.Overlays.ShipSimDrillBannerSnapshot);
+                StringAssert.Contains("+222s lag", hud.Overlays.ShipSimDrillBannerSnapshot);
+                StringAssert.Contains("PB #1 (10400)", hud.Overlays.ShipSimDrillBannerSnapshot);
+
+                // 2. Non-ship-sim cockpit frame hides the Onboard Drill & Transit banner cleanly
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 42, ""seated"": true, ""t_ms"": 15000, ""callsign"": ""R1"", ""party"": ""R"",
+                    ""unit_type"": ""tacsim.unit.line_tank"", ""mode"": ""skirmish"", ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 0
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(arena.State.IsShipSimPod);
+                Assert.IsFalse(hud.Overlays.IsShipSimDrillBannerVisible, "OOC/field cockpit frame must hide ship sim drill banner");
+
+                // 3. Filterable Async Tournament Leaderboard tabs switch between ALL summary and specific drill rankings
+                arena.TournamentDrills.Clear();
+                arena.TournamentDrills.Add(new TacSim.Net.TacSimTournamentDrill
+                {
+                    Id = "gunnery",
+                    Title = "Belt Gunnery Qualification",
+                    TargetSeconds = 180,
+                    MyBestScore = 10400,
+                    MyBestRank = 1,
+                    Leaderboard = new System.Collections.Generic.List<TacSim.Net.TacSimTournamentRow>
+                    {
+                        new TacSim.Net.TacSimTournamentRow { Rank = 1, PilotName = "Ada", HullName = "Phoenix", Score = 10400, ElapsedMs = 68000, Digest = "abcdef012345", RelayDelaySeconds = 222 },
+                        new TacSim.Net.TacSimTournamentRow { Rank = 2, PilotName = "Bo", HullName = "Vanguard", Score = 9600, ElapsedMs = 82000, Digest = "998877665544", RelayDelaySeconds = 0 }
+                    }
+                });
+                arena.TournamentDrills.Add(new TacSim.Net.TacSimTournamentDrill
+                {
+                    Id = "gauntlet",
+                    Title = "Scout Screen Skirmish",
+                    TargetSeconds = 240
+                });
+
+                hud.Overlays.SelectTournamentLeaderboardFilter(string.Empty);
+                StringAssert.Contains("GUNNERY", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("GAUNTLET", hud.Overlays.TournamentLeaderboardSnapshot);
+
+                hud.Overlays.SelectTournamentLeaderboardFilter("gunnery");
+                Assert.AreEqual("gunnery", hud.Overlays.SelectedTournamentFilter);
+                StringAssert.Contains("BELT GUNNERY QUALIFICATION", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("#1", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("Ada", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("#2", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("Bo", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("abcdef012345", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("+222s lag", hud.Overlays.TournamentLeaderboardSnapshot);
+                StringAssert.Contains("port LAN", hud.Overlays.TournamentLeaderboardSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

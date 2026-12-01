@@ -3045,4 +3045,93 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(app.tacsim.closeModal).toHaveBeenCalled();
     r.unmount();
   });
+
+  it("Wave 197: filters Async Tournament Leaderboard by drill tab and renders ranked table with digests and relay delay", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "sim");
+    (app.tacsim.trade as unknown as { simulator: unknown }).simulator = {
+      isShipSim: true,
+      rigName: "Stickney Commercial Defense Rig",
+      hullName: "Phoenix",
+      maxPods: 2,
+      maxAiPerSide: 3,
+      relayDelayS: 222,
+      relaySummary: "Under way — ~222 IC s one-way light delay",
+      activeDrill: null,
+      matchState: "idle",
+      aiFill: 1,
+      myTeam: "",
+      myUnit: "line_tank",
+      slots: [],
+      tournaments: [
+        {
+          id: "gunnery",
+          title: "Belt Gunnery Qualification",
+          summary: "1v3 target drones",
+          mode: "skirmish",
+          playerUnit: "tacsim.unit.line_tank",
+          enemyCount: 3,
+          targetS: 180,
+          myBestScore: 10400,
+          myBestRank: 1,
+          leaderboard: [
+            {
+              rank: 1,
+              pilotName: "Ada",
+              hullName: "Phoenix",
+              shipClass: "Dray",
+              score: 10400,
+              elapsedMs: 68_000,
+              outcome: "win",
+              digest: "abcdef012345",
+              relayDelayS: 222,
+            },
+            {
+              rank: 2,
+              pilotName: "Bo",
+              hullName: "Vanguard",
+              shipClass: "Corvette",
+              score: 9600,
+              elapsedMs: 82_000,
+              outcome: "win",
+              digest: "998877665544",
+              relayDelayS: 0,
+            },
+          ],
+        },
+        {
+          id: "gauntlet",
+          title: "Scout Screen Skirmish",
+          summary: "1v2 live scouts",
+          mode: "skirmish",
+          playerUnit: "tacsim.unit.line_tank",
+          enemyCount: 2,
+          targetS: 240,
+          myBestScore: null,
+          myBestRank: null,
+          leaderboard: [],
+        },
+      ],
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+    // Default ALL LEADERS view shows overview chips
+    expect(r.container.textContent).toContain("GUNNERY: Ada (10400 pts)");
+    expect(r.container.textContent).toContain("GAUNTLET: open");
+
+    // Click GUNNERY filter tab -> displays full ranked table
+    await fireEvent.click(screen.getByRole("tab", { name: "GUNNERY" }));
+    expect(r.container.textContent).toContain("Belt Gunnery Qualification");
+    expect(r.container.textContent).toContain("PAR 03:00");
+    expect(r.container.textContent).toContain("abcdef012345");
+    expect(r.container.textContent).toContain("+222s");
+    expect(r.container.textContent).toContain("Vanguard (Corvette)");
+    expect(r.container.textContent).toContain("998877665544");
+    expect(r.container.textContent).toContain("LAN");
+
+    // Click GAUNTLET filter tab -> displays empty-state callout
+    await fireEvent.click(screen.getByRole("tab", { name: "GAUNTLET" }));
+    expect(r.container.textContent).toContain("No verified runs posted yet");
+    r.unmount();
+  });
 });

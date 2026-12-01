@@ -183,6 +183,7 @@ impl CarrierHooks for TacsimCarrierHooks {
         crate::field::crew::hand_over(ctx, hull);
         let (docks, notice) = crate::port::voyage::arrival_lines(ctx.w, journey);
         crate::port::voyage::narrate_hull(ctx, hull, &docks);
+        crate::match_::ship_sim::notify_hull_arrived(ctx, hull, &docks);
         crate::port::passenger::voyage_event(ctx, hull, &docks);
         let notice = notice.replace("{hhmm}", &crate::port::voyage::utc_hhmm(ctx.w.now()));
         crate::port::voyage::tell_absent_tenant(ctx, hull, &notice);

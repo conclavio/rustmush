@@ -78,6 +78,14 @@
   let workOrderIdDraft = $state<string>("1");
   let debtIdDraft = $state<string>("1");
   let sailViaKirkwood = $state<boolean>(false);
+  let selectedSimTourDrill = $state<string>("all");
+
+  function formatTourClock(ms: number): string {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
 
   let lastAutoSailingPort = "";
 
@@ -3222,21 +3230,96 @@
           <button type="button" class="qchip" onclick={() => onCmd("SIM TOURNAMENT")}>Leaderboard</button>
         </div>
         {#if tourDrills.length > 0}
-          <div class="sim-roster" aria-label="async tournament leaderboard">
-            {#each tourDrills as d (d.id)}
-              {@const leader = d.leaderboard[0]}
-              <span class="slot-chip">
-                <strong>{d.id.toUpperCase()}</strong>:
-                {#if leader}
-                  {leader.pilotName} ({leader.score} pts)
+          {@const activeTourDrill = selectedSimTourDrill === "all" ? null : (tourDrills.find((d) => d.id === selectedSimTourDrill) ?? null)}
+          <div class="sim-tour-board" aria-label="async tournament leaderboard">
+            <div class="sim-tour-tabs" role="tablist" aria-label="tournament drill filter">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedSimTourDrill === "all"}
+                class="qchip"
+                class:active={selectedSimTourDrill === "all"}
+                onclick={() => (selectedSimTourDrill = "all")}
+              >
+                ALL LEADERS
+              </button>
+              {#each tourDrills as d (d.id)}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedSimTourDrill === d.id}
+                  class="qchip"
+                  class:active={selectedSimTourDrill === d.id}
+                  onclick={() => (selectedSimTourDrill = d.id)}
+                >
+                  {d.id.toUpperCase()}
+                </button>
+              {/each}
+            </div>
+            {#if activeTourDrill === null}
+              <div class="sim-roster">
+                {#each tourDrills as d (d.id)}
+                  {@const leader = d.leaderboard[0]}
+                  <button
+                    type="button"
+                    class="slot-chip tour-chip"
+                    onclick={() => (selectedSimTourDrill = d.id)}
+                  >
+                    <strong>{d.id.toUpperCase()}</strong>:
+                    {#if leader}
+                      {leader.pilotName} ({leader.score} pts)
+                    {:else}
+                      open
+                    {/if}
+                    {#if d.myBestScore !== null}
+                      · You #{d.myBestRank} ({d.myBestScore})
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            {:else}
+              <div class="sim-tour-detail">
+                <div class="sim-tour-head">
+                  <strong>{activeTourDrill.title}</strong>
+                  <span class="muted">
+                    PAR {formatTourClock(activeTourDrill.targetS * 1000)}
+                    {#if activeTourDrill.myBestScore !== null && activeTourDrill.myBestRank !== null}
+                      · <strong class="cr">Your PB #{activeTourDrill.myBestRank} ({activeTourDrill.myBestScore} pts)</strong>
+                    {/if}
+                  </span>
+                </div>
+                {#if activeTourDrill.leaderboard.length === 0}
+                  <p class="muted">No verified runs posted yet. Launch this drill above to post the first cryptographic digest.</p>
                 {:else}
-                  open
+                  <table class="sim-tour-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Pilot</th>
+                        <th>Vessel</th>
+                        <th>Score</th>
+                        <th>Time</th>
+                        <th>Digest</th>
+                        <th>Relay</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {#each activeTourDrill.leaderboard as row (`${activeTourDrill.id}-${row.rank}-${row.pilotName}`)}
+                        <tr>
+                          <td><strong>#{row.rank}</strong></td>
+                          <td>{row.pilotName}</td>
+                          <td>{row.hullName}{row.shipClass ? ` (${row.shipClass})` : ""}</td>
+                          <td class="cr"><strong>{row.score}</strong></td>
+                          <td>{formatTourClock(row.elapsedMs)}</td>
+                          <td class="mono">{row.digest}</td>
+                          <td class="muted">{row.relayDelayS > 0 ? `+${row.relayDelayS}s` : "LAN"}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
                 {/if}
-                {#if d.myBestScore !== null}
-                  · You #{d.myBestRank} ({d.myBestScore})
-                {/if}
-              </span>
-            {/each}
+              </div>
+            {/if}
           </div>
         {/if}
         {#if simSlots.length > 0}
@@ -4342,5 +4425,68 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
+  }
+
+  .sim-tour-board {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-left: 3px solid #fbbf24;
+    border-radius: 6px;
+    background: rgba(12, 20, 32, 0.85);
+  }
+
+  .sim-tour-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .sim-tour-tabs .qchip.active {
+    background: rgba(217, 119, 6, 0.35);
+    border-color: #fbbf24;
+    color: #fef3c7;
+  }
+
+  .tour-chip {
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .sim-tour-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 0.3rem;
+    font-size: 0.78rem;
+  }
+
+  .sim-tour-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.74rem;
+  }
+
+  .sim-tour-table th,
+  .sim-tour-table td {
+    text-align: left;
+    padding: 0.2rem 0.35rem;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  }
+
+  .sim-tour-table th {
+    color: var(--fg-muted);
+    font-weight: 700;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+  }
+
+  .sim-tour-table .mono {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
   }
 </style>

@@ -291,12 +291,41 @@ struct SimulatorSlotInfo {
 }
 
 #[derive(Clone, Debug, Default)]
+struct SimulatorTournamentRowInfo {
+    rank: u64,
+    pilot_name: String,
+    hull_name: String,
+    score: u64,
+    elapsed_ms: i64,
+    digest: String,
+    relay_delay_s: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct SimulatorTournamentDrillInfo {
+    id: String,
+    title: String,
+    target_s: u64,
+    my_best_score: Option<u64>,
+    my_best_rank: Option<u64>,
+    leaderboard: Vec<SimulatorTournamentRowInfo>,
+}
+
+#[derive(Clone, Debug, Default)]
 struct SimulatorState {
+    is_ship_sim: bool,
+    rig_name: Option<String>,
+    hull_name: Option<String>,
+    max_pods: u64,
+    max_ai_per_side: u64,
+    relay_delay_s: u64,
+    relay_summary: Option<String>,
     arena: String,
     match_state: String,
     my_team: Option<String>,
     my_unit: Option<String>,
     slots: Vec<SimulatorSlotInfo>,
+    tournaments: Vec<SimulatorTournamentDrillInfo>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -422,11 +451,16 @@ const NPC_TOPICS: [(&str, &str); 5] = [
     ),
 ];
 
-const SIM_LOADOUTS: [(&str, &str); 4] = [
+const SIM_LOADOUTS: [(&str, &str); 9] = [
+    ("Drill: Gunnery (1v3)", "SIM DRILL gunnery"),
+    ("Drill: Gauntlet (1v2)", "SIM DRILL gauntlet"),
+    ("Drill: Hold Ford (2v2)", "SIM DRILL ford_hold"),
+    ("Drill: Biped Duel (1v1)", "SIM DRILL biped_duel"),
+    ("Async Tournament Board", "SIM TOURNAMENT"),
     ("Join Red Team", "SIM TEAM red"),
     ("Join Blue Team", "SIM TEAM blue"),
-    ("Free Range Proving Ground", "SIM RANGE 1"),
-    ("Start Match", "SIM START"),
+    ("Target Range (3 Targets)", "SIM RANGE 3"),
+    ("Jack In & Start Match", "SIM START"),
 ];
 
 const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
@@ -567,7 +601,8 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids
+    trade_subtab: usize,    // 0 = Buy Asks, 1 = Sell Bids
+    sim_tour_filter: usize, // 0 = ALL leaders, 1..=N = specific drill index
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
@@ -680,6 +715,7 @@ impl PortWalkState {
             trade_asked_at: None,
             drawer: None,
             trade_subtab: 0,
+            sim_tour_filter: 0,
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
@@ -2948,7 +2984,88 @@ impl PortWalkState {
                         });
                     }
                 }
+                let mut tournaments = Vec::new();
+                if let Some(t_arr) = sim_obj.get("tournaments").and_then(Value::as_array) {
+                    for t in t_arr.iter().take(8) {
+                        let mut leaderboard = Vec::new();
+                        if let Some(l_arr) = t.get("leaderboard").and_then(Value::as_array) {
+                            for (idx, row) in l_arr.iter().take(10).enumerate() {
+                                leaderboard.push(SimulatorTournamentRowInfo {
+                                    rank: row
+                                        .get("rank")
+                                        .and_then(Value::as_u64)
+                                        .unwrap_or((idx + 1) as u64),
+                                    pilot_name: row
+                                        .get("pilot_name")
+                                        .and_then(Value::as_str)
+                                        .map(sanitize)
+                                        .unwrap_or_default(),
+                                    hull_name: row
+                                        .get("hull_name")
+                                        .and_then(Value::as_str)
+                                        .map(sanitize)
+                                        .unwrap_or_default(),
+                                    score: row.get("score").and_then(Value::as_u64).unwrap_or(0),
+                                    elapsed_ms: row
+                                        .get("elapsed_ms")
+                                        .and_then(Value::as_i64)
+                                        .unwrap_or(0),
+                                    digest: row
+                                        .get("digest")
+                                        .and_then(Value::as_str)
+                                        .map(sanitize)
+                                        .unwrap_or_default(),
+                                    relay_delay_s: row
+                                        .get("relay_delay_s")
+                                        .and_then(Value::as_u64)
+                                        .unwrap_or(0),
+                                });
+                            }
+                        }
+                        tournaments.push(SimulatorTournamentDrillInfo {
+                            id: t
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .map(sanitize)
+                                .unwrap_or_default(),
+                            title: t
+                                .get("title")
+                                .and_then(Value::as_str)
+                                .map(sanitize)
+                                .unwrap_or_default(),
+                            target_s: t.get("target_s").and_then(Value::as_u64).unwrap_or(180),
+                            my_best_score: t.get("my_best_score").and_then(Value::as_u64),
+                            my_best_rank: t.get("my_best_rank").and_then(Value::as_u64),
+                            leaderboard,
+                        });
+                    }
+                }
                 self.simulator = Some(SimulatorState {
+                    is_ship_sim: sim_obj
+                        .get("is_ship_sim")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                    rig_name: sim_obj
+                        .get("rig_name")
+                        .and_then(Value::as_str)
+                        .map(sanitize),
+                    hull_name: sim_obj
+                        .get("hull_name")
+                        .and_then(Value::as_str)
+                        .map(sanitize),
+                    max_pods: sim_obj.get("max_pods").and_then(Value::as_u64).unwrap_or(2),
+                    max_ai_per_side: sim_obj
+                        .get("max_ai_per_side")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(6),
+                    relay_delay_s: sim_obj
+                        .get("relay_delay_s")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    relay_summary: sim_obj
+                        .get("relay_summary")
+                        .and_then(Value::as_str)
+                        .map(sanitize),
                     arena: sim_obj
                         .get("arena")
                         .and_then(Value::as_str)
@@ -2962,6 +3079,7 @@ impl PortWalkState {
                     my_team: sim_obj.get("my_team").and_then(Value::as_str).map(sanitize),
                     my_unit: sim_obj.get("my_unit").and_then(Value::as_str).map(sanitize),
                     slots,
+                    tournaments,
                 });
             }
         }
@@ -5188,11 +5306,25 @@ impl PortWalkState {
                 Key::Down | Key::Char('j') => {
                     self.cursor_row = (self.cursor_row + 1).min(SIM_LOADOUTS.len() - 1);
                 }
+                Key::Left | Key::Char('[' | 'h') => {
+                    let count = self.simulator.as_ref().map_or(0, |s| s.tournaments.len());
+                    if count > 0 {
+                        let span = count + 1;
+                        self.sim_tour_filter = (self.sim_tour_filter + span - 1) % span;
+                    }
+                }
+                Key::Right | Key::Char(']' | 'l' | 'f') => {
+                    let count = self.simulator.as_ref().map_or(0, |s| s.tournaments.len());
+                    if count > 0 {
+                        let span = count + 1;
+                        self.sim_tour_filter = (self.sim_tour_filter + 1) % span;
+                    }
+                }
                 Key::Enter => {
                     if let Some(&(label, cmd)) = SIM_LOADOUTS.get(self.cursor_row) {
                         out.commands.push(cmd.to_string());
                         self.push_drawer_log(format!("[SIM] {label} ({cmd})"));
-                        if cmd == "SIM START" {
+                        if cmd == "SIM START" || cmd.starts_with("SIM DRILL ") {
                             // Close drawer proactively so entering cockpit never traps keys (`SSH-C-04`).
                             self.close_drawer();
                         }
@@ -6080,6 +6212,18 @@ impl PortWalkState {
                             action: InteractAction::Command("+tv/bay out"),
                         });
                     }
+                }
+                "engineering" => {
+                    self.interactables.insert(
+                        0,
+                        InteractableTarget {
+                            label: "Onboard Combat Simulator Bay (SIM)".to_string(),
+                            x_m: rcx,
+                            y_m: rmax_y - 1.4,
+                            floor: rfloor,
+                            action: InteractAction::OpenDrawer(PortDrawerKind::Sim),
+                        },
+                    );
                 }
                 _ => {}
             }
@@ -7484,21 +7628,122 @@ impl PortWalkState {
             }
             PortDrawerKind::Sim => {
                 let sim_hdr = if let Some(ref sim) = self.simulator {
-                    let team = sim.my_team.as_deref().unwrap_or("none");
-                    let unit = sim.my_unit.as_deref().unwrap_or("-");
-                    format!(
-                        "Sim [{} / {}] team:{team} unit:{unit} ({} slots)",
-                        sim.arena,
-                        sim.match_state,
-                        sim.slots.len()
-                    )
+                    if sim.is_ship_sim {
+                        let rig = sim.rig_name.as_deref().unwrap_or("Engineering Sim Rig");
+                        let hull = sim.hull_name.as_deref().unwrap_or("Hull");
+                        let lag = if sim.relay_delay_s > 0 {
+                            format!("~{}s lag · async", sim.relay_delay_s)
+                        } else {
+                            "0s LAN".to_string()
+                        };
+                        format!(
+                            "{rig} — {hull} ({} pods · {}v{} AI · {lag})",
+                            sim.max_pods, sim.max_ai_per_side, sim.max_ai_per_side
+                        )
+                    } else {
+                        let team = sim.my_team.as_deref().unwrap_or("none");
+                        let unit = sim.my_unit.as_deref().unwrap_or("-");
+                        format!(
+                            "Sim [{} / {}] team:{team} unit:{unit} ({} slots)",
+                            sim.arena,
+                            sim.match_state,
+                            sim.slots.len()
+                        )
+                    }
                 } else {
-                    "Simulator Pod Bay — select slot and press Enter:".to_string()
+                    "Simulator Pod Bay — select drill or match action and press Enter:".to_string()
                 };
                 lines.push(Line::from(Span::styled(
                     truncate_str(&sim_hdr, inner_w),
-                    Style::default().fg(Color::Cyan),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
                 )));
+                if let Some(ref sim) = self.simulator
+                    && sim.is_ship_sim
+                    && let Some(ref relay) = sim.relay_summary
+                    && !relay.is_empty()
+                {
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(relay, inner_w),
+                        Style::default().fg(Color::DarkGray),
+                    )));
+                }
+                if let Some(ref sim) = self.simulator
+                    && !sim.tournaments.is_empty()
+                {
+                    let filter = self.sim_tour_filter.min(sim.tournaments.len());
+                    if filter == 0 {
+                        let mut chips: Vec<String> = Vec::new();
+                        for d in &sim.tournaments {
+                            let tag = d.id.to_ascii_uppercase();
+                            let chip = if let Some(top) = d.leaderboard.first() {
+                                format!("{tag}:{} {}", top.pilot_name, top.score)
+                            } else {
+                                format!("{tag}:open")
+                            };
+                            chips.push(chip);
+                        }
+                        lines.push(Line::from(Span::styled(
+                            truncate_str(
+                                &format!("Async [ALL | h/l filter]: {}", chips.join(" | ")),
+                                inner_w,
+                            ),
+                            Style::default().fg(Color::Yellow),
+                        )));
+                    } else if let Some(drill) = sim.tournaments.get(filter - 1) {
+                        let pb = match (drill.my_best_rank, drill.my_best_score) {
+                            (Some(r), Some(s)) => format!(" · PB #{r} ({s})"),
+                            _ => String::new(),
+                        };
+                        lines.push(Line::from(Span::styled(
+                            truncate_str(
+                                &format!(
+                                    "Async [{} | h/l filter] PAR {:02}:{:02}{pb}",
+                                    drill.title,
+                                    drill.target_s / 60,
+                                    drill.target_s % 60
+                                ),
+                                inner_w,
+                            ),
+                            Style::default()
+                                .fg(Color::Yellow)
+                                .add_modifier(Modifier::BOLD),
+                        )));
+                        if drill.leaderboard.is_empty() {
+                            lines.push(Line::from(Span::styled(
+                                truncate_str(
+                                    "  No verified runs yet — launch drill below!",
+                                    inner_w,
+                                ),
+                                Style::default().fg(Color::DarkGray),
+                            )));
+                        } else {
+                            for row in drill.leaderboard.iter().take(3) {
+                                let secs = (row.elapsed_ms / 1_000).max(0);
+                                let lag = if row.relay_delay_s > 0 {
+                                    format!("+{}s", row.relay_delay_s)
+                                } else {
+                                    "LAN".to_string()
+                                };
+                                let entry = format!(
+                                    "  #{} {} ({}) {}pts {:02}:{:02} [{} {lag}]",
+                                    row.rank,
+                                    row.pilot_name,
+                                    row.hull_name,
+                                    row.score,
+                                    secs / 60,
+                                    secs % 60,
+                                    row.digest
+                                );
+                                lines.push(Line::from(Span::styled(
+                                    truncate_str(&entry, inner_w),
+                                    Style::default().fg(Color::Gray),
+                                )));
+                            }
+                        }
+                    }
+                }
                 if let Some(ref sim) = self.simulator
                     && !sim.slots.is_empty()
                 {
@@ -14892,5 +15137,78 @@ mod tests {
         );
         let out_s7 = st.handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out_s7.commands, vec!["+tv/1 recover go"]);
+    }
+
+    #[test]
+    fn wave197_sim_drawer_parses_ship_sim_tournaments_cycles_filter_and_launches_drill() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "enabled": true,
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": true,
+                    "rig_name": "Stickney Commercial Defense Rig",
+                    "hull_name": "Phoenix",
+                    "max_pods": 2,
+                    "max_ai_per_side": 3,
+                    "relay_delay_s": 222,
+                    "relay_summary": "Under way — ~222 IC s light delay",
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [
+                        {
+                            "id": "gunnery",
+                            "title": "Belt Gunnery Qualification",
+                            "target_s": 180,
+                            "my_best_score": 10400,
+                            "my_best_rank": 1,
+                            "leaderboard": [
+                                {
+                                    "rank": 1,
+                                    "pilot_name": "Ada",
+                                    "hull_name": "Phoenix",
+                                    "score": 10400,
+                                    "elapsed_ms": 68000,
+                                    "digest": "abcdef012345",
+                                    "relay_delay_s": 222
+                                }
+                            ]
+                        },
+                        {
+                            "id": "gauntlet",
+                            "title": "Scout Screen Skirmish",
+                            "target_s": 240,
+                            "leaderboard": []
+                        }
+                    ]
+                }
+            }),
+            now,
+        );
+
+        let sim = st.simulator.as_ref().expect("simulator decoded");
+        assert!(sim.is_ship_sim);
+        assert_eq!(sim.relay_delay_s, 222);
+        assert_eq!(sim.tournaments.len(), 2);
+        assert_eq!(sim.tournaments[0].leaderboard[0].pilot_name, "Ada");
+
+        // Open Sim drawer, cycle filter to Gunnery (`l`), verify filter wraps, then Enter launches drill & closes drawer.
+        let mut queries = Vec::new();
+        st.open_drawer(PortDrawerKind::Sim, &[], &mut queries, now);
+        assert_eq!(st.drawer, Some(PortDrawerKind::Sim));
+        assert_eq!(st.sim_tour_filter, 0);
+
+        st.handle_key(Key::Char('l'), false, false, &[], now);
+        assert_eq!(st.sim_tour_filter, 1);
+
+        let out = st.handle_key(Key::Enter, false, false, &[], now);
+        assert_eq!(out.commands, vec!["SIM DRILL gunnery"]);
+        assert_eq!(
+            st.drawer, None,
+            "Launching a sim drill must auto-close the drawer"
+        );
     }
 }
