@@ -2198,20 +2198,24 @@ namespace TacSim.World
                 {
                     actorGo.transform.position = targetPos;
                     float npcLookYaw = 0f;
+                    float npcLookPitch = 0f;
+                    bool isSpeaking = _actorBillboards.TryGetValue(kv.Key, out var speechBb) && speechBb != null && speechBb.IsSpeechActive;
                     if (PlayerTransform != null)
                     {
-                        Vector3 toPlayer = PlayerTransform.position - targetPos;
-                        toPlayer.y = 0f;
-                        if (toPlayer.sqrMagnitude > 0.16f && toPlayer.sqrMagnitude < 56.25f) // within 7.5m
-                        {
-                            float bearing = Mathf.Atan2(toPlayer.x, toPlayer.z) * Mathf.Rad2Deg;
-                            float actorYaw = actorGo.transform.eulerAngles.y;
-                            float rel = Mathf.DeltaAngle(actorYaw, bearing);
-                            if (Mathf.Abs(rel) < 80f)
-                                npcLookYaw = Mathf.Clamp(rel * 0.55f, -26f, 26f);
-                        }
+                        float curYaw = actorGo.transform.eulerAngles.y;
+                        CharacterVisualSpawner.ComputeConversationalAttention(
+                            curYaw,
+                            targetPos,
+                            PlayerTransform.position,
+                            isSpeaking,
+                            dt,
+                            out float nextBodyYaw,
+                            out npcLookYaw,
+                            out npcLookPitch);
+                        if (Mathf.Abs(Mathf.DeltaAngle(curYaw, nextBodyYaw)) > 0.05f)
+                            actorGo.transform.rotation = Quaternion.Euler(0f, nextBodyYaw, 0f);
                     }
-                    spawner?.UpdateLocomotion(0f, false, false, dt, 0f, 0f, npcLookYaw);
+                    spawner?.UpdateLocomotion(0f, false, false, dt, 0f, 0f, npcLookYaw, 0f, npcLookPitch);
                 }
             }
 
@@ -2608,6 +2612,8 @@ namespace TacSim.World
             if (!string.IsNullOrEmpty(actorId) && _actorBillboards.TryGetValue(actorId, out var bb) && bb != null)
             {
                 bb.ShowSpeech(safeText);
+                if (_actorSpawners.TryGetValue(actorId, out var sp) && sp != null)
+                    sp.TriggerEmote(CharacterEmoteKind.Talk, 3.2f);
                 return;
             }
             if (!string.IsNullOrWhiteSpace(actorName))
@@ -2619,6 +2625,8 @@ namespace TacSim.World
                     {
                         if (_actorBillboards.TryGetValue(kv.Key, out var b2) && b2 != null)
                             b2.ShowSpeech(safeText);
+                        if (_actorSpawners.TryGetValue(kv.Key, out var sp2) && sp2 != null)
+                            sp2.TriggerEmote(CharacterEmoteKind.Talk, 3.2f);
                         break;
                     }
                 }

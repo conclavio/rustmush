@@ -207,6 +207,8 @@ namespace TacSim.Core
             Player.VisualSpawner.OnFootstepStrike += HandlePlayerFootstepStrike;
             if (StationWorld != null && Player != null)
                 StationWorld.PlayerTransform = Player.transform;
+            if (ShipInterior != null && Player != null)
+                ShipInterior.PlayerTransform = Player.transform;
 
             if (CameraRig.ControlledCamera == null)
                 CameraRig.ControlledCamera = CameraRig.GetComponentInChildren<Camera>() ?? Camera.main;

@@ -577,6 +577,63 @@ export function applyFluidLocomotionPose(rig: ArticulatedSuitRig, st: FluidLocom
   rig.rightElbow.rotation.set(-(elbowBase + Math.max(0, armLag) * elbowSwing) * eKeep - 0.07 * idleRelax + emoteRightElbowX, 0, 0);
 }
 
+/**
+ * Wave 211: Pure conversational attention & body-turn solver shared across station NPCs
+ * and ship crewmates. Within 4.2m (or while speaking within 7.5m) the actor smoothly pivots
+ * their body stance toward the listener; at silent mid-range (4.2m..7.5m) they glance with
+ * their head only without breaking their counter posture.
+ */
+export function computeConversationalActorAttention(
+  currentYawRad: number,
+  actorPos: { x: number; y: number; z: number },
+  listenerPos: { x: number; y: number; z: number },
+  isSpeaking: boolean,
+  dt: number,
+): { nextBodyYawRad: number; headLookYawRad: number; headLookPitchRad: number } {
+  const dx = listenerPos.x - actorPos.x;
+  const dy = listenerPos.y - actorPos.y;
+  const dz = listenerPos.z - actorPos.z;
+  const flatSq = dx * dx + dz * dz;
+  if (flatSq <= 0.1225 || flatSq >= 56.25) {
+    return { nextBodyYawRad: currentYawRad, headLookYawRad: 0, headLookPitchRad: 0 };
+  }
+  const flatDist = Math.sqrt(flatSq);
+  const bearing = Math.atan2(dx, dz);
+  const wrapRad = (a: number): number => {
+    let r = a % (Math.PI * 2);
+    if (r > Math.PI) r -= Math.PI * 2;
+    if (r < -Math.PI) r += Math.PI * 2;
+    return r;
+  };
+  const rel = wrapRad(bearing - currentYawRad);
+  const safeDt = Math.max(0.001, dt);
+
+  if (isSpeaking || flatDist <= 4.2) {
+    const maxStep = ((isSpeaking ? 135 : 68) * Math.PI) / 180 * safeDt;
+    const step = Math.max(-maxStep, Math.min(maxStep, rel));
+    const nextBodyYawRad = wrapRad(currentYawRad + step);
+    const residual = wrapRad(bearing - nextBodyYawRad);
+    const headLookYawRad = Math.max(-0.52, Math.min(0.52, residual * 0.72));
+    const headLookPitchRad = Math.max(
+      -0.24,
+      Math.min(0.24, -Math.atan2(dy, Math.max(0.8, flatDist)) * 0.55),
+    );
+    return { nextBodyYawRad, headLookYawRad, headLookPitchRad };
+  }
+
+  if (Math.abs(rel) < 1.43) {
+    return {
+      nextBodyYawRad: currentYawRad,
+      headLookYawRad: Math.max(-0.45, Math.min(0.45, rel * 0.55)),
+      headLookPitchRad: Math.max(
+        -0.21,
+        Math.min(0.21, -Math.atan2(dy, Math.max(0.8, flatDist)) * 0.45),
+      ),
+    };
+  }
+  return { nextBodyYawRad: currentYawRad, headLookYawRad: 0, headLookPitchRad: 0 };
+}
+
 interface SpawnedActorRecord {
   id: string;
   name: string;
@@ -589,6 +646,12 @@ interface SpawnedActorRecord {
   idlePhase: number;
   locoBlend: number;
   turnRateRadPerSec: number;
+  idleFidget: AvatarIdleFidgetKind;
+  idleFidgetCooldown: number;
+  idleFidgetElapsed: number;
+  idleFidgetDuration: number;
+  idleFidgetBlend: number;
+  nextIdleFidgetIdx: number;
   billboardSprite: THREE.Sprite;
   billboardTex: THREE.CanvasTexture;
   billboardCanvas: HTMLCanvasElement;
@@ -1867,6 +1930,11 @@ export class TacsimStage3D {
       if (this.isAboardShip) this.shipInteractables.push(actorWi);
       else this.interactables.push(actorWi);
 
+      let actorSeed = 2166136261;
+      const seedStr = `${act.id}:${act.name}`;
+      for (let ci = 0; ci < seedStr.length; ci++) {
+        actorSeed = Math.imul(actorSeed ^ seedStr.charCodeAt(ci), 16777619) >>> 0;
+      }
       const rec: SpawnedActorRecord = {
         id: act.id,
         name: act.name,
@@ -1876,9 +1944,15 @@ export class TacsimStage3D {
         rig: suit,
         targetPos: spot.clone(),
         walkPhase: 0,
-        idlePhase: (act.id.length * 1.37) % (Math.PI * 2),
+        idlePhase: (actorSeed % 628) * 0.01,
         locoBlend: 0,
         turnRateRadPerSec: 0,
+        idleFidget: "none",
+        idleFidgetCooldown: 2.2 + (actorSeed % 35) * 0.14,
+        idleFidgetElapsed: 0,
+        idleFidgetDuration: 0,
+        idleFidgetBlend: 0,
+        nextIdleFidgetIdx: actorSeed % 3,
         billboardSprite: sprite,
         billboardTex: tex,
         billboardCanvas: canvas,
@@ -4198,21 +4272,58 @@ export class TacsimStage3D {
       }
       rec.turnRateRadPerSec +=
         (Math.max(-5, Math.min(5, rawTurnRate)) - rec.turnRateRadPerSec) * (1 - Math.exp(-10 * safeDt));
-      // Wave 198: Stationary NPCs glance naturally toward nearby players and gesture while speaking
-      let actorHeadLookRad = 0;
-      const dxP = this.playerGroup.position.x - cur.x;
-      const dzP = this.playerGroup.position.z - cur.z;
-      const distSqP = dxP * dxP + dzP * dzP;
-      if (dist <= 0.05 && distSqP > 0.16 && distSqP < 56.25) {
-        const bearing = Math.atan2(dxP, dzP);
-        let rel = (bearing - rec.group.rotation.y) % (Math.PI * 2);
-        if (rel > Math.PI) rel -= Math.PI * 2;
-        if (rel < -Math.PI) rel += Math.PI * 2;
-        if (Math.abs(rel) < 1.35) {
-          actorHeadLookRad = Math.max(-0.45, Math.min(0.45, rel * 0.55));
-        }
-      }
+      // Wave 198 + 211: Conversational turn-toward-speaker, head attention yaw/pitch & staggered living idle fidgets
       const speaking = rec.speechExpiresAt > nowWallMs;
+      let actorHeadLookRad = 0;
+      let actorHeadPitchRad = 0;
+      if (dist <= 0.05) {
+        const attn = computeConversationalActorAttention(
+          rec.group.rotation.y,
+          cur,
+          this.playerGroup.position,
+          speaking,
+          safeDt,
+        );
+        rec.group.rotation.y = attn.nextBodyYawRad;
+        actorHeadLookRad = attn.headLookYawRad;
+        actorHeadPitchRad = attn.headLookPitchRad;
+      }
+
+      const canFidget = dist <= 0.05 && rec.locoBlend < 0.08 && !speaking;
+      if (canFidget) {
+        if (rec.idleFidget === "none") {
+          rec.idleFidgetCooldown -= safeDt;
+          if (rec.idleFidgetCooldown <= 0) {
+            const cycle: readonly AvatarIdleFidgetKind[] = ["scan", "wrist_slate", "weight_shift"];
+            rec.idleFidget = cycle[rec.nextIdleFidgetIdx % cycle.length] ?? "scan";
+            rec.nextIdleFidgetIdx = (rec.nextIdleFidgetIdx + 1) % cycle.length;
+            rec.idleFidgetElapsed = 0;
+            rec.idleFidgetDuration = rec.idleFidget === "wrist_slate" ? 2.5 : 2.9;
+            rec.idleFidgetCooldown = 5.4;
+          }
+        } else {
+          rec.idleFidgetElapsed += safeDt;
+          if (rec.idleFidgetElapsed >= rec.idleFidgetDuration) {
+            rec.idleFidget = "none";
+            rec.idleFidgetElapsed = 0;
+            rec.idleFidgetDuration = 0;
+          }
+        }
+      } else {
+        rec.idleFidget = "none";
+        rec.idleFidgetElapsed = 0;
+        rec.idleFidgetDuration = 0;
+      }
+      const targetFidgetBlend =
+        rec.idleFidget !== "none" && rec.idleFidgetDuration > 0.01
+          ? Math.min(
+              1,
+              Math.min(rec.idleFidgetElapsed / 0.4, (rec.idleFidgetDuration - rec.idleFidgetElapsed) / 0.45),
+            )
+          : 0;
+      rec.idleFidgetBlend +=
+        (Math.max(0, targetFidgetBlend) - rec.idleFidgetBlend) * Math.min(1, safeDt * 7);
+
       applyFluidLocomotionPose(rec.rig, {
         walkPhase: rec.walkPhase,
         idlePhase: rec.idlePhase,
@@ -4221,9 +4332,13 @@ export class TacsimStage3D {
         turnRateRadPerSec: rec.turnRateRadPerSec,
         forwardAccelMps2: 0,
         headLookYawRad: actorHeadLookRad,
+        headLookPitchRad: actorHeadPitchRad,
         emote: speaking ? "talk" : "none",
         emoteBlend: speaking ? 0.85 : 0,
         emotePhase: rec.idlePhase * 1.4,
+        idleFidget: rec.idleFidget,
+        idleFidgetBlend: rec.idleFidgetBlend,
+        idleFidgetPhase: rec.idleFidgetElapsed,
       });
 
       // Keep actor interactable position synced with live avatar movement
