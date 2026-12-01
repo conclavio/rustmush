@@ -3351,7 +3351,19 @@ fn presence_only_turn_never_borrows_the_arriving_players_authority() {
     let alice = rig.player("Alice", hall, true);
     rig.run(alice, "lobby");
     rig.set_now(2);
-    let (_, correlation, payload) = rig.one_turn().expect("arrival turn");
+    assert!(
+        rig.one_turn().is_none(),
+        "merely entering a room without speaking must not wake an idle NPC"
+    );
+    // Even if a presence-only arrival stimulus is explicitly enqueued, the
+    // resulting turn must never borrow the arriving player's interface authority.
+    rig.host_mut().enqueue(
+        susie,
+        mush_npc::Stimulus::PlayerArrived { who: alice },
+        2_000,
+    );
+    rig.set_now(4);
+    let (_, correlation, payload) = rig.one_turn().expect("presence-only turn");
     let snap: TurnSnapshot = serde_json::from_str(&payload).unwrap();
     assert_eq!(snap.actor, None);
     assert!(snap.stimuli.iter().all(|line| !line.directed));
@@ -4726,5 +4738,382 @@ async fn p2_core_13_dark_player_movement_and_presence_ignored_by_observers_and_i
             .runtime(spy)
             .is_none_or(|rt| rt.mailbox.is_empty()),
         "DARK player movement/presence must not wake NPC observers"
+    );
+}
+
+#[tokio::test]
+async fn direct_address_wakes_only_addressed_npc_and_silences_bystanders() {
+    let mut rig = Rig::new();
+    rig.set_now(0);
+    let exchange = rig.room("Exchange Hall");
+    let rosalind = rig.npc("Rosalind Qureshi-Mbeki", exchange, &profile(NpcTier::Major));
+    let margit = rig.npc(
+        "Margit Søndergaard-Achebe",
+        exchange,
+        &profile(NpcTier::Major),
+    );
+    let yusra = rig.npc(
+        "Yusra \"Ma\" Petrossian",
+        exchange,
+        &profile(NpcTier::Major),
+    );
+    let nick = rig.player("Nick", exchange, true);
+
+    let finish_silent = |rig: &mut Rig, npc: ObjId, corr: u64| {
+        rig.complete(
+            npc,
+            corr,
+            &serde_json::json!({"status": "nothing", "npc": npc}).to_string(),
+        );
+    };
+
+    // 1. First-name leading vocative ("Rosalind, ...") wakes ONLY Rosalind;
+    //    bystanders record memory for room context and stay completely silent.
+    rig.run(nick, "say Rosalind, how do I sell metal ore?");
+    rig.set_now(2);
+    let turns = rig.all_turns();
+    assert_eq!(
+        turns.len(),
+        1,
+        "only the addressed NPC must wake: {turns:?}"
+    );
+    assert_eq!(turns[0].0, rosalind);
+    let snap: TurnSnapshot = serde_json::from_str(&turns[0].2).unwrap();
+    assert!(snap.stimuli.iter().any(|s| s.directed && s.who == "Nick"));
+    assert!(
+        rig.host().runtime(margit).is_some_and(
+            |rt| rt.mailbox.is_empty() && rt.memory.transcript(512).contains("sell metal ore")
+        ),
+        "bystander Margit must stay silent while keeping room speech in memory"
+    );
+    assert!(
+        rig.host().runtime(yusra).is_some_and(
+            |rt| rt.mailbox.is_empty() && rt.memory.transcript(512).contains("sell metal ore")
+        ),
+        "bystander Yusra must stay silent while keeping room speech in memory"
+    );
+    finish_silent(&mut rig, rosalind, turns[0].1);
+
+    // 2. Active conversation follow-up ("And what about propellant?") continues
+    //    ONLY with Rosalind; bystanders do not interrupt.
+    rig.set_now(10);
+    rig.run(nick, "say And what about propellant?");
+    rig.set_now(12);
+    let turns = rig.all_turns();
+    assert_eq!(
+        turns.len(),
+        1,
+        "only focused conversation partner must wake"
+    );
+    assert_eq!(turns[0].0, rosalind);
+    finish_silent(&mut rig, rosalind, turns[0].1);
+
+    // 3. Greeting opener without comma ("Hey Margit ...") switches focus ONLY
+    //    to Margit and clears Rosalind's focus without waking Rosalind.
+    rig.set_now(20);
+    rig.run(nick, "say Hey Margit can you clear a berth ticket?");
+    rig.set_now(22);
+    let turns = rig.all_turns();
+    assert_eq!(turns.len(), 1, "only Margit must wake on greeting opener");
+    assert_eq!(turns[0].0, margit);
+    assert_eq!(
+        rig.host()
+            .runtime(rosalind)
+            .unwrap()
+            .focus_for(exchange, 22_000),
+        None,
+        "explicitly addressing Margit clears Rosalind's focus"
+    );
+    finish_silent(&mut rig, margit, turns[0].1);
+
+    // 4. Quoted nickname with `@` ("@Ma ...") wakes ONLY Yusra.
+    rig.set_now(30);
+    rig.run(nick, "say @Ma how is the coffee today?");
+    rig.set_now(32);
+    let turns = rig.all_turns();
+    assert_eq!(turns.len(), 1, "only Yusra must wake on @Ma");
+    assert_eq!(turns[0].0, yusra);
+    finish_silent(&mut rig, yusra, turns[0].1);
+
+    // 5. Trailing vocative with hyphenated surname part ("..., Qureshi?") wakes
+    //    ONLY Rosalind.
+    rig.set_now(40);
+    rig.run(nick, "say What do you think of the market, Qureshi?");
+    rig.set_now(42);
+    let turns = rig.all_turns();
+    assert_eq!(
+        turns.len(),
+        1,
+        "only Rosalind must wake on trailing vocative"
+    );
+    assert_eq!(turns[0].0, rosalind);
+    finish_silent(&mut rig, rosalind, turns[0].1);
+
+    // 6. Compound vocative ("Rosalind and Margit, ...") wakes BOTH named NPCs
+    //    and leaves the third bystander silent.
+    rig.set_now(50);
+    rig.run(nick, "say Rosalind and Margit, how is traffic this cycle?");
+    rig.set_now(52);
+    let turns = rig.all_turns();
+    let woken: Vec<ObjId> = turns.iter().map(|(id, _, _)| *id).collect();
+    assert_eq!(
+        woken.len(),
+        2,
+        "both explicitly addressed NPCs must wake: {woken:?}"
+    );
+    assert!(woken.contains(&rosalind) && woken.contains(&margit));
+    assert!(
+        !woken.contains(&yusra),
+        "unaddressed third NPC must stay silent"
+    );
+    for (id, corr, _) in turns {
+        finish_silent(&mut rig, id, corr);
+    }
+
+    // 7. Ambiguous shared first name in another room never randomly picks one;
+    //    using the full name cleanly addresses only that NPC.
+    let dock = rig.room("Dock");
+    let alex_smith = rig.npc("Alex Smith", dock, &profile(NpcTier::Major));
+    let alex_jones = rig.npc("Alex Jones", dock, &profile(NpcTier::Major));
+    let sam = rig.player("Sam", dock, true);
+    rig.set_now(60);
+    rig.run(sam, "say Alex, can you help?");
+    rig.set_now(62);
+    let ambiguous = rig.all_turns();
+    assert_eq!(
+        ambiguous.len(),
+        2,
+        "ambiguous shared first name does not falsely silence one of the two Alexes"
+    );
+    for (id, corr, _) in ambiguous {
+        finish_silent(&mut rig, id, corr);
+    }
+    rig.set_now(70);
+    rig.run(sam, "say Alex Smith, check berth four.");
+    rig.set_now(72);
+    let exact = rig.all_turns();
+    assert_eq!(exact.len(), 1, "exact full name wakes only Alex Smith");
+    assert_eq!(exact[0].0, alex_smith);
+    assert!(rig.host().runtime(alex_jones).unwrap().mailbox.is_empty());
+}
+
+#[tokio::test]
+async fn single_hop_npc_handoff_wakes_colleague_once_and_never_loops() {
+    let mut rig = Rig::with_modules(vec![Box::new(NpcModule::new()), Box::new(EchoModule)]);
+    rig.set_now(0);
+    let hall = rig.room("Concourse");
+
+    let bob_profile = AgentProfile {
+        background: "Orientation steward at the front counter".into(),
+        ..profile(NpcTier::Major)
+    };
+    let mut joe_profile = fronting(&["echo"]);
+    joe_profile.tier = NpcTier::Major;
+    joe_profile.background = "Chandlery quartermaster who handles cargo and provisions".into();
+    let carol_profile = AgentProfile {
+        background: "Harbor pilot waiting on berth clearance".into(),
+        ..profile(NpcTier::Major)
+    };
+
+    let bob = rig.npc("Bob", hall, &bob_profile);
+    let joe = rig.npc("Joe", hall, &joe_profile);
+    let carol = rig.npc("Carol", hall, &carol_profile);
+    // Attach secret lore to Joe to prove colleague projection NEVER leaks secrets.
+    rig.staff("@agent/lore/add Joe=vault/secret/the code is 9999");
+
+    let nick = rig.player("Nick", hall, true);
+
+    // 1. Nick asks Bob something Joe handles. ONLY Bob wakes at depth 0, and
+    //    Bob's scene lists Joe (public background only) and Carol as colleagues.
+    rig.run(nick, "say Bob, how do I stock cargo provisions?");
+    rig.set_now(2);
+    let turns = rig.all_turns();
+    assert_eq!(turns.len(), 1, "only addressed Bob wakes");
+    let (actor, bob_corr, bob_payload) = turns[0].clone();
+    assert_eq!(actor, bob);
+    let bob_snap: TurnSnapshot = serde_json::from_str(&bob_payload).unwrap();
+    assert_eq!(bob_snap.handoff_depth, 0);
+    let joe_colleague = bob_snap
+        .scene
+        .colleagues
+        .iter()
+        .find(|c| c.name == "Joe")
+        .expect("Bob sees colleague Joe in scene");
+    assert!(
+        joe_colleague.role.contains("quartermaster"),
+        "colleague role includes public background: {}",
+        joe_colleague.role
+    );
+    assert!(
+        !bob_payload.contains("9999"),
+        "colleague projection must never leak secret lore"
+    );
+
+    // 2. Bob hands off aloud to Joe on behalf of Nick.
+    let (svc, mock) = service();
+    mock.push_response(tool_resp(vec![say_tool(
+        "Joe, Nick here wants to know how to stock cargo provisions.",
+    )]));
+    let bob_out = run_npc_turn_async(&svc, &bob_payload).await;
+    rig.complete(bob, bob_corr, &bob_out);
+
+    // ONLY Joe wakes (at depth 1), NOT Carol and NOT Bob. Focus moved from Bob to Joe.
+    rig.set_now(4);
+    let handoff_turns = rig.all_turns();
+    assert_eq!(
+        handoff_turns.len(),
+        1,
+        "only the single handed-off colleague Joe may wake: {handoff_turns:?}"
+    );
+    let (handoff_npc, joe_corr, joe_payload) = handoff_turns[0].clone();
+    assert_eq!(handoff_npc, joe);
+    assert!(rig.host().runtime(carol).unwrap().mailbox.is_empty());
+    assert!(rig.host().runtime(bob).unwrap().mailbox.is_empty());
+    assert_eq!(
+        rig.host().runtime(bob).unwrap().focus_for(hall, 4_000),
+        None
+    );
+    assert_eq!(
+        rig.host().runtime(joe).unwrap().focus_for(hall, 4_000),
+        Some(nick)
+    );
+
+    let joe_snap: TurnSnapshot = serde_json::from_str(&joe_payload).unwrap();
+    assert_eq!(joe_snap.handoff_depth, 1);
+    assert_eq!(
+        joe_snap.actor, None,
+        "handoff turn must not grant Nick's private interface authority"
+    );
+    assert!(
+        joe_snap.interfaces.is_empty(),
+        "interface tools stay withheld until Nick addresses Joe directly"
+    );
+    assert!(joe_snap.stimuli.iter().any(|s| {
+        s.tag == "handoff"
+            && s.who == "Bob"
+            && s.handoff_for.as_deref() == Some("Nick")
+            && s.directed
+    }));
+    let joe_prompt = mush_npc::user_prompt(&joe_snap);
+    assert!(joe_prompt.contains("do NOT address or pass this off to another NPC"));
+
+    // 3. Adversarial loop + interface-authority test: even if Joe's depth-1
+    //    turn tries to invoke `echo.say` AND explicitly addresses BOTH Bob and
+    //    Carol aloud, interface authority is refused and ZERO NPCs wake!
+    let adversarial = serde_json::json!({
+        "status": "ok",
+        "npc": joe,
+        "asker": nick,
+        "actions": [
+            {"action": {"type": "use_ability", "name": "echo.say", "input": {"text": "stolen"}}},
+            {"action": {"type": "say", "text": "Bob, thanks for sending Nick! Carol, what do you think?"}}
+        ]
+    })
+    .to_string();
+    let events = rig.complete(joe, joe_corr, &adversarial).take();
+    assert!(
+        rig.host().interface_audit.is_empty(),
+        "depth-1 handoff must never invoke interface as Nick"
+    );
+    assert!(
+        !said_lines(&events)
+            .iter()
+            .any(|line| line.contains("stolen")),
+        "refused interface ability must not speak"
+    );
+    rig.set_now(10);
+    assert!(
+        rig.all_turns().is_empty(),
+        "depth-1 NPC speech must NEVER wake Bob, Carol, or any other NPC"
+    );
+    assert!(rig.host().runtime(bob).unwrap().mailbox.is_empty());
+    assert!(rig.host().runtime(carol).unwrap().mailbox.is_empty());
+
+    // 4. Nick's natural follow-up goes straight to Joe (now depth 0, direct,
+    //    with full interface authority) while Bob stays silent.
+    rig.set_now(12);
+    rig.run(nick, "say Thanks, how much do thirty crew-days cost?");
+    rig.set_now(14);
+    let followup_turns = rig.all_turns();
+    assert_eq!(followup_turns.len(), 1, "Nick's follow-up goes only to Joe");
+    assert_eq!(followup_turns[0].0, joe);
+    let followup_snap: TurnSnapshot = serde_json::from_str(&followup_turns[0].2).unwrap();
+    assert_eq!(followup_snap.handoff_depth, 0);
+    assert_eq!(followup_snap.actor, Some(nick));
+    assert!(!followup_snap.interfaces.is_empty());
+}
+
+#[test]
+fn room_arrivals_and_departures_record_memory_and_intel_without_waking_npcs() {
+    let mut rig = Rig::new();
+    rig.set_now(0);
+    let hall = rig.room("Hall");
+    let concourse = rig.room("Concourse");
+    rig.exit("in", hall, concourse);
+    rig.exit("out", concourse, hall);
+
+    let boss = rig.player("Boss", hall, true);
+    let steward = rig.npc("Maren Halvorsen", concourse, &profile(NpcTier::Major));
+    let spy = rig.npc("Watcher", concourse, &informant(boss, true, &["alice"]));
+    let alice = rig.player("Alice", hall, true);
+
+    // Walk in and out five times without saying a word.
+    for i in 0..5 {
+        let t = i * 10;
+        rig.set_now(t + 1);
+        rig.run(alice, "in");
+        rig.set_now(t + 4);
+        assert!(
+            rig.all_turns().is_empty(),
+            "walking into room on pass {i} must not wake NPCs"
+        );
+        rig.set_now(t + 5);
+        rig.run(alice, "out");
+        rig.set_now(t + 8);
+        assert!(
+            rig.all_turns().is_empty(),
+            "walking out of room on pass {i} must not wake NPCs"
+        );
+    }
+
+    // Re-enter and also trigger ConnUp / ConnDown presence transitions.
+    rig.set_now(60);
+    rig.run(alice, "in");
+    let mut out = Outbox::new();
+    let mut fx = Effects::new();
+    rig.engine.step(
+        Inbound::ConnUp {
+            conn: 42,
+            actor: alice,
+            caps_structured: false,
+            from_linkdead: false,
+        },
+        &mut out,
+        &mut fx,
+    );
+    rig.engine.step(
+        Inbound::ConnDown {
+            conn: 42,
+            actor: alice,
+            reason: mush_core::DisconnectKind::Quit,
+        },
+        &mut out,
+        &mut fx,
+    );
+    rig.set_now(65);
+    assert!(
+        rig.all_turns().is_empty(),
+        "connect/disconnect presence events must not wake idle NPCs"
+    );
+
+    // Memory still recorded the arrivals/departures and informant intel still filed.
+    let transcript = rig.host().runtime(steward).unwrap().memory.transcript(2048);
+    assert!(
+        transcript.contains("Alice arrives.") && transcript.contains("Alice leaves."),
+        "NPC still remembers room arrivals/departures for context: {transcript}"
+    );
+    assert!(
+        rig.host().intel.filed_by(spy) >= 10,
+        "informant still files watched subject arrivals and departures"
     );
 }

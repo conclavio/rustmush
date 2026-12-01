@@ -51,6 +51,20 @@ pub enum Stimulus {
         /// What they said.
         text: String,
     },
+    /// A single-hop referral from another enabled NPC in the same room on behalf
+    /// of a player (`handoff_depth = 1`). The recipient may answer `for_player`
+    /// directly, and is mechanically prevented from triggering any further NPC
+    /// handoff.
+    NpcHandoff {
+        /// The colleague NPC who handed the question off.
+        from_npc: ObjId,
+        /// The live player whose question is being referred.
+        for_player: ObjId,
+        /// What the colleague said aloud.
+        text: String,
+        /// The speech flavor.
+        kind: SpeechKind,
+    },
     /// A player entered the NPC's room.
     PlayerArrived {
         /// The arriver.
@@ -88,6 +102,7 @@ impl Stimulus {
             Stimulus::SpokenTo { by, .. }
             | Stimulus::HeardInRoom { by, .. }
             | Stimulus::StaffPoke { by, .. } => Some(*by),
+            Stimulus::NpcHandoff { for_player, .. } => Some(*for_player),
             Stimulus::PlayerArrived { who } | Stimulus::PlayerLeft { who } => Some(*who),
             Stimulus::AmbientTimer | Stimulus::GameEvent { .. } => None,
         }
@@ -100,6 +115,7 @@ impl Stimulus {
         match self {
             Stimulus::SpokenTo { .. } => "spoken to",
             Stimulus::HeardInRoom { .. } => "overheard",
+            Stimulus::NpcHandoff { .. } => "a colleague's referral",
             Stimulus::PlayerArrived { .. } => "an arrival",
             Stimulus::PlayerLeft { .. } => "a departure",
             Stimulus::AmbientTimer => "the ambient timer",
@@ -112,7 +128,10 @@ impl Stimulus {
     /// dropped as stale).
     #[must_use]
     pub fn is_direct(&self) -> bool {
-        matches!(self, Stimulus::SpokenTo { .. } | Stimulus::StaffPoke { .. })
+        matches!(
+            self,
+            Stimulus::SpokenTo { .. } | Stimulus::NpcHandoff { .. } | Stimulus::StaffPoke { .. }
+        )
     }
 
     /// Whether this stimulus is low value — safe to drop when it goes stale

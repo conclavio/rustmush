@@ -29,6 +29,10 @@ use crate::profile::AgentProfile;
 pub const MAX_TURN_SNAPSHOT_BYTES: usize = 1024 * 1024;
 /// Maximum other players represented in one scene snapshot.
 pub const MAX_SCENE_PRESENT: usize = 128;
+/// Maximum colleague NPCs represented in one scene snapshot.
+pub const MAX_SCENE_COLLEAGUES: usize = 32;
+/// Maximum bytes in one colleague NPC's public role summary.
+pub const MAX_COLLEAGUE_ROLE_BYTES: usize = 512;
 /// Maximum exits represented in one scene snapshot.
 pub const MAX_SCENE_EXITS: usize = 128;
 /// Maximum bytes in an object or room name copied into a snapshot.
@@ -64,6 +68,7 @@ pub const MAX_AGENT_CAPABILITY_BYTES: usize = 512 * 1024;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SnapshotValidationError {
     TooManyPresent,
+    TooManyColleagues,
     TooManyExits,
     SceneFieldTooLarge,
     TooManyCapabilityTags,
@@ -83,6 +88,7 @@ impl fmt::Display for SnapshotValidationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::TooManyPresent => "NPC scene exceeds its participant limit",
+            Self::TooManyColleagues => "NPC scene exceeds its colleague limit",
             Self::TooManyExits => "NPC scene exceeds its exit limit",
             Self::SceneFieldTooLarge => "NPC scene contains an oversized prompt field",
             Self::TooManyCapabilityTags => "ruleset capability profile has too many tags",
@@ -138,6 +144,17 @@ pub struct PresentPlayer {
     pub standing: Option<crate::relationships::PublicStanding>,
 }
 
+/// Another perceivable enabled NPC sharing the room (public profile summary
+/// only — never guarded or secret knowledge).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresentColleague {
+    /// Display name.
+    pub name: String,
+    /// Short public role/background summary (empty if none).
+    #[serde(default)]
+    pub role: String,
+}
+
 /// The public scene the NPC can perceive.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SceneView {
@@ -147,6 +164,9 @@ pub struct SceneView {
     pub room_desc: String,
     /// Present players (name + short desc).
     pub present: Vec<PresentPlayer>,
+    /// Other perceivable enabled NPCs in the same room (public name + role).
+    #[serde(default)]
+    pub colleagues: Vec<PresentColleague>,
     /// The IC time string.
     pub time: String,
     /// A one-line weather digest, if any.
@@ -167,8 +187,12 @@ pub struct StimulusLine {
     pub text: String,
     /// Whether it was addressed directly to the NPC.
     pub directed: bool,
-    /// A short framing tag: `say` / `pose` / `arrived` / `left` / `poke` / ….
+    /// A short framing tag: `say` / `pose` / `handoff` / `arrived` / `left` / `poke` / ….
     pub tag: String,
+    /// For a colleague handoff (`tag == "handoff"`), the player whose question
+    /// is being referred.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_for: Option<String>,
 }
 
 /// One recalled durable memory (design 03 §6.5 layer 3).
@@ -283,6 +307,11 @@ pub struct TurnSnapshot {
     /// interface providers. Never includes an asker's private service reply.
     #[serde(default)]
     pub role_context: String,
+    /// NPC-to-NPC handoff hop depth: `0` for a normal player-driven turn, `1`
+    /// for a single-hop colleague referral. Turns with `handoff_depth >= 1`
+    /// cannot trigger another NPC handoff.
+    #[serde(default)]
+    pub handoff_depth: u8,
 }
 
 /// One current, asker-visible command reference, resolved on the world loop.
@@ -311,6 +340,14 @@ impl TurnSnapshot {
         validate_command_guidance(&self.command_guidance)?;
         if self.role_context.len() > crate::interface::MAX_ROLE_CONTEXT_BYTES {
             return Err(SnapshotValidationError::InvalidRoleContext);
+        }
+        if self.stimuli.iter().any(|stimulus| {
+            stimulus
+                .handoff_for
+                .as_ref()
+                .is_some_and(|name| name.len() > MAX_SNAPSHOT_NAME_BYTES)
+        }) {
+            return Err(SnapshotValidationError::SceneFieldTooLarge);
         }
         MemoryReferences::from_recalled(&self.recalled)
             .ok_or(SnapshotValidationError::InvalidMemoryReferences)?;
@@ -394,6 +431,9 @@ fn validate_scene(scene: &SceneView) -> Result<(), SnapshotValidationError> {
     if scene.present.len() > MAX_SCENE_PRESENT {
         return Err(SnapshotValidationError::TooManyPresent);
     }
+    if scene.colleagues.len() > MAX_SCENE_COLLEAGUES {
+        return Err(SnapshotValidationError::TooManyColleagues);
+    }
     if scene.exits.len() > MAX_SCENE_EXITS {
         return Err(SnapshotValidationError::TooManyExits);
     }
@@ -414,6 +454,10 @@ fn validate_scene(scene: &SceneView) -> Result<(), SnapshotValidationError> {
                         || standing.band.len() > 64
                         || !(-100..=100).contains(&standing.score)
                 })
+        })
+        || scene.colleagues.iter().any(|colleague| {
+            colleague.name.len() > MAX_SNAPSHOT_NAME_BYTES
+                || colleague.role.len() > MAX_COLLEAGUE_ROLE_BYTES
         })
         || scene
             .exits
@@ -608,6 +652,7 @@ mod tests {
                 room_name: "room".to_string(),
                 room_desc: String::new(),
                 present: Vec::new(),
+                colleagues: Vec::new(),
                 time: "now".to_string(),
                 weather: None,
                 exits: Vec::new(),
@@ -623,6 +668,7 @@ mod tests {
             interfaces: Vec::new(),
             command_guidance: Vec::new(),
             role_context: String::new(),
+            handoff_depth: 0,
         }
     }
 
@@ -812,6 +858,56 @@ mod tests {
         assert_eq!(
             snap.validate(),
             Err(SnapshotValidationError::InvalidCommandGuidance)
+        );
+    }
+
+    #[test]
+    fn snapshot_validates_colleagues_and_handoff_defaults() {
+        let mut wire = serde_json::to_value(snapshot()).expect("snapshot JSON");
+        wire.as_object_mut()
+            .expect("object")
+            .remove("handoff_depth");
+        wire["scene"]
+            .as_object_mut()
+            .expect("scene object")
+            .remove("colleagues");
+        let decoded: TurnSnapshot = serde_json::from_value(wire).expect("legacy snapshot");
+        assert!(decoded.scene.colleagues.is_empty());
+        assert_eq!(decoded.handoff_depth, 0);
+        assert!(decoded.validate().is_ok());
+
+        let mut snap = snapshot();
+        snap.scene.colleagues = (0..=MAX_SCENE_COLLEAGUES)
+            .map(|i| PresentColleague {
+                name: format!("Colleague {i}"),
+                role: "clerk".into(),
+            })
+            .collect();
+        assert_eq!(
+            snap.validate(),
+            Err(SnapshotValidationError::TooManyColleagues)
+        );
+
+        snap.scene.colleagues = vec![PresentColleague {
+            name: "Joe".into(),
+            role: "x".repeat(MAX_COLLEAGUE_ROLE_BYTES + 1),
+        }];
+        assert_eq!(
+            snap.validate(),
+            Err(SnapshotValidationError::SceneFieldTooLarge)
+        );
+
+        snap.scene.colleagues.clear();
+        snap.stimuli = vec![StimulusLine {
+            who: "Bob".into(),
+            text: "Joe, Nick has a question.".into(),
+            directed: true,
+            tag: "handoff".into(),
+            handoff_for: Some("x".repeat(MAX_SNAPSHOT_NAME_BYTES + 1)),
+        }];
+        assert_eq!(
+            snap.validate(),
+            Err(SnapshotValidationError::SceneFieldTooLarge)
         );
     }
 }
