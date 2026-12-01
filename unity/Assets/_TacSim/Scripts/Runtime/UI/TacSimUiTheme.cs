@@ -167,10 +167,12 @@ namespace TacSim.UI
             var rt = img.rectTransform;
             if (rt != null)
             {
+                float h = Mathf.Abs(rt.offsetMax.y - rt.offsetMin.y);
+                float w = Mathf.Abs(rt.offsetMax.x - rt.offsetMin.x);
                 bool thinHorizontalAccent = Mathf.Abs(rt.anchorMax.y - rt.anchorMin.y) < 0.001f &&
-                                            Mathf.Abs(rt.offsetMax.y - rt.offsetMin.y) <= 4.5f;
+                                            h > 0.01f && h <= 4.5f;
                 bool thinVerticalAccent = Mathf.Abs(rt.anchorMax.x - rt.anchorMin.x) < 0.001f &&
-                                          Mathf.Abs(rt.offsetMax.x - rt.offsetMin.x) <= 4.5f;
+                                          w > 0.01f && w <= 4.5f;
                 if (thinHorizontalAccent || thinVerticalAccent)
                     return;
             }
@@ -250,6 +252,37 @@ namespace TacSim.UI
                 img.sprite = sprite;
                 img.type = Image.Type.Sliced;
                 img.pixelsPerUnitMultiplier = IsUsingImportedAssetSprites ? 2.0f : 1f;
+            }
+        }
+
+        /// <summary>
+        /// Wave 198: Skins a modal header bar with chamfered brushed-steel card chrome and a crisp
+        /// luminous top rim accent so every dialog shares one hard-sci-fi header silhouette.
+        /// </summary>
+        public static void ApplyHeaderChrome(Image img, Color bg, Color accentRim)
+        {
+            if (img == null) return;
+            ApplyPanelChrome(img, bg, ChromeKind.Card);
+            var rim = img.GetComponent<Outline>() ?? img.gameObject.AddComponent<Outline>();
+            rim.effectColor = new Color(accentRim.r, accentRim.g, accentRim.b, 0.55f);
+            rim.effectDistance = new Vector2(1f, -1f);
+        }
+
+        /// <summary>
+        /// Wave 198: Skins a progress / heat / armor / stowage gauge fill bar with 9-sliced metallic
+        /// `BarFill` chrome instead of a raw flat Unity rectangle.
+        /// </summary>
+        public static void ApplyBarFillChrome(Image img, Color fillColor)
+        {
+            if (img == null) return;
+            img.color = fillColor;
+            img.raycastTarget = false;
+            var sprite = GetSprite(ChromeKind.BarFill);
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.type = Image.Type.Sliced;
+                img.pixelsPerUnitMultiplier = IsUsingImportedAssetSprites ? 1.5f : 1f;
             }
         }
 

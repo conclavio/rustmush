@@ -3693,6 +3693,11 @@
     justify-content: space-between;
     gap: 0.75rem;
     flex-wrap: wrap;
+    padding: 0.52rem 0.68rem;
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    border-top: 2px solid rgba(56, 189, 248, 0.78);
+    border-radius: 5px;
+    background: linear-gradient(180deg, rgba(14, 30, 48, 0.92), rgba(8, 18, 30, 0.86));
   }
 
   .mhead h2 {

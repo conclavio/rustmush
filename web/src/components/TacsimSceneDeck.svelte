@@ -108,6 +108,7 @@
   function handleInteractable(wi: WorldInteractable3D): void {
     switch (wi.kind) {
       case "npc":
+        stage?.triggerPlayerEmote("wave", 1.8);
         if (wi.npcMeta) {
           const qm =
             wi.npcMeta.questMarker ??
@@ -123,6 +124,7 @@
         }
         break;
       case "plaque":
+        stage?.triggerPlayerEmote("interact", 1.5);
         app.tacsim.openDetailModal(
           wi.title.toUpperCase(),
           wi.detailBody || "Inspecting...",
@@ -133,6 +135,7 @@
         handleAction("ui:sit_helm");
         break;
       default:
+        stage?.triggerPlayerEmote("interact", 1.5);
         handleAction(wi.actionOrKey);
         break;
     }

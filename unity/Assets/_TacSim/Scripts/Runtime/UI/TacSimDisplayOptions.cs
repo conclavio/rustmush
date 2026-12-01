@@ -330,6 +330,8 @@ namespace TacSim.UI
                 new Vector2(372f, 346f),
                 new Color(0.06f, 0.10f, 0.16f, 0.985f));
 
+            var optHdrBar = CreatePanel(card.transform, "OptionsHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -48f), new Vector2(-8f, -4f), new Color(0.07f, 0.13f, 0.22f, 0.96f));
+            TacSimUiTheme.ApplyHeaderChrome(optHdrBar.GetComponent<Image>(), new Color(0.07f, 0.13f, 0.22f, 0.96f), new Color(0.32f, 0.88f, 1f));
             CreatePanel(card.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.88f, 1f, 0.95f));
 
             var title = CreateText(card.transform, "SETTINGS — DISPLAY, AUDIO & CAMERA", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.90f, 1f));

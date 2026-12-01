@@ -142,6 +142,8 @@ namespace TacSim.UI
                 new Vector2(460f, 295f),
                 new Color(0.03f, 0.06f, 0.11f, 0.99f));
 
+            var bugHdrBar = CreatePanel(_modalRoot.transform, "BugHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -46f), new Vector2(-8f, -4f), new Color(0.10f, 0.08f, 0.14f, 0.96f));
+            TacSimUiTheme.ApplyHeaderChrome(bugHdrBar.GetComponent<Image>(), new Color(0.10f, 0.08f, 0.14f, 0.96f), new Color(0.95f, 0.44f, 0.28f));
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.95f, 0.44f, 0.28f, 0.95f));
 
             var hdr = CreateText(_modalRoot.transform, "REPORT A BUG — CAPTURED SCREENSHOT & LOGS [F12]", 17, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.72f, 0.56f));

@@ -30,6 +30,32 @@ namespace TacSim.World
         private readonly Dictionary<string, List<string>> _roomBoardLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _spawnedActors = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, CharacterVisualSpawner> _actorSpawners = new Dictionary<string, CharacterVisualSpawner>(StringComparer.Ordinal);
+        public Transform PlayerTransform { get; set; }
+
+        /// <summary>
+        /// Wave 198: Triggers a procedural upper-body gesture (`Talk`, `Wave`, `Interact`, `Salute`)
+        /// on a spawned station NPC or remote player avatar by dbref id or display name.
+        /// </summary>
+        public bool TriggerActorEmote(string actorIdOrName, CharacterEmoteKind kind, float durationSec = 2.2f)
+        {
+            if (string.IsNullOrWhiteSpace(actorIdOrName) || kind == CharacterEmoteKind.None)
+                return false;
+            if (_actorSpawners.TryGetValue(actorIdOrName, out var direct) && direct != null)
+            {
+                direct.TriggerEmote(kind, durationSec);
+                return true;
+            }
+            foreach (var kv in _actorDisplayNames)
+            {
+                if (string.Equals(kv.Value, actorIdOrName, StringComparison.OrdinalIgnoreCase) &&
+                    _actorSpawners.TryGetValue(kv.Key, out var sp) && sp != null)
+                {
+                    sp.TriggerEmote(kind, durationSec);
+                    return true;
+                }
+            }
+            return false;
+        }
         private readonly Dictionary<string, string> _actorDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Vector3> _actorTargetPositions = new Dictionary<string, Vector3>(StringComparer.Ordinal);
         private readonly Dictionary<string, WorldBillboard> _actorBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
@@ -2171,7 +2197,21 @@ namespace TacSim.World
                 else
                 {
                     actorGo.transform.position = targetPos;
-                    spawner?.UpdateLocomotion(0f, false, false, dt);
+                    float npcLookYaw = 0f;
+                    if (PlayerTransform != null)
+                    {
+                        Vector3 toPlayer = PlayerTransform.position - targetPos;
+                        toPlayer.y = 0f;
+                        if (toPlayer.sqrMagnitude > 0.16f && toPlayer.sqrMagnitude < 56.25f) // within 7.5m
+                        {
+                            float bearing = Mathf.Atan2(toPlayer.x, toPlayer.z) * Mathf.Rad2Deg;
+                            float actorYaw = actorGo.transform.eulerAngles.y;
+                            float rel = Mathf.DeltaAngle(actorYaw, bearing);
+                            if (Mathf.Abs(rel) < 80f)
+                                npcLookYaw = Mathf.Clamp(rel * 0.55f, -26f, 26f);
+                        }
+                    }
+                    spawner?.UpdateLocomotion(0f, false, false, dt, 0f, 0f, npcLookYaw);
                 }
             }
 
