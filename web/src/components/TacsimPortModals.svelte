@@ -3241,9 +3241,17 @@
                   <span class="sim-debrief-badge">LAST DRILL · {lastDebrief.outcome.toUpperCase()}</span>
                 {/if}
                 <strong>{lastDebrief.drillTitle}</strong>
+                {#if lastDebrief.medal && lastDebrief.medal !== "None"}
+                  <span class="sim-medal-pill" data-medal={lastDebrief.medal.toLowerCase()}>
+                    {lastDebrief.medal}
+                  </span>
+                {/if}
               </div>
               <div class="sim-debrief-stats">
                 <strong class="ok">{lastDebrief.score} pts</strong>
+                {#if lastDebrief.nextMedal && lastDebrief.nextMedalScore && lastDebrief.nextMedalScore > lastDebrief.score}
+                  · <span class="muted">+{lastDebrief.nextMedalScore - lastDebrief.score} to {lastDebrief.nextMedal}</span>
+                {/if}
                 · {Math.floor(lastDebrief.elapsedMs / 60000)}:{String(Math.floor((lastDebrief.elapsedMs % 60000) / 1000)).padStart(2, "0")}
                 · {lastDebrief.kills} kills
                 · {lastDebrief.hits}/{lastDebrief.shots} hits ({accPct}%)
@@ -3361,7 +3369,12 @@
                           <td><strong>#{row.rank}</strong></td>
                           <td>{row.pilotName}</td>
                           <td>{row.hullName}{row.shipClass ? ` (${row.shipClass})` : ""}</td>
-                          <td class="cr"><strong>{row.score}</strong></td>
+                          <td class="cr">
+                            <strong>{row.score}</strong>
+                            {#if row.medal && row.medal !== "None"}
+                              <span class="sim-medal-pill" data-medal={row.medal.toLowerCase()}>{row.medal}</span>
+                            {/if}
+                          </td>
                           <td>{formatTourClock(row.elapsedMs)}</td>
                           <td class="mono">{row.digest}</td>
                           <td class="muted">{row.relayDelayS > 0 ? `+${row.relayDelayS}s` : "LAN"}</td>
@@ -4612,5 +4625,38 @@
   .sim-tour-table .mono {
     font-family: var(--font-mono);
     font-size: 0.7rem;
+  }
+
+  .sim-medal-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.36rem;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    border-radius: 3px;
+    border: 1px solid rgba(229, 154, 92, 0.55);
+    color: #f6c496;
+    background: rgba(74, 42, 16, 0.72);
+    margin-left: 0.25rem;
+  }
+
+  .sim-medal-pill[data-medal="silver"] {
+    border-color: rgba(203, 213, 225, 0.65);
+    color: #e2e8f0;
+    background: rgba(51, 65, 85, 0.78);
+  }
+
+  .sim-medal-pill[data-medal="gold"] {
+    border-color: rgba(251, 191, 36, 0.75);
+    color: #fde047;
+    background: rgba(84, 58, 10, 0.82);
+  }
+
+  .sim-medal-pill[data-medal="ace"] {
+    border-color: rgba(56, 189, 248, 0.85);
+    color: #7dd3fc;
+    background: rgba(12, 64, 92, 0.86);
   }
 </style>

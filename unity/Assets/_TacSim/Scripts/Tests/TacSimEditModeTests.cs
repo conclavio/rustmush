@@ -26814,5 +26814,94 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void Wave204_ShipSimDrillMedalsAndLiveGhostPaceTelemetry_DecodeAndRenderCleanly()
+        {
+            var rootGo = new UnityEngine.GameObject("Wave204_SimMedalsAndGhostPaceTest");
+            try
+            {
+                var arenaGo = new UnityEngine.GameObject("ArenaWave204");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.Overlays.BindControllers(null, arena, null);
+
+                // 1. Live cockpit frame decodes #1 Ghost pace target & medal badge
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""match"": 501,
+                    ""seated"": true,
+                    ""t_ms"": 44000,
+                    ""unit_type"": ""tacsim.unit.line_tank"",
+                    ""mode"": ""skirmish"",
+                    ""callsign"": ""R1"",
+                    ""party"": ""R"",
+                    ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 90, ""speed_kph"": 12,
+                    ""ship_sim"": {
+                        ""rig_name"": ""Stickney Commercial Defense Rig"",
+                        ""hull_name"": ""Phoenix"",
+                        ""active_drill"": ""gunnery"",
+                        ""drill_title"": ""Belt Gunnery Qualification"",
+                        ""target_s"": 180,
+                        ""my_best_score"": 9400,
+                        ""my_best_rank"": 2,
+                        ""my_best_medal"": ""Gold"",
+                        ""leader_pilot"": ""Vega"",
+                        ""leader_score"": 11100,
+                        ""leader_elapsed_s"": 58,
+                        ""pace_target_label"": ""#1 Ghost"",
+                        ""pace_target_score"": 11100,
+                        ""pace_target_s"": 58,
+                        ""relay_delay_s"": 222,
+                        ""docked"": false,
+                        ""voyage_dest"": ""Stickney Yards"",
+                        ""voyage_pct"": 42
+                    }
+                }"));
+                Assert.AreEqual("Gold", arena.State.DrillMyBestMedal);
+                Assert.AreEqual("#1 Ghost", arena.State.DrillPaceTargetLabel);
+                Assert.AreEqual(58, arena.State.DrillPaceTargetSeconds);
+
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("[Gold]", hud.Overlays.ShipSimDrillBannerSnapshot);
+                StringAssert.Contains("Pace +14s vs #1 Ghost 0:58", hud.Overlays.ShipSimDrillBannerSnapshot);
+
+                // 2. Post-drill debrief decodes Medal + NextMedal gap and renders in LobbyShipSimDebriefBox
+                arena.LastShipSimDebrief = TacSimShipSimDebrief.TryParse(JsonNode.Parse(@"{
+                    ""match_id"": 501,
+                    ""drill_id"": ""gunnery"",
+                    ""drill_title"": ""Belt Gunnery Qualification"",
+                    ""outcome"": ""win"",
+                    ""score"": 9850,
+                    ""medal"": ""Gold"",
+                    ""next_medal"": ""Ace"",
+                    ""next_medal_score"": 10500,
+                    ""elapsed_ms"": 64000,
+                    ""kills"": 3,
+                    ""hits"": 9,
+                    ""shots"": 10,
+                    ""integrity_pct"": 94,
+                    ""rank"": 2,
+                    ""is_new_pb"": true,
+                    ""previous_best_score"": 9400,
+                    ""digest"": ""aa11bb22cc33"",
+                    ""relay_delay_s"": 222,
+                    ""next_drill_id"": ""gauntlet"",
+                    ""next_drill_title"": ""Scout Screen Skirmish""
+                }"));
+                arena.IsShipSimBay = true;
+                arena.ShipSimHullName = "Phoenix";
+                hud.Overlays.ShowArenaLobbyModal(true);
+                Assert.IsTrue(hud.Overlays.IsShipSimDebriefVisible);
+                StringAssert.Contains("[Gold]", hud.Overlays.ShipSimDebriefSnapshot);
+                StringAssert.Contains("+650 to Ace", hud.Overlays.ShipSimDebriefSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

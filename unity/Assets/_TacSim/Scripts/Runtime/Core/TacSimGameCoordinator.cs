@@ -5029,7 +5029,8 @@ namespace TacSim.Core
                         EnemyCount = d.Int("enemy_count", 1),
                         TargetSeconds = d.Int("target_s", 180),
                         MyBestScore = d.Int("my_best_score", 0),
-                        MyBestRank = d.Int("my_best_rank", 0)
+                        MyBestRank = d.Int("my_best_rank", 0),
+                        MyBestMedal = d["my_best_medal"].IsNull ? string.Empty : d.Str("my_best_medal", string.Empty)
                     };
                     var lbArr = d["leaderboard"].AsArray();
                     if (lbArr != null)
@@ -5045,6 +5046,7 @@ namespace TacSim.Core
                                 HullName = r.Str("hull_name", string.Empty),
                                 ShipClass = r.Str("ship_class", string.Empty),
                                 Score = r.Int("score", 0),
+                                Medal = r["medal"].IsNull ? string.Empty : r.Str("medal", string.Empty),
                                 ElapsedMs = r.Long("elapsed_ms", 0),
                                 Outcome = r.Str("outcome", string.Empty),
                                 Digest = r.Str("digest", string.Empty),

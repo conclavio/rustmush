@@ -265,6 +265,38 @@ pub fn next_drill_after(current_id: &str) -> &'static TournamentDrill {
     &TOURNAMENT_DRILLS[idx]
 }
 
+/// Deterministic Async Sim Tournament medal tier (`Ace` / `Gold` / `Silver` / `Bronze` / `None`).
+#[must_use]
+pub fn classify_drill_medal(score: u32, outcome: &str) -> &'static str {
+    if outcome.eq_ignore_ascii_case("win") {
+        if score >= 10_500 {
+            "Ace"
+        } else if score >= 9_000 {
+            "Gold"
+        } else if score >= 7_500 {
+            "Silver"
+        } else {
+            "Bronze"
+        }
+    } else if score >= 4_500 {
+        "Bronze"
+    } else {
+        "None"
+    }
+}
+
+/// Next higher medal tier and its required score threshold, or `None` once `Ace` is earned.
+#[must_use]
+pub fn next_medal_target(score: u32, outcome: &str) -> Option<(&'static str, u32)> {
+    match classify_drill_medal(score, outcome) {
+        "Ace" => None,
+        "Gold" => Some(("Ace", 10_500)),
+        "Silver" => Some(("Gold", 9_000)),
+        "Bronze" => Some(("Silver", 7_500)),
+        _ => Some(("Bronze", 4_500)),
+    }
+}
+
 /// One persisted Async Sim Tournament leaderboard record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -599,12 +631,17 @@ impl ShipSimDebrief {
     /// Project this debrief record into the wire JSON shape shared by `room.view` and `port.trade`.
     #[must_use]
     pub fn to_json(&self) -> serde_json::Value {
+        let medal = classify_drill_medal(self.score, &self.outcome);
+        let next_medal = next_medal_target(self.score, &self.outcome);
         serde_json::json!({
             "match_id": self.match_id,
             "drill_id": self.drill_id,
             "drill_title": self.drill_title,
             "outcome": self.outcome,
             "score": self.score,
+            "medal": medal,
+            "next_medal": next_medal.map(|(m, _)| m),
+            "next_medal_score": next_medal.map(|(_, s)| s),
             "elapsed_ms": self.elapsed_ms,
             "kills": self.kills,
             "hits": self.hits,
@@ -1036,6 +1073,7 @@ pub fn tournaments_json(w: &World, looker: ObjId) -> serde_json::Value {
                         "hull_name": row.hull_name,
                         "ship_class": row.ship_class,
                         "score": row.score,
+                        "medal": classify_drill_medal(row.score, &row.outcome),
                         "elapsed_ms": row.elapsed_ms,
                         "kills": row.kills,
                         "hits": row.hits,
@@ -1057,6 +1095,7 @@ pub fn tournaments_json(w: &World, looker: ObjId) -> serde_json::Value {
                 "target_s": drill.target_ms / 1_000,
                 "my_best_score": pb.map(|(_, row)| row.score),
                 "my_best_rank": pb.map(|(rank, _)| rank),
+                "my_best_medal": pb.map(|(_, row)| classify_drill_medal(row.score, &row.outcome)),
                 "leaderboard": top,
             })
         })
@@ -1111,13 +1150,35 @@ pub fn cockpit_payload(
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
 
-    let (my_best_rank, my_best_score) = drill
-        .and_then(|d| {
-            w.module_state::<TacsimStore>()
-                .and_then(|store| store.sim_tournament().personal_best(d.id, pilot))
-                .map(|(rank, row)| (Some(rank), Some(row.score)))
-        })
-        .unwrap_or((None, None));
+    let board = w
+        .module_state::<TacsimStore>()
+        .map(TacsimStore::sim_tournament);
+    let pb = drill.and_then(|d| board.and_then(|b| b.personal_best(d.id, pilot)));
+    let my_best_rank = pb.map(|(rank, _)| rank);
+    let my_best_score = pb.map(|(_, row)| row.score);
+    let my_best_medal = pb.map(|(_, row)| classify_drill_medal(row.score, &row.outcome));
+    let leader = drill.and_then(|d| board.and_then(|b| b.rows(d.id).first()));
+    let leader_pilot = leader.map(|row| row.pilot_name.clone());
+    let leader_score = leader.map(|row| row.score);
+    let leader_elapsed_s = leader.map(|row| (row.elapsed_ms.max(0) + 500) / 1_000);
+    let (pace_target_label, pace_target_score, pace_target_s) = if let Some(d) = drill {
+        if let Some(top) = leader {
+            let lbl = if top.pilot_id == pilot.0 {
+                "Personal Best"
+            } else {
+                "#1 Ghost"
+            };
+            (
+                Some(lbl),
+                Some(top.score),
+                Some((top.elapsed_ms.max(0) + 500) / 1_000),
+            )
+        } else {
+            (Some("Gold Par"), Some(9_000), Some(d.target_ms / 1_000))
+        }
+    } else {
+        (None, None, None)
+    };
 
     obj.insert(
         "ship_sim".to_owned(),
@@ -1131,6 +1192,13 @@ pub fn cockpit_payload(
             "target_s": drill.map(|d| d.target_ms / 1_000),
             "my_best_score": my_best_score,
             "my_best_rank": my_best_rank,
+            "my_best_medal": my_best_medal,
+            "leader_pilot": leader_pilot,
+            "leader_score": leader_score,
+            "leader_elapsed_s": leader_elapsed_s,
+            "pace_target_label": pace_target_label,
+            "pace_target_score": pace_target_score,
+            "pace_target_s": pace_target_s,
             "relay_delay_s": relay_delay_s,
             "docked": docked,
             "voyage_dest": voyage_dest,
@@ -3088,5 +3156,91 @@ mod tests {
         assert_eq!(j["integrity_pct"].as_u64(), Some(96));
         assert_eq!(j["next_drill_id"].as_str(), Some("gauntlet"));
         assert_eq!(j["next_drill_title"].as_str(), Some(next.title));
+    }
+
+    #[test]
+    fn wave204_drill_medals_and_cockpit_ghost_pace_telemetry_project_cleanly() {
+        assert_eq!(classify_drill_medal(10_800, "win"), "Ace");
+        assert_eq!(next_medal_target(10_800, "win"), None);
+        assert_eq!(classify_drill_medal(9_400, "win"), "Gold");
+        assert_eq!(next_medal_target(9_400, "win"), Some(("Ace", 10_500)));
+        assert_eq!(classify_drill_medal(8_100, "win"), "Silver");
+        assert_eq!(next_medal_target(8_100, "win"), Some(("Gold", 9_000)));
+        assert_eq!(classify_drill_medal(6_200, "win"), "Bronze");
+        assert_eq!(next_medal_target(6_200, "win"), Some(("Silver", 7_500)));
+        assert_eq!(classify_drill_medal(2_000, "loss"), "None");
+        assert_eq!(next_medal_target(2_000, "loss"), Some(("Bronze", 4_500)));
+
+        let mut tw =
+            mush_testkit::TestWorld::with_modules(vec![Box::new(crate::TacsimRuleset::new())]);
+        let pilot = ObjId(1);
+        let rival = ObjId(2);
+        let hull = ObjId(99);
+        {
+            let store = tw
+                .world_mut()
+                .module_state_mut::<TacsimStore>()
+                .expect("TacsimStore registered");
+            let _ = store.sim_tournament.record(TournamentEntry {
+                drill_id: "gunnery".to_owned(),
+                pilot_id: rival.0,
+                pilot_name: "Vega".to_owned(),
+                hull_name: "Kestrel".to_owned(),
+                ship_class: "Corvette".to_owned(),
+                score: 11_100,
+                elapsed_ms: 58_000,
+                shots: 9,
+                hits: 9,
+                kills: 3,
+                integrity_pct: 100,
+                outcome: "win".to_owned(),
+                digest: "112233445566".to_owned(),
+                relay_delay_s: 120,
+                recorded_at_s: 1_700_000_000,
+            });
+            let book = tw
+                .world_mut()
+                .module_state_mut::<crate::match_::MatchBook>()
+                .expect("MatchBook registered");
+            let bay = ensure_bay(
+                book.ship_sims_mut(),
+                hull,
+                "Phoenix".to_owned(),
+                "Dray".to_owned(),
+                ShipSimSpec::for_unit("tacsim.unit.dray"),
+                ObjId(105),
+            );
+            bay.active_drill = Some("gunnery");
+            bay.state = MatchState::Running;
+            let match_id = MatchId(42);
+            bay.match_id = Some(match_id);
+            book.ship_sims_mut().pilot_seats.insert(
+                pilot,
+                VirtualSimSeat {
+                    hull,
+                    match_id,
+                    unit: ShipSimBook::virtual_unit_id(match_id, 0),
+                    team: PartyId::RED,
+                    engineering_room: ObjId(105),
+                },
+            );
+        }
+
+        let enriched = cockpit_payload(tw.world(), pilot, serde_json::json!({}));
+        let sim = &enriched["ship_sim"];
+        assert_eq!(sim["leader_pilot"].as_str(), Some("Vega"));
+        assert_eq!(sim["leader_score"].as_u64(), Some(11_100));
+        assert_eq!(sim["leader_elapsed_s"].as_i64(), Some(58));
+        assert_eq!(sim["pace_target_label"].as_str(), Some("#1 Ghost"));
+        assert_eq!(sim["pace_target_score"].as_u64(), Some(11_100));
+        assert_eq!(sim["pace_target_s"].as_i64(), Some(58));
+
+        let drills = tournaments_json(tw.world(), rival);
+        let gunnery = drills
+            .as_array()
+            .and_then(|a| a.iter().find(|d| d["id"] == "gunnery"))
+            .expect("gunnery drill");
+        assert_eq!(gunnery["my_best_medal"].as_str(), Some("Ace"));
+        assert_eq!(gunnery["leaderboard"][0]["medal"].as_str(), Some("Ace"));
     }
 }

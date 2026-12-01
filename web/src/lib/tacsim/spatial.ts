@@ -218,6 +218,9 @@ export interface SimulatorDebriefSummary {
   drillTitle: string;
   outcome: string;
   score: number;
+  medal?: string | null;
+  nextMedal?: string | null;
+  nextMedalScore?: number | null;
   elapsedMs: number;
   kills: number;
   hits: number;
@@ -240,12 +243,20 @@ export function decodeShipSimDebrief(raw: unknown): SimulatorDebriefSummary | nu
   if (!drillId) return null;
   const rawRank = obj["rank"];
   const rawPrev = obj["previous_best_score"];
+  const rawMedal = asStr(obj["medal"]);
+  const rawNextMedal = asStr(obj["next_medal"]);
+  const rawNextMedalScore = obj["next_medal_score"];
   return {
     matchId: Math.trunc(asNum(obj["match_id"], 0)),
     drillId,
     drillTitle: asStr(obj["drill_title"], drillId),
     outcome: asStr(obj["outcome"], "complete"),
     score: Math.trunc(asNum(obj["score"], 0)),
+    ...(rawMedal ? { medal: rawMedal } : {}),
+    ...(rawNextMedal ? { nextMedal: rawNextMedal } : {}),
+    ...(typeof rawNextMedalScore === "number" && Number.isFinite(rawNextMedalScore)
+      ? { nextMedalScore: Math.trunc(rawNextMedalScore) }
+      : {}),
     elapsedMs: Math.trunc(asNum(obj["elapsed_ms"], 0)),
     kills: Math.trunc(asNum(obj["kills"], 0)),
     hits: Math.trunc(asNum(obj["hits"], 0)),

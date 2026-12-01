@@ -383,6 +383,9 @@ struct SimulatorDebriefInfo {
     drill_title: String,
     outcome: String,
     score: u64,
+    medal: Option<String>,
+    next_medal: Option<String>,
+    next_medal_score: Option<u64>,
     elapsed_ms: u64,
     kills: u64,
     hits: u64,
@@ -3224,6 +3227,17 @@ impl PortWalkState {
                                     .map(sanitize)
                                     .unwrap_or_else(|| "done".to_string()),
                                 score: d.get("score").and_then(Value::as_u64).unwrap_or(0),
+                                medal: d
+                                    .get("medal")
+                                    .and_then(Value::as_str)
+                                    .map(sanitize)
+                                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none")),
+                                next_medal: d
+                                    .get("next_medal")
+                                    .and_then(Value::as_str)
+                                    .map(sanitize)
+                                    .filter(|s| !s.is_empty()),
+                                next_medal_score: d.get("next_medal_score").and_then(Value::as_u64),
                                 elapsed_ms: d
                                     .get("elapsed_ms")
                                     .and_then(Value::as_u64)
@@ -8069,8 +8083,18 @@ impl PortWalkState {
                     } else {
                         format!("[r:re-fly | n:next {}]", deb.next_drill_id)
                     };
+                    let medal_tag = deb
+                        .medal
+                        .as_deref()
+                        .map_or_else(String::new, |m| format!(" [{m}]"));
+                    let next_medal_gap = match (deb.next_medal.as_deref(), deb.next_medal_score) {
+                        (Some(nm), Some(ns)) if ns > deb.score => {
+                            format!(" (+{} to {nm})", ns - deb.score)
+                        }
+                        _ => String::new(),
+                    };
                     let deb_line = format!(
-                        "{head}: {} pts · {:02}:{:02} · {}k {}/{} ({acc}%) {}% hull · {} ({lag}) {next_hint}",
+                        "{head}{medal_tag}: {} pts{next_medal_gap} · {:02}:{:02} · {}k {}/{} ({acc}%) {}% hull · {} ({lag}) {next_hint}",
                         deb.score,
                         total_s / 60,
                         total_s % 60,
@@ -15866,5 +15890,59 @@ mod tests {
         // 4. Transition cue expires cleanly after 3s
         let _ = st.tick(Duration::from_millis(50), t0 + Duration::from_secs(3));
         assert_eq!(st.active_deck_transition_cue(), None);
+    }
+
+    #[test]
+    fn wave204_sim_debrief_decodes_medal_tier_and_next_medal_gap() {
+        let now = Instant::now();
+        let mut st = PortWalkState::new();
+        st.observe_port_trade(
+            &serde_json::json!({
+                "listings": [],
+                "simulator": {
+                    "is_ship_sim": true,
+                    "rig_name": "Stickney Commercial Defense Rig",
+                    "hull_name": "Phoenix",
+                    "max_pods": 2,
+                    "max_ai_per_side": 3,
+                    "relay_delay_s": 222,
+                    "arena": "proving_ground",
+                    "match_state": "idle",
+                    "slots": [],
+                    "tournaments": [],
+                    "last_debrief": {
+                        "match_id": 9002,
+                        "drill_id": "gunnery",
+                        "drill_title": "Belt Gunnery Qualification",
+                        "outcome": "win",
+                        "score": 9850,
+                        "medal": "Gold",
+                        "next_medal": "Ace",
+                        "next_medal_score": 10500,
+                        "elapsed_ms": 64000,
+                        "kills": 3,
+                        "hits": 9,
+                        "shots": 10,
+                        "integrity_pct": 94,
+                        "rank": 2,
+                        "is_new_pb": true,
+                        "previous_best_score": 9400,
+                        "digest": "aa11bb22cc33",
+                        "relay_delay_s": 222,
+                        "next_drill_id": "gauntlet",
+                        "next_drill_title": "Scout Screen Skirmish"
+                    }
+                }
+            }),
+            now,
+        );
+        let deb = st
+            .simulator
+            .as_ref()
+            .and_then(|s| s.last_debrief.as_ref())
+            .expect("debrief decoded");
+        assert_eq!(deb.medal.as_deref(), Some("Gold"));
+        assert_eq!(deb.next_medal.as_deref(), Some("Ace"));
+        assert_eq!(deb.next_medal_score, Some(10_500));
     }
 }

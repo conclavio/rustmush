@@ -3291,8 +3291,19 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
                     .get("target_s")
                     .and_then(Value::as_u64)
                     .map_or_else(String::new, |t| format!("/{:02}:{:02}", t / 60, t % 60));
+                let pace = match (
+                    ssim.get("pace_target_label").and_then(Value::as_str),
+                    ssim.get("pace_target_s").and_then(Value::as_i64),
+                ) {
+                    (Some(lbl), Some(target_s)) if !lbl.is_empty() && target_s > 0 => {
+                        let delta = target_s - elapsed_s;
+                        let sign = if delta >= 0 { "+" } else { "" };
+                        format!(" · Pace {sign}{delta}s ({})", clean(lbl))
+                    }
+                    _ => String::new(),
+                };
                 format!(
-                    "Drill: {} {:02}:{:02}{par}",
+                    "Drill: {} {:02}:{:02}{par}{pace}",
                     truncate_chars(&clean(title), 18),
                     elapsed_s / 60,
                     elapsed_s % 60
@@ -10086,5 +10097,46 @@ mod tests {
         assert!(first.contains("Transit:"), "{first}");
         assert!(first.contains("Accel Burn"), "{first}");
         assert!(first.contains("Flip @ 50%"), "{first}");
+    }
+
+    #[test]
+    fn wave204_cockpit_status_renders_live_ghost_pace_split_on_drill_row() {
+        let theme = AnsiTheme::classic();
+        let store = PanelStore::new();
+        let ctx = RenderCtx {
+            theme: &theme,
+            depth: ColorDepth::Ansi16,
+            utf8: true,
+            store: &store,
+            selected_channel: None,
+            pane: None,
+            picture: None,
+        };
+        let mut frame = cockpit(serde_json::json!([5, 5]), serde_json::json!([]));
+        frame["t_ms"] = serde_json::json!(44_000);
+        frame["ship_sim"] = serde_json::json!({
+            "rig_name": "Stickney Commercial Defense Rig",
+            "hull_name": "Phoenix",
+            "active_drill": "gunnery",
+            "drill_title": "Belt Gunnery Qualification",
+            "target_s": 180,
+            "pace_target_label": "#1 Ghost",
+            "pace_target_score": 11100,
+            "pace_target_s": 58,
+            "relay_delay_s": 222,
+            "docked": false,
+            "voyage_dest": "Stickney Yards",
+            "voyage_pct": 42
+        });
+        let rows: Vec<String> = render_cockpit_status_rows(&frame, &ctx)
+            .rows
+            .iter()
+            .map(PaneRow::text)
+            .collect();
+        assert!(
+            rows.iter()
+                .any(|l| l.contains("Pace +14s (#1 Ghost)") && l.contains("00:44/03:00")),
+            "expected live Ghost-Pace split on drill row:\n{rows:?}"
+        );
     }
 }
