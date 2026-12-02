@@ -42,15 +42,15 @@ impl ShownQuestOffers {
             list.retain(|o| o.until >= now);
             !list.is_empty()
         });
-        if self.0.len() >= MAX_SHOWN_OFFER_PAIRS && !self.0.contains_key(&(actor, npc)) {
-            if let Some(oldest_key) = self
+        if self.0.len() >= MAX_SHOWN_OFFER_PAIRS
+            && !self.0.contains_key(&(actor, npc))
+            && let Some(oldest_key) = self
                 .0
                 .iter()
                 .min_by_key(|(_, list)| list.iter().map(|o| o.until).min().unwrap_or(i64::MAX))
                 .map(|(k, _)| *k)
-            {
-                self.0.remove(&oldest_key);
-            }
+        {
+            self.0.remove(&oldest_key);
         }
         if !offers.is_empty() {
             self.0.insert((actor, npc), offers);
@@ -387,10 +387,12 @@ fn offer(
         texts.push(text);
         recorded.push(entry);
     }
-    shown
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .record(ctx.actor, npc, recorded, ctx.w.now());
+    shown.lock().unwrap_or_else(PoisonError::into_inner).record(
+        ctx.actor,
+        npc,
+        recorded,
+        ctx.w.now(),
+    );
     Ok(texts.join("\n\n"))
 }
 

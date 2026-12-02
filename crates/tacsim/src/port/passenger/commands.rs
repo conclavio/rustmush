@@ -35,15 +35,11 @@ struct ShownPassageQuotes(BTreeMap<(ObjId, ObjId), ShownPassageQuote>);
 impl ShownPassageQuotes {
     fn record(&mut self, captain: ObjId, npc: ObjId, quote: ShownPassageQuote, now: i64) {
         self.0.retain(|_, q| q.until >= now);
-        if self.0.len() >= MAX_SHOWN_QUOTES && !self.0.contains_key(&(captain, npc)) {
-            if let Some(oldest_key) = self
-                .0
-                .iter()
-                .min_by_key(|(_, q)| q.until)
-                .map(|(k, _)| *k)
-            {
-                self.0.remove(&oldest_key);
-            }
+        if self.0.len() >= MAX_SHOWN_QUOTES
+            && !self.0.contains_key(&(captain, npc))
+            && let Some(oldest_key) = self.0.iter().min_by_key(|(_, q)| q.until).map(|(k, _)| *k)
+        {
+            self.0.remove(&oldest_key);
         }
         self.0.insert((captain, npc), quote);
     }
@@ -217,19 +213,16 @@ fn quote(
     let now = ctx.w.now();
     let until = now.checked_add(QUOTE_SECONDS).ok_or(UNAVAILABLE)?;
     let hash = digest(&def, npc, ctx.actor, hull, fare, until)?;
-    shown
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .record(
-            ctx.actor,
-            npc,
-            ShownPassageQuote {
-                fare,
-                until,
-                hash: hash.clone(),
-            },
-            now,
-        );
+    shown.lock().unwrap_or_else(PoisonError::into_inner).record(
+        ctx.actor,
+        npc,
+        ShownPassageQuote {
+            fare,
+            until,
+            hash: hash.clone(),
+        },
+        now,
+    );
     let name = crate::port::coop::name_of(ctx.w, hull);
     let price = crate::port::coop::money_minor(ctx, fare);
     let response = if requested.is_some_and(|f| f > fare) {
@@ -515,7 +508,13 @@ impl InterfaceAbilityProvider for PassengerInterface {
             })
             .transpose()?;
         let text = if name == "passenger.offer" {
-            quote(ctx, call.npc, requested, BookingRead::Conversation, &self.shown)
+            quote(
+                ctx,
+                call.npc,
+                requested,
+                BookingRead::Conversation,
+                &self.shown,
+            )
         } else {
             status(ctx, call.npc, BookingRead::Conversation)
         }
