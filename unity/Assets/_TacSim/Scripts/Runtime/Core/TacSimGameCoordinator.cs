@@ -52,6 +52,7 @@ namespace TacSim.Core
         private bool _isAboardShip;
         private bool _hullIsDocked = true;
         private bool _playerChoseBridgeInteriorForCurrentVoyage;
+        private bool _pendingLeaveShipAtAirlock;
         private bool _awaitingInitialRoomSync;
         private bool _limboAutoEnterAttempted;
         private ulong _lastCelebratedSimDebriefMatchId;
@@ -1001,6 +1002,8 @@ namespace TacSim.Core
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
                     _ws.SendPanelSubscribe("tacsim.quests");
+                if (_ws.HasAdvertisedPanel("port.trade"))
+                    RequestPortTradeRefresh();
                 Hud?.CharacterSheet?.ResetVitalsWatermarks();
                 RequestLiveSheetHydration();
                 RequestLiveVitalsAndUnitHydration();
@@ -2408,6 +2411,7 @@ namespace TacSim.Core
             _isAboardShip = false;
             _hullIsDocked = true;
             _playerChoseBridgeInteriorForCurrentVoyage = false;
+            _pendingLeaveShipAtAirlock = false;
             _awaitingInitialRoomSync = true;
             _limboAutoEnterAttempted = false;
             _lastCelebratedSimDebriefMatchId = 0UL;
@@ -4403,7 +4407,40 @@ namespace TacSim.Core
             if (cmd.StartsWith("+market/list", StringComparison.OrdinalIgnoreCase))
                 TradeState.NotifyMarketRefreshRequested();
             if (string.Equals(cmd, "+ship/leave", StringComparison.OrdinalIgnoreCase))
+            {
                 TradeState?.ClearRecentArrival();
+                bool wsReadyForAutoLeave = (_ws != null && _ws.IsConnected) || _simulateConnectedForTests;
+                if (wsReadyForAutoLeave &&
+                    _isAboardShip &&
+                    _hullIsDocked &&
+                    ShipInterior != null &&
+                    !string.IsNullOrEmpty(_serverShipCompartment) &&
+                    !string.Equals(_serverShipCompartment, "airlock", StringComparison.OrdinalIgnoreCase))
+                {
+                    var pathToAirlock = ShipInterior.FindExitPath(_serverShipCompartment, "airlock");
+                    if (pathToAirlock != null && pathToAirlock.Count > 0)
+                    {
+                        if (Player != null && Player.IsSeatedAtHelm)
+                            StandFromHelm();
+                        _pendingLeaveShipAtAirlock = true;
+                        Hud?.AppendLogLine("<color=#66EEFF>[AIRLOCK]</color> Heading to the Airlock to step ashore (<b>+ship/leave</b>)...");
+                        if (Wayfinder != null)
+                        {
+                            Vector3 pPos = Player != null ? Player.transform.position : ShipInterior.GetCompartmentSpawnWorldPos(_serverShipCompartment);
+                            Wayfinder.PlotShipRoute(ShipInterior, _serverShipCompartment, "airlock", pPos);
+                            Hud?.OpsDirectory?.SyncWayfinderBanner(ActiveStage);
+                        }
+                        var firstHop = _navWalker.PlanAndDispatchOne(NavWalkerScope.Ship, _serverShipCompartment, pathToAirlock, Time.time);
+                        if (firstHop.HasValue)
+                            DispatchNavHop(firstHop.Value, 0.35f);
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                _pendingLeaveShipAtAirlock = false;
+            }
 
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
             Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
@@ -4465,13 +4502,27 @@ namespace TacSim.Core
         {
             SpaceStage.StopDockingSession();
             Player.IsSeatedAtHelm = false;
-            if (ShipInterior != null && ShipInterior.HelmDismountSpot != null)
-                Player.TeleportTo(ShipInterior.HelmDismountSpot.position, -30f);
+            string activeComp = !string.IsNullOrEmpty(_serverShipCompartment)
+                ? _serverShipCompartment
+                : (ShipInterior != null && !string.IsNullOrEmpty(ShipInterior.ActiveCompartmentId)
+                    ? ShipInterior.ActiveCompartmentId
+                    : "bridge");
+            if (string.Equals(activeComp, "bridge", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ShipInterior != null && ShipInterior.HelmDismountSpot != null)
+                    Player.TeleportTo(ShipInterior.HelmDismountSpot.position, -30f);
+            }
+            else if (ShipInterior != null && Player != null)
+            {
+                string physComp = ShipInterior.TryFindContainingCompartment(Player.transform.position, activeComp, hysteresisM: 0.35f);
+                if (!string.Equals(physComp, activeComp, StringComparison.OrdinalIgnoreCase))
+                    Player.TeleportTo(ShipInterior.GetCompartmentSpawnWorldPos(activeComp), 180f);
+            }
             if (CameraRig != null) CameraRig.AmbientOrbitalDriftEnabled = false;
             _stageDirector?.SyncFrame(_isAboardShip, Hud != null && Hud.IsTextInputFocused);
             CameraRig.SetMode(CameraRigMode.ThirdPersonWalk);
             _stageDirector?.ApplySoundscapeForCamera(CameraRigMode.ThirdPersonWalk, isAboardShip: true);
-            Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: false);
+            Hud.RefreshContextualQuickActions($"interior:{activeComp}", isSeatedAtHelm: false);
         }
 
         private void SetCameraMode(CameraRigMode mode)
@@ -4514,18 +4565,27 @@ namespace TacSim.Core
 
         private void HandleVoyageTransition(bool prevDocked, bool nowDocked, bool prevUnderWay, bool nowUnderWay, bool allowCinematic)
         {
-            bool launched = allowCinematic && _isAboardShip && ((prevDocked && !nowDocked) || (!prevUnderWay && nowUnderWay));
-            bool arrived = (prevUnderWay && !nowUnderWay) || (!prevDocked && nowDocked);
+            // A genuine berth-clamps launch only occurs when the hull was previously docked
+            // and is now undocked or transitioning into a fresh departure — never when already
+            // in flight (e.g., initial port.trade hydration) or when moving rooms while docked.
+            bool launched = allowCinematic &&
+                            _isAboardShip &&
+                            prevDocked &&
+                            (!nowDocked || (!prevUnderWay && nowUnderWay));
+            bool arrived = !nowUnderWay && (prevUnderWay || (!prevDocked && nowDocked));
 
             if (launched)
             {
+                _pendingLeaveShipAtAirlock = false;
                 _playerChoseBridgeInteriorForCurrentVoyage = false;
-                string origin = !string.IsNullOrEmpty(TradeState?.VoyageOrigin)
-                    ? TradeState.VoyageOrigin
-                    : (!string.IsNullOrEmpty(TradeState?.AboardDockedPortHint) ? TradeState.AboardDockedPortHint : (Hud?.ActivePortHint ?? "Station"));
-                string dest = !string.IsNullOrEmpty(TradeState?.VoyageDestination)
-                    ? TradeState.VoyageDestination
-                    : (!string.IsNullOrEmpty(TradeState?.SelectedDestinationPort) ? TradeState.SelectedDestinationPort : "Stickney Yards");
+                string origin = !string.IsNullOrWhiteSpace(TradeState?.VoyageOrigin)
+                    ? TradeState.VoyageOrigin.Trim()
+                    : (!string.IsNullOrWhiteSpace(TradeState?.AboardDockedPortHint) ? TradeState.AboardDockedPortHint.Trim() : (Hud?.ActivePortHint ?? "Station"));
+                string dest = !string.IsNullOrWhiteSpace(TradeState?.VoyageDestination)
+                    ? TradeState.VoyageDestination.Trim()
+                    : (!string.IsNullOrWhiteSpace(TradeState?.SelectedDestinationPort) ? TradeState.SelectedDestinationPort.Trim() : "Corridor");
+                if (string.IsNullOrWhiteSpace(dest))
+                    dest = "Corridor";
 
                 SpaceStage?.BeginStationDepartureSequence(origin, dest);
                 ShipInterior?.ApplyVoyageTransitToHolotank(true, origin, dest, TradeState?.GetVoyageProgress01() ?? 0f);
@@ -4694,10 +4754,11 @@ namespace TacSim.Core
                 if (!wasAboard || firstSync || shipUnitChanged)
                 {
                     _navWalker.Cancel();
+                    _pendingLeaveShipAtAirlock = false;
                 }
                 else
                 {
-                    bool allowAdvance = !string.IsNullOrEmpty(physComp) && physComp != resolvedComp;
+                    bool allowAdvance = (!string.IsNullOrEmpty(physComp) && physComp != resolvedComp) || _pendingLeaveShipAtAirlock;
                     var navRes = _navWalker.OnAuthoritativeRoomUpdate(NavWalkerScope.Ship, resolvedComp, Time.time, allowAdvance);
                     acknowledgedWalkTarget = navRes.AcknowledgedTarget;
                     nextQueuedHop = navRes.NextHopToSend;
@@ -4726,7 +4787,10 @@ namespace TacSim.Core
                     if (rv.TacSim != null)
                     {
                         bool prevDocked = _hullIsDocked;
+                        bool prevUnderWay = !prevDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
+                        if (nowDocked && TradeState != null)
+                            TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
@@ -4743,13 +4807,17 @@ namespace TacSim.Core
                                 ObserveShipSimDebrief(rv.TacSim.ShipSimLastDebrief);
                             RequestPortTradeRefresh();
                         }
+                        else if (firstSync || !wasAboard)
+                        {
+                            RequestPortTradeRefresh();
+                        }
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
                             $"{_currentClockStr} | {_currentHullBadge}");
                         HandleVoyageTransition(
                             prevDocked,
                             nowDocked,
-                            prevUnderWay: !prevDocked,
+                            prevUnderWay: prevUnderWay,
                             nowUnderWay: nowUnderWay,
                             allowCinematic: !firstSync && wasAboard);
                     }
@@ -4789,9 +4857,18 @@ namespace TacSim.Core
                 {
                     DispatchNavHop(nextQueuedHop.Value, 0.35f);
                 }
+                else if (_pendingLeaveShipAtAirlock &&
+                         _hullIsDocked &&
+                         wsReadyShip &&
+                         string.Equals(resolvedComp, "airlock", StringComparison.OrdinalIgnoreCase))
+                {
+                    _pendingLeaveShipAtAirlock = false;
+                    ExecutePlayerCommand("+ship/leave");
+                }
             }
             else if (StationWorld.TryMatchStationRoom(rv, out string matchedStationEntry))
             {
+                _pendingLeaveShipAtAirlock = false;
                 if (ArenaStage != null && ArenaStage.IsArenaActive && (rv.TacSim == null || !rv.TacSim.SimInPod))
                     ArenaStage.ExitArena();
                 if (SurfaceStage != null && SurfaceStage.IsExcursionActive)

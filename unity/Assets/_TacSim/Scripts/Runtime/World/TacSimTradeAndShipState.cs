@@ -134,11 +134,11 @@ namespace TacSim.World
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex ShipClearedRegex = new Regex(
-            @"cleared for\s+([^;\.]+?)(?:\.|;|$)",
+            @"(?:^|[:,]\s+|\bis\s+)cleared for\s+([^;\.]+?)(?:\.|;|$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex ShipDockedOrSettledRegex = new Regex(
-            @":\s*(?:docked|settled)\s+at\s+|\bdocks at\s+",
+            @"(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public List<GoodItemDef> GoodsCatalog { get; private set; }
@@ -849,6 +849,38 @@ namespace TacSim.World
             VoyageEtaRealSeconds = -1;
             VoyageProgressPermille = 0;
             VoyageCapturedAtUnscaledTime = -1f;
+        }
+
+        /// <summary>
+        /// Reconciles stale client-side `IsVoyageUnderWay` state when an authoritative server `room`
+        /// frame reports that the ship is already docked at a berth or settled on a pad (e.g., after
+        /// arriving while offline or reconnecting). Returns true if stale voyage state was cleared.
+        /// </summary>
+        public bool ReconcileAuthoritativeDocked(string dockedPortHint, bool isSettledPad)
+        {
+            if (!string.IsNullOrWhiteSpace(dockedPortHint))
+            {
+                string trimmedPort = dockedPortHint.Trim();
+                AboardDockedPortHint = trimmedPort;
+                if (!isSettledPad)
+                    ShipDockedPort = trimmedPort;
+            }
+            // Note: A ship with a freshly filed clearance (`IsVoyageDeparting == true`) stays
+            // docked briefly until the lock seals; only an `IsVoyageUnderWay` flag contradicts
+            // an authoritative docked room frame.
+            if (!IsVoyageUnderWay)
+                return false;
+
+            if (!isSettledPad)
+            {
+                string rawPort = !string.IsNullOrWhiteSpace(dockedPortHint) ? dockedPortHint : AboardDockedPortHint;
+                if (string.IsNullOrWhiteSpace(rawPort)) rawPort = VoyageDestination;
+                if (string.IsNullOrWhiteSpace(rawPort)) rawPort = ActiveVenue;
+                RecentArrivalPort = FormatArrivalPortDisplayName(rawPort);
+            }
+            ClearVoyageState();
+            OnStateChanged?.Invoke();
+            return true;
         }
 
         // Pending correlated 1-click buy intent (matched strictly against structured open_quotes)
@@ -1596,7 +1628,10 @@ namespace TacSim.World
                 if (!followUpCommands.Contains("ui:refresh_trade"))
                     followUpCommands.Add("ui:refresh_trade");
             }
-            else if (ShipClearedRegex.IsMatch(line) && line.IndexOf("cleared for ", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (ShipClearedRegex.IsMatch(line) &&
+                     line.IndexOf("cleared for ", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                     line.IndexOf("cannot be cleared", StringComparison.OrdinalIgnoreCase) < 0 &&
+                     line.IndexOf("not cleared", StringComparison.OrdinalIgnoreCase) < 0)
             {
                 Match cm2 = ShipClearedRegex.Match(line);
                 if (cm2.Success)
@@ -1617,10 +1652,22 @@ namespace TacSim.World
                 if (line.IndexOf("settled", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     string prevDest = VoyageDestination;
+                    string rawPort = string.Empty;
                     int atIdx = line.IndexOf(" at ", StringComparison.OrdinalIgnoreCase);
-                    string rawPort = atIdx >= 0
-                        ? line.Substring(atIdx + 4).Trim().TrimEnd('.')
-                        : prevDest;
+                    if (atIdx >= 0)
+                    {
+                        rawPort = line.Substring(atIdx + 4).Trim().TrimEnd('.');
+                    }
+                    else
+                    {
+                        int dockedIdx = line.IndexOf(": docked ", StringComparison.OrdinalIgnoreCase);
+                        if (dockedIdx >= 0)
+                            rawPort = line.Substring(dockedIdx + 9).Trim().TrimEnd('.');
+                    }
+                    if (string.IsNullOrEmpty(rawPort))
+                        rawPort = prevDest;
+                    int commaIdx = rawPort.IndexOf(',');
+                    if (commaIdx > 0) rawPort = rawPort.Substring(0, commaIdx).Trim();
                     int parenIdx = rawPort.IndexOf('(');
                     if (parenIdx > 0) rawPort = rawPort.Substring(0, parenIdx).Trim();
                     RecentArrivalPort = FormatArrivalPortDisplayName(string.IsNullOrEmpty(rawPort) ? prevDest : rawPort);

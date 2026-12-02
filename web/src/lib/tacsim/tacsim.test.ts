@@ -9094,4 +9094,143 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rig.rightArm.rotation.z).toBeLessThan(-0.4);
     expect(rig.rightArm.rotation.x).toBeLessThan(-0.5);
   });
+
+  it("Docked arrival reconciliation: clears stale voyage on room/sys updates and avoids false departure flips", () => {
+    const store = new TacsimPortStore({
+      sendCommand: () => {},
+      subscribePanel: () => true,
+      hasPanel: () => false,
+      selfCharacterId: () => "#10",
+    });
+
+    // 1. observeSys clears active voyage on ARRIVAL_NOTICE, STATUS_DOCKED, and SHIP_DOCKED
+    const seedUnderWay = () => {
+      store.observePortTrade({
+        enabled: true,
+        ship: {
+          hull_id: "#77",
+          hull_name: "Phoenix",
+          docked: false,
+          voyage: {
+            status: "under_way",
+            origin: "Ceres Freeport",
+            destination: "Stickney Yards",
+            leg: 2,
+            legs: 2,
+            eta_ic_days: "0.2",
+            progress_permille: 960,
+          },
+        },
+      });
+      expect(store.trade.voyage?.status).toBe("under_way");
+    };
+
+    seedUnderWay();
+    store.observeSys("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.");
+    expect(store.trade.voyage).toBeNull();
+    expect(store.trade.hullDocked).toBe(true);
+
+    seedUnderWay();
+    store.observeSys("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.");
+    expect(store.trade.voyage).toBeNull();
+
+    seedUnderWay();
+    store.observeSys("Phoenix (Dray): docked Stickney Yards, Berth Gallery.");
+    expect(store.trade.voyage).toBeNull();
+
+    // 2. Authoritative docked room view clears stale under_way voyage and walking bridge -> passage
+    //    never flips to orbitalCruiseView or triggers departureStartedAtMs.
+    seedUnderWay();
+    store.observeRoom({
+      id: "#201",
+      name: "Phoenix — Bridge",
+      desc: [],
+      contents: [],
+      exits: [],
+      ambient: {
+        tacsim: {
+          mode: "interior",
+          hull_id: "#77",
+          hull_name: "Phoenix",
+          mark: "FPC-D-0401",
+          unit: "tacsim.unit.dray",
+          class: "Dray",
+          room: "bridge",
+          docked: true,
+          port: "stickney",
+        },
+      },
+    });
+    expect(store.trade.voyage).toBeNull();
+    expect(store.orbitalCruiseView).toBe(false);
+    expect(store.departureStartedAtMs).toBeNull();
+
+    store.observeRoom({
+      id: "#202",
+      name: "Phoenix — Central Passage",
+      desc: [],
+      contents: [],
+      exits: [],
+      ambient: {
+        tacsim: {
+          mode: "interior",
+          hull_id: "#77",
+          hull_name: "Phoenix",
+          mark: "FPC-D-0401",
+          unit: "tacsim.unit.dray",
+          class: "Dray",
+          room: "passage",
+          docked: true,
+          port: "stickney",
+        },
+      },
+    });
+    expect(store.orbitalCruiseView).toBe(false);
+    expect(store.departureStartedAtMs).toBeNull();
+
+    // 3. Logging in while already under way (docked: false) followed by port.trade does NOT fire departure cinematic
+    const midFlightStore = new TacsimPortStore({
+      sendCommand: () => {},
+      subscribePanel: () => true,
+      hasPanel: () => false,
+      selfCharacterId: () => "#10",
+    });
+    midFlightStore.observeRoom({
+      id: "#201",
+      name: "Phoenix — Bridge",
+      desc: [],
+      contents: [],
+      exits: [],
+      ambient: {
+        tacsim: {
+          mode: "interior",
+          hull_id: "#77",
+          hull_name: "Phoenix",
+          mark: "FPC-D-0401",
+          unit: "tacsim.unit.dray",
+          class: "Dray",
+          room: "bridge",
+          docked: false,
+        },
+      },
+    });
+    midFlightStore.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        hull_name: "Phoenix",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          origin: "Ceres Freeport",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 2,
+          eta_ic_days: "6.0",
+          progress_permille: 300,
+        },
+      },
+    });
+    expect(midFlightStore.departureStartedAtMs).toBeNull();
+  });
 });
