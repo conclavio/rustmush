@@ -590,3 +590,33 @@ fn quest_resolved_actions_revalidate_giver_location_definition_and_observation()
     assert_eq!(effects(&rig.tw, npc, captain), (10, 5, 1));
     no_refused_writes(&rig.tw);
 }
+
+#[test]
+fn short_quest_accept_uses_last_shown_offer_and_rejects_missing_or_expired() {
+    let (mut rig, captain, npc, booking) = passengers::paid_arrival_at_ceres();
+    let source = source(&rig.tw, npc);
+
+    // 1. Short +quest/accept before any offer was shown is refused.
+    let (out, queued) = command(&mut rig, captain, &format!("+quest/accept #{}", npc.0));
+    assert!(out.contains("Ask for a quest offer first"), "{out}");
+    assert!(queued.is_empty());
+    assert!(progress(&mut rig, &source, booking).is_none());
+
+    // 2. Conversational quest.offer records the offer; expiry still refuses short accept.
+    let offer = reply(&mut rig, npc, captain, "quest.offer", json!({})).unwrap();
+    assert!(acceptance(&offer.text).starts_with("+quest/accept #"));
+    let now = rig.tw.world().now();
+    rig.tw.set_now(now + 601);
+    let (out, queued) = command(&mut rig, captain, &format!("+quest/accept #{}", npc.0));
+    assert!(out.contains("expired"), "{out}");
+    assert!(queued.is_empty());
+
+    // 3. Fresh conversational quest.offer accepts cleanly via short +quest/accept #<id>.
+    let _ = reply(&mut rig, npc, captain, "quest.offer", json!({})).unwrap();
+    let (out, queued) = command(&mut rig, captain, &format!("+quest/accept #{}", npc.0));
+    assert!(out.contains("Acceptance of"), "{out}");
+    assert_eq!(queued.len(), 1);
+    land_all(&mut rig, &queued);
+    assert!(progress(&mut rig, &source, booking).is_some());
+    no_refused_writes(&rig.tw);
+}

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using TacSim.Character;
 using TacSim.Core;
 using TacSim.Net;
@@ -356,6 +358,96 @@ namespace TacSim.UI
         private readonly List<string> _roomNpcNames = new List<string>();
         private readonly List<string> _roomAllActorNames = new List<string>();
         private readonly HashSet<string> _thinkingNpcNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1-Click Chat Offer Bar (passage quotes, crew hiring, quest offers, survey/core/market confirms)
+        private const int MaxChatOfferChips = 2;
+        private struct ChatOfferChip
+        {
+            public string Key;
+            public string TargetNpcId;
+            public string Label;
+            public string Command;
+            public bool IsSecondary;
+            public bool HasSignedToken;
+        }
+        private GameObject _chatOfferRow;
+        private RectTransform _chatOfferRowRect;
+        private readonly List<Button> _chatOfferButtons = new List<Button>();
+        private readonly List<Text> _chatOfferLabels = new List<Text>();
+        private readonly List<Image> _chatOfferImages = new List<Image>();
+        private Button _chatOfferDismissBtn;
+        private readonly List<ChatOfferChip> _activeChatOffers = new List<ChatOfferChip>();
+        private readonly Dictionary<string, string> _knownOfferActorNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly Regex OfferActorHeaderRegex = new Regex(
+            @"^([^:()\r\n]{2,60}?)\s+\(#(\d+)\):",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferPassageTokenRegex = new Regex(
+            @"\+passage/accept\s+#(\d+)=(\d+)\.(\d+)\.([0-9a-fA-F]{12,64})\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferPassageShortRegex = new Regex(
+            @"\+passage/accept\s+#(\d+)(?!=)\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferPassageBoardRegex = new Regex(
+            @"\+passage/board\s+#(\d+)\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferCrewHireRegex = new Regex(
+            @"\+sortie/hire\s+#(\d+)(?:=([0-9a-fA-F]{64}))?\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferCrewBoardRegex = new Regex(
+            @"\+sortie/board\s+#(\d+)\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferQuestAcceptRegex = new Regex(
+            @"\+quest/accept\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferQuestDeclineRegex = new Regex(
+            @"\+quest/decline\s+#(\d+)=(\d+)\.([0-9a-fA-F]{12,64})\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferSurveyAcceptRegex = new Regex(
+            @"\+survey/accept\s+([A-Za-z0-9_#-]+)\s+go\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferCoreAcceptRegex = new Regex(
+            @"\+core/accept\s+#(\d+)=go\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex OfferMarketAcceptRegex = new Regex(
+            @"\+market/accept\s+#?(\d+)\b",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        public bool IsChatOfferBarVisible => _chatOfferRow != null && _chatOfferRow.activeSelf;
+        public IReadOnlyList<string> VisibleChatOfferLabelsForTests
+        {
+            get
+            {
+                var list = new List<string>();
+                for (int i = 0; i < _activeChatOffers.Count && i < MaxChatOfferChips; i++)
+                    list.Add(_activeChatOffers[i].Label);
+                return list;
+            }
+        }
+        public IReadOnlyList<string> VisibleChatOfferCommandsForTests
+        {
+            get
+            {
+                var list = new List<string>();
+                for (int i = 0; i < _activeChatOffers.Count && i < MaxChatOfferChips; i++)
+                    list.Add(_activeChatOffers[i].Command);
+                return list;
+            }
+        }
+        public bool ClickChatOfferForTests(int index)
+        {
+            if (index < 0 || index >= _chatOfferButtons.Count || _chatOfferButtons[index] == null || !_chatOfferButtons[index].gameObject.activeSelf)
+                return false;
+            _chatOfferButtons[index].onClick.Invoke();
+            return true;
+        }
+        public void DismissChatOffersForTests()
+        {
+            if (_chatOfferDismissBtn != null)
+                _chatOfferDismissBtn.onClick.Invoke();
+            else
+                ClearChatOffers();
+        }
 
         public bool IsRoomNpcAddressBarVisible => _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
         public IReadOnlyList<string> VisibleRoomNpcChipLabelsForTests
@@ -811,6 +903,7 @@ namespace TacSim.UI
 
             _logLines.Clear();
             _categorizedLogEntries.Clear();
+            ClearChatOffers(clearKnownActors: true);
             _seenBacklogSeqs.Clear();
             _oldestNarrativeBacklogSeq = null;
             _hasMoreNarrativeBacklog = true;
@@ -1320,6 +1413,56 @@ namespace TacSim.UI
                 _roomNpcChipImages.Add(chipBtn.GetComponent<Image>());
             }
             _roomNpcAddressRow.SetActive(false);
+
+            // 1-Click Chat Offer Bar (auto-hidden when no actionable offer is present)
+            _chatOfferRow = CreatePanel(commsPanel.transform, "ChatOfferActionBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 82f), new Vector2(-10f, 106f), new Color(0.04f, 0.16f, 0.15f, 0.95f));
+            _chatOfferRowRect = _chatOfferRow.GetComponent<RectTransform>();
+            var offerHlg = _chatOfferRow.AddComponent<HorizontalLayoutGroup>();
+            offerHlg.spacing = 4f;
+            offerHlg.padding = new RectOffset(5, 4, 2, 2);
+            offerHlg.childControlWidth = true;
+            offerHlg.childControlHeight = true;
+            offerHlg.childForceExpandWidth = false;
+            var offerTag = CreateText(_chatOfferRow.transform, "OFFER:", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.98f, 0.72f));
+            var offerTagLe = offerTag.gameObject.AddComponent<LayoutElement>();
+            offerTagLe.preferredWidth = 42f;
+            offerTagLe.flexibleWidth = 0f;
+            _chatOfferButtons.Clear();
+            _chatOfferLabels.Clear();
+            _chatOfferImages.Clear();
+            for (int c = 0; c < MaxChatOfferChips; c++)
+            {
+                int slotIdx = c;
+                var offerBtn = CreateButton(_chatOfferRow.transform, "Accept", new Color(0.11f, 0.44f, 0.30f, 0.98f), () => HandleChatOfferClicked(slotIdx));
+                var le = offerBtn.gameObject.AddComponent<LayoutElement>();
+                le.flexibleWidth = 1f;
+                le.minWidth = 72f;
+                var lbl = offerBtn.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.fontSize = 10;
+                    lbl.fontStyle = FontStyle.Bold;
+                    lbl.resizeTextForBestFit = true;
+                    lbl.resizeTextMinSize = 8;
+                    lbl.resizeTextMaxSize = 11;
+                }
+                offerBtn.gameObject.SetActive(false);
+                _chatOfferButtons.Add(offerBtn);
+                _chatOfferLabels.Add(lbl);
+                _chatOfferImages.Add(offerBtn.GetComponent<Image>());
+            }
+            _chatOfferDismissBtn = CreateButton(_chatOfferRow.transform, "X", new Color(0.24f, 0.14f, 0.16f, 0.94f), () => ClearChatOffers());
+            var dismissLe = _chatOfferDismissBtn.gameObject.AddComponent<LayoutElement>();
+            dismissLe.preferredWidth = 22f;
+            dismissLe.flexibleWidth = 0f;
+            var dismissLbl = _chatOfferDismissBtn.GetComponentInChildren<Text>();
+            if (dismissLbl != null)
+            {
+                dismissLbl.fontSize = 10;
+                dismissLbl.fontStyle = FontStyle.Bold;
+                dismissLbl.color = new Color(0.95f, 0.74f, 0.74f);
+            }
+            _chatOfferRow.SetActive(false);
 
             // Quick-Comms Prefix Bar (`SAY` | `POSE` | `PAGE` | `WHO` | `CTRL+K`)
             var prefixBar = CreatePanel(commsPanel.transform, "QuickCommsPrefixBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 41f), new Vector2(-10f, 60f), Color.clear);
@@ -2626,12 +2769,6 @@ namespace TacSim.UI
             int visibleCount = Math.Min(MaxRoomNpcQuickChips, _roomNpcNames.Count);
             bool show = visibleCount > 0;
             _roomNpcAddressRow.SetActive(show);
-            if (_commsViewportRect != null)
-            {
-                Vector2 offMin = _commsViewportRect.offsetMin;
-                offMin.y = show ? 84f : 64f;
-                _commsViewportRect.offsetMin = offMin;
-            }
             IReadOnlyList<string> roomPool = _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames;
             for (int i = 0; i < _roomNpcChipButtons.Count; i++)
             {
@@ -2652,6 +2789,344 @@ namespace TacSim.UI
                         ? new Color(0.36f, 0.25f, 0.08f, 0.96f)
                         : new Color(0.11f, 0.28f, 0.38f, 0.95f);
                 }
+            }
+            RefreshCommsBottomBarLayout();
+        }
+
+        public void ClearChatOffers(bool clearKnownActors = false)
+        {
+            _activeChatOffers.Clear();
+            if (clearKnownActors)
+                _knownOfferActorNames.Clear();
+            RefreshChatOfferBarVisuals();
+        }
+
+        public void ObserveChatOfferLine(string plainLine, string speakerName = null)
+        {
+            if (string.IsNullOrWhiteSpace(plainLine)) return;
+
+            string[] subLines = plainLine.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            bool changed = false;
+            for (int i = 0; i < subLines.Length; i++)
+            {
+                string line = subLines[i].Trim();
+                if (string.IsNullOrEmpty(line)) continue;
+
+                // Remember crew/NPC name headers like "Tomas Lindholm (#802): unit operator; ..."
+                Match hdr = OfferActorHeaderRegex.Match(line);
+                if (hdr.Success)
+                {
+                    string actorName = PrimaryObjectName(hdr.Groups[1].Value);
+                    string actorId = "#" + hdr.Groups[2].Value;
+                    if (!string.IsNullOrEmpty(actorName))
+                        _knownOfferActorNames[actorId] = actorName;
+                }
+
+                // 1. Passage quote with exact signed token: +passage/accept #801=30000.1796226491.<hash>
+                Match passTok = OfferPassageTokenRegex.Match(line);
+                if (passTok.Success)
+                {
+                    string npcId = "#" + passTok.Groups[1].Value;
+                    string fareRaw = passTok.Groups[2].Value;
+                    string untilRaw = passTok.Groups[3].Value;
+                    string hashRaw = passTok.Groups[4].Value;
+                    RememberOfferActor(npcId, speakerName);
+                    string who = FormatOfferActorShortName(npcId, speakerName);
+                    string fareLabel = long.TryParse(fareRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long minor)
+                        ? $"{(minor / 100m).ToString("0.00", CultureInfo.InvariantCulture)}cr"
+                        : string.Empty;
+                    string lbl = !string.IsNullOrEmpty(fareLabel)
+                        ? $"Accept Passage ({fareLabel} · {who})"
+                        : $"Accept Passage ({who})";
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"passage:{npcId}",
+                        TargetNpcId = npcId,
+                        Label = lbl,
+                        Command = $"+passage/accept {npcId}={fareRaw}.{untilRaw}.{hashRaw}",
+                        IsSecondary = false,
+                        HasSignedToken = true
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                // 2. Short passage accept hint (only when no full-token offer is already active for this NPC)
+                Match passShort = OfferPassageShortRegex.Match(line);
+                if (passShort.Success)
+                {
+                    string npcId = "#" + passShort.Groups[1].Value;
+                    RememberOfferActor(npcId, speakerName);
+                    string key = $"passage:{npcId}";
+                    int existingIdx = _activeChatOffers.FindIndex(o => string.Equals(o.Key, key, StringComparison.OrdinalIgnoreCase));
+                    if (existingIdx < 0 || !_activeChatOffers[existingIdx].HasSignedToken)
+                    {
+                        string who = FormatOfferActorShortName(npcId, speakerName);
+                        UpsertChatOffer(new ChatOfferChip
+                        {
+                            Key = key,
+                            TargetNpcId = npcId,
+                            Label = $"Accept Passage ({who})",
+                            Command = $"+passage/accept {npcId}",
+                            IsSecondary = false,
+                            HasSignedToken = false
+                        });
+                        changed = true;
+                    }
+                    continue;
+                }
+
+                // 3. Passage boarding invite: +passage/board #801
+                Match passBoard = OfferPassageBoardRegex.Match(line);
+                if (passBoard.Success)
+                {
+                    string npcId = "#" + passBoard.Groups[1].Value;
+                    RememberOfferActor(npcId, speakerName);
+                    string who = FormatOfferActorShortName(npcId, speakerName);
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"passage:{npcId}",
+                        TargetNpcId = npcId,
+                        Label = $"Invite {who} Aboard",
+                        Command = $"+passage/board {npcId}",
+                        IsSecondary = false,
+                        HasSignedToken = false
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                // 4. Crew hire from +sortie/crew: +sortie/hire #802[=<64-hex>]
+                Match crewHire = OfferCrewHireRegex.Match(line);
+                if (crewHire.Success)
+                {
+                    string npcId = "#" + crewHire.Groups[1].Value;
+                    string hash = crewHire.Groups[2].Success ? crewHire.Groups[2].Value : string.Empty;
+                    string who = FormatOfferActorShortName(npcId, speakerName);
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"crew:{npcId}",
+                        TargetNpcId = npcId,
+                        Label = $"Hire Crew ({who})",
+                        Command = string.IsNullOrEmpty(hash) ? $"+sortie/hire {npcId}" : $"+sortie/hire {npcId}={hash}",
+                        IsSecondary = false,
+                        HasSignedToken = !string.IsNullOrEmpty(hash)
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                // 5. Crew boarding invite: +sortie/board #802
+                Match crewBoard = OfferCrewBoardRegex.Match(line);
+                if (crewBoard.Success)
+                {
+                    string npcId = "#" + crewBoard.Groups[1].Value;
+                    string who = FormatOfferActorShortName(npcId, speakerName);
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"crew:{npcId}",
+                        TargetNpcId = npcId,
+                        Label = $"Board Crew ({who})",
+                        Command = $"+sortie/board {npcId}",
+                        IsSecondary = false,
+                        HasSignedToken = false
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                // 6. Quest accept / decline offers in chat
+                Match qAccept = OfferQuestAcceptRegex.Match(line);
+                if (qAccept.Success)
+                {
+                    string npcId = "#" + qAccept.Groups[1].Value;
+                    RememberOfferActor(npcId, speakerName);
+                    string who = FormatOfferActorShortName(npcId, speakerName);
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"quest_accept:{npcId}",
+                        TargetNpcId = npcId,
+                        Label = $"Accept Quest ({who})",
+                        Command = $"+quest/accept {npcId}={qAccept.Groups[2].Value}.{qAccept.Groups[3].Value}",
+                        IsSecondary = false,
+                        HasSignedToken = true
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                Match qDecline = OfferQuestDeclineRegex.Match(line);
+                if (qDecline.Success)
+                {
+                    string npcId = "#" + qDecline.Groups[1].Value;
+                    RememberOfferActor(npcId, speakerName);
+                    string who = FormatOfferActorShortName(npcId, speakerName);
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"quest_decline:{npcId}",
+                        TargetNpcId = npcId,
+                        Label = $"Decline ({who})",
+                        Command = $"+quest/decline {npcId}={qDecline.Groups[2].Value}.{qDecline.Groups[3].Value}",
+                        IsSecondary = true,
+                        HasSignedToken = true
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                // 7. Survey / Core / Market explicit accept commands
+                Match surveyAcc = OfferSurveyAcceptRegex.Match(line);
+                if (surveyAcc.Success)
+                {
+                    string sid = surveyAcc.Groups[1].Value;
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"survey:{sid}",
+                        TargetNpcId = sid,
+                        Label = $"Accept Survey {sid}",
+                        Command = $"+survey/accept {sid} go",
+                        IsSecondary = false,
+                        HasSignedToken = false
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                Match coreAcc = OfferCoreAcceptRegex.Match(line);
+                if (coreAcc.Success)
+                {
+                    string cid = "#" + coreAcc.Groups[1].Value;
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"core:{cid}",
+                        TargetNpcId = cid,
+                        Label = $"Buy Core {cid}",
+                        Command = $"+core/accept {cid}=go",
+                        IsSecondary = false,
+                        HasSignedToken = false
+                    });
+                    changed = true;
+                    continue;
+                }
+
+                Match mktAcc = OfferMarketAcceptRegex.Match(line);
+                if (mktAcc.Success)
+                {
+                    string qid = mktAcc.Groups[1].Value;
+                    UpsertChatOffer(new ChatOfferChip
+                    {
+                        Key = $"market:{qid}",
+                        TargetNpcId = qid,
+                        Label = $"Accept Quote #{qid}",
+                        Command = $"+market/accept {qid}",
+                        IsSecondary = false,
+                        HasSignedToken = false
+                    });
+                    changed = true;
+                }
+            }
+
+            if (changed)
+                RefreshChatOfferBarVisuals();
+        }
+
+        private void RememberOfferActor(string npcId, string speakerName)
+        {
+            string clean = PrimaryObjectName(speakerName);
+            if (!string.IsNullOrEmpty(npcId) && !string.IsNullOrEmpty(clean))
+                _knownOfferActorNames[npcId] = clean;
+        }
+
+        private string FormatOfferActorShortName(string npcId, string speakerName)
+        {
+            string full = PrimaryObjectName(speakerName);
+            if (string.IsNullOrEmpty(full) && !string.IsNullOrEmpty(npcId))
+                _knownOfferActorNames.TryGetValue(npcId, out full);
+            if (string.IsNullOrEmpty(full))
+                return npcId;
+            IReadOnlyList<string> roomPool = _roomAllActorNames.Count > 0 ? _roomAllActorNames : _roomNpcNames;
+            return roomPool.Count > 0
+                ? ResolveUnambiguousNpcAddressName(full, roomPool)
+                : ResolveUnambiguousNpcAddressName(full, new[] { full });
+        }
+
+        private void UpsertChatOffer(ChatOfferChip chip)
+        {
+            int idx = _activeChatOffers.FindIndex(o => string.Equals(o.Key, chip.Key, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0)
+            {
+                _activeChatOffers[idx] = chip;
+            }
+            else
+            {
+                if (_activeChatOffers.Count >= MaxChatOfferChips)
+                    _activeChatOffers.RemoveAt(0);
+                _activeChatOffers.Add(chip);
+            }
+        }
+
+        private void HandleChatOfferClicked(int slotIdx)
+        {
+            if (slotIdx < 0 || slotIdx >= _activeChatOffers.Count) return;
+            var chosen = _activeChatOffers[slotIdx];
+            if (chosen.Key.StartsWith("quest_", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(chosen.TargetNpcId))
+            {
+                _activeChatOffers.RemoveAll(o =>
+                    o.Key.StartsWith("quest_", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(o.TargetNpcId, chosen.TargetNpcId, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                _activeChatOffers.RemoveAt(slotIdx);
+            }
+            RefreshChatOfferBarVisuals();
+            OnCommandSubmitted?.Invoke(chosen.Command);
+        }
+
+        private void RefreshChatOfferBarVisuals()
+        {
+            if (_chatOfferRow == null) return;
+            int visibleCount = Math.Min(MaxChatOfferChips, _activeChatOffers.Count);
+            bool show = visibleCount > 0;
+            _chatOfferRow.SetActive(show);
+            for (int i = 0; i < _chatOfferButtons.Count; i++)
+            {
+                bool active = i < visibleCount;
+                _chatOfferButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                var offer = _activeChatOffers[i];
+                if (i < _chatOfferLabels.Count && _chatOfferLabels[i] != null)
+                {
+                    _chatOfferLabels[i].text = offer.Label;
+                    _chatOfferLabels[i].color = offer.IsSecondary
+                        ? new Color(0.84f, 0.88f, 0.92f)
+                        : new Color(0.92f, 1f, 0.94f);
+                }
+                if (i < _chatOfferImages.Count && _chatOfferImages[i] != null)
+                {
+                    _chatOfferImages[i].color = offer.IsSecondary
+                        ? new Color(0.20f, 0.24f, 0.30f, 0.95f)
+                        : new Color(0.10f, 0.44f, 0.30f, 0.98f);
+                }
+            }
+            RefreshCommsBottomBarLayout();
+        }
+
+        private void RefreshCommsBottomBarLayout()
+        {
+            bool showNpc = _roomNpcAddressRow != null && _roomNpcAddressRow.activeSelf;
+            bool showOffer = _chatOfferRow != null && _chatOfferRow.activeSelf;
+            if (_chatOfferRowRect != null)
+            {
+                float offerBottom = showNpc ? 82f : 62f;
+                _chatOfferRowRect.offsetMin = new Vector2(10f, offerBottom);
+                _chatOfferRowRect.offsetMax = new Vector2(-10f, offerBottom + 24f);
+            }
+            if (_commsViewportRect != null)
+            {
+                Vector2 offMin = _commsViewportRect.offsetMin;
+                offMin.y = showOffer ? (showNpc ? 110f : 90f) : (showNpc ? 84f : 64f);
+                _commsViewportRect.offsetMin = offMin;
             }
         }
 

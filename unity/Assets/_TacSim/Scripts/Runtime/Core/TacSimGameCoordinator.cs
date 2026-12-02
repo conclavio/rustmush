@@ -4691,7 +4691,10 @@ namespace TacSim.Core
 
         private void HandleServerRoomView(MushRoomView rv)
         {
+            string prevRoomId = _lastRoomView != null ? _lastRoomView.Id : null;
             _lastRoomView = rv;
+            if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
+                Hud?.ClearChatOffers();
             _nextMoveStepAllowedAt = Time.time + 0.22f;
             SyncRoomNpcAddressChips(rv);
 
@@ -5325,6 +5328,8 @@ namespace TacSim.Core
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(formatted);
+            if (!string.IsNullOrEmpty(nar.Text))
+                Hud.ObserveChatOfferLine(nar.Text, nar.Actor?.Name);
 
             if (nar.Actor != null)
             {
@@ -5379,6 +5384,8 @@ namespace TacSim.Core
             Hud.AppendLogLine(display);
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(display);
+            if (!string.IsNullOrEmpty(plainLine))
+                Hud.ObserveChatOfferLine(plainLine, null);
             Hud.SocialModal?.IngestMailReadOutput(plainLine, richMarkup);
             Hud.QuestJournal?.IngestServerOutput(plainLine, richMarkup);
             Hud.SceneIntelModal?.IngestServerOutput(plainLine, richMarkup);

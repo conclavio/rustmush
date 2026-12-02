@@ -6,6 +6,11 @@ import type { NarrativeKind, ObjRef, RichText, RoomView } from "../proto";
 import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
 import { tacsimAudio } from "../tacsim/audio";
+import {
+  consumeChatOfferKey,
+  foldChatOffersFromLine,
+  type ChatOfferAction,
+} from "../tacsim/chatOffers";
 import { foldMarketHistoryLine, isValidHullDbref } from "../tacsim/economy";
 import {
   areRoomsConnectedWithinHops,
@@ -125,6 +130,9 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
+  /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
+  chatOffers = $state<ChatOfferAction[]>([]);
+  #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
   selectedDestination = $state<string>(CORRIDOR_DESTINATIONS[1]?.id ?? "stickney");
   selectedQtyPreset = $state<number | "max">(5);
@@ -310,6 +318,8 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.marketHistoryLines = [];
+    this.chatOffers = [];
+    this.#knownOfferActorNames.clear();
     this.roomView = null;
     this.roomRevision = 0;
     this.ambient = decodeTacsimRoomAmbient(null);
@@ -340,6 +350,7 @@ export class TacsimPortStore {
     this.roomRevision += 1;
     if (prevRoomId !== null && prevRoomId !== view.id) {
       this.actorComposing = {};
+      this.chatOffers = [];
     }
     const dec = decodeTacsimRoomAmbient(view);
     this.ambient = dec;
@@ -475,6 +486,17 @@ export class TacsimPortStore {
       const who = ev.actor?.name ? `${ev.actor.name}: ` : "";
       this.#pushModalLine(`${who}${plain.trim()}`);
     }
+    if (plain.trim().length > 0) {
+      const nextOffers = foldChatOffersFromLine(
+        this.chatOffers,
+        this.#knownOfferActorNames,
+        plain,
+        ev.actor?.name ?? null,
+      );
+      if (nextOffers !== this.chatOffers) {
+        this.chatOffers = nextOffers;
+      }
+    }
     this.#maybeAutoRefreshTrade(now);
   }
 
@@ -490,6 +512,15 @@ export class TacsimPortStore {
   observeSys(line: string): void {
     const history = foldMarketHistoryLine(this.marketHistoryLines, line);
     if (history !== null) this.marketHistoryLines = history;
+    const nextOffers = foldChatOffersFromLine(
+      this.chatOffers,
+      this.#knownOfferActorNames,
+      line,
+      null,
+    );
+    if (nextOffers !== this.chatOffers) {
+      this.chatOffers = nextOffers;
+    }
     const trimmed = line.trim();
     const prevDocked = this.trade.hullDocked;
     const prevHasVoyage = this.trade.voyage !== null;
@@ -934,6 +965,14 @@ export class TacsimPortStore {
 
   dismissRecentArrival(): void {
     this.recentArrivalPort = null;
+  }
+
+  consumeChatOffer(key: string): void {
+    this.chatOffers = consumeChatOfferKey(this.chatOffers, key);
+  }
+
+  clearChatOffers(): void {
+    this.chatOffers = [];
   }
 
   #handleVoyageTransition(
