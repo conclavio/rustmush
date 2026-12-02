@@ -386,6 +386,20 @@ export class TacsimPortStore {
         }
       }
       const nowDocked = dec.docked || dec.settledPad;
+      if (nowDocked && this.trade.voyage?.status === "under_way") {
+        this.trade = {
+          ...this.trade,
+          hullDocked: true,
+          hullPort: dec.port ?? this.trade.hullPort,
+          voyage: null,
+        };
+      } else if (nowDocked !== this.trade.hullDocked) {
+        this.trade = {
+          ...this.trade,
+          hullDocked: nowDocked,
+          hullPort: nowDocked ? (dec.port ?? this.trade.hullPort) : this.trade.hullPort,
+        };
+      }
       const nowHasVoyage = !nowDocked || this.trade.voyage !== null;
       this.#handleVoyageTransition(
         prevDocked,
@@ -553,7 +567,7 @@ export class TacsimPortStore {
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (/(?::\s*(?:docked|settled)\s+at\s+|\bdocks\s+at\s+)/i.test(trimmed) && this.trade.voyage !== null) {
+    } else if (/(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)/i.test(trimmed) && this.trade.voyage !== null) {
       this.trade = { ...this.trade, hullDocked: true, voyage: null };
       this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
     }
@@ -933,8 +947,11 @@ export class TacsimPortStore {
     if (this.trade.voyage?.destination) {
       this.#lastVoyageDestination = this.trade.voyage.destination;
     }
-    const launched = allowDepartureCinematic && ((wasDocked && !nowDocked) || (!hadVoyage && hasVoyage));
-    const arrived = (hadVoyage && !hasVoyage) || (!wasDocked && nowDocked);
+    const launched =
+      allowDepartureCinematic &&
+      wasDocked &&
+      (!nowDocked || (!hadVoyage && hasVoyage));
+    const arrived = !hasVoyage && (hadVoyage || (!wasDocked && nowDocked));
 
     if (launched) {
       this.#playerChoseBridgeInterior = false;

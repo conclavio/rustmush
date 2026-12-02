@@ -155,11 +155,14 @@ namespace TacSim.UI
                 prt.anchorMin = new Vector2(0.5f, 0.5f);
                 prt.anchorMax = new Vector2(0.5f, 0.5f);
                 prt.pivot = new Vector2(0.5f, 0.5f);
-                prt.sizeDelta = new Vector2(460f, 30f);
+                prt.sizeDelta = new Vector2(760f, 36f);
 
                 var txt = pGo.GetComponent<Text>();
                 txt.font = _font;
                 txt.fontSize = 17;
+                txt.resizeTextForBestFit = true;
+                txt.resizeTextMinSize = 12;
+                txt.resizeTextMaxSize = 17;
                 txt.fontStyle = FontStyle.Bold;
                 txt.alignment = TextAnchor.MiddleCenter;
                 txt.supportRichText = false;

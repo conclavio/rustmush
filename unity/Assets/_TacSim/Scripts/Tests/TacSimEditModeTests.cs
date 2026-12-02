@@ -27625,5 +27625,267 @@ namespace TacSim.Tests
             Assert.AreEqual(24_000L, TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 41_000f, -1));
             Assert.IsNull(TacSim.Arena.TacSimArenaReplayModel.FindAdjacentCombatHighlightMs(replayDoc, 18_000f, -1));
         }
+
+        [Test]
+        public void DockedArrivalAndStairsNavigation_NeverFiresFalseDepartureAndAutoWalksToAirlockOnLeave()
+        {
+            // 1. Arrival text parsing covers ARRIVAL_NOTICE, STATUS_DOCKED, SHIP_DOCKED, and ignores refusal lines.
+            var ts = new TacSimTradeAndShipState();
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days, about 07:55 UTC today.", 1f, out _);
+            Assert.IsTrue(ts.IsVoyageUnderWay);
+            ts.IngestServerLine("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.", 2f, out _);
+            Assert.IsFalse(ts.HasActiveVoyage, "ARRIVAL_NOTICE must clear stale under-way voyage");
+            Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
+
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.", 3f, out _);
+            Assert.IsTrue(ts.IsVoyageUnderWay);
+            ts.IngestServerLine("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.", 4f, out _);
+            Assert.IsFalse(ts.HasActiveVoyage, "STATUS_DOCKED must clear stale under-way voyage");
+            Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
+
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.", 5f, out _);
+            Assert.IsTrue(ts.IsVoyageUnderWay);
+            ts.IngestServerLine("Phoenix (Dray): docked Stickney Yards, Berth Gallery.", 6f, out _);
+            Assert.IsFalse(ts.HasActiveVoyage, "SHIP_DOCKED must clear stale under-way voyage");
+            Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
+
+            ts.IngestServerLine("The Phoenix cannot be cleared for Stickney Yards right now. Nothing was burned.", 7f, out _);
+            Assert.IsFalse(ts.HasActiveVoyage, "Departure refusal must never set IsVoyageDeparting");
+
+            // 2. Full coordinator verification: docked room sync, stairs walk, StandFromHelm, +ship/leave auto-walk,
+            //    already-under-way login hydration, and floating callout fit.
+            var rootGo = new UnityEngine.GameObject("DockedStairsFalseDepartureTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                var playerGo = new UnityEngine.GameObject("Player");
+                playerGo.transform.SetParent(rootGo.transform, false);
+                coord.Player = playerGo.AddComponent<TacSim.Character.ThirdPersonPlayerController>();
+                coord.Player.VisualSpawner = playerGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+                var hudGo = new UnityEngine.GameObject("Hud");
+                hudGo.transform.SetParent(rootGo.transform, false);
+                coord.Hud = hudGo.AddComponent<TacSim.UI.TacSimHudController>();
+                coord.EnsureSubsystems();
+
+                var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var onRoom = typeof(TacSimGameCoordinator).GetMethod("HandleServerRoomView", flags);
+                var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", flags);
+                var onSys = typeof(TacSimGameCoordinator).GetMethod("HandleServerSystemLine", flags);
+                var standFromHelm = typeof(TacSimGameCoordinator).GetMethod("StandFromHelm", flags);
+                var sitAtHelm = typeof(TacSimGameCoordinator).GetMethod("SitAtBridgeHelm", flags);
+                var simConnField = typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", flags);
+                var awaitingInitField = typeof(TacSimGameCoordinator).GetField("_awaitingInitialRoomSync", flags);
+                Assert.IsNotNull(onRoom);
+                Assert.IsNotNull(onPanel);
+                Assert.IsNotNull(onSys);
+                Assert.IsNotNull(standFromHelm);
+                Assert.IsNotNull(sitAtHelm);
+                simConnField.SetValue(coord, true);
+                awaitingInitField.SetValue(coord, true);
+
+                var dispatched = new List<string>();
+                coord.OnCommandDispatched += dispatched.Add;
+
+                // Seed stale under-way voyage (as if client arrived while offline / reconnected before port.trade refreshed)
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#77"",
+                        ""hull_name"": ""Phoenix"",
+                        ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""origin"": ""Ceres Freeport"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 2,
+                            ""legs"": 2,
+                            ""eta_ic_days"": ""0.1"",
+                            ""progress_permille"": 990
+                        }
+                    }
+                }"));
+                Assert.IsTrue(coord.TradeState.IsVoyageUnderWay);
+
+                var bridgeDockedRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
+                    ""room"": { ""id"": ""#201"", ""name"": ""Phoenix — Bridge"" },
+                    ""ambient"": {
+                        ""tacsim"": {
+                            ""mode"": ""interior"",
+                            ""hull_id"": ""#77"",
+                            ""hull_name"": ""Phoenix"",
+                            ""mark"": ""FPC-D-0401"",
+                            ""unit"": ""tacsim.unit.dray"",
+                            ""class"": ""Dray"",
+                            ""room"": ""bridge"",
+                            ""docked"": true,
+                            ""port"": ""stickney""
+                        }
+                    }
+                }"));
+                var passageDockedRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
+                    ""room"": { ""id"": ""#202"", ""name"": ""Phoenix — Central Passage"" },
+                    ""ambient"": {
+                        ""tacsim"": {
+                            ""mode"": ""interior"",
+                            ""hull_id"": ""#77"",
+                            ""hull_name"": ""Phoenix"",
+                            ""mark"": ""FPC-D-0401"",
+                            ""unit"": ""tacsim.unit.dray"",
+                            ""class"": ""Dray"",
+                            ""room"": ""passage"",
+                            ""docked"": true,
+                            ""port"": ""stickney""
+                        }
+                    }
+                }"));
+                var airlockDockedRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
+                    ""room"": { ""id"": ""#203"", ""name"": ""Phoenix — Airlock"" },
+                    ""ambient"": {
+                        ""tacsim"": {
+                            ""mode"": ""interior"",
+                            ""hull_id"": ""#77"",
+                            ""hull_name"": ""Phoenix"",
+                            ""mark"": ""FPC-D-0401"",
+                            ""unit"": ""tacsim.unit.dray"",
+                            ""class"": ""Dray"",
+                            ""room"": ""airlock"",
+                            ""docked"": true,
+                            ""port"": ""stickney""
+                        }
+                    }
+                }"));
+
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 300f;
+#endif
+                // Reconnect lands in docked Bridge: stale under-way voyage is reconciled without firing false departure
+                onRoom.Invoke(coord, new object[] { bridgeDockedRv });
+                Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Authoritative docked room view must clear stale IsVoyageUnderWay");
+                Assert.AreEqual("Stickney Yards", coord.TradeState.RecentArrivalPort);
+                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+
+                // Even if a fresh departing clearance is active while docked, walking bridge -> passage must NEVER re-fire
+                // BERTH CLAMPS RELEASED or yank the player back into the helm seat / orbital camera.
+                coord.TradeState.IngestServerLine("Phoenix (Dray): cleared for Ceres Freeport; the lock is sealing.", 301f, out _);
+                Assert.IsTrue(coord.TradeState.IsVoyageDeparting);
+                coord.Hud.FloatingCallouts.ResetSessionState();
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 302f;
+#endif
+                onRoom.Invoke(coord, new object[] { passageDockedRv });
+                Assert.IsFalse(coord.Player.IsSeatedAtHelm, "Moving compartments while docked must never seat player at helm");
+                Assert.AreEqual(TacSim.Character.CameraRigMode.ThirdPersonWalk, coord.CameraRig.Mode, "Moving compartments while docked must stay in ThirdPersonWalk");
+                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+
+                // StandFromHelm while server compartment is passage and player is physically in passage must NOT teleport back to Bridge
+                UnityEngine.Vector3 passagePos = coord.ShipInterior.GetCompartmentSpawnWorldPos("passage");
+                coord.Player.TeleportTo(passagePos, 180f);
+                standFromHelm.Invoke(coord, null);
+                float distToPassage = UnityEngine.Vector3.Distance(coord.Player.transform.position, passagePos);
+                Assert.Less(distToPassage, 0.5f, "StandFromHelm while in passage must not snap player back to Bridge HelmDismountSpot");
+
+                // Clear departing state via docked port.trade frame, move back to Bridge, sit at Helm, and click +ship/leave:
+                // coordinator must stand up and walk bridge -> passage -> airlock -> automatically send +ship/leave.
+                onPanel.Invoke(coord, new object[]
+                {
+                    "port.trade",
+                    JsonNode.Parse(@"{""enabled"":true,""ship"":{""hull_id"":""#77"",""hull_name"":""Phoenix"",""docked"":true,""port"":""stickney"",""voyage"":null}}")
+                });
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 305f;
+#endif
+                onRoom.Invoke(coord, new object[] { bridgeDockedRv });
+                sitAtHelm.Invoke(coord, null);
+                Assert.IsTrue(coord.Player.IsSeatedAtHelm);
+
+                dispatched.Clear();
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 306f;
+#endif
+                coord.ExecutePlayerCommand("+ship/leave");
+                Assert.IsFalse(coord.Player.IsSeatedAtHelm, "+ship/leave from Bridge Helm must stand player up first");
+                Assert.AreEqual(1, dispatched.Count, "First hop toward airlock should dispatch immediately");
+                Assert.AreNotEqual("+ship/leave", dispatched[0], "Must walk toward airlock rather than firing raw +ship/leave from Bridge");
+
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 307f;
+#endif
+                onRoom.Invoke(coord, new object[] { passageDockedRv });
+                Assert.AreEqual(2, dispatched.Count, "Arriving in passage should advance queued hop to airlock");
+                Assert.AreNotEqual("+ship/leave", dispatched[1]);
+
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 308f;
+#endif
+                onRoom.Invoke(coord, new object[] { airlockDockedRv });
+                Assert.AreEqual(3, dispatched.Count, "Arriving in airlock should automatically submit +ship/leave");
+                Assert.AreEqual("+ship/leave", dispatched[2]);
+
+                // 3. Logging in while ALREADY under way (docked: false) followed by initial port.trade must NOT fire
+                //    "BERTH CLAMPS RELEASED" (the ship already left port earlier).
+                coord.ResetSessionState();
+                simConnField.SetValue(coord, true);
+                var bridgeUnderWayRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
+                    ""room"": { ""id"": ""#201"", ""name"": ""Phoenix — Bridge"" },
+                    ""ambient"": {
+                        ""tacsim"": {
+                            ""mode"": ""interior"",
+                            ""hull_id"": ""#77"",
+                            ""hull_name"": ""Phoenix"",
+                            ""mark"": ""FPC-D-0401"",
+                            ""unit"": ""tacsim.unit.dray"",
+                            ""class"": ""Dray"",
+                            ""room"": ""bridge"",
+                            ""docked"": false
+                        }
+                    }
+                }"));
+#if !UNITY_5_3_OR_NEWER
+                UnityEngine.Time.time = 310f;
+#endif
+                onRoom.Invoke(coord, new object[] { bridgeUnderWayRv });
+                onPanel.Invoke(coord, new object[]
+                {
+                    "port.trade",
+                    JsonNode.Parse(@"{
+                        ""enabled"": true,
+                        ""ship"": {
+                            ""hull_id"": ""#77"",
+                            ""hull_name"": ""Phoenix"",
+                            ""docked"": false,
+                            ""voyage"": {
+                                ""status"": ""under_way"",
+                                ""origin"": ""Ceres Freeport"",
+                                ""destination"": ""Stickney Yards"",
+                                ""leg"": 1,
+                                ""legs"": 2,
+                                ""eta_ic_days"": ""6.0"",
+                                ""progress_permille"": 300
+                            }
+                        }
+                    }")
+                });
+                StringAssert.DoesNotContain("BERTH CLAMPS RELEASED", coord.Hud.FloatingCallouts.LastShownText ?? string.Empty);
+
+                // 4. Floating callout pool uses a wide best-fit rect so long departure banners never clip the destination.
+                UnityEngine.UI.Text calloutTxt = null;
+                foreach (var t in coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true))
+                {
+                    if (t != null && t.gameObject.name == "Callout_0")
+                    {
+                        calloutTxt = t;
+                        break;
+                    }
+                }
+                Assert.IsNotNull(calloutTxt, "Pooled callout object must exist");
+                var calloutRt = calloutTxt.GetComponent<UnityEngine.RectTransform>();
+                Assert.GreaterOrEqual(calloutRt.sizeDelta.x, 700f, "Callout width must fit full departure banner on one line");
+                Assert.IsTrue(calloutTxt.resizeTextForBestFit, "Callout text must use best-fit scaling so destination never clips");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
