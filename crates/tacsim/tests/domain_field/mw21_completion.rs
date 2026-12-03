@@ -265,6 +265,55 @@ fn moved(
     out
 }
 
+/// **Every moved `market/market_lot_draws` row is a house hauler's draw** (doc 48 EX.10,
+/// doc 50 OP.3/OP.8): a hauling house buys cargo or stores from a port storefront on both
+/// arm hauls (OP.4, which write `tacsim/tacsim.haul_ledger`) and commercial trips (EX.10,
+/// which do not). Checking each new `DrawReceipt`'s `actor` directly against `hauler_helms`
+/// verifies the invariant regardless of `FALLBACK_IC_DAYS` or passage duration, and still
+/// rejects draws by any other actor as well as edits or deletions of earlier receipts.
+fn only_hauler_lot_draws(
+    before: &BTreeMap<String, BTreeMap<String, Value>>,
+    after: &BTreeMap<String, BTreeMap<String, Value>>,
+    hauler_helms: &[ObjId],
+) -> Result<(), String> {
+    let was = before.get("market/market_lot_draws");
+    let now = after.get("market/market_lot_draws");
+    let keys: std::collections::BTreeSet<&String> = was
+        .into_iter()
+        .chain(now)
+        .flat_map(|rows| rows.keys())
+        .collect();
+    for key in keys {
+        let prev = was.and_then(|rows| rows.get(key));
+        let curr = now.and_then(|rows| rows.get(key));
+        if prev == curr {
+            continue;
+        }
+        let Some(row) = curr else {
+            return Err(format!(
+                "market/market_lot_draws[{key}] was removed: {prev:?}"
+            ));
+        };
+        if prev.is_some() {
+            return Err(format!(
+                "market/market_lot_draws[{key}] was overwritten: {prev:?} -> {row}"
+            ));
+        }
+        let actor = row
+            .get("actor")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .map(ObjId);
+        if !actor.is_some_and(|id| hauler_helms.contains(&id)) {
+            return Err(format!(
+                "market/market_lot_draws[{key}] actor {actor:?} is not a hauler helm \
+                 ({hauler_helms:?}): {row}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Her hold's reaction mass, tonnes, and provisions, crew-days, as the inventory holds them.
 fn stores(world: &mut M8World) -> (u64, u64) {
     let vault = crate::excursions::hold_vault(&world.rig.tw, &world.row);
@@ -1408,6 +1457,13 @@ async fn mw21_a_bought_mind_flies_its_buyers_ship_and_her_first_command_wins() {
     );
 
     // 5. Only her own stores, from her sailing to her berth.
+    let hauler_helms = tacsim::port::hauler::helms(world.rig.tw.world());
+    assert!(
+        !hauler_helms.is_empty()
+            && !hauler_helms.contains(&author)
+            && !hauler_helms.contains(&buyer),
+        "hauler helms are distinct from the story's players: {hauler_helms:?}"
+    );
     for (when, then) in [("at the reconnect", &at_the_reconnect), ("docked", &docked)] {
         // Doc 48 unit EX.9 and doc 50 cut OP.8: the facilities' running costs fall due and the
         // hauling house pays its own way as the IC days pass.
@@ -1418,19 +1474,24 @@ async fn mw21_a_bought_mind_flies_its_buyers_ship_and_her_first_command_wins() {
         );
         let rows = moved(&under_way.typed, &then.typed);
         eprintln!("MW21 rows moved since she sailed ({when}): {rows:?}");
-        // Doc 50 cuts OP.3 and OP.8: a house hauler that sailed in the window filed its haul
-        // and bought its cargo at a storefront, and each draw on a storefront's lot leaves the
-        // market's receipt. That is the ports' own day too. No other market row may move, and
-        // no row of the Roll or the economy at all.
-        let hauled = rows.contains_key("tacsim/tacsim.haul_ledger");
+        // Doc 48 EX.10 and doc 50 cuts OP.3/OP.8: a house hauler that sailed in the window
+        // (either an arm haul or a commercial run) bought its cargo/stores at a storefront,
+        // and each draw on a storefront's lot leaves a `DrawReceipt` naming the hauler's helm.
+        // That is the ports' own day too. No other market row may move, and no row of the Roll
+        // or the economy at all.
         assert!(
             rows.keys().all(|family| {
                 family.starts_with("tacsim/")
                     || family.starts_with("inventory/")
-                    || (hauled && family == "market/market_lot_draws")
+                    || family == "market/market_lot_draws"
             }),
             "no row of the Roll or the economy moved, and of the market only a hauler's lot draws \
              ({when}): {rows:?}"
+        );
+        assert_eq!(
+            only_hauler_lot_draws(&under_way.typed, &then.typed, &hauler_helms),
+            Ok(()),
+            "every moved market/market_lot_draws row is a house hauler's ({when}): {rows:?}"
         );
         // Doc 48 unit EX.9: the ports' own day (their consumers using up stock, a mill's batch)
         // moves the ports' pools too; her hold is the stores check below. With no port day,
@@ -1545,4 +1606,43 @@ async fn mw21_a_bought_mind_flies_its_buyers_ship_and_her_first_command_wins() {
     assert_eq!(claim_rows(&world, hull), closed_rows);
     crate::excursions::no_refused_writes(&world.rig.tw);
     phase("closed");
+}
+
+#[test]
+fn mw21_only_hauler_lot_draws_admits_commercial_hauler_and_rejects_others() {
+    let hauler_helms = [ObjId(501), ObjId(502)];
+    let before: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::from([(
+        "market/market_lot_draws".to_owned(),
+        BTreeMap::from([("contract:1".to_owned(), json!({"actor": 501}))]),
+    )]);
+
+    // A new commercial hauler draw with no `haul_ledger` row is admitted.
+    let mut after_hauler = before.clone();
+    after_hauler
+        .entry("market/market_lot_draws".to_owned())
+        .or_default()
+        .insert("contract:2".to_owned(), json!({"actor": 502}));
+    assert_eq!(
+        only_hauler_lot_draws(&before, &after_hauler, &hauler_helms),
+        Ok(())
+    );
+
+    // A draw by any non-hauler actor (e.g. buyer or author) is rejected.
+    let mut after_player = before.clone();
+    after_player
+        .entry("market/market_lot_draws".to_owned())
+        .or_default()
+        .insert("contract:3".to_owned(), json!({"actor": 819}));
+    assert!(only_hauler_lot_draws(&before, &after_player, &hauler_helms).is_err());
+
+    // Overwriting or deleting an earlier receipt is rejected even if actor is a hauler.
+    let mut after_overwrite = before.clone();
+    after_overwrite
+        .entry("market/market_lot_draws".to_owned())
+        .or_default()
+        .insert("contract:1".to_owned(), json!({"actor": 502}));
+    assert!(only_hauler_lot_draws(&before, &after_overwrite, &hauler_helms).is_err());
+
+    let after_delete: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
+    assert!(only_hauler_lot_draws(&before, &after_delete, &hauler_helms).is_err());
 }

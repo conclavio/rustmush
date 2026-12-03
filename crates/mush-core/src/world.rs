@@ -290,6 +290,10 @@ pub struct World {
     zone_members: HashMap<ObjId, BTreeSet<ObjId>>,
     /// Objects mutated since the last [`World::take_dirty`].
     dirty: BTreeSet<ObjId>,
+    /// Monotonic count of object mutations recorded via [`Self::mark_dirty`].
+    /// Unlike `dirty.len()`, this advances even when an already-dirty object is
+    /// mutated again in the same step (e.g. batched `Engine::fire_due`).
+    dirty_writes: u64,
     /// Actors currently marked connected (transient session state for WHO
     /// and routing; never persisted, never dirty-tracked).
     connected: BTreeSet<ObjId>,
@@ -433,8 +437,8 @@ impl World {
             ..World::default()
         };
         w.player_index.insert(UncasedName::from("God"), GOD);
-        w.dirty.insert(LIMBO);
-        w.dirty.insert(GOD);
+        w.mark_dirty(LIMBO);
+        w.mark_dirty(GOD);
         w
     }
 
@@ -784,7 +788,7 @@ impl World {
     /// (markers, locks, flags you're only reading, ...).
     pub fn get_mut(&mut self, id: ObjId) -> Option<&mut Obj> {
         if self.get(id).is_some() {
-            self.dirty.insert(id);
+            self.mark_dirty(id);
             self.bump_obj_meta_rev();
         }
         self.objs.get_mut(id.0 as usize).and_then(Option::as_mut)
@@ -887,6 +891,17 @@ impl World {
     #[must_use]
     pub(crate) fn has_dirty(&self) -> bool {
         !self.dirty.is_empty()
+    }
+
+    /// Monotonic count of object mutations recorded in this world.
+    #[must_use]
+    pub(crate) const fn dirty_writes(&self) -> u64 {
+        self.dirty_writes
+    }
+
+    fn mark_dirty(&mut self, id: ObjId) {
+        self.dirty.insert(id);
+        self.dirty_writes = self.dirty_writes.wrapping_add(1);
     }
 
     // ------------------------------------------------------------------
@@ -1346,7 +1361,7 @@ impl World {
         if kind.is_actor() {
             self.reindex_actor(id);
         }
-        self.dirty.insert(id);
+        self.mark_dirty(id);
         self.bump_obj_meta_rev();
         Ok(id)
     }
@@ -1466,7 +1481,7 @@ impl World {
             if let Some(slot) = self.objs.get_mut(id.0 as usize) {
                 *slot = None;
             }
-            self.dirty.insert(id);
+            self.mark_dirty(id);
         }
         if !going.is_empty() {
             self.bump_obj_meta_rev();
@@ -2201,7 +2216,7 @@ impl World {
         if let Some(o) = self.slot_mut(id) {
             o.modified = now;
         }
-        self.dirty.insert(id);
+        self.mark_dirty(id);
     }
 
     /// Rebuild the player-index entries for one actor from its current

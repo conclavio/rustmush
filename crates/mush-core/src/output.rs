@@ -585,6 +585,25 @@ impl Outbox {
         }
     }
 
+    /// Reclassify [`DeliveryClass::OnAbort`] events from `len..` as
+    /// [`DeliveryClass::BestEffort`].
+    ///
+    /// Used by batched scheduler dispatch (`Engine::fire_due`) when an
+    /// individual scheduled item (such as a `CommandContinuation` or `WaitCmd`)
+    /// refused or failed without queuing any durable write of its own: its
+    /// synchronous refusal must still reach the actor even if another unrelated
+    /// timer in the same `fire_due` batch commits a write (`DeliveryOutcome::Committed`
+    /// drops `OnAbort`).
+    pub(crate) fn promote_on_abort_to_best_effort_since(&mut self, len: usize) {
+        debug_assert_eq!(self.events.len(), self.classes.len());
+        debug_assert!(len <= self.classes.len());
+        for class in &mut self.classes[len..] {
+            if *class == DeliveryClass::OnAbort {
+                *class = DeliveryClass::BestEffort;
+            }
+        }
+    }
+
     /// Drain the queue, leaving the outbox empty.
     pub fn take(&mut self) -> Vec<(Audience, OutputEvent)> {
         debug_assert_eq!(self.events.len(), self.classes.len());
