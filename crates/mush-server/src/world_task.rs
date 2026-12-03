@@ -1924,6 +1924,10 @@ enum Wake {
     Signal(WriterSignal),
     CommitReceipt(PendingReceiptEvent),
     Timer,
+    /// W-clock / Q-R4: the periodic durable world-clock checkpoint came due.
+    /// Runs in its own dedicated step so its persistence op never piggybacks
+    /// onto an unrelated command, continuation, or authoritative action.
+    WorldClockCheckpoint,
     /// E7c2 B1: one command-originated authoritative submission is queued and
     /// every precondition for staging it holds.
     CommandSubmits,
@@ -3720,14 +3724,15 @@ async fn run(
         let next_due = if clock_frozen {
             outage_wake_due
         } else {
-            // W-clock: the periodic checkpoint is a timer wake too, so an idle
-            // world still writes it on the cadence.
-            engine
-                .sched
-                .next_due()
-                .into_iter()
-                .chain(world_clock_checkpoint.next_due_unix_ms(engine.world.world_timeline()))
-                .min()
+            engine.sched.next_due()
+        };
+        // W-clock / Q-R4: the periodic checkpoint rides its own select arm so
+        // an idle world still writes on cadence without injecting a durable
+        // write into an unrelated command or `fire_due` step.
+        let checkpoint_due = if clock_frozen {
+            None
+        } else {
+            world_clock_checkpoint.next_due_unix_ms(engine.world.world_timeline())
         };
         // Arm the E0 re-emit nudge while any sealed chunk is unacked, so an idle
         // world still re-flushes a dropped seal. A bare `Timer` wake just runs
@@ -3739,6 +3744,8 @@ async fn run(
         // fires instantly) and, since `fire_due` is skipped while frozen, spin.
         // Persistence/re-emit stays live (the re-emit nudge + inbound still run).
         let sched_armed = next_due.is_some()
+            && admission_for(admission_mode, IngressClass::Timer) == Admission::Allow;
+        let checkpoint_armed = checkpoint_due.is_some()
             && admission_for(admission_mode, IngressClass::Timer) == Admission::Allow;
         let durable_schedule_armed = !clock_frozen
             && engine
@@ -3884,6 +3891,9 @@ async fn run(
                 }
             } => Wake::CommitReceipt(receipt),
             () = sleep_until_unix_ms(&time, next_due), if sched_armed => Wake::Timer,
+            () = sleep_until_unix_ms(&time, checkpoint_due), if checkpoint_armed => {
+                Wake::WorldClockCheckpoint
+            }
             // New command submissions are immediately ready. Only a retained
             // transient preflight waits, without blocking other loop arms.
             () = command_submit_ready(command_submits.retry_after), if command_submit_armed => Wake::CommandSubmits,
@@ -3974,24 +3984,6 @@ async fn run(
             WorldMode::Writable | WorldMode::StoreReadOnly { .. }
         ) {
             engine.set_now(now_unix);
-        }
-        // W-clock / Q-R4: the periodic durable checkpoint, only where a timer
-        // may write, and never while the clock is frozen (the step checks). The
-        // deferred op is drained into the engine's module ops at once, so it
-        // rides this iteration's foot-of-loop batch whatever the wake was.
-        if admission_for(admission_mode, IngressClass::Timer) == Admission::Allow {
-            let recorded = guarded!(
-                "step_world_clock_checkpoint",
-                step_world_clock_checkpoint(
-                    &mut engine,
-                    world_clock_checkpoint,
-                    now_unix,
-                    &mut out,
-                )
-            );
-            if recorded.is_some() {
-                engine.finish_external_step(&mut out, &mut fx);
-            }
         }
         // Liveness heartbeat (PLAN "Observability"): stamp the loop's most
         // recent iteration start every iteration, before the (possibly slow)
@@ -4799,6 +4791,27 @@ async fn run(
                             "fire_due",
                             engine.fire_due(time.unix_ms(), &mut out, &mut fx)
                         );
+                    }
+                }
+                StepOutcome::Continue
+            }
+            Wake::WorldClockCheckpoint => {
+                // W-clock / Q-R4: persist the periodic world-clock checkpoint in
+                // its own step, never piggybacked onto a command or `fire_due`
+                // turn where its commit could suppress an `OnAbort` refusal or
+                // inject legacy writes ahead of an authoritative action.
+                if admission_for(admission_mode, IngressClass::Timer) == Admission::Allow {
+                    let recorded = guarded!(
+                        "step_world_clock_checkpoint",
+                        step_world_clock_checkpoint(
+                            &mut engine,
+                            world_clock_checkpoint,
+                            now_unix,
+                            &mut out,
+                        )
+                    );
+                    if recorded.is_some() {
+                        engine.finish_external_step(&mut out, &mut fx);
                     }
                 }
                 StepOutcome::Continue

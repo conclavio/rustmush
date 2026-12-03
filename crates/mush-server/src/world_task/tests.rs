@@ -13827,3 +13827,279 @@ async fn staff_ops_loop_prioritizes_wizard_lane_over_backlogged_player_lane() {
         "Wizard moderation op must run ahead of backlogged player self-service ops"
     );
 }
+
+/// Regression for nightly #3780 (`M7 typed market surfaces`): a clean
+/// `CommandContinuation` refusal (such as `@mindrenewal/front` returning
+/// `RENEW_NOT_DUE`) must still reach the actor when an unrelated `ModuleTick`
+/// in the same `Wake::Timer` / `Engine::fire_due` batch writes to the store
+/// and commits (`DeliveryOutcome::Committed` drops `DeliveryClass::OnAbort`).
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn fire_due_continuation_refusal_reaches_actor_when_co_due_tick_commits() {
+    use mush_core::cmd::{ArgShape, CommandSpec, Ctx};
+    use mush_core::module::{GameModule, Registrar, TickCadence};
+    use mush_core::{CmdError, ModError, ModuleOp, ModuleWrite};
+
+    struct RenewRaceMod {
+        buyer: ObjId,
+    }
+    impl GameModule for RenewRaceMod {
+        fn name(&self) -> &'static str {
+            "renew_race"
+        }
+        fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+            reg.classify_commands(mush_core::CommandCompatibility::Authoritative);
+            reg.command(
+                CommandSpec {
+                    name: "@front".into(),
+                    switches: vec!["continue".into()],
+                    shape: ArgShape::Raw,
+                    help: "read-only refusal continuation".into(),
+                    ..CommandSpec::default()
+                },
+                Arc::new(|_ctx: &mut Ctx<'_>| {
+                    Err(CmdError::msg(
+                        "Licence 1 is not due for renewal; its term has 29 IC days left.",
+                    ))
+                }),
+            )?;
+            let front = reg.command_continuation("@front", &["continue"])?;
+            let buyer = self.buyer;
+            reg.command(
+                CommandSpec {
+                    name: "@renew".into(),
+                    shape: ArgShape::None,
+                    help: "schedule renewal front".into(),
+                    ..CommandSpec::default()
+                },
+                Arc::new(move |ctx: &mut Ctx<'_>| {
+                    ctx.schedule_continuation(&front, buyer, "1 request", 1_000)
+                        .map_err(|_| CmdError::msg("continuation refused"))
+                }),
+            )?;
+            reg.tick(
+                "persist",
+                TickCadence::Coarse(Duration::from_secs(1)),
+                Arc::new(|ctx: &mut Ctx<'_>, _tag: &str, _scene| {
+                    ctx.persist(ModuleOp {
+                        ns: "renew_race".into(),
+                        op: ModuleWrite::JsonSet {
+                            key: "tick".into(),
+                            value: serde_json::json!(ctx.w.now()),
+                        },
+                    });
+                }),
+            )
+        }
+    }
+
+    const START_S: i64 = 1_900_000_000;
+    const CONN: u64 = 0x3780;
+    let store = Arc::new(InMemoryStore::new());
+    let mut world = World::new_minimal();
+    world.set_now(START_S);
+    let buyer = world
+        .create(ObjKind::Player, "Buyer", GOD, Some(LIMBO))
+        .expect("create buyer");
+    let _ = world.take_dirty();
+    let engine = Engine::with_modules(
+        world,
+        base_registry(),
+        vec![Box::new(RenewRaceMod { buyer })],
+    )
+    .expect("engine with renew_race");
+
+    let recorder = Arc::new(RecordingGateway::default());
+    let sink = Arc::clone(&recorder);
+    let deps = ServerDeps {
+        store: store.clone(),
+        time: mush_config::TimeSource::tokio_at(START_S * 1_000),
+        ..ServerDeps::in_memory()
+    };
+    let handles = spawn_persist_with_gateway(engine, deps, move |_| -> Gateway { sink });
+
+    assert!(
+        handles
+            .handle
+            .inbound(Inbound::ConnUp {
+                conn: CONN,
+                actor: buyer,
+                caps_structured: false,
+                from_linkdead: false,
+            })
+            .await
+    );
+    assert!(
+        handles
+            .handle
+            .inbound(Inbound::Cmd {
+                conn: CONN,
+                actor: buyer,
+                line: "@renew".into(),
+            })
+            .await
+    );
+    assert!(handles.handle.barrier().await);
+
+    // Advance 1s so both the 1s persisting tick and `@front/continue` fire
+    // together in the same `Wake::Timer` -> `Engine::fire_due` batch.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(handles.handle.barrier().await);
+
+    assert_eq!(
+        store.module_json_get("renew_race", "tick").await.unwrap(),
+        Some(serde_json::json!(START_S + 1)),
+        "co-due persisting tick must have committed to the store"
+    );
+    let saw_refusal = recorder
+        .sends
+        .lock()
+        .expect("recording gateway poisoned")
+        .iter()
+        .any(|(target, event)| {
+            *target == SendTarget::Char(u64::from(buyer.0))
+                && format!("{event:?}").contains("Licence 1 is not due for renewal")
+        });
+    assert!(
+        saw_refusal,
+        "clean continuation refusal must reach the actor even when a co-due tick commits"
+    );
+
+    assert!(
+        handles
+            .handle
+            .inbound(Inbound::Control(ControlMsg::Shutdown))
+            .await
+    );
+    handles.world_join.await.unwrap();
+    handles.writer_join.await.unwrap();
+    handles.outbox_join.await.unwrap();
+}
+
+/// Regression for periodic `W-clock` checkpoints piggybacking on unrelated
+/// `Wake::Msg` turns: a failing read-only command whose `Outbox::error` is
+/// `DeliveryClass::OnAbort` must still deliver its error when it arrives right
+/// as the periodic world-clock checkpoint falls due, and the checkpoint must
+/// still persist on its own dedicated wake.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn failing_command_error_survives_when_world_clock_checkpoint_is_due() {
+    use crate::timeline::{
+        OutagePolicy, apply_boot_outage_policy, hydrate_world_timeline, load_or_seed_world_timeline,
+    };
+    use mush_core::cmd::{ArgShape, CommandSpec, Ctx};
+    use mush_core::module::{GameModule, Registrar};
+    use mush_core::{CmdError, ModError};
+
+    struct FailCmdMod;
+    impl GameModule for FailCmdMod {
+        fn name(&self) -> &'static str {
+            "fail_cmd"
+        }
+        fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
+            reg.classify_commands(mush_core::CommandCompatibility::Authoritative);
+            reg.command(
+                CommandSpec {
+                    name: "@failcmd".into(),
+                    shape: ArgShape::None,
+                    help: "always refuses".into(),
+                    ..CommandSpec::default()
+                },
+                Arc::new(|_ctx: &mut Ctx<'_>| Err(CmdError::msg("read-only refusal"))),
+            )
+        }
+    }
+
+    const START_S: i64 = 1_000;
+    const CONN: u64 = 0x3781;
+    let store = Arc::new(InMemoryStore::new());
+    let clock = mush_core::GameClock {
+        ic_ratio: 4,
+        epoch_offset: 1_000,
+    };
+    let mut world = World::new_minimal();
+    world.set_now(START_S);
+    hydrate_world_timeline(&mut world, &*store, clock)
+        .await
+        .unwrap();
+    apply_boot_outage_policy(&mut world, &*store, START_S, OutagePolicy::default())
+        .await
+        .unwrap();
+    let _ = world.take_dirty();
+    let engine =
+        Engine::with_modules(world, base_registry(), vec![Box::new(FailCmdMod)]).expect("engine");
+
+    let recorder = Arc::new(RecordingGateway::default());
+    let sink = Arc::clone(&recorder);
+    let deps = ServerDeps {
+        store: store.clone(),
+        time: mush_config::TimeSource::tokio_at(START_S * 1_000),
+        ..ServerDeps::in_memory()
+    };
+    let handles = spawn_persist_with_gateway(engine, deps, move |_| -> Gateway { sink });
+
+    assert!(
+        handles
+            .handle
+            .inbound(Inbound::ConnUp {
+                conn: CONN,
+                actor: GOD,
+                caps_structured: false,
+                from_linkdead: false,
+            })
+            .await
+    );
+    assert!(handles.handle.barrier().await);
+
+    // Jump the paused clock straight onto the 10-second checkpoint deadline so
+    // the checkpoint is overdue at the exact instant `@failcmd` arrives.
+    tokio::time::advance(Duration::from_secs(DEFAULT_WORLD_CLOCK_CHECKPOINT_S)).await;
+    assert!(
+        handles
+            .handle
+            .inbound(Inbound::Cmd {
+                conn: CONN,
+                actor: GOD,
+                line: "@failcmd".into(),
+            })
+            .await
+    );
+    assert!(handles.handle.barrier().await);
+    // Give the separate `Wake::WorldClockCheckpoint` arm a turn to flush.
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(handles.handle.barrier().await);
+
+    let saw_refusal = recorder
+        .sends
+        .lock()
+        .expect("recording gateway poisoned")
+        .iter()
+        .any(|(target, event)| {
+            *target == SendTarget::Char(u64::from(GOD.0))
+                && format!("{event:?}").contains("read-only refusal")
+        });
+    assert!(
+        saw_refusal,
+        "failing read-only command error must not be swallowed by a due world-clock checkpoint"
+    );
+
+    let persisted = load_or_seed_world_timeline(&*store, clock)
+        .await
+        .unwrap()
+        .checkpoint()
+        .map(|cp| cp.real_unix);
+    assert!(
+        persisted.is_some_and(
+            |at| at >= START_S + i64::try_from(DEFAULT_WORLD_CLOCK_CHECKPOINT_S).unwrap()
+        ),
+        "world-clock checkpoint must still persist on its own wake: {persisted:?}"
+    );
+
+    assert!(
+        handles
+            .handle
+            .inbound(Inbound::Control(ControlMsg::Shutdown))
+            .await
+    );
+    handles.world_join.await.unwrap();
+    handles.writer_join.await.unwrap();
+    handles.outbox_join.await.unwrap();
+}

@@ -4125,6 +4125,10 @@ impl Engine {
         let mut actor_wait_fires: HashMap<ObjId, usize> = HashMap::new();
         let mut deferred_waits: Vec<ScheduledKind> = Vec::new();
         for kind in self.sched.pop_due(now_ms) {
+            let events_before = out.len();
+            let deferred_before = out.deferred().len();
+            let dirty_before = self.world.dirty_writes();
+            let module_ops_before = self.module_ops.len();
             match kind {
                 ScheduledKind::WaitCmd { actor, line } => {
                     // Re-validate: the actor may be gone by the time the
@@ -4208,6 +4212,19 @@ impl Engine {
                         }
                     }
                 }
+            }
+            // A batched `fire_due` step shares one outbox and one store flush
+            // across independent timers. If this item queued no durable write of
+            // its own, any `OnAbort` refusal it emitted is synchronous truth
+            // that must survive even if another timer in the same batch commits
+            // a write (`DeliveryOutcome::Committed` drops `OnAbort`).
+            let item_wrote_durable = self.world.dirty_writes() != dirty_before
+                || self.module_ops.len() != module_ops_before
+                || out.deferred()[deferred_before..]
+                    .iter()
+                    .any(|d| matches!(d, Deferred::Persist(_)));
+            if !item_wrote_durable {
+                out.promote_on_abort_to_best_effort_since(events_before);
             }
         }
         // Re-schedule any excess per-actor WaitCmd burst slightly later so
@@ -8269,6 +8286,173 @@ mod tests {
         assert_eq!(fired.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert!(!engine.pending_continuations.contains_key(&nick));
         assert_eq!(engine.pending_waits.get(&nick), Some(&WAIT_QUEUE_MAX));
+    }
+
+    #[test]
+    fn fire_due_promotes_clean_continuation_refusal_past_co_due_persisting_tick() {
+        struct RaceMod {
+            nick: ObjId,
+        }
+        impl crate::GameModule for RaceMod {
+            fn name(&self) -> &'static str {
+                "race_mod"
+            }
+            fn register(&mut self, reg: &mut crate::Registrar<'_>) -> Result<(), ModError> {
+                reg.classify_commands(crate::CommandCompatibility::Authoritative);
+                reg.command(
+                    CommandSpec {
+                        name: "@front".into(),
+                        switches: vec!["continue".into()],
+                        shape: ArgShape::Raw,
+                        help: "read-only refusal continuation".into(),
+                        ..CommandSpec::default()
+                    },
+                    Arc::new(|_ctx: &mut Ctx<'_>| {
+                        Err(CmdError::msg(
+                            "Licence 1 is not due for renewal; its term has 29 IC days left.",
+                        ))
+                    }),
+                )?;
+                let front = reg.command_continuation("@front", &["continue"])?;
+                reg.command(
+                    CommandSpec {
+                        name: "@dirtyfail".into(),
+                        switches: vec!["continue".into()],
+                        shape: ArgShape::Raw,
+                        help: "mutating failure continuation".into(),
+                        ..CommandSpec::default()
+                    },
+                    Arc::new(|ctx: &mut Ctx<'_>| {
+                        let _ = ctx.w.get_mut(GOD);
+                        Err(CmdError::msg("dirty failure"))
+                    }),
+                )?;
+                let dirty_fail = reg.command_continuation("@dirtyfail", &["continue"])?;
+                let nick = self.nick;
+                reg.command(
+                    CommandSpec {
+                        name: "@triggerfront".into(),
+                        shape: ArgShape::None,
+                        help: "schedule front continuation".into(),
+                        ..CommandSpec::default()
+                    },
+                    Arc::new(move |ctx: &mut Ctx<'_>| {
+                        ctx.schedule_continuation(&front, nick, "1 request", 1_000)
+                            .map_err(|_| CmdError::msg("continuation refused"))
+                    }),
+                )?;
+                reg.command(
+                    CommandSpec {
+                        name: "@triggerdirty".into(),
+                        shape: ArgShape::None,
+                        help: "schedule dirty failure continuation".into(),
+                        ..CommandSpec::default()
+                    },
+                    Arc::new(move |ctx: &mut Ctx<'_>| {
+                        ctx.schedule_continuation(&dirty_fail, nick, "1", 0)
+                            .map_err(|_| CmdError::msg("continuation refused"))
+                    }),
+                )?;
+                reg.tick(
+                    "persist",
+                    TickCadence::Coarse(std::time::Duration::from_secs(1)),
+                    Arc::new(|ctx: &mut Ctx<'_>, _tag: &str, _scene| {
+                        ctx.persist(ModuleOp {
+                            ns: "race_mod".into(),
+                            op: crate::ModuleWrite::JsonSet {
+                                key: "tick".into(),
+                                value: serde_json::json!(ctx.w.now()),
+                            },
+                        });
+                    }),
+                )
+            }
+        }
+
+        let mut w = World::new_minimal();
+        w.set_now(1_000);
+        let nick = w
+            .create(ObjKind::Player, "Nick", GOD, Some(LIMBO))
+            .expect("create nick");
+        let _ = w.take_dirty();
+        let mut reg = Registry::new();
+        register_core_commands(&mut reg).expect("core");
+        register_engine_commands(&mut reg).expect("engine");
+        let mut engine = Box::new(
+            Engine::with_modules(w, reg, vec![Box::new(RaceMod { nick })])
+                .expect("engine with race_mod"),
+        );
+
+        // Schedule `@front/continue` for 1_001_000 ms, the exact deadline the
+        // 1-second persisting `ModuleTick` comes due at.
+        let (mut out, mut fx) = (Outbox::new(), Effects::new());
+        engine.step(
+            Inbound::Cmd {
+                conn: 1,
+                actor: GOD,
+                line: "@triggerfront".into(),
+            },
+            &mut out,
+            &mut fx,
+        );
+        assert!(engine.take_module_ops().is_empty());
+
+        // Fire both the persisting tick and the clean refusing continuation
+        // together in one `fire_due` batch.
+        engine.set_now(1_001);
+        let (mut out, mut fx) = (Outbox::new(), Effects::new());
+        engine.fire_due(1_001_000, &mut out, &mut fx);
+
+        assert!(
+            !engine.take_module_ops().is_empty(),
+            "the co-due persisting tick must dirty the batch"
+        );
+        let classified = out.take_classified();
+        let refusal = classified
+            .iter()
+            .find(|(_, audience, event)| {
+                *audience == Audience::Actor(nick)
+                    && matches!(
+                        event,
+                        OutputEvent::Sys(text)
+                            if text.to_plain_text().contains("Licence 1 is not due for renewal")
+                    )
+            })
+            .expect("clean continuation refusal must be queued");
+        assert_eq!(
+            refusal.0,
+            DeliveryClass::BestEffort,
+            "clean refusal in a batched fire_due must survive DeliveryOutcome::Committed"
+        );
+        assert!(refusal.0.releases_on(DeliveryOutcome::Committed));
+
+        // Conversely, a continuation that dirties the world before returning
+        // `Err` keeps `DeliveryClass::OnAbort`.
+        let (mut out, mut fx) = (Outbox::new(), Effects::new());
+        engine.step(
+            Inbound::Cmd {
+                conn: 1,
+                actor: GOD,
+                line: "@triggerdirty".into(),
+            },
+            &mut out,
+            &mut fx,
+        );
+        let (mut out, mut fx) = (Outbox::new(), Effects::new());
+        engine.fire_due(1_001_000, &mut out, &mut fx);
+        assert!(engine.world.take_dirty().contains(&GOD));
+        let dirty_refusal = out
+            .take_classified()
+            .into_iter()
+            .find(|(_, audience, event)| {
+                *audience == Audience::Actor(nick)
+                    && matches!(
+                        event,
+                        OutputEvent::Sys(text) if text.to_plain_text() == "dirty failure"
+                    )
+            })
+            .expect("dirty failure error must be queued");
+        assert_eq!(dirty_refusal.0, DeliveryClass::OnAbort);
     }
 
     #[test]
