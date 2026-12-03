@@ -26,6 +26,32 @@
   <QuestTrackerPanel {app} {onCmd} />
   <TacsimSceneDeck {app} {onCmd} />
   <Scrollback sb={app.scrollback} {onCmd} onLoadOlder={() => app.loadOlderNarrative()} />
+  {#if app.tacsim.chatOffers.length > 0}
+    <div class="chat-offer-bar" role="region" aria-label="actionable chat offers">
+      <span class="chat-offer-tag">Offer</span>
+      {#each app.tacsim.chatOffers as offer (offer.key)}
+        <button
+          type="button"
+          class="chat-offer-btn"
+          class:secondary={offer.isSecondary}
+          onclick={() => {
+            app.tacsim.consumeChatOffer(offer.key);
+            onCmd(offer.command);
+          }}
+        >
+          {offer.label}
+        </button>
+      {/each}
+      <button
+        type="button"
+        class="chat-offer-dismiss"
+        aria-label="Dismiss chat offers"
+        onclick={() => app.tacsim.clearChatOffers()}
+      >
+        ×
+      </button>
+    </div>
+  {/if}
   {#if app.map.loaded}
     <MapCanvas {app} />
   {/if}
@@ -51,5 +77,55 @@
     color: var(--accent);
     border-top: 1px solid var(--border);
     background: var(--bg-panel);
+  }
+
+  .chat-offer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.75rem;
+    border-top: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg-panel) 88%, #10b981 12%);
+  }
+
+  .chat-offer-tag {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #34d399;
+  }
+
+  .chat-offer-btn {
+    padding: 0.22rem 0.6rem;
+    border: 1px solid color-mix(in srgb, #10b981 65%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, #065f46 80%, var(--bg-panel));
+    color: #ecfdf5;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .chat-offer-btn:hover {
+    filter: brightness(1.12);
+  }
+
+  .chat-offer-btn.secondary {
+    border-color: var(--border);
+    background: var(--bg-panel);
+    color: var(--fg-muted, var(--fg));
+  }
+
+  .chat-offer-dismiss {
+    margin-left: auto;
+    padding: 0.12rem 0.42rem;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--fg-muted, var(--fg));
+    font-size: 0.8rem;
+    cursor: pointer;
   }
 </style>

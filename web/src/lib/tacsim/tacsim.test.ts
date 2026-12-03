@@ -9233,4 +9233,89 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(midFlightStore.departureStartedAtMs).toBeNull();
   });
+
+  it("Chat Offer Action Bar: parses passage, crew hire, and quest offers into 1-click chips", async () => {
+    const store = new TacsimPortStore({
+      sendCommand: () => {},
+      subscribePanel: () => true,
+      hasPanel: () => false,
+      selfCharacterId: () => "#10",
+    });
+
+    // 1. Leila speaks a passage quote with signed token -> 1-click Accept Passage chip
+    store.observeNarrative({
+      kind: "say",
+      actor: { id: "#801", name: "Leila Mensah-Kovács" },
+      text: "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
+    });
+    store.observeNarrative({
+      kind: "say",
+      actor: { id: "#801", name: "Leila Mensah-Kovács" },
+      text: "(Or simply type: +passage/accept #801)",
+    });
+    expect(store.chatOffers).toHaveLength(1);
+    expect(store.chatOffers[0]?.label).toBe("Accept Passage (300.00cr · Leila)");
+    expect(store.chatOffers[0]?.command).toBe(
+      "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99",
+    );
+
+    // Counteroffer updates chip in-place
+    store.observeNarrative({
+      kind: "say",
+      actor: { id: "#801", name: "Leila Mensah-Kovács" },
+      text: "+passage/accept #801=35000.1796226555.abcdef1234567890abcdef12",
+    });
+    expect(store.chatOffers).toHaveLength(1);
+    expect(store.chatOffers[0]?.label).toBe("Accept Passage (350.00cr · Leila)");
+
+    store.consumeChatOffer(store.chatOffers[0]!.key);
+    expect(store.chatOffers).toHaveLength(0);
+
+    // Follow-up sys confirmation surfaces Invite Leila Aboard
+    store.observeSys(
+      "Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.",
+    );
+    expect(store.chatOffers).toHaveLength(1);
+    expect(store.chatOffers[0]?.label).toBe("Invite Leila Aboard");
+    expect(store.chatOffers[0]?.command).toBe("+passage/board #801");
+
+    // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
+    store.observeSys("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
+    store.observeSys("Accept: +sortie/hire #802");
+    expect(store.chatOffers.some((o) => o.label === "Hire Crew (Tomas)" && o.command === "+sortie/hire #802")).toBe(true);
+    store.observeSys("Board: +sortie/board #802");
+    expect(store.chatOffers.some((o) => o.label === "Board Crew (Tomas)" && o.command === "+sortie/board #802")).toBe(true);
+
+    // 3. Quest accept + decline pair clears together on consume
+    store.clearChatOffers();
+    store.observeNarrative({
+      kind: "say",
+      actor: { id: "#801", name: "Leila Mensah-Kovács" },
+      text: "+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef\n+quest/decline #801=1796226999.0123456789abcdef0123456789abcdef",
+    });
+    expect(store.chatOffers).toHaveLength(2);
+    store.consumeChatOffer("quest_accept:#801");
+    expect(store.chatOffers).toHaveLength(0);
+
+    // 4. Changing rooms clears stale offers
+    store.observeRoom({
+      id: "#100",
+      name: "Shift Board",
+      desc: [],
+      contents: [],
+      exits: [],
+      ambient: {},
+    });
+    store.observeSys("To accept it, type: +survey/accept 44 go");
+    expect(store.chatOffers).toHaveLength(1);
+    store.observeRoom({
+      id: "#101",
+      name: "Berth Gallery",
+      desc: [],
+      contents: [],
+      exits: [],
+      ambient: {},
+    });
+    expect(store.chatOffers).toHaveLength(0);
+  });
 });

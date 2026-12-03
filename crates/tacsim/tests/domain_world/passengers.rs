@@ -832,3 +832,57 @@ fn passenger_conversation_quote_cannot_override_a_newly_committed_booking() {
     assert_eq!(booking(&mut rig, contract), booked);
     no_refused_writes(&rig.tw);
 }
+
+#[test]
+fn short_passage_accept_uses_last_shown_quote_and_still_rejects_missing_or_expired() {
+    let (mut rig, captain, _row, npc) = at_stickney();
+    let contract = next_contract(&rig.tw);
+
+    // 1. Short +passage/accept before any quote was shown is refused.
+    let (out, queued) = command(&mut rig, captain, &format!("+passage/accept #{}", npc.0));
+    assert!(out.contains("Ask for a passage offer first"), "{out}");
+    assert!(queued.is_empty());
+    assert_eq!(next_contract(&rig.tw), contract);
+
+    // 2. Conversational passenger.offer records the shown quote so short +passage/accept works.
+    let provider = rig
+        .tw
+        .engine()
+        .registry
+        .interface_provider("passenger")
+        .expect("passenger interface");
+    let reply = support::with_ctx(&mut rig.tw, |ctx| {
+        ctx.actor = captain;
+        provider.invoke(
+            ctx,
+            mush_core::AbilityCall {
+                npc,
+                asker: captain,
+            },
+            "passenger.offer",
+            &json!({"fare_minor": 30_000}),
+        )
+    })
+    .expect("conversational quote succeeds");
+    assert!(reply.text.contains(&format!("+passage/accept #{}", npc.0)));
+
+    // 3. Expired shown quote is still refused by short +passage/accept.
+    let now = rig.tw.world().now();
+    rig.tw.set_now(now + 601);
+    let (out, queued) = command(&mut rig, captain, &format!("+passage/accept #{}", npc.0));
+    assert!(out.contains("stale"), "{out}");
+    assert!(queued.is_empty());
+    assert_eq!(next_contract(&rig.tw), contract);
+
+    // 4. Fresh quote accepts cleanly via short +passage/accept #<id> without typing the hash.
+    let (quote, queued) = command(&mut rig, captain, &format!("+passage/offer #{}=320", npc.0));
+    assert!(queued.is_empty());
+    assert!(quote.contains(&format!("+passage/accept #{}", npc.0)));
+    let (out, queued) = command(&mut rig, captain, &format!("+passage/accept #{}", npc.0));
+    assert!(out.contains("Passage agreement filed"), "{out}");
+    assert_eq!(queued.len(), 1);
+    land_all(&mut rig, &queued);
+    assert_eq!(booking(&mut rig, contract)["phase"], "Booked");
+    assert_eq!(booking(&mut rig, contract)["fare_minor"], 32_000);
+    no_refused_writes(&rig.tw);
+}

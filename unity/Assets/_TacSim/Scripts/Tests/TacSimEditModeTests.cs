@@ -27887,5 +27887,81 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void ChatOfferActionBar_SurfacesOneClickAcceptForPassageCrewAndQuestOffers()
+        {
+            var rootGo = new UnityEngine.GameObject("ChatOfferActionBarTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.SetRoomNpcAddressTargets(new[] { "Mitya Sokolov", "Leila Mensah-Kovács" });
+
+                var submitted = new List<string>();
+                hud.OnCommandSubmitted += submitted.Add;
+
+                Assert.IsFalse(hud.IsChatOfferBarVisible, "Offer bar must start hidden");
+
+                // 1. Leila speaks a passage quote with exact signed token (and then a short hint line).
+                hud.ObserveChatOfferLine("+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99", "Leila Mensah-Kovács");
+                hud.ObserveChatOfferLine("(Or simply type: +passage/accept #801)", "Leila Mensah-Kovács");
+                Assert.IsTrue(hud.IsChatOfferBarVisible);
+                Assert.AreEqual(1, hud.VisibleChatOfferLabelsForTests.Count);
+                Assert.AreEqual("Accept Passage (300.00cr · Leila)", hud.VisibleChatOfferLabelsForTests[0]);
+                Assert.AreEqual("+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99", hud.VisibleChatOfferCommandsForTests[0]);
+
+                // Counteroffer updates chip in-place instead of duplicating
+                hud.ObserveChatOfferLine("+passage/accept #801=35000.1796226555.abcdef1234567890abcdef12", "Leila Mensah-Kovács");
+                Assert.AreEqual(1, hud.VisibleChatOfferLabelsForTests.Count);
+                Assert.AreEqual("Accept Passage (350.00cr · Leila)", hud.VisibleChatOfferLabelsForTests[0]);
+
+                // Clicking 1-click button dispatches exact tokenized command and hides bar
+                Assert.IsTrue(hud.ClickChatOfferForTests(0));
+                Assert.AreEqual(1, submitted.Count);
+                Assert.AreEqual("+passage/accept #801=35000.1796226555.abcdef1234567890abcdef12", submitted[0]);
+                Assert.IsFalse(hud.IsChatOfferBarVisible);
+
+                // Follow-up sys line offers +passage/board #801 while remembering Leila's name
+                hud.ObserveChatOfferLine("Passage agreement filed. +passage shows its status; +passage/board #801 invites them aboard once the fare is reserved.");
+                Assert.IsTrue(hud.IsChatOfferBarVisible);
+                Assert.AreEqual("Invite Leila Aboard", hud.VisibleChatOfferLabelsForTests[0]);
+                Assert.IsTrue(hud.ClickChatOfferForTests(0));
+                Assert.AreEqual("+passage/board #801", submitted[1]);
+                Assert.IsFalse(hud.IsChatOfferBarVisible);
+
+                // 2. Crew hiring (+sortie/crew -> +sortie/hire -> +sortie/board)
+                hud.ObserveChatOfferLine("Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres");
+                hud.ObserveChatOfferLine("Accept: +sortie/hire #802");
+                Assert.IsTrue(hud.IsChatOfferBarVisible);
+                Assert.AreEqual("Hire Crew (Tomas)", hud.VisibleChatOfferLabelsForTests[0]);
+                Assert.IsTrue(hud.ClickChatOfferForTests(0));
+                Assert.AreEqual("+sortie/hire #802", submitted[2]);
+
+                hud.ObserveChatOfferLine("Board: +sortie/board #802");
+                Assert.AreEqual("Board Crew (Tomas)", hud.VisibleChatOfferLabelsForTests[0]);
+                Assert.IsTrue(hud.ClickChatOfferForTests(0));
+                Assert.AreEqual("+sortie/board #802", submitted[3]);
+
+                // 3. Quest accept + decline pair: clicking accept dispatches exact token and clears BOTH chips
+                hud.ObserveChatOfferLine("To accept explicitly:\n+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef\nTo decline:\n+quest/decline #801=1796226999.0123456789abcdef0123456789abcdef", "Leila Mensah-Kovács");
+                Assert.AreEqual(2, hud.VisibleChatOfferLabelsForTests.Count);
+                Assert.AreEqual("Accept Quest (Leila)", hud.VisibleChatOfferLabelsForTests[0]);
+                Assert.AreEqual("Decline (Leila)", hud.VisibleChatOfferLabelsForTests[1]);
+                Assert.IsTrue(hud.ClickChatOfferForTests(0));
+                Assert.AreEqual("+quest/accept #801=1796226999.0123456789abcdef0123456789abcdef", submitted[4]);
+                Assert.IsFalse(hud.IsChatOfferBarVisible, "Accepting quest offer must clear paired Decline chip too");
+
+                // 4. Dismiss clears bar cleanly
+                hud.ObserveChatOfferLine("To accept it, type: +survey/accept 44 go");
+                Assert.IsTrue(hud.IsChatOfferBarVisible);
+                hud.DismissChatOffersForTests();
+                Assert.IsFalse(hud.IsChatOfferBarVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

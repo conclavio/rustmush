@@ -1,5 +1,6 @@
 //! Private offers and journal reads; advancement requires the player's command.
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use mush_core::{
     AbilityCall, ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, InterfaceAbility,
@@ -19,10 +20,65 @@ use crate::port::passenger::store as passengers;
 
 const UNAVAILABLE: &str = "No optional quest is available for you here right now.";
 pub(super) const OFFER_SECONDS: i64 = 600;
-const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>=<token> -- explicitly accept one offered favor/path.\n+quest/decline <giver>=<token> -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
+const MAX_SHOWN_OFFER_PAIRS: usize = 256;
+const HELP: &str = "+quest [<giver>[=<quest-key>]] -- your private quest journal.\n+quest/offer <giver>[=<quest-key>] -- ask a present acquaintance about available favors.\n+quest/accept <giver>[=<token|quest-key>] -- explicitly accept the offered favor/path shown to you.\n+quest/decline <giver>[=<token|quest-key>] -- permanently decline that offer, without a penalty or reward.\n+quest/check <giver>[=<quest-key>] -- verify the next objective at its named location.\n+quest/finish <giver>[=<quest-key>] -- return to the giver to compare notes.\n+quest/abandon <giver>[=<quest-key>] -- close an accepted quest from anywhere, without a penalty or reward.\nUse the quest-key shown in your journal when a giver has several active favors. Declined and abandoned quests cannot be restarted; accepting a path keeps that choice even if abandoned. Conversation can explain an offer; only these commands advance your journal. Offers expire after ten minutes.";
+
+/// Last quest offers shown to `(actor, npc)` in RAM (mirrors crew hiring's
+/// `ShownOffers`). Allows short `+quest/accept #<npc>` (or `=<quest-key>`)
+/// when unambiguous while still validating expiry and exact canonical digest.
+#[derive(Clone, Debug)]
+struct ShownQuestOffer {
+    key: String,
+    until: i64,
+    hash: String,
+}
+
+#[derive(Default)]
+struct ShownQuestOffers(BTreeMap<(ObjId, ObjId), Vec<ShownQuestOffer>>);
+
+impl ShownQuestOffers {
+    fn record(&mut self, actor: ObjId, npc: ObjId, offers: Vec<ShownQuestOffer>, now: i64) {
+        self.0.retain(|_, list| {
+            list.retain(|o| o.until >= now);
+            !list.is_empty()
+        });
+        if self.0.len() >= MAX_SHOWN_OFFER_PAIRS
+            && !self.0.contains_key(&(actor, npc))
+            && let Some(oldest_key) = self
+                .0
+                .iter()
+                .min_by_key(|(_, list)| list.iter().map(|o| o.until).min().unwrap_or(i64::MAX))
+                .map(|(k, _)| *k)
+        {
+            self.0.remove(&oldest_key);
+        }
+        if !offers.is_empty() {
+            self.0.insert((actor, npc), offers);
+        }
+    }
+
+    fn get(&self, actor: ObjId, npc: ObjId) -> Vec<ShownQuestOffer> {
+        self.0.get(&(actor, npc)).cloned().unwrap_or_default()
+    }
+
+    fn remove_key(&mut self, actor: ObjId, npc: ObjId, key: &str) {
+        if let Some(list) = self.0.get_mut(&(actor, npc)) {
+            list.retain(|o| o.key != key);
+            if list.is_empty() {
+                self.0.remove(&(actor, npc));
+            }
+        }
+    }
+}
 
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
-    reg.interface_provider("quest", Arc::new(QuestInterface))?;
+    let shown = Arc::new(Mutex::new(ShownQuestOffers::default()));
+    reg.interface_provider(
+        "quest",
+        Arc::new(QuestInterface {
+            shown: Arc::clone(&shown),
+        }),
+    )?;
     super::panel::register(reg)?;
     reg.classify_commands(CommandCompatibility::Authoritative);
     reg.command(
@@ -35,7 +91,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             help: HELP.into(),
             ..CommandSpec::default()
         },
-        Arc::new(command),
+        Arc::new(move |ctx: &mut Ctx<'_>| command(ctx, &shown)),
     )?;
     reg.classify_commands(CommandCompatibility::LegacyPostImage);
     Ok(())
@@ -285,7 +341,11 @@ fn digest(basis: &Basis, actor: ObjId, until: i64) -> Result<String, String> {
     .map_err(|_| UNAVAILABLE.into())
 }
 
-fn offer_one(ctx: &Ctx<'_>, npc: ObjId, basis: &Basis) -> Result<String, String> {
+fn offer_one(
+    ctx: &Ctx<'_>,
+    npc: ObjId,
+    basis: &Basis,
+) -> Result<(String, ShownQuestOffer), String> {
     let def = &basis.definition;
     let until = ctx.w.now().checked_add(OFFER_SECONDS).ok_or(UNAVAILABLE)?;
     let hash = digest(basis, ctx.actor, until)?;
@@ -300,18 +360,40 @@ fn offer_one(ctx: &Ctx<'_>, npc: ObjId, basis: &Basis) -> Result<String, String>
         || "Return to me afterward to compare notes. Completion bonus: +10 trust and +5 disposition with me, once per quest; no credit payment.".to_owned(),
         |summary| format!("Reward: {summary}."),
     );
-    Ok(format!(
+    let shown = ShownQuestOffer {
+        key: def.key.clone(),
+        until,
+        hash: hash.clone(),
+    };
+    let text = format!(
         "{}\n{}\n{}{}\n{reward_line} All activities are available without accepting this optional quest.\nTo accept explicitly:\n+quest/accept #{}={until}.{hash}\nTo decline this quest permanently, without a penalty or reward:\n+quest/decline #{}={until}.{hash}",
         def.title, def.introduction, steps, choice, npc.0, npc.0
-    ))
+    );
+    Ok((text, shown))
 }
 
-fn offer(ctx: &Ctx<'_>, npc: ObjId, selector: Option<&str>, read: Read) -> Result<String, String> {
-    bases(ctx, npc, selector, read)?
-        .iter()
-        .map(|basis| offer_one(ctx, npc, basis))
-        .collect::<Result<Vec<_>, _>>()
-        .map(|offers| offers.join("\n\n"))
+fn offer(
+    ctx: &Ctx<'_>,
+    npc: ObjId,
+    selector: Option<&str>,
+    read: Read,
+    shown: &Mutex<ShownQuestOffers>,
+) -> Result<String, String> {
+    let eligible = bases(ctx, npc, selector, read)?;
+    let mut texts = Vec::with_capacity(eligible.len());
+    let mut recorded = Vec::with_capacity(eligible.len());
+    for basis in &eligible {
+        let (text, entry) = offer_one(ctx, npc, basis)?;
+        texts.push(text);
+        recorded.push(entry);
+    }
+    shown.lock().unwrap_or_else(PoisonError::into_inner).record(
+        ctx.actor,
+        npc,
+        recorded,
+        ctx.w.now(),
+    );
+    Ok(texts.join("\n\n"))
 }
 
 fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
@@ -408,13 +490,49 @@ fn status(ctx: &Ctx<'_>, npc: ObjId, selector: Option<&str>, read: Read) -> Resu
     }
 }
 
-fn accept(ctx: &mut Ctx<'_>, npc: ObjId, token: &str, decline: bool) -> Result<String, String> {
-    let (until, hash) = token
-        .split_once('.')
-        .ok_or("Use the exact token from +quest/offer.")?;
-    let until: i64 = until
-        .parse()
-        .map_err(|_| "Use the exact token from +quest/offer.")?;
+fn accept(
+    ctx: &mut Ctx<'_>,
+    npc: ObjId,
+    token: Option<&str>,
+    decline: bool,
+    shown: &Mutex<ShownQuestOffers>,
+) -> Result<String, String> {
+    let trimmed = token.map(str::trim).filter(|t| !t.is_empty());
+    let (until, hash) = match trimmed.and_then(|t| {
+        let (u, h) = t.split_once('.')?;
+        let until = u.parse::<i64>().ok()?;
+        Some((until, h.to_owned()))
+    }) {
+        Some(pair) => pair,
+        None => {
+            let entries = shown
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(ctx.actor, npc);
+            let picked = match trimmed {
+                None => match entries.as_slice() {
+                    [only] => only.clone(),
+                    [] => {
+                        return Err(format!(
+                            "Ask for a quest offer first (+quest/offer #{}), or use the exact token from +quest/offer.",
+                            npc.0
+                        ));
+                    }
+                    _ => {
+                        return Err(
+                            "Several favors were offered — specify the quest key or exact token from +quest/offer."
+                                .into(),
+                        );
+                    }
+                },
+                Some(selector) => entries
+                    .into_iter()
+                    .find(|entry| entry.key == selector)
+                    .ok_or("Use the exact token from +quest/offer.")?,
+            };
+            (picked.until, picked.hash)
+        }
+    };
     let stale = "This offer expired or its terms changed. Ask for a fresh +quest/offer.";
     if until < ctx.w.now() || until > ctx.w.now().saturating_add(OFFER_SECONDS) {
         return Err(stale.into());
@@ -430,6 +548,7 @@ fn accept(ctx: &mut Ctx<'_>, npc: ObjId, token: &str, decline: bool) -> Result<S
     else {
         return Err(stale.into());
     };
+    let accepted_key = def.key.clone();
     let row = QuestRecord {
         schema: 1,
         key: QuestKey {
@@ -456,11 +575,19 @@ fn accept(ctx: &mut Ctx<'_>, npc: ObjId, token: &str, decline: bool) -> Result<S
     let title = row.definition.title.clone();
     if decline {
         store::stage_decline(ctx, row)?;
+        shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove_key(ctx.actor, npc, &accepted_key);
         return Ok(format!(
             "Decline of {title} submitted. This quest will be closed without a reward or penalty. Use +quest to read the committed journal."
         ));
     }
     store::stage_accept(ctx, row)?;
+    shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove_key(ctx.actor, npc, &accepted_key);
     Ok(format!(
         "Acceptance of {title} submitted. Use +quest to read the committed journal and next objective."
     ))
@@ -598,7 +725,7 @@ fn resolve(ctx: &Ctx<'_>, name: &str) -> Result<ObjId, String> {
     }
 }
 
-fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+fn command(ctx: &mut Ctx<'_>, shown: &Mutex<ShownQuestOffers>) -> Result<(), CmdError> {
     let _ = passengers::refresh(ctx); // Paid prerequisites perform their own fallible read.
     store::refresh(ctx).map_err(CmdError::msg)?;
     let lhs = ctx.args.lhs().trim().to_owned();
@@ -630,9 +757,9 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let npc = resolve(ctx, &lhs).map_err(CmdError::msg)?;
     let text = match (switches.first().copied(), rhs.as_deref().map(str::trim)) {
         (None, selector) => status(ctx, npc, selector, Read::Current),
-        (Some("offer"), selector) => offer(ctx, npc, selector, Read::Current),
-        (Some("accept"), Some(token)) => accept(ctx, npc, token, false),
-        (Some("decline"), Some(token)) => accept(ctx, npc, token, true),
+        (Some("offer"), selector) => offer(ctx, npc, selector, Read::Current, shown),
+        (Some("accept"), token) => accept(ctx, npc, token, false, shown),
+        (Some("decline"), token) => accept(ctx, npc, token, true, shown),
         (Some("check"), selector) => check(ctx, npc, selector),
         (Some("finish"), selector) => finish(ctx, npc, selector),
         (Some("abandon"), selector) => abandon(ctx, npc, selector),
@@ -643,7 +770,9 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-struct QuestInterface;
+struct QuestInterface {
+    shown: Arc<Mutex<ShownQuestOffers>>,
+}
 
 /// InterfaceReply truncates oversized strings. Keep complete commands and
 /// consent terms instead: large journals/catalogs link to the full command
@@ -761,7 +890,7 @@ impl InterfaceAbilityProvider for QuestInterface {
         }
         let selector = input.get("quest").and_then(Value::as_str);
         let text = if name == "quest.offer" {
-            offer(ctx, call.npc, selector, Read::Conversation)
+            offer(ctx, call.npc, selector, Read::Conversation, &self.shown)
         } else {
             status(ctx, call.npc, selector, Read::Conversation)
         }

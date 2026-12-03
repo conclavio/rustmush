@@ -1,6 +1,7 @@
 //! Conversation may quote a fare. Only the captain's exact confirmation books it.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use mush_core::{
     AbilityCall, ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, InterfaceAbility,
@@ -14,10 +15,52 @@ use store::{Booking, Phase};
 const UNAVAILABLE: &str = "No passenger service is available here.";
 const QUOTE_SECONDS: i64 = 600;
 const TERM_SECONDS: i64 = 365 * 86_400;
-const HELP: &str = "+passage [<traveler>] -- your passage agreement, or ask a present traveler about their journey.\n+passage/offer <traveler>[=<fare in credits>] -- negotiate a fare; the traveler may counteroffer.\n+passage/accept <traveler>=<quote token> -- explicitly agree to the exact quoted ship, destination and fare. The passenger reserves the fare before boarding.\n+passage/board <traveler> -- invite your funded passenger aboard at the agreed origin before filing clearance; they walk to the berth and use a real bunk.\n+passage/cancel <traveler> -- cancel before departure at the origin and return the reserved fare.\nA booked passenger must board or have their passage canceled before the ship can file departure clearance. Arrival at the agreed port pays once, disembarks the traveler and preserves your shared history. Quotes expire after ten minutes; a booking expires and refunds after one IC year.";
+const MAX_SHOWN_QUOTES: usize = 256;
+const HELP: &str = "+passage [<traveler>] -- your passage agreement, or ask a present traveler about their journey.\n+passage/offer <traveler>[=<fare in credits>] -- negotiate a fare; the traveler may counteroffer.\n+passage/accept <traveler>[=<quote token>] -- agree to the last passage quote shown to you (or supply its exact token). The passenger reserves the fare before boarding.\n+passage/board <traveler> -- invite your funded passenger aboard at the agreed origin before filing clearance; they walk to the berth and use a real bunk.\n+passage/cancel <traveler> -- cancel before departure at the origin and return the reserved fare.\nA booked passenger must board or have their passage canceled before the ship can file departure clearance. Arrival at the agreed port pays once, disembarks the traveler and preserves your shared history. Quotes expire after ten minutes; a booking expires and refunds after one IC year.";
+
+/// Last passage quote shown to `(captain, npc)` in RAM (mirrors crew hiring's
+/// `ShownOffers`). Allows `+passage/accept #<npc>` without hand-typing the
+/// 50-character token while still revalidating expiry, fare bounds, and exact
+/// canonical digest against current world state.
+#[derive(Clone, Debug)]
+struct ShownPassageQuote {
+    fare: i64,
+    until: i64,
+    hash: String,
+}
+
+#[derive(Default)]
+struct ShownPassageQuotes(BTreeMap<(ObjId, ObjId), ShownPassageQuote>);
+
+impl ShownPassageQuotes {
+    fn record(&mut self, captain: ObjId, npc: ObjId, quote: ShownPassageQuote, now: i64) {
+        self.0.retain(|_, q| q.until >= now);
+        if self.0.len() >= MAX_SHOWN_QUOTES
+            && !self.0.contains_key(&(captain, npc))
+            && let Some(oldest_key) = self.0.iter().min_by_key(|(_, q)| q.until).map(|(k, _)| *k)
+        {
+            self.0.remove(&oldest_key);
+        }
+        self.0.insert((captain, npc), quote);
+    }
+
+    fn get(&self, captain: ObjId, npc: ObjId) -> Option<ShownPassageQuote> {
+        self.0.get(&(captain, npc)).cloned()
+    }
+
+    fn clear(&mut self, captain: ObjId, npc: ObjId) {
+        self.0.remove(&(captain, npc));
+    }
+}
 
 pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
-    reg.interface_provider("passenger", Arc::new(PassengerInterface))?;
+    let shown = Arc::new(Mutex::new(ShownPassageQuotes::default()));
+    reg.interface_provider(
+        "passenger",
+        Arc::new(PassengerInterface {
+            shown: Arc::clone(&shown),
+        }),
+    )?;
     reg.classify_commands(CommandCompatibility::Authoritative);
     reg.command(
         CommandSpec {
@@ -29,7 +72,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             help: HELP.into(),
             ..CommandSpec::default()
         },
-        Arc::new(command),
+        Arc::new(move |ctx: &mut Ctx<'_>| command(ctx, &shown)),
     )?;
     reg.classify_commands(CommandCompatibility::LegacyPostImage);
     Ok(())
@@ -157,6 +200,7 @@ fn quote(
     npc: ObjId,
     requested: Option<i64>,
     read: BookingRead,
+    shown: &Mutex<ShownPassageQuotes>,
 ) -> Result<String, String> {
     let (def, hull) = quote_basis(ctx, npc, read)?;
     if requested.is_some_and(|fare| fare <= 0) {
@@ -166,8 +210,19 @@ fn quote(
         .unwrap_or(def.opening_fare_minor)
         .min(def.max_fare_minor)
         .min(funds(ctx, npc, &def)?);
-    let until = ctx.w.now().checked_add(QUOTE_SECONDS).ok_or(UNAVAILABLE)?;
+    let now = ctx.w.now();
+    let until = now.checked_add(QUOTE_SECONDS).ok_or(UNAVAILABLE)?;
     let hash = digest(&def, npc, ctx.actor, hull, fare, until)?;
+    shown.lock().unwrap_or_else(PoisonError::into_inner).record(
+        ctx.actor,
+        npc,
+        ShownPassageQuote {
+            fare,
+            until,
+            hash: hash.clone(),
+        },
+        now,
+    );
     let name = crate::port::coop::name_of(ctx.w, hull);
     let price = crate::port::coop::money_minor(ctx, fare);
     let response = if requested.is_some_and(|f| f > fare) {
@@ -176,25 +231,49 @@ fn quote(
         "I can pay"
     };
     Ok(format!(
-        "{response} {price} for passage to {} aboard {name}, paid on arrival. If those exact terms suit you, confirm:\n+passage/accept #{}={fare}.{until}.{hash}\nThen invite me aboard before you file departure clearance.",
-        def.destination, npc.0
+        "{response} {price} for passage to {} aboard {name}, paid on arrival. If those exact terms suit you, confirm:\n+passage/accept #{}={fare}.{until}.{hash}\n(Or simply type: +passage/accept #{}) Then invite me aboard before you file departure clearance.",
+        def.destination, npc.0, npc.0
     ))
 }
 
-fn accept(ctx: &mut Ctx<'_>, npc: ObjId, token: &str) -> Result<String, String> {
+fn accept(
+    ctx: &mut Ctx<'_>,
+    npc: ObjId,
+    token: Option<&str>,
+    shown: &Mutex<ShownPassageQuotes>,
+) -> Result<String, String> {
     let (def, hull) = quote_basis(ctx, npc, BookingRead::Current)?;
-    let parts: Vec<_> = token.trim().split('.').collect();
-    let [fare, until, hash] = parts.as_slice() else {
-        return Err("Use the exact token from a current passage quote.".into());
+    let trimmed = token.map(str::trim).filter(|t| !t.is_empty());
+    let (fare, until, hash) = match trimmed {
+        Some(raw) => {
+            let parts: Vec<_> = raw.split('.').collect();
+            let [fare, until, hash] = parts.as_slice() else {
+                return Err("Use the exact token from a current passage quote.".into());
+            };
+            let fare = fare.parse::<i64>().map_err(|_| "Invalid passage quote.")?;
+            let until = until.parse::<i64>().map_err(|_| "Invalid passage quote.")?;
+            (fare, until, (*hash).to_owned())
+        }
+        None => {
+            let saved = shown
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(ctx.actor, npc)
+                .ok_or_else(|| {
+                    format!(
+                        "Ask for a passage offer first (+passage/offer #{}), or use the exact token from a current passage quote.",
+                        npc.0
+                    )
+                })?;
+            (saved.fare, saved.until, saved.hash)
+        }
     };
-    let fare = fare.parse::<i64>().map_err(|_| "Invalid passage quote.")?;
-    let until = until.parse::<i64>().map_err(|_| "Invalid passage quote.")?;
     if fare <= 0
         || fare > def.max_fare_minor
         || fare > funds(ctx, npc, &def)?
         || until < ctx.w.now()
         || until > ctx.w.now().saturating_add(QUOTE_SECONDS)
-        || digest(&def, npc, ctx.actor, hull, fare, until)? != *hash
+        || digest(&def, npc, ctx.actor, hull, fare, until)? != hash
     {
         return Err(
             "That quote is stale or its terms changed. Ask for a new passage offer.".into(),
@@ -237,6 +316,10 @@ fn accept(ctx: &mut Ctx<'_>, npc: ObjId, token: &str) -> Result<String, String> 
         ctx.out.pin_deferred();
         return Err(error);
     }
+    shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear(ctx.actor, npc);
     Ok(format!(
         "Passage agreement filed. The traveler is confirming the fare reservation. +passage shows its status; +passage/board #{} invites them aboard once the fare is reserved.",
         npc.0
@@ -324,7 +407,7 @@ fn resolve(ctx: &Ctx<'_>, name: &str) -> Result<ObjId, String> {
     }
 }
 
-fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+fn command(ctx: &mut Ctx<'_>, shown: &Mutex<ShownPassageQuotes>) -> Result<(), CmdError> {
     store::refresh(ctx).map_err(CmdError::msg)?;
     let lhs = ctx.args.lhs().trim().to_owned();
     let rhs = ctx.args.rhs().map(str::to_owned);
@@ -360,8 +443,9 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 .transpose()
                 .map_err(CmdError::msg)?,
             BookingRead::Current,
+            shown,
         ),
-        Some("accept") => accept(ctx, npc, rhs.as_deref().unwrap_or("")),
+        Some("accept") => accept(ctx, npc, rhs.as_deref(), shown),
         Some("board") if rhs.is_none() => movement::board(ctx, npc),
         Some("cancel") if rhs.is_none() => movement::cancel(ctx, npc),
         None if rhs.is_none() => status(ctx, npc, BookingRead::Current),
@@ -372,7 +456,9 @@ fn command(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-struct PassengerInterface;
+struct PassengerInterface {
+    shown: Arc<Mutex<ShownPassageQuotes>>,
+}
 
 impl InterfaceAbilityProvider for PassengerInterface {
     fn abilities(&self) -> Vec<InterfaceAbility> {
@@ -422,7 +508,13 @@ impl InterfaceAbilityProvider for PassengerInterface {
             })
             .transpose()?;
         let text = if name == "passenger.offer" {
-            quote(ctx, call.npc, requested, BookingRead::Conversation)
+            quote(
+                ctx,
+                call.npc,
+                requested,
+                BookingRead::Conversation,
+                &self.shown,
+            )
         } else {
             status(ctx, call.npc, BookingRead::Conversation)
         }
