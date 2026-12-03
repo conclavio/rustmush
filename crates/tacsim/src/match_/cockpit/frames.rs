@@ -1226,7 +1226,7 @@ pub fn view_frame_held(
     {
         you.insert(
             "name".to_owned(),
-            serde_json::json!(display_name(ctx.w, frame.unit)),
+            serde_json::json!(unit_display_name(ctx.w, frame.unit)),
         );
     }
     payload

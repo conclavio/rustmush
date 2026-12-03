@@ -734,6 +734,16 @@ impl ShipSimBay {
     }
 }
 
+/// Ephemeral tactical record kept in RAM for each virtual unit spawned inside
+/// an onboard ship simulator match so cockpit verbs (`SPEED`, `WEAPONSTATUS`,
+/// `STATUS`, `VIEW`) read the same chassis rules as world-backed arena units.
+#[derive(Clone, Debug)]
+struct VirtualSimUnit {
+    match_id: MatchId,
+    cells: mush_tactics::TacticalUnit,
+    name: String,
+}
+
 /// World-wide RAM index of every ship's isolated Engineering simulator bay.
 ///
 /// Embedded directly inside [`crate::match_::MatchBook`] so no additional module state
@@ -744,6 +754,7 @@ pub struct ShipSimBook {
     bays: BTreeMap<ObjId, ShipSimBay>,
     match_to_hull: BTreeMap<MatchId, ObjId>,
     pilot_seats: BTreeMap<ObjId, VirtualSimSeat>,
+    virtual_units: BTreeMap<ObjId, VirtualSimUnit>,
 }
 
 impl ShipSimBook {
@@ -781,6 +792,24 @@ impl ShipSimBook {
     #[must_use]
     pub fn hosts(&self, match_id: MatchId) -> bool {
         self.match_to_hull.contains_key(&match_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_test_virtual_unit(
+        &mut self,
+        unit: ObjId,
+        match_id: MatchId,
+        cells: mush_tactics::TacticalUnit,
+        name: String,
+    ) {
+        self.virtual_units.insert(
+            unit,
+            VirtualSimUnit {
+                match_id,
+                cells,
+                name,
+            },
+        );
     }
 }
 
@@ -839,6 +868,28 @@ pub fn flying_seat(w: &World, actor: ObjId) -> Option<Seat> {
 #[must_use]
 pub fn is_virtual_seat(w: &World, actor: ObjId, unit: ObjId) -> bool {
     ShipSimBook::is_virtual_unit(unit) && seated(w, actor).is_some_and(|seat| seat.unit == unit)
+}
+
+/// Tactical unit cells of an active ephemeral shipboard simulator unit, if live.
+#[must_use]
+pub fn virtual_unit_of(w: &World, unit: ObjId) -> Option<&mush_tactics::TacticalUnit> {
+    if !ShipSimBook::is_virtual_unit(unit) {
+        return None;
+    }
+    w.module_state::<crate::match_::MatchBook>()
+        .and_then(|book| book.ship_sims().virtual_units.get(&unit))
+        .map(|entry| &entry.cells)
+}
+
+/// Human-facing display name of an active ephemeral shipboard simulator unit, if live.
+#[must_use]
+pub fn virtual_unit_name(w: &World, unit: ObjId) -> Option<&str> {
+    if !ShipSimBook::is_virtual_unit(unit) {
+        return None;
+    }
+    w.module_state::<crate::match_::MatchBook>()
+        .and_then(|book| book.ship_sims().virtual_units.get(&unit))
+        .map(|entry| entry.name.as_str())
 }
 
 /// Compute one-way light-speed relay delay (IC seconds) and human-readable transit status
@@ -2190,14 +2241,25 @@ fn cmd_start(ctx: &mut Ctx<'_>, drill: Option<&'static TournamentDrill>) -> Resu
     let mut custody_units: Vec<CustodyUnit> = Vec::with_capacity(planned_units.len());
     let mut pilots: Vec<Pilot> = Vec::new();
     let mut seat_bindings: Vec<(ObjId, VirtualSimSeat)> = Vec::new();
+    let mut virtual_unit_records: Vec<(ObjId, VirtualSimUnit)> =
+        Vec::with_capacity(planned_units.len());
     let mut taken: Vec<(u16, u16)> = Vec::new();
 
     for (uid, team, slot_idx, schema_id, pilot_opt) in &planned_units {
-        let cells =
-            build_virtual_tactical_unit(&catalog, schema_id.as_str(), *uid).map_err(|err| {
+        let (cells, label) = build_virtual_tactical_unit(&catalog, schema_id.as_str(), *uid)
+            .map_err(|err| {
                 rollback_bay_on_start_failure(ctx.w, hull);
                 SimError::InvalidInput(err)
             })?;
+        let team_label = if *team == PartyId::RED { "Red" } else { "Blue" };
+        virtual_unit_records.push((
+            *uid,
+            VirtualSimUnit {
+                match_id,
+                cells: cells.clone(),
+                name: format!("{team_label} {label} {slot_idx}"),
+            },
+        ));
         let row = crate::arena::state::CostRow::read(&cells);
         let Some(pose) = opening_pose(&definition, *team, None, &mut taken, row) else {
             rollback_bay_on_start_failure(ctx.w, hull);
@@ -2284,6 +2346,9 @@ fn cmd_start(ctx: &mut Ctx<'_>, drill: Option<&'static TournamentDrill>) -> Resu
     if let Some(book) = ctx.w.module_state_mut::<crate::match_::MatchBook>() {
         let sims = book.ship_sims_mut();
         sims.match_to_hull.insert(match_id, hull);
+        for (uid, record) in virtual_unit_records {
+            sims.virtual_units.insert(uid, record);
+        }
         for (pilot_id, seat) in &seat_bindings {
             sims.pilot_seats.insert(*pilot_id, seat.clone());
         }
@@ -2568,6 +2633,8 @@ pub fn on_ended(
         for (pilot_id, _, _) in &pilots {
             sims.pilot_seats.remove(pilot_id);
         }
+        sims.virtual_units
+            .retain(|_, entry| entry.match_id != match_id);
         let info = (
             bay.hull_name.clone(),
             bay.ship_class.clone(),
@@ -2798,7 +2865,7 @@ fn build_virtual_tactical_unit(
     catalog: &crate::definitions::Catalog,
     schema_id: &str,
     virtual_obj: ObjId,
-) -> Result<mush_tactics::TacticalUnit, String> {
+) -> Result<(mush_tactics::TacticalUnit, String), String> {
     let key = CanonicalId::new(schema_id)
         .map_err(|err| format!("invalid simulator unit schema `{schema_id}`: {err}"))?;
     let spec = catalog
@@ -2809,8 +2876,9 @@ fn build_virtual_tactical_unit(
         .bindings
         .get(&key)
         .ok_or_else(|| format!("simulator unit schema `{schema_id}` has no binding"))?;
-    crate::definitions::unit::to_tactical_unit(spec, binding, virtual_obj)
-        .map_err(|err| format!("could not instantiate virtual unit `{schema_id}`: {err}"))
+    let unit = crate::definitions::unit::to_tactical_unit(spec, binding, virtual_obj)
+        .map_err(|err| format!("could not instantiate virtual unit `{schema_id}`: {err}"))?;
+    Ok((unit, spec.label.clone()))
 }
 
 #[cfg(test)]
@@ -3242,5 +3310,103 @@ mod tests {
             .expect("gunnery drill");
         assert_eq!(gunnery["my_best_medal"].as_str(), Some("Ace"));
         assert_eq!(gunnery["leaderboard"][0]["medal"].as_str(), Some("Ace"));
+    }
+
+    #[test]
+    fn virtual_ship_sim_units_expose_speed_ceilings_weapons_and_display_names_and_clean_up() {
+        let catalog = crate::definitions::Catalog::build_fielded(&[], crate::store::NS)
+            .expect("shipped fielded catalog");
+        let mut tw = test_world_with_tacsim();
+        let hull = ObjId(100);
+        let match_id = MatchId(SHIP_SIM_MATCH_ID_BASE + 77);
+        let default_uid = ShipSimBook::virtual_unit_id(match_id, 0);
+        let heavy_uid = ShipSimBook::virtual_unit_id(match_id, 1);
+
+        let (default_cells, default_label) =
+            build_virtual_tactical_unit(&catalog, "tacsim.unit.line_tank", default_uid)
+                .expect("line_tank virtual unit");
+        let (heavy_cells, heavy_label) =
+            build_virtual_tactical_unit(&catalog, "tacsim.unit.heavy_mk1", heavy_uid)
+                .expect("heavy_mk1 virtual unit");
+
+        {
+            let book = tw
+                .world_mut()
+                .module_state_mut::<crate::match_::MatchBook>()
+                .expect("MatchBook registered");
+            let sims = book.ship_sims_mut();
+            sims.match_to_hull.insert(match_id, hull);
+            let bay = ensure_bay(
+                sims,
+                hull,
+                "Phoenix".to_owned(),
+                "Dray".to_owned(),
+                ShipSimSpec::for_unit("tacsim.unit.dray"),
+                ObjId(105),
+            );
+            bay.state = MatchState::Running;
+            bay.match_id = Some(match_id);
+            sims.insert_test_virtual_unit(
+                default_uid,
+                match_id,
+                default_cells,
+                format!("Red {default_label} 1"),
+            );
+            sims.insert_test_virtual_unit(
+                heavy_uid,
+                match_id,
+                heavy_cells,
+                format!("Red {heavy_label} 2"),
+            );
+        }
+
+        // Neither virtual unit exists in `mush_tactics::module::unit_of`, yet
+        // `virtual_unit_of`, `virtual_unit_name`, and `cockpit::weapons_of` all resolve.
+        for (uid, expected_label) in [(default_uid, default_label), (heavy_uid, heavy_label)] {
+            assert!(mush_tactics::module::unit_of(tw.world(), uid).is_none());
+            let cells = virtual_unit_of(tw.world(), uid).expect("virtual cells registered");
+            let rules = crate::match_::tracked_rules(cells);
+            assert!(
+                rules.max_speed_cms > 0 && rules.reverse_ceiling_cms() > 0,
+                "virtual unit {uid:?} must have positive forward & reverse ceilings: {rules:?}"
+            );
+            let name = virtual_unit_name(tw.world(), uid).expect("virtual unit name");
+            assert!(name.contains(&expected_label), "{name}");
+            assert_ne!(name, "nothing");
+            let weapons = crate::match_::cockpit::weapons_of(tw.world(), uid);
+            assert!(
+                !weapons.is_empty(),
+                "virtual unit {uid:?} must expose its chassis weapons before first frame"
+            );
+        }
+
+        // Ending the onboard sim match cleans up virtual unit records.
+        let mut out = mush_core::Outbox::new();
+        {
+            let engine = tw.engine_mut();
+            let mut ctx = Ctx {
+                w: &mut engine.world,
+                actor: mush_core::GOD,
+                switches: Default::default(),
+                args: Default::default(),
+                out: &mut out,
+                reg: &engine.registry,
+                module: Some(crate::store::NS.into()),
+                typed_state: mush_core::ModuleActionState::unavailable(),
+            };
+            on_ended(
+                &mut ctx,
+                match_id,
+                MatchEnd {
+                    t_ms: 10_000,
+                    reason: EndReason::Abort,
+                },
+                "0123456789abcdef".to_owned(),
+                &[],
+            );
+        }
+        assert!(virtual_unit_of(tw.world(), default_uid).is_none());
+        assert!(virtual_unit_of(tw.world(), heavy_uid).is_none());
+        assert!(virtual_unit_name(tw.world(), default_uid).is_none());
     }
 }
