@@ -254,7 +254,7 @@ pub(super) fn speed(ctx: &mut Ctx<'_>, seat: &Seat, rest: &str) -> Result<(), Co
         rest.trim().parse().ok().ok_or_else(|| {
             CockpitError::Usage("SPEED <kph>; a negative speed reverses.".to_owned())
         })?;
-    let (max_cms, reverse_cms) = speed_ceilings(ctx.w, seat.unit);
+    let (max_cms, reverse_cms) = speed_ceilings(ctx.w, seat.driver, seat.unit);
     let max_kph = cms_to_kph(i32::try_from(max_cms).unwrap_or(i32::MAX));
     let reverse_kph = cms_to_kph(i32::try_from(reverse_cms).unwrap_or(i32::MAX));
     if kph > max_kph || kph < -reverse_kph {
