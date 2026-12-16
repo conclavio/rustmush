@@ -32,6 +32,7 @@ namespace TacSim.UI
         public event Action<string> OnCommandRequested;
         public event Action<string> OnArenaActionRequested;
         public event Action OnOpenTradeTerminalRequested;
+        public event Action OnOpenInventoryRequested;
         public event Action OnOpenSailingPlanRequested;
         public event Action OnOpenSolarChartRequested;
         public event Action OnOpenQuestJournalRequested;
@@ -258,7 +259,12 @@ namespace TacSim.UI
             hlg.childForceExpandWidth = true;
 
             CreateButton(actRow.transform, "SHIP STATUS (+ship)", new Color(0.16f, 0.42f, 0.54f), () => OnCommandRequested?.Invoke("+ship"));
-            CreateButton(actRow.transform, "CARGO HOLD (+ship/hold)", new Color(0.18f, 0.44f, 0.42f), () => OnCommandRequested?.Invoke("+ship/hold"));
+            CreateButton(actRow.transform, "CARGO MANIFEST [I]", new Color(0.18f, 0.48f, 0.42f), () =>
+            {
+                SetOpen(false);
+                if (OnOpenInventoryRequested != null) OnOpenInventoryRequested.Invoke();
+                else OnCommandRequested?.Invoke("+ship/hold");
+            });
             CreateButton(actRow.transform, "SAILING ORDERS", new Color(0.46f, 0.32f, 0.14f), () => OnCommandRequested?.Invoke("+ship/orders"));
             CreateButton(actRow.transform, "SAILING PLANNER", new Color(0.18f, 0.36f, 0.58f), () =>
             {

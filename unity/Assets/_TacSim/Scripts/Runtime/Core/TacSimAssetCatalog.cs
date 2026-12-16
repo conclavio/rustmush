@@ -127,6 +127,24 @@ namespace TacSim.Core
         public Sprite uiSlotSprite;
         public Sprite uiInputSprite;
         public Sprite uiBarFillSprite;
+        public Sprite uiItemFrameSprite;
+        public Sprite uiIconHolderSprite;
+
+        [Header("Commodity & Inventory Icons (Kalamona Sci-Fi Icons)")]
+        public Sprite iconMetals;
+        public Sprite iconVolatiles;
+        public Sprite iconAlloys;
+        public Sprite iconIndustrialParts;
+        public Sprite iconPropellant;
+        public Sprite iconProvisions;
+        public Sprite iconElectronics;
+        public Sprite iconCarbon;
+        public Sprite iconOre;
+        public Sprite iconStrategicOre;
+        public Sprite iconMunitions;
+        public Sprite iconWeaponPart;
+        public Sprite iconSensorPart;
+        public Sprite iconPowerPart;
 
         public GameObject GetPlayerPrefab(PlayerAvatarPreset preset)
         {
@@ -375,6 +393,55 @@ namespace TacSim.Core
             uiBarFillSprite = LoadPreferredSprite(uiBarFillSprite,
                 "Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png",
                 "Assets/Space Gui Pack/Space UI Sliced/Bar Green.png");
+            uiItemFrameSprite = LoadPreferredSprite(uiItemFrameSprite,
+                "Assets/Space Gui Pack/Space UI Sliced/Item Frame.png",
+                "Assets/Space Gui Pack/Space UI Sliced/Slot 2.png");
+            uiIconHolderSprite = LoadPreferredSprite(uiIconHolderSprite,
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/iconHolder.png",
+                "Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/IconHolder_big.png");
+
+            iconMetals = LoadPreferredSprite(iconMetals,
+                "Assets/SF_Icons/SFI_64/crate02_64.png",
+                "Assets/SF_Icons/SFI_64/crate03_64.png");
+            iconVolatiles = LoadPreferredSprite(iconVolatiles,
+                "Assets/SF_Icons/SFI_64/crystal_64.png",
+                "Assets/SF_Icons/SFI_64/crystal2_64.png");
+            iconAlloys = LoadPreferredSprite(iconAlloys,
+                "Assets/SF_Icons/SFI_64/armor01_64.png",
+                "Assets/SF_Icons/SFI_64/crate03_64.png");
+            iconIndustrialParts = LoadPreferredSprite(iconIndustrialParts,
+                "Assets/SF_Icons/SFI_64/gadget01_64.png",
+                "Assets/SF_Icons/SFI_64/crate03_64.png");
+            iconPropellant = LoadPreferredSprite(iconPropellant,
+                "Assets/SF_Icons/SFI_64/thruster_64.png",
+                "Assets/SF_Icons/SFI_64/powerCore_64.png");
+            iconProvisions = LoadPreferredSprite(iconProvisions,
+                "Assets/SF_Icons/Additional/64/09_backpack_64.png",
+                "Assets/SF_Icons/SFI_64/chest01_64.png");
+            iconElectronics = LoadPreferredSprite(iconElectronics,
+                "Assets/SF_Icons/SFI_64/circuit_64.png",
+                "Assets/SF_Icons/SFI_64/processor01_64.png");
+            iconCarbon = LoadPreferredSprite(iconCarbon,
+                "Assets/SF_Icons/SFI_64/crate03_64.png",
+                "Assets/SF_Icons/SFI_64/asteroid1_64.png");
+            iconOre = LoadPreferredSprite(iconOre,
+                "Assets/SF_Icons/SFI_64/asteroidMining_64.png",
+                "Assets/SF_Icons/SFI_64/asteroid1_64.png");
+            iconStrategicOre = LoadPreferredSprite(iconStrategicOre,
+                "Assets/SF_Icons/SFI_64/crystal2_64.png",
+                "Assets/SF_Icons/SFI_64/crystal_64.png");
+            iconMunitions = LoadPreferredSprite(iconMunitions,
+                "Assets/SF_Icons/SFI_64/rocket01_64.png",
+                "Assets/SF_Icons/SFI_64/bombs01_64.png");
+            iconWeaponPart = LoadPreferredSprite(iconWeaponPart,
+                "Assets/SF_Icons/SFI_64/turret01_64.png",
+                "Assets/SF_Icons/SFI_64/rocket01_64.png");
+            iconSensorPart = LoadPreferredSprite(iconSensorPart,
+                "Assets/SF_Icons/SFI_64/radar_scan01_64.png",
+                "Assets/SF_Icons/SFI_64/processor01_64.png");
+            iconPowerPart = LoadPreferredSprite(iconPowerPart,
+                "Assets/SF_Icons/SFI_64/powerCore_64.png",
+                "Assets/SF_Icons/SFI_64/thruster_64.png");
 #endif
         }
 

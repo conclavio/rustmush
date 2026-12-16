@@ -22740,7 +22740,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(firstCard);
                 var firstLe = firstCard.GetComponent<UnityEngine.UI.LayoutElement>();
                 Assert.IsNotNull(firstLe, "Every pooled listing card must carry a LayoutElement for deterministic vertical layout");
-                Assert.AreEqual(48f, firstLe.preferredHeight, 0.01f);
+                Assert.AreEqual(58f, firstLe.preferredHeight, 0.01f);
 
                 coord.Hud.SelectExchangeListingFilter(TacSim.UI.TacSimHudController.ExchangeListingFilter.BuyAsks);
                 Assert.AreEqual(8, coord.Hud.VisibleExchangeListingCardCount, "BUY (ASKS) filter must isolate items #8..#1 (propellant/provisions/metals)");

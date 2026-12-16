@@ -22,7 +22,8 @@ namespace TacSim.UI
             ButtonAccent,
             Slot,
             Input,
-            BarFill
+            BarFill,
+            ItemFrame
         }
 
         private static TacSimAssetCatalog _catalog;
@@ -36,6 +37,8 @@ namespace TacSim.UI
         private static Sprite _procBarFillSprite;
         private static readonly System.Collections.Generic.Dictionary<Sprite, Sprite> _neutralTintCache =
             new System.Collections.Generic.Dictionary<Sprite, Sprite>();
+        private static readonly System.Collections.Generic.Dictionary<string, Sprite> _procCommodityIconCache =
+            new System.Collections.Generic.Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
 
         public static void BindCatalog(TacSimAssetCatalog catalog)
         {
@@ -58,6 +61,7 @@ namespace TacSim.UI
             _catalog = null;
             _attemptedResourceLookup = false;
             _neutralTintCache.Clear();
+            _procCommodityIconCache.Clear();
         }
 
         private static TacSimAssetCatalog ResolveCatalog()
@@ -107,6 +111,11 @@ namespace TacSim.UI
                     case ChromeKind.BarFill:
                         if (cat.uiBarFillSprite != null) return ResolveTintableSprite(cat.uiBarFillSprite, boostBrightness: true);
                         break;
+                    case ChromeKind.ItemFrame:
+                        if (cat.uiItemFrameSprite != null) return ResolveTintableSprite(cat.uiItemFrameSprite);
+                        if (cat.uiIconHolderSprite != null) return ResolveTintableSprite(cat.uiIconHolderSprite);
+                        if (cat.uiSlotSprite != null) return ResolveTintableSprite(cat.uiSlotSprite);
+                        break;
                 }
             }
 
@@ -129,6 +138,7 @@ namespace TacSim.UI
                         topTone: 1.0f, bottomTone: 0.76f, rimTone: 1.0f, rimAlpha: 1.0f,
                         cornerPip: true, recessed: false));
                 case ChromeKind.Slot:
+                case ChromeKind.ItemFrame:
                     return _procSlotSprite ?? (_procSlotSprite = BuildChamferedSprite(
                         "TacSimProc_Slot", chamferPx: 4, borderPx: 1,
                         topTone: 0.98f, bottomTone: 0.78f, rimTone: 1.0f, rimAlpha: 1.0f,
@@ -253,6 +263,203 @@ namespace TacSim.UI
                 img.type = Image.Type.Sliced;
                 img.pixelsPerUnitMultiplier = IsUsingImportedAssetSprites ? 2.0f : 1f;
             }
+        }
+
+        /// <summary>
+        /// Skins an inventory/vendor item icon socket with imported `Item Frame` / `iconHolder` chrome.
+        /// </summary>
+        public static void ApplyItemFrameChrome(Image img, Color bg)
+        {
+            if (img == null) return;
+            img.color = bg;
+            var sprite = GetSprite(ChromeKind.ItemFrame);
+            if (sprite != null)
+            {
+                img.sprite = sprite;
+                img.type = Image.Type.Sliced;
+                img.pixelsPerUnitMultiplier = IsUsingImportedAssetSprites ? 2.0f : 1f;
+            }
+        }
+
+        /// <summary>
+        /// Resolves a crisp 64px sci-fi commodity icon from <see cref="TacSimAssetCatalog"/>
+        /// (Kalamona Sci-Fi Icons) with a distinct cached procedural emblem fallback when commercial
+        /// assets are absent (e.g. headless CI tests).
+        /// </summary>
+        public static Sprite GetCommodityIcon(string goodCodeOrName, out Color recommendedTint)
+        {
+            string key = NormalizeCommodityIconFamily(goodCodeOrName, out recommendedTint);
+            var cat = ResolveCatalog();
+            if (cat != null)
+            {
+                Sprite imported = null;
+                switch (key)
+                {
+                    case "metals": imported = cat.iconMetals; break;
+                    case "volatiles": imported = cat.iconVolatiles; break;
+                    case "alloys": imported = cat.iconAlloys; break;
+                    case "parts": imported = cat.iconIndustrialParts; break;
+                    case "propellant": imported = cat.iconPropellant; break;
+                    case "provisions": imported = cat.iconProvisions; break;
+                    case "electronics": imported = cat.iconElectronics; break;
+                    case "carbon": imported = cat.iconCarbon; break;
+                    case "strategic_ore": imported = cat.iconStrategicOre; break;
+                    case "ore": imported = cat.iconOre; break;
+                    case "munitions": imported = cat.iconMunitions; break;
+                    case "weapon_part": imported = cat.iconWeaponPart; break;
+                    case "sensor_part": imported = cat.iconSensorPart; break;
+                    case "power_part": imported = cat.iconPowerPart; break;
+                }
+                if (imported != null)
+                {
+                    // Imported Kalamona icons already carry full-color artwork; render untinted!
+                    recommendedTint = Color.white;
+                    return imported;
+                }
+            }
+
+            if (_procCommodityIconCache.TryGetValue(key, out var proc) && proc != null)
+                return proc;
+
+            proc = BuildProceduralCommodityIcon(key);
+            _procCommodityIconCache[key] = proc;
+            return proc;
+        }
+
+        public static string NormalizeCommodityIconFamily(string goodCodeOrName, out Color familyTint)
+        {
+            string s = (goodCodeOrName ?? string.Empty).Trim().ToLowerInvariant();
+            int colon = s.LastIndexOf(':');
+            if (colon >= 0 && colon < s.Length - 1) s = s.Substring(colon + 1);
+            s = s.Replace('-', '_').Replace(' ', '_');
+
+            if (s.Contains("propellant") || s.Contains("reaction_mass"))
+            {
+                familyTint = new Color(0.98f, 0.66f, 0.24f, 1f);
+                return "propellant";
+            }
+            if (s.Contains("provision"))
+            {
+                familyTint = new Color(0.76f, 0.62f, 0.98f, 1f);
+                return "provisions";
+            }
+            if (s.Contains("strategic_ore"))
+            {
+                familyTint = new Color(0.98f, 0.48f, 0.88f, 1f);
+                return "strategic_ore";
+            }
+            if (s.Contains("_ore") || s.EndsWith("ore"))
+            {
+                familyTint = new Color(0.86f, 0.64f, 0.44f, 1f);
+                return "ore";
+            }
+            if (s.Contains("volatile") || s.Contains("water_ice"))
+            {
+                familyTint = new Color(0.42f, 0.88f, 1.0f, 1f);
+                return "volatiles";
+            }
+            if (s.Contains("alloy"))
+            {
+                familyTint = new Color(0.70f, 0.82f, 0.94f, 1f);
+                return "alloys";
+            }
+            if (s.Contains("industrial_part") || s.Contains("fitting"))
+            {
+                familyTint = new Color(0.94f, 0.80f, 0.36f, 1f);
+                return "parts";
+            }
+            if (s.Contains("instrument") || s.Contains("electronic") || s.Contains("board"))
+            {
+                familyTint = new Color(0.34f, 0.94f, 0.72f, 1f);
+                return "electronics";
+            }
+            if (s.Contains("carbon"))
+            {
+                familyTint = new Color(0.64f, 0.72f, 0.78f, 1f);
+                return "carbon";
+            }
+            if (s.Contains("ammo") || s.Contains("missile") || s.Contains("torpedo") || s.Contains("round"))
+            {
+                familyTint = new Color(0.98f, 0.44f, 0.36f, 1f);
+                return "munitions";
+            }
+            if (s.Contains("part.weapon") || s.Contains("cannon") || s.Contains("laser") || s.Contains("coax"))
+            {
+                familyTint = new Color(0.96f, 0.52f, 0.32f, 1f);
+                return "weapon_part";
+            }
+            if (s.Contains("part.sensor") || s.Contains("sight") || s.Contains("ecm") || s.Contains("eccm"))
+            {
+                familyTint = new Color(0.36f, 0.88f, 0.92f, 1f);
+                return "sensor_part";
+            }
+            if (s.Contains("part.plant") || s.Contains("power"))
+            {
+                familyTint = new Color(0.98f, 0.82f, 0.28f, 1f);
+                return "power_part";
+            }
+            familyTint = new Color(0.58f, 0.84f, 0.96f, 1f);
+            return "metals";
+        }
+
+        private static Sprite BuildProceduralCommodityIcon(string familyKey)
+        {
+            const int Size = 32;
+            var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
+            {
+                name = $"TacSimProcIcon_{familyKey}",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var pixels = new Color32[Size * Size];
+            int cx = Size / 2;
+            int cy = Size / 2;
+            for (int y = 0; y < Size; y++)
+            {
+                for (int x = 0; x < Size; x++)
+                {
+                    int dx = Mathf.Abs(x - cx);
+                    int dy = Mathf.Abs(y - cy);
+                    bool draw = false;
+                    switch (familyKey)
+                    {
+                        case "volatiles":
+                        case "strategic_ore":
+                            draw = (dx + dy <= 11) && (dx + dy >= 4 || (dx <= 2 && dy <= 2));
+                            break;
+                        case "propellant":
+                            draw = (dx <= 6 && dy <= 11) && !(dy > 7 && dx > 3);
+                            break;
+                        case "provisions":
+                            draw = (dx <= 10 && dy <= 10) && (dx <= 3 || dy <= 3);
+                            break;
+                        case "ore":
+                            draw = (dx * dx + dy * dy <= 110) && ((x + y) % 5 != 0 || dx + dy < 6);
+                            break;
+                        case "munitions":
+                        case "weapon_part":
+                            draw = (dx + dy <= 11) && (y >= cy - 8) && (dx <= 5 || dy <= 2);
+                            break;
+                        default:
+                            draw = (dx <= 10 && dy <= 9) && (dx >= 7 || dy >= 6 || (dx <= 4 && dy <= 4));
+                            break;
+                    }
+                    if (draw)
+                    {
+                        byte v = (byte)((dx + dy <= 5) ? 255 : 215);
+                        pixels[y * Size + x] = new Color32(v, v, v, 255);
+                    }
+                    else
+                    {
+                        pixels[y * Size + x] = new Color32(0, 0, 0, 0);
+                    }
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+            var sprite = Sprite.Create(tex, new Rect(0f, 0f, Size, Size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.name = $"TacSimProcIcon_{familyKey}";
+            return sprite;
         }
 
         /// <summary>
