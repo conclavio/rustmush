@@ -1555,5 +1555,83 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveJ_BayOrdnancePanel_CoreShopCards_AndCreditLicenseBadges()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveJBayCoreStandingTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Bay & Ordnance report parses sections, magazine rounds, full-service quote & active order cancel
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                {
+                    "Salt Moth (#99) stands in a workshop.",
+                    "  Condition: damaged.",
+                    "    hull_front                   damaged       40/100",
+                    "      autocannon_30mm            nominal 120/200 rounds",
+                    "  all                                 120.00cr  4h00",
+                    "  Order 5: workshop for 120.00cr, open, done in 3h30."
+                });
+                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasReport);
+                Assert.AreEqual("#99", hud.EconomyPanels.LatestBayReport.HullRef);
+                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasDamage);
+                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasShortAmmo);
+                Assert.AreEqual("open", hud.EconomyPanels.LatestBayReport.ActiveOrderStatus);
+                Assert.IsTrue(hud.EconomyPanels.TriggerBayCancelOrderForTests());
+                CollectionAssert.Contains(emitted, "+bay/cancel #99");
+
+                // 2. Governed Core Shop parses counter status, cores in hand, and private resale offers
+                emitted.Clear();
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                {
+                    "The Stickney Fitting Shop stands at Berth Gallery.",
+                    "In your hands: Governed Core #412, a governed Class II core.",
+                    "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.",
+                    "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it."
+                });
+                Assert.IsTrue(hud.EconomyPanels.LatestCoreDesk.HasData);
+                Assert.AreEqual(1, hud.EconomyPanels.LatestCoreDesk.CoresInHand.Count);
+                Assert.AreEqual("#412", hud.EconomyPanels.LatestCoreDesk.CoresInHand[0].CoreRef);
+                Assert.AreEqual(1, hud.EconomyPanels.LatestCoreDesk.Offers.Count);
+                Assert.IsTrue(hud.EconomyPanels.TriggerCoreOrderForTests("I", confirm: true));
+                Assert.IsTrue(hud.EconomyPanels.TriggerCoreAcceptOfferForTests("510", confirm: true));
+                CollectionAssert.Contains(emitted, "+core/buy I go");
+                CollectionAssert.Contains(emitted, "+core/accept #510=go");
+
+                // 3. Character Sheet Pilot tab renders Credit Line & Prospecting License standing badges
+                var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
+                sheet.BuildModal(rootGo.transform, null);
+                sheet.BindTradeState(trade);
+                var sheetCmds = new List<string>();
+                sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
+
+                trade.IngestServerLine("Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.", 0f, out _);
+                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.", 0f, out _);
+                sheet.RefreshContents();
+
+                Assert.IsNotNull(sheet.LastAccountStanding);
+                Assert.IsTrue(sheet.LastAccountStanding.HasCreditAccount);
+                Assert.AreEqual("2800.00cr", sheet.LastAccountStanding.AvailableText);
+                Assert.AreEqual("active", sheet.LastAccountStanding.LicenseState);
+                Assert.AreEqual(94, sheet.LastAccountStanding.LicenseDaysLeft);
+                StringAssert.Contains("CREDIT LINE:", sheet.PilotSummarySnapshot);
+                StringAssert.Contains("PROSPECTING LICENSE:", sheet.PilotSummarySnapshot);
+                Assert.IsTrue(sheet.TriggerCheckLicenseForTests());
+                Assert.IsTrue(sheet.TriggerBuyOrExtendLicenseForTests());
+                CollectionAssert.Contains(sheetCmds, "+license");
+                CollectionAssert.Contains(sheetCmds, "+license/buy go");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

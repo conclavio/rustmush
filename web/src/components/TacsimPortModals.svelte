@@ -28,6 +28,7 @@
   import {
     buildArbitrageLoopCommands,
     buildPriceChartGeometry,
+    CORE_CATALOGUE_TIERS,
     formatEscortPostCommand,
     formatHaulPostCommand,
     formatJobCommand,
@@ -41,9 +42,12 @@
     type SailingOrderShortPolicy,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
+    parseAccountStandingLines,
     parseActiveContractsLines,
     parseActiveRosterLines,
+    parseBayLines,
     parseCoopStatementLines,
+    parseCoreLines,
     parseDebtLines,
     parseIndustryOrderLines,
     parseJobBoardLines,
@@ -213,6 +217,10 @@
   const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
   const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
   const parsedPersonalMarket = $derived(parsePersonalMarketLines(app.tacsim.personalMarketLines ?? []));
+  const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
+  const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
+  const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
+  let coreShopOpen = $state(false);
   const personalPostPreviewCmd = $derived(
     formatPersonalPostCommand(postTargetDraft, postPriceCrDraft, postDaysDraft),
   );
@@ -2877,9 +2885,301 @@
               >
                 Full Repair
               </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+core")}>Core Shop</button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  coreShopOpen = true;
+                  runQuery("+core");
+                }}
+              >
+                Core Shop
+              </button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  coreShopOpen = true;
+                  runQuery("+core/offers");
+                }}
+              >
+                Core Offers
+              </button>
               <button type="button" class="ghost sm" onclick={() => runQuery("@facility/list")}>Facilities</button>
             </div>
+
+            {#if parsedBayReport.hasReport}
+              {@const bayTarget = parsedBayReport.hullRef ?? bayHullTarget}
+              <section class="card-section bay-panel" aria-label="ship bay and ordnance status">
+                <div class="card-section-head">
+                  <h3>
+                    Ship Bay &amp; Ordnance — {parsedBayReport.hullName ?? bayTarget}{#if parsedBayReport.hullRef}{" "}({parsedBayReport.hullRef}){/if}
+                  </h3>
+                  <div class="act-row">
+                    {#if parsedBayReport.conditionState}
+                      <span
+                        class="bay-cond-pill"
+                        class:nominal={parsedBayReport.conditionState === "nominal" || parsedBayReport.conditionState === "intact"}
+                        class:warn={parsedBayReport.conditionState !== "nominal" && parsedBayReport.conditionState !== "intact"}
+                      >
+                        {parsedBayReport.conditionState}
+                      </span>
+                    {/if}
+                    {#if parsedBayReport.facilitySummary}
+                      <span class="pill-info">{parsedBayReport.facilitySummary}</span>
+                    {/if}
+                  </div>
+                </div>
+
+                {#if parsedBayReport.activeOrderSummary}
+                  <div class="bay-order-strip">
+                    <span>{parsedBayReport.activeOrderSummary}</span>
+                    {#if parsedBayReport.activeOrderStatus === "open"}
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() => {
+                          onCmd(`+bay/cancel ${bayTarget}`);
+                          runQuery(`+bay ${bayTarget}`);
+                        }}
+                      >
+                        Cancel Bay Order
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedBayReport.sections.length > 0}
+                  <div class="bay-sections-grid">
+                    {#each parsedBayReport.sections as sec (sec.name)}
+                      <div class="bay-sec-card">
+                        <div class="bay-sec-head">
+                          <strong>{sec.name}</strong>
+                          <span class="muted">{sec.condition} · {sec.current}/{sec.max}</span>
+                        </div>
+                        <div class="bay-meter">
+                          <div
+                            class="bay-meter-fill"
+                            class:low={sec.pct < 50}
+                            class:mid={sec.pct >= 50 && sec.pct < 95}
+                            style={`width: ${sec.pct}%`}
+                          ></div>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedBayReport.components.length > 0}
+                  <div class="bay-comp-list">
+                    {#each parsedBayReport.components as comp (`${comp.section ?? "hull"}-${comp.name}`)}
+                      <div class="bay-comp-chip" class:warn={comp.condition !== "nominal" || (comp.ammoPct !== null && comp.ammoPct < 100)}>
+                        <strong>{comp.name}</strong>
+                        <span class="muted">{comp.condition}</span>
+                        {#if comp.ammoCurrent !== null && comp.ammoMax !== null}
+                          <span class="bay-ammo-badge">{comp.ammoCurrent}/{comp.ammoMax} rds</span>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                <div class="bay-footer-row">
+                  <span class="muted">
+                    {#if parsedBayReport.nothingNeedsDoing}
+                      Hull &amp; magazines nominal — nothing needs doing.
+                    {:else if parsedBayReport.allQuoteCost}
+                      Full service quote: <strong>{parsedBayReport.allQuoteCost}</strong> ({parsedBayReport.allQuoteHours ?? "—"})
+                    {:else if parsedBayReport.rightSummary}
+                      Right: {parsedBayReport.rightSummary}
+                    {:else}
+                      Bay inspection active
+                    {/if}
+                  </span>
+                  <div class="act-row">
+                    {#if parsedBayReport.hasShortAmmo}
+                      <button
+                        type="button"
+                        class="qbtn-gold"
+                        onclick={() => onCmd(`+bay/order ${bayTarget}=rearm`)}
+                      >
+                        Rearm ({bayTarget})
+                      </button>
+                    {/if}
+                    {#if parsedBayReport.hasDamage}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => onCmd(`+bay/order ${bayTarget}=armor`)}
+                      >
+                        Repair Armor
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() => onCmd(`+bay/order ${bayTarget}=all`)}
+                    >
+                      {parsedBayReport.allQuoteCost ? `Full Service (${parsedBayReport.allQuoteCost})` : "Full Service"}
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => runQuery(`+bay ${bayTarget}`)}
+                    >
+                      Refresh Bay
+                    </button>
+                  </div>
+                </div>
+              </section>
+            {/if}
+
+            {#if coreShopOpen || parsedCoreDesk.hasData}
+              <section class="card-section core-shop-panel" aria-label="governed core shop">
+                <div class="card-section-head">
+                  <h3>
+                    Governed Core Shop{#if parsedCoreDesk.shopName}{" "}— {parsedCoreDesk.shopName}{/if}
+                  </h3>
+                  <div class="act-row">
+                    {#if parsedCoreDesk.shopLocation}
+                      <span class="pill-info">{parsedCoreDesk.shopLocation}</span>
+                    {/if}
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+core")}>Refresh Shop</button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+core/offers")}>Check Offers</button>
+                  </div>
+                </div>
+
+                {#if parsedCoreDesk.counterStatus}
+                  <div class="bay-order-strip">
+                    <span>Counter: <strong>{parsedCoreDesk.counterStatus}</strong></span>
+                  </div>
+                {/if}
+
+                {#if parsedCoreDesk.buyPreview}
+                  <div class="bay-order-strip ready">
+                    <span>
+                      Quote — Class {parsedCoreDesk.buyPreview.coreClass} Core: <strong>{parsedCoreDesk.buyPreview.priceText}</strong> ({parsedCoreDesk.buyPreview.hoursText} IC hrs)
+                    </span>
+                    <button
+                      type="button"
+                      class="buybtn sm"
+                      onclick={() => onCmd(`+core/buy ${parsedCoreDesk.buyPreview!.coreClass} go`)}
+                    >
+                      Confirm Class {parsedCoreDesk.buyPreview.coreClass} Order
+                    </button>
+                  </div>
+                {/if}
+
+                {#if parsedCoreDesk.fitPreviewText}
+                  <div class="bay-order-strip">
+                    <span>{parsedCoreDesk.fitPreviewText}</span>
+                  </div>
+                {/if}
+
+                <div class="core-tier-grid">
+                  {#each CORE_CATALOGUE_TIERS as tier (tier.coreClass)}
+                    <div class="core-tier-card">
+                      <div class="core-tier-meta">
+                        <strong>{tier.title}</strong>
+                        <span class="muted">{tier.roleSummary}</span>
+                      </div>
+                      <div class="act-row">
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => runQuery(`+core/buy ${tier.coreClass}`)}
+                        >
+                          Quote Class {tier.coreClass}
+                        </button>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => onCmd(`+core/buy ${tier.coreClass} go`)}
+                        >
+                          Order Class {tier.coreClass}
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+
+                {#if parsedCoreDesk.coresInHand.length > 0}
+                  <div class="action-cards" aria-label="governed cores in hand">
+                    {#each parsedCoreDesk.coresInHand as core (core.coreRef)}
+                      <div class="action-card ready-card">
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill ready">Class {core.coreClass}</span>
+                            <strong>{core.label}</strong>
+                          </div>
+                          <span class="muted">In your hands · target hull {bayHullTarget}</span>
+                        </div>
+                        <div class="ac-btns">
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => runQuery(`+core/fit ${core.coreRef}=${bayHullTarget}`)}
+                          >
+                            Quote Fit
+                          </button>
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => onCmd(`+core/fit ${core.coreRef}=${bayHullTarget} go`)}
+                          >
+                            Fit to Hull
+                          </button>
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() => runQuery(`+core/sell ${core.coreRef}`)}
+                          >
+                            Quote Sell
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedCoreDesk.offers.length > 0}
+                  <div class="action-cards" aria-label="private core resale offers">
+                    {#each parsedCoreDesk.offers as offer (offer.coreId)}
+                      <div class="action-card">
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill">Core #{offer.coreId}</span>
+                            <strong>{offer.priceText}</strong>
+                            {#if offer.withHull}
+                              <span class="muted">({offer.withHull})</span>
+                            {/if}
+                          </div>
+                          <span class="muted">{offer.seller} → {offer.buyer} · {offer.daysLeft}d left</span>
+                        </div>
+                        <div class="ac-btns">
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => runQuery(offer.inspectCommand)}
+                          >
+                            Inspect
+                          </button>
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => onCmd(offer.acceptCommand)}
+                          >
+                            Accept Offer
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedCoreDesk.noOffers}
+                  <p class="muted">No private core resale offers currently stand to or from you.</p>
+                {/if}
+              </section>
+            {/if}
 
             {#if parsedIndustryBoard.slotsSummary || parsedIndustryBoard.orders.length > 0}
               <div class="card-section" aria-label="active industry orders">
@@ -3974,6 +4274,71 @@
             </div>
           </div>
         {/if}
+        <section class="standing-strip" aria-label="credit and prospecting license badges">
+          <div class="standing-card">
+            <div class="standing-head">
+              <strong>Credit Line</strong>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+credit")}>Refresh</button>
+            </div>
+            {#if parsedAccountStanding.credit}
+              {#if parsedAccountStanding.credit.hasAccount}
+                <div class="standing-body">
+                  <span class="cr">{parsedAccountStanding.credit.availableText} available</span>
+                  <span class="muted">
+                    Posted {parsedAccountStanding.credit.postedText} · Held {parsedAccountStanding.credit.heldText}
+                  </span>
+                </div>
+              {:else}
+                <span class="muted">No credit account open yet — enroll to open Ceres Clearing credit.</span>
+              {/if}
+            {:else}
+              <div class="standing-body">
+                <span class="cr">{trade.creditsText}</span>
+                <span class="muted">Click Refresh for posted / escrowed breakdown</span>
+              </div>
+            {/if}
+          </div>
+
+          <div class="standing-card">
+            <div class="standing-head">
+              <strong>Prospecting License</strong>
+              {#if parsedAccountStanding.license}
+                <span
+                  class="lic-pill"
+                  class:active={parsedAccountStanding.license.state === "active"}
+                  class:warn={parsedAccountStanding.license.state === "grace" || parsedAccountStanding.license.state === "preview"}
+                  class:bad={parsedAccountStanding.license.state === "none" || parsedAccountStanding.license.state === "lapsed" || parsedAccountStanding.license.state === "suspended"}
+                >
+                  {parsedAccountStanding.license.badgeLabel}
+                </span>
+              {:else}
+                <span class="lic-pill">Unchecked</span>
+              {/if}
+            </div>
+            <div class="standing-body">
+              <span class="muted">
+                {parsedAccountStanding.license
+                  ? parsedAccountStanding.license.detailText
+                  : "Freeport Registry mining license — check status or renew anywhere."}
+              </span>
+              <div class="act-row">
+                <button type="button" class="ghost sm" onclick={() => runQuery("+license")}>Check License</button>
+                <button type="button" class="ghost sm" onclick={() => runQuery("+license/buy")}>Quote Fee</button>
+                {#if parsedAccountStanding.license?.state !== "suspended"}
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    onclick={() => onCmd("+license/buy go")}
+                  >
+                    {parsedAccountStanding.license?.state === "active" || parsedAccountStanding.license?.state === "grace"
+                      ? "Extend License"
+                      : "Buy License"}
+                  </button>
+                {/if}
+              </div>
+            </div>
+          </div>
+        </section>
         {#if parsedCoopStatement.hasStatement}
           <section class="coop-buyout-card" aria-label="coop charter buyout progress">
             <div class="buyout-head">
@@ -8056,5 +8421,197 @@
     gap: 0.45rem;
     flex-wrap: wrap;
     font-size: 0.78rem;
+  }
+
+  /* Wave J: Ship Bay & Ordnance, Governed Core Shop, and Credit/License Badges */
+  .bay-cond-pill,
+  .lic-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgba(51, 65, 85, 0.75);
+    color: #cbd5e1;
+  }
+
+  .bay-cond-pill.nominal,
+  .lic-pill.active {
+    background: rgba(20, 83, 45, 0.72);
+    color: #86efac;
+  }
+
+  .bay-cond-pill.warn,
+  .lic-pill.warn {
+    background: rgba(120, 53, 15, 0.72);
+    color: #fde68a;
+  }
+
+  .lic-pill.bad {
+    background: rgba(127, 29, 29, 0.72);
+    color: #fca5a5;
+  }
+
+  .bay-order-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.4rem 0.6rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(12, 30, 50, 0.86);
+    font-size: 0.8rem;
+  }
+
+  .bay-order-strip.ready {
+    border-color: rgba(52, 211, 153, 0.5);
+    background: rgba(10, 44, 34, 0.86);
+  }
+
+  .bay-sections-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 0.4rem;
+  }
+
+  .bay-sec-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.38rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid rgba(71, 85, 105, 0.55);
+    background: rgba(9, 20, 34, 0.88);
+    font-size: 0.77rem;
+  }
+
+  .bay-sec-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.35rem;
+  }
+
+  .bay-meter {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(30, 41, 59, 0.9);
+    overflow: hidden;
+  }
+
+  .bay-meter-fill {
+    height: 100%;
+    background: #34d399;
+  }
+
+  .bay-meter-fill.mid {
+    background: #f59e0b;
+  }
+
+  .bay-meter-fill.low {
+    background: #ef4444;
+  }
+
+  .bay-comp-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .bay-comp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.5rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(12, 24, 38, 0.9);
+    font-size: 0.75rem;
+  }
+
+  .bay-comp-chip.warn {
+    border-color: rgba(245, 158, 11, 0.58);
+    background: rgba(66, 36, 10, 0.55);
+  }
+
+  .bay-ammo-badge {
+    padding: 0.06rem 0.32rem;
+    border-radius: 3px;
+    background: rgba(30, 64, 175, 0.45);
+    color: #bae6fd;
+    font-weight: 700;
+  }
+
+  .bay-footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .core-tier-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0.45rem;
+  }
+
+  .core-tier-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 5px;
+    border: 1px solid rgba(129, 140, 248, 0.35);
+    background: rgba(15, 22, 42, 0.92);
+    font-size: 0.78rem;
+  }
+
+  .core-tier-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .standing-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  @media (max-width: 680px) {
+    .standing-strip {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .standing-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(10, 22, 36, 0.9);
+    font-size: 0.8rem;
+  }
+
+  .standing-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .standing-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
   }
 </style>

@@ -249,6 +249,7 @@ namespace TacSim.World
         public List<string> SailingOrderLines { get; } = new List<string>();
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
         public List<string> CoopStatementLines { get; } = new List<string>();
+        public List<string> AccountStandingLines { get; } = new List<string>();
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
@@ -1367,6 +1368,7 @@ namespace TacSim.World
             SailingOrderLines.Clear();
             SailingPlanMetaLines.Clear();
             CoopStatementLines.Clear();
+            AccountStandingLines.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
@@ -2538,12 +2540,14 @@ namespace TacSim.World
                 line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 CoopStatementLines.Clear();
+            AccountStandingLines.Clear();
                 CoopStatementLines.Add(line);
                 mutated = true;
             }
             else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
             {
                 CoopStatementLines.Clear();
+            AccountStandingLines.Clear();
                 CoopStatementLines.Add(line);
                 mutated = true;
             }
@@ -2555,6 +2559,31 @@ namespace TacSim.World
             {
                 if (CoopStatementLines.Count < 8)
                     CoopStatementLines.Add(line);
+                mutated = true;
+            }
+
+            bool isCreditLine =
+                line.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase);
+            bool isLicenseLine =
+                line.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
+                line.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                line.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                line.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (isCreditLine || isLicenseLine)
+            {
+                AccountStandingLines.RemoveAll(existing =>
+                    (isCreditLine && (existing.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
+                                      existing.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase))) ||
+                    (isLicenseLine && (existing.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
+                                       existing.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
+                                       existing.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
+                                       existing.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                       existing.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                       existing.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0)));
+                AccountStandingLines.Add(line);
                 mutated = true;
             }
 

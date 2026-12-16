@@ -1223,5 +1223,710 @@ namespace TacSim.UI
 
             return desk;
         }
+
+        // ── Wave J: Visual Ship Bay & Ordnance (`+bay`), Core Shop (`+core`), Credit & License (`+credit`, `+license`) ──
+
+        private static readonly Regex RxBayStands = new Regex(
+            @"^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayOtherHead = new Regex(
+            @"^(.+?)\s*\((#\d+)\):\s+(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayCondition = new Regex(
+            @"^Condition:\s*([a-z0-9_-]+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBaySection = new Regex(
+            @"^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)\s+(\d+)\s*\/\s*(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBaySectionCompact = new Regex(
+            @"^([a-z0-9_.-]+)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayCompRounds = new Regex(
+            @"^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)\s+rounds$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayCompIndent = new Regex(
+            @"^\s{6,}([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)(?:\s+(\d+)\/(\d+)\s+rounds)?\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayAllQuote = new Regex(
+            @"^all\s{2,}(.+?)\s{2,}(\d+h\d{2})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayRight = new Regex(
+            @"^Your\s+right:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayNoRight = new Regex(
+            @"^You\s+hold\s+no\s+right\s+to\s+have\s+this\s+hull\s+worked\s+on\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayOrderRow = new Regex(
+            @"^Order\s+(\d+):\s+(.+?)\s+for\s+([^,]+),\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxBayOrderTaken = new Regex(
+            @"^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static ParsedBayReport ParseBayLines(IReadOnlyList<string> rawLines)
+        {
+            var rep = new ParsedBayReport();
+            if (rawLines == null || rawLines.Count == 0) return rep;
+            string lastSection = string.Empty;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int s = 0; s < sublines.Length; s++)
+                {
+                    string raw = sublines[s];
+                    string line = raw.Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var sm = RxBayStands.Match(line);
+                    if (sm.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.HullName = sm.Groups[1].Value.Trim();
+                        rep.HullRef = sm.Groups[2].Value.Trim();
+                        rep.FacilitySummary = sm.Groups[3].Value.Trim();
+                        continue;
+                    }
+
+                    if (!RxBayOrderRow.IsMatch(line))
+                    {
+                        var om = RxBayOtherHead.Match(line);
+                        if (om.Success)
+                        {
+                            rep.HasReport = true;
+                            rep.HullName = om.Groups[1].Value.Trim();
+                            rep.HullRef = om.Groups[2].Value.Trim();
+                            rep.FacilitySummary = om.Groups[3].Value.Trim();
+                            continue;
+                        }
+                    }
+
+                    var cm = RxBayCondition.Match(line);
+                    if (cm.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.ConditionState = cm.Groups[1].Value.Trim().ToLowerInvariant();
+                        continue;
+                    }
+
+                    if (line.Equals("Nothing needs doing.", StringComparison.OrdinalIgnoreCase) ||
+                        line.Equals("Nothing needs doing", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rep.HasReport = true;
+                        rep.NothingNeedsDoing = true;
+                        continue;
+                    }
+
+                    var am = RxBayAllQuote.Match(line);
+                    if (am.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.AllQuoteCost = am.Groups[1].Value.Trim();
+                        rep.AllQuoteHours = am.Groups[2].Value.Trim();
+                        continue;
+                    }
+
+                    var rm = RxBayRight.Match(line);
+                    if (rm.Success)
+                    {
+                        rep.HasReport = true;
+                        rep.RightSummary = rm.Groups[1].Value.Trim();
+                        continue;
+                    }
+                    if (RxBayNoRight.IsMatch(line))
+                    {
+                        rep.HasReport = true;
+                        rep.RightSummary = "No bay right";
+                        continue;
+                    }
+
+                    var ordM = RxBayOrderRow.Match(line);
+                    if (ordM.Success)
+                    {
+                        rep.HasReport = true;
+                        int.TryParse(ordM.Groups[1].Value, out int seq);
+                        rep.ActiveOrderSeq = seq;
+                        string st = ordM.Groups[4].Value.Trim();
+                        string lowSt = st.ToLowerInvariant();
+                        rep.ActiveOrderStatus = lowSt.StartsWith("open", StringComparison.Ordinal) ? "open"
+                            : lowSt.StartsWith("done", StringComparison.Ordinal) ? "done"
+                            : lowSt.StartsWith("cancel", StringComparison.Ordinal) ? "canceled"
+                            : string.Empty;
+                        rep.ActiveOrderSummary = $"Order #{ordM.Groups[1].Value} ({ordM.Groups[2].Value.Trim()}, {ordM.Groups[3].Value.Trim()}): {st}";
+                        continue;
+                    }
+
+                    var takenM = RxBayOrderTaken.Match(line);
+                    if (takenM.Success)
+                    {
+                        rep.HasReport = true;
+                        int.TryParse(takenM.Groups[1].Value, out int seq);
+                        rep.ActiveOrderSeq = seq;
+                        rep.ActiveOrderStatus = "open";
+                        rep.ActiveOrderSummary = $"Order #{takenM.Groups[1].Value} ({takenM.Groups[2].Value.Trim()}): {takenM.Groups[3].Value.Trim()}";
+                        continue;
+                    }
+
+                    var compRounds = RxBayCompRounds.Match(line);
+                    if (compRounds.Success)
+                    {
+                        rep.HasReport = true;
+                        int.TryParse(compRounds.Groups[3].Value, out int cur);
+                        int.TryParse(compRounds.Groups[4].Value, out int max);
+                        max = Math.Max(1, max);
+                        rep.Components.Add(new ParsedBayComponent
+                        {
+                            Section = lastSection,
+                            Name = compRounds.Groups[1].Value.Trim(),
+                            Condition = compRounds.Groups[2].Value.Trim().ToLowerInvariant(),
+                            HasAmmo = true,
+                            AmmoCurrent = cur,
+                            AmmoMax = max,
+                            AmmoPct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
+                        });
+                        continue;
+                    }
+
+                    var secM = RxBaySection.Match(line);
+                    if (!secM.Success) secM = RxBaySectionCompact.Match(line);
+                    if (secM.Success)
+                    {
+                        rep.HasReport = true;
+                        string name = secM.Groups[1].Value.Trim();
+                        string cond = secM.Groups[2].Value.Trim().ToLowerInvariant();
+                        int.TryParse(secM.Groups[3].Value, out int cur);
+                        int.TryParse(secM.Groups[4].Value, out int max);
+                        max = Math.Max(1, max);
+                        lastSection = name;
+                        rep.Sections.Add(new ParsedBaySection
+                        {
+                            Name = name,
+                            Condition = cond,
+                            Current = cur,
+                            Max = max,
+                            Pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)))
+                        });
+                        continue;
+                    }
+
+                    var compInd = RxBayCompIndent.Match(raw);
+                    if (compInd.Success)
+                    {
+                        rep.HasReport = true;
+                        bool hasAmmo = compInd.Groups[3].Success && compInd.Groups[4].Success;
+                        int cur = 0, max = 0, pct = 0;
+                        if (hasAmmo)
+                        {
+                            int.TryParse(compInd.Groups[3].Value, out cur);
+                            int.TryParse(compInd.Groups[4].Value, out max);
+                            max = Math.Max(1, max);
+                            pct = Math.Max(0, Math.Min(100, (int)Math.Round(cur * 100.0 / max)));
+                        }
+                        rep.Components.Add(new ParsedBayComponent
+                        {
+                            Section = lastSection,
+                            Name = compInd.Groups[1].Value.Trim(),
+                            Condition = compInd.Groups[2].Value.Trim().ToLowerInvariant(),
+                            HasAmmo = hasAmmo,
+                            AmmoCurrent = cur,
+                            AmmoMax = max,
+                            AmmoPct = pct
+                        });
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(rep.ConditionState) &&
+                rep.ConditionState != "nominal" && rep.ConditionState != "intact" && rep.ConditionState != "ok")
+            {
+                rep.HasDamage = true;
+            }
+            for (int i = 0; i < rep.Sections.Count; i++)
+            {
+                var sec = rep.Sections[i];
+                if (sec.Current < sec.Max || (sec.Condition != "nominal" && sec.Condition != "intact"))
+                    rep.HasDamage = true;
+            }
+            for (int i = 0; i < rep.Components.Count; i++)
+            {
+                var c = rep.Components[i];
+                if (c.Condition != "nominal" && c.Condition != "intact")
+                    rep.HasDamage = true;
+                if (c.HasAmmo && c.AmmoCurrent < c.AmmoMax)
+                    rep.HasShortAmmo = true;
+            }
+            return rep;
+        }
+
+        private static readonly Regex RxCoreShop = new Regex(
+            @"^The\s+(.+?)\s+stands\s+at\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreShopWire = new Regex(
+            @"^The\s+(.+?)\s+takes\s+orders\s+by\s+wire;",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreInHand = new Regex(
+            @"^In\s+your\s+hands:\s*(.+?),\s+a\s+governed\s+Class\s+(I{1,3})\s+core\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreDelivered = new Regex(
+            @"^The\s+shop\s+delivers\s+(.+?)\s+into\s+your\s+hands:\s+a\s+governed\s+Class\s+(I{1,3})\s+core",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreWorking = new Regex(
+            @"^The\s+counter\s+is\s+(.+?):\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreNothing = new Regex(
+            @"^You\s+hold\s+no\s+governed\s+core\s+and\s+the\s+counter\s+is\s+doing\s+nothing\s+for\s+you\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreBuyPreview = new Regex(
+            @"^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*([^,]+),\s*made\s+in\s+([^\s]+)\s+IC\s+hours",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreBuyQueued = new Regex(
+            @"^The\s+counter\s+takes\s+your\s+order\s+for\s+a\s+Class\s+(I{1,3})\s+core,\s*(.+?)\.(?:\s|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreFitPreview = new Regex(
+            @"^Fitting\s+(.+?)\s+to\s+the\s+(.+?):\s*([^,]+),\s*([^\s]+)\s+IC\s+hours",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreFitQueued = new Regex(
+            @"^The\s+counter\s+takes\s+the\s+(.+?)\s+in\s+hand\s+to\s+fit\s+(.+?),\s*(.+?)\.(?:\s|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreOfferRow = new Regex(
+            @"^Core\s+#(\d+)([^:]*):\s*(.+?)\s+to\s+(.+?),\s*([^;]+);\s*(\d+)\s+days?\s+left\s+to\s+accept\s+it\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreNoOffers = new Regex(
+            @"^No\s+core\s+offers\s+stand\s+to\s+or\s+from\s+you\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCoreRefToken = new Regex(@"(#\d+)", RegexOptions.Compiled);
+
+        public static ParsedCoreDesk ParseCoreLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedCoreDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+            var handIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var offerIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int s = 0; s < sublines.Length; s++)
+                {
+                    string line = sublines[s].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var sm = RxCoreShop.Match(line);
+                    if (sm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.ShopName = sm.Groups[1].Value.Trim();
+                        desk.ShopLocation = sm.Groups[2].Value.Trim();
+                        continue;
+                    }
+
+                    var sw = RxCoreShopWire.Match(line);
+                    if (sw.Success)
+                    {
+                        desk.HasData = true;
+                        desk.ShopName = sw.Groups[1].Value.Trim();
+                        desk.ShopLocation = "Wire counter";
+                        continue;
+                    }
+
+                    var hm = RxCoreInHand.Match(line);
+                    if (!hm.Success) hm = RxCoreDelivered.Match(line);
+                    if (hm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EmptyDesk = false;
+                        string label = hm.Groups[1].Value.Trim();
+                        var rm = RxCoreRefToken.Match(label);
+                        string coreRef = rm.Success ? rm.Groups[1].Value : label;
+                        var item = new ParsedCoreInHand
+                        {
+                            Label = label,
+                            CoreRef = coreRef,
+                            CoreClass = hm.Groups[2].Value.ToUpperInvariant()
+                        };
+                        if (handIdx.TryGetValue(coreRef, out int idx)) desk.CoresInHand[idx] = item;
+                        else { handIdx[coreRef] = desk.CoresInHand.Count; desk.CoresInHand.Add(item); }
+                        continue;
+                    }
+
+                    if (RxCoreNothing.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.EmptyDesk = true;
+                        continue;
+                    }
+
+                    var wm = RxCoreWorking.Match(line);
+                    if (wm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EmptyDesk = false;
+                        desk.CounterStatus = $"{wm.Groups[1].Value.Trim()}: {wm.Groups[2].Value.Trim()}";
+                        continue;
+                    }
+
+                    var bqm = RxCoreBuyQueued.Match(line);
+                    if (bqm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EmptyDesk = false;
+                        desk.CounterStatus = $"Class {bqm.Groups[1].Value.ToUpperInvariant()} core ordered ({bqm.Groups[2].Value.Trim()})";
+                        continue;
+                    }
+
+                    var fqm = RxCoreFitQueued.Match(line);
+                    if (fqm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.EmptyDesk = false;
+                        desk.CounterStatus = $"Fitting {fqm.Groups[2].Value.Trim()} to {fqm.Groups[1].Value.Trim()} ({fqm.Groups[3].Value.Trim()})";
+                        continue;
+                    }
+
+                    var bpm = RxCoreBuyPreview.Match(line);
+                    if (bpm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.BuyPreviewClass = bpm.Groups[1].Value.ToUpperInvariant();
+                        desk.BuyPreviewPrice = bpm.Groups[2].Value.Trim();
+                        desk.BuyPreviewHours = bpm.Groups[3].Value.Trim();
+                        continue;
+                    }
+
+                    var fpm = RxCoreFitPreview.Match(line);
+                    if (fpm.Success)
+                    {
+                        desk.HasData = true;
+                        desk.FitPreviewText = $"Fit {fpm.Groups[1].Value.Trim()} -> {fpm.Groups[2].Value.Trim()}: {fpm.Groups[3].Value.Trim()} ({fpm.Groups[4].Value.Trim()} IC hrs)";
+                        continue;
+                    }
+
+                    if (RxCoreNoOffers.IsMatch(line))
+                    {
+                        desk.HasData = true;
+                        desk.NoOffers = true;
+                        continue;
+                    }
+
+                    var om = RxCoreOfferRow.Match(line);
+                    if (om.Success)
+                    {
+                        desk.HasData = true;
+                        desk.NoOffers = false;
+                        string id = om.Groups[1].Value.Trim();
+                        string withHull = om.Groups[2].Value.Trim().Trim('(', ')', ',', ' ');
+                        int.TryParse(om.Groups[6].Value, out int days);
+                        var offer = new ParsedCoreOffer
+                        {
+                            CoreId = id,
+                            WithHull = withHull,
+                            Seller = om.Groups[3].Value.Trim(),
+                            Buyer = om.Groups[4].Value.Trim(),
+                            PriceText = om.Groups[5].Value.Trim(),
+                            DaysLeft = days,
+                            InspectCommand = $"+core/accept #{id}",
+                            AcceptCommand = $"+core/accept #{id}=go"
+                        };
+                        if (offerIdx.TryGetValue(id, out int idx)) desk.Offers[idx] = offer;
+                        else { offerIdx[id] = desk.Offers.Count; desk.Offers.Add(offer); }
+                    }
+                }
+            }
+
+            return desk;
+        }
+
+        private static readonly Regex RxCreditLine = new Regex(
+            @"^Credit:\s*([^,]+?)\s+posted,\s*([^,]+?)\s+held,\s*(.+?)\s+available\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCreditNone = new Regex(
+            @"^No\s+credit\s+account\s+is\s+open\s+in\s+your\s+name\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicNone = new Regex(
+            @"^You\s+hold\s+no\s+prospecting\s+license\.\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicActive = new Regex(
+            @"^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*in\s+force\s+until\s+([^(]+?)\s*\((\d+)\s+IC\s+days\s+left\)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicGrace = new Regex(
+            @"^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*it\s+ended\s+at\s+([^;]+);\s*its\s+grace\s+runs\s+to\s+([^.]+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicLapsed = new Regex(
+            @"^Your\s+license\s+lapsed\s+at\s+([^.]+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicSuspended = new Regex(
+            @"^The\s+(.+?)\s+has\s+suspended\s+your\s+prospecting\s+license,\s*account\s+#([^.]+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicPreview = new Regex(
+            @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+for|extends\s+your\s+license\s+by)\s+(\d+)\s+IC\s+days.*?(?:until|to)\s+([^,]+),\s+for\s+(.+?)\.(?:\s|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicBought = new Regex(
+            @"^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+([^:]+):\s*([^,]+?)\s+paid",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxLicNoneFee = new Regex(
+            @"([\d.,]+\s*cr)\s+for\s+(\d+)\s+IC\s+days",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static ParsedAccountStanding ParseAccountStandingLines(IReadOnlyList<string> rawLines)
+        {
+            var res = new ParsedAccountStanding();
+            if (rawLines == null || rawLines.Count == 0) return res;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int s = 0; s < sublines.Length; s++)
+                {
+                    string line = sublines[s].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var cm = RxCreditLine.Match(line);
+                    if (cm.Success)
+                    {
+                        res.HasCredit = true;
+                        res.HasCreditAccount = true;
+                        res.PostedText = cm.Groups[1].Value.Trim();
+                        res.HeldText = cm.Groups[2].Value.Trim();
+                        res.AvailableText = cm.Groups[3].Value.Trim();
+                        continue;
+                    }
+
+                    if (RxCreditNone.IsMatch(line))
+                    {
+                        res.HasCredit = true;
+                        res.HasCreditAccount = false;
+                        res.PostedText = "0.00cr";
+                        res.HeldText = "0.00cr";
+                        res.AvailableText = "0.00cr";
+                        continue;
+                    }
+
+                    var am = RxLicActive.Match(line);
+                    if (am.Success)
+                    {
+                        int.TryParse(am.Groups[4].Value, out int days);
+                        res.HasLicense = true;
+                        res.LicenseState = "active";
+                        res.LicenseBadgeLabel = $"ACTIVE ({days}d left)";
+                        res.LicenseIssuer = am.Groups[1].Value.Trim();
+                        res.LicenseAccount = am.Groups[2].Value.Trim();
+                        res.LicenseUntil = am.Groups[3].Value.Trim();
+                        res.LicenseDaysLeft = days;
+                        res.LicenseDetail = $"In force until {res.LicenseUntil} (Acct #{res.LicenseAccount})";
+                        continue;
+                    }
+
+                    var gm = RxLicGrace.Match(line);
+                    if (gm.Success)
+                    {
+                        res.HasLicense = true;
+                        res.LicenseState = "grace";
+                        res.LicenseBadgeLabel = "GRACE PERIOD";
+                        res.LicenseIssuer = gm.Groups[1].Value.Trim();
+                        res.LicenseAccount = gm.Groups[2].Value.Trim();
+                        res.LicenseUntil = gm.Groups[4].Value.Trim();
+                        res.LicenseDaysLeft = 0;
+                        res.LicenseDetail = $"Ended {gm.Groups[3].Value.Trim()} · grace to {res.LicenseUntil}";
+                        continue;
+                    }
+
+                    var lm = RxLicLapsed.Match(line);
+                    if (lm.Success)
+                    {
+                        res.HasLicense = true;
+                        res.LicenseState = "lapsed";
+                        res.LicenseBadgeLabel = "LAPSED";
+                        res.LicenseUntil = lm.Groups[1].Value.Trim();
+                        res.LicenseDaysLeft = 0;
+                        res.LicenseDetail = $"Lapsed at {res.LicenseUntil}";
+                        continue;
+                    }
+
+                    var sm = RxLicSuspended.Match(line);
+                    if (sm.Success)
+                    {
+                        res.HasLicense = true;
+                        res.LicenseState = "suspended";
+                        res.LicenseBadgeLabel = "SUSPENDED";
+                        res.LicenseIssuer = sm.Groups[1].Value.Trim();
+                        res.LicenseAccount = sm.Groups[2].Value.Trim();
+                        res.LicenseDetail = $"Suspended by {res.LicenseIssuer} (Acct #{res.LicenseAccount})";
+                        continue;
+                    }
+
+                    var nm = RxLicNone.Match(line);
+                    if (nm.Success)
+                    {
+                        res.HasLicense = true;
+                        res.LicenseState = "none";
+                        res.LicenseBadgeLabel = "NO LICENSE";
+                        res.LicenseIssuer = "Freeport Registry";
+                        var feeM = RxLicNoneFee.Match(nm.Groups[1].Value);
+                        res.LicenseFeeText = feeM.Success ? feeM.Groups[1].Value.Trim() : string.Empty;
+                        res.LicenseDetail = feeM.Success
+                            ? $"Unlicensed ({feeM.Groups[1].Value.Trim()} for {feeM.Groups[2].Value} IC days)"
+                            : "No prospecting license held";
+                        continue;
+                    }
+
+                    var pm = RxLicPreview.Match(line);
+                    if (pm.Success)
+                    {
+                        res.HasLicense = true;
+                        res.LicenseState = "preview";
+                        res.LicenseFeeText = pm.Groups[4].Value.Trim();
+                        res.LicenseUntil = pm.Groups[3].Value.Trim();
+                        res.LicenseBadgeLabel = $"QUOTE {res.LicenseFeeText}";
+                        res.LicenseDetail = $"{pm.Groups[2].Value} IC days until {res.LicenseUntil} for {res.LicenseFeeText}";
+                        continue;
+                    }
+
+                    var bm = RxLicBought.Match(line);
+                    if (bm.Success)
+                    {
+                        res.HasLicense = true;
+                        res.LicenseState = "active";
+                        res.LicenseBadgeLabel = "ACTIVE";
+                        res.LicenseUntil = bm.Groups[2].Value.Trim();
+                        res.LicenseFeeText = bm.Groups[3].Value.Trim();
+                        res.LicenseDetail = $"Active until {res.LicenseUntil} ({res.LicenseFeeText} paid)";
+                    }
+                }
+            }
+
+            return res;
+        }
+    }
+
+    public sealed class ParsedBaySection
+    {
+        public string Name = string.Empty;
+        public string Condition = string.Empty;
+        public int Current;
+        public int Max;
+        public int Pct;
+    }
+
+    public sealed class ParsedBayComponent
+    {
+        public string Section = string.Empty;
+        public string Name = string.Empty;
+        public string Condition = string.Empty;
+        public bool HasAmmo;
+        public int AmmoCurrent;
+        public int AmmoMax;
+        public int AmmoPct;
+    }
+
+    public sealed class ParsedBayReport
+    {
+        public bool HasReport;
+        public string HullName = string.Empty;
+        public string HullRef = string.Empty;
+        public string FacilitySummary = string.Empty;
+        public string ConditionState = string.Empty;
+        public bool NothingNeedsDoing;
+        public string AllQuoteCost = string.Empty;
+        public string AllQuoteHours = string.Empty;
+        public string RightSummary = string.Empty;
+        public int ActiveOrderSeq;
+        public string ActiveOrderStatus = string.Empty;
+        public string ActiveOrderSummary = string.Empty;
+        public List<ParsedBaySection> Sections { get; } = new List<ParsedBaySection>();
+        public List<ParsedBayComponent> Components { get; } = new List<ParsedBayComponent>();
+        public bool HasDamage;
+        public bool HasShortAmmo;
+    }
+
+    public sealed class ParsedCoreInHand
+    {
+        public string Label = string.Empty;
+        public string CoreRef = string.Empty;
+        public string CoreClass = string.Empty;
+    }
+
+    public sealed class ParsedCoreOffer
+    {
+        public string CoreId = string.Empty;
+        public string WithHull = string.Empty;
+        public string Seller = string.Empty;
+        public string Buyer = string.Empty;
+        public string PriceText = string.Empty;
+        public int DaysLeft;
+        public string InspectCommand = string.Empty;
+        public string AcceptCommand = string.Empty;
+    }
+
+    public sealed class ParsedCoreDesk
+    {
+        public bool HasData;
+        public string ShopName = string.Empty;
+        public string ShopLocation = string.Empty;
+        public string CounterStatus = string.Empty;
+        public bool EmptyDesk;
+        public bool NoOffers;
+        public string BuyPreviewClass = string.Empty;
+        public string BuyPreviewPrice = string.Empty;
+        public string BuyPreviewHours = string.Empty;
+        public string FitPreviewText = string.Empty;
+        public List<ParsedCoreInHand> CoresInHand { get; } = new List<ParsedCoreInHand>();
+        public List<ParsedCoreOffer> Offers { get; } = new List<ParsedCoreOffer>();
+    }
+
+    public sealed class ParsedAccountStanding
+    {
+        public bool HasCredit;
+        public bool HasCreditAccount;
+        public string PostedText = string.Empty;
+        public string HeldText = string.Empty;
+        public string AvailableText = string.Empty;
+
+        public bool HasLicense;
+        public string LicenseState = string.Empty;
+        public string LicenseBadgeLabel = string.Empty;
+        public string LicenseIssuer = string.Empty;
+        public string LicenseAccount = string.Empty;
+        public string LicenseUntil = string.Empty;
+        public int LicenseDaysLeft;
+        public string LicenseFeeText = string.Empty;
+        public string LicenseDetail = string.Empty;
     }
 }
