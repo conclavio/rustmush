@@ -637,3 +637,70 @@ export function parseGroundPassage(
   const realEta = icSeconds > 0 ? formatRealTransitDuration(icSeconds) : "";
   return { burnTonnes, icSeconds, realEta };
 }
+
+// ── Wave M: Color-Coded Sounding Yield Pins for Site Map & Ground Chart ───────
+
+export type SoundingYieldGrade = "rich" | "fair" | "lean" | "trace";
+
+export interface SoundingGradeBadge {
+  grade: SoundingYieldGrade;
+  label: string;
+  color: string;
+}
+
+export interface ProjectedSoundingPin {
+  fx: number;
+  fy: number;
+  target: string;
+  line: string;
+  grade: SoundingGradeBadge;
+}
+
+/**
+ * Wave M: Classifies a mineral reading or site best-reading line into a color-coded yield tier.
+ */
+export function classifySoundingYieldGrade(text: string | null | undefined): SoundingGradeBadge {
+  const s = (text ?? "").trim().toLowerCase();
+  if (s === "*" || /\b(rich|high|dense|bonanza|grade\s*3)\b/.test(s)) {
+    return { grade: "rich", label: "Rich", color: "#fbbf24" };
+  }
+  if (s === "+" || /\b(fair|medium|moderate|good|pocket|vein|grade\s*2)\b/.test(s)) {
+    return { grade: "fair", label: "Fair", color: "#34d399" };
+  }
+  if (s === "-" || /\b(lean|low|weak|grade\s*1)\b/.test(s)) {
+    return { grade: "lean", label: "Lean", color: "#38bdf8" };
+  }
+  return { grade: "trace", label: "Trace", color: "#94a3b8" };
+}
+
+/**
+ * Wave M: Projects sounded/scanned readings in `SiteBlock` onto the visible site map grid `[fx, fy]`.
+ */
+export function projectSoundingPins(
+  block: SiteBlock | null | undefined,
+  gridWidth: number,
+  gridHeight: number,
+): ProjectedSoundingPin[] {
+  if (!block || !block.grid || block.readings.length === 0) return [];
+  const { x0, y0, span } = block.grid;
+  if (span <= 0) return [];
+  const pins: ProjectedSoundingPin[] = [];
+  const seen = new Set<string>();
+  for (const r of block.readings) {
+    if (!r.cell || r.cell.length < 2) continue;
+    const fx = Math.floor((r.cell[0] - x0) / span);
+    const fy = Math.floor((r.cell[1] - y0) / span);
+    if (fx < 0 || fy < 0 || fx >= gridWidth || fy >= gridHeight) continue;
+    const key = `${fx},${fy}:${r.target}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pins.push({
+      fx,
+      fy,
+      target: r.target,
+      line: r.line,
+      grade: classifySoundingYieldGrade(r.line),
+    });
+  }
+  return pins;
+}

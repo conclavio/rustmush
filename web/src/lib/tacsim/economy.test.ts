@@ -29,6 +29,7 @@ import {
   foldBayLines,
   foldCoopStatementLines,
   foldCoreLines,
+  foldMiningClaimsLines,
   foldPersonalMarketLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
@@ -42,6 +43,7 @@ import {
   parseCoopStatementLines,
   parseCoreLines,
   parseMarketHistoryLines,
+  parseMiningClaimsLines,
   parsePersonalMarketLines,
   parsePilotConditionLines,
   parseSailingPlanLines,
@@ -656,5 +658,31 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stranded.severity).toBe("incapacitated");
     expect(stranded.canRequestExtract).toBe(true);
     expect(stranded.needsPortForTreatment).toBe(true);
+  });
+
+  it("Wave M: parses verbatim +claim/list and +registry outputs into visual claims portfolio", () => {
+    let lines: string[] = [];
+    for (const raw of [
+      "Your claims (1 of 2):",
+      "  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+      "The Freeport Registry's claims at Ahuna Flank:",
+      "  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.",
+      "  Block D: the Pallas Syndicate's paper, contested.",
+      "  12 open, 2 commons, unclaimed.",
+    ]) {
+      lines = foldMiningClaimsLines(lines, raw) ?? lines;
+    }
+    const portfolio = parseMiningClaimsLines(lines);
+    expect(portfolio.hasData).toBe(true);
+    expect(portfolio.claimsCount).toBe(1);
+    expect(portfolio.claimsCap).toBe(2);
+    expect(portfolio.claims).toHaveLength(1);
+    expect(portfolio.claims[0]?.workedPct).toBe(100);
+    expect(portfolio.claims[0]?.canRenew).toBe(true);
+    expect(portfolio.claims[0]?.plotCommand).toBe("+ship/plan ahuna_flank");
+    expect(portfolio.claims[0]?.renewCommand).toBe("+claim/renew ahuna_flank C go");
+    expect(portfolio.registrySite).toBe("Ahuna Flank");
+    expect(portfolio.registryBlocks).toHaveLength(2);
+    expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
   });
 });

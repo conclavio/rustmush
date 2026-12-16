@@ -3445,3 +3445,254 @@ export function parsePilotConditionLines(lines: readonly string[]): ParsedPilotC
 
   return res;
 }
+
+// ── Wave M: Visual Mining Claims & Prospecting Registry Portfolio (`+claim/list`, `+registry`) ──
+
+export interface ParsedMiningClaim {
+  site: string;
+  block: string;
+  untilText: string;
+  workedT: number;
+  floorT: number;
+  workedPct: number;
+  canRenew: boolean;
+  plotCommand: string;
+  renewCommand: string;
+  releaseCommand: string;
+}
+
+export interface ParsedRegistryBlock {
+  block: string;
+  statusKind: "player" | "lapsing" | "org" | "paper";
+  holderOrIssuer: string;
+  detailText: string;
+  workedT: number | null;
+  floorT: number | null;
+}
+
+export interface ParsedClaimsPortfolio {
+  hasData: boolean;
+  claimsCount: number;
+  claimsCap: number;
+  noClaims: boolean;
+  claims: ParsedMiningClaim[];
+  registryIssuer: string | null;
+  registrySite: string | null;
+  registryOpenSummary: string | null;
+  registryBlocks: ParsedRegistryBlock[];
+}
+
+const CLAIM_LIST_HEAD_RE = /^Your\s+claims\s*\((\d+)\s+of\s+(\d+)\):$/i;
+const CLAIM_LIST_NONE_RE = /^You\s+hold\s+no\s+claims\.?$/i;
+const CLAIM_LIST_ROW_RE =
+  /^(.+?)\s+block\s+([A-P]):\s*term\s+to\s+([^;]+);\s*worked\s+(\d+)\s+of\s+(\d+)\s+t\.?$/i;
+const REGISTRY_HEAD_RE = /^The\s+(.+?)'s\s+claims\s+at\s+([^:]+):$/i;
+const REGISTRY_CLAIM_RE =
+  /^Block\s+([A-P]):\s*([^;]+);\s*term\s+to\s+([^;]+);\s*epoch\s+(\d+);\s*([^;]+);\s*first\s+reading\s+([^;]+);\s*worked\s+(\d+)\s+of\s+(\d+)\s+t;\s*(.+?)\.?$/i;
+const REGISTRY_LAPSING_RE = /^Block\s+([A-P]):\s*([^;]+);\s*term\s+ended\s+([^,]+),\s*lapsing\.?$/i;
+const REGISTRY_HELD_RE = /^Block\s+([A-P]):\s*held\s+by\s+(.+?)\.?$/i;
+const REGISTRY_PAPER_RE = /^Block\s+([A-P]):\s*the\s+(.+?)'s\s+paper,\s*(.+?)\.?$/i;
+const REGISTRY_TAIL_RE = /^(\d+)\s+open,\s*(\d+)\s+commons,\s*unclaimed\.?$/i;
+const REGISTRY_NONE_RE = /^No\s+block\s+is\s+under\s+claim\.?$/i;
+
+/**
+ * Wave M: Rolling accumulator for `+claim/list` and `+registry <site>` server lines.
+ */
+export function foldMiningClaimsLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  const isOwnReset = sublines.some(
+    (l) => CLAIM_LIST_HEAD_RE.test(l) || CLAIM_LIST_NONE_RE.test(l),
+  );
+  if (isOwnReset) {
+    const keptReg = current.filter(
+      (line) =>
+        !line
+          .split(/\r?\n/)
+          .some((s) => CLAIM_LIST_HEAD_RE.test(s.trim()) || CLAIM_LIST_NONE_RE.test(s.trim()) || CLAIM_LIST_ROW_RE.test(s.trim())),
+    );
+    return [...keptReg, trimmed];
+  }
+
+  const isRegReset = sublines.some((l) => REGISTRY_HEAD_RE.test(l));
+  if (isRegReset) {
+    const keptOwn = current.filter((line) =>
+      line
+        .split(/\r?\n/)
+        .some((s) => CLAIM_LIST_HEAD_RE.test(s.trim()) || CLAIM_LIST_NONE_RE.test(s.trim()) || CLAIM_LIST_ROW_RE.test(s.trim())),
+    );
+    return [...keptOwn, trimmed];
+  }
+
+  const isBody = sublines.some(
+    (l) =>
+      CLAIM_LIST_ROW_RE.test(l) ||
+      REGISTRY_CLAIM_RE.test(l) ||
+      REGISTRY_LAPSING_RE.test(l) ||
+      REGISTRY_HELD_RE.test(l) ||
+      REGISTRY_PAPER_RE.test(l) ||
+      REGISTRY_TAIL_RE.test(l) ||
+      REGISTRY_NONE_RE.test(l),
+  );
+  if (!isBody) return null;
+
+  const next = [...current, trimmed];
+  if (next.length > 64) next.splice(0, next.length - 64);
+  return next;
+}
+
+/**
+ * Wave M: Parses verbatim `+claim/list` and `+registry <site>` outputs from `crates/tacsim/src/port/claims.rs`.
+ */
+export function parseMiningClaimsLines(lines: readonly string[]): ParsedClaimsPortfolio {
+  const out: ParsedClaimsPortfolio = {
+    hasData: false,
+    claimsCount: 0,
+    claimsCap: 2,
+    noClaims: false,
+    claims: [],
+    registryIssuer: null,
+    registrySite: null,
+    registryOpenSummary: null,
+    registryBlocks: [],
+  };
+  const claimMap = new Map<string, ParsedMiningClaim>();
+  const regBlocks: ParsedRegistryBlock[] = [];
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const ch = CLAIM_LIST_HEAD_RE.exec(line);
+      if (ch && ch[1] && ch[2]) {
+        out.hasData = true;
+        out.noClaims = false;
+        out.claimsCount = Number.parseInt(ch[1], 10) || 0;
+        out.claimsCap = Math.max(1, Number.parseInt(ch[2], 10) || 2);
+        continue;
+      }
+
+      if (CLAIM_LIST_NONE_RE.test(line)) {
+        out.hasData = true;
+        out.noClaims = true;
+        out.claimsCount = 0;
+        claimMap.clear();
+        continue;
+      }
+
+      const cr = CLAIM_LIST_ROW_RE.exec(line);
+      if (cr && cr[1] && cr[2] && cr[3] && cr[4] && cr[5]) {
+        out.hasData = true;
+        out.noClaims = false;
+        const site = cr[1].trim();
+        const block = cr[2].toUpperCase();
+        const workedT = Number.parseInt(cr[4], 10) || 0;
+        const floorT = Math.max(1, Number.parseInt(cr[5], 10) || 1);
+        const siteSlug = site.toLowerCase().replace(/\s+/g, "_");
+        claimMap.set(`${site.toLowerCase()}:${block}`, {
+          site,
+          block,
+          untilText: cr[3].trim(),
+          workedT,
+          floorT,
+          workedPct: Math.max(0, Math.min(100, Math.round((workedT * 100) / floorT))),
+          canRenew: workedT >= floorT,
+          plotCommand: `+ship/plan ${siteSlug}`,
+          renewCommand: `+claim/renew ${siteSlug} ${block} go`,
+          releaseCommand: `+claim/release ${siteSlug} ${block}`,
+        });
+        continue;
+      }
+
+      const rh = REGISTRY_HEAD_RE.exec(line);
+      if (rh && rh[1] && rh[2]) {
+        out.hasData = true;
+        out.registryIssuer = rh[1].trim();
+        out.registrySite = rh[2].trim();
+        continue;
+      }
+
+      const rc = REGISTRY_CLAIM_RE.exec(line);
+      if (rc && rc[1] && rc[2] && rc[3] && rc[5] && rc[7] && rc[8] && rc[9]) {
+        out.hasData = true;
+        const workedT = Number.parseInt(rc[7], 10) || 0;
+        const floorT = Math.max(1, Number.parseInt(rc[8], 10) || 1);
+        regBlocks.push({
+          block: rc[1].toUpperCase(),
+          statusKind: "player",
+          holderOrIssuer: rc[2].trim(),
+          detailText: `${rc[5].trim()} · to ${rc[3].trim()} · ${workedT}/${floorT}t · ${rc[9].trim()}`,
+          workedT,
+          floorT,
+        });
+        continue;
+      }
+
+      const rl = REGISTRY_LAPSING_RE.exec(line);
+      if (rl && rl[1] && rl[2] && rl[3]) {
+        out.hasData = true;
+        regBlocks.push({
+          block: rl[1].toUpperCase(),
+          statusKind: "lapsing",
+          holderOrIssuer: rl[2].trim(),
+          detailText: `Term ended ${rl[3].trim()} (lapsing)`,
+          workedT: null,
+          floorT: null,
+        });
+        continue;
+      }
+
+      const ro = REGISTRY_HELD_RE.exec(line);
+      if (ro && ro[1] && ro[2]) {
+        out.hasData = true;
+        regBlocks.push({
+          block: ro[1].toUpperCase(),
+          statusKind: "org",
+          holderOrIssuer: ro[2].trim(),
+          detailText: `Held by ${ro[2].trim()}`,
+          workedT: null,
+          floorT: null,
+        });
+        continue;
+      }
+
+      const rp = REGISTRY_PAPER_RE.exec(line);
+      if (rp && rp[1] && rp[2] && rp[3]) {
+        out.hasData = true;
+        regBlocks.push({
+          block: rp[1].toUpperCase(),
+          statusKind: "paper",
+          holderOrIssuer: rp[2].trim(),
+          detailText: `${rp[2].trim()} paper (${rp[3].trim()})`,
+          workedT: null,
+          floorT: null,
+        });
+        continue;
+      }
+
+      const rt = REGISTRY_TAIL_RE.exec(line);
+      if (rt && rt[1] && rt[2]) {
+        out.hasData = true;
+        out.registryOpenSummary = `${rt[1]} open · ${rt[2]} commons`;
+        continue;
+      }
+
+      if (REGISTRY_NONE_RE.test(line)) {
+        out.hasData = true;
+        out.registryOpenSummary = "No block under claim";
+      }
+    }
+  }
+
+  out.claims = [...claimMap.values()];
+  if (out.claims.length > out.claimsCount) out.claimsCount = out.claims.length;
+  out.registryBlocks = regBlocks;
+  return out;
+}

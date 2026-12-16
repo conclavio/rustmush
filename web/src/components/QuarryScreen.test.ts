@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import QuarryScreen from "./QuarryScreen.svelte";
@@ -717,5 +717,48 @@ describe("QuarryScreen's side pane", () => {
     const drillStep = screen.getByRole("button", { name: /3\. Drill/i });
     drillStep.click();
     expect(focusComposer).toHaveBeenCalledWith("+tv/1 mine go");
+  });
+
+  it("Wave M: overlays color-coded sounding pins on Site Map and renders Mining Claims & Registry portfolio", async () => {
+    const raw = fixture("site_map_other.json");
+    raw.site.grid = { x0: 0, y0: 0, span: 1, cell_cm: 1000 };
+    raw.site.readings = [
+      { target: "B", cell: [4, 5], m: 120, dir: "N", text: "B", line: "B · 120 m N — sounded rich carbon_ore pocket" },
+    ];
+    const quarry = new QuarryStore();
+    quarry.applySite(raw, Date.now());
+    const focusComposer = vi.fn();
+    const app = {
+      quarry,
+      tacsim: {
+        miningClaimLines: [
+          "Your claims (1 of 2):\n  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.",
+          "The Freeport Registry's claims at Ahuna Flank:\n  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.\n  12 open, 2 commons, unclaimed.",
+        ],
+      },
+      focusComposer,
+      refreshQuarry: vi.fn(),
+    } as unknown as GameApp;
+
+    render(QuarryScreen, { props: { app } });
+
+    // 1. Color-coded sounding pin appears on the Site Map SVG and prefills drive on click
+    const pin = screen.getByRole("button", { name: "Sounding pin B (Rich)" });
+    expect(pin.getAttribute("data-yield-grade")).toBe("rich");
+    await fireEvent.click(pin);
+    expect(focusComposer).toHaveBeenCalledWith("+tv drive B");
+
+    // 2. Mining Claims & Registry portfolio renders worked/floor bar + 1-click Plot / Renew / Stake Block
+    const portfolio = screen.getByLabelText("mining claims portfolio");
+    expect(portfolio.textContent).toContain("Ahuna Flank · Block C");
+    expect(portfolio.textContent).toContain("Worked 40/40t (100%)");
+    expect(portfolio.textContent).toContain("12 open · 2 commons");
+
+    within(portfolio).getByRole("button", { name: "Plot" }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+ship/plan ahuna_flank");
+    within(portfolio).getByRole("button", { name: "Renew" }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+claim/renew ahuna_flank C go");
+    within(portfolio).getByRole("button", { name: "Stake Block" }).click();
+    expect(focusComposer).toHaveBeenCalledWith("+claim/stake");
   });
 });
