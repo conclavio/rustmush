@@ -69,6 +69,9 @@ namespace TacSim.UI
         private Text _coopBuyoutBtnLabel;
         private Button _coopReleaseBtn;
         private ParsedCoopStatement _lastCoopStatement;
+        private ParsedAccountStanding _lastAccountStanding;
+        private Button _licenseActionBtn;
+        private Text _licenseActionBtnLabel;
         private Text _shipOrdersText;
 
         // Space Fit tab
@@ -115,6 +118,19 @@ namespace TacSim.UI
         public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
         public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
         public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
+        public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
+        public bool TriggerCheckLicenseForTests()
+        {
+            OnCommandRequested?.Invoke("+license");
+            return true;
+        }
+        public bool TriggerBuyOrExtendLicenseForTests()
+        {
+            if (_lastAccountStanding != null && _lastAccountStanding.LicenseState == "suspended")
+                return false;
+            OnCommandRequested?.Invoke("+license/buy go");
+            return true;
+        }
         public bool TriggerCoopBuyoutForTests()
         {
             if (!CoopCanBuyout) return false;
@@ -227,6 +243,9 @@ namespace TacSim.UI
             actHlg.childForceExpandWidth = true;
 
             CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => OnCommandRequested?.Invoke("+credit"));
+            CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
+            _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke("+license/buy go"));
+            _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
             CreateButton(actRow.transform, "CO-OP LEDGER", new Color(0.18f, 0.38f, 0.54f), () => OnCommandRequested?.Invoke("+coop/statement"));
             CreateButton(actRow.transform, "PORT EXCHANGE", new Color(0.20f, 0.46f, 0.52f), () =>
             {
@@ -662,6 +681,44 @@ namespace TacSim.UI
                 MushProtocol.EscapeUnityRichText(_hullBadge),
                 MushProtocol.EscapeUnityRichText(hullRef));
             sb.AppendFormat("<color=#66FFAA><b>AVAILABLE CREDITS:</b></color> <b>{0}</b>\n", MushProtocol.EscapeUnityRichText(credits));
+            var standing = _trade != null
+                ? TacSimEconomyParsers.ParseAccountStandingLines(_trade.AccountStandingLines)
+                : new ParsedAccountStanding();
+            _lastAccountStanding = standing;
+            if (standing.HasCredit)
+            {
+                if (standing.HasCreditAccount)
+                {
+                    sb.AppendFormat("<color=#88E5B8><b>CREDIT LINE:</b></color> Posted {0} · Held {1} · Available <b>{2}</b>\n",
+                        MushProtocol.EscapeUnityRichText(standing.PostedText),
+                        MushProtocol.EscapeUnityRichText(standing.HeldText),
+                        MushProtocol.EscapeUnityRichText(standing.AvailableText));
+                }
+                else
+                {
+                    sb.Append("<color=#FFAA66><b>CREDIT LINE:</b></color> No credit account open\n");
+                }
+            }
+            if (standing.HasLicense)
+            {
+                string licHex = standing.LicenseState == "active" ? "#55EE99"
+                    : (standing.LicenseState == "grace" || standing.LicenseState == "preview") ? "#FFDD66"
+                    : "#FF7766";
+                sb.AppendFormat("<color={0}><b>PROSPECTING LICENSE:</b></color> <b>[{1}]</b> — {2}\n",
+                    licHex,
+                    MushProtocol.EscapeUnityRichText(standing.LicenseBadgeLabel),
+                    MushProtocol.EscapeUnityRichText(standing.LicenseDetail));
+            }
+            if (_licenseActionBtn != null)
+            {
+                _licenseActionBtn.interactable = standing.LicenseState != "suspended";
+                if (_licenseActionBtnLabel != null)
+                {
+                    _licenseActionBtnLabel.text = (standing.LicenseState == "active" || standing.LicenseState == "grace")
+                        ? "EXTEND LIC"
+                        : "BUY LICENSE";
+                }
+            }
             string vitalsCompact = LiveVitals.FormatRichSummary(compact: true);
             if (!string.IsNullOrEmpty(vitalsCompact))
                 sb.Append(vitalsCompact).Append('\n');

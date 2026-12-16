@@ -2019,3 +2019,763 @@ export function buildArbitrageLoopCommands(opts: {
   if (sellCmd) out.push(sellCmd);
   return out;
 }
+
+// ── Wave J: Visual Ship Bay & Ordnance (`+bay`), Core Shop (`+core`), Credit & License (`+credit`, `+license`) ──
+
+export interface ParsedBaySection {
+  name: string;
+  condition: string;
+  current: number;
+  max: number;
+  pct: number;
+}
+
+export interface ParsedBayComponent {
+  section: string | null;
+  name: string;
+  condition: string;
+  ammoCurrent: number | null;
+  ammoMax: number | null;
+  ammoPct: number | null;
+}
+
+export interface ParsedBayReport {
+  hasReport: boolean;
+  hullName: string | null;
+  hullRef: string | null;
+  facilitySummary: string | null;
+  conditionState: string | null;
+  nothingNeedsDoing: boolean;
+  allQuoteCost: string | null;
+  allQuoteHours: string | null;
+  rightSummary: string | null;
+  activeOrderSeq: number | null;
+  activeOrderStatus: "open" | "done" | "canceled" | null;
+  activeOrderSummary: string | null;
+  sections: ParsedBaySection[];
+  components: ParsedBayComponent[];
+  hasDamage: boolean;
+  hasShortAmmo: boolean;
+}
+
+const BAY_STANDS_RE = /^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$/i;
+const BAY_OTHER_HEAD_RE = /^(.+?)\s*\((#\d+)\):\s+(.+)$/i;
+const BAY_CONDITION_RE = /^Condition:\s*([a-z0-9_-]+)\.?$/i;
+const BAY_SECTION_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)\s+(\d+)\s*\/\s*(\d+)$/i;
+const BAY_SECTION_COMPACT_RE = /^([a-z0-9_.-]+)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)$/i;
+const BAY_COMP_ROUNDS_RE = /^([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s+([a-z0-9_-]+)\s+(\d+)\/(\d+)\s+rounds$/i;
+const BAY_COMP_INDENT_RE = /^\s{6,}([a-z0-9_.-]+(?:\s+[a-z0-9_.-]+)?)\s{2,}([a-z0-9_-]+)(?:\s+(\d+)\/(\d+)\s+rounds)?\s*$/i;
+const BAY_ALL_QUOTE_RE = /^all\s{2,}(.+?)\s{2,}(\d+h\d{2})$/i;
+const BAY_RIGHT_RE = /^Your\s+right:\s*(.+?)\.?$/i;
+const BAY_NO_RIGHT_RE = /^You\s+hold\s+no\s+right\s+to\s+have\s+this\s+hull\s+worked\s+on\.?$/i;
+const BAY_ORDER_ROW_RE = /^Order\s+(\d+):\s+(.+?)\s+for\s+([^,]+),\s*(.+?)\.?$/i;
+const BAY_ORDER_TAKEN_RE = /^Order\s+(\d+)\s+taken\s+in\s+the\s+([^:]+):\s*(.+)$/i;
+
+/**
+ * Wave J: Rolling accumulator for `+bay` / `+bay/order` / `+bay/cancel` server lines.
+ */
+export function foldBayLines(current: readonly string[], rawLine: string): string[] | null {
+  if (!rawLine || !rawLine.trim()) return null;
+  const sublines = rawLine.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (sublines.length === 0) return null;
+
+  if (
+    sublines.some((l) => {
+      const t = l.trim();
+      return BAY_STANDS_RE.test(t) || (BAY_OTHER_HEAD_RE.test(t) && !/^Order\s+\d+:/i.test(t));
+    })
+  ) {
+    return [rawLine];
+  }
+
+  if (
+    sublines.some((l) => {
+      const t = l.trim();
+      return (
+        BAY_CONDITION_RE.test(t) ||
+        BAY_SECTION_RE.test(t) ||
+        BAY_SECTION_COMPACT_RE.test(t) ||
+        BAY_COMP_ROUNDS_RE.test(t) ||
+        BAY_COMP_INDENT_RE.test(l) ||
+        BAY_ALL_QUOTE_RE.test(t) ||
+        BAY_RIGHT_RE.test(t) ||
+        BAY_NO_RIGHT_RE.test(t) ||
+        BAY_ORDER_ROW_RE.test(t) ||
+        BAY_ORDER_TAKEN_RE.test(t) ||
+        /^Nothing\s+needs\s+doing\.?$/i.test(t)
+      );
+    })
+  ) {
+    const next = [...current, rawLine];
+    if (next.length > 64) next.splice(0, next.length - 64);
+    return next;
+  }
+
+  return null;
+}
+
+/**
+ * Wave J: Parses verbatim `+bay` output from `crates/tacsim/src/port/bay_work/command.rs`.
+ */
+export function parseBayLines(lines: readonly string[]): ParsedBayReport {
+  const rep: ParsedBayReport = {
+    hasReport: false,
+    hullName: null,
+    hullRef: null,
+    facilitySummary: null,
+    conditionState: null,
+    nothingNeedsDoing: false,
+    allQuoteCost: null,
+    allQuoteHours: null,
+    rightSummary: null,
+    activeOrderSeq: null,
+    activeOrderStatus: null,
+    activeOrderSummary: null,
+    sections: [],
+    components: [],
+    hasDamage: false,
+    hasShortAmmo: false,
+  };
+  let lastSection: string | null = null;
+
+  for (const rawBlock of lines) {
+    for (const raw of rawBlock.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+
+      const sm = BAY_STANDS_RE.exec(line);
+      if (sm && sm[1] && sm[2] && sm[3]) {
+        rep.hasReport = true;
+        rep.hullName = sm[1].trim();
+        rep.hullRef = sm[2].trim();
+        rep.facilitySummary = sm[3].trim();
+        continue;
+      }
+
+      const om = !BAY_ORDER_ROW_RE.test(line) ? BAY_OTHER_HEAD_RE.exec(line) : null;
+      if (om && om[1] && om[2] && om[3]) {
+        rep.hasReport = true;
+        rep.hullName = om[1].trim();
+        rep.hullRef = om[2].trim();
+        rep.facilitySummary = om[3].trim();
+        continue;
+      }
+
+      const cm = BAY_CONDITION_RE.exec(line);
+      if (cm && cm[1]) {
+        rep.hasReport = true;
+        rep.conditionState = cm[1].trim().toLowerCase();
+        continue;
+      }
+
+      if (/^Nothing\s+needs\s+doing\.?$/i.test(line)) {
+        rep.hasReport = true;
+        rep.nothingNeedsDoing = true;
+        continue;
+      }
+
+      const am = BAY_ALL_QUOTE_RE.exec(line);
+      if (am && am[1] && am[2]) {
+        rep.hasReport = true;
+        rep.allQuoteCost = am[1].trim();
+        rep.allQuoteHours = am[2].trim();
+        continue;
+      }
+
+      const rm = BAY_RIGHT_RE.exec(line);
+      if (rm && rm[1]) {
+        rep.hasReport = true;
+        rep.rightSummary = rm[1].trim();
+        continue;
+      }
+      if (BAY_NO_RIGHT_RE.test(line)) {
+        rep.hasReport = true;
+        rep.rightSummary = "No bay right";
+        continue;
+      }
+
+      const ordM = BAY_ORDER_ROW_RE.exec(line);
+      if (ordM && ordM[1] && ordM[2] && ordM[3] && ordM[4]) {
+        rep.hasReport = true;
+        rep.activeOrderSeq = Number.parseInt(ordM[1], 10) || null;
+        const stTxt = ordM[4].trim();
+        const lowSt = stTxt.toLowerCase();
+        rep.activeOrderStatus = lowSt.startsWith("open")
+          ? "open"
+          : lowSt.startsWith("done")
+            ? "done"
+            : lowSt.startsWith("cancel")
+              ? "canceled"
+              : null;
+        rep.activeOrderSummary = `Order #${ordM[1]} (${ordM[2].trim()}, ${ordM[3].trim()}): ${stTxt}`;
+        continue;
+      }
+
+      const takenM = BAY_ORDER_TAKEN_RE.exec(line);
+      if (takenM && takenM[1] && takenM[2] && takenM[3]) {
+        rep.hasReport = true;
+        rep.activeOrderSeq = Number.parseInt(takenM[1], 10) || null;
+        rep.activeOrderStatus = "open";
+        rep.activeOrderSummary = `Order #${takenM[1]} (${takenM[2].trim()}): ${takenM[3].trim()}`;
+        continue;
+      }
+
+      const compRoundsM = BAY_COMP_ROUNDS_RE.exec(line);
+      if (compRoundsM && compRoundsM[1] && compRoundsM[2] && compRoundsM[3] && compRoundsM[4]) {
+        rep.hasReport = true;
+        const cur = Number.parseInt(compRoundsM[3], 10) || 0;
+        const max = Math.max(1, Number.parseInt(compRoundsM[4], 10) || 1);
+        const pct = Math.max(0, Math.min(100, Math.round((cur * 100) / max)));
+        rep.components.push({
+          section: lastSection,
+          name: compRoundsM[1].trim(),
+          condition: compRoundsM[2].trim().toLowerCase(),
+          ammoCurrent: cur,
+          ammoMax: max,
+          ammoPct: pct,
+        });
+        continue;
+      }
+
+      const secM = BAY_SECTION_RE.exec(line) ?? BAY_SECTION_COMPACT_RE.exec(line);
+      if (secM && secM[1] && secM[2] && secM[3] && secM[4]) {
+        rep.hasReport = true;
+        const name = secM[1].trim();
+        const cond = secM[2].trim().toLowerCase();
+        const cur = Number.parseInt(secM[3], 10) || 0;
+        const max = Math.max(1, Number.parseInt(secM[4], 10) || 1);
+        const pct = Math.max(0, Math.min(100, Math.round((cur * 100) / max)));
+        lastSection = name;
+        rep.sections.push({ name, condition: cond, current: cur, max, pct });
+        continue;
+      }
+
+      const compIndM = BAY_COMP_INDENT_RE.exec(raw);
+      if (compIndM && compIndM[1] && compIndM[2]) {
+        rep.hasReport = true;
+        const cur = compIndM[3] ? Number.parseInt(compIndM[3], 10) : null;
+        const max = compIndM[4] ? Math.max(1, Number.parseInt(compIndM[4], 10)) : null;
+        const pct =
+          cur !== null && max !== null ? Math.max(0, Math.min(100, Math.round((cur * 100) / max))) : null;
+        rep.components.push({
+          section: lastSection,
+          name: compIndM[1].trim(),
+          condition: compIndM[2].trim().toLowerCase(),
+          ammoCurrent: cur,
+          ammoMax: max,
+          ammoPct: pct,
+        });
+      }
+    }
+  }
+
+  rep.hasDamage =
+    (rep.conditionState !== null &&
+      rep.conditionState !== "nominal" &&
+      rep.conditionState !== "intact" &&
+      rep.conditionState !== "ok") ||
+    rep.sections.some((s) => s.current < s.max || (s.condition !== "nominal" && s.condition !== "intact")) ||
+    rep.components.some((c) => c.condition !== "nominal" && c.condition !== "intact");
+  rep.hasShortAmmo = rep.components.some(
+    (c) => c.ammoCurrent !== null && c.ammoMax !== null && c.ammoCurrent < c.ammoMax,
+  );
+  return rep;
+}
+
+export interface CoreCatalogueTier {
+  coreClass: "I" | "II" | "III";
+  title: string;
+  roleSummary: string;
+  requiresEndUser: boolean;
+}
+
+export const CORE_CATALOGUE_TIERS: readonly CoreCatalogueTier[] = [
+  {
+    coreClass: "I",
+    title: "Class I · Doctrine Core",
+    roleSummary: "Certified utility & hauler governor core",
+    requiresEndUser: false,
+  },
+  {
+    coreClass: "II",
+    title: "Class II · Line Core",
+    roleSummary: "Upgraded line-rated tactical & convoy core",
+    requiresEndUser: false,
+  },
+  {
+    coreClass: "III",
+    title: "Class III · Command Core",
+    roleSummary: "Command-grade governed core (requires end-user registration)",
+    requiresEndUser: true,
+  },
+];
+
+export interface ParsedCoreInHand {
+  label: string;
+  coreRef: string;
+  coreClass: string;
+}
+
+export interface ParsedCoreOffer {
+  coreId: string;
+  withHull: string | null;
+  seller: string;
+  buyer: string;
+  priceText: string;
+  daysLeft: number;
+  inspectCommand: string;
+  acceptCommand: string;
+}
+
+export interface ParsedCoreBuyPreview {
+  coreClass: string;
+  priceText: string;
+  hoursText: string;
+}
+
+export interface ParsedCoreDesk {
+  hasData: boolean;
+  shopName: string | null;
+  shopLocation: string | null;
+  counterStatus: string | null;
+  emptyDesk: boolean;
+  noOffers: boolean;
+  buyPreview: ParsedCoreBuyPreview | null;
+  fitPreviewText: string | null;
+  coresInHand: ParsedCoreInHand[];
+  offers: ParsedCoreOffer[];
+}
+
+const CORE_SHOP_RE = /^The\s+(.+?)\s+stands\s+at\s+(.+?)\.?$/i;
+const CORE_SHOP_WIRE_RE = /^The\s+(.+?)\s+takes\s+orders\s+by\s+wire;/i;
+const CORE_IN_HAND_RE = /^In\s+your\s+hands:\s*(.+?),\s+a\s+governed\s+Class\s+(I{1,3})\s+core\.?$/i;
+const CORE_DELIVERED_RE = /^The\s+shop\s+delivers\s+(.+?)\s+into\s+your\s+hands:\s+a\s+governed\s+Class\s+(I{1,3})\s+core/i;
+const CORE_WORKING_RE = /^The\s+counter\s+is\s+(.+?):\s*(.+?)\.?$/i;
+const CORE_NOTHING_RE = /^You\s+hold\s+no\s+governed\s+core\s+and\s+the\s+counter\s+is\s+doing\s+nothing\s+for\s+you\.?$/i;
+const CORE_BUY_PREVIEW_RE = /^A\s+governed\s+Class\s+(I{1,3})\s+core:\s*([^,]+),\s*made\s+in\s+([^\s]+)\s+IC\s+hours/i;
+const CORE_BUY_QUEUED_RE = /^The\s+counter\s+takes\s+your\s+order\s+for\s+a\s+Class\s+(I{1,3})\s+core,\s*(.+?)\.(?:\s|$)/i;
+const CORE_FIT_PREVIEW_RE = /^Fitting\s+(.+?)\s+to\s+the\s+(.+?):\s*([^,]+),\s*([^\s]+)\s+IC\s+hours/i;
+const CORE_FIT_QUEUED_RE = /^The\s+counter\s+takes\s+the\s+(.+?)\s+in\s+hand\s+to\s+fit\s+(.+?),\s*(.+?)\.(?:\s|$)/i;
+const CORE_OFFER_ROW_RE =
+  /^Core\s+#(\d+)([^:]*):\s*(.+?)\s+to\s+(.+?),\s*([^;]+);\s*(\d+)\s+days?\s+left\s+to\s+accept\s+it\.?$/i;
+const CORE_NO_OFFERS_RE = /^No\s+core\s+offers\s+stand\s+to\s+or\s+from\s+you\.?$/i;
+
+function extractCoreRefToken(label: string): string {
+  const m = /(#\d+)/.exec(label);
+  return m && m[1] ? m[1] : label.trim();
+}
+
+/**
+ * Wave J: Rolling accumulator for `+core` and `+core/offers` server lines.
+ */
+export function foldCoreLines(current: readonly string[], rawLine: string): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => CORE_SHOP_RE.test(l) || CORE_SHOP_WIRE_RE.test(l))) {
+    // Keep any existing resale offers while resetting the counter snapshot.
+    const keptOffers = current.filter((line) =>
+      line.split(/\r?\n/).some((s) => CORE_OFFER_ROW_RE.test(s.trim())),
+    );
+    return [...keptOffers, trimmed];
+  }
+
+  if (sublines.some((l) => CORE_NO_OFFERS_RE.test(l))) {
+    const keptShop = current.filter(
+      (line) => !line.split(/\r?\n/).some((s) => CORE_OFFER_ROW_RE.test(s.trim()) || CORE_NO_OFFERS_RE.test(s.trim())),
+    );
+    return [...keptShop, trimmed];
+  }
+
+  if (
+    sublines.some(
+      (l) =>
+        CORE_IN_HAND_RE.test(l) ||
+        CORE_DELIVERED_RE.test(l) ||
+        CORE_WORKING_RE.test(l) ||
+        CORE_NOTHING_RE.test(l) ||
+        CORE_BUY_PREVIEW_RE.test(l) ||
+        CORE_BUY_QUEUED_RE.test(l) ||
+        CORE_FIT_PREVIEW_RE.test(l) ||
+        CORE_FIT_QUEUED_RE.test(l) ||
+        CORE_OFFER_ROW_RE.test(l),
+    )
+  ) {
+    const next = [...current, trimmed];
+    if (next.length > 32) next.splice(0, next.length - 32);
+    return next;
+  }
+
+  return null;
+}
+
+/**
+ * Wave J: Parses verbatim `+core` & `+core/offers` lines into structured Core Shop state.
+ */
+export function parseCoreLines(lines: readonly string[]): ParsedCoreDesk {
+  const desk: ParsedCoreDesk = {
+    hasData: false,
+    shopName: null,
+    shopLocation: null,
+    counterStatus: null,
+    emptyDesk: false,
+    noOffers: false,
+    buyPreview: null,
+    fitPreviewText: null,
+    coresInHand: [],
+    offers: [],
+  };
+  const handMap = new Map<string, ParsedCoreInHand>();
+  const offerMap = new Map<string, ParsedCoreOffer>();
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const sm = CORE_SHOP_RE.exec(line);
+      if (sm && sm[1] && sm[2]) {
+        desk.hasData = true;
+        desk.shopName = sm[1].trim();
+        desk.shopLocation = sm[2].trim();
+        continue;
+      }
+
+      const sw = CORE_SHOP_WIRE_RE.exec(line);
+      if (sw && sw[1]) {
+        desk.hasData = true;
+        desk.shopName = sw[1].trim();
+        desk.shopLocation = "Wire counter";
+        continue;
+      }
+
+      const hm = CORE_IN_HAND_RE.exec(line) ?? CORE_DELIVERED_RE.exec(line);
+      if (hm && hm[1] && hm[2]) {
+        desk.hasData = true;
+        desk.emptyDesk = false;
+        const label = hm[1].trim();
+        const coreRef = extractCoreRefToken(label);
+        handMap.set(coreRef.toLowerCase(), { label, coreRef, coreClass: hm[2].toUpperCase() });
+        continue;
+      }
+
+      if (CORE_NOTHING_RE.test(line)) {
+        desk.hasData = true;
+        desk.emptyDesk = true;
+        continue;
+      }
+
+      const wm = CORE_WORKING_RE.exec(line);
+      if (wm && wm[1] && wm[2]) {
+        desk.hasData = true;
+        desk.emptyDesk = false;
+        desk.counterStatus = `${wm[1].trim()}: ${wm[2].trim()}`;
+        continue;
+      }
+
+      const bqm = CORE_BUY_QUEUED_RE.exec(line);
+      if (bqm && bqm[1] && bqm[2]) {
+        desk.hasData = true;
+        desk.emptyDesk = false;
+        desk.counterStatus = `Class ${bqm[1].toUpperCase()} core ordered (${bqm[2].trim()})`;
+        continue;
+      }
+
+      const fqm = CORE_FIT_QUEUED_RE.exec(line);
+      if (fqm && fqm[1] && fqm[2] && fqm[3]) {
+        desk.hasData = true;
+        desk.emptyDesk = false;
+        desk.counterStatus = `Fitting ${fqm[2].trim()} to ${fqm[1].trim()} (${fqm[3].trim()})`;
+        continue;
+      }
+
+      const bpm = CORE_BUY_PREVIEW_RE.exec(line);
+      if (bpm && bpm[1] && bpm[2] && bpm[3]) {
+        desk.hasData = true;
+        desk.buyPreview = {
+          coreClass: bpm[1].toUpperCase(),
+          priceText: bpm[2].trim(),
+          hoursText: bpm[3].trim(),
+        };
+        continue;
+      }
+
+      const fpm = CORE_FIT_PREVIEW_RE.exec(line);
+      if (fpm && fpm[1] && fpm[2] && fpm[3] && fpm[4]) {
+        desk.hasData = true;
+        desk.fitPreviewText = `Fit ${fpm[1].trim()} → ${fpm[2].trim()}: ${fpm[3].trim()} (${fpm[4].trim()} IC hrs)`;
+        continue;
+      }
+
+      if (CORE_NO_OFFERS_RE.test(line)) {
+        desk.hasData = true;
+        desk.noOffers = true;
+        continue;
+      }
+
+      const om = CORE_OFFER_ROW_RE.exec(line);
+      if (om && om[1] && om[3] && om[4] && om[5] && om[6]) {
+        desk.hasData = true;
+        desk.noOffers = false;
+        const coreId = om[1].trim();
+        const rawWith = (om[2] ?? "").trim();
+        const withHull = rawWith.length > 0 ? rawWith.replace(/^[(,\s]+|[)\s]+$/g, "") : null;
+        offerMap.set(coreId, {
+          coreId,
+          withHull,
+          seller: om[3].trim(),
+          buyer: om[4].trim(),
+          priceText: om[5].trim(),
+          daysLeft: Number.parseInt(om[6], 10) || 0,
+          inspectCommand: `+core/accept #${coreId}`,
+          acceptCommand: `+core/accept #${coreId}=go`,
+        });
+      }
+    }
+  }
+
+  desk.coresInHand = [...handMap.values()];
+  desk.offers = [...offerMap.values()];
+  return desk;
+}
+
+export interface ParsedCreditSummary {
+  hasAccount: boolean;
+  postedText: string;
+  heldText: string;
+  availableText: string;
+  heldMinor: number;
+}
+
+export type LicenseBadgeState = "none" | "active" | "grace" | "lapsed" | "suspended" | "preview";
+
+export interface ParsedLicenseStatus {
+  state: LicenseBadgeState;
+  badgeLabel: string;
+  issuer: string | null;
+  account: string | null;
+  untilText: string | null;
+  daysLeft: number | null;
+  feeText: string | null;
+  detailText: string;
+}
+
+export interface ParsedAccountStanding {
+  credit: ParsedCreditSummary | null;
+  license: ParsedLicenseStatus | null;
+}
+
+const CREDIT_LINE_RE = /^Credit:\s*([^,]+?)\s+posted,\s*([^,]+?)\s+held,\s*(.+?)\s+available\.?$/i;
+const CREDIT_NONE_RE = /^No\s+credit\s+account\s+is\s+open\s+in\s+your\s+name\.?$/i;
+const LIC_NONE_RE = /^You\s+hold\s+no\s+prospecting\s+license\.\s*(.+)$/i;
+const LIC_ACTIVE_RE =
+  /^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*in\s+force\s+until\s+([^(]+?)\s*\((\d+)\s+IC\s+days\s+left\)/i;
+const LIC_GRACE_RE =
+  /^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*it\s+ended\s+at\s+([^;]+);\s*its\s+grace\s+runs\s+to\s+([^.]+)\./i;
+const LIC_LAPSED_RE = /^Your\s+license\s+lapsed\s+at\s+([^.]+)\./i;
+const LIC_SUSPENDED_RE = /^The\s+(.+?)\s+has\s+suspended\s+your\s+prospecting\s+license,\s*account\s+#([^.]+)\./i;
+const LIC_PREVIEW_RE =
+  /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+for|extends\s+your\s+license\s+by)\s+(\d+)\s+IC\s+days.*?(?:until|to)\s+([^,]+),\s+for\s+(.+?)\.(?:\s|$)/i;
+const LIC_BOUGHT_RE =
+  /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+([^:]+):\s*([^,]+?)\s+paid/i;
+
+/**
+ * Wave J: Rolling accumulator for `+credit` and `+license` status lines.
+ */
+export function foldAccountStandingLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  const isCredit = sublines.some((l) => CREDIT_LINE_RE.test(l) || CREDIT_NONE_RE.test(l));
+  const isLicense = sublines.some(
+    (l) =>
+      LIC_NONE_RE.test(l) ||
+      LIC_ACTIVE_RE.test(l) ||
+      LIC_GRACE_RE.test(l) ||
+      LIC_LAPSED_RE.test(l) ||
+      LIC_SUSPENDED_RE.test(l) ||
+      LIC_PREVIEW_RE.test(l) ||
+      LIC_BOUGHT_RE.test(l),
+  );
+  if (!isCredit && !isLicense) return null;
+
+  const filtered = current.filter((existing) => {
+    const subs = existing.split(/\r?\n/).map((l) => l.trim());
+    if (isCredit && subs.some((l) => CREDIT_LINE_RE.test(l) || CREDIT_NONE_RE.test(l))) {
+      return false;
+    }
+    if (
+      isLicense &&
+      subs.some(
+        (l) =>
+          LIC_NONE_RE.test(l) ||
+          LIC_ACTIVE_RE.test(l) ||
+          LIC_GRACE_RE.test(l) ||
+          LIC_LAPSED_RE.test(l) ||
+          LIC_SUSPENDED_RE.test(l) ||
+          LIC_PREVIEW_RE.test(l) ||
+          LIC_BOUGHT_RE.test(l),
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+  filtered.push(trimmed);
+  return filtered;
+}
+
+/**
+ * Wave J: Parses verbatim `+credit` & `+license` lines into compact visual account standing badges.
+ */
+export function parseAccountStandingLines(lines: readonly string[]): ParsedAccountStanding {
+  let credit: ParsedCreditSummary | null = null;
+  let license: ParsedLicenseStatus | null = null;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const cm = CREDIT_LINE_RE.exec(line);
+      if (cm && cm[1] && cm[2] && cm[3]) {
+        credit = {
+          hasAccount: true,
+          postedText: cm[1].trim(),
+          heldText: cm[2].trim(),
+          availableText: cm[3].trim(),
+          heldMinor: parseCreditsMinor(cm[2]),
+        };
+        continue;
+      }
+
+      if (CREDIT_NONE_RE.test(line)) {
+        credit = {
+          hasAccount: false,
+          postedText: "0.00cr",
+          heldText: "0.00cr",
+          availableText: "0.00cr",
+          heldMinor: 0,
+        };
+        continue;
+      }
+
+      const am = LIC_ACTIVE_RE.exec(line);
+      if (am && am[1] && am[2] && am[3] && am[4]) {
+        const days = Number.parseInt(am[4], 10) || 0;
+        license = {
+          state: "active",
+          badgeLabel: `Active · ${days}d left`,
+          issuer: am[1].trim(),
+          account: am[2].trim(),
+          untilText: am[3].trim(),
+          daysLeft: days,
+          feeText: null,
+          detailText: `In force until ${am[3].trim()} (Account #${am[2].trim()})`,
+        };
+        continue;
+      }
+
+      const gm = LIC_GRACE_RE.exec(line);
+      if (gm && gm[1] && gm[2] && gm[3] && gm[4]) {
+        license = {
+          state: "grace",
+          badgeLabel: "Grace Period",
+          issuer: gm[1].trim(),
+          account: gm[2].trim(),
+          untilText: gm[4].trim(),
+          daysLeft: 0,
+          feeText: null,
+          detailText: `Ended ${gm[3].trim()} · grace runs to ${gm[4].trim()}`,
+        };
+        continue;
+      }
+
+      const lm = LIC_LAPSED_RE.exec(line);
+      if (lm && lm[1]) {
+        license = {
+          state: "lapsed",
+          badgeLabel: "Lapsed",
+          issuer: null,
+          account: null,
+          untilText: lm[1].trim(),
+          daysLeft: 0,
+          feeText: null,
+          detailText: `Lapsed at ${lm[1].trim()} — renew to work Registry ore`,
+        };
+        continue;
+      }
+
+      const sm = LIC_SUSPENDED_RE.exec(line);
+      if (sm && sm[1] && sm[2]) {
+        license = {
+          state: "suspended",
+          badgeLabel: "Suspended",
+          issuer: sm[1].trim(),
+          account: sm[2].trim(),
+          untilText: null,
+          daysLeft: 0,
+          feeText: null,
+          detailText: `Suspended by ${sm[1].trim()} (Account #${sm[2].trim()})`,
+        };
+        continue;
+      }
+
+      const nm = LIC_NONE_RE.exec(line);
+      if (nm && nm[1]) {
+        const feeM = /([\d.,]+\s*cr)\s+for\s+(\d+)\s+IC\s+days/i.exec(nm[1]);
+        license = {
+          state: "none",
+          badgeLabel: "No License",
+          issuer: "Freeport Registry",
+          account: null,
+          untilText: null,
+          daysLeft: 0,
+          feeText: feeM && feeM[1] ? feeM[1].trim() : null,
+          detailText: feeM && feeM[1] && feeM[2]
+            ? `Unlicensed (${feeM[1].trim()} for ${feeM[2]} IC days)`
+            : "No prospecting license held",
+        };
+        continue;
+      }
+
+      const pm = LIC_PREVIEW_RE.exec(line);
+      if (pm && pm[1] && pm[2] && pm[3] && pm[4]) {
+        license = {
+          state: "preview",
+          badgeLabel: `Quote · ${pm[4].trim()}`,
+          issuer: pm[1].trim(),
+          account: null,
+          untilText: pm[3].trim(),
+          daysLeft: Number.parseInt(pm[2], 10) || null,
+          feeText: pm[4].trim(),
+          detailText: `${pm[2]} IC days until ${pm[3].trim()} for ${pm[4].trim()}`,
+        };
+        continue;
+      }
+
+      const bm = LIC_BOUGHT_RE.exec(line);
+      if (bm && bm[1] && bm[2] && bm[3]) {
+        license = {
+          state: "active",
+          badgeLabel: "Active",
+          issuer: bm[1].trim(),
+          account: null,
+          untilText: bm[2].trim(),
+          daysLeft: null,
+          feeText: bm[3].trim(),
+          detailText: `Active until ${bm[2].trim()} (${bm[3].trim()} paid)`,
+        };
+      }
+    }
+  }
+
+  return { credit, license };
+}

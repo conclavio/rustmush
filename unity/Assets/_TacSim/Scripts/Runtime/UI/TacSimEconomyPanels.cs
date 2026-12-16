@@ -187,6 +187,8 @@ namespace TacSim.UI
         public int ParsedPassengerCount { get; private set; }
         public int ParsedActiveContractCount { get; private set; }
         public int ParsedIndustryOrderCount { get; private set; }
+        public ParsedBayReport LatestBayReport { get; private set; } = new ParsedBayReport();
+        public ParsedCoreDesk LatestCoreDesk { get; private set; } = new ParsedCoreDesk();
         public int RenderedChartBarCount { get; private set; }
         private RectTransform _industryViewportRect;
         private GameObject _industryQuestBanner;
@@ -270,6 +272,39 @@ namespace TacSim.UI
             _emitCommand?.Invoke(_industryQuestCommand);
             if (_industryQuestClosesTradeModal)
                 OnIndustryQuestTurnInDispatched?.Invoke();
+            return true;
+        }
+
+        public bool TriggerBayCancelOrderForTests()
+        {
+            if (LatestBayReport == null || !LatestBayReport.HasReport || LatestBayReport.ActiveOrderStatus != "open")
+                return false;
+            string target = !string.IsNullOrEmpty(LatestBayReport.HullRef) ? LatestBayReport.HullRef : ResolveBayTarget();
+            _emitCommand?.Invoke($"+bay/cancel {target}");
+            return true;
+        }
+
+        public bool TriggerCoreOrderForTests(string coreClass, bool confirm = false)
+        {
+            string cls = (coreClass ?? string.Empty).Trim().ToUpperInvariant();
+            if (cls != "I" && cls != "II" && cls != "III") return false;
+            _emitCommand?.Invoke(confirm ? $"+core/buy {cls} go" : $"+core/buy {cls}");
+            return true;
+        }
+
+        public bool TriggerCoreFitForTests(string coreRef, bool confirm = true)
+        {
+            if (string.IsNullOrWhiteSpace(coreRef)) return false;
+            string hull = ResolveBayTarget();
+            _emitCommand?.Invoke(confirm ? $"+core/fit {coreRef.Trim()}={hull} go" : $"+core/fit {coreRef.Trim()}={hull}");
+            return true;
+        }
+
+        public bool TriggerCoreAcceptOfferForTests(string coreId, bool confirm = true)
+        {
+            if (string.IsNullOrWhiteSpace(coreId)) return false;
+            string id = coreId.Trim().TrimStart('#');
+            _emitCommand?.Invoke(confirm ? $"+core/accept #{id}=go" : $"+core/accept #{id}");
             return true;
         }
 
@@ -1135,6 +1170,7 @@ namespace TacSim.UI
                 },
                 onConfirmed: () => _emitCommand?.Invoke($"+bay/order {ResolveBayTarget()}=all"));
             CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
+            CreateButton(topRow, "Core Offers", new Color(0.28f, 0.24f, 0.44f), () => _emitCommand?.Invoke("+core/offers"));
             CreateButton(topRow, "Facilities", new Color(0.22f, 0.32f, 0.42f), () => _emitCommand?.Invoke("@facility/list"));
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
@@ -1498,10 +1534,24 @@ namespace TacSim.UI
         {
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
             var orders = TacSimEconomyParsers.ParseIndustryOrderLines(echoLines, out string slotsSummary);
+            var bay = TacSimEconomyParsers.ParseBayLines(echoLines);
+            var core = TacSimEconomyParsers.ParseCoreLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
-            if (_industrySlotsLabel != null) _industrySlotsLabel.text = slotsSummary ?? string.Empty;
+            LatestBayReport = bay;
+            LatestCoreDesk = core;
+            if (_industrySlotsLabel != null)
+            {
+                if (!string.IsNullOrEmpty(slotsSummary))
+                    _industrySlotsLabel.text = slotsSummary;
+                else if (bay.HasReport)
+                    _industrySlotsLabel.text = $"BAY: {(string.IsNullOrEmpty(bay.ConditionState) ? "INSPECTED" : bay.ConditionState.ToUpperInvariant())}";
+                else if (core.HasData && !string.IsNullOrEmpty(core.ShopLocation))
+                    _industrySlotsLabel.text = $"CORE SHOP: {core.ShopLocation}";
+                else
+                    _industrySlotsLabel.text = string.Empty;
+            }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData)
             {
                 if (_industryViewportRect != null)
                     _industryViewportRect.offsetMax = new Vector2(0f, IsIndustryQuestBannerVisible ? -176f : -134f);
@@ -1511,6 +1561,101 @@ namespace TacSim.UI
             _industryOrderCardsPanel.SetActive(true);
             if (_industryViewportRect != null)
                 _industryViewportRect.offsetMax = new Vector2(0f, -292f);
+
+            // Wave J: Ship Bay & Ordnance visual summary + 1-click work actions
+            if (bay.HasReport)
+            {
+                string bayTarget = !string.IsNullOrEmpty(bay.HullRef) ? bay.HullRef : ResolveBayTarget();
+                string condTag = string.IsNullOrEmpty(bay.ConditionState) ? "BAY" : bay.ConditionState.ToUpperInvariant();
+                Color bayBg = bay.HasDamage || bay.HasShortAmmo
+                    ? new Color(0.30f, 0.20f, 0.08f, 0.94f)
+                    : new Color(0.08f, 0.26f, 0.20f, 0.94f);
+                var bayCard = CreateCardRow(_industryOrderCardsRoot, "BaySummaryCard", bayBg, 48f);
+                string quoteInfo = bay.NothingNeedsDoing
+                    ? "Nothing needs doing"
+                    : (!string.IsNullOrEmpty(bay.AllQuoteCost) ? $"Full service {bay.AllQuoteCost} ({bay.AllQuoteHours})" : bay.FacilitySummary);
+                var bayLbl = CreateText(bayCard.transform,
+                    $"[BAY {condTag}] {bay.HullName} ({bayTarget}) · {bay.Sections.Count} sec · {bay.Components.Count} comp\n{quoteInfo}",
+                    11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(bayLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-288f, -2f));
+
+                if (bay.ActiveOrderStatus == "open")
+                {
+                    var canBayBtn = CreateButton(bayCard.transform, "CANCEL BAY", new Color(0.46f, 0.18f, 0.20f), () => _emitCommand?.Invoke($"+bay/cancel {bayTarget}"));
+                    SetRect(canBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
+                }
+                else if (bay.HasShortAmmo)
+                {
+                    var rearmBtn = CreateButton(bayCard.transform, "REARM", new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=rearm"));
+                    SetRect(rearmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-280f, 5f), new Vector2(-186f, -5f));
+                }
+                if (bay.HasDamage)
+                {
+                    var armorBtn = CreateButton(bayCard.transform, "ARMOR", new Color(0.18f, 0.42f, 0.50f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=armor"));
+                    SetRect(armorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 5f), new Vector2(-96f, -5f));
+                }
+                var allBtn = CreateButton(bayCard.transform, "FULL SVC", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke($"+bay/order {bayTarget}=all"));
+                SetRect(allBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 5f), new Vector2(-8f, -5f));
+
+                for (int s = 0; s < bay.Sections.Count && s < 4; s++)
+                {
+                    var sec = bay.Sections[s];
+                    Color secBg = sec.Pct < 50 ? new Color(0.32f, 0.12f, 0.14f, 0.92f)
+                        : sec.Pct < 95 ? new Color(0.28f, 0.22f, 0.10f, 0.92f)
+                        : new Color(0.08f, 0.18f, 0.24f, 0.92f);
+                    var sc = CreateCardRow(_industryOrderCardsRoot, $"BaySec_{s}", secBg, 28f);
+                    var sl = CreateText(sc.transform,
+                        $"  {sec.Name}  [{sec.Condition.ToUpperInvariant()}]  {sec.Current}/{sec.Max} ({sec.Pct}%)",
+                        11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+                    SetRect(sl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                }
+            }
+
+            // Wave J: Governed Core Shop cards (catalogue tiers, cores in hand, private offers)
+            if (core.HasData)
+            {
+                string hull = ResolveBayTarget();
+                var shopCard = CreateCardRow(_industryOrderCardsRoot, "CoreShopHeaderCard", new Color(0.14f, 0.14f, 0.30f, 0.94f), 44f);
+                string statusText = !string.IsNullOrEmpty(core.CounterStatus)
+                    ? core.CounterStatus
+                    : (!string.IsNullOrEmpty(core.BuyPreviewClass)
+                        ? $"Quote Class {core.BuyPreviewClass}: {core.BuyPreviewPrice} ({core.BuyPreviewHours} IC hrs)"
+                        : (string.IsNullOrEmpty(core.ShopName) ? "Governed Core Counter" : $"{core.ShopName} — {core.ShopLocation}"));
+                var shLbl = CreateText(shopCard.transform, $"[CORE SHOP]\n{statusText}", 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(shLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-248f, -2f));
+                var c1 = CreateButton(shopCard.transform, "CLASS I", new Color(0.20f, 0.38f, 0.56f), () => _emitCommand?.Invoke("+core/buy I"));
+                SetRect(c1.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 5f), new Vector2(-166f, -5f));
+                var c2 = CreateButton(shopCard.transform, "CLASS II", new Color(0.24f, 0.34f, 0.58f), () => _emitCommand?.Invoke("+core/buy II"));
+                SetRect(c2.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 5f), new Vector2(-86f, -5f));
+                var c3 = CreateButton(shopCard.transform, "CLASS III", new Color(0.38f, 0.24f, 0.52f), () => _emitCommand?.Invoke("+core/buy III"));
+                SetRect(c3.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 5f), new Vector2(-8f, -5f));
+
+                for (int c = 0; c < core.CoresInHand.Count; c++)
+                {
+                    var item = core.CoresInHand[c];
+                    string coreRef = item.CoreRef;
+                    var hc = CreateCardRow(_industryOrderCardsRoot, $"CoreHand_{c}", new Color(0.08f, 0.28f, 0.22f, 0.94f), 42f);
+                    var hl = CreateText(hc.transform, $"[CLASS {item.CoreClass} CORE] {item.Label} (in hand -> {hull})", 11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-198f, -2f));
+                    var fitBtn = CreateButton(hc.transform, "FIT HULL", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke($"+core/fit {coreRef}={hull} go"));
+                    SetRect(fitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-190f, 5f), new Vector2(-98f, -5f));
+                    var sellBtn = CreateButton(hc.transform, "SELL", new Color(0.46f, 0.28f, 0.14f), () => _emitCommand?.Invoke($"+core/sell {coreRef}"));
+                    SetRect(sellBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
+                }
+
+                for (int o = 0; o < core.Offers.Count; o++)
+                {
+                    var off = core.Offers[o];
+                    string acceptCmd = off.AcceptCommand;
+                    var oc = CreateCardRow(_industryOrderCardsRoot, $"CoreOffer_{off.CoreId}", new Color(0.12f, 0.20f, 0.32f, 0.94f), 42f);
+                    var ol = CreateText(oc.transform,
+                        $"[CORE OFFER #{off.CoreId}] {off.Seller} -> {off.Buyer} · {off.PriceText} ({off.DaysLeft}d left)",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(ol.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-126f, -2f));
+                    var accBtn = CreateButton(oc.transform, "ACCEPT", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(acceptCmd));
+                    SetRect(accBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-118f, 5f), new Vector2(-8f, -5f));
+                }
+            }
 
             for (int i = 0; i < orders.Count; i++)
             {

@@ -38,6 +38,9 @@ function makeApp(
       activeRosterLines: [],
       activeContractLines: [],
       personalMarketLines: [],
+      bayReportLines: [],
+      coreDeskLines: [],
+      accountStandingLines: [],
       modalLog: [],
       focusedNpc: null,
       detailModal: null,
@@ -4332,6 +4335,70 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(builder).getByRole("button", { name: "Depart" }));
     await fireEvent.click(within(builder).getByRole("button", { name: "Queue Leg" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order depart luna");
+    r2.unmount();
+  });
+
+  it("Wave J: renders Ship Bay & Ordnance panel, Governed Core Shop cards, and Credit/License standing badges", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    app.tacsim.bayReportLines = [
+      "Salt Moth (#99) stands in a workshop.\n" +
+        "  Condition: damaged.\n" +
+        "    hull_front                   damaged       40/100\n" +
+        "      autocannon_30mm            nominal 120/200 rounds\n" +
+        "  all                                 120.00cr  4h00\n" +
+        "  Order 5: workshop for 120.00cr, open, done in 3h30.",
+    ];
+    app.tacsim.coreDeskLines = [
+      "The Stickney Fitting Shop stands at Berth Gallery.\n" +
+        "In your hands: Governed Core #412, a governed Class II core.\n" +
+        "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.\n" +
+        "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it.",
+    ];
+    app.tacsim.accountStandingLines = [
+      "Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.",
+      "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
+    ];
+
+    // 1. Works & Yard tab renders Bay & Ordnance panel + Governed Core Shop cards with 1-click commands
+    const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+
+    const bayPanel = screen.getByLabelText("ship bay and ordnance status");
+    expect(bayPanel.textContent).toContain("Salt Moth");
+    expect(bayPanel.textContent).toContain("hull_front");
+    expect(bayPanel.textContent).toContain("120/200 rds");
+    await fireEvent.click(within(bayPanel).getByRole("button", { name: "Repair Armor" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/order #99=armor");
+    await fireEvent.click(within(bayPanel).getByRole("button", { name: "Cancel Bay Order" }));
+    expect(onCmd).toHaveBeenCalledWith("+bay/cancel #99");
+
+    const corePanel = screen.getByLabelText("governed core shop");
+    expect(corePanel.textContent).toContain("Stickney Fitting Shop");
+    expect(corePanel.textContent).toContain("Governed Core #412");
+    await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Class I Order" }));
+    expect(onCmd).toHaveBeenCalledWith("+core/buy I go");
+    await fireEvent.click(within(corePanel).getByRole("button", { name: "Fit to Hull" }));
+    expect(onCmd).toHaveBeenCalledWith("+core/fit #412=#99 go");
+    await fireEvent.click(within(corePanel).getByRole("button", { name: "Accept Offer" }));
+    expect(onCmd).toHaveBeenCalledWith("+core/accept #510=go");
+    r1.unmount();
+
+    // 2. Co-op Desk renders Credit Line & Prospecting License standing badges + 1-click actions
+    onCmd.mockClear();
+    onSilentCmd.mockClear();
+    app.tacsim.activeModal = "coop";
+    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const standing = screen.getByLabelText("credit and prospecting license badges");
+    expect(standing.textContent).toContain("2800.00cr available");
+    expect(standing.textContent).toContain("Held 400.00cr");
+    expect(standing.textContent).toContain("Active · 94d left");
+    await fireEvent.click(within(standing).getByRole("button", { name: "Check License" }));
+    expect(onSilentCmd).toHaveBeenCalledWith("+license");
+    await fireEvent.click(within(standing).getByRole("button", { name: "Extend License" }));
+    expect(onCmd).toHaveBeenCalledWith("+license/buy go");
     r2.unmount();
   });
 });

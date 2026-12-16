@@ -23,16 +23,22 @@ import {
   formatPersonalPostCommand,
   formatSailingOrderLegCommand,
   formatSurveyAcceptCommand,
+  foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
+  foldBayLines,
   foldCoopStatementLines,
+  foldCoreLines,
   foldPersonalMarketLines,
   foldSailingOrderLines,
   HISTORY_GOODS,
   isValidHullDbref,
+  parseAccountStandingLines,
   parseActiveContractsLines,
   parseActiveRosterLines,
+  parseBayLines,
   parseCoopStatementLines,
+  parseCoreLines,
   parseMarketHistoryLines,
   parsePersonalMarketLines,
   parseSailingPlanLines,
@@ -504,5 +510,74 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+ship/order depart stickney",
       "+ship/order sell metals all min=270 short=partial",
     ]);
+  });
+
+  it("Wave J: parses verbatim +bay, +core, +core/offers, +credit, and +license server outputs", () => {
+    // 1. +bay report with sections, magazines, full-service quote, and active bay order
+    let bayLines: string[] = [];
+    for (const raw of [
+      "Salt Moth (#99) stands in a workshop.",
+      "  Condition: damaged.",
+      "    hull_front                   damaged       40/100",
+      "      autocannon_30mm            nominal 120/200 rounds",
+      "      drive_core                 damaged",
+      "  all                                 120.00cr  4h00",
+      "  Your right: title (everything).",
+      "  Order 5: workshop for 120.00cr, open, done in 3h30.",
+    ]) {
+      bayLines = foldBayLines(bayLines, raw) ?? bayLines;
+    }
+    const bay = parseBayLines(bayLines);
+    expect(bay.hasReport).toBe(true);
+    expect(bay.hullName).toBe("Salt Moth");
+    expect(bay.hullRef).toBe("#99");
+    expect(bay.conditionState).toBe("damaged");
+    expect(bay.sections).toHaveLength(1);
+    expect(bay.sections[0]?.pct).toBe(40);
+    expect(bay.components).toHaveLength(2);
+    expect(bay.components[0]?.ammoCurrent).toBe(120);
+    expect(bay.components[0]?.ammoMax).toBe(200);
+    expect(bay.hasDamage).toBe(true);
+    expect(bay.hasShortAmmo).toBe(true);
+    expect(bay.allQuoteCost).toBe("120.00cr");
+    expect(bay.activeOrderSeq).toBe(5);
+    expect(bay.activeOrderStatus).toBe("open");
+
+    // 2. +core & +core/offers
+    let coreLines: string[] = [];
+    for (const raw of [
+      "The Stickney Fitting Shop stands at Berth Gallery.",
+      "In your hands: Governed Core #412, a governed Class II core.",
+      "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.",
+      "Core #510 (with Dray): Maren to Pilot, 2400.00cr; 14 days left to accept it.",
+    ]) {
+      coreLines = foldCoreLines(coreLines, raw) ?? coreLines;
+    }
+    const core = parseCoreLines(coreLines);
+    expect(core.hasData).toBe(true);
+    expect(core.shopName).toBe("Stickney Fitting Shop");
+    expect(core.shopLocation).toBe("Berth Gallery");
+    expect(core.buyPreview?.coreClass).toBe("I");
+    expect(core.buyPreview?.priceText).toBe("1800.00cr");
+    expect(core.coresInHand).toHaveLength(1);
+    expect(core.coresInHand[0]?.coreRef).toBe("#412");
+    expect(core.offers).toHaveLength(1);
+    expect(core.offers[0]?.acceptCommand).toBe("+core/accept #510=go");
+
+    // 3. +credit & +license
+    let acctLines: string[] = [];
+    for (const raw of [
+      "Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.",
+      "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
+    ]) {
+      acctLines = foldAccountStandingLines(acctLines, raw) ?? acctLines;
+    }
+    const standing = parseAccountStandingLines(acctLines);
+    expect(standing.credit?.hasAccount).toBe(true);
+    expect(standing.credit?.availableText).toBe("2800.00cr");
+    expect(standing.credit?.heldText).toBe("400.00cr");
+    expect(standing.license?.state).toBe("active");
+    expect(standing.license?.daysLeft).toBe(94);
+    expect(standing.license?.badgeLabel).toBe("Active · 94d left");
   });
 });

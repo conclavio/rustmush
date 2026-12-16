@@ -13,9 +13,12 @@ import {
   type ChatOfferAction,
 } from "../tacsim/chatOffers";
 import {
+  foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
+  foldBayLines,
   foldCoopStatementLines,
+  foldCoreLines,
   foldDebtLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
@@ -165,6 +168,12 @@ export class TacsimPortStore {
   activeContractLines = $state<string[]>([]);
   /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
   personalMarketLines = $state<string[]>([]);
+  /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
+  bayReportLines = $state<string[]>([]);
+  /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
+  coreDeskLines = $state<string[]>([]);
+  /** Wave J: Latest `+credit` & `+license` lines for Account Standing badges. */
+  accountStandingLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -366,6 +375,9 @@ export class TacsimPortStore {
     this.activeRosterLines = [];
     this.activeContractLines = [];
     this.personalMarketLines = [];
+    this.bayReportLines = [];
+    this.coreDeskLines = [];
+    this.accountStandingLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -577,6 +589,12 @@ export class TacsimPortStore {
     if (contracts !== null) this.activeContractLines = contracts;
     const personal = foldPersonalMarketLines(this.personalMarketLines, line);
     if (personal !== null) this.personalMarketLines = personal;
+    const bay = foldBayLines(this.bayReportLines, line);
+    if (bay !== null) this.bayReportLines = bay;
+    const coreDesk = foldCoreLines(this.coreDeskLines, line);
+    if (coreDesk !== null) this.coreDeskLines = coreDesk;
+    const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
+    if (acctStanding !== null) this.accountStandingLines = acctStanding;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
