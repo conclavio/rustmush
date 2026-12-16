@@ -3768,4 +3768,71 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+ship/orders");
     r.unmount();
   });
+
+  it("Wave B: renders interactive Jobs, Industry order progress, Debt pay cards, and graphical 24-week SVG chart", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    Object.assign(app.tacsim, {
+      marketHistoryLines: [
+        "House prices of Volatiles here, by IC week, newest first (3):",
+        "  this IC week: ask 110.00 cr, bid 92.00 cr",
+        "  last IC week: ask 105.00 cr, bid 88.00 cr",
+        "  2 IC weeks ago: ask 100.00 cr, bid 84.00 cr",
+      ],
+      debtLines: [
+        "Your debts:",
+        "  #14  350.00cr to Ceres Port Watch (delinquent) — +debts/pay 14",
+      ],
+      jobBoardLines: [
+        "Jobs on this board (1):",
+        "Haul: 10 t metals to Stickney Yards. Pays 600.00cr, bond 150.00cr.",
+        "  5 IC days from acceptance; posted by Freeport Exchange. Take it: +haul/accept 42",
+        "Tomas Lindholm (#802): unit operator; duties: scout",
+        "Accept: +sortie/hire #802",
+      ],
+      industryOrderLines: [
+        "The yard here: 2 slots, 1 free.",
+        "  Order 7: dray_p x1, booked, short 55 industrial_parts.",
+        "  Order 8: dray x1, delivered, ready to collect.",
+      ],
+    });
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // 1. 24-Week History tab -> graphical SVG chart + 1-click Debt Pay card
+    await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
+    const chart = screen.getByLabelText("24-week graphical price chart");
+    expect(chart.querySelectorAll("polyline.series-line")).toHaveLength(2);
+    expect(chart.querySelectorAll("circle.series-dot")).toHaveLength(6);
+
+    const debtsBox = screen.getByLabelText("open debts cards");
+    expect(debtsBox.textContent).toContain("DELINQUENT");
+    expect(debtsBox.textContent).toContain("Ceres Port Watch");
+    await fireEvent.click(screen.getByRole("button", { name: "Pay Now (350.00cr)" }));
+    expect(onCmd).toHaveBeenCalledWith("+debts/pay 14");
+
+    // 2. Jobs & Crew tab -> interactive Haul & Crew cards with 1-click Accept / Hire
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const jobsBox = screen.getByLabelText("open job board cards");
+    expect(jobsBox.textContent).toContain("10 t metals to Stickney Yards");
+    expect(jobsBox.textContent).toContain("Tomas Lindholm");
+    const acceptHaulCardBtn = jobsBox.querySelector("button.buybtn") as HTMLButtonElement;
+    await fireEvent.click(acceptHaulCardBtn);
+    expect(onCmd).toHaveBeenCalledWith("+haul/accept 42 go");
+    await fireEvent.click(screen.getByRole("button", { name: "Hire Crew" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/hire #802");
+
+    // 3. Works & Yard tab -> interactive Order cards with Pay Bill & Commission Hull
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+    const indBox = screen.getByLabelText("active industry orders");
+    expect(indBox.textContent).toContain("Shipyard: 2 slots, 1 free");
+    expect(indBox.textContent).toContain("YARD #7");
+    expect(indBox.textContent).toContain("YARD #8");
+    await fireEvent.click(indBox.querySelector("button.buybtn") as HTMLButtonElement);
+    expect(onCmd).toHaveBeenCalledWith("+yard/buy 7");
+    await fireEvent.click(indBox.querySelector("button.sellbtn") as HTMLButtonElement);
+    expect(onCmd).toHaveBeenCalledWith("+yard/collect 8");
+    r.unmount();
+  });
 });

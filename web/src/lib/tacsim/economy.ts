@@ -477,3 +477,488 @@ export function formatEscortPostCommand(
     ? `+escort/post ${h} to=${p} fee=${f} go`
     : `+escort/post ${h} to=${p} fee=${f}`;
 }
+
+// ---- Wave B (P0): Interactive Jobs, Industry, Debts & Graphical Chart Parsers ----
+
+export interface ParsedJobBoardCard {
+  id: string;
+  kind: string;
+  subject: string;
+  payText: string;
+  bondText: string | null;
+  termText: string;
+  poster: string;
+  takeCommand: string;
+  primaryLabel: string;
+  primaryCommand: string;
+  previewCommand: string | null;
+}
+
+export interface ParsedIndustryOrderCard {
+  orderId: string;
+  facility: "works" | "yard";
+  recipe: string;
+  quantity: number;
+  stateText: string;
+  phase: "needs_bill" | "queued" | "running" | "ready" | "closed";
+  progressDone: number | null;
+  progressTotal: number | null;
+  buyCommand: string;
+  collectCommand: string;
+  cancelCommand: string;
+}
+
+export interface ParsedIndustryBoard {
+  facilityKind: "works" | "yard";
+  slotsSummary: string | null;
+  orders: ParsedIndustryOrderCard[];
+}
+
+export interface ParsedDebtCard {
+  id: string;
+  amountText: string;
+  creditor: string;
+  state: "due" | "delinquent";
+  payCommand: string;
+}
+
+export interface ParsedDebtLedger {
+  settledEmpty: boolean;
+  debts: ParsedDebtCard[];
+}
+
+export interface PriceChartSeriesPoint {
+  x: number;
+  y: number;
+  value: number;
+  when: string;
+  text: string;
+}
+
+export interface PriceChartGeometry {
+  width: number;
+  height: number;
+  minVal: number;
+  maxVal: number;
+  askPolyline: string;
+  bidPolyline: string;
+  askPoints: PriceChartSeriesPoint[];
+  bidPoints: PriceChartSeriesPoint[];
+  oldestLabel: string;
+  newestLabel: string;
+}
+
+const JOB_LINE_RE =
+  /^\s*([A-Za-z][A-Za-z0-9 _-]{1,24}):\s*(.+?)\.\s*Pays\s+(.+?)(?:,\s*bond\s+(.+?))?\.?\s*$/i;
+const JOB_TAKE_RE = /^\s*(.+?);\s*posted by\s+(.+?)\.\s*Take it:\s*(\+\S+(?:\s+.*)?)$/i;
+const CREW_HEADER_RE = /^\s*([^:()\r\n]{2,60}?)\s+\(#(\d+)\):\s*(.+)$/;
+const CREW_HIRE_CMD_RE = /^\s*Accept:\s*(\+sortie\/hire\s+#\d+)\s*$/i;
+const CREW_BOARD_CMD_RE = /^\s*Board:\s*(\+sortie\/board\s+#\d+)\s*$/i;
+
+function resolveJobActionButtons(
+  kind: string,
+  takeCmd: string,
+): { primaryLabel: string; primaryCommand: string; previewCommand: string | null } {
+  const trimmed = takeCmd.trim();
+  const low = trimmed.toLowerCase();
+  const needsGo =
+    (low.startsWith("+haul/accept ") ||
+      low.startsWith("+escort/accept ") ||
+      low.startsWith("+survey/accept ") ||
+      low.startsWith("+salvage/accept ")) &&
+    !/\s+go$/i.test(trimmed);
+
+  const primaryCommand = needsGo ? `${trimmed} go` : trimmed;
+  const previewCommand = needsGo ? trimmed : null;
+  if (low.startsWith("+haul/accept")) {
+    return { primaryLabel: "Accept Haul", primaryCommand, previewCommand };
+  }
+  if (low.startsWith("+escort/accept")) {
+    return { primaryLabel: "Accept Escort", primaryCommand, previewCommand };
+  }
+  if (low.startsWith("+survey/accept")) {
+    return { primaryLabel: "Accept Survey", primaryCommand, previewCommand };
+  }
+  if (low.startsWith("+salvage/accept")) {
+    return { primaryLabel: "Accept Retrieval", primaryCommand, previewCommand };
+  }
+  if (low.startsWith("+passage/offer")) {
+    return { primaryLabel: "Ask for Quote", primaryCommand, previewCommand: null };
+  }
+  if (low.startsWith("+sortie/hire")) {
+    return { primaryLabel: "Hire Crew", primaryCommand, previewCommand: null };
+  }
+  if (low.startsWith("+sortie/board")) {
+    return { primaryLabel: "Board Crew", primaryCommand, previewCommand: null };
+  }
+  return {
+    primaryLabel: `Accept ${kind}`,
+    primaryCommand,
+    previewCommand,
+  };
+}
+
+/**
+ * Parses live `+market/jobs` and `+sortie/crew` output into interactive Job Board cards
+ * with 1-click Accept / Hire / Offer actions (Wave B, P0).
+ */
+export function parseJobBoardLines(lines: readonly string[]): ParsedJobBoardCard[] {
+  const out: ParsedJobBoardCard[] = [];
+  const seenCommands = new Set<string>();
+  let pendingJob: { kind: string; subject: string; payText: string; bondText: string | null } | null =
+    null;
+  let pendingCrew: { name: string; npcId: string; desc: string } | null = null;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const jobMatch = JOB_LINE_RE.exec(line);
+      if (jobMatch && jobMatch[1] && jobMatch[2] && jobMatch[3]) {
+        pendingJob = {
+          kind: jobMatch[1].trim(),
+          subject: jobMatch[2].trim(),
+          payText: jobMatch[3].trim(),
+          bondText: jobMatch[4]?.trim() || null,
+        };
+        pendingCrew = null;
+        continue;
+      }
+
+      const takeMatch = JOB_TAKE_RE.exec(line);
+      if (takeMatch && takeMatch[1] && takeMatch[2] && takeMatch[3] && pendingJob) {
+        const takeCommand = takeMatch[3].trim();
+        if (!seenCommands.has(takeCommand)) {
+          seenCommands.add(takeCommand);
+          const { primaryLabel, primaryCommand, previewCommand } = resolveJobActionButtons(
+            pendingJob.kind,
+            takeCommand,
+          );
+          const idTok = takeCommand.split(/\s+/)[1] ?? String(out.length + 1);
+          out.push({
+            id: `${pendingJob.kind.toLowerCase()}-${idTok}`,
+            kind: pendingJob.kind,
+            subject: pendingJob.subject,
+            payText: pendingJob.payText,
+            bondText: pendingJob.bondText,
+            termText: takeMatch[1].trim(),
+            poster: takeMatch[2].trim(),
+            takeCommand,
+            primaryLabel,
+            primaryCommand,
+            previewCommand,
+          });
+        }
+        pendingJob = null;
+        continue;
+      }
+
+      const crewHdr = CREW_HEADER_RE.exec(line);
+      if (crewHdr && crewHdr[1] && crewHdr[2] && crewHdr[3]) {
+        pendingCrew = {
+          name: crewHdr[1].trim(),
+          npcId: `#${crewHdr[2]}`,
+          desc: crewHdr[3].trim(),
+        };
+        pendingJob = null;
+        continue;
+      }
+
+      const crewHire = CREW_HIRE_CMD_RE.exec(line) ?? CREW_BOARD_CMD_RE.exec(line);
+      if (crewHire && crewHire[1]) {
+        const takeCommand = crewHire[1].trim();
+        if (!seenCommands.has(takeCommand)) {
+          seenCommands.add(takeCommand);
+          const isBoard = takeCommand.toLowerCase().startsWith("+sortie/board");
+          out.push({
+            id: `crew-${pendingCrew?.npcId ?? out.length + 1}`,
+            kind: "Crew",
+            subject: pendingCrew ? `${pendingCrew.name} — ${pendingCrew.desc}` : takeCommand,
+            payText: isBoard ? "Contract active" : "Daily wage",
+            bondText: null,
+            termText: isBoard ? "Ready to board" : "Port hiring terms",
+            poster: pendingCrew?.name ?? "Port Roster",
+            takeCommand,
+            primaryLabel: isBoard ? "Board Crew" : "Hire Crew",
+            primaryCommand: takeCommand,
+            previewCommand: null,
+          });
+        }
+        pendingCrew = null;
+      }
+    }
+  }
+  return out;
+}
+
+const FACILITY_HEAD_RE = /^The\s+(works|yard)\s+here:\s*(.+?)\.?$/i;
+const ORDER_LINE_RE = /^\s*Order\s+(\d+):\s*([A-Za-z0-9_.-]+)\s+x(\d+),\s*(.+?)\.?$/i;
+const ORDER_PROGRESS_RE = /running,\s*(\d+)\s+of\s+(\d+)\s+work units/i;
+
+/**
+ * Parses `+works` and `+yard` facility status + active order lines into interactive cards.
+ */
+export function parseIndustryOrderLines(lines: readonly string[]): ParsedIndustryBoard {
+  let facilityKind: "works" | "yard" = "works";
+  let slotsSummary: string | null = null;
+  const orders: ParsedIndustryOrderCard[] = [];
+  const seenIds = new Set<string>();
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const head = FACILITY_HEAD_RE.exec(line);
+      if (head && head[1] && head[2]) {
+        facilityKind = head[1].toLowerCase() === "yard" ? "yard" : "works";
+        slotsSummary = `${facilityKind === "yard" ? "Shipyard" : "Works"}: ${head[2].trim()}`;
+        continue;
+      }
+
+      const ord = ORDER_LINE_RE.exec(line);
+      if (ord && ord[1] && ord[2] && ord[3] && ord[4]) {
+        const orderId = ord[1];
+        const key = `${facilityKind}:${orderId}`;
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+
+        const recipe = ord[2];
+        const quantity = Math.max(1, Number.parseInt(ord[3], 10) || 1);
+        const stateText = ord[4].trim();
+        const low = stateText.toLowerCase();
+        const prog = ORDER_PROGRESS_RE.exec(stateText);
+        const progressDone = prog ? Number.parseInt(prog[1]!, 10) : null;
+        const progressTotal = prog ? Number.parseInt(prog[2]!, 10) : null;
+
+        let phase: ParsedIndustryOrderCard["phase"] = "queued";
+        if (low.includes("ready to collect") || low.includes("delivered")) {
+          phase = "ready";
+        } else if (low.includes("short") || low === "booked") {
+          phase = "needs_bill";
+        } else if (low.includes("running") || low.includes("delivering")) {
+          phase = "running";
+        } else if (low.includes("cancelled") || low.includes("failed")) {
+          phase = "closed";
+        }
+
+        const prefix = facilityKind === "yard" ? "+yard" : "+works";
+        orders.push({
+          orderId,
+          facility: facilityKind,
+          recipe,
+          quantity,
+          stateText,
+          phase,
+          progressDone: Number.isFinite(progressDone) ? progressDone : null,
+          progressTotal: Number.isFinite(progressTotal) ? progressTotal : null,
+          buyCommand: `${prefix}/buy ${orderId}`,
+          collectCommand: `${prefix}/collect ${orderId}`,
+          cancelCommand: `${prefix}/cancel ${orderId}`,
+        });
+      }
+    }
+  }
+
+  return { facilityKind, slotsSummary, orders };
+}
+
+const DEBT_ROW_RE =
+  /^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts\/pay\s+\d+\s*$/i;
+const FINE_ROW_RE =
+  /fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due)[^()]*\(\+debts\/pay\s+\d+\)/i;
+
+/**
+ * Parses `+debts` and fine notices into interactive 1-click Pay cards.
+ */
+export function parseDebtLines(lines: readonly string[]): ParsedDebtLedger {
+  let settledEmpty = false;
+  const debts: ParsedDebtCard[] = [];
+  const seen = new Set<string>();
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (/^You owe nothing\.?$/i.test(line)) {
+        settledEmpty = true;
+        continue;
+      }
+      const dm = DEBT_ROW_RE.exec(line);
+      if (dm && dm[1] && dm[2] && dm[3] && dm[4]) {
+        const id = dm[1];
+        if (!seen.has(id)) {
+          seen.add(id);
+          settledEmpty = false;
+          debts.push({
+            id,
+            amountText: dm[2].trim(),
+            creditor: dm[3].trim(),
+            state: dm[4].toLowerCase() === "delinquent" ? "delinquent" : "due",
+            payCommand: `+debts/pay ${id}`,
+          });
+        }
+        continue;
+      }
+      const fm = FINE_ROW_RE.exec(line);
+      if (fm && fm[1] && fm[2] && fm[3]) {
+        const id = fm[1];
+        if (!seen.has(id)) {
+          seen.add(id);
+          settledEmpty = false;
+          debts.push({
+            id,
+            amountText: fm[2].trim(),
+            creditor: "Port Registry Fine",
+            state: fm[3].toLowerCase().includes("past") ? "delinquent" : "due",
+            payCommand: `+debts/pay ${id}`,
+          });
+        }
+      }
+    }
+  }
+  return { settledEmpty: settledEmpty && debts.length === 0, debts };
+}
+
+/**
+ * Computes SVG polyline and marker coordinates for the graphical 24-week Ask & Bid chart.
+ */
+export function buildPriceChartGeometry(
+  parsed: ParsedPriceHistory,
+  width = 380,
+  height = 108,
+): PriceChartGeometry | null {
+  if (!parsed || parsed.rowsNewestFirst.length === 0) return null;
+  const oldest = [...parsed.rowsNewestFirst].reverse();
+  const vals: number[] = [];
+  for (const r of oldest) {
+    if (r.askMajor !== null) vals.push(r.askMajor);
+    if (r.bidMajor !== null) vals.push(r.bidMajor);
+  }
+  if (vals.length === 0) return null;
+
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const pad = rawMax > rawMin ? (rawMax - rawMin) * 0.12 : Math.max(1, rawMax * 0.1);
+  const minVal = Math.max(0, rawMin - pad);
+  const maxVal = rawMax + pad;
+  const span = Math.max(0.01, maxVal - minVal);
+
+  const padX = 12;
+  const padY = 10;
+  const plotW = Math.max(10, width - padX * 2);
+  const plotH = Math.max(10, height - padY * 2);
+  const n = oldest.length;
+  const xFor = (idx: number) =>
+    n === 1 ? padX + plotW * 0.5 : padX + (idx / (n - 1)) * plotW;
+  const yFor = (v: number) => padY + plotH - ((v - minVal) / span) * plotH;
+
+  const askPoints: PriceChartSeriesPoint[] = [];
+  const bidPoints: PriceChartSeriesPoint[] = [];
+  for (let i = 0; i < n; i++) {
+    const row = oldest[i]!;
+    const x = Math.round(xFor(i) * 10) / 10;
+    if (row.askMajor !== null) {
+      askPoints.push({
+        x,
+        y: Math.round(yFor(row.askMajor) * 10) / 10,
+        value: row.askMajor,
+        when: row.when,
+        text: row.askText,
+      });
+    }
+    if (row.bidMajor !== null) {
+      bidPoints.push({
+        x,
+        y: Math.round(yFor(row.bidMajor) * 10) / 10,
+        value: row.bidMajor,
+        when: row.when,
+        text: row.bidText,
+      });
+    }
+  }
+
+  return {
+    width,
+    height,
+    minVal,
+    maxVal,
+    askPolyline: askPoints.map((p) => `${p.x},${p.y}`).join(" "),
+    bidPolyline: bidPoints.map((p) => `${p.x},${p.y}`).join(" "),
+    askPoints,
+    bidPoints,
+    oldestLabel: oldest[0]?.when ?? "",
+    newestLabel: oldest[n - 1]?.when ?? "",
+  };
+}
+
+/**
+ * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies.
+ */
+export function foldJobBoardLines(current: readonly string[], rawLine: string): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  if (/^Jobs on this board \(\d+\):/i.test(trimmed) || /^No jobs are posted on this board/i.test(trimmed)) {
+    return [trimmed];
+  }
+  if (/^No NPC crew available/i.test(trimmed)) {
+    return [trimmed];
+  }
+  const hasJobLine = trimmed
+    .split(/\r?\n/)
+    .some(
+      (l) =>
+        JOB_LINE_RE.test(l.trim()) ||
+        JOB_TAKE_RE.test(l.trim()) ||
+        CREW_HEADER_RE.test(l.trim()) ||
+        CREW_HIRE_CMD_RE.test(l.trim()) ||
+        CREW_BOARD_CMD_RE.test(l.trim()),
+    );
+  if (!hasJobLine) return null;
+  const next = [...current, trimmed];
+  if (next.length > 80) next.splice(0, next.length - 80);
+  return next;
+}
+
+/**
+ * Rolling line accumulator for `+works` & `+yard` replies.
+ */
+export function foldIndustryOrderLines(current: readonly string[], rawLine: string): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/);
+  if (sublines.some((l) => FACILITY_HEAD_RE.test(l.trim()))) {
+    return [trimmed];
+  }
+  if (sublines.some((l) => ORDER_LINE_RE.test(l.trim()))) {
+    const next = [...current, trimmed];
+    if (next.length > 64) next.splice(0, next.length - 64);
+    return next;
+  }
+  return null;
+}
+
+/**
+ * Rolling line accumulator for `+debts` and `+debts/pay` confirmations.
+ */
+export function foldDebtLines(current: readonly string[], rawLine: string): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/);
+  if (sublines.some((l) => /^Your debts:?$/i.test(l.trim()) || /^You owe nothing\.?$/i.test(l.trim()))) {
+    return [trimmed];
+  }
+  const paidMatch = /^Debt #(\d+) paid:/i.exec(trimmed);
+  if (paidMatch && paidMatch[1]) {
+    const paidId = paidMatch[1];
+    const filtered = current.filter((ln) => !new RegExp(`#${paidId}\\b`).test(ln));
+    return filtered.length === 0 ? ["You owe nothing."] : filtered;
+  }
+  if (sublines.some((l) => DEBT_ROW_RE.test(l.trim()) || FINE_ROW_RE.test(l.trim()))) {
+    const next = [...current, trimmed];
+    if (next.length > 48) next.splice(0, next.length - 48);
+    return next;
+  }
+  return null;
+}

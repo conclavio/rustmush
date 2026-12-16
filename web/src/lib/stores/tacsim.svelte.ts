@@ -12,7 +12,13 @@ import {
   sanitizeChatOfferProse,
   type ChatOfferAction,
 } from "../tacsim/chatOffers";
-import { foldMarketHistoryLine, isValidHullDbref } from "../tacsim/economy";
+import {
+  foldDebtLines,
+  foldIndustryOrderLines,
+  foldJobBoardLines,
+  foldMarketHistoryLine,
+  isValidHullDbref,
+} from "../tacsim/economy";
 import {
   areRoomsConnectedWithinHops,
   buildFallbackDray,
@@ -136,6 +142,12 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The latest whole `+market/history` reply (heading plus every week row). */
   marketHistoryLines = $state<string[]>([]);
+  /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
+  jobBoardLines = $state<string[]>([]);
+  /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
+  industryOrderLines = $state<string[]>([]);
+  /** Latest `+debts` ledger lines for interactive 1-click Pay Debt cards. */
+  debtLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -325,6 +337,9 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.marketHistoryLines = [];
+    this.jobBoardLines = [];
+    this.industryOrderLines = [];
+    this.debtLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -520,6 +535,12 @@ export class TacsimPortStore {
   observeSys(line: string): void {
     const history = foldMarketHistoryLine(this.marketHistoryLines, line);
     if (history !== null) this.marketHistoryLines = history;
+    const jobs = foldJobBoardLines(this.jobBoardLines, line);
+    if (jobs !== null) this.jobBoardLines = jobs;
+    const industry = foldIndustryOrderLines(this.industryOrderLines, line);
+    if (industry !== null) this.industryOrderLines = industry;
+    const debts = foldDebtLines(this.debtLines, line);
+    if (debts !== null) this.debtLines = debts;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
