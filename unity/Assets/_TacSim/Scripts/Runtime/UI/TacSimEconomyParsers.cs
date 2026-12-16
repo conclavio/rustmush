@@ -2550,4 +2550,241 @@ namespace TacSim.UI
             return res;
         }
     }
+
+    // ── Wave M: Visual Mining Claims Portfolio (`+claim/list`, `+registry`) & Sounding Yield Classification ──
+
+    public sealed class ParsedMiningClaim
+    {
+        public string Site = string.Empty;
+        public string Block = string.Empty;
+        public string UntilText = string.Empty;
+        public int WorkedT;
+        public int FloorT;
+        public int WorkedPct;
+        public bool CanRenew;
+        public string PlotCommand = string.Empty;
+        public string RenewCommand = string.Empty;
+        public string ReleaseCommand = string.Empty;
+    }
+
+    public sealed class ParsedRegistryBlock
+    {
+        public string Block = string.Empty;
+        public string StatusKind = string.Empty;
+        public string HolderOrIssuer = string.Empty;
+        public string DetailText = string.Empty;
+    }
+
+    public sealed class ParsedClaimsPortfolio
+    {
+        public bool HasData;
+        public int ClaimsCount;
+        public int ClaimsCap = 2;
+        public bool NoClaims;
+        public List<ParsedMiningClaim> Claims { get; } = new List<ParsedMiningClaim>();
+        public string RegistryIssuer = string.Empty;
+        public string RegistrySite = string.Empty;
+        public string RegistryOpenSummary = string.Empty;
+        public List<ParsedRegistryBlock> RegistryBlocks { get; } = new List<ParsedRegistryBlock>();
+    }
+
+    public static class TacSimClaimsParsers
+    {
+        private static readonly Regex RxClaimHead = new Regex(
+            @"^Your\s+claims\s*\((\d+)\s+of\s+(\d+)\):$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxClaimNone = new Regex(
+            @"^You\s+hold\s+no\s+claims\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxClaimRow = new Regex(
+            @"^(.+?)\s+block\s+([A-P]):\s*term\s+to\s+([^;]+);\s*worked\s+(\d+)\s+of\s+(\d+)\s+t\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxRegHead = new Regex(
+            @"^The\s+(.+?)'s\s+claims\s+at\s+([^:]+):$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxRegClaim = new Regex(
+            @"^Block\s+([A-P]):\s*([^;]+);\s*term\s+to\s+([^;]+);\s*epoch\s+(\d+);\s*([^;]+);\s*first\s+reading\s+([^;]+);\s*worked\s+(\d+)\s+of\s+(\d+)\s+t;\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxRegLapsing = new Regex(
+            @"^Block\s+([A-P]):\s*([^;]+);\s*term\s+ended\s+([^,]+),\s*lapsing\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxRegHeld = new Regex(
+            @"^Block\s+([A-P]):\s*held\s+by\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxRegPaper = new Regex(
+            @"^Block\s+([A-P]):\s*the\s+(.+?)'s\s+paper,\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxRegTail = new Regex(
+            @"^(\d+)\s+open,\s*(\d+)\s+commons,\s*unclaimed\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string ClassifySoundingYieldGrade(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "trace";
+            string s = text.Trim().ToLowerInvariant();
+            if (s == "*" || Regex.IsMatch(s, @"\b(rich|high|dense|bonanza|grade\s*3)\b")) return "rich";
+            if (s == "+" || Regex.IsMatch(s, @"\b(fair|medium|moderate|good|pocket|vein|grade\s*2)\b")) return "fair";
+            if (s == "-" || Regex.IsMatch(s, @"\b(lean|low|weak|grade\s*1)\b")) return "lean";
+            return "trace";
+        }
+
+        public static ParsedClaimsPortfolio ParseClaimsAndRegistryLines(IReadOnlyList<string> rawLines)
+        {
+            var res = new ParsedClaimsPortfolio();
+            if (rawLines == null || rawLines.Count == 0) return res;
+            var claimMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int k = 0; k < sublines.Length; k++)
+                {
+                    string line = sublines[k].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var ch = RxClaimHead.Match(line);
+                    if (ch.Success)
+                    {
+                        res.HasData = true;
+                        res.NoClaims = false;
+                        int.TryParse(ch.Groups[1].Value, out res.ClaimsCount);
+                        int.TryParse(ch.Groups[2].Value, out int cap);
+                        res.ClaimsCap = Math.Max(1, cap);
+                        continue;
+                    }
+
+                    if (RxClaimNone.IsMatch(line))
+                    {
+                        res.HasData = true;
+                        res.NoClaims = true;
+                        res.ClaimsCount = 0;
+                        res.Claims.Clear();
+                        claimMap.Clear();
+                        continue;
+                    }
+
+                    var cr = RxClaimRow.Match(line);
+                    if (cr.Success)
+                    {
+                        res.HasData = true;
+                        res.NoClaims = false;
+                        string site = cr.Groups[1].Value.Trim();
+                        string blk = cr.Groups[2].Value.ToUpperInvariant();
+                        int.TryParse(cr.Groups[4].Value, out int worked);
+                        int.TryParse(cr.Groups[5].Value, out int floor);
+                        floor = Math.Max(1, floor);
+                        string slug = Regex.Replace(site.ToLowerInvariant(), @"\s+", "_");
+                        var item = new ParsedMiningClaim
+                        {
+                            Site = site,
+                            Block = blk,
+                            UntilText = cr.Groups[3].Value.Trim(),
+                            WorkedT = worked,
+                            FloorT = floor,
+                            WorkedPct = Math.Max(0, Math.Min(100, (int)Math.Round(worked * 100.0 / floor))),
+                            CanRenew = worked >= floor,
+                            PlotCommand = $"+ship/plan {slug}",
+                            RenewCommand = $"+claim/renew {slug} {blk} go",
+                            ReleaseCommand = $"+claim/release {slug} {blk}"
+                        };
+                        string key = $"{site}:{blk}";
+                        if (claimMap.TryGetValue(key, out int idx)) res.Claims[idx] = item;
+                        else { claimMap[key] = res.Claims.Count; res.Claims.Add(item); }
+                        continue;
+                    }
+
+                    var rh = RxRegHead.Match(line);
+                    if (rh.Success)
+                    {
+                        res.HasData = true;
+                        res.RegistryIssuer = rh.Groups[1].Value.Trim();
+                        res.RegistrySite = rh.Groups[2].Value.Trim();
+                        res.RegistryBlocks.Clear();
+                        continue;
+                    }
+
+                    var rc = RxRegClaim.Match(line);
+                    if (rc.Success)
+                    {
+                        res.HasData = true;
+                        res.RegistryBlocks.Add(new ParsedRegistryBlock
+                        {
+                            Block = rc.Groups[1].Value.ToUpperInvariant(),
+                            StatusKind = "player",
+                            HolderOrIssuer = rc.Groups[2].Value.Trim(),
+                            DetailText = $"{rc.Groups[5].Value.Trim()} · to {rc.Groups[3].Value.Trim()} · {rc.Groups[7].Value}/{rc.Groups[8].Value}t"
+                        });
+                        continue;
+                    }
+
+                    var rl = RxRegLapsing.Match(line);
+                    if (rl.Success)
+                    {
+                        res.HasData = true;
+                        res.RegistryBlocks.Add(new ParsedRegistryBlock
+                        {
+                            Block = rl.Groups[1].Value.ToUpperInvariant(),
+                            StatusKind = "lapsing",
+                            HolderOrIssuer = rl.Groups[2].Value.Trim(),
+                            DetailText = $"Term ended {rl.Groups[3].Value.Trim()} (lapsing)"
+                        });
+                        continue;
+                    }
+
+                    var ro = RxRegHeld.Match(line);
+                    if (ro.Success)
+                    {
+                        res.HasData = true;
+                        res.RegistryBlocks.Add(new ParsedRegistryBlock
+                        {
+                            Block = ro.Groups[1].Value.ToUpperInvariant(),
+                            StatusKind = "org",
+                            HolderOrIssuer = ro.Groups[2].Value.Trim(),
+                            DetailText = $"Held by {ro.Groups[2].Value.Trim()}"
+                        });
+                        continue;
+                    }
+
+                    var rp = RxRegPaper.Match(line);
+                    if (rp.Success)
+                    {
+                        res.HasData = true;
+                        res.RegistryBlocks.Add(new ParsedRegistryBlock
+                        {
+                            Block = rp.Groups[1].Value.ToUpperInvariant(),
+                            StatusKind = "paper",
+                            HolderOrIssuer = rp.Groups[2].Value.Trim(),
+                            DetailText = $"{rp.Groups[2].Value.Trim()} paper ({rp.Groups[3].Value.Trim()})"
+                        });
+                        continue;
+                    }
+
+                    var rt = RxRegTail.Match(line);
+                    if (rt.Success)
+                    {
+                        res.HasData = true;
+                        res.RegistryOpenSummary = $"{rt.Groups[1].Value} open · {rt.Groups[2].Value} commons";
+                    }
+                    else if (line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        res.HasData = true;
+                        res.RegistryOpenSummary = "No block under claim";
+                    }
+                }
+            }
+
+            if (res.Claims.Count > res.ClaimsCount) res.ClaimsCount = res.Claims.Count;
+            return res;
+        }
+    }
 }

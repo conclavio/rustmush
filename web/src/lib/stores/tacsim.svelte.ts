@@ -23,6 +23,7 @@ import {
   foldIndustryOrderLines,
   foldJobBoardLines,
   foldMarketHistoryLine,
+  foldMiningClaimsLines,
   foldPersonalMarketLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
@@ -180,6 +181,8 @@ export class TacsimPortStore {
   sortieBoardLines = $state<string[]>([]);
   /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
   pilotConditionLines = $state<string[]>([]);
+  /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
+  miningClaimLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -386,6 +389,7 @@ export class TacsimPortStore {
     this.accountStandingLines = [];
     this.sortieBoardLines = [];
     this.pilotConditionLines = [];
+    this.miningClaimLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -607,6 +611,8 @@ export class TacsimPortStore {
     if (sortieBoard !== null) this.sortieBoardLines = sortieBoard;
     const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
     if (pilotCond !== null) this.pilotConditionLines = pilotCond;
+    const claims = foldMiningClaimsLines(this.miningClaimLines, line);
+    if (claims !== null) this.miningClaimLines = claims;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,

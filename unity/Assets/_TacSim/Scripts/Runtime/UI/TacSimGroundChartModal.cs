@@ -490,6 +490,9 @@ namespace TacSim.UI
             var a2 = act2.AddComponent<HorizontalLayoutGroup>();
             a2.spacing = 6f; a2.childControlWidth = true; a2.childControlHeight = true; a2.childForceExpandWidth = true;
             CreateButton(act2.transform, "CHART WINDOW (+chart)", new Color(0.24f, 0.34f, 0.52f), DispatchChartWindow);
+            CreateButton(act2.transform, "MY CLAIMS", new Color(0.18f, 0.44f, 0.48f), DispatchMyClaims);
+            CreateButton(act2.transform, "REGISTRY", new Color(0.24f, 0.38f, 0.52f), DispatchSiteRegistry);
+            CreateButton(act2.transform, "STAKE BLOCK", new Color(0.16f, 0.50f, 0.34f), DispatchStakeBlock);
             CreateButton(act2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
 
             RedrawMapTexture();
@@ -878,6 +881,36 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+chart/ground");
         }
 
+        public ParsedClaimsPortfolio LatestClaimsPortfolio { get; private set; } = new ParsedClaimsPortfolio();
+
+        public void DispatchMyClaims() => OnCommandRequested?.Invoke("+claim/list");
+
+        public void DispatchSiteRegistry()
+        {
+            if (TryResolveSelectedVenue(out string venue))
+                OnCommandRequested?.Invoke($"+registry {venue}");
+            else
+                OnCommandRequested?.Invoke("+claim/list");
+        }
+
+        public void DispatchStakeBlock() => OnCommandRequested?.Invoke("+claim/stake");
+
+        public bool TriggerRenewClaimForTests(int index = 0)
+        {
+            if (LatestClaimsPortfolio == null || index < 0 || index >= LatestClaimsPortfolio.Claims.Count)
+                return false;
+            OnCommandRequested?.Invoke(LatestClaimsPortfolio.Claims[index].RenewCommand);
+            return true;
+        }
+
+        public bool TriggerPlotClaimForTests(int index = 0)
+        {
+            if (LatestClaimsPortfolio == null || index < 0 || index >= LatestClaimsPortfolio.Claims.Count)
+                return false;
+            OnCommandRequested?.Invoke(LatestClaimsPortfolio.Claims[index].PlotCommand);
+            return true;
+        }
+
         public void DispatchOpenSailingPlan()
         {
             string venue = TryResolveSelectedVenue(out string safeVenue) ? safeVenue : string.Empty;
@@ -1098,6 +1131,40 @@ namespace TacSim.UI
                                     _tradeState.GetHoldCommodityQuantity(qMineRow.TargetOreSlug) >= 1;
             if (hasQuestMining && !oreAlreadyStowed)
                 sb.AppendLine($"<color=#FFDD44>[PROSPECTING]</color> <color=#77DDFF>{MushProtocol.EscapeUnityRichText(qMineRow.FormatPrepHintLine())}</color>");
+
+            var portfolio = _tradeState != null
+                ? TacSimClaimsParsers.ParseClaimsAndRegistryLines(_tradeState.MiningClaimLines)
+                : new ParsedClaimsPortfolio();
+            LatestClaimsPortfolio = portfolio;
+            if (portfolio.HasData)
+            {
+                if (portfolio.Claims.Count > 0)
+                {
+                    sb.AppendFormat("<color=#66EECC><b>MY CLAIMS ({0}/{1}):</b></color> ", portfolio.ClaimsCount, portfolio.ClaimsCap);
+                    for (int c = 0; c < portfolio.Claims.Count && c < 2; c++)
+                    {
+                        var cl = portfolio.Claims[c];
+                        if (c > 0) sb.Append("  |  ");
+                        sb.AppendFormat("{0} Blk {1} ({2}/{3}t · {4}% to {5})",
+                            MushProtocol.EscapeUnityRichText(cl.Site),
+                            MushProtocol.EscapeUnityRichText(cl.Block),
+                            cl.WorkedT, cl.FloorT, cl.WorkedPct,
+                            MushProtocol.EscapeUnityRichText(cl.UntilText));
+                    }
+                    sb.AppendLine();
+                }
+                else if (portfolio.NoClaims)
+                {
+                    sb.AppendLine("<color=#99B8CC>MY CLAIMS:</color> None held yet (Stake Block on open ground).");
+                }
+                if (!string.IsNullOrEmpty(portfolio.RegistrySite))
+                {
+                    sb.AppendFormat("<color=#88CCFF><b>REGISTRY ({0}):</b></color> {1} blocks · {2}\n",
+                        MushProtocol.EscapeUnityRichText(portfolio.RegistrySite),
+                        portfolio.RegistryBlocks.Count,
+                        MushProtocol.EscapeUnityRichText(portfolio.RegistryOpenSummary));
+                }
+            }
             _dossierText.text = sb.ToString();
         }
 
@@ -1166,12 +1233,24 @@ namespace TacSim.UI
                                        (MatchesQuestSite(s, qMineMap) ||
                                         (!string.IsNullOrEmpty(recMapVenue) && string.Equals(s.Venue, recMapVenue, StringComparison.OrdinalIgnoreCase)));
 
+                    string yieldGrade = TacSimClaimsParsers.ClassifySoundingYieldGrade(!string.IsNullOrEmpty(s.Best) ? s.Best : s.BestLine);
+                    Color32 yieldRing = yieldGrade == "rich"
+                        ? new Color32(251, 191, 36, 255)
+                        : yieldGrade == "fair"
+                            ? new Color32(52, 211, 153, 255)
+                            : yieldGrade == "lean"
+                                ? new Color32(56, 189, 248, 255)
+                                : new Color32(0, 0, 0, 0);
                     Color32 siteCol = s.Here
                         ? new Color32(96, 255, 170, 255)
                         : isQuestSite
                             ? new Color32(255, 224, 96, 255)
-                            : new Color32(146, 224, 255, 255);
+                            : yieldRing.a > 0
+                                ? yieldRing
+                                : new Color32(146, 224, 255, 255);
                     DrawFilledBox(cx, cy, s.Here ? 4 : 3, siteCol);
+                    if (yieldRing.a > 0 && !sel && !isQuestSite)
+                        DrawHollowRing(cx, cy, 6, yieldRing);
                     if (isQuestSite && !sel)
                         DrawHollowRing(cx, cy, 6, new Color32(255, 210, 72, 255));
                     if (sel)

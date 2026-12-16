@@ -251,6 +251,7 @@ namespace TacSim.World
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
+        public List<string> MiningClaimLines { get; } = new List<string>();
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
@@ -1408,6 +1409,7 @@ namespace TacSim.World
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
+            MiningClaimLines.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
@@ -2579,16 +2581,12 @@ namespace TacSim.World
                 line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 CoopStatementLines.Clear();
-            AccountStandingLines.Clear();
-            PilotConditionLines.Clear();
                 CoopStatementLines.Add(line);
                 mutated = true;
             }
             else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
             {
                 CoopStatementLines.Clear();
-            AccountStandingLines.Clear();
-            PilotConditionLines.Clear();
                 CoopStatementLines.Add(line);
                 mutated = true;
             }
@@ -2640,6 +2638,45 @@ namespace TacSim.World
             {
                 PilotConditionLines.Clear();
                 PilotConditionLines.Add(line);
+                mutated = true;
+            }
+
+            bool isOwnClaimReset =
+                line.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase);
+            bool isRegReset =
+                line.StartsWith("The ", StringComparison.OrdinalIgnoreCase) &&
+                line.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0;
+            bool isClaimBody =
+                (line.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
+                 line.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0) ||
+                line.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
+                (line.IndexOf("open,", StringComparison.OrdinalIgnoreCase) > 0 && line.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0) ||
+                line.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase);
+            if (isOwnClaimReset)
+            {
+                MiningClaimLines.RemoveAll(s =>
+                    s.StartsWith("Your claims (", StringComparison.OrdinalIgnoreCase) ||
+                    s.Equals("You hold no claims.", StringComparison.OrdinalIgnoreCase) ||
+                    (s.IndexOf(" block ", StringComparison.OrdinalIgnoreCase) > 0 &&
+                     s.IndexOf(": term to ", StringComparison.OrdinalIgnoreCase) > 0));
+                MiningClaimLines.Add(line);
+                mutated = true;
+            }
+            else if (isRegReset)
+            {
+                MiningClaimLines.RemoveAll(s =>
+                    (s.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && s.IndexOf("'s claims at ", StringComparison.OrdinalIgnoreCase) > 0) ||
+                    s.StartsWith("Block ", StringComparison.OrdinalIgnoreCase) ||
+                    s.IndexOf("commons, unclaimed", StringComparison.OrdinalIgnoreCase) > 0 ||
+                    s.Equals("No block is under claim.", StringComparison.OrdinalIgnoreCase));
+                MiningClaimLines.Add(line);
+                mutated = true;
+            }
+            else if (isClaimBody)
+            {
+                if (MiningClaimLines.Count >= 48) MiningClaimLines.RemoveAt(0);
+                MiningClaimLines.Add(line);
                 mutated = true;
             }
 

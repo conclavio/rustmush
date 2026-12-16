@@ -1805,5 +1805,73 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveM_MiningClaimsPortfolio_RegistryParser_AndGroundChartYieldPins()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveMClaimsAtlasTest");
+            try
+            {
+                var trade = new TacSimTradeAndShipState();
+                var chart = rootGo.AddComponent<TacSimGroundChartModal>();
+                chart.BuildModal(rootGo.transform, null);
+                chart.BindTradeState(trade);
+                var emitted = new List<string>();
+                chart.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                // 1. Yield grade classifier maps wash glyphs & reading lines cleanly
+                Assert.AreEqual("rich", TacSimClaimsParsers.ClassifySoundingYieldGrade("sounded rich carbon_ore pocket"));
+                Assert.AreEqual("fair", TacSimClaimsParsers.ClassifySoundingYieldGrade("+"));
+                Assert.AreEqual("lean", TacSimClaimsParsers.ClassifySoundingYieldGrade("lean trace"));
+
+                // 2. Live +claim/list & +registry lines hydrate Ground Chart dossier & 1-click actions
+                trade.IngestServerLine("Your claims (1 of 2):", 0f, out _);
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                trade.IngestServerLine("The Freeport Registry's claims at Ahuna Flank:", 0f, out _);
+                trade.IngestServerLine("  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.", 0f, out _);
+                trade.IngestServerLine("  12 open, 2 commons, unclaimed.", 0f, out _);
+
+                chart.ApplyGroundFrame(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Surface Survey"",
+                    ""width"": 16,
+                    ""height"": 8,
+                    ""rows"": [],
+                    ""ground"": {
+                        ""body"": ""ceres"",
+                        ""name"": ""Ceres"",
+                        ""family"": ""carbon"",
+                        ""family_word"": ""carbon"",
+                        ""families"": [""carbon"", ""volatiles""],
+                        ""ports"": [],
+                        ""sites"": [
+                            { ""letter"": ""A"", ""site"": ""Ahuna Flank"", ""venue"": ""ahuna"", ""lat_mdeg"": -10000, ""lon_mdeg"": 120000, ""best"": ""*"", ""best_line"": ""Rich carbon pocket"", ""passage"": ""passage 2 h 0 min, burn 4 t"" }
+                        ],
+                        ""lines"": []
+                    }
+                }"));
+
+                Assert.IsTrue(chart.LatestClaimsPortfolio.HasData);
+                Assert.AreEqual(1, chart.LatestClaimsPortfolio.Claims.Count);
+                Assert.IsTrue(chart.LatestClaimsPortfolio.Claims[0].CanRenew);
+                Assert.AreEqual("Ahuna Flank", chart.LatestClaimsPortfolio.RegistrySite);
+                StringAssert.Contains("MY CLAIMS (1/2):", chart.DossierTextSnapshot);
+                StringAssert.Contains("REGISTRY (Ahuna Flank):", chart.DossierTextSnapshot);
+
+                chart.DispatchMyClaims();
+                chart.DispatchSiteRegistry();
+                chart.DispatchStakeBlock();
+                Assert.IsTrue(chart.TriggerPlotClaimForTests(0));
+                Assert.IsTrue(chart.TriggerRenewClaimForTests(0));
+                CollectionAssert.Contains(emitted, "+claim/list");
+                CollectionAssert.Contains(emitted, "+registry ahuna");
+                CollectionAssert.Contains(emitted, "+claim/stake");
+                CollectionAssert.Contains(emitted, "+ship/plan ahuna_flank");
+                CollectionAssert.Contains(emitted, "+claim/renew ahuna_flank C go");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

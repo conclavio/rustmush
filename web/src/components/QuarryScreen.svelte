@@ -11,15 +11,18 @@
   // `+tv/<n> drive <target>`, a ground site `+ship/plan <venue>` — each into the composer.
   import type { GameApp } from "$lib/game.svelte";
   import {
+    classifySoundingYieldGrade,
     glyphColour,
     groundPoint,
     groundPrintRows,
     icNow,
     parseGroundPassage,
     placedRows,
+    projectSoundingPins,
     rigPrefill,
     siteCellOf,
   } from "$lib/quarry";
+  import { parseMiningClaimsLines } from "$lib/tacsim/economy";
   import { expandRows } from "$lib/stores/map.svelte";
   import {
     GUIDED_TOUR_KEYS,
@@ -481,6 +484,15 @@
   const flatRows = $derived(
     groundBlock && ground ? groundPrintRows(groundBlock, ground.grid.height) : [],
   );
+  const soundingPins = $derived(
+    block && site ? projectSoundingPins(block, site.grid.width, site.grid.height) : [],
+  );
+  const parsedClaims = $derived(parseMiningClaimsLines(app.tacsim?.miningClaimLines ?? []));
+  const activeRegistrySiteSlug = $derived(
+    block?.site
+      ? block.site.toLowerCase().replace(/\s+/g, "_")
+      : groundBlock?.sites[0]?.venue ?? "commons",
+  );
 
   function prefill(line: string): void {
     app.focusComposer(line);
@@ -751,10 +763,13 @@
             {#each groundBlock.sites as s (s.letter)}
               {@const at = groundPoint(s, GW, GH)}
               {@const isQuestSite = isHighlightedQuestSite(s)}
+              {@const siteGrade = classifySoundingYieldGrade(s.best || s.best_line)}
               {#if isQuestSite}
                 <circle cx={at.x} cy={at.y} r="8" fill="none" stroke="#f2c94c" stroke-width="2" />
+              {:else if siteGrade.grade !== "trace"}
+                <circle cx={at.x} cy={at.y} r="7" fill="none" stroke={siteGrade.color} stroke-width="1.5" opacity="0.85" />
               {/if}
-              <circle cx={at.x} cy={at.y} r="4" fill={s.here ? "#ffffff" : isQuestSite ? "#f2c94c" : "#9fc4d8"} />
+              <circle cx={at.x} cy={at.y} r="4" fill={s.here ? "#ffffff" : isQuestSite ? "#f2c94c" : siteGrade.color} />
               <text
                 x={at.x + 6}
                 y={at.y + 14}
@@ -857,6 +872,30 @@
             pointer-events="none"
           ><title>your hull</title></rect>
         {/if}
+        {#each soundingPins as pin (`${pin.fx},${pin.fy}:${pin.target}`)}
+          {@const cx = pin.fx * CELL + CELL / 2}
+          {@const cy = (site.grid.height - 1 - pin.fy) * CELL + CELL / 2}
+          <g
+            class="sounding-pin"
+            data-sounding-pin={pin.target}
+            data-yield-grade={pin.grade.grade}
+            role="button"
+            tabindex="0"
+            aria-label={`Sounding pin ${pin.target} (${pin.grade.label})`}
+            onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${pin.target}`))}
+            onkeydown={(e) => e.key === "Enter" && prefill(rigPrefill(q.selectedRig, `drive ${pin.target}`))}
+          >
+            <polygon
+              points={`${cx},${cy - 7} ${cx + 7},${cy} ${cx},${cy + 7} ${cx - 7},${cy}`}
+              fill={pin.grade.color}
+              fill-opacity="0.28"
+              stroke={pin.grade.color}
+              stroke-width="1.6"
+            />
+            <circle cx={cx} cy={cy} r="2.2" fill={pin.grade.color} />
+            <title>{pin.grade.label} · {pin.line}</title>
+          </g>
+        {/each}
       </svg>
       <p class="legend muted">{site.grid.legend.map(([g, l]) => `${g} ${l}`).join("  ")}</p>
     {/if}
@@ -915,15 +954,35 @@
         <ul>
           {#each orderedReadings as r, i (i)}
             {@const isQuestReading = isQuestReadingMatch(r, block.family)}
-            <li>
+            {@const rGrade = classifySoundingYieldGrade(r.line)}
+            <li class="reading-row-item">
               <button
                 type="button"
                 class="row"
                 class:quest-match={isQuestReading}
                 onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${r.target}`))}
               >
+                <span class="grade-pill" style={`border-color: ${rGrade.color}; color: ${rGrade.color}`}>{rGrade.label}</span>{" "}
                 {#if isQuestReading}<span class="qm-badge">[QUEST]</span>{" "}{/if}{r.line}
               </button>
+              <div class="reading-quick-btns">
+                <button
+                  type="button"
+                  class="mini-pin-btn"
+                  title={`Prefill ${rigPrefill(q.selectedRig, `drive ${r.target}`)}`}
+                  onclick={() => prefill(rigPrefill(q.selectedRig, `drive ${r.target}`))}
+                >
+                  Drive
+                </button>
+                <button
+                  type="button"
+                  class="mini-pin-btn mine"
+                  title={`Prefill ${rigPrefill(q.selectedRig, "mine go")}`}
+                  onclick={() => prefill(rigPrefill(q.selectedRig, "mine go"))}
+                >
+                  Mine
+                </button>
+              </div>
             </li>
           {/each}
         </ul>
@@ -937,6 +996,85 @@
         {/each}
       </ul>
     {/if}
+
+    <section class="claims-portfolio" aria-label="mining claims portfolio">
+      <div class="claims-head">
+        <h3>
+          Claims{#if parsedClaims.hasData && !parsedClaims.noClaims}{" "}({parsedClaims.claimsCount}/{parsedClaims.claimsCap}){/if}
+        </h3>
+        <div class="claims-toolbar">
+          <button type="button" class="mini-pin-btn" onclick={() => prefill("+claim/list")}>
+            My Claims
+          </button>
+          <button
+            type="button"
+            class="mini-pin-btn"
+            onclick={() => prefill(`+registry ${activeRegistrySiteSlug}`)}
+          >
+            Registry
+          </button>
+          {#if q.mode !== "ground" && block}
+            <button type="button" class="mini-pin-btn mine" onclick={() => prefill("+claim/stake")}>
+              Stake Block
+            </button>
+          {/if}
+        </div>
+      </div>
+
+      {#if parsedClaims.claims.length > 0}
+        <ul class="claims-list">
+          {#each parsedClaims.claims as c (`${c.site}:${c.block}`)}
+            <li class="claim-card">
+              <div class="claim-top">
+                <strong>{c.site} · Block {c.block}</strong>
+                <span class="muted">to {c.untilText}</span>
+              </div>
+              <div class="claim-meter">
+                <div class="claim-meter-fill" class:ready={c.canRenew} style={`width: ${c.workedPct}%`}></div>
+              </div>
+              <div class="claim-foot">
+                <span class="muted">Worked {c.workedT}/{c.floorT}t ({c.workedPct}%)</span>
+                <div class="reading-quick-btns">
+                  <button type="button" class="mini-pin-btn" onclick={() => prefill(c.plotCommand)}>
+                    Plot
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-pin-btn"
+                    class:mine={c.canRenew}
+                    onclick={() => prefill(c.renewCommand)}
+                  >
+                    Renew
+                  </button>
+                  <button type="button" class="mini-pin-btn warn" onclick={() => prefill(c.releaseCommand)}>
+                    Release
+                  </button>
+                </div>
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {:else if parsedClaims.noClaims}
+        <p class="muted">No mining claims held yet — scan/sound a block then click Stake Block.</p>
+      {/if}
+
+      {#if parsedClaims.registrySite}
+        <div class="reg-block-box">
+          <div class="claim-top">
+            <strong>{parsedClaims.registrySite} Registry</strong>
+            {#if parsedClaims.registryOpenSummary}
+              <span class="muted">{parsedClaims.registryOpenSummary}</span>
+            {/if}
+          </div>
+          {#each parsedClaims.registryBlocks as rb (`${rb.block}-${rb.statusKind}`)}
+            <div class="reg-row">
+              <strong>Block {rb.block}</strong>
+              <span class="muted">{rb.holderOrIssuer} · {rb.detailText}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </section>
   </div>
 </div>
 <ContextActionBar
@@ -1344,5 +1482,107 @@
     font-family: var(--mono, monospace);
     font-size: 0.73rem;
     color: #7dd3fc;
+  }
+
+  /* Wave M: Sounding Pins, Yield Pills, and Mining Claims Portfolio */
+  .sounding-pin {
+    cursor: pointer;
+  }
+  .reading-row-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin-bottom: 0.25rem;
+  }
+  .grade-pill {
+    display: inline-block;
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    border: 1px solid currentColor;
+    font-size: 0.68rem;
+    font-weight: 700;
+    margin-right: 0.2rem;
+  }
+  .reading-quick-btns,
+  .claims-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .mini-pin-btn {
+    border-radius: 3px;
+    padding: 0.1rem 0.42rem;
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(15, 32, 52, 0.88);
+    color: #e0f2fe;
+  }
+  .mini-pin-btn.mine {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(12, 68, 48, 0.75);
+    color: #a7f3d0;
+  }
+  .mini-pin-btn.warn {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(110, 26, 26, 0.75);
+    color: #fecaca;
+  }
+  .claims-portfolio {
+    margin-top: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(71, 85, 105, 0.5);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .claims-head,
+  .claim-top,
+  .claim-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    font-size: 0.76rem;
+  }
+  .claims-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+  .claim-card,
+  .reg-block-box {
+    padding: 0.35rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(12, 22, 36, 0.9);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .claim-meter {
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(30, 41, 59, 0.9);
+    overflow: hidden;
+  }
+  .claim-meter-fill {
+    height: 100%;
+    background: #38bdf8;
+  }
+  .claim-meter-fill.ready {
+    background: #34d399;
+  }
+  .reg-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-size: 0.74rem;
   }
 </style>
