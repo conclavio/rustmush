@@ -351,6 +351,9 @@ fn expected_panels() -> Vec<&'static str> {
     // the end of `arena_bridge::register`, after the proving feed.
     panels.push("mind.market");
     panels.push("mind.holdings");
+    // Wave N: server-synced 3D character avatar customization feed, registered
+    // right after `ic_return::register` in `TacsimRuleset::register`.
+    panels.push("tacsim.avatar");
     panels.push("who");
     panels.push("legal.actions");
     panels

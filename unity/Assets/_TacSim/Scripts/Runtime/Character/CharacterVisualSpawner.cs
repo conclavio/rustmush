@@ -70,9 +70,14 @@ namespace TacSim.Character
         private bool _hasAuthoredLocomotionClips;
         private bool _hasAuthoredSitClip;
         private bool _isVisible = true;
+        private TacSimAvatarProfile _appliedAvatarProfile;
+        private string _appliedAvatarWireSpec = string.Empty;
+        private readonly List<Material> _ownedCustomMaterials = new List<Material>();
 
         public bool HasAuthoredLocomotionClips => _hasAuthoredLocomotionClips;
         public bool HasActiveVisual => _activeModel != null;
+        public string AppliedAvatarWireSpec => _appliedAvatarWireSpec;
+        public TacSimAvatarProfile AppliedAvatarProfile => _appliedAvatarProfile != null ? _appliedAvatarProfile.Clone() : null;
 
         // Wave 193: Fluid biomechanical locomotion & secondary motion state
         private float _planarSpeed;
@@ -241,17 +246,70 @@ namespace TacSim.Character
 
         public void BuildPlayerVisual(TacSimAssetCatalog catalog, PlayerAvatarPreset preset)
         {
-            ClearCurrent();
-            GameObject prefab = catalog != null ? catalog.GetPlayerPrefab(preset) : null;
-            Color suitColor = preset == PlayerAvatarPreset.StellarTrooperMale || preset == PlayerAvatarPreset.StellarTrooperFemale
-                ? new Color(0.22f, 0.34f, 0.48f)
-                : new Color(0.32f, 0.18f, 0.38f);
-            Color visorColor = new Color(0.2f, 0.85f, 1.0f) * 1.8f;
-            AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suitColor, visorColor);
+            BuildAvatarVisual(catalog, TacSimAvatarProfile.CreateDefault(preset));
         }
 
-        public void BuildNpcVisual(TacSimAssetCatalog catalog, string npcStableKey, bool isRemotePlayer = false, bool isMale = false)
+        public void BuildAvatarVisual(TacSimAssetCatalog catalog, TacSimAvatarProfile profile)
         {
+            var resolved = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault();
+            resolved.ClampForArchetype();
+            string wire = resolved.ToWireSpec();
+
+            // Fast in-place update when the same modular archetype is already spawned (zero T-pose flash!)
+            if (_activeModel != null && _appliedAvatarProfile != null && _appliedAvatarProfile.Archetype == resolved.Archetype)
+            {
+                if (string.Equals(_appliedAvatarWireSpec, wire, StringComparison.Ordinal))
+                    return;
+                ApplyAvatarProfileInPlace(catalog, resolved);
+                return;
+            }
+
+            ClearCurrent();
+            _appliedAvatarProfile = resolved;
+            _appliedAvatarWireSpec = wire;
+
+            GameObject prefab = catalog != null ? catalog.GetModularPlayerPrefab(resolved.Archetype) : null;
+            Color suitColor = resolved.GetPrimaryColor();
+            Color visorColor = resolved.GetAccentColor() * 1.8f;
+            AttachPrefabOrFallback(prefab, catalog != null ? catalog.humanoidAnimator : null, suitColor, visorColor, resolved, catalog);
+        }
+
+        public void ApplyAvatarProfileInPlace(TacSimAssetCatalog catalog, TacSimAvatarProfile profile)
+        {
+            var resolved = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault();
+            resolved.ClampForArchetype();
+            if (_activeModel == null || _appliedAvatarProfile == null || _appliedAvatarProfile.Archetype != resolved.Archetype)
+            {
+                BuildAvatarVisual(catalog, resolved);
+                return;
+            }
+            _appliedAvatarProfile = resolved;
+            _appliedAvatarWireSpec = resolved.ToWireSpec();
+            ReleaseOwnedCustomMaterials();
+            if (_hipsFallback != null)
+            {
+                ApplyFallbackAvatarAppearance(_activeModel, resolved);
+            }
+            else
+            {
+                ApplyModularAvatarProfile(_activeModel, resolved, catalog);
+                SanitizeCharacterMaterials(_activeModel, preserveExplicitHairChoice: true);
+            }
+            _cachedRenderers = _activeModel.GetComponentsInChildren<Renderer>(false);
+        }
+
+        public void BuildNpcVisual(TacSimAssetCatalog catalog, string npcStableKey, bool isRemotePlayer = false, bool isMale = false, TacSimAvatarProfile remoteAvatar = null)
+        {
+            if (isRemotePlayer && remoteAvatar != null)
+            {
+                BuildAvatarVisual(catalog, remoteAvatar);
+                uint rh = HashStableKey(npcStableKey);
+                _idleBreathPhase = (rh % 628u) * 0.01f;
+                _nextIdleFidgetIndex = (int)(rh % 3u);
+                _idleStillSeconds = (rh % 32u) * 0.12f;
+                return;
+            }
+
             ClearCurrent();
             GameObject prefab = null;
             if (catalog != null)
@@ -261,12 +319,7 @@ namespace TacSim.Character
                     : catalog.GetNpcPrefabForKey(npcStableKey, isMale);
             }
 
-            uint h = 2166136261u;
-            if (!string.IsNullOrEmpty(npcStableKey))
-            {
-                for (int i = 0; i < npcStableKey.Length; i++)
-                    h = (h ^ npcStableKey[i]) * 16777619u;
-            }
+            uint h = HashStableKey(npcStableKey);
             float hue = (h % 360u) / 360f;
             Color suit = Color.HSVToRGB(hue, 0.38f, 0.52f);
             Color accent = isRemotePlayer ? new Color(0.3f, 1f, 0.55f) * 1.5f : new Color(1.0f, 0.72f, 0.25f) * 1.5f;
@@ -276,6 +329,34 @@ namespace TacSim.Character
             _idleBreathPhase = (h % 628u) * 0.01f;
             _nextIdleFidgetIndex = (int)(h % 3u);
             _idleStillSeconds = (h % 32u) * 0.12f;
+        }
+
+        private static uint HashStableKey(string key)
+        {
+            uint h = 2166136261u;
+            if (!string.IsNullOrEmpty(key))
+            {
+                for (int i = 0; i < key.Length; i++)
+                    h = (h ^ key[i]) * 16777619u;
+            }
+            return h;
+        }
+
+        private void OnDestroy()
+        {
+            ReleaseOwnedCustomMaterials();
+        }
+
+        private void ReleaseOwnedCustomMaterials()
+        {
+            for (int i = 0; i < _ownedCustomMaterials.Count; i++)
+            {
+                var mat = _ownedCustomMaterials[i];
+                if (mat == null) continue;
+                if (Application.isPlaying) Destroy(mat);
+                else DestroyImmediate(mat);
+            }
+            _ownedCustomMaterials.Clear();
         }
 
         /// <summary>
@@ -1143,6 +1224,9 @@ namespace TacSim.Character
 
         private void ClearCurrent()
         {
+            ReleaseOwnedCustomMaterials();
+            _appliedAvatarProfile = null;
+            _appliedAvatarWireSpec = string.Empty;
             _animator = null;
             _hasHumanoidBones = false;
             _hasAuthoredLocomotionClips = false;
@@ -1178,7 +1262,13 @@ namespace TacSim.Character
             }
         }
 
-        private void AttachPrefabOrFallback(GameObject prefab, RuntimeAnimatorController controller, Color suitColor, Color visorHdr)
+        private void AttachPrefabOrFallback(
+            GameObject prefab,
+            RuntimeAnimatorController controller,
+            Color suitColor,
+            Color visorHdr,
+            TacSimAvatarProfile profile = null,
+            TacSimAssetCatalog catalog = null)
         {
             if (prefab != null)
             {
@@ -1194,7 +1284,10 @@ namespace TacSim.Character
                     col.enabled = false;
                 }
 
-                SanitizeCharacterMaterials(_activeModel);
+                if (profile != null)
+                    ApplyModularAvatarProfile(_activeModel, profile, catalog);
+
+                SanitizeCharacterMaterials(_activeModel, preserveExplicitHairChoice: profile != null);
 
                 _animator = _activeModel.GetComponentInChildren<Animator>();
                 if (_animator == null)
@@ -1255,6 +1348,561 @@ namespace TacSim.Character
 
             _rightArmFallback = CreateLimbPivot(_torsoFallback, "RightArm", new Vector3(0.26f, 0.44f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.11f, 0.15f, 0.11f), suitMat);
             _rightElbowFallback = CreateLimbPivot(_rightArmFallback, "RightElbow", new Vector3(0f, -0.28f, 0f), new Vector3(0f, -0.14f, 0f), new Vector3(0.095f, 0.15f, 0.095f), darkMat);
+
+            // Stylized fallback hair cap (shown when Headgear is toggled off on the procedural rig)
+            Material hairFallbackMat = UrpMaterialFactory.GetOpaque("FallbackHair", new Color(0.22f, 0.15f, 0.12f), 0.18f, 0.05f);
+            CreatePart(_headFallback, "HairCrown", PrimitiveType.Sphere, new Vector3(0f, 0.18f, -0.02f), new Vector3(0.275f, 0.18f, 0.28f), hairFallbackMat);
+            if (profile != null)
+                ApplyFallbackAvatarAppearance(_activeModel, profile);
+        }
+
+        private void ApplyFallbackAvatarAppearance(GameObject root, TacSimAvatarProfile profile)
+        {
+            if (root == null || profile == null) return;
+            Color primary = profile.GetPrimaryColor();
+            Color accent = profile.GetAccentColor();
+            Color hairCol = profile.GetHairRootColor();
+            bool headgearOn = profile.HasGear(AvatarGearFlags.Headgear);
+            bool visorOn = headgearOn && profile.HasGear(AvatarGearFlags.Visor);
+            bool backpackOn = profile.HasGear(AvatarGearFlags.Backpack);
+
+            var suitClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackSuit", primary, 0.48f, 0.35f));
+            var skinTone = Color.Lerp(new Color(0.86f, 0.72f, 0.62f), new Color(0.42f, 0.28f, 0.20f), Mathf.Clamp01(profile.Face / 4f));
+            var headClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHead", headgearOn ? primary : skinTone, headgearOn ? 0.45f : 0.22f, headgearOn ? 0.3f : 0.05f));
+            var visorClone = new Material(UrpMaterialFactory.GetEmissive("CustomFallbackVisor", accent * 0.45f, accent * 1.8f));
+            var hairClone = new Material(UrpMaterialFactory.GetOpaque("CustomFallbackHair", hairCol, 0.2f, 0.05f));
+            _ownedCustomMaterials.Add(suitClone);
+            _ownedCustomMaterials.Add(headClone);
+            _ownedCustomMaterials.Add(visorClone);
+            _ownedCustomMaterials.Add(hairClone);
+
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null) continue;
+                if (t.name == "Backpack")
+                {
+                    t.gameObject.SetActive(backpackOn);
+                }
+                else if (t.name == "Visor")
+                {
+                    t.gameObject.SetActive(visorOn || !headgearOn);
+                    var mr = t.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.sharedMaterial = visorClone;
+                    t.localScale = headgearOn ? new Vector3(0.19f, 0.08f, 0.08f) : new Vector3(0.14f, 0.035f, 0.05f);
+                }
+                else if (t.name == "Helmet")
+                {
+                    var mr = t.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.sharedMaterial = headClone;
+                }
+                else if (t.name == "HairCrown")
+                {
+                    t.gameObject.SetActive(!headgearOn);
+                    var mr = t.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.sharedMaterial = hairClone;
+                    float hairLen = 0.16f + (profile.Hair % 4) * 0.035f;
+                    t.localScale = new Vector3(0.275f, hairLen, 0.28f + (profile.Hair >= 2 ? 0.04f : 0f));
+                }
+                else if (t.name == "Torso" || t.name == "LeftKnee_Mesh" || t.name == "RightKnee_Mesh" || t.name == "LeftArm_Mesh" || t.name == "RightArm_Mesh")
+                {
+                    var mr = t.GetComponent<MeshRenderer>();
+                    if (mr != null) mr.sharedMaterial = suitClone;
+                }
+            }
+        }
+
+        private void ApplyModularAvatarProfile(GameObject root, TacSimAvatarProfile profile, TacSimAssetCatalog catalog)
+        {
+            if (root == null || profile == null) return;
+
+            Transform[] allTransforms = root.GetComponentsInChildren<Transform>(true);
+            bool hasModularHierarchy = false;
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                string n = allTransforms[i].name;
+                if (n.IndexOf("HAIR_02", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("HAIR_LONG", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("_forHood", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("_for_mask", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("_helmet", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("HEAD_MINHO", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("SHIRT_V1", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("CELESTE_HAIR_02", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    hasModularHierarchy = true;
+                    break;
+                }
+            }
+
+            // Always suppress adult/lingerie submeshes if present on any prefab
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                string nu = allTransforms[i].name.ToUpperInvariant();
+                if (nu.Contains("LINGERIE") || nu.Contains("NUDE") || nu.Contains("UNDERWEAR"))
+                    allTransforms[i].gameObject.SetActive(false);
+            }
+
+            if (hasModularHierarchy)
+            {
+                switch (profile.Archetype)
+                {
+                    case PlayerAvatarPreset.StellarTrooperMale:
+                        ApplyTrooperMaleMeshes(allTransforms, profile);
+                        break;
+                    case PlayerAvatarPreset.StellarTrooperFemale:
+                        ApplyTrooperFemaleMeshes(allTransforms, profile);
+                        break;
+                    case PlayerAvatarPreset.CyberpunkStreetFighterMale:
+                        ApplyCyberSfMeshes(allTransforms, profile, isMale: true);
+                        break;
+                    case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
+                        ApplyCyberSfMeshes(allTransforms, profile, isMale: false);
+                        break;
+                    case PlayerAvatarPreset.StellarGirlAstra:
+                        ApplyAstraMeshes(allTransforms, profile);
+                        break;
+                    case PlayerAvatarPreset.StellarGirlCeleste:
+                        ApplyCelesteMeshes(allTransforms, profile);
+                        break;
+                }
+            }
+
+            ApplyModularMaterialsAndColors(root, profile, catalog);
+        }
+
+        private static void ApplyTrooperMaleMeshes(Transform[] nodes, TacSimAvatarProfile p)
+        {
+            bool useMinho = p.Face >= 3;
+            bool helmetOn = p.HasGear(AvatarGearFlags.Headgear);
+            bool visorOn = helmetOn && p.HasGear(AvatarGearFlags.Visor);
+            bool bagOn = p.HasGear(AvatarGearFlags.Backpack);
+            int hairIdx = Mathf.Clamp(p.Hair, 0, 7);
+
+            string targetHair;
+            if (hairIdx == 0)
+            {
+                targetHair = "SK_TROOPER_M_HAIR_BUZZCUT";
+            }
+            else if (helmetOn)
+            {
+                // Vendor FBX omits underscore after M on 03 and 04 helmet variants
+                targetHair = (hairIdx == 3 || hairIdx == 4)
+                    ? $"SK_TROOPER_MHAIR_0{hairIdx}_helmet"
+                    : $"SK_TROOPER_M_HAIR_0{hairIdx}_helmet";
+            }
+            else
+            {
+                targetHair = $"SK_TROOPER_M_HAIR_0{hairIdx}";
+            }
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var t = nodes[i];
+                string n = t.name;
+                if (n.Equals("HEAD_JOSE1", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(!useMinho);
+                else if (n.Equals("HEAD_MINHO1", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(useMinho);
+                else if (n.Equals("SK_TROOPER_M_BODY_FULL", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(false);
+                else if (n.Equals("SK_TROOPER_M_BODY_PART", StringComparison.OrdinalIgnoreCase) ||
+                         n.Equals("SK_TROOPER_M_SUIT", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(true);
+                else if (n.Equals("SK_TROOPER_M_HELMET", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(helmetOn);
+                else if (n.Equals("SK_TROOPER_M_HELMET_GLASS", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(visorOn);
+                else if (n.Equals("SK_TROOPER_M_BAG", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(bagOn);
+                else if (n.StartsWith("SK_TROOPER_M_HAIR", StringComparison.OrdinalIgnoreCase) ||
+                         n.StartsWith("SK_TROOPER_MHAIR", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(n.Equals(targetHair, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        private static void ApplyTrooperFemaleMeshes(Transform[] nodes, TacSimAvatarProfile p)
+        {
+            bool helmetOn = p.HasGear(AvatarGearFlags.Headgear);
+            bool visorOn = helmetOn && p.HasGear(AvatarGearFlags.Visor);
+            bool bagOn = p.HasGear(AvatarGearFlags.Backpack);
+            bool earringsOn = p.HasGear(AvatarGearFlags.Accessories);
+            int hairNum = Mathf.Clamp(p.Hair, 0, 2) + 1;
+            string targetHair = helmetOn
+                ? $"SK_TROOPER_F_HAIR_0{hairNum}_helmet"
+                : $"SK_TROOPER_F_HAIR_0{hairNum}";
+            bool showBangs = !helmetOn && hairNum == 3 && p.Bangs > 0;
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var t = nodes[i];
+                string n = t.name;
+                if (n.Equals("SK_TROOPER_F_BODY_FULL", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(false);
+                else if (n.Equals("SK_TROOPER_F_BODY_PART", StringComparison.OrdinalIgnoreCase) ||
+                         n.Equals("SK_TROOPER_F_SUIT", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(true);
+                else if (n.Equals("SK_TROOPER_F_HELMET", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(helmetOn);
+                else if (n.Equals("SK_TROOPER_F_HELMET_GLASS", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(visorOn);
+                else if (n.Equals("SK_TROOPER_F_BAG", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(bagOn);
+                else if (n.Equals("SK_TROOPER_F_EARRINGS", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(earringsOn);
+                else if (n.Equals("SK_TROOPER_F_HAIR_03_BANGS", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(showBangs);
+                else if (n.StartsWith("SK_TROOPER_F_HAIR_", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(n.Equals(targetHair, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        private static void ApplyCyberSfMeshes(Transform[] nodes, TacSimAvatarProfile p, bool isMale)
+        {
+            string pfx = isMale ? "SK_CSF_M_" : "SK_CSF_F_";
+            bool maskOn = p.HasGear(AvatarGearFlags.Headgear);
+            bool visorOn = maskOn && p.HasGear(AvatarGearFlags.Visor);
+            bool bagOn = p.HasGear(AvatarGearFlags.Backpack);
+            bool jacketOn = p.HasGear(AvatarGearFlags.OuterLayer);
+            bool accOn = p.HasGear(AvatarGearFlags.Accessories);
+            int hairNum = Mathf.Clamp(p.Hair, 0, 2) + 1;
+
+            string targetHair;
+            if (!isMale && maskOn && (hairNum == 1 || hairNum == 2))
+                targetHair = $"{pfx}HAIR_0{hairNum}_for_mask";
+            else
+                targetHair = $"{pfx}HAIR_0{hairNum}";
+
+            string targetBangs = string.Empty;
+            if (isMale && p.Bangs > 0)
+                targetBangs = $"{pfx}HAIR_BANGS_0{Mathf.Clamp(p.Bangs, 1, 3)}";
+            else if (!isMale && hairNum == 3 && p.Bangs > 0)
+                targetBangs = $"{pfx}HAIR_03_BANGS";
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var t = nodes[i];
+                string n = t.name;
+                if (!n.StartsWith(pfx, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string suffix = n.Substring(pfx.Length).ToUpperInvariant();
+
+                if (suffix == "BODY_FULL") t.gameObject.SetActive(false);
+                else if (suffix == "BODY_PART_01" || suffix == "BODY_PART_08") t.gameObject.SetActive(true);
+                else if (suffix == "BODY_PART_02" || suffix == "BODY_PART_05") t.gameObject.SetActive(!jacketOn);
+                else if (suffix.StartsWith("BODY_PART_", StringComparison.Ordinal)) t.gameObject.SetActive(false);
+                else if (suffix == "JACKET" || suffix == "COLLAR" || suffix == "SHIRT_UNDER_JACKET") t.gameObject.SetActive(jacketOn);
+                else if (suffix == "SHIRT_V1") t.gameObject.SetActive(!jacketOn);
+                else if (suffix == "SHIRT_V2") t.gameObject.SetActive(false);
+                else if (suffix == "PANTS" || suffix == "SHOES" || suffix == "GREAVES" || suffix == "GLOVES") t.gameObject.SetActive(true);
+                else if (suffix == "MASK" || suffix == "MASK_FRAME") t.gameObject.SetActive(maskOn);
+                else if (suffix == "MASK_GLASS") t.gameObject.SetActive(visorOn);
+                else if (suffix == "BACKPACK") t.gameObject.SetActive(bagOn);
+                else if (suffix == "BELTS" || suffix == "BRACERS" || suffix == "EARRINGS") t.gameObject.SetActive(accOn);
+                else if (suffix.StartsWith("HAIR_", StringComparison.Ordinal))
+                {
+                    bool match = n.Equals(targetHair, StringComparison.OrdinalIgnoreCase) ||
+                                 (!string.IsNullOrEmpty(targetBangs) && n.Equals(targetBangs, StringComparison.OrdinalIgnoreCase));
+                    t.gameObject.SetActive(match);
+                }
+            }
+        }
+
+        private static void ApplyAstraMeshes(Transform[] nodes, TacSimAvatarProfile p)
+        {
+            bool hoodOn = p.HasGear(AvatarGearFlags.Headgear);
+            bool altOrnament = p.HasGear(AvatarGearFlags.Visor);
+            bool scarfOn = p.HasGear(AvatarGearFlags.OuterLayer);
+            bool accOn = p.HasGear(AvatarGearFlags.Accessories);
+            bool bangsOn = p.Bangs > 0;
+
+            string[] styles = { "SHORT", "MID", "LONG", "PONYTAIL" };
+            string styleWord = styles[Mathf.Clamp(p.Hair, 0, styles.Length - 1)];
+            string targetHair = hoodOn
+                ? $"SK_STELLARGIRL_HAIR_{styleWord}_forHood"
+                : $"SK_STELLARGIRL_HAIR_{styleWord}";
+            string targetBangs = hoodOn
+                ? "SK_STELLARGIRL_HAIR_BANGS_forHood"
+                : "SK_STELLARGIRL_HAIR_BANGS";
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var t = nodes[i];
+                string n = t.name;
+                if (n.Equals("SK_STELLARGIRL_HOOD", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(hoodOn);
+                else if (n.Equals("SK_STELLARGIRL_SCARF", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(scarfOn);
+                else if (n.Equals("SK_STELLARGIRL_HEAD_ACS_01", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(accOn && !hoodOn && !altOrnament);
+                else if (n.Equals("SK_STELLARGIRL_HEAD_ACS_02", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(accOn && !hoodOn && altOrnament);
+                else if (n.Equals("SK_STELLARGIRL_SUIT", StringComparison.OrdinalIgnoreCase) ||
+                         n.Equals("SK_STELLARGIRL_SHOES", StringComparison.OrdinalIgnoreCase) ||
+                         n.Equals("SK_STELLARGIRL_BODY_FULL", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(true);
+                else if (n.StartsWith("SK_STELLARGIRL_HAIR_", StringComparison.OrdinalIgnoreCase))
+                {
+                    bool match = n.Equals(targetHair, StringComparison.OrdinalIgnoreCase) ||
+                                 (bangsOn && n.Equals(targetBangs, StringComparison.OrdinalIgnoreCase));
+                    t.gameObject.SetActive(match);
+                }
+            }
+        }
+
+        private static void ApplyCelesteMeshes(Transform[] nodes, TacSimAvatarProfile p)
+        {
+            bool clothOn = p.HasGear(AvatarGearFlags.OuterLayer);
+            int hairNum = Mathf.Clamp(p.Hair, 0, 2) + 1;
+            string targetHair = $"SK_CELESTE_HAIR_0{hairNum}";
+            bool bangsOn = p.Bangs > 0;
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                var t = nodes[i];
+                string n = t.name;
+                if (n.Equals("SK_CELESTE_BODY_FULL", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(false);
+                else if (n.Equals("SK_CELESTE_BODY_NECK", StringComparison.OrdinalIgnoreCase) ||
+                         n.Equals("SK_CELESTE_SUIT", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(true);
+                else if (n.Equals("SK_CELESTE_CLOTH", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(clothOn);
+                else if (n.Equals("SK_CELESTE_HAIR_BANGS_01", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(bangsOn);
+                else if (n.StartsWith("SK_CELESTE_HAIR_", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(n.Equals(targetHair, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        private void ApplyModularMaterialsAndColors(GameObject root, TacSimAvatarProfile p, TacSimAssetCatalog catalog)
+        {
+            Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+            Color hairRoot = p.GetHairRootColor();
+            Color hairTip = p.GetHairTipColor();
+            Color primaryCol = p.GetPrimaryColor();
+            Color accentCol = p.GetAccentColor();
+            bool weathered = p.HasGear(AvatarGearFlags.Weathered);
+
+            Material headMat = PickHeadMaterial(catalog, p, weathered);
+            Material bodyMat = PickBodyMaterial(catalog, p);
+            Material eyeMat = PickEyeMaterial(catalog, p);
+            Material suitMat = PickSuitMaterial(catalog, p, weathered);
+            Material clothMat = p.Archetype == PlayerAvatarPreset.StellarGirlCeleste
+                ? PickIndexed(catalog?.celesteClothMaterials, p.Outfit)
+                : null;
+            Material presetHairMat = p.Archetype == PlayerAvatarPreset.StellarGirlAstra
+                ? PickIndexed(catalog?.astraHairMaterials, p.HairColor)
+                : (p.Archetype == PlayerAvatarPreset.StellarGirlCeleste ? PickIndexed(catalog?.celesteHairMaterials, p.HairColor) : null);
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                r.enabled = true;
+                string rn = r.name.ToUpperInvariant();
+
+                if (rn.Contains("EYES"))
+                {
+                    if (eyeMat != null) ReplaceAllMaterialSlots(r, eyeMat);
+                    continue;
+                }
+                if (rn.Contains("HAIR"))
+                {
+                    ApplyHairTintToRenderer(r, presetHairMat, hairRoot, hairTip, p.HairTip > 0);
+                    continue;
+                }
+                if (rn.Contains("HEAD") && !rn.Contains("HEAD_ACS") && !rn.Contains("LASHES") && !rn.Contains("TEETH") && !rn.Contains("CARUNCLE"))
+                {
+                    if (headMat != null) ReplaceAllMaterialSlots(r, headMat);
+                    continue;
+                }
+                if (rn.Contains("BODY"))
+                {
+                    if (bodyMat != null) ReplaceAllMaterialSlots(r, bodyMat);
+                    continue;
+                }
+                if (rn.Contains("CELESTE_CLOTH"))
+                {
+                    if (clothMat != null)
+                        ApplyOutfitMaterialToRenderer(r, clothMat, p.Outfit == 5, primaryCol, accentCol, weathered);
+                    continue;
+                }
+
+                bool isOutfitPart = rn.Contains("SUIT") || rn.Contains("HELMET") || rn.Contains("BAG") ||
+                                    rn.Contains("JACKET") || rn.Contains("SHIRT") || rn.Contains("PANTS") ||
+                                    rn.Contains("SHOES") || rn.Contains("MASK") || rn.Contains("COLLAR") ||
+                                    rn.Contains("BELTS") || rn.Contains("BRACERS") || rn.Contains("GLOVES") ||
+                                    rn.Contains("GREAVES") || rn.Contains("BACKPACK") || rn.Contains("HOOD") ||
+                                    rn.Contains("SCARF") || rn.Contains("HEAD_ACS");
+                if (isOutfitPart && !rn.Contains("GLASS"))
+                {
+                    Material targetMat = suitMat;
+                    if (targetMat != null)
+                        ApplyOutfitMaterialToRenderer(r, targetMat, p.Outfit == 5, primaryCol, accentCol, weathered);
+                }
+            }
+        }
+
+        private void ApplyHairTintToRenderer(Renderer r, Material presetOverride, Color rootCol, Color tipCol, bool useOmbre)
+        {
+            Material[] srcMats = r.sharedMaterials;
+            if (srcMats == null || srcMats.Length == 0) return;
+            var next = new Material[srcMats.Length];
+            for (int i = 0; i < srcMats.Length; i++)
+            {
+                Material baseMat = presetOverride != null ? presetOverride : srcMats[i];
+                if (baseMat == null) continue;
+                var clone = new Material(baseMat) { name = baseMat.name + "_CustomHair" };
+                _ownedCustomMaterials.Add(clone);
+                if (clone.HasProperty("_Root_Color")) clone.SetColor("_Root_Color", rootCol);
+                if (clone.HasProperty("_Tip_Color")) clone.SetColor("_Tip_Color", useOmbre ? tipCol : rootCol);
+                if (presetOverride == null || useOmbre)
+                {
+                    if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", rootCol);
+                    if (clone.HasProperty("_Color")) clone.SetColor("_Color", rootCol);
+                }
+                next[i] = clone;
+            }
+            r.sharedMaterials = next;
+        }
+
+        private void ApplyOutfitMaterialToRenderer(Renderer r, Material targetBase, bool customColors, Color primaryCol, Color accentCol, bool weathered)
+        {
+            Material[] srcMats = r.sharedMaterials;
+            int count = (srcMats != null && srcMats.Length > 0) ? srcMats.Length : 1;
+            bool needsClone = customColors || weathered;
+            Material assigned = targetBase;
+            if (needsClone)
+            {
+                var clone = new Material(targetBase) { name = targetBase.name + "_CustomSuit" };
+                _ownedCustomMaterials.Add(clone);
+                if (customColors)
+                {
+                    // Ida Faber IDA_Clothes 9-zone MatID custom recoloring shader
+                    if (clone.HasProperty("_To_Texture_Color_1")) clone.SetColor("_To_Texture_Color_1", primaryCol);
+                    if (clone.HasProperty("_To_Texture_Color_3")) clone.SetColor("_To_Texture_Color_3", Color.Lerp(primaryCol, Color.white, 0.18f));
+                    if (clone.HasProperty("_To_Texture_Color_4")) clone.SetColor("_To_Texture_Color_4", Color.Lerp(primaryCol, Color.black, 0.25f));
+                    if (clone.HasProperty("_To_Texture_Color_6")) clone.SetColor("_To_Texture_Color_6", accentCol);
+                    if (clone.HasProperty("_To_Texture_Color_7")) clone.SetColor("_To_Texture_Color_7", accentCol * 0.85f);
+                    if (clone.HasProperty("_Emission_Color")) clone.SetColor("_Emission_Color", accentCol * 0.65f);
+                    if (!clone.HasProperty("_To_Texture_Color_1"))
+                    {
+                        Color softTint = Color.Lerp(Color.white, primaryCol, 0.55f);
+                        if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", softTint);
+                        if (clone.HasProperty("_Color")) clone.SetColor("_Color", softTint);
+                    }
+                }
+                if (clone.HasProperty("_ENABLE_DIRT"))
+                {
+                    clone.SetFloat("_ENABLE_DIRT", weathered ? 1f : 0f);
+                    if (weathered) clone.EnableKeyword("_ENABLE_DIRT");
+                    else clone.DisableKeyword("_ENABLE_DIRT");
+                }
+                assigned = clone;
+            }
+
+            var next = new Material[count];
+            for (int i = 0; i < count; i++)
+                next[i] = assigned;
+            r.sharedMaterials = next;
+        }
+
+        private static void ReplaceAllMaterialSlots(Renderer r, Material mat)
+        {
+            Material[] cur = r.sharedMaterials;
+            int count = (cur != null && cur.Length > 0) ? cur.Length : 1;
+            var next = new Material[count];
+            for (int i = 0; i < count; i++) next[i] = mat;
+            r.sharedMaterials = next;
+        }
+
+        private static Material PickIndexed(List<Material> list, int index)
+        {
+            if (list == null || list.Count == 0) return null;
+            return list[Mathf.Clamp(index, 0, list.Count - 1)];
+        }
+
+        private static Material PickHeadMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p, bool weathered)
+        {
+            if (cat == null) return null;
+            switch (p.Archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                {
+                    int skinIdx = p.Face % 3;
+                    return weathered
+                        ? PickIndexed(cat.trooperHeadDirtyMaterials, skinIdx) ?? PickIndexed(cat.trooperHeadMaterials, skinIdx)
+                        : PickIndexed(cat.trooperHeadMaterials, skinIdx);
+                }
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale:
+                    return PickIndexed(cat.cyberHeadMaleMaterials, p.Face);
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
+                    return PickIndexed(cat.cyberHeadFemaleMaterials, p.Face);
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return PickIndexed(cat.celesteHeadMaterials, p.Face);
+                default:
+                    return null;
+            }
+        }
+
+        private static Material PickBodyMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p)
+        {
+            if (cat == null) return null;
+            switch (p.Archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                    return PickIndexed(cat.trooperBodyMaterials, p.Face % 3);
+                case PlayerAvatarPreset.StellarGirlAstra:
+                    return PickIndexed(cat.astraBodyMaterials, p.Face);
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return PickIndexed(cat.celesteBodyMaterials, p.Face);
+                default:
+                    return null;
+            }
+        }
+
+        private static Material PickEyeMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p)
+        {
+            if (cat == null) return null;
+            switch (p.Archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                    return PickIndexed(cat.trooperEyeMaterials, p.Eyes);
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale:
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
+                    return PickIndexed(cat.cyberEyeMaterials, p.Eyes);
+                case PlayerAvatarPreset.StellarGirlAstra:
+                    return PickIndexed(cat.astraEyeMaterials, p.Eyes);
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return PickIndexed(cat.celesteEyeMaterials, p.Eyes);
+                default:
+                    return null;
+            }
+        }
+
+        private static Material PickSuitMaterial(TacSimAssetCatalog cat, TacSimAvatarProfile p, bool weathered)
+        {
+            if (cat == null) return null;
+            switch (p.Archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                    return PickIndexed(cat.trooperSuitMaterials, p.Outfit);
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale:
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
+                    if (weathered && p.Outfit == 0 && cat.cyberClothesDirtyMaterial != null)
+                        return cat.cyberClothesDirtyMaterial;
+                    return PickIndexed(cat.cyberClothesMaterials, p.Outfit);
+                case PlayerAvatarPreset.StellarGirlAstra:
+                    return PickIndexed(cat.astraCostumeMaterials, p.Outfit);
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return PickIndexed(cat.celesteSuitMaterials, p.Outfit);
+                default:
+                    return null;
+            }
         }
 
         private void DetectAuthoredMocapClips(RuntimeAnimatorController controller)
@@ -1312,20 +1960,23 @@ namespace TacSim.Character
             _hasHumanoidBones = _hips != null && _leftUpperLeg != null && _rightUpperLeg != null;
         }
 
-        private static void SanitizeCharacterMaterials(GameObject root)
+        private static void SanitizeCharacterMaterials(GameObject root, bool preserveExplicitHairChoice = false)
         {
             Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
 
             // Detect if the character already has an active primary 3D hair mesh (e.g., SK_TROOPER_M_HAIR_07)
             bool hasPrimaryHairMesh = false;
-            foreach (var r in renderers)
+            if (!preserveExplicitHairChoice)
             {
-                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
-                string rn = r.name.ToUpperInvariant();
-                if (rn.Contains("HAIR") && !rn.Contains("BUZZCUT") && !rn.Contains("HAIRHAT"))
+                foreach (var r in renderers)
                 {
-                    hasPrimaryHairMesh = true;
-                    break;
+                    if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                    string rn = r.name.ToUpperInvariant();
+                    if (rn.Contains("HAIR") && !rn.Contains("BUZZCUT") && !rn.Contains("HAIRHAT"))
+                    {
+                        hasPrimaryHairMesh = true;
+                        break;
+                    }
                 }
             }
 
@@ -1335,7 +1986,7 @@ namespace TacSim.Character
                 string rUpper = r.name.ToUpperInvariant();
 
                 // Hide redundant buzzcut scalp cap when a full 3D hairstyle mesh is already active on the head
-                if (hasPrimaryHairMesh && (rUpper.Contains("BUZZCUT") || rUpper.Contains("HAIRHAT")))
+                if (!preserveExplicitHairChoice && hasPrimaryHairMesh && (rUpper.Contains("BUZZCUT") || rUpper.Contains("HAIRHAT")))
                 {
                     r.enabled = false;
                     continue;

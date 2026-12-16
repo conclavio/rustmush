@@ -614,7 +614,7 @@ namespace TacSim.Editor
                              ?? HumanoidAnimatorBuilder.BuildOrRefreshController();
             catalog.humanoidAnimator = controller;
 
-            // Player Avatars (Ida Faber Stellar Trooper & Cyberpunk Street Fighter)
+            // Player Avatars (Ida Faber Stellar Trooper, Cyberpunk Street Fighter, Astra & Celeste — Techwear Girl kept for NPCs)
             catalog.stellarTrooperMale = LoadFirstExistingPrefab(
                 "Assets/Ida Faber/Stellar Trooper/Prefabs/SK_M_TROOPER_01 Variant.prefab",
                 "SK_M_TROOPER");
@@ -627,6 +627,32 @@ namespace TacSim.Editor
             catalog.cyberStreetFighterFemale = LoadFirstExistingPrefab(
                 "Assets/IdaFaber/Prefabs/Girl/SK_CYBER_SF_F_01 Variant.prefab",
                 "SK_CYBER_SF_F");
+            catalog.stellarGirlAstra = LoadFirstExistingPrefab(
+                "Assets/Ida Faber/Stellar Girl Astra/Prefabs/SK_StellarGirl_01 Variant.prefab",
+                "SK_StellarGirl");
+            catalog.stellarGirlCeleste = LoadFirstExistingPrefab(
+                "Assets/Ida Faber/Stellar Girl Celeste/Prefabs/SK_Celeste_01 Variant.prefab",
+                "SK_Celeste");
+
+            // Modular AllPartsTogether master rigs for live 3D Character Customizer
+            catalog.stellarTrooperMaleModular = LoadFirstExistingPrefab(
+                "Assets/Ida Faber/Stellar Trooper/Prefabs/SK_M_TROOPER_AllPartsTogether Variant.prefab",
+                string.Empty);
+            catalog.stellarTrooperFemaleModular = LoadFirstExistingPrefab(
+                "Assets/Ida Faber/Stellar Trooper/Prefabs/SK_F_TROOPER_AllPartsTogether Variant.prefab",
+                string.Empty);
+            catalog.cyberStreetFighterMaleModular = LoadFirstExistingPrefab(
+                "Assets/IdaFaber/Prefabs/Boy/SK_CYBER_SF_M_AllPartsTogether Variant.prefab",
+                string.Empty);
+            catalog.cyberStreetFighterFemaleModular = LoadFirstExistingPrefab(
+                "Assets/IdaFaber/Prefabs/Girl/SK_CYBER_SF_F_AllPartsTogether Variant.prefab",
+                string.Empty);
+            catalog.stellarGirlAstraModular = LoadFirstExistingPrefab(
+                "Assets/Ida Faber/Stellar Girl Astra/Prefabs/SK_StellarGirl_AllPartsTogether Variant.prefab",
+                string.Empty);
+            catalog.stellarGirlCelesteModular = LoadFirstExistingPrefab(
+                "Assets/Ida Faber/Stellar Girl Celeste/Prefabs/SK_Celeste_AllPartsTogether Variant.prefab",
+                string.Empty);
 
             // Female NPC Cast (Techwear Girls, Stellar Girl Astra, Stellar Girl Celeste — excluding Lingerie & AllPartsTogether masters)
             catalog.npcCharacterPrefabs.Clear();

@@ -108,6 +108,7 @@ pub mod arena_bridge;
 /// arena meets a runtime, and it sits *beside* [`arena`] rather than inside it so
 /// that directory's no-I/O gate can stay strict.
 pub mod arena_task;
+pub mod avatar;
 pub mod carrier_damage;
 pub mod client_sync;
 pub mod commands;
@@ -1056,6 +1057,9 @@ impl GameModule for TacsimRuleset {
         // `MoveAttempt` veto and the last-port stamp. Unconditional like its
         // neighbours; `+ic` itself refuses while the layer is off.
         ic_return::register(reg)?;
+        // Server-synced 3D character avatar customization (`+avatar`, `tacsim.avatar`),
+        // under the LegacyPostImage classification alongside `+ic`/`+ooc`/`@tutorial`.
+        avatar::register(reg)?;
         // Doc 18 cut IC5 (§4.3, §4.4, D-18-32, D-18-33): the port tick — the two
         // typed families, the crate's one `action` and one `outcome` validator,
         // `PortHandles`, the `tacsim.port` tick and the reconnect notices; in a

@@ -1,0 +1,610 @@
+using System;
+using System.Globalization;
+using System.Text;
+using UnityEngine;
+
+namespace TacSim.Core
+{
+    [Flags]
+    public enum AvatarGearFlags
+    {
+        None = 0,
+        Headgear = 1 << 0,     // Helmet (Trooper), Cyber Mask (Street Fighter), Hood (Astra)
+        Visor = 1 << 1,        // Helmet/Mask Visor Glass, or Alt Head Accessory (Astra)
+        Backpack = 1 << 2,     // Tactical Pack (Trooper, Street Fighter)
+        OuterLayer = 1 << 3,   // Jacket (Street Fighter), Scarf (Astra), Over-Cloak (Celeste)
+        Accessories = 1 << 4,  // Earrings (Trooper F / SF F), Belts & Bracers (SF), Head Ornament (Astra)
+        Weathered = 1 << 5     // Field-worn dirt / battle wear shader mask (Trooper, SF)
+    }
+
+    public readonly struct AvatarColorSwatch
+    {
+        public readonly string Name;
+        public readonly string Hex;
+        public readonly Color Color;
+
+        public AvatarColorSwatch(string name, string hex)
+        {
+            Name = name;
+            Hex = hex;
+            Color = ColorUtility.TryParseHtmlString("#" + hex, out Color c) ? c : Color.white;
+        }
+    }
+
+    /// <summary>
+    /// Canonical 3D character appearance profile synchronized across Unity, Web 3D,
+    /// and the Rust server (`+avatar/set` / `tacsim.avatar` panel feed).
+    /// Wire format: `v1:a=astra;f=0;h=2;b=1;hc=5;ht=0;e=1;o=2;g=16;p=365a82;x=33ddff`
+    /// </summary>
+    [Serializable]
+    public sealed class TacSimAvatarProfile : IEquatable<TacSimAvatarProfile>
+    {
+        public const string PrefLastAvatarSpec = "TacSim.LastAvatarSpec";
+        public const string PrefLastAvatarPreset = "TacSim.LastAvatarPreset";
+        public const int MaxHairColorIndex = 11;
+        public const int MaxHairTipIndex = 12;
+        public const int MaxEyeIndex = 11;
+        public const int MaxOutfitIndex = 5;
+        public const int MaxGearMask = 63;
+
+        public PlayerAvatarPreset Archetype = PlayerAvatarPreset.StellarTrooperFemale;
+        public int Face;
+        public int Hair;
+        public int Bangs;
+        public int HairColor = 1;
+        public int HairTip; // 0 = match root, 1..12 = HairSwatches[HairTip - 1]
+        public int Eyes = 1;
+        public int Outfit;
+        public AvatarGearFlags Gear = AvatarGearFlags.Backpack;
+        public string PrimaryHex = "365a82";
+        public string AccentHex = "33ddff";
+
+        public static readonly AvatarColorSwatch[] HairSwatches =
+        {
+            new AvatarColorSwatch("Obsidian", "17171c"),
+            new AvatarColorSwatch("Espresso", "38261e"),
+            new AvatarColorSwatch("Chestnut", "69422b"),
+            new AvatarColorSwatch("Auburn", "8d2d22"),
+            new AvatarColorSwatch("Copper", "c8622a"),
+            new AvatarColorSwatch("Blonde", "d9b772"),
+            new AvatarColorSwatch("Silver", "aeb6c4"),
+            new AvatarColorSwatch("Frost", "e8eef6"),
+            new AvatarColorSwatch("Cyan", "2ad2e8"),
+            new AvatarColorSwatch("Cobalt", "2b5be0"),
+            new AvatarColorSwatch("Violet", "9b48e8"),
+            new AvatarColorSwatch("Crimson", "d92b5a")
+        };
+
+        public static readonly string[] EyeNames =
+        {
+            "Brown", "Blue", "Green", "Gray", "Amber", "Violet",
+            "Crimson", "Arcane", "Cosmic Nova", "Cosmic Nebula", "Cosmic Eclipse", "Cyber Synth"
+        };
+
+        public static readonly string[] OutfitNames =
+        {
+            "Standard", "Stealth Dark", "Fleet Blue", "Crimson", "Emerald", "Custom Trim"
+        };
+
+        public static readonly AvatarColorSwatch[] PrimarySwatches =
+        {
+            new AvatarColorSwatch("Fleet Slate", "365a82"),
+            new AvatarColorSwatch("Carbon Black", "222832"),
+            new AvatarColorSwatch("Orbital White", "cfd8e3"),
+            new AvatarColorSwatch("Mars Crimson", "9c2b34"),
+            new AvatarColorSwatch("Belt Olive", "3e5e46"),
+            new AvatarColorSwatch("Cobalt Core", "26498c"),
+            new AvatarColorSwatch("Amethyst", "5d3880"),
+            new AvatarColorSwatch("Rust Amber", "9b5b2a")
+        };
+
+        public static readonly AvatarColorSwatch[] AccentSwatches =
+        {
+            new AvatarColorSwatch("Ice Cyan", "33ddff"),
+            new AvatarColorSwatch("Mint Signal", "38f09c"),
+            new AvatarColorSwatch("Solar Gold", "ffbb38"),
+            new AvatarColorSwatch("Plasma Red", "ff4655"),
+            new AvatarColorSwatch("Neon Violet", "be64ff"),
+            new AvatarColorSwatch("Azure Pulse", "4d8cff"),
+            new AvatarColorSwatch("Laser Lime", "a4f038"),
+            new AvatarColorSwatch("Arctic White", "e8f5ff")
+        };
+
+        public static TacSimAvatarProfile CreateDefault(PlayerAvatarPreset archetype = PlayerAvatarPreset.StellarTrooperFemale)
+        {
+            return new TacSimAvatarProfile
+            {
+                Archetype = archetype,
+                Face = 0,
+                Hair = archetype == PlayerAvatarPreset.StellarTrooperMale ? 7 : 0,
+                Bangs = 0,
+                HairColor = 1,
+                HairTip = 0,
+                Eyes = 1,
+                Outfit = 0,
+                Gear = GetDefaultGear(archetype),
+                PrimaryHex = "365a82",
+                AccentHex = "33ddff"
+            };
+        }
+
+        public static AvatarGearFlags GetDefaultGear(PlayerAvatarPreset archetype)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                    return AvatarGearFlags.Backpack;
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale:
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
+                    return AvatarGearFlags.Backpack | AvatarGearFlags.OuterLayer | AvatarGearFlags.Accessories;
+                case PlayerAvatarPreset.StellarGirlAstra:
+                    return AvatarGearFlags.Accessories;
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return AvatarGearFlags.OuterLayer;
+                default:
+                    return AvatarGearFlags.Backpack;
+            }
+        }
+
+        public static string GetArchetypeWireId(PlayerAvatarPreset archetype)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale: return "trooper_m";
+                case PlayerAvatarPreset.StellarTrooperFemale: return "trooper_f";
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale: return "cyber_m";
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale: return "cyber_f";
+                case PlayerAvatarPreset.StellarGirlAstra: return "astra";
+                case PlayerAvatarPreset.StellarGirlCeleste: return "celeste";
+                default: return "trooper_f";
+            }
+        }
+
+        public static string GetArchetypeLabel(PlayerAvatarPreset archetype)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale: return "Trooper (M)";
+                case PlayerAvatarPreset.StellarTrooperFemale: return "Trooper (F)";
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale: return "Street Fighter (M)";
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale: return "Street Fighter (F)";
+                case PlayerAvatarPreset.StellarGirlAstra: return "Astra";
+                case PlayerAvatarPreset.StellarGirlCeleste: return "Celeste";
+                default: return "Trooper (F)";
+            }
+        }
+
+        public static bool TryParseArchetype(string raw, out PlayerAvatarPreset archetype)
+        {
+            archetype = PlayerAvatarPreset.StellarTrooperFemale;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "trooper_m":
+                case "stellar_trooper_m":
+                case "0":
+                    archetype = PlayerAvatarPreset.StellarTrooperMale;
+                    return true;
+                case "trooper_f":
+                case "stellar_trooper_f":
+                case "1":
+                    archetype = PlayerAvatarPreset.StellarTrooperFemale;
+                    return true;
+                case "cyber_m":
+                case "street_fighter_m":
+                case "2":
+                    archetype = PlayerAvatarPreset.CyberpunkStreetFighterMale;
+                    return true;
+                case "cyber_f":
+                case "street_fighter_f":
+                case "3":
+                    archetype = PlayerAvatarPreset.CyberpunkStreetFighterFemale;
+                    return true;
+                case "astra":
+                case "stellar_girl_astra":
+                case "4":
+                    archetype = PlayerAvatarPreset.StellarGirlAstra;
+                    return true;
+                case "celeste":
+                case "stellar_girl_celeste":
+                case "5":
+                    archetype = PlayerAvatarPreset.StellarGirlCeleste;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static int GetMaxFaceIndex(PlayerAvatarPreset archetype)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale: return 5;
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale: return 2;
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale: return 4;
+                case PlayerAvatarPreset.StellarGirlAstra:
+                case PlayerAvatarPreset.StellarGirlCeleste: return 1;
+                default: return 2;
+            }
+        }
+
+        public static int GetMaxHairIndex(PlayerAvatarPreset archetype)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale: return 7;
+                case PlayerAvatarPreset.StellarGirlAstra: return 3;
+                default: return 2;
+            }
+        }
+
+        public static int GetMaxBangsIndex(PlayerAvatarPreset archetype)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale: return 0;
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale: return 3;
+                default: return 1;
+            }
+        }
+
+        public static string GetFaceLabel(PlayerAvatarPreset archetype, int face)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                {
+                    string[] labels = { "Jose — Fair", "Jose — Warm", "Jose — Deep", "Minho — Fair", "Minho — Warm", "Minho — Deep" };
+                    return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
+                }
+                case PlayerAvatarPreset.StellarTrooperFemale:
+                {
+                    string[] labels = { "Fair Skin", "Warm Skin", "Deep Skin" };
+                    return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
+                }
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale:
+                {
+                    string[] labels = { "Classic", "Rugged", "Chiseled" };
+                    return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
+                }
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
+                {
+                    string[] labels = { "Look 01", "Look 02", "Look 03", "Look 04", "Look 05" };
+                    return labels[Mathf.Clamp(face, 0, labels.Length - 1)];
+                }
+                case PlayerAvatarPreset.StellarGirlAstra:
+                    return face == 1 ? "Circuit Glow" : "Standard";
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return face == 1 ? "Warm Complexion" : "Standard";
+                default:
+                    return $"Face {face + 1}";
+            }
+        }
+
+        public static string GetHairLabel(PlayerAvatarPreset archetype, int hair)
+        {
+            switch (archetype)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale:
+                {
+                    string[] labels = { "Buzzcut", "Short Crop", "Tactical Fade", "Wavy Sweep", "Dreadlocks", "Spiked", "Slick Back", "Medium Tousled" };
+                    return labels[Mathf.Clamp(hair, 0, labels.Length - 1)];
+                }
+                case PlayerAvatarPreset.StellarGirlAstra:
+                {
+                    string[] labels = { "Short Cut", "Shoulder Mid", "Long Flow", "High Ponytail" };
+                    return labels[Mathf.Clamp(hair, 0, labels.Length - 1)];
+                }
+                default:
+                    return $"Style {hair + 1}";
+            }
+        }
+
+        public static string GetBangsLabel(PlayerAvatarPreset archetype, int bangs)
+        {
+            if (GetMaxBangsIndex(archetype) == 0) return "N/A";
+            if (bangs <= 0) return "Off";
+            return GetMaxBangsIndex(archetype) > 1 ? $"Fringe {bangs}" : "On";
+        }
+
+        public static string GetGearLabel(PlayerAvatarPreset archetype, AvatarGearFlags flag)
+        {
+            switch (flag)
+            {
+                case AvatarGearFlags.Headgear:
+                    if (archetype == PlayerAvatarPreset.StellarTrooperMale || archetype == PlayerAvatarPreset.StellarTrooperFemale) return "Helmet";
+                    if (archetype == PlayerAvatarPreset.CyberpunkStreetFighterMale || archetype == PlayerAvatarPreset.CyberpunkStreetFighterFemale) return "Cyber Mask";
+                    if (archetype == PlayerAvatarPreset.StellarGirlAstra) return "Hood";
+                    return null;
+                case AvatarGearFlags.Visor:
+                    if (archetype == PlayerAvatarPreset.StellarTrooperMale || archetype == PlayerAvatarPreset.StellarTrooperFemale) return "Visor Glass";
+                    if (archetype == PlayerAvatarPreset.CyberpunkStreetFighterMale || archetype == PlayerAvatarPreset.CyberpunkStreetFighterFemale) return "Mask Glass";
+                    if (archetype == PlayerAvatarPreset.StellarGirlAstra) return "Alt Ornament";
+                    return null;
+                case AvatarGearFlags.Backpack:
+                    if (archetype == PlayerAvatarPreset.StellarGirlAstra || archetype == PlayerAvatarPreset.StellarGirlCeleste) return null;
+                    return "Backpack";
+                case AvatarGearFlags.OuterLayer:
+                    if (archetype == PlayerAvatarPreset.CyberpunkStreetFighterMale || archetype == PlayerAvatarPreset.CyberpunkStreetFighterFemale) return "Jacket";
+                    if (archetype == PlayerAvatarPreset.StellarGirlAstra) return "Scarf";
+                    if (archetype == PlayerAvatarPreset.StellarGirlCeleste) return "Over-Cloak";
+                    return null;
+                case AvatarGearFlags.Accessories:
+                    if (archetype == PlayerAvatarPreset.StellarTrooperFemale) return "Earrings";
+                    if (archetype == PlayerAvatarPreset.CyberpunkStreetFighterMale) return "Belts & Bracers";
+                    if (archetype == PlayerAvatarPreset.CyberpunkStreetFighterFemale) return "Belts & Earrings";
+                    if (archetype == PlayerAvatarPreset.StellarGirlAstra) return "Head Ornament";
+                    return null;
+                case AvatarGearFlags.Weathered:
+                    if (archetype == PlayerAvatarPreset.StellarGirlAstra || archetype == PlayerAvatarPreset.StellarGirlCeleste) return null;
+                    return "Field Wear";
+                default:
+                    return null;
+            }
+        }
+
+        public bool HasGear(AvatarGearFlags flag) => (Gear & flag) != 0;
+
+        public void SetGear(AvatarGearFlags flag, bool enabled)
+        {
+            if (enabled) Gear |= flag;
+            else Gear &= ~flag;
+        }
+
+        public void ClampForArchetype()
+        {
+            Face = Mathf.Clamp(Face, 0, GetMaxFaceIndex(Archetype));
+            Hair = Mathf.Clamp(Hair, 0, GetMaxHairIndex(Archetype));
+            Bangs = Mathf.Clamp(Bangs, 0, GetMaxBangsIndex(Archetype));
+            HairColor = Mathf.Clamp(HairColor, 0, MaxHairColorIndex);
+            HairTip = Mathf.Clamp(HairTip, 0, MaxHairTipIndex);
+            Eyes = Mathf.Clamp(Eyes, 0, MaxEyeIndex);
+            Outfit = Mathf.Clamp(Outfit, 0, MaxOutfitIndex);
+            Gear = (AvatarGearFlags)((int)Gear & MaxGearMask);
+            PrimaryHex = SanitizeHex6(PrimaryHex, "365a82");
+            AccentHex = SanitizeHex6(AccentHex, "33ddff");
+        }
+
+        public TacSimAvatarProfile Clone()
+        {
+            return new TacSimAvatarProfile
+            {
+                Archetype = Archetype,
+                Face = Face,
+                Hair = Hair,
+                Bangs = Bangs,
+                HairColor = HairColor,
+                HairTip = HairTip,
+                Eyes = Eyes,
+                Outfit = Outfit,
+                Gear = Gear,
+                PrimaryHex = PrimaryHex,
+                AccentHex = AccentHex
+            };
+        }
+
+        public void SwitchArchetype(PlayerAvatarPreset next)
+        {
+            if (Archetype == next) return;
+            Archetype = next;
+            Gear = GetDefaultGear(next);
+            if (next == PlayerAvatarPreset.StellarTrooperMale && Hair == 0)
+                Hair = 7;
+            ClampForArchetype();
+        }
+
+        public void Randomize(System.Random rng = null)
+        {
+            rng = rng ?? new System.Random();
+            Face = rng.Next(0, GetMaxFaceIndex(Archetype) + 1);
+            Hair = rng.Next(0, GetMaxHairIndex(Archetype) + 1);
+            Bangs = rng.Next(0, GetMaxBangsIndex(Archetype) + 1);
+            HairColor = rng.Next(0, MaxHairColorIndex + 1);
+            HairTip = rng.Next(0, 4) == 0 ? rng.Next(1, MaxHairTipIndex + 1) : 0;
+            Eyes = rng.Next(0, MaxEyeIndex + 1);
+            Outfit = rng.Next(0, MaxOutfitIndex + 1);
+            Gear = GetDefaultGear(Archetype);
+            if (GetGearLabel(Archetype, AvatarGearFlags.Headgear) != null && rng.Next(0, 3) == 0)
+                SetGear(AvatarGearFlags.Headgear, true);
+            if (GetGearLabel(Archetype, AvatarGearFlags.Visor) != null && HasGear(AvatarGearFlags.Headgear))
+                SetGear(AvatarGearFlags.Visor, rng.Next(0, 2) == 0);
+            if (GetGearLabel(Archetype, AvatarGearFlags.OuterLayer) != null)
+                SetGear(AvatarGearFlags.OuterLayer, rng.Next(0, 3) != 0);
+            if (GetGearLabel(Archetype, AvatarGearFlags.Accessories) != null)
+                SetGear(AvatarGearFlags.Accessories, rng.Next(0, 2) == 0);
+            PrimaryHex = PrimarySwatches[rng.Next(0, PrimarySwatches.Length)].Hex;
+            AccentHex = AccentSwatches[rng.Next(0, AccentSwatches.Length)].Hex;
+            ClampForArchetype();
+        }
+
+        public Color GetHairRootColor() => HairSwatches[Mathf.Clamp(HairColor, 0, HairSwatches.Length - 1)].Color;
+
+        public Color GetHairTipColor()
+        {
+            if (HairTip <= 0) return GetHairRootColor();
+            return HairSwatches[Mathf.Clamp(HairTip - 1, 0, HairSwatches.Length - 1)].Color;
+        }
+
+        public Color GetPrimaryColor() => ParseHexColor(PrimaryHex, new Color(0.21f, 0.35f, 0.51f));
+        public Color GetAccentColor() => ParseHexColor(AccentHex, new Color(0.20f, 0.87f, 1.0f));
+
+        public string ToWireSpec()
+        {
+            ClampForArchetype();
+            var sb = new StringBuilder(96);
+            sb.Append("v1:a=").Append(GetArchetypeWireId(Archetype))
+              .Append(";f=").Append(Face)
+              .Append(";h=").Append(Hair)
+              .Append(";b=").Append(Bangs)
+              .Append(";hc=").Append(HairColor)
+              .Append(";ht=").Append(HairTip)
+              .Append(";e=").Append(Eyes)
+              .Append(";o=").Append(Outfit)
+              .Append(";g=").Append((int)Gear & MaxGearMask)
+              .Append(";p=").Append(PrimaryHex)
+              .Append(";x=").Append(AccentHex);
+            return sb.ToString();
+        }
+
+        public static bool TryParse(string raw, out TacSimAvatarProfile profile)
+        {
+            profile = null;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string trimmed = raw.Trim();
+            if (trimmed.Length > 160) return false;
+
+            string body = trimmed;
+            if (body.StartsWith("v1:", StringComparison.OrdinalIgnoreCase))
+                body = body.Substring(3);
+            else if (body.IndexOf(':') >= 0)
+                return false;
+
+            PlayerAvatarPreset? arch = null;
+            int? face = null, hair = null, bangs = null, hc = null, ht = null, eyes = null, outfit = null, gear = null;
+            string pHex = null, xHex = null;
+
+            string[] parts = body.Split(';');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string part = parts[i].Trim();
+                if (part.Length == 0) continue;
+                int eq = part.IndexOf('=');
+                if (eq <= 0 || eq >= part.Length - 1) return false;
+                string key = part.Substring(0, eq).Trim().ToLowerInvariant();
+                string val = part.Substring(eq + 1).Trim();
+                switch (key)
+                {
+                    case "a":
+                    case "archetype":
+                        if (!TryParseArchetype(val, out PlayerAvatarPreset parsedArch)) return false;
+                        arch = parsedArch;
+                        break;
+                    case "f":
+                    case "face":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int fVal)) return false;
+                        face = fVal;
+                        break;
+                    case "h":
+                    case "hair":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hVal)) return false;
+                        hair = hVal;
+                        break;
+                    case "b":
+                    case "bangs":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bVal)) return false;
+                        bangs = bVal;
+                        break;
+                    case "hc":
+                    case "hair_color":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int hcVal)) return false;
+                        hc = hcVal;
+                        break;
+                    case "ht":
+                    case "hair_tip":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int htVal)) return false;
+                        ht = htVal;
+                        break;
+                    case "e":
+                    case "eyes":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int eVal)) return false;
+                        eyes = eVal;
+                        break;
+                    case "o":
+                    case "outfit":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int oVal)) return false;
+                        outfit = oVal;
+                        break;
+                    case "g":
+                    case "gear":
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int gVal)) return false;
+                        gear = gVal;
+                        break;
+                    case "p":
+                    case "primary":
+                        pHex = SanitizeHex6(val, null);
+                        if (pHex == null) return false;
+                        break;
+                    case "x":
+                    case "accent":
+                        xHex = SanitizeHex6(val, null);
+                        if (xHex == null) return false;
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            var resolved = CreateDefault(arch ?? PlayerAvatarPreset.StellarTrooperFemale);
+            if (face.HasValue) resolved.Face = face.Value;
+            if (hair.HasValue) resolved.Hair = hair.Value;
+            if (bangs.HasValue) resolved.Bangs = bangs.Value;
+            if (hc.HasValue) resolved.HairColor = hc.Value;
+            if (ht.HasValue) resolved.HairTip = ht.Value;
+            if (eyes.HasValue) resolved.Eyes = eyes.Value;
+            if (outfit.HasValue) resolved.Outfit = outfit.Value;
+            if (gear.HasValue) resolved.Gear = (AvatarGearFlags)(gear.Value & MaxGearMask);
+            if (!string.IsNullOrEmpty(pHex)) resolved.PrimaryHex = pHex;
+            if (!string.IsNullOrEmpty(xHex)) resolved.AccentHex = xHex;
+            resolved.ClampForArchetype();
+            profile = resolved;
+            return true;
+        }
+
+        public static TacSimAvatarProfile LoadLocalOrDefault(PlayerAvatarPreset fallbackPreset = PlayerAvatarPreset.StellarTrooperFemale)
+        {
+            if (Application.isPlaying)
+            {
+                string savedSpec = PlayerPrefs.GetString(PrefLastAvatarSpec, string.Empty);
+                if (!string.IsNullOrEmpty(savedSpec) && TryParse(savedSpec, out var parsed))
+                    return parsed;
+
+                int savedInt = PlayerPrefs.GetInt(PrefLastAvatarPreset, (int)fallbackPreset);
+                if (savedInt >= 0 && savedInt <= (int)PlayerAvatarPreset.StellarGirlCeleste)
+                    return CreateDefault((PlayerAvatarPreset)savedInt);
+            }
+            return CreateDefault(fallbackPreset);
+        }
+
+        public void SaveLocal()
+        {
+            if (!Application.isPlaying) return;
+            PlayerPrefs.SetString(PrefLastAvatarSpec, ToWireSpec());
+            PlayerPrefs.SetInt(PrefLastAvatarPreset, (int)Archetype);
+            PlayerPrefs.Save();
+        }
+
+        public static string SanitizeHex6(string raw, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            string s = raw.Trim();
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            if (s.Length != 6) return fallback;
+            for (int i = 0; i < 6; i++)
+            {
+                char c = s[i];
+                bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!ok) return fallback;
+            }
+            return s.ToLowerInvariant();
+        }
+
+        private static Color ParseHexColor(string hex, Color fallback)
+        {
+            string clean = SanitizeHex6(hex, null);
+            if (clean != null && ColorUtility.TryParseHtmlString("#" + clean, out Color c))
+                return c;
+            return fallback;
+        }
+
+        public bool Equals(TacSimAvatarProfile other)
+        {
+            if (other == null) return false;
+            return string.Equals(ToWireSpec(), other.ToWireSpec(), StringComparison.Ordinal);
+        }
+
+        public override bool Equals(object obj) => Equals(obj as TacSimAvatarProfile);
+        public override int GetHashCode() => ToWireSpec().GetHashCode();
+    }
+}

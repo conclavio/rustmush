@@ -9,7 +9,9 @@ namespace TacSim.Core
         StellarTrooperMale = 0,
         StellarTrooperFemale = 1,
         CyberpunkStreetFighterMale = 2,
-        CyberpunkStreetFighterFemale = 3
+        CyberpunkStreetFighterFemale = 3,
+        StellarGirlAstra = 4,
+        StellarGirlCeleste = 5
     }
 
     /// <summary>
@@ -30,6 +32,38 @@ namespace TacSim.Core
         public GameObject stellarTrooperFemale;
         public GameObject cyberStreetFighterMale;
         public GameObject cyberStreetFighterFemale;
+        public GameObject stellarGirlAstra;
+        public GameObject stellarGirlCeleste;
+
+        [Header("Ida Faber Modular Player Avatars (AllPartsTogether)")]
+        public GameObject stellarTrooperMaleModular;
+        public GameObject stellarTrooperFemaleModular;
+        public GameObject cyberStreetFighterMaleModular;
+        public GameObject cyberStreetFighterFemaleModular;
+        public GameObject stellarGirlAstraModular;
+        public GameObject stellarGirlCelesteModular;
+
+        [Header("Ida Faber Customizer Materials (Populated by AssetPackImporter)")]
+        public List<Material> trooperHeadMaterials = new List<Material>();
+        public List<Material> trooperHeadDirtyMaterials = new List<Material>();
+        public List<Material> trooperBodyMaterials = new List<Material>();
+        public List<Material> trooperSuitMaterials = new List<Material>();
+        public List<Material> trooperEyeMaterials = new List<Material>();
+        public List<Material> cyberHeadMaleMaterials = new List<Material>();
+        public List<Material> cyberHeadFemaleMaterials = new List<Material>();
+        public List<Material> cyberClothesMaterials = new List<Material>();
+        public Material cyberClothesDirtyMaterial;
+        public List<Material> cyberEyeMaterials = new List<Material>();
+        public List<Material> astraBodyMaterials = new List<Material>();
+        public List<Material> astraCostumeMaterials = new List<Material>();
+        public List<Material> astraHairMaterials = new List<Material>();
+        public List<Material> astraEyeMaterials = new List<Material>();
+        public List<Material> celesteHeadMaterials = new List<Material>();
+        public List<Material> celesteBodyMaterials = new List<Material>();
+        public List<Material> celesteSuitMaterials = new List<Material>();
+        public List<Material> celesteClothMaterials = new List<Material>();
+        public List<Material> celesteHairMaterials = new List<Material>();
+        public List<Material> celesteEyeMaterials = new List<Material>();
 
         [Header("Ida Faber Station Cast NPCs (Female: Techwear Girls, Astra, Celeste)")]
         public List<GameObject> npcCharacterPrefabs = new List<GameObject>();
@@ -158,9 +192,28 @@ namespace TacSim.Core
                     return cyberStreetFighterMale != null ? cyberStreetFighterMale : FirstNonNullPlayer();
                 case PlayerAvatarPreset.CyberpunkStreetFighterFemale:
                     return cyberStreetFighterFemale != null ? cyberStreetFighterFemale : FirstNonNullPlayer();
+                case PlayerAvatarPreset.StellarGirlAstra:
+                    return stellarGirlAstra != null ? stellarGirlAstra : FirstNonNullPlayer();
+                case PlayerAvatarPreset.StellarGirlCeleste:
+                    return stellarGirlCeleste != null ? stellarGirlCeleste : FirstNonNullPlayer();
                 default:
                     return FirstNonNullPlayer();
             }
+        }
+
+        public GameObject GetModularPlayerPrefab(PlayerAvatarPreset preset)
+        {
+            GameObject modular = null;
+            switch (preset)
+            {
+                case PlayerAvatarPreset.StellarTrooperMale: modular = stellarTrooperMaleModular; break;
+                case PlayerAvatarPreset.StellarTrooperFemale: modular = stellarTrooperFemaleModular; break;
+                case PlayerAvatarPreset.CyberpunkStreetFighterMale: modular = cyberStreetFighterMaleModular; break;
+                case PlayerAvatarPreset.CyberpunkStreetFighterFemale: modular = cyberStreetFighterFemaleModular; break;
+                case PlayerAvatarPreset.StellarGirlAstra: modular = stellarGirlAstraModular; break;
+                case PlayerAvatarPreset.StellarGirlCeleste: modular = stellarGirlCelesteModular; break;
+            }
+            return modular != null ? modular : GetPlayerPrefab(preset);
         }
 
         private GameObject FirstNonNullPlayer()
@@ -169,6 +222,8 @@ namespace TacSim.Core
             if (stellarTrooperFemale != null) return stellarTrooperFemale;
             if (cyberStreetFighterMale != null) return cyberStreetFighterMale;
             if (cyberStreetFighterFemale != null) return cyberStreetFighterFemale;
+            if (stellarGirlAstra != null) return stellarGirlAstra;
+            if (stellarGirlCeleste != null) return stellarGirlCeleste;
             return null;
         }
 
@@ -442,10 +497,180 @@ namespace TacSim.Core
             iconPowerPart = LoadPreferredSprite(iconPowerPart,
                 "Assets/SF_Icons/SFI_64/powerCore_64.png",
                 "Assets/SF_Icons/SFI_64/thruster_64.png");
+
+            // Wave N: Playable Astra/Celeste + 6 Modular AllPartsTogether Rigs & Customizer Material Palettes
+            stellarGirlAstra = LoadIfNull(stellarGirlAstra, "Assets/Ida Faber/Stellar Girl Astra/Prefabs/SK_StellarGirl_01 Variant.prefab");
+            stellarGirlCeleste = LoadIfNull(stellarGirlCeleste, "Assets/Ida Faber/Stellar Girl Celeste/Prefabs/SK_Celeste_01 Variant.prefab");
+            stellarTrooperMaleModular = LoadIfNull(stellarTrooperMaleModular, "Assets/Ida Faber/Stellar Trooper/Prefabs/SK_M_TROOPER_AllPartsTogether Variant.prefab");
+            stellarTrooperFemaleModular = LoadIfNull(stellarTrooperFemaleModular, "Assets/Ida Faber/Stellar Trooper/Prefabs/SK_F_TROOPER_AllPartsTogether Variant.prefab");
+            cyberStreetFighterMaleModular = LoadIfNull(cyberStreetFighterMaleModular, "Assets/IdaFaber/Prefabs/Boy/SK_CYBER_SF_M_AllPartsTogether Variant.prefab");
+            cyberStreetFighterFemaleModular = LoadIfNull(cyberStreetFighterFemaleModular, "Assets/IdaFaber/Prefabs/Girl/SK_CYBER_SF_F_AllPartsTogether Variant.prefab");
+            stellarGirlAstraModular = LoadIfNull(stellarGirlAstraModular, "Assets/Ida Faber/Stellar Girl Astra/Prefabs/SK_StellarGirl_AllPartsTogether Variant.prefab");
+            stellarGirlCelesteModular = LoadIfNull(stellarGirlCelesteModular, "Assets/Ida Faber/Stellar Girl Celeste/Prefabs/SK_Celeste_AllPartsTogether Variant.prefab");
+
+            PopulateMaterialsIfEmpty(ref trooperHeadMaterials,
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_HEAD_01.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_HEAD_02.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_HEAD_03.mat");
+            PopulateMaterialsIfEmpty(ref trooperHeadDirtyMaterials,
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_HEAD_01_Dirty.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_HEAD_02_Dirty.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_HEAD_03.mat");
+            PopulateMaterialsIfEmpty(ref trooperBodyMaterials,
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_BODY_01.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_BODY_02.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_BODY_03.mat");
+            PopulateMaterialsIfEmpty(ref trooperSuitMaterials,
+                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_01.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_02.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_03.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_04.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_01_Dirty.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/MAT_TROOPER_SUIT_05_Custom.mat");
+            PopulateMaterialsIfEmpty(ref trooperEyeMaterials,
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_07_Brown.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_06_Blue.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_14_Green.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_13_Gray.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_17_Yellow.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_15_Purple.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_16_Red.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_05_Arcane.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_08_Cosmic_01.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_09_Cosmic_02.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_10_Cosmic_03.mat",
+                "Assets/Ida Faber/Stellar Trooper/Materials/Base/MAT_TROOPER_EYES_01_Alternative.mat");
+
+            PopulateMaterialsIfEmpty(ref cyberHeadMaleMaterials,
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_M_01.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_M_03.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_M_06.mat");
+            PopulateMaterialsIfEmpty(ref cyberHeadFemaleMaterials,
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_09.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_16_02.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_17_01.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_19.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_HEAD_F_24.mat");
+            PopulateMaterialsIfEmpty(ref cyberClothesMaterials,
+                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_01.mat",
+                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_02.mat",
+                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_03.mat",
+                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_04.mat",
+                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_05.mat",
+                "Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_06_Custom.mat");
+            if (cyberClothesDirtyMaterial == null)
+                cyberClothesDirtyMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/IdaFaber/Materials/MAT_CYBER_SF_CLOTHES_01_Dirty.mat");
+            PopulateMaterialsIfEmpty(ref cyberEyeMaterials,
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_01.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_04.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_07.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_10.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_13.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_16.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_19.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_22.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_25.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_28.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_31.mat",
+                "Assets/IdaFaber/Materials/Base/MAT_EYES_34.mat");
+
+            PopulateMaterialsIfEmpty(ref astraBodyMaterials,
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_BODY.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_BODY_Emissive.mat");
+            PopulateMaterialsIfEmpty(ref astraCostumeMaterials,
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_White.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Black.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Violet.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_Green.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/MAT_STELLARGIRL_COSTUME_White.mat");
+            PopulateMaterialsIfEmpty(ref astraHairMaterials,
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Black.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Brown.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Beige.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Red_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Red_02.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Blonde_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Gray.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_White.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Purple.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_HAIR_Red_01.mat");
+            PopulateMaterialsIfEmpty(ref astraEyeMaterials,
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Green_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Gray.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Yellow_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Purple_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Red_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Arcane.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Cosmic_01.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Cosmic_02.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Cosmic_03.mat",
+                "Assets/Ida Faber/Stellar Girl Astra/Materials/Base/MAT_STELLARGIRL_EYES_Cosmic_04.mat");
+
+            PopulateMaterialsIfEmpty(ref celesteHeadMaterials,
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HEAD.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HEAD_02.mat");
+            PopulateMaterialsIfEmpty(ref celesteBodyMaterials,
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_BODY.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_BODY_02.mat");
+            PopulateMaterialsIfEmpty(ref celesteSuitMaterials,
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_White.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Black.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Red.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Green.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_SUIT_Violet.mat");
+            PopulateMaterialsIfEmpty(ref celesteClothMaterials,
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_White.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Black.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Red.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Green.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/MAT_CELESTE_CLOTH_Violet.mat");
+            PopulateMaterialsIfEmpty(ref celesteHairMaterials,
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Black.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Brown.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Beige.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Red_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Red_02.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Blonde_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Gray.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_White.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Purple.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_HAIR_Red_01.mat");
+            PopulateMaterialsIfEmpty(ref celesteEyeMaterials,
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Brown.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Blue.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Green_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Gray.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Yellow_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Purple_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Red_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Arcane.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Cosmic_01.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Cosmic_02.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Cosmic_03.mat",
+                "Assets/Ida Faber/Stellar Girl Celeste/Materials/Base/MAT_CELESTE_EYES_Alternative.mat");
 #endif
         }
 
 #if UNITY_EDITOR
+        private static void PopulateMaterialsIfEmpty(ref List<Material> target, params string[] paths)
+        {
+            if (target == null) target = new List<Material>();
+            if (target.Count > 0) return;
+            for (int i = 0; i < paths.Length; i++)
+            {
+                var mat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(paths[i]);
+                if (mat != null) target.Add(mat);
+            }
+        }
         private static GameObject LoadIfNull(GameObject current, string assetPath)
         {
             if (current != null) return current;

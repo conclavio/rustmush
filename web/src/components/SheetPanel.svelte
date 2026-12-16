@@ -375,6 +375,19 @@
         <span class="approval" data-kind={approvalKind(sheet.approval)}>{sheet.approval.state}</span>
       {/if}
       <span class="grow"></span>
+      {#if app.tacsim}
+        <button
+          type="button"
+          class="qlog-btn"
+          title="Customize 3D character avatar (synced to other players)"
+          onclick={() => {
+            app.tacsim.openModal("avatar");
+            app.switchScreen?.("scene");
+          }}
+        >
+          Customize Avatar
+        </button>
+      {/if}
       <button type="button" class="refresh" title="Refresh sheet" onclick={() => app.refreshSheet()}>
         ↻
       </button>

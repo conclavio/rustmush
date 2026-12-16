@@ -5,6 +5,7 @@
   // modal field distinctly.
 
   import type { GameApp } from "$lib/game.svelte";
+  import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import {
     GUIDED_TOUR_KEYS,
     evaluateQuestStowageReadiness,
@@ -1009,6 +1010,21 @@
     role="presentation"
     onclick={() => app.tacsim.closeModal()}
   >
+    {#if modal === "avatar"}
+      <div
+        role="presentation"
+        onclick={(ev) => ev.stopPropagation()}
+        onkeydown={(ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            app.tacsim.closeModal();
+          }
+        }}
+      >
+        <TacsimAvatarModal {app} onClose={() => app.tacsim.closeModal()} />
+      </div>
+    {:else}
     <div
       bind:this={modalEl}
       class="tac-modal"
@@ -6429,6 +6445,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   </div>
 {/if}
 

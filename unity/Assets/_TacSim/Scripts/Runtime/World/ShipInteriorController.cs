@@ -63,6 +63,7 @@ namespace TacSim.World
         private readonly Dictionary<string, List<string>> _gaugeLines = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         private readonly Dictionary<string, GameObject> _crewActors = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly Dictionary<string, CharacterVisualSpawner> _crewSpawners = new Dictionary<string, CharacterVisualSpawner>(StringComparer.Ordinal);
+        private readonly Dictionary<string, TacSimAvatarProfile> _remotePlayerAvatars = new Dictionary<string, TacSimAvatarProfile>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> _crewDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, Vector3> _crewTargetPositions = new Dictionary<string, Vector3>(StringComparer.Ordinal);
         private readonly Dictionary<string, WorldBillboard> _crewBillboards = new Dictionary<string, WorldBillboard>(StringComparer.Ordinal);
@@ -1727,7 +1728,10 @@ namespace TacSim.World
 
                 var spawner = actorGo.AddComponent<CharacterVisualSpawner>();
                 bool isMale = TacSimContentLoader.InferIsMale(item.Name, null);
-                spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale);
+                TacSimAvatarProfile remoteAvatar = null;
+                if (!isNpc && !string.IsNullOrEmpty(item.Id))
+                    _remotePlayerAvatars.TryGetValue(item.Id, out remoteAvatar);
+                spawner.BuildNpcVisual(Catalog, item.Name, isRemotePlayer: !isNpc, isMale: isMale, remoteAvatar: remoteAvatar);
 
                 var bbGo = new GameObject("Billboard");
                 bbGo.transform.SetParent(actorGo.transform, false);
@@ -1883,6 +1887,29 @@ namespace TacSim.World
         public void SetActorComposing(string actorId, string actorName, bool composing)
         {
             SetActorTransientBubble(actorId, actorName, composing, "...", 8.5f);
+        }
+
+        public void ApplyRemoteAvatar(string actorId, TacSimAvatarProfile profile)
+        {
+            if (string.IsNullOrWhiteSpace(actorId)) return;
+            if (profile != null)
+                _remotePlayerAvatars[actorId] = profile.Clone();
+            else
+                _remotePlayerAvatars.Remove(actorId);
+
+            if (_crewSpawners.TryGetValue(actorId, out var spawner) && spawner != null)
+            {
+                if (profile != null)
+                {
+                    spawner.BuildAvatarVisual(Catalog, profile);
+                }
+                else
+                {
+                    string displayName = _crewDisplayNames.TryGetValue(actorId, out var dn) ? dn : actorId;
+                    bool isMale = TacSimContentLoader.InferIsMale(displayName, null);
+                    spawner.BuildNpcVisual(Catalog, displayName, isRemotePlayer: true, isMale: isMale);
+                }
+            }
         }
 
         public void SetActorThinking(string actorId, string actorName, bool thinking)

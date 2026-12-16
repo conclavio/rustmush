@@ -244,6 +244,8 @@
       visibleActors: app.tacsim.visibleActors,
       actorSpeech: app.tacsim.actorSpeech,
       actorComposing: app.tacsim.actorComposing,
+      selfAvatar: app.tacsim.selfAvatar,
+      remoteAvatars: app.tacsim.remoteAvatars,
       roomMarkers: effectiveRoomMarkers,
       questRoomEntry: resolvedQuestStationTarget,
       questShipCompartment: resolvedQuestShipTarget,
@@ -1327,6 +1329,16 @@
       title="Open Cargo Hold & Inventory Manifest [I]"
     >
       Cargo [I]{#if liveStowage && (liveStowage.cargoLines?.length ?? 0) > 0}{" "}({liveStowage.cargoLines.length}){/if}
+    </button>
+
+    <button
+      type="button"
+      class="btn3d"
+      class:on={app.tacsim.activeModal === "avatar"}
+      onclick={() => app.tacsim.openModal("avatar")}
+      title="Customize 3D character avatar (synced to other players)"
+    >
+      Avatar
     </button>
 
     {#if showBridgeHoloZoomToggle}

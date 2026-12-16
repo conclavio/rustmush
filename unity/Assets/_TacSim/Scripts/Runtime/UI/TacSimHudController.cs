@@ -2600,7 +2600,7 @@ namespace TacSim.UI
             string savedAcct = Application.isPlaying ? PlayerPrefs.GetString(PrefLastAccount, "nick") : "nick";
             string savedChar = Application.isPlaying ? PlayerPrefs.GetString(PrefLastCharacter, string.Empty) : string.Empty;
             int savedAvatarInt = Application.isPlaying ? PlayerPrefs.GetInt(PrefLastAvatar, (int)PlayerAvatarPreset.StellarTrooperFemale) : (int)PlayerAvatarPreset.StellarTrooperFemale;
-            PlayerAvatarPreset initialAvatar = (savedAvatarInt >= 0 && savedAvatarInt < 4)
+            PlayerAvatarPreset initialAvatar = (savedAvatarInt >= 0 && savedAvatarInt <= (int)PlayerAvatarPreset.StellarGirlCeleste)
                 ? (PlayerAvatarPreset)savedAvatarInt
                 : PlayerAvatarPreset.StellarTrooperFemale;
 
@@ -2622,16 +2622,21 @@ namespace TacSim.UI
             _charNameInput = CreateInputField(_credentialsGroup.transform, "Character Name (optional for Login; required for Register)", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(28f, -194f), new Vector2(-28f, -154f));
             _charNameInput.text = savedChar;
 
-            var avHdr = CreateText(_credentialsGroup.transform, "SELECT 3RD-PERSON PLAYER AVATAR (IDA FABER RIGS)", 14, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
-            SetRect(avHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(28f, -230f), new Vector2(-28f, -204f));
+            var avHdr = CreateText(_credentialsGroup.transform, "SELECT 3RD-PERSON PLAYER AVATAR (CUSTOMIZE FULL LOOK IN [C] SHEET)", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.86f, 0.96f));
+            SetRect(avHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(28f, -228f), new Vector2(-28f, -204f));
 
-            string[] avNames = { "Trooper (M)", "Trooper (F)", "Street Fighter (M)", "Street Fighter (F)" };
-            for (int i = 0; i < 4; i++)
+            string[] avNames = { "Trooper (M)", "Trooper (F)", "Street Fighter (M)", "Street Fighter (F)", "Astra", "Celeste" };
+            var avRow = CreatePanel(_credentialsGroup.transform, "LoginAvatarRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(28f, -278f), new Vector2(-28f, -234f), Color.clear);
+            var avHlg = avRow.AddComponent<HorizontalLayoutGroup>();
+            avHlg.spacing = 6f;
+            avHlg.childControlWidth = true;
+            avHlg.childControlHeight = true;
+            avHlg.childForceExpandWidth = true;
+            for (int i = 0; i < avNames.Length; i++)
             {
                 int captured = i;
-                float xMin = 28f + i * 162f;
-                var btn = CreateButton(_credentialsGroup.transform, avNames[i], new Color(0.14f, 0.25f, 0.36f), () => SelectAvatar((PlayerAvatarPreset)captured));
-                SetRect(btn.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(xMin, -278f), new Vector2(xMin + 154f, -236f));
+                var btn = CreateButton(avRow.transform, avNames[i], new Color(0.14f, 0.25f, 0.36f), () => SelectAvatar((PlayerAvatarPreset)captured));
+                ConfigureTopStripButtonLabel(btn);
                 _avatarButtons.Add(btn.GetComponent<Image>());
             }
             SelectAvatar(initialAvatar);

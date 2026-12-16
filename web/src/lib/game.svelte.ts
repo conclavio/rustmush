@@ -116,6 +116,7 @@ import { WsClient, type EnvelopeOf, type WebSocketLike } from "./ws";
 import { parseResolutionOutcome } from "./view";
 import { TacsimPortStore } from "./stores/tacsim.svelte";
 import { tacsimAudio } from "./tacsim/audio";
+import { AVATAR_FEED } from "./tacsim/avatar";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
   GUIDED_TOUR_KEYS,
@@ -193,7 +194,8 @@ type PendingReq =
   | { kind: "mind.holdings"; gen: number }
   | { kind: "port.trade" }
   | { kind: "tacsim.content" }
-  | { kind: "tacsim.quests" };
+  | { kind: "tacsim.quests" }
+  | { kind: "tacsim.avatar" };
 
 const HELP_LINES = [
   "Client commands (handled locally, never sent to the game):",
@@ -291,6 +293,9 @@ export function hydrationQueries(
   if (session.hasPanel(QUESTS_FEED)) {
     out.push({ pending: { kind: "tacsim.quests" }, q: { t: "panel_subscribe", d: { feed: QUESTS_FEED } } });
   }
+  if (session.hasPanel(AVATAR_FEED)) {
+    out.push({ pending: { kind: "tacsim.avatar" }, q: { t: "panel_subscribe", d: { feed: AVATAR_FEED } } });
+  }
   return out;
 }
 
@@ -357,7 +362,14 @@ export class GameApp {
     hasPanel: (feed) => this.session.hasPanel(feed),
     subscribePanel: (feed, params) =>
       this.#req(
-        { kind: feed === PORT_TRADE_FEED ? "port.trade" : "tacsim.content" },
+        {
+          kind:
+            feed === PORT_TRADE_FEED
+              ? "port.trade"
+              : feed === AVATAR_FEED
+                ? "tacsim.avatar"
+                : "tacsim.content",
+        },
         {
           t: "panel_subscribe",
           d: params ? { feed, params: params as never } : { feed },
@@ -1049,6 +1061,9 @@ export class GameApp {
     if (this.session.hasPanel(QUESTS_FEED)) {
       this.refreshQuests();
     }
+    if (this.session.hasPanel(AVATAR_FEED)) {
+      this.tacsim.refreshAvatars();
+    }
   }
 
   #routeReply(event: OutputEvent, pending: PendingReq | null, ts: number): void {
@@ -1168,7 +1183,8 @@ export class GameApp {
         if (
           pending?.kind === "port.trade" ||
           pending?.kind === "tacsim.content" ||
-          pending?.kind === "tacsim.quests"
+          pending?.kind === "tacsim.quests" ||
+          pending?.kind === "tacsim.avatar"
         ) {
           return;
         }
@@ -1383,6 +1399,8 @@ export class GameApp {
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
       }
+    } else if (d.feed === AVATAR_FEED) {
+      this.tacsim.observeAvatarPanel(d.data);
     } else if (isViewFeed(d.feed)) {
       // A `<name>.view` generic view (I9): hold it and make sure a screen
       // exists for it — a module ships a view and gets a screen with no
