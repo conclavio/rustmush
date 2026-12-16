@@ -25,6 +25,11 @@ import {
 } from "../stores/tacsim.svelte";
 import type { WebSocketLike } from "../ws";
 import {
+  isBackgroundUiQuery,
+  sanitizeChatOfferProse,
+  shouldAlwaysShowSysInScrollback,
+} from "./chatOffers";
+import {
   atlasToWorldPos,
   buildFallbackFreeport,
   classifyStationDesk,
@@ -5131,11 +5136,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+license/buy go");
     expect(sent).toContain("+tv/lease go");
 
-    // 2. Vehicle Bay modal also surfaces 1-click Buy Mining License (+license/buy go)
+    // 2. Vehicle Bay modal also surfaces 1-click Buy Mining License
     sent.length = 0;
     app.tacsim.openModal("rig");
     await tick();
-    const bayLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
+    const bayLic = screen.getByRole("button", { name: /^Buy Mining License$/i });
     await fireEvent.click(bayLic);
     expect(sent).toContain("+license/buy go");
     deck.unmount();
@@ -9374,5 +9379,34 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(hint).toContain("200.00cr bid");
     expect(hint).toContain("+100cr/u");
     expect(hint).toContain("daily");
+  });
+
+  it("Wave A: classifies silent background UI queries and strips raw HMAC tokens from NPC chat prose", () => {
+    expect(isBackgroundUiQuery("+works")).toBe(true);
+    expect(isBackgroundUiQuery("+market/jobs haul")).toBe(true);
+    expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(true);
+    expect(isBackgroundUiQuery("+ship/orders")).toBe(true);
+    expect(isBackgroundUiQuery("+debts")).toBe(true);
+    expect(isBackgroundUiQuery("+works/buy 1")).toBe(false);
+    expect(isBackgroundUiQuery("+debts/pay 1")).toBe(false);
+    expect(isBackgroundUiQuery("+ship/undock stickney")).toBe(false);
+    expect(isBackgroundUiQuery("say hello")).toBe(false);
+
+    expect(shouldAlwaysShowSysInScrollback("Clearance granted. Salt Moth is under way.")).toBe(true);
+    expect(shouldAlwaysShowSysInScrollback("Refused: insufficient balance.")).toBe(true);
+    expect(shouldAlwaysShowSysInScrollback("Works orders (0 open).")).toBe(false);
+
+    const rawPassage =
+      "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
+      "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99\n" +
+      "(Or simply type: +passage/accept #801) Then invite me aboard before you file departure clearance.";
+    const cleaned = sanitizeChatOfferProse(rawPassage);
+    expect(cleaned).toContain("300.00cr for passage to ceres");
+    expect(cleaned).toContain("Accept Passage button");
+    expect(cleaned).not.toContain("6d7bbfd72b731839da1fbc99");
+    expect(cleaned).not.toContain("+passage/accept");
+
+    // Regular conversation passes through unchanged
+    expect(sanitizeChatOfferProse("Safe travels, captain.")).toBe("Safe travels, captain.");
   });
 });

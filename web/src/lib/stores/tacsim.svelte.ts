@@ -9,6 +9,7 @@ import { tacsimAudio } from "../tacsim/audio";
 import {
   consumeChatOfferKey,
   foldChatOffersFromLine,
+  sanitizeChatOfferProse,
   type ChatOfferAction,
 } from "../tacsim/chatOffers";
 import { foldMarketHistoryLine, isValidHullDbref } from "../tacsim/economy";
@@ -80,6 +81,8 @@ export interface TacsimTransportHooks {
   hasPanel: (feed: string) => boolean;
   subscribePanel: (feed: string, params?: Record<string, unknown>) => boolean;
   sendCommand: (line: string) => void;
+  /** Optional silent read-only UI query path (skips echoing raw CLI commands to scrollback). */
+  sendSilentQuery?: (line: string) => void;
   selfCharacterId: () => string | null;
   /** Optional session/server/character scope key to partition pack caches across switches. */
   sessionScopeKey?: () => string | null;
@@ -466,8 +469,9 @@ export class TacsimPortStore {
 
   observeNarrative(ev: { kind: NarrativeKind; actor?: ObjRef | null; text: RichText | string }): void {
     const plain = typeof ev.text === "string" ? ev.text : plainText(ev.text);
+    const displayPlain = sanitizeChatOfferProse(plain);
     const now = Date.now();
-    if (ev.actor && plain.trim().length > 0) {
+    if (ev.actor && displayPlain.trim().length > 0) {
       const next: Record<string, { text: string; expiresAt: number }> = {};
       const setOwn = (key: string, value: { text: string; expiresAt: number }): void => {
         Object.defineProperty(next, key, {
@@ -481,14 +485,14 @@ export class TacsimPortStore {
         if (v.expiresAt > now) setOwn(k, v);
       }
       const exp = now + 8_500;
-      const entry = { text: plain.trim(), expiresAt: exp };
+      const entry = { text: displayPlain.trim(), expiresAt: exp };
       setOwn(ev.actor.id, entry);
       setOwn(ev.actor.name.toLowerCase(), entry);
       this.actorSpeech = next;
     }
-    if (this.activeModal !== null && plain.trim().length > 0) {
+    if (this.activeModal !== null && displayPlain.trim().length > 0) {
       const who = ev.actor?.name ? `${ev.actor.name}: ` : "";
-      this.#pushModalLine(`${who}${plain.trim()}`);
+      this.#pushModalLine(`${who}${displayPlain.trim()}`);
     }
     if (plain.trim().length > 0) {
       const nextOffers = foldChatOffersFromLine(
@@ -867,7 +871,7 @@ export class TacsimPortStore {
     } else if (kind === "trade" || kind === "inventory" || kind === "sailing" || kind === "sim") {
       this.requestPortTrade();
       if (kind === "sailing") {
-        this.#hooks.sendCommand("+ship/orders");
+        (this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand)("+ship/orders");
       }
     }
   }

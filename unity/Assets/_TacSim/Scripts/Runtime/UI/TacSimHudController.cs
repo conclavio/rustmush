@@ -66,6 +66,7 @@ namespace TacSim.UI
 
         public event Action<string, string, string, string, bool, PlayerAvatarPreset> OnAuthSubmitted;
         public event Action<MushAuthSession, MushCharacterSlot, PlayerAvatarPreset> OnCharacterSelected;
+        public bool IsSubmittingTypedChat { get; private set; }
         public event Action<string> OnCommandSubmitted;
         public event Action<bool> OnComposingChanged;
         public event Action OnRefreshTradeRequested;
@@ -2272,7 +2273,7 @@ namespace TacSim.UI
             var r1Hlg = row1.AddComponent<HorizontalLayoutGroup>();
             r1Hlg.spacing = 8f; r1Hlg.childControlWidth = true; r1Hlg.childControlHeight = true; r1Hlg.childForceExpandWidth = true;
 
-            CreateButton(row1.transform, "Dry-Run +ship/plan", new Color(0.14f, 0.42f, 0.54f), () =>
+            CreateButton(row1.transform, "Preview Route", new Color(0.14f, 0.42f, 0.54f), () =>
                 InvokeSailingCorridorCommand("+ship/plan"));
             _sailingUndockBtn = CreateButton(row1.transform, "Clear & Undock", new Color(0.14f, 0.54f, 0.34f), () =>
                 InvokeSailingCorridorCommand("+ship/undock"));
@@ -2303,7 +2304,7 @@ namespace TacSim.UI
                 OnCommandSubmitted?.Invoke("+ship/order sell structural_alloys all"));
             CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
                 InvokeSailingCorridorCommand("+ship/order depart"));
-            CreateButton(row2.transform, "View +ship/orders", new Color(0.16f, 0.32f, 0.44f), () =>
+            CreateButton(row2.transform, "Standing Orders", new Color(0.16f, 0.32f, 0.44f), () =>
                 OnCommandSubmitted?.Invoke("+ship/orders"));
             CreateButton(row2.transform, "Clear Queue", new Color(0.44f, 0.18f, 0.20f), () =>
                 OnCommandSubmitted?.Invoke("+ship/order clear"));
@@ -2312,7 +2313,7 @@ namespace TacSim.UI
             _sailingOutputViewportRect = sailViewport.GetComponent<RectTransform>();
             sailViewport.AddComponent<RectMask2D>();
             var sailScroll = sailViewport.AddComponent<ScrollRect>();
-            _sailingPlanOutputText = CreateText(sailViewport.transform, "Select a corridor destination above to dry-run burn/stores (+ship/plan) or queue automated captain's orders (+ship/order).", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
+            _sailingPlanOutputText = CreateText(sailViewport.transform, "Select a corridor destination above to preview burn & stores or queue captain's standing orders.", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _sailingPlanOutputText.supportRichText = true;
             _sailingPlanOutputText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _sailingPlanOutputText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -4019,7 +4020,15 @@ namespace TacSim.UI
             RecordCommandHistory(line);
             _chatInput.text = string.Empty;
             SetComposingState(false);
-            OnCommandSubmitted?.Invoke(line);
+            IsSubmittingTypedChat = true;
+            try
+            {
+                OnCommandSubmitted?.Invoke(line);
+            }
+            finally
+            {
+                IsSubmittingTypedChat = false;
+            }
         }
 
         public List<string> GetRecentCommsLogLines(int maxCount = 25)
@@ -5116,7 +5125,7 @@ namespace TacSim.UI
                     AddQuickBtn("Simulator Annexe", () => OnCommandSubmitted?.Invoke("simulator"));
                     AddQuickBtn("Tutorial East", () => OnCommandSubmitted?.Invoke("east"));
                     AddQuickBtn("OOC Lounge", () => OnCommandSubmitted?.Invoke("south"));
-                    AddQuickBtn("Return IC (+ic)", () => OnCommandSubmitted?.Invoke("+ic"));
+                    AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
                     break;
                 case "room.simulator_lobby":
                     AddQuickBtn("Simulator Console", () => Overlays?.ShowArenaLobbyModal(true));
@@ -5125,7 +5134,7 @@ namespace TacSim.UI
                     AddQuickBtn("Sim Status", () => OnCommandSubmitted?.Invoke("sim status"));
                     AddQuickBtn("Match History", () => OnCommandSubmitted?.Invoke("sim history"));
                     AddQuickBtn("Start Match", () => OnCommandSubmitted?.Invoke("sim start"));
-                    AddQuickBtn("Return IC (+ic)", () => OnCommandSubmitted?.Invoke("+ic"));
+                    AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
                     break;
                 case "room.sim_red":
                 case "room.sim_blue":
@@ -5134,11 +5143,11 @@ namespace TacSim.UI
                     AddQuickBtn("Sim Status", () => OnCommandSubmitted?.Invoke("sim status"));
                     AddQuickBtn("Match History", () => OnCommandSubmitted?.Invoke("sim history"));
                     AddQuickBtn("Back to Lobby", () => OnCommandSubmitted?.Invoke("lobby"));
-                    AddQuickBtn("Return IC (+ic)", () => OnCommandSubmitted?.Invoke("+ic"));
+                    AddQuickBtn("Return to Station", () => OnCommandSubmitted?.Invoke("+ic"));
                     break;
                 case "room.p11_service":
-                    AddQuickBtn("Shipyard (+yard)", () => OnCommandSubmitted?.Invoke("+yard"));
-                    AddQuickBtn("Bay Status (+bay ship)", () => OnCommandSubmitted?.Invoke("+bay ship"));
+                    AddQuickBtn("Shipyard", () => OnCommandSubmitted?.Invoke("+yard"));
+                    AddQuickBtn("Shipyard Bay", () => OnCommandSubmitted?.Invoke("+bay ship"));
                     AddQuickBtn(questWantsTrade ? "[Q] Visual Trade Board" : "Visual Trade Board", () => OnCommandSubmitted?.Invoke("ui:open_exchange"), questWantsTrade);
                     AddQuickBtn("Ship Status", () => OnCommandSubmitted?.Invoke("+ship"));
                     break;
@@ -5267,39 +5276,39 @@ namespace TacSim.UI
                     if (needsRigRecoveryNow)
                     {
                         AddQuickBtn("[!] Recover Rig 1", () => OnCommandSubmitted?.Invoke("+tv/1 recover go"), tone: QuickActionTone.Recover);
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                     }
                     else if (originRestockBlockedNow)
                     {
                         AddQuickBtn("[!] Step Ashore (Restock)", () => OnCommandSubmitted?.Invoke("+ship/leave"), isQuestHighlight: true, tone: QuickActionTone.Warn);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
                     }
                     else if (stepAshoreReasonNow != DockedStepAshoreReason.None)
                     {
                         AddDockedStepAshoreQuickBtn(stepAshoreReasonNow);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                     }
                     else if (oreHoldReadyNow)
                     {
                         AddQuickBtn("[Q] Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"), tone: QuickActionTone.Ready);
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
                     }
                     else if (dockedStationBeforeSurfaceNow)
                     {
                         AddQuickBtn("[Q] Plan: Freeport Commons", () => OnCommandSubmitted?.Invoke("+ship/plan commons"), isQuestHighlight: true, tone: QuickActionTone.Ready);
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"));
                     }
                     else
                     {
                         AddQuickBtn(questWantsMining ? "[Q] Launch Rig 1" : "Launch Rig 1", () => OnCommandSubmitted?.Invoke("surface:launch"), questWantsMining);
-                        AddQuickBtn("Rig Status (+tv)", () => OnCommandSubmitted?.Invoke("+tv"));
+                        AddQuickBtn("Rig Status", () => OnCommandSubmitted?.Invoke("+tv"));
                         AddQuickBtn("Back to Hold", () => OnCommandSubmitted?.Invoke("+tv/bay out"));
                     }
                     break;
@@ -5319,7 +5328,7 @@ namespace TacSim.UI
                     bool bridgeFlightQ = !needsRigRecoveryNow && !originRestockBlockedNow && stepAshoreReasonNow == DockedStepAshoreReason.None && (questWantsSailing || questWantsMining);
                     AddQuickBtn(bridgeFlightQ ? "[Q] Take Helm" : "Take Helm", () => OnCommandSubmitted?.Invoke("seat:helm"), bridgeFlightQ);
                     AddQuickBtn((bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None)) ? "[Q] Sailing & Route Plan" : "Sailing & Route Plan", () => OnCommandSubmitted?.Invoke("ui:open_sailing"), bridgeFlightQ || (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None), (oreHoldReadyNow && stepAshoreReasonNow == DockedStepAshoreReason.None) ? QuickActionTone.Ready : QuickActionTone.Default);
-                    AddQuickBtn("Dry-Run +ship/plan", () => OnCommandSubmitted?.Invoke("+ship/plan"));
+                    AddQuickBtn("Preview Route", () => OnCommandSubmitted?.Invoke("+ship/plan"));
                     var bridgeSimCareer = Overlays?.BoundArena != null
                         ? TacSimMissionOverlays.ComputeShipSimCareerSummary(Overlays.BoundArena.TournamentDrills)
                         : null;

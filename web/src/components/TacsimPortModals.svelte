@@ -80,7 +80,19 @@
     type TournamentBoardScope,
   } from "$lib/tacsim/trade";
 
-  let { app, onCmd }: { app: GameApp; onCmd: (cmd: string) => void } = $props();
+  let {
+    app,
+    onCmd,
+    onSilentCmd,
+  }: {
+    app: GameApp;
+    onCmd: (cmd: string) => void;
+    onSilentCmd?: (cmd: string) => void;
+  } = $props();
+
+  function runQuery(cmd: string): void {
+    (onSilentCmd ?? onCmd)(cmd);
+  }
 
   type TradeSubView = "book" | "history" | "jobs" | "industry";
 
@@ -933,7 +945,7 @@
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                onCmd(formatMarketHistoryCommand(historyGood));
+                runQuery(formatMarketHistoryCommand(historyGood));
               }}
             >
               24-Week History
@@ -945,7 +957,7 @@
               onclick={() => {
                 app.tacsim.activeModal = "trade";
                 tradeSubView = "jobs";
-                onCmd("+market/jobs");
+                runQuery("+market/jobs");
               }}
             >
               Jobs & Crew
@@ -957,7 +969,7 @@
               onclick={() => {
                 app.tacsim.activeModal = "trade";
                 tradeSubView = "industry";
-                onCmd("+works");
+                runQuery("+works");
               }}
             >
               Works & Yard
@@ -968,7 +980,7 @@
               class:active={modal === "sailing"}
               onclick={() => {
                 app.tacsim.activeModal = "sailing";
-                onCmd("+ship/orders");
+                runQuery("+ship/orders");
               }}
             >
               Sailing Plan & Route
@@ -1409,11 +1421,11 @@
               </button>
             {/each}
             <div class="book-acct-btns">
-              <button type="button" class="ghost sm" onclick={() => onCmd("+market/mine")}>My Listings</button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+market/orders")}>Open Quotes</button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+locker")}>Check Locker</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>My Listings</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+market/orders")}>Open Quotes</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+locker")}>Check Locker</button>
               <button type="button" class="ghost sm" onclick={() => onCmd("+locker/open")}>Open Locker</button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+debts")}>Arrears & Debts</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+debts")}>Arrears & Debts</button>
             </div>
           </div>
 
@@ -1748,7 +1760,7 @@
                   class:quest-match={isQuestGood}
                   onclick={() => {
                     historyGood = g.code;
-                    onCmd(formatMarketHistoryCommand(g.code));
+                    runQuery(formatMarketHistoryCommand(g.code));
                   }}
                 >
                   {isQuestGood ? `[Q] ${g.label}` : g.label}
@@ -1760,19 +1772,19 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => onCmd(formatMarketHistoryCommand(historyGood))}
+                onclick={() => runQuery(formatMarketHistoryCommand(historyGood))}
               >
-                Load 24-Week Trend ({formatMarketHistoryCommand(historyGood)})
+                Load 24-Week Trend
               </button>
               <button
                 type="button"
                 class="ghost"
-                onclick={() => onCmd(formatMarketDepthCommand(historyGood))}
+                onclick={() => runQuery(formatMarketDepthCommand(historyGood))}
               >
-                Public Depth ({formatMarketDepthCommand(historyGood)})
+                Public Depth
               </button>
-              <button type="button" class="ghost" onclick={() => onCmd("+debts")}>
-                Check Debts (+debts)
+              <button type="button" class="ghost" onclick={() => runQuery("+debts")}>
+                Check Debts
               </button>
               <input
                 type="text"
@@ -1934,20 +1946,20 @@
                     class="qbtn-gold"
                     onclick={() => {
                       activeJobFilter = "haul";
-                      onCmd("+market/jobs haul");
+                      runQuery("+market/jobs haul");
                     }}
                   >
-                    Haulage (+market/jobs haul)
+                    Haulage Contracts
                   </button>
                   <button
                     type="button"
                     class="ghost sm"
                     onclick={() => {
                       activeJobFilter = "survey";
-                      onCmd("+market/jobs survey");
+                      runQuery("+market/jobs survey");
                     }}
                   >
-                    Surveys (+market/jobs survey)
+                    Survey Commissions
                   </button>
                 </div>
               </div>
@@ -1963,17 +1975,17 @@
                   class:quest-match={isQuestFilter}
                   onclick={() => {
                     activeJobFilter = jf.id;
-                    onCmd(jf.cmd);
+                    runQuery(jf.cmd);
                   }}
                 >
                   {isQuestFilter ? `[Q] ${jf.label}` : jf.label}
                 </button>
               {/each}
-              <button type="button" class="ghost sm" onclick={() => onCmd("+sortie/crew")}>
-                Crew Terms (+sortie/crew)
+              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/crew")}>
+                Crew Terms
               </button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+sortie/contract")}>
-                My Crew (+sortie/contract)
+              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/contract")}>
+                My Crew
               </button>
             </div>
 
@@ -2034,11 +2046,11 @@
                   </button>
                 </div>
                 <div class="act-row">
-                  <button type="button" class="ghost sm" onclick={() => onCmd("+haul")}>My Hauls (+haul)</button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd("+escort")}>My Escorts (+escort)</button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd("+survey")}>Surveys (+survey)</button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd("+salvage/jobs")}>Retrieval (+salvage/jobs)</button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd("+passage")}>Passage (+passage)</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+haul")}>My Hauls</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>My Escorts</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrieval</button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
                 </div>
               </section>
 
@@ -2080,13 +2092,13 @@
                     class="sellbtn"
                     disabled={escortPostLine === null}
                     title={escortPostLine === null
-                      ? "No hull at your helm to escort (requires #<dbref>)."
-                      : escortPostLine}
+                      ? "No active ship docked here — board or refresh vessel status first."
+                      : "Post a convoy escort contract for your ship"}
                     onclick={() => {
                       if (escortPostLine !== null) onCmd(escortPostLine);
                     }}
                   >
-                    Post Escort ({escortHullRef ?? "no hull"} → {app.tacsim.selectedDestination})
+                    Post Escort ({activeCharterHullName || escortHullRef || "no ship"} → {app.tacsim.selectedDestination})
                   </button>
                 </div>
               </section>
@@ -2223,31 +2235,31 @@
               </div>
             {/if}
             <div class="act-row">
-              <button type="button" class="ghost sm" onclick={() => onCmd("+works")}>Works Status (+works)</button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+yard")}>Shipyard Status (+yard)</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+works")}>Works Status</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+yard")}>Shipyard Status</button>
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => onCmd(`+bay ${bayHullTarget}`)}
+                onclick={() => runQuery(`+bay ${bayHullTarget}`)}
               >
-                Bay & Magazines (+bay)
+                Bay &amp; Magazines
               </button>
               <button
                 type="button"
                 class="ghost sm"
                 onclick={() => onCmd(`+bay/order ${bayHullTarget}=rearm`)}
               >
-                Rearm Magazines (+bay/order =rearm)
+                Rearm Magazines
               </button>
               <button
                 type="button"
                 class="ghost sm"
                 onclick={() => onCmd(`+bay/order ${bayHullTarget}=all`)}
               >
-                Full Repair (+bay/order =all)
+                Full Repair
               </button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("+core")}>Core Shop (+core)</button>
-              <button type="button" class="ghost sm" onclick={() => onCmd("@facility/list")}>Facilities (@facility/list)</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("+core")}>Core Shop</button>
+              <button type="button" class="ghost sm" onclick={() => runQuery("@facility/list")}>Facilities</button>
             </div>
 
             <div class="act-row">
@@ -2264,28 +2276,28 @@
                 class="buybtn"
                 onclick={() => onCmd(`+works/buy ${workOrderIdDraft.trim() || "1"}`)}
               >
-                Buy Works Bill (+works/buy)
+                Pay Works Bill
               </button>
               <button
                 type="button"
                 class="sellbtn"
                 onclick={() => onCmd(`+works/collect ${workOrderIdDraft.trim() || "1"}`)}
               >
-                Collect Works (+works/collect)
+                Collect Works
               </button>
               <button
                 type="button"
                 class="buybtn"
                 onclick={() => onCmd(`+yard/buy ${workOrderIdDraft.trim() || "1"}`)}
               >
-                Buy Yard Bill (+yard/buy)
+                Pay Yard Bill
               </button>
               <button
                 type="button"
                 class="sellbtn"
                 onclick={() => onCmd(`+yard/collect ${workOrderIdDraft.trim() || "1"}`)}
               >
-                Commission Hull (+yard/collect)
+                Commission Hull
               </button>
             </div>
 
@@ -4119,16 +4131,16 @@
         </p>
         <div class="act-row">
           <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
-            Launch Rig 1 (+tv/1 launch go)
+            Launch Rig 1
           </button>
           <button type="button" class="ghost" onclick={() => onCmd("+license/buy go")}>
-            Buy Mining License (+license/buy go)
+            Buy Mining License
           </button>
           <button type="button" class="ghost" onclick={() => onCmd("+tv/lease go")}>
-            Lease Rig (+tv/lease go)
+            Lease Surface Rig
           </button>
           <button type="button" class="ghost" onclick={() => onCmd("+tv/bay out")}>
-            Return to Hold (+tv/bay out)
+            Return to Hold
           </button>
         </div>
 

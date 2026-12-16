@@ -54,6 +54,11 @@ import { OBSERVER_FEED, REPLAY_FEED, decodeReplayGrid } from "./replay";
 import type { PixelModule } from "./pixel/wasm";
 
 import { exitCommand, exitKeys, type NavIntent } from "./keys";
+import {
+  isBackgroundUiQuery,
+  sanitizeChatOfferProse,
+  shouldAlwaysShowSysInScrollback,
+} from "./tacsim/chatOffers";
 import { paletteEntries, type PaletteEntry, type PaletteQuestAction } from "./palette";
 import {
   CORRIDOR_DESTINATIONS,
@@ -359,8 +364,10 @@ export class GameApp {
         },
       ),
     sendCommand: (line) => this.submit(line),
+    sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
   });
+  #silentUiQueryUntilMs = 0;
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
   quests = new QuestsStore();
 
@@ -680,28 +687,44 @@ export class GameApp {
       this.tacsim.observeComposing(env.d);
     });
     c.on("narrative", (env) => {
+      // Capture 1-click offers on the raw payload first, then strip raw HMAC tokens from prose.
+      this.tacsim.observeNarrative(env.d);
+      const actor = env.d.actor ?? null;
+      const rawPlain = plainText(env.d.text);
+      const cleanPlain = sanitizeChatOfferProse(rawPlain);
+      const displayText: RichText =
+        cleanPlain !== rawPlain ? [{ text: cleanPlain }] : env.d.text;
       // Speech and action group under a speaker header (I5); emits, OOC
       // and the one-line roll narration stand alone.
-      const actor = env.d.actor ?? null;
       const roll = env.d.kind === "emit" && isRollNarration(env.d.text);
       const groupable = actor !== null && groupsBySpeaker(env.d.kind);
       this.scrollback.push(
         narrativeClasses(env.d.kind, roll),
-        [narrativeLine(env.d.kind, actor, env.d.text)],
+        [narrativeLine(env.d.kind, actor, displayText)],
         env.ts,
         {
           speaker: actor ? { id: actor.id, name: actor.name } : null,
-          body: groupable ? [narrativeBody(env.d.kind, env.d.text)] : null,
+          body: groupable ? [narrativeBody(env.d.kind, displayText)] : null,
           groupable,
           seq: env.seq,
         },
       );
-      this.tacsim.observeNarrative(env.d);
     });
     c.on("sys", (env) => {
-      this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
       const plain = plainText(env.d);
       this.tacsim.observeSys(plain);
+      const suppressScrollback =
+        this.tacsim.activeModal !== null &&
+        Date.now() < this.#silentUiQueryUntilMs &&
+        !shouldAlwaysShowSysInScrollback(plain);
+      if (!suppressScrollback) {
+        const cleanPlain = sanitizeChatOfferProse(plain);
+        if (cleanPlain !== plain) {
+          this.scrollback.pushText("ev-sys ev-demoted", cleanPlain, env.ts);
+        } else {
+          this.scrollback.push("ev-sys ev-demoted", [renderRich(env.d)], env.ts);
+        }
+      }
       // …and, while seated, the cockpit's notices ring too (16b cut B.1): a
       // pilot kept on screen 0 reads `Locking BA.` or a usage line there,
       // where the scrollback is not mounted. Every `Sys` line but one kind —
@@ -2952,12 +2975,27 @@ export class GameApp {
     }
   }
 
+  /** Submit a read-only background UI hydration query without echoing CLI spam to scrollback. */
+  submitUiQuery(line: string): void {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) return;
+    if (!isBackgroundUiQuery(trimmed)) {
+      this.submit(trimmed);
+      return;
+    }
+    this.#silentUiQueryUntilMs = Date.now() + 2_000;
+    if (!this.client.sendLine(trimmed)) {
+      this.#localNotice("Not connected — command dropped.");
+    }
+  }
+
   /** Submit a line from the main input. Handles client-local /commands. */
   submit(line: string): void {
     const trimmed = line.trim();
     if (trimmed.length === 0) {
       return;
     }
+    this.#silentUiQueryUntilMs = 0;
     if (trimmed.startsWith("/")) {
       this.#localCommand(trimmed);
       return;

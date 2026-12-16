@@ -264,3 +264,120 @@ export function consumeChatOfferKey(
   }
   return current.filter((o) => o.key !== key);
 }
+
+const PASSAGE_TOKEN_LINE_RE = /^\s*\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{12,64}\s*$/i;
+const PASSAGE_SHORT_HINT_RE = /\(Or simply type:\s*\+passage\/accept\s+#\d+\)\s*/gi;
+const QUEST_TOKEN_LINE_RE = /^\s*\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}\s*$/i;
+const INLINE_PASSAGE_TOKEN_RE = /\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{12,64}/gi;
+const INLINE_QUEST_TOKEN_RE = /\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}/gi;
+
+const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
+  "+market/jobs",
+  "+market/history",
+  "+market/depth",
+  "+market/mine",
+  "+market/orders",
+  "+market/list",
+  "+works",
+  "+yard",
+  "+core",
+  "+bay",
+  "+debts",
+  "+ship/orders",
+  "+ship/hold",
+  "+credit",
+  "+salvage/jobs",
+  "+sortie/crew",
+  "+sortie/contract",
+  "+locker",
+  "@facility/list",
+]);
+
+const SILENT_BARE_ONLY_VERBS = new Set(["+haul", "+escort", "+survey", "+passage"]);
+
+/**
+ * Wave A (P1): Classifies read-only UI hydration queries so modal tab switches do not spam
+ * raw `> +works` echoes and ASCII tables into the player's RP scrollback.
+ */
+export function isBackgroundUiQuery(cmd: string): boolean {
+  const trimmed = (cmd ?? "").trim();
+  if (!trimmed) return false;
+  const sp = trimmed.indexOf(" ");
+  const verb = (sp > 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
+  const rest = sp > 0 ? trimmed.slice(sp + 1).trim() : "";
+  if (SILENT_EXACT_OR_PREFIX_VERBS.has(verb)) return true;
+  if (SILENT_BARE_ONLY_VERBS.has(verb)) return rest.length === 0;
+  return false;
+}
+
+/**
+ * Urgent errors, refusals, departures, arrivals, or combat events that should always
+ * appear in the main scrollback even during a silent UI query window.
+ */
+export function shouldAlwaysShowSysInScrollback(plainLine: string): boolean {
+  if (!plainLine || !plainLine.trim()) return false;
+  return /\b(?:refused|cannot|error|clearance granted|berth clamps|docked at|settled on the pad|fired|launched torpedo)\b/i.test(
+    plainLine,
+  );
+}
+
+/**
+ * Wave A (P1): Strips raw signed HMAC offer tokens (`+passage/accept #801=30000...`,
+ * `+quest/accept #18=...`) from graphical chat prose & 3D speech bubbles AFTER
+ * `foldChatOffersFromLine` has extracted the 1-click offer chip.
+ */
+export function sanitizeChatOfferProse(rawText: string): string {
+  if (!rawText) return rawText;
+  const hasRawToken =
+    INLINE_PASSAGE_TOKEN_RE.test(rawText) ||
+    PASSAGE_SHORT_HINT_RE.test(rawText) ||
+    INLINE_QUEST_TOKEN_RE.test(rawText);
+  INLINE_PASSAGE_TOKEN_RE.lastIndex = 0;
+  PASSAGE_SHORT_HINT_RE.lastIndex = 0;
+  INLINE_QUEST_TOKEN_RE.lastIndex = 0;
+  if (!hasRawToken) return rawText;
+
+  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
+  const kept: string[] = [];
+  let sawPassage = false;
+  let sawQuest = false;
+
+  for (const rawLine of lines) {
+    if (PASSAGE_TOKEN_LINE_RE.test(rawLine)) {
+      sawPassage = true;
+      continue;
+    }
+    if (QUEST_TOKEN_LINE_RE.test(rawLine)) {
+      sawQuest = true;
+      continue;
+    }
+    let cleaned = rawLine;
+    if (PASSAGE_SHORT_HINT_RE.test(cleaned)) {
+      sawPassage = true;
+      PASSAGE_SHORT_HINT_RE.lastIndex = 0;
+      cleaned = cleaned.replace(PASSAGE_SHORT_HINT_RE, "");
+    }
+    if (INLINE_PASSAGE_TOKEN_RE.test(cleaned)) {
+      sawPassage = true;
+      INLINE_PASSAGE_TOKEN_RE.lastIndex = 0;
+      cleaned = cleaned.replace(INLINE_PASSAGE_TOKEN_RE, "the Accept Passage button");
+    }
+    if (INLINE_QUEST_TOKEN_RE.test(cleaned)) {
+      sawQuest = true;
+      INLINE_QUEST_TOKEN_RE.lastIndex = 0;
+      cleaned = cleaned.replace(INLINE_QUEST_TOKEN_RE, "the Quest button");
+    }
+    cleaned = cleaned.replace(
+      /If those exact terms suit you,\s*confirm:\s*$/i,
+      "Use the Accept Passage button below to confirm.",
+    );
+    if (cleaned.trim()) kept.push(cleaned.trim());
+  }
+
+  if (kept.length === 0) {
+    if (sawPassage) kept.push("Use the Accept Passage button below to confirm.");
+    else if (sawQuest) kept.push("Use the Quest buttons below to respond.");
+  }
+
+  return kept.join(" ");
+}
