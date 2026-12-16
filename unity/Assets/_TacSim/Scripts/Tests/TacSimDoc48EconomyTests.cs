@@ -885,5 +885,69 @@ namespace TacSim.Tests
             Assert.IsFalse(TacSimUiCommandSanitizer.TrySanitizeChatProse("Good morning, captain.", out string unchanged));
             Assert.AreEqual("Good morning, captain.", unchanged);
         }
+
+        [Test]
+        public void WaveB_InteractiveCards_JobsIndustryDebts_AndGraphicalPriceChart()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveBInteractiveCardsTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. 24-Week Graphical Chart bars + Open Debt Cards with 1-click PAY NOW
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "House prices of Volatiles here, by IC week, newest first (3):",
+                    "  this IC week: ask 110.00 cr, bid 92.00 cr",
+                    "  last IC week: ask 105.00 cr, bid 88.00 cr",
+                    "  2 IC weeks ago: ask 100.00 cr, bid 84.00 cr",
+                    "Your debts:",
+                    "  #14  350.00cr to Ceres Port Watch (delinquent) — +debts/pay 14"
+                });
+                Assert.AreEqual(6, hud.EconomyPanels.RenderedChartBarCount, "3 weeks x (ask+bid) = 6 graphical chart bars");
+                Assert.AreEqual(1, hud.EconomyPanels.ParsedDebtCount);
+                var payDebtCardBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "PAY NOW");
+                Assert.IsNotNull(payDebtCardBtn);
+                payDebtCardBtn.onClick.Invoke();
+                CollectionAssert.Contains(emitted, "+debts/pay 14");
+
+                // 2. Jobs Board interactive cards with 1-click ACCEPT HAUL & HIRE CREW
+                emitted.Clear();
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Jobs on this board (2):",
+                    "Haul: 10 t metals to Stickney Yards. Pays 600.00cr, bond 150.00cr.",
+                    "  5 IC days from acceptance; posted by Freeport Exchange. Take it: +haul/accept 42",
+                    "Tomas Lindholm (#802): unit operator; duties: scout; hiring port: ceres",
+                    "Accept: +sortie/hire #802"
+                });
+                Assert.AreEqual(2, hud.EconomyPanels.ParsedJobCardCount);
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT HAUL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "HIRE CREW").onClick.Invoke();
+                CollectionAssert.Contains(emitted, "+haul/accept 42 go");
+                CollectionAssert.Contains(emitted, "+sortie/hire #802");
+
+                // 3. Industry Works/Shipyard active order cards with 1-click PAY BILL & COMMISSION
+                emitted.Clear();
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
+                {
+                    "The yard here: 2 slots, 1 free.",
+                    "  Order 7: dray_p x1, booked, short 55 industrial_parts.",
+                    "  Order 8: dray x1, delivered, ready to collect."
+                });
+                Assert.AreEqual(2, hud.EconomyPanels.ParsedIndustryOrderCount);
+                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "PAY BILL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.IndustryTabBody.transform, "COMMISSION").onClick.Invoke();
+                CollectionAssert.Contains(emitted, "+yard/buy 7");
+                CollectionAssert.Contains(emitted, "+yard/collect 8");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

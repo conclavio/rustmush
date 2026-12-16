@@ -26,6 +26,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
+    buildPriceChartGeometry,
     formatEscortPostCommand,
     formatHaulPostCommand,
     formatJobCommand,
@@ -34,6 +35,9 @@
     formatSurveyAcceptCommand,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
+    parseDebtLines,
+    parseIndustryOrderLines,
+    parseJobBoardLines,
     parseMarketHistoryLines,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
@@ -173,7 +177,11 @@
     }
   }
 
-  const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines));
+  const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines ?? []));
+  const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
+  const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
+  const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
+  const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
   const escortHullRef = $derived(app.tacsim.activeHullRef);
   const escortPostLine = $derived(
     formatEscortPostCommand(
@@ -1786,23 +1794,108 @@
               <button type="button" class="ghost" onclick={() => runQuery("+debts")}>
                 Check Debts
               </button>
-              <input
-                type="text"
-                class="mini-input"
-                aria-label="debt obligation id"
-                bind:value={debtIdDraft}
-                placeholder="Debt #"
-              />
-              <button
-                type="button"
-                class="sellbtn"
-                onclick={() => onCmd(`+debts/pay ${debtIdDraft.trim() || "1"}`)}
-              >
-                Pay Debt
-              </button>
             </div>
 
+            {#if parsedDebtLedger.debts.length > 0 || parsedDebtLedger.settledEmpty}
+              <div class="card-section" aria-label="open debts cards">
+                <div class="card-section-head">
+                  <h3>Open Debts &amp; Arrears</h3>
+                  {#if parsedDebtLedger.settledEmpty}
+                    <span class="pill-ok">All Clear — No Open Debts</span>
+                  {:else}
+                    <span class="muted">{parsedDebtLedger.debts.length} open</span>
+                  {/if}
+                </div>
+                {#if parsedDebtLedger.debts.length > 0}
+                  <div class="action-cards">
+                    {#each parsedDebtLedger.debts as d (d.id)}
+                      <div class="action-card" class:warn-card={d.state === "delinquent"}>
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill" class:danger={d.state === "delinquent"}>
+                              {d.state === "delinquent" ? "DELINQUENT" : "DUE"}
+                            </span>
+                            <strong>Debt #{d.id} · {d.amountText}</strong>
+                          </div>
+                          <span class="muted">Creditor: {d.creditor}</span>
+                        </div>
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          onclick={() => onCmd(d.payCommand)}
+                        >
+                          Pay Now ({d.amountText})
+                        </button>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+
+            <details class="manual-fallback">
+              <summary class="muted">Manual debt ID fallback</summary>
+              <div class="act-row">
+                <input
+                  type="text"
+                  class="mini-input"
+                  aria-label="debt obligation id"
+                  bind:value={debtIdDraft}
+                  placeholder="Debt #"
+                />
+                <button
+                  type="button"
+                  class="sellbtn sm"
+                  onclick={() => onCmd(`+debts/pay ${debtIdDraft.trim() || "1"}`)}
+                >
+                  Pay Debt
+                </button>
+              </div>
+            </details>
+
             {#if parsedHistory.rowsNewestFirst.length > 0}
+              {#if priceChartGeo}
+                <div class="chart-card" aria-label="24-week graphical price chart">
+                  <div class="chart-head">
+                    <strong>{parsedHistory.goodLabel ?? historyGood} — 24-Week Price Curve</strong>
+                    <div class="chart-legend">
+                      <span class="leg ask">● Ask ({parsedHistory.latestAsk})</span>
+                      <span class="leg bid">● Bid ({parsedHistory.latestBid})</span>
+                    </div>
+                  </div>
+                  <svg
+                    class="price-svg"
+                    viewBox={`0 0 ${priceChartGeo.width} ${priceChartGeo.height}`}
+                    role="img"
+                    aria-label={`24-week ask and bid trend for ${parsedHistory.goodLabel ?? historyGood}`}
+                  >
+                    <line x1="12" y1="10" x2={priceChartGeo.width - 12} y2="10" class="grid-line" />
+                    <line x1="12" y1={priceChartGeo.height / 2} x2={priceChartGeo.width - 12} y2={priceChartGeo.height / 2} class="grid-line" />
+                    <line x1="12" y1={priceChartGeo.height - 10} x2={priceChartGeo.width - 12} y2={priceChartGeo.height - 10} class="grid-line" />
+                    {#if priceChartGeo.askPoints.length > 1}
+                      <polyline points={priceChartGeo.askPolyline} class="series-line ask" />
+                    {/if}
+                    {#if priceChartGeo.bidPoints.length > 1}
+                      <polyline points={priceChartGeo.bidPolyline} class="series-line bid" />
+                    {/if}
+                    {#each priceChartGeo.askPoints as pt, idx (`a-${idx}`)}
+                      <circle cx={pt.x} cy={pt.y} r="3" class="series-dot ask">
+                        <title>{pt.when}: Ask {pt.text}</title>
+                      </circle>
+                    {/each}
+                    {#each priceChartGeo.bidPoints as pt, idx (`b-${idx}`)}
+                      <circle cx={pt.x} cy={pt.y} r="3" class="series-dot bid">
+                        <title>{pt.when}: Bid {pt.text}</title>
+                      </circle>
+                    {/each}
+                  </svg>
+                  <div class="chart-axis">
+                    <span>{priceChartGeo.oldestLabel}</span>
+                    <span>Band {priceChartGeo.minVal.toFixed(0)} – {priceChartGeo.maxVal.toFixed(0)} cr</span>
+                    <span>{priceChartGeo.newestLabel}</span>
+                  </div>
+                </div>
+              {/if}
               <div class="spark-grid">
                 <div class="spark-card">
                   <span class="muted">House Ask Trend ({parsedHistory.goodLabel ?? historyGood})</span>
@@ -1989,35 +2082,55 @@
               </button>
             </div>
 
-            <div class="tables">
-              <section class="tcol">
-                <h3>Accept or Deliver Open Job</h3>
-                <div class="act-row">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    aria-label="job contract id"
-                    bind:value={jobIdDraft}
-                    placeholder="Job #"
-                  />
-                  {#each [
-                    { label: "Accept Haul", cls: "buybtn", verb: "+haul/accept", go: true },
-                    { label: "Deliver Haul", cls: "sellbtn", verb: "+haul/deliver", go: true },
-                  ] as job (job.label)}
-                    {@const line = formatJobCommand(job.verb, jobIdDraft, job.go)}
-                    <button
-                      type="button"
-                      class={job.cls}
-                      disabled={line === null}
-                      title={line ?? "Type a job id from the board first."}
-                      onclick={() => {
-                        if (line !== null) onCmd(line);
-                      }}
-                    >
-                      {job.label}
-                    </button>
+            <div class="card-section" aria-label="open job board cards">
+              <div class="card-section-head">
+                <h3>Open Contracts &amp; Crew Roster</h3>
+                <span class="muted">
+                  {parsedJobCards.length > 0
+                    ? `${parsedJobCards.length} active ${parsedJobCards.length === 1 ? "listing" : "listings"}`
+                    : "Choose a filter above to load live port contracts"}
+                </span>
+              </div>
+              {#if parsedJobCards.length > 0}
+                <div class="action-cards">
+                  {#each parsedJobCards as job (job.id)}
+                    <div class="action-card">
+                      <div class="ac-main">
+                        <div class="ac-top">
+                          <span class="kind-pill">{job.kind.toUpperCase()}</span>
+                          <strong>{job.subject}</strong>
+                        </div>
+                        <span class="muted">
+                          Pays <strong class="cr">{job.payText}</strong>{#if job.bondText}{" "}· Bond {job.bondText}{/if} · {job.termText} · {job.poster}
+                        </span>
+                      </div>
+                      <div class="ac-btns">
+                        {#if job.previewCommand}
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => runQuery(job.previewCommand!)}
+                          >
+                            Terms
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => onCmd(job.primaryCommand)}
+                        >
+                          {job.primaryLabel}
+                        </button>
+                      </div>
+                    </div>
                   {/each}
                 </div>
+              {/if}
+            </div>
+
+            <div class="tables">
+              <section class="tcol">
+                <h3>Surveys &amp; Active Contracts</h3>
                 <div class="act-row">
                   <select
                     class="mini-select"
@@ -2031,15 +2144,13 @@
                   <button
                     type="button"
                     class="ghost sm"
-                    title={formatSurveyAcceptCommand(surveyIdDraft, false)}
-                    onclick={() => onCmd(formatSurveyAcceptCommand(surveyIdDraft, false))}
+                    onclick={() => runQuery(formatSurveyAcceptCommand(surveyIdDraft, false))}
                   >
                     Preview Survey
                   </button>
                   <button
                     type="button"
                     class="buybtn"
-                    title={formatSurveyAcceptCommand(surveyIdDraft, true)}
                     onclick={() => onCmd(formatSurveyAcceptCommand(surveyIdDraft, true))}
                   >
                     Accept Survey
@@ -2052,10 +2163,61 @@
                   <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrieval</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
                 </div>
+                <details class="manual-fallback">
+                  <summary class="muted">Manual haul contract ID</summary>
+                  <div class="act-row">
+                    <input
+                      type="text"
+                      class="mini-input"
+                      aria-label="job contract id"
+                      bind:value={jobIdDraft}
+                      placeholder="Job #"
+                    />
+                    {#each [
+                      { label: "Accept Haul", cls: "buybtn", verb: "+haul/accept", go: true },
+                      { label: "Deliver Haul", cls: "sellbtn", verb: "+haul/deliver", go: true },
+                    ] as job (job.label)}
+                      {@const line = formatJobCommand(job.verb, jobIdDraft, job.go)}
+                      <button
+                        type="button"
+                        class={job.cls}
+                        disabled={line === null}
+                        onclick={() => {
+                          if (line !== null) onCmd(line);
+                        }}
+                      >
+                        {job.label}
+                      </button>
+                    {/each}
+                  </div>
+                </details>
               </section>
 
               <section class="tcol">
                 <h3>Post Shipper Haul or Convoy Escort</h3>
+                <div class="act-row">
+                  <select
+                    class="mini-select"
+                    aria-label="haul commodity"
+                    bind:value={historyGood}
+                  >
+                    {#each HISTORY_GOODS as g (g.code)}
+                      <option value={g.code}>{g.label}</option>
+                    {/each}
+                  </select>
+                  <select
+                    class="mini-select"
+                    aria-label="haul destination port"
+                    value={app.tacsim.selectedDestination}
+                    onchange={(ev) => {
+                      app.tacsim.selectedDestination = (ev.currentTarget as HTMLSelectElement).value;
+                    }}
+                  >
+                    {#each CORRIDOR_DESTINATIONS as dest (dest.id)}
+                      <option value={dest.id}>{dest.label}</option>
+                    {/each}
+                  </select>
+                </div>
                 <div class="act-row">
                   <input
                     type="number"
@@ -2262,44 +2424,114 @@
               <button type="button" class="ghost sm" onclick={() => runQuery("@facility/list")}>Facilities</button>
             </div>
 
-            <div class="act-row">
-              <span class="muted">Active Order #:</span>
-              <input
-                type="text"
-                class="mini-input"
-                aria-label="work or yard order id"
-                bind:value={workOrderIdDraft}
-                placeholder="Order #"
-              />
-              <button
-                type="button"
-                class="buybtn"
-                onclick={() => onCmd(`+works/buy ${workOrderIdDraft.trim() || "1"}`)}
-              >
-                Pay Works Bill
-              </button>
-              <button
-                type="button"
-                class="sellbtn"
-                onclick={() => onCmd(`+works/collect ${workOrderIdDraft.trim() || "1"}`)}
-              >
-                Collect Works
-              </button>
-              <button
-                type="button"
-                class="buybtn"
-                onclick={() => onCmd(`+yard/buy ${workOrderIdDraft.trim() || "1"}`)}
-              >
-                Pay Yard Bill
-              </button>
-              <button
-                type="button"
-                class="sellbtn"
-                onclick={() => onCmd(`+yard/collect ${workOrderIdDraft.trim() || "1"}`)}
-              >
-                Commission Hull
-              </button>
-            </div>
+            {#if parsedIndustryBoard.slotsSummary || parsedIndustryBoard.orders.length > 0}
+              <div class="card-section" aria-label="active industry orders">
+                <div class="card-section-head">
+                  <h3>Active Works &amp; Shipyard Orders</h3>
+                  {#if parsedIndustryBoard.slotsSummary}
+                    <span class="pill-info">{parsedIndustryBoard.slotsSummary}</span>
+                  {/if}
+                </div>
+                {#if parsedIndustryBoard.orders.length === 0}
+                  <p class="muted">No active orders booked here yet — start a recipe or hull below.</p>
+                {:else}
+                  <div class="action-cards">
+                    {#each parsedIndustryBoard.orders as ord (`${ord.facility}-${ord.orderId}`)}
+                      {@const pct =
+                        ord.progressTotal && ord.progressTotal > 0 && ord.progressDone !== null
+                          ? Math.min(100, Math.round((ord.progressDone / ord.progressTotal) * 100))
+                          : ord.phase === "ready"
+                            ? 100
+                            : 0}
+                      <div class="action-card" class:ready-card={ord.phase === "ready"}>
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill" class:ready={ord.phase === "ready"}>
+                              {ord.facility === "yard" ? "YARD" : "WORKS"} #{ord.orderId}
+                            </span>
+                            <strong>{ord.recipe} ×{ord.quantity}</strong>
+                          </div>
+                          <span class="muted">{ord.stateText}</span>
+                          {#if ord.phase === "running" || ord.phase === "ready"}
+                            <div class="ord-bar"><div class="ord-fill" style={`width: ${pct}%`}></div></div>
+                          {/if}
+                        </div>
+                        <div class="ac-btns">
+                          {#if ord.phase === "needs_bill"}
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() => onCmd(ord.buyCommand)}
+                            >
+                              Pay Bill
+                            </button>
+                          {/if}
+                          {#if ord.phase === "ready"}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() => onCmd(ord.collectCommand)}
+                            >
+                              {ord.facility === "yard" ? "Commission Hull" : "Collect Output"}
+                            </button>
+                          {/if}
+                          {#if ord.phase !== "ready" && ord.phase !== "closed"}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => onCmd(ord.cancelCommand)}
+                            >
+                              Cancel
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+
+            <details class="manual-fallback">
+              <summary class="muted">Manual order ID fallback</summary>
+              <div class="act-row">
+                <input
+                  type="text"
+                  class="mini-input"
+                  aria-label="work or yard order id"
+                  bind:value={workOrderIdDraft}
+                  placeholder="Order #"
+                />
+                <button
+                  type="button"
+                  class="buybtn sm"
+                  onclick={() => onCmd(`+works/buy ${workOrderIdDraft.trim() || "1"}`)}
+                >
+                  Pay Works Bill
+                </button>
+                <button
+                  type="button"
+                  class="sellbtn sm"
+                  onclick={() => onCmd(`+works/collect ${workOrderIdDraft.trim() || "1"}`)}
+                >
+                  Collect Works
+                </button>
+                <button
+                  type="button"
+                  class="buybtn sm"
+                  onclick={() => onCmd(`+yard/buy ${workOrderIdDraft.trim() || "1"}`)}
+                >
+                  Pay Yard Bill
+                </button>
+                <button
+                  type="button"
+                  class="sellbtn sm"
+                  onclick={() => onCmd(`+yard/collect ${workOrderIdDraft.trim() || "1"}`)}
+                >
+                  Commission Hull
+                </button>
+              </div>
+            </details>
 
             <div class="tables">
               <section class="tcol">
@@ -6001,5 +6233,226 @@
   .buybtn.sm, .sellbtn.sm {
     font-size: 0.72rem;
     padding: 0.18rem 0.48rem;
+  }
+
+  .card-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    background: rgba(9, 19, 32, 0.88);
+  }
+
+  .card-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .card-section-head h3 {
+    margin: 0;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #93c5fd;
+  }
+
+  .action-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.36rem;
+    max-height: 15rem;
+    overflow-y: auto;
+  }
+
+  .action-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding: 0.42rem 0.58rem;
+    border-radius: 5px;
+    border: 1px solid rgba(71, 120, 165, 0.45);
+    background: rgba(13, 26, 42, 0.92);
+  }
+
+  .action-card.ready-card {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(12, 48, 36, 0.75);
+  }
+
+  .action-card.warn-card {
+    border-color: rgba(248, 113, 113, 0.72);
+    background: rgba(74, 20, 24, 0.65);
+  }
+
+  .ac-main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    min-width: 0;
+    flex: 1;
+    font-size: 0.79rem;
+  }
+
+  .ac-top {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .ac-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex: none;
+  }
+
+  .kind-pill {
+    display: inline-block;
+    padding: 0.04rem 0.38rem;
+    border-radius: 3px;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(14, 46, 74, 0.85);
+    color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+
+  .kind-pill.ready {
+    border-color: #34d399;
+    background: rgba(12, 74, 52, 0.85);
+    color: #a7f3d0;
+  }
+
+  .kind-pill.danger {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.82);
+    color: #fecaca;
+  }
+
+  .pill-ok {
+    padding: 0.08rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid rgba(52, 211, 153, 0.65);
+    background: rgba(12, 64, 46, 0.8);
+    color: #a7f3d0;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  .pill-info {
+    padding: 0.06rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    background: rgba(12, 42, 66, 0.72);
+    color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+  }
+
+  .ord-bar {
+    height: 6px;
+    width: 100%;
+    max-width: 16rem;
+    background: rgba(15, 23, 42, 0.9);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 0.14rem;
+  }
+
+  .ord-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #34d399);
+  }
+
+  .manual-fallback {
+    font-size: 0.74rem;
+    padding: 0.25rem 0.45rem;
+    border-radius: 5px;
+    border: 1px dashed rgba(71, 120, 165, 0.35);
+    background: rgba(7, 14, 24, 0.6);
+  }
+
+  .manual-fallback summary {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .manual-fallback[open] summary {
+    margin-bottom: 0.35rem;
+  }
+
+  .chart-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    background: rgba(7, 16, 28, 0.94);
+  }
+
+  .chart-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+  }
+
+  .chart-legend {
+    display: flex;
+    gap: 0.65rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .chart-legend .leg.ask { color: #66d8ff; }
+  .chart-legend .leg.bid { color: #ffd077; }
+
+  .price-svg {
+    width: 100%;
+    height: 7.2rem;
+    display: block;
+    background: rgba(4, 10, 18, 0.85);
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.2);
+  }
+
+  .price-svg .grid-line {
+    stroke: rgba(148, 163, 184, 0.16);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  .price-svg .series-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .price-svg .series-line.ask { stroke: #38bdf8; }
+  .price-svg .series-line.bid { stroke: #fbbf24; }
+  .price-svg .series-dot.ask { fill: #7dd3fc; }
+  .price-svg .series-dot.bid { fill: #fde047; }
+
+  .chart-axis {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    color: var(--fg-muted);
   }
 </style>

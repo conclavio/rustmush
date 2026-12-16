@@ -152,6 +152,9 @@ namespace TacSim.UI
         public MarketHistoryReply HistoryReply { get; } = new MarketHistoryReply();
 
         private Text _historySparkText;
+        private Transform _historyChartBarsRoot;
+        private Transform _debtCardsRoot;
+        private GameObject _debtCardsPanel;
         private Text _historyOutputText;
         private RectTransform _historyViewportRect;
         private GameObject _historyQuestBanner;
@@ -159,6 +162,8 @@ namespace TacSim.UI
         private string _questHistorySlug = string.Empty;
         private string _questHistoryTitle = string.Empty;
 
+        private Transform _jobCardsRoot;
+        private GameObject _jobCardsPanel;
         private Text _jobsOutputText;
         private RectTransform _jobsViewportRect;
         private GameObject _jobsQuestBanner;
@@ -169,7 +174,15 @@ namespace TacSim.UI
         private string _jobsQuestReadyCommand = string.Empty;
         private bool _jobsQuestIsWayfinder;
         private bool _jobsQuestClosesTradeModal;
+        private Transform _industryOrderCardsRoot;
+        private GameObject _industryOrderCardsPanel;
+        private Text _industrySlotsLabel;
         private Text _industryOutputText;
+
+        public int ParsedDebtCount { get; private set; }
+        public int ParsedJobCardCount { get; private set; }
+        public int ParsedIndustryOrderCount { get; private set; }
+        public int RenderedChartBarCount { get; private set; }
         private RectTransform _industryViewportRect;
         private GameObject _industryQuestBanner;
         private Image _industryQuestBannerBg;
@@ -529,8 +542,9 @@ namespace TacSim.UI
             {
                 _historySparkText.text = !string.IsNullOrEmpty(statusPrompt)
                     ? statusPrompt
-                    : "Select a commodity above to fetch 24 IC-week house ask & bid trends (`+market/history`).";
+                    : "Select a commodity above to view 24 IC-week house ask & bid price trends.";
             }
+            RebuildHistoryChartBars(null);
         }
 
         public void ResetSessionState()
@@ -541,6 +555,13 @@ namespace TacSim.UI
             SetSelectedSurveyId("ahuna-a");
             ApplyQuestGuidance(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, false);
             ClearHistorySeries();
+            ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
+            ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
+            ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
+            ParsedDebtCount = 0;
+            ParsedJobCardCount = 0;
+            ParsedIndustryOrderCount = 0;
+            if (_industrySlotsLabel != null) _industrySlotsLabel.text = string.Empty;
             if (_historyOutputText != null) _historyOutputText.text = "Ready.";
             if (_jobsOutputText != null) _jobsOutputText.text = "Ready.";
             if (_industryOutputText != null) _industryOutputText.text = "Ready.";
@@ -751,9 +772,11 @@ namespace TacSim.UI
                                 $"ASK TREND: <color=#66EEFF><b>{LatestHistory.AskSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestAsk)}</b>  (Band {LatestHistory.AskRange})\n" +
                                 $"BID TREND: <color=#FFCC66><b>{LatestHistory.BidSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestBid)}</b>  (Band {LatestHistory.BidRange})";
                         }
+                        RebuildHistoryChartBars(LatestHistory);
                     }
                 }
 
+                RebuildDebtCards(echoLines);
                 if (_historyOutputText != null) _historyOutputText.text = joined;
             }
             else if (tab == TradeTerminalTab.Jobs)
@@ -777,10 +800,12 @@ namespace TacSim.UI
                         }
                     }
                 }
+                RebuildJobCards(echoLines);
                 if (_jobsOutputText != null) _jobsOutputText.text = joined;
             }
             else if (tab == TradeTerminalTab.Industry)
             {
+                RebuildIndustryOrderCards(echoLines);
                 if (_industryOutputText != null) _industryOutputText.text = joined;
             }
         }
@@ -909,7 +934,21 @@ namespace TacSim.UI
             var sparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
             _historySparkText = CreateText(sparkCard.transform, "Select a commodity above to view 24 IC-week house ask & bid price trends.", 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
             _historySparkText.supportRichText = true;
-            SetRect(_historySparkText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 4f), new Vector2(-12f, -4f));
+            SetRect(_historySparkText.rectTransform, new Vector2(0f, 0f), new Vector2(0.62f, 1f), new Vector2(12f, 4f), new Vector2(-8f, -4f));
+
+            var chartBox = CreatePanel(sparkCard.transform, "HistoryChartBars", new Vector2(0.63f, 0f), new Vector2(1f, 1f), new Vector2(4f, 6f), new Vector2(-10f, -6f), new Color(0.02f, 0.06f, 0.11f, 0.94f));
+            var chartHlg = chartBox.AddComponent<HorizontalLayoutGroup>();
+            chartHlg.spacing = 2f;
+            chartHlg.padding = new RectOffset(4, 4, 4, 4);
+            chartHlg.childAlignment = TextAnchor.LowerLeft;
+            chartHlg.childControlWidth = true;
+            chartHlg.childControlHeight = false;
+            chartHlg.childForceExpandWidth = true;
+            chartHlg.childForceExpandHeight = false;
+            _historyChartBarsRoot = chartBox.transform;
+
+            _debtCardsPanel = BuildCardSection(HistoryTabBody.transform, "DebtCardsPanel", -258f, -162f, out _debtCardsRoot);
+            _debtCardsPanel.SetActive(false);
 
             _historyQuestBanner = CreatePanel(HistoryTabBody.transform, "HistoryQuestBanner", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -200f), new Vector2(0f, -162f), new Color(0.32f, 0.24f, 0.08f, 0.94f));
             _historyQuestLabel = CreateText(_historyQuestBanner.transform, "[QUEST] 24-WEEK TREND", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.93f, 0.68f));
@@ -1042,6 +1081,9 @@ namespace TacSim.UI
             SetRect(jqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-168f, 4f), new Vector2(-8f, -4f));
             _jobsQuestBanner.SetActive(false);
 
+            _jobCardsPanel = BuildCardSection(JobsTabBody.transform, "JobCardsPanel", -286f, -134f, out _jobCardsRoot);
+            _jobCardsPanel.SetActive(false);
+
             _jobsOutputText = BuildScrollOutput(JobsTabBody.transform, "JobsViewport", -134f, out _jobsViewportRect);
             JobsTabBody.SetActive(false);
         }
@@ -1151,8 +1193,253 @@ namespace TacSim.UI
             _industryQuestBtnLabel = iqBtn.GetComponentInChildren<Text>();
             _industryQuestBanner.SetActive(false);
 
+            _industryOrderCardsPanel = BuildCardSection(IndustryTabBody.transform, "IndustryOrderCardsPanel", -286f, -134f, out _industryOrderCardsRoot);
+            _industrySlotsLabel = CreateText(_industryOrderCardsPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.55f, 0.88f, 1f));
+            SetRect(_industrySlotsLabel.rectTransform, new Vector2(0.45f, 1f), new Vector2(1f, 1f), new Vector2(0f, -20f), new Vector2(-10f, -2f));
+            _industryOrderCardsPanel.SetActive(false);
+
             _industryOutputText = BuildScrollOutput(IndustryTabBody.transform, "IndustryViewport", -134f, out _industryViewportRect);
             IndustryTabBody.SetActive(false);
+        }
+
+        private GameObject BuildCardSection(Transform parent, string name, float yMin, float yMax, out Transform contentRoot)
+        {
+            var panel = CreatePanel(parent, name, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, yMin), new Vector2(0f, yMax), new Color(0.03f, 0.08f, 0.14f, 0.96f));
+            panel.AddComponent<RectMask2D>();
+            var sr = panel.AddComponent<ScrollRect>();
+            var contentGo = new GameObject("CardsContent", typeof(RectTransform));
+            contentGo.transform.SetParent(panel.transform, false);
+            var crt = contentGo.GetComponent<RectTransform>();
+            crt.anchorMin = new Vector2(0f, 1f);
+            crt.anchorMax = new Vector2(1f, 1f);
+            crt.pivot = new Vector2(0.5f, 1f);
+            crt.offsetMin = new Vector2(6f, 0f);
+            crt.offsetMax = new Vector2(-6f, 0f);
+            var vlg = contentGo.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 4f;
+            vlg.padding = new RectOffset(4, 4, 6, 6);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+            var csf = contentGo.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            sr.viewport = panel.GetComponent<RectTransform>();
+            sr.content = crt;
+            sr.horizontal = false;
+            sr.vertical = true;
+            contentRoot = crt;
+            return panel;
+        }
+
+        private static void ClearCardsContainer(Transform root, GameObject panel)
+        {
+            if (root != null)
+            {
+                for (int i = root.childCount - 1; i >= 0; i--)
+                    UnityEngine.Object.DestroyImmediate(root.GetChild(i).gameObject);
+            }
+            if (panel != null) panel.SetActive(false);
+        }
+
+        private void RebuildHistoryChartBars(ParsedPriceHistorySummary summary)
+        {
+            RenderedChartBarCount = 0;
+            if (_historyChartBarsRoot == null) return;
+            for (int i = _historyChartBarsRoot.childCount - 1; i >= 0; i--)
+                UnityEngine.Object.DestroyImmediate(_historyChartBarsRoot.GetChild(i).gameObject);
+            if (summary == null || summary.RowsNewestFirst.Count == 0) return;
+
+            double min = double.MaxValue, max = double.MinValue;
+            int count = Math.Min(24, summary.RowsNewestFirst.Count);
+            for (int i = 0; i < count; i++)
+            {
+                var r = summary.RowsNewestFirst[i];
+                if (r.AskMajor.HasValue) { min = Math.Min(min, r.AskMajor.Value); max = Math.Max(max, r.AskMajor.Value); }
+                if (r.BidMajor.HasValue) { min = Math.Min(min, r.BidMajor.Value); max = Math.Max(max, r.BidMajor.Value); }
+            }
+            if (min > max) return;
+            double span = Math.Max(0.01, max - min);
+
+            // Oldest -> newest left to right
+            for (int i = count - 1; i >= 0; i--)
+            {
+                var r = summary.RowsNewestFirst[i];
+                var col = new GameObject($"WeekCol_{i}", typeof(RectTransform));
+                col.transform.SetParent(_historyChartBarsRoot, false);
+                var colRt = col.GetComponent<RectTransform>();
+                colRt.sizeDelta = new Vector2(10f, 48f);
+                var colHlg = col.AddComponent<HorizontalLayoutGroup>();
+                colHlg.spacing = 1f;
+                colHlg.childAlignment = TextAnchor.LowerCenter;
+                colHlg.childControlWidth = true;
+                colHlg.childControlHeight = false;
+                colHlg.childForceExpandWidth = true;
+                colHlg.childForceExpandHeight = false;
+
+                if (r.AskMajor.HasValue)
+                {
+                    float frac = (float)((r.AskMajor.Value - min) / span);
+                    CreateChartBar(col.transform, "AskBar", Mathf.Lerp(8f, 46f, frac), new Color(0.32f, 0.84f, 1f, 0.92f));
+                    RenderedChartBarCount++;
+                }
+                if (r.BidMajor.HasValue)
+                {
+                    float frac = (float)((r.BidMajor.Value - min) / span);
+                    CreateChartBar(col.transform, "BidBar", Mathf.Lerp(8f, 46f, frac), new Color(1f, 0.78f, 0.34f, 0.92f));
+                    RenderedChartBarCount++;
+                }
+            }
+        }
+
+        private static void CreateChartBar(Transform parent, string name, float heightPx, Color col)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(4f, heightPx);
+            var img = go.GetComponent<Image>();
+            img.color = col;
+            img.raycastTarget = false;
+        }
+
+        private void RebuildDebtCards(IReadOnlyList<string> echoLines)
+        {
+            ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
+            var debts = TacSimEconomyParsers.ParseDebtLines(echoLines, out bool settledEmpty);
+            ParsedDebtCount = debts.Count;
+            if (_debtCardsRoot == null || _debtCardsPanel == null) return;
+            if (debts.Count == 0 && !settledEmpty)
+            {
+                if (_historyViewportRect != null)
+                    _historyViewportRect.offsetMax = new Vector2(0f, IsHistoryQuestBannerVisible ? -206f : -164f);
+                return;
+            }
+
+            _debtCardsPanel.SetActive(true);
+            if (_historyViewportRect != null)
+                _historyViewportRect.offsetMax = new Vector2(0f, -264f);
+
+            if (debts.Count == 0 && settledEmpty)
+            {
+                var okCard = CreateCardRow(_debtCardsRoot, "DebtClear", new Color(0.08f, 0.28f, 0.20f, 0.92f), 34f);
+                var lbl = CreateText(okCard.transform, "All clear — no open debts or arrears.", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.98f, 0.78f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                return;
+            }
+
+            for (int i = 0; i < debts.Count; i++)
+            {
+                var d = debts[i];
+                string capCmd = d.PayCommand;
+                Color bg = d.IsDelinquent ? new Color(0.32f, 0.10f, 0.12f, 0.94f) : new Color(0.10f, 0.18f, 0.28f, 0.94f);
+                var card = CreateCardRow(_debtCardsRoot, $"DebtCard_{d.Id}", bg, 40f);
+                var lbl = CreateText(card.transform,
+                    $"[{(d.IsDelinquent ? "DELINQUENT" : "DUE")}] Debt #{d.Id} · {d.AmountText} to {d.Creditor}",
+                    12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-128f, -2f));
+                var btn = CreateButton(card.transform, "PAY NOW", new Color(0.56f, 0.26f, 0.16f), () => _emitCommand?.Invoke(capCmd));
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
+            }
+        }
+
+        private void RebuildJobCards(IReadOnlyList<string> echoLines)
+        {
+            ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
+            var cards = TacSimEconomyParsers.ParseJobBoardLines(echoLines);
+            ParsedJobCardCount = cards.Count;
+            if (_jobCardsRoot == null || _jobCardsPanel == null) return;
+            if (cards.Count == 0)
+            {
+                if (_jobsViewportRect != null)
+                    _jobsViewportRect.offsetMax = new Vector2(0f, IsJobsQuestBannerVisible ? -176f : -134f);
+                return;
+            }
+
+            _jobCardsPanel.SetActive(true);
+            if (_jobsViewportRect != null)
+                _jobsViewportRect.offsetMax = new Vector2(0f, -292f);
+
+            for (int i = 0; i < cards.Count; i++)
+            {
+                var job = cards[i];
+                string capCmd = job.PrimaryCommand;
+                var card = CreateCardRow(_jobCardsRoot, $"JobCard_{i}", new Color(0.08f, 0.16f, 0.25f, 0.94f), 46f);
+                string bondClause = !string.IsNullOrEmpty(job.BondText) ? $" · Bond {job.BondText}" : string.Empty;
+                var lbl = CreateText(card.transform,
+                    $"[{job.Kind.ToUpperInvariant()}] {job.Subject}\nPays {job.PayText}{bondClause} · {job.TermText} · {job.Poster}",
+                    11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-148f, -2f));
+                var btn = CreateButton(card.transform, job.PrimaryLabel, new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(capCmd));
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 5f), new Vector2(-8f, -5f));
+            }
+        }
+
+        private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines)
+        {
+            ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
+            var orders = TacSimEconomyParsers.ParseIndustryOrderLines(echoLines, out string slotsSummary);
+            ParsedIndustryOrderCount = orders.Count;
+            if (_industrySlotsLabel != null) _industrySlotsLabel.text = slotsSummary ?? string.Empty;
+            if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
+            if (orders.Count == 0)
+            {
+                if (_industryViewportRect != null)
+                    _industryViewportRect.offsetMax = new Vector2(0f, IsIndustryQuestBannerVisible ? -176f : -134f);
+                return;
+            }
+
+            _industryOrderCardsPanel.SetActive(true);
+            if (_industryViewportRect != null)
+                _industryViewportRect.offsetMax = new Vector2(0f, -292f);
+
+            for (int i = 0; i < orders.Count; i++)
+            {
+                var ord = orders[i];
+                Color bg = ord.Phase == IndustryOrderPhase.Ready
+                    ? new Color(0.08f, 0.28f, 0.20f, 0.94f)
+                    : new Color(0.08f, 0.16f, 0.25f, 0.94f);
+                var card = CreateCardRow(_industryOrderCardsRoot, $"OrderCard_{ord.OrderId}", bg, 46f);
+                string tag = ord.IsYard ? "YARD" : "WORKS";
+                var lbl = CreateText(card.transform,
+                    $"[{tag} #{ord.OrderId}] {ord.Recipe} x{ord.Quantity}\n{ord.StateText}",
+                    11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-216f, -2f));
+
+                if (ord.Phase == IndustryOrderPhase.NeedsBill)
+                {
+                    string buyCmd = ord.BuyCommand;
+                    var buyBtn = CreateButton(card.transform, "PAY BILL", new Color(0.14f, 0.48f, 0.36f), () => _emitCommand?.Invoke(buyCmd));
+                    SetRect(buyBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 5f), new Vector2(-102f, -5f));
+                }
+                else if (ord.Phase == IndustryOrderPhase.Ready)
+                {
+                    string colCmd = ord.CollectCommand;
+                    string colLbl = ord.IsYard ? "COMMISSION" : "COLLECT";
+                    var colBtn = CreateButton(card.transform, colLbl, new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke(colCmd));
+                    SetRect(colBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 5f), new Vector2(-102f, -5f));
+                }
+
+                if (ord.Phase != IndustryOrderPhase.Ready && ord.Phase != IndustryOrderPhase.Closed)
+                {
+                    string canCmd = ord.CancelCommand;
+                    var canBtn = CreateButton(card.transform, "CANCEL", new Color(0.42f, 0.18f, 0.20f), () => _emitCommand?.Invoke(canCmd));
+                    SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-96f, 5f), new Vector2(-8f, -5f));
+                }
+            }
+        }
+
+        private GameObject CreateCardRow(Transform parent, string name, Color bg, float height)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            TacSimUiTheme.ApplyPanelChrome(img, bg);
+            var le = go.GetComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.minHeight = height;
+            return go;
         }
 
         private void NotifyIndustryConfirm(string command)
