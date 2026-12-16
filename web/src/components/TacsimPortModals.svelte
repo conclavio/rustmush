@@ -32,15 +32,18 @@
     formatJobCommand,
     formatMarketDepthCommand,
     formatMarketHistoryCommand,
+    formatPersonalPostCommand,
     formatSurveyAcceptCommand,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
+    parseActiveContractsLines,
     parseActiveRosterLines,
     parseCoopStatementLines,
     parseDebtLines,
     parseIndustryOrderLines,
     parseJobBoardLines,
     parseMarketHistoryLines,
+    parsePersonalMarketLines,
     parseSailingPlanLines,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
@@ -117,6 +120,10 @@
   let haulFeeDraft = $state<number>(250);
   let workOrderIdDraft = $state<string>("1");
   let debtIdDraft = $state<string>("1");
+  let postListingOpen = $state<boolean>(false);
+  let postTargetDraft = $state<string>("");
+  let postPriceCrDraft = $state<number>(250);
+  let postDaysDraft = $state<number>(7);
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -189,6 +196,11 @@
   const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
   const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
   const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
+  const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
+  const parsedPersonalMarket = $derived(parsePersonalMarketLines(app.tacsim.personalMarketLines ?? []));
+  const personalPostPreviewCmd = $derived(
+    formatPersonalPostCommand(postTargetDraft, postPriceCrDraft, postDaysDraft),
+  );
   const escortHullRef = $derived(app.tacsim.activeHullRef);
   const escortPostLine = $derived(
     formatEscortPostCommand(
@@ -1547,11 +1559,140 @@
             <div class="book-acct-btns">
               <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>My Listings</button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+market/orders")}>Open Quotes</button>
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => {
+                  postListingOpen = !postListingOpen;
+                  if (postListingOpen && !postTargetDraft && app.tacsim.activeHullRef) {
+                    postTargetDraft = app.tacsim.activeHullRef;
+                  }
+                }}
+              >
+                {postListingOpen ? "Hide Post Form" : "Post Listing"}
+              </button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+locker")}>Check Locker</button>
               <button type="button" class="ghost sm" onclick={() => onCmd("+locker/open")}>Open Locker</button>
               <button type="button" class="ghost sm" onclick={() => runQuery("+debts")}>Arrears & Debts</button>
             </div>
           </div>
+
+          {#if postListingOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders}
+            <section class="personal-desk" aria-label="my listings and open quotes">
+              <div class="card-section-head">
+                <h3>
+                  My Market Desk{#if parsedPersonalMarket.slotSummary}{" "}({parsedPersonalMarket.slotSummary}){/if}
+                </h3>
+                <div class="act-row">
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>
+                    Refresh Listings
+                  </button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+market/orders")}>
+                    Refresh Quotes
+                  </button>
+                </div>
+              </div>
+              {#if postListingOpen}
+                <div class="post-listing-row" aria-label="post personal market listing">
+                  <input
+                    type="text"
+                    class="mini-input"
+                    aria-label="listing lot or hull ref"
+                    bind:value={postTargetDraft}
+                    placeholder="Lot ID or #Hull"
+                  />
+                  <label class="post-num-field">
+                    <span class="muted">Price (cr)</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="mini-input num"
+                      aria-label="listing unit price credits"
+                      bind:value={postPriceCrDraft}
+                    />
+                  </label>
+                  <label class="post-num-field">
+                    <span class="muted">Days</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="30"
+                      class="mini-input num"
+                      aria-label="listing duration days"
+                      bind:value={postDaysDraft}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={personalPostPreviewCmd === null}
+                    onclick={() => {
+                      if (personalPostPreviewCmd) {
+                        onCmd(personalPostPreviewCmd);
+                        runQuery("+market/mine");
+                      }
+                    }}
+                  >
+                    Post Ask
+                  </button>
+                </div>
+              {/if}
+              {#if parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0}
+                <div class="action-cards">
+                  {#each parsedPersonalMarket.listings as item (item.listingId)}
+                    <div class="action-card">
+                      <div class="ac-main">
+                        <div class="ac-top">
+                          <span class="kind-pill">{item.side === "bid" ? "My Bid" : "My Ask"} #{item.listingId}</span>
+                          <strong>{item.itemName}</strong>
+                          <span class="muted">[{item.venue}]</span>
+                        </div>
+                        <span class="muted">
+                          {item.quantityText} × <strong class="cr">{item.unitPriceText}</strong>
+                        </span>
+                      </div>
+                      <div class="ac-btns">
+                        <button
+                          type="button"
+                          class="sellbtn sm"
+                          onclick={() => onCmd(item.withdrawCommand)}
+                        >
+                          Withdraw
+                        </button>
+                      </div>
+                    </div>
+                  {/each}
+                  {#each parsedPersonalMarket.quotes as q (q.quoteId)}
+                    <div class="action-card">
+                      <div class="ac-main">
+                        <div class="ac-top">
+                          <span class="kind-pill">Quote #{q.quoteId}</span>
+                          <strong>{q.summary}</strong>
+                        </div>
+                        <span class="muted">{q.stateText}</span>
+                      </div>
+                      {#if q.isOpen}
+                        <div class="ac-btns">
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => onCmd(q.acceptCommand)}
+                          >
+                            Accept Quote
+                          </button>
+                        </div>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {:else if parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders}
+                <p class="muted sailing-empty-hint">
+                  No personal listings or open quotes active right now.
+                </p>
+              {/if}
+            </section>
+          {/if}
 
           <div class="vendor-split">
             <div class="tables">
@@ -2333,6 +2474,63 @@
                   <p class="muted sailing-empty-hint">
                     No active passage bookings yet. Negotiate with travelers in port rooms to book passage.
                   </p>
+                {/if}
+              </div>
+            {/if}
+
+            {#if parsedActiveContracts.contracts.length > 0 || parsedActiveContracts.emptyNotice}
+              <div class="card-section contracts-section" aria-label="active player contracts">
+                <div class="card-section-head">
+                  <h3>My Active Contracts ({parsedActiveContracts.contracts.length})</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+haul")}>Hauls</button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>Escorts</button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrievals</button>
+                  </div>
+                </div>
+                {#if parsedActiveContracts.contracts.length > 0}
+                  <div class="action-cards">
+                    {#each parsedActiveContracts.contracts as c (c.kind + ":" + c.contractId)}
+                      <div class="action-card" class:contract-active={c.isUrgentOrActive}>
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill">{c.kind} {c.contractId}</span>
+                            <strong>{c.title}</strong>
+                          </div>
+                          <span class="muted">Status: {c.stage}</span>
+                        </div>
+                        <div class="ac-btns">
+                          {#if c.destinationPortId}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => {
+                                app.tacsim.selectedDestination = c.destinationPortId!;
+                                app.tacsim.activeModal = "sailing";
+                                runQuery("+ship/orders");
+                              }}
+                            >
+                              Plot → {c.destinationPort}
+                            </button>
+                          {/if}
+                          {#if c.primaryCommand && c.primaryLabel}
+                            <button
+                              type="button"
+                              class={c.primaryLabel.includes("Withdraw") || c.primaryLabel.includes("Cancel")
+                                ? "sellbtn sm"
+                                : "buybtn sm"}
+                              onclick={() => onCmd(c.primaryCommand!)}
+                            >
+                              {c.primaryLabel}
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedActiveContracts.emptyNotice}
+                  <p class="muted sailing-empty-hint">{parsedActiveContracts.emptyNotice}</p>
                 {/if}
               </div>
             {/if}
@@ -7390,5 +7588,47 @@
   .action-card.roster-passenger.aboard {
     border-color: rgba(52, 211, 153, 0.6);
     background: rgba(10, 34, 30, 0.92);
+  }
+
+  /* Wave G: Active Contracts Portfolio & Player Market Desk */
+  .personal-desk {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    background: rgba(7, 17, 29, 0.94);
+  }
+
+  .post-listing-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    padding: 0.38rem 0.5rem;
+    border-radius: 5px;
+    background: rgba(12, 26, 42, 0.9);
+    border: 1px solid rgba(71, 85, 105, 0.5);
+  }
+
+  .post-num-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.76rem;
+  }
+
+  .mini-input.num {
+    width: 4.8rem;
+  }
+
+  .contracts-section {
+    border-color: rgba(251, 191, 36, 0.34);
+  }
+
+  .action-card.contract-active {
+    border-color: rgba(52, 211, 153, 0.58);
+    background: rgba(9, 30, 31, 0.92);
   }
 </style>

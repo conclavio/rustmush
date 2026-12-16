@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
@@ -36,6 +36,8 @@ function makeApp(
       sailingOrderLines: [],
       coopStatementLines: [],
       activeRosterLines: [],
+      activeContractLines: [],
+      personalMarketLines: [],
       modalLog: [],
       focusedNpc: null,
       detailModal: null,
@@ -4125,5 +4127,64 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Cancel Passage" }));
     expect(onCmd).toHaveBeenCalledWith("+passage/cancel Leila Mensah-Kovács");
     r3.unmount();
+  });
+
+  it("Wave G: renders My Active Contracts Portfolio and Personal Market Desk with 1-click Deliver, Withdraw, Accept, and Post", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    app.tacsim.personalMarketLines = [
+      "Your listings:",
+      "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
+      "You hold 1 of the 12 listings a seller may.",
+      "#88 5 × 200.00cr = 1000.00cr — open until 999999",
+    ];
+    app.tacsim.activeContractLines = [
+      "Your hauls, posted and taken:",
+      "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
+      "Your escorts:",
+      "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
+      "Occator survey commissions — one payment per entry; one active commission per account.",
+      "ahuna-a: Ahuna Flank, block A — 500.00cr, 28 IC days; yours: 64/256 pockets; reward escrowed; due IC 142.",
+      "Open retrieval jobs:",
+      "  R-7  Stray Rig — lies Occator Rim; to Ceres Freeport; fee 800.00cr; 14 IC days left",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+
+    // 1. Personal Market Desk inside Exchange Book tab
+    const desk = screen.getByLabelText("my listings and open quotes");
+    expect(desk.textContent).toContain("1/12 listings");
+    expect(desk.textContent).toContain("Metal Concentrate");
+    expect(desk.textContent).toContain("Quote #88");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/withdraw 301");
+    await fireEvent.click(screen.getByRole("button", { name: "Accept Quote" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/accept #88");
+
+    // Visual Post Listing drawer converts credits to minor units
+    await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Post Ask" }));
+    expect(onCmd).toHaveBeenCalledWith("+market/post #99 price=25000 days=7");
+
+    // 2. Active Contracts Portfolio inside Jobs & Crew tab
+    onCmd.mockClear();
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const contractsBox = screen.getByLabelText("active player contracts");
+    expect(contractsBox.textContent).toContain("My Active Contracts (4)");
+    expect(contractsBox.textContent).toContain("10 metals");
+    expect(contractsBox.textContent).toContain("64/256 pockets");
+
+    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Deliver Haul" }));
+    expect(onCmd).toHaveBeenCalledWith("+haul/deliver H-42 go");
+    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Withdraw Escort" }));
+    expect(onCmd).toHaveBeenCalledWith("+escort/withdraw E-11 go");
+    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Cancel Survey" }));
+    expect(onCmd).toHaveBeenCalledWith("+survey/cancel ahuna-a go");
+    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Accept Retrieval" }));
+    expect(onCmd).toHaveBeenCalledWith("+salvage/accept R-7 go");
+    r.unmount();
   });
 });

@@ -180,9 +180,12 @@ namespace TacSim.UI
         private Text _industryOutputText;
 
         public int ParsedDebtCount { get; private set; }
+        public int ParsedPersonalListingCount { get; private set; }
+        public int ParsedOpenQuoteCount { get; private set; }
         public int ParsedJobCardCount { get; private set; }
         public int ParsedActiveCrewCount { get; private set; }
         public int ParsedPassengerCount { get; private set; }
+        public int ParsedActiveContractCount { get; private set; }
         public int ParsedIndustryOrderCount { get; private set; }
         public int RenderedChartBarCount { get; private set; }
         private RectTransform _industryViewportRect;
@@ -561,9 +564,12 @@ namespace TacSim.UI
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
             ParsedDebtCount = 0;
+            ParsedPersonalListingCount = 0;
+            ParsedOpenQuoteCount = 0;
             ParsedJobCardCount = 0;
             ParsedActiveCrewCount = 0;
             ParsedPassengerCount = 0;
+            ParsedActiveContractCount = 0;
             ParsedIndustryOrderCount = 0;
             if (_industrySlotsLabel != null) _industrySlotsLabel.text = string.Empty;
             if (_historyOutputText != null) _historyOutputText.text = "Ready.";
@@ -1312,9 +1318,13 @@ namespace TacSim.UI
         {
             ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
             var debts = TacSimEconomyParsers.ParseDebtLines(echoLines, out bool settledEmpty);
+            var personalDesk = TacSimEconomyParsers.ParsePersonalMarketLines(echoLines);
             ParsedDebtCount = debts.Count;
+            ParsedPersonalListingCount = personalDesk.Listings.Count;
+            ParsedOpenQuoteCount = personalDesk.Quotes.Count;
+            int totalItems = debts.Count + personalDesk.Listings.Count + personalDesk.Quotes.Count;
             if (_debtCardsRoot == null || _debtCardsPanel == null) return;
-            if (debts.Count == 0 && !settledEmpty)
+            if (totalItems == 0 && !settledEmpty)
             {
                 if (_historyViewportRect != null)
                     _historyViewportRect.offsetMax = new Vector2(0f, IsHistoryQuestBannerVisible ? -206f : -164f);
@@ -1325,7 +1335,7 @@ namespace TacSim.UI
             if (_historyViewportRect != null)
                 _historyViewportRect.offsetMax = new Vector2(0f, -264f);
 
-            if (debts.Count == 0 && settledEmpty)
+            if (totalItems == 0 && settledEmpty)
             {
                 var okCard = CreateCardRow(_debtCardsRoot, "DebtClear", new Color(0.08f, 0.28f, 0.20f, 0.92f), 34f);
                 var lbl = CreateText(okCard.transform, "All clear — no open debts or arrears.", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.98f, 0.78f));
@@ -1346,6 +1356,36 @@ namespace TacSim.UI
                 var btn = CreateButton(card.transform, "PAY NOW", new Color(0.56f, 0.26f, 0.16f), () => _emitCommand?.Invoke(capCmd));
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
             }
+
+            for (int i = 0; i < personalDesk.Listings.Count; i++)
+            {
+                var l = personalDesk.Listings[i];
+                string wCmd = l.WithdrawCommand;
+                var card = CreateCardRow(_debtCardsRoot, $"MyListingCard_{l.ListingId}", new Color(0.09f, 0.19f, 0.30f, 0.95f), 40f);
+                string tag = l.IsBid ? "MY BID" : "MY ASK";
+                var lbl = CreateText(card.transform,
+                    $"[{tag} #{l.ListingId}] {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]",
+                    11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-128f, -2f));
+                var btn = CreateButton(card.transform, "WITHDRAW", new Color(0.46f, 0.20f, 0.22f), () => _emitCommand?.Invoke(wCmd));
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
+            }
+
+            for (int i = 0; i < personalDesk.Quotes.Count; i++)
+            {
+                var q = personalDesk.Quotes[i];
+                string aCmd = q.AcceptCommand;
+                var card = CreateCardRow(_debtCardsRoot, $"OpenQuoteCard_{q.QuoteId}", new Color(0.08f, 0.24f, 0.24f, 0.95f), 40f);
+                var lbl = CreateText(card.transform,
+                    $"[QUOTE #{q.QuoteId}] {q.Summary} · {q.StateText}",
+                    11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.98f, 0.95f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(q.IsOpen ? -136f : -10f, -2f));
+                if (q.IsOpen)
+                {
+                    var btn = CreateButton(card.transform, "ACCEPT QUOTE", new Color(0.14f, 0.52f, 0.36f), () => _emitCommand?.Invoke(aCmd));
+                    SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
+                }
+            }
         }
 
         private void RebuildJobCards(IReadOnlyList<string> echoLines)
@@ -1353,10 +1393,12 @@ namespace TacSim.UI
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             var cards = TacSimEconomyParsers.ParseJobBoardLines(echoLines);
             TacSimEconomyParsers.ParseActiveCrewAndPassages(echoLines, out var activeCrew, out var passengers);
+            var activeContracts = TacSimEconomyParsers.ParseActiveContractsLines(echoLines);
             ParsedJobCardCount = cards.Count;
             ParsedActiveCrewCount = activeCrew.Count;
             ParsedPassengerCount = passengers.Count;
-            int totalCards = cards.Count + activeCrew.Count + passengers.Count;
+            ParsedActiveContractCount = activeContracts.Count;
+            int totalCards = cards.Count + activeCrew.Count + passengers.Count + activeContracts.Count;
             if (_jobCardsRoot == null || _jobCardsPanel == null) return;
             if (totalCards == 0)
             {
@@ -1368,6 +1410,27 @@ namespace TacSim.UI
             _jobCardsPanel.SetActive(true);
             if (_jobsViewportRect != null)
                 _jobsViewportRect.offsetMax = new Vector2(0f, -292f);
+
+            for (int i = 0; i < activeContracts.Count; i++)
+            {
+                var c = activeContracts[i];
+                Color bg = c.IsUrgentOrActive ? new Color(0.08f, 0.25f, 0.24f, 0.95f) : new Color(0.08f, 0.16f, 0.26f, 0.94f);
+                var card = CreateCardRow(_jobCardsRoot, $"ContractCard_{c.Kind}_{c.ContractId}", bg, 46f);
+                var lbl = CreateText(card.transform,
+                    $"[{c.Kind.ToUpperInvariant()} {c.ContractId}] {c.Title}\nStatus: {c.Stage}",
+                    11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.92f, 0.98f, 1f));
+                bool hasPrimary = !string.IsNullOrEmpty(c.PrimaryCommand);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(hasPrimary ? -154f : -10f, -2f));
+                if (hasPrimary)
+                {
+                    string cmd = c.PrimaryCommand;
+                    Color btnCol = c.PrimaryLabel.Contains("WITHDRAW") || c.PrimaryLabel.Contains("CANCEL")
+                        ? new Color(0.46f, 0.20f, 0.22f)
+                        : new Color(0.14f, 0.52f, 0.36f);
+                    var btn = CreateButton(card.transform, c.PrimaryLabel, btnCol, () => _emitCommand?.Invoke(cmd));
+                    SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-146f, 5f), new Vector2(-8f, -5f));
+                }
+            }
 
             for (int i = 0; i < activeCrew.Count; i++)
             {

@@ -1343,5 +1343,67 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveG_ActiveContractsPortfolio_AndPersonalMarketDeskCards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGContractsAndMarketDeskTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Active Contracts Portfolio parses +haul, +escort, +survey, +salvage/jobs & dispatches 1-click CTAs
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Your hauls, posted and taken:",
+                    "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
+                    "Your escorts:",
+                    "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
+                    "Occator survey commissions — one payment per entry; one active commission per account.",
+                    "ahuna-a: Ahuna Flank, block A — 500.00cr, 28 IC days; yours: 64/256 pockets; reward escrowed; due IC 142.",
+                    "Open retrieval jobs:",
+                    "  R-7  Stray Rig — lies Occator Rim; to Ceres Freeport; fee 800.00cr; 14 IC days left"
+                });
+                Assert.AreEqual(4, hud.EconomyPanels.ParsedActiveContractCount);
+
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "DELIVER HAUL").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "WITHDRAW").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL SURVEY").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "ACCEPT RETRIEVAL").onClick.Invoke();
+
+                CollectionAssert.Contains(emitted, "+haul/deliver H-42 go");
+                CollectionAssert.Contains(emitted, "+escort/withdraw E-11 go");
+                CollectionAssert.Contains(emitted, "+survey/cancel ahuna-a go");
+                CollectionAssert.Contains(emitted, "+salvage/accept R-7 go");
+
+                // 2. Personal Market Desk parses +market/mine & +market/orders with 1-click WITHDRAW & ACCEPT QUOTE
+                emitted.Clear();
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
+                {
+                    "Your listings:",
+                    "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
+                    "#302 Volatiles — wanted 15 × 95.00cr [ceres] by Captain",
+                    "You hold 2 of the 12 listings a seller may.",
+                    "#88 5 × 200.00cr = 1000.00cr — open until 999999"
+                });
+                Assert.AreEqual(2, hud.EconomyPanels.ParsedPersonalListingCount);
+                Assert.AreEqual(1, hud.EconomyPanels.ParsedOpenQuoteCount);
+
+                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "WITHDRAW").onClick.Invoke();
+                FindButton(hud.EconomyPanels.HistoryTabBody.transform, "ACCEPT QUOTE").onClick.Invoke();
+                CollectionAssert.Contains(emitted, "+market/withdraw 301");
+                CollectionAssert.Contains(emitted, "+market/accept #88");
+
+                // 3. Personal post formatter converts human credits into server minor units
+                Assert.AreEqual("+market/post #99 price=250000 days=7", TacSimEconomyParsers.FormatPersonalPostCommand("#99", 2500m, 7));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
