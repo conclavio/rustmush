@@ -9,7 +9,7 @@ import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 
 function makeApp(
   quests: QuestsStore,
-  activeModal: "coop" | "rig" | "sailing" | "trade" | "sim",
+  activeModal: "coop" | "rig" | "sailing" | "trade" | "inventory" | "sim",
   stowage = {
     cargoKg: 0,
     cargoMaxKg: 100_000,
@@ -3513,6 +3513,259 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "MY BEST" }));
     expect(board.textContent).toContain("Nick");
     expect(board.textContent).not.toContain("Bo");
+    r.unmount();
+  });
+
+  it("renders split-pane Vendor Shop with default Buy 1, per-row steppers, live Owned badge, and inline Your Hold Sell controls", async () => {
+    const quests = new QuestsStore();
+    const buyListingAtomic = vi.fn();
+    const sellListing = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 3000,
+      cargoMaxKg: 100_000,
+      cargoL: 1200,
+      cargoMaxL: 120_000,
+      propellantKg: 15_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 12,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        {
+          good: "metals",
+          label: "Metal Concentrate",
+          qty: 3,
+          unit: "t",
+          massKg: 3000,
+          unitMassKg: 1000,
+          unitVolumeL: 400,
+          volumeL: 1200,
+          avgCostMinor: 20_000,
+          avgCostText: "200.00cr",
+          totalCostMinor: 60_000,
+          totalCostText: "600.00cr",
+          costSource: "purchased",
+          note: "Ceres export concentrate.",
+        },
+      ],
+    } as never);
+    Object.assign(app.tacsim, {
+      selectedQtyPreset: 1,
+      buyListingAtomic,
+      sellListing,
+      openInventoryModal: vi.fn((goodId?: string) => {
+        app.tacsim.selectedInventoryGood = goodId ?? null;
+        app.tacsim.activeModal = "inventory";
+      }),
+    });
+    app.tacsim.trade.asks = [
+      {
+        listingId: 63,
+        side: "ask",
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Freeport Exchange",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 20_000,
+        unitPriceText: "200.00cr",
+        funded: true,
+      },
+      {
+        listingId: 64,
+        side: "ask",
+        goodId: "volatiles",
+        itemName: "Water Ice",
+        vendorName: "Occator Water",
+        venue: "ceres",
+        quantity: 10,
+        unit: "t",
+        unitPriceMinor: 10_000,
+        unitPriceText: "100.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.bids = [
+      {
+        listingId: 91,
+        side: "bid",
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Local Foundry",
+        venue: "ceres",
+        quantity: 12,
+        unit: "t",
+        unitPriceMinor: 21_500,
+        unitPriceText: "215.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 4,
+      publishedIcSecs: 345_600,
+      ageIcHours: 2,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 28_000,
+            bestBidText: "280.00cr",
+            bidQty: 400,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
+
+    // Defaults to Buy 1 and shows live Owned: 3 pill + daily published resale hint
+    expect(screen.getAllByText("Owned: 3").length).toBeGreaterThanOrEqual(1);
+    expect(document.body.textContent).toContain("Stickney Yards (280.00cr bid, +80cr/u · daily)");
+
+    // Step only Metal Concentrate from 1 -> 3 without changing Water Ice (remains 1)
+    const incMetals = screen.getByRole("button", { name: "Increase quantity for Metal Concentrate" });
+    await fireEvent.click(incMetals);
+    await fireEvent.click(incMetals);
+
+    const buyMetalsBtn = screen.getByRole("button", { name: "Buy 3 t" });
+    await fireEvent.click(buyMetalsBtn);
+    expect(buyListingAtomic).toHaveBeenCalledWith(app.tacsim.trade.asks[0], 3);
+    expect(screen.getByRole("button", { name: "Buy 1 t" })).toBeTruthy();
+
+    // Right-hand Your Hold & Credits pane shows stowed cargo, cost basis, and inline Sell 1
+    const holdPane = screen.getByLabelText("your hold and credits");
+    expect(holdPane.textContent).toContain("Metal Concentrate");
+    expect(holdPane.textContent).toContain("Paid 200.00cr/u (Purchased)");
+    expect(holdPane.textContent).toContain("Daily Port Bulletin · IC Day 4 (2h IC ago)");
+
+    const sell1Btn = holdPane.querySelector("button.sellbtn") as HTMLButtonElement;
+    expect(sell1Btn).toBeTruthy();
+    await fireEvent.click(sell1Btn);
+    expect(sellListing).toHaveBeenCalledWith(app.tacsim.trade.bids[0], 1, false);
+    r.unmount();
+  });
+
+  it("renders dedicated Inventory & Cargo Manifest modal with category filters, weight/space, cost basis, and daily port offers", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      cargoKg: 4000,
+      cargoMaxKg: 100_000,
+      cargoL: 1600,
+      cargoMaxL: 120_000,
+      propellantKg: 12_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 10,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        {
+          good: "metals",
+          label: "Metal Concentrate",
+          qty: 3,
+          unit: "t",
+          massKg: 3000,
+          unitMassKg: 1000,
+          unitVolumeL: 400,
+          volumeL: 1200,
+          category: "metals",
+          stowage: "stow.bulk",
+          avgCostMinor: 20_000,
+          avgCostText: "200.00cr",
+          totalCostMinor: 60_000,
+          totalCostText: "600.00cr",
+          costSource: "purchased",
+          note: "Ceres export concentrate.",
+        },
+        {
+          good: "carbon_ore",
+          label: "Carbon Ore",
+          qty: 1,
+          unit: "t",
+          massKg: 1000,
+          unitMassKg: 1000,
+          unitVolumeL: 400,
+          volumeL: 400,
+          category: "ore",
+          stowage: "stow.ore",
+          avgCostMinor: 0,
+          avgCostText: "0.00cr",
+          totalCostMinor: 0,
+          totalCostText: "0.00cr",
+          costSource: "mined",
+          note: "Surface-mined carbonaceous ore.",
+        },
+      ],
+    } as never);
+    app.tacsim.trade.portName = "Ceres Freeport";
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 7,
+      publishedIcSecs: 604_800,
+      ageIcHours: 3,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 28_000,
+            bestBidText: "280.00cr",
+            bidQty: 500,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+          {
+            venue: "ceres",
+            portId: "ceres",
+            portName: "Ceres Freeport",
+            bestBidMinor: 19_000,
+            bestBidText: "190.00cr",
+            bidQty: 200,
+            bestAskMinor: 20_000,
+            bestAskText: "200.00cr",
+            askQty: 4000,
+            isCurrentPort: true,
+          },
+        ],
+      },
+    };
+
+    const r = render(TacsimPortModals, { props: { app, onCmd } });
+
+    // Weight/space, acquisition cost basis, and daily port offers table render cleanly
+    const detailPane = screen.getByLabelText("selected item details and port offers");
+    expect(detailPane.textContent).toContain("3.0 t · 1.2 m³");
+    expect(detailPane.textContent).toContain("Per t: 1.0 t · 400 L");
+    expect(detailPane.textContent).toContain("3% hold mass · 1% hold vol");
+    expect(detailPane.textContent).toContain("200.00cr / t");
+    expect(detailPane.textContent).toContain("Total paid: 600.00cr");
+    expect(detailPane.textContent).toContain("Purchased");
+    expect(detailPane.textContent).toContain("Stickney Yards");
+    expect(detailPane.textContent).toContain("280.00cr");
+    expect(detailPane.textContent).toContain("+80.00 Cr/u");
+    expect(detailPane.textContent).toContain("+240.00 Cr");
+    expect(detailPane.textContent).toContain("Ceres Freeport");
+
+    // Category filter narrows to Ores and shows Mined cost basis
+    await fireEvent.click(screen.getByRole("tab", { name: "Ores" }));
+    expect(detailPane.textContent).toContain("Carbon Ore");
+    expect(detailPane.textContent).toContain("Mined");
+
+    // Switch back to All -> Plot Course to Stickney Yards opens Sailing Plan
+    await fireEvent.click(screen.getByRole("tab", { name: "All" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Plot Course" }));
+    expect(app.tacsim.selectedDestination).toBe("stickney");
+    expect(app.tacsim.activeModal).toBe("sailing");
+    expect(onCmd).toHaveBeenCalledWith("+ship/orders");
     r.unmount();
   });
 });

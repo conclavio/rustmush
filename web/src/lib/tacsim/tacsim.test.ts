@@ -53,6 +53,7 @@ import {
   applyNpcAddressPrefill,
   beginOneClickBuy,
   classifyFlipBurnPhase,
+  classifyInventoryCategory,
   computeMaxFitQuantity,
   computeProfitableCorridorLoad,
   computeRouteSupplyTopUps,
@@ -63,9 +64,15 @@ import {
   emptyPortTradeSnapshot,
   estimateDestinationCargoPayout,
   extractActiveRoomNpcChips,
+  formatBulletinAgeSummary,
+  formatBulletinResaleHint,
   formatCorridorPlanCommand,
   formatRealTransitDuration,
+  getAllStowedItems,
+  getBestBulletinBid,
+  getBulletinQuotesForGood,
   getCorridorMarginHint,
+  getOwnedQuantity,
   parseGoodsJson,
   pickBestFundedVendorBid,
   pickCheapestVendorAsk,
@@ -9317,5 +9324,55 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ambient: {},
     });
     expect(store.chatOffers).toHaveLength(0);
+  });
+
+  it("decodes enriched stowage cost basis, supplies, and daily market bulletins from shared port_trade fixture", () => {
+    const goods = parseGoodsJson(
+      readFileSync(resolve(REPO_ROOT, "crates/tacsim/content/market/goods.json"), "utf-8"),
+    );
+    const frame = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, "web/src/lib/fixtures/port/port_trade.json"), "utf-8"),
+    ) as Record<string, unknown>;
+
+    const decoded = decodePortTradeFeed(frame, goods, emptyPortTradeSnapshot());
+    expect(decoded.marketBulletins).not.toBeNull();
+    expect(decoded.marketBulletins?.cadence).toBe("daily");
+    expect(decoded.marketBulletins?.publishedIcDay).toBe(0);
+    expect(formatBulletinAgeSummary(decoded.marketBulletins)).toContain("Daily Port Bulletin · IC Day 0");
+
+    // Enriched stowage cargo lot includes unit/total mass, volume, note, and cost basis
+    const metalsLot = decoded.stowage.cargoLines.find((l) => l.good === "metals")!;
+    expect(metalsLot).toBeTruthy();
+    expect(metalsLot.qty).toBe(3);
+    expect(metalsLot.unitMassKg).toBe(1000);
+    expect(metalsLot.unitVolumeL).toBe(400);
+    expect(metalsLot.massKg).toBe(3000);
+    expect(metalsLot.volumeL).toBe(1200);
+    expect(metalsLot.avgCostMinor).toBe(20000);
+    expect(metalsLot.avgCostText).toBe("200.00cr");
+    expect(metalsLot.totalCostMinor).toBe(60000);
+    expect(metalsLot.costSource).toBe("purchased");
+    expect(metalsLot.note).toContain("Ceres");
+    expect(classifyInventoryCategory(metalsLot)).toBe("cargo");
+
+    // Live owned quantity and unified stowed inventory helper
+    expect(getOwnedQuantity(decoded.stowage, "metals")).toBe(3);
+    expect(getAllStowedItems(decoded.stowage, goods).some((i) => i.good === "metals")).toBe(true);
+
+    // Daily cross-port bulletin quotes sorted highest bid first
+    const volQuotes = getBulletinQuotesForGood(decoded, "volatiles");
+    expect(volQuotes.length).toBeGreaterThanOrEqual(4);
+    expect(volQuotes[0]?.portId).toBe("stickney");
+    expect(volQuotes[0]?.bestBidMinor).toBe(20000);
+
+    const bestRemoteBid = getBestBulletinBid(decoded, "volatiles", true);
+    expect(bestRemoteBid?.portName).toBe("Stickney Yards");
+    expect(bestRemoteBid?.isCurrentPort).toBe(false);
+
+    const hint = formatBulletinResaleHint(decoded, "ceres", "volatiles", 10000);
+    expect(hint).toContain("Stickney Yards");
+    expect(hint).toContain("200.00cr bid");
+    expect(hint).toContain("+100cr/u");
+    expect(hint).toContain("daily");
   });
 });

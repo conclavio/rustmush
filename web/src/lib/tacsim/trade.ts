@@ -5,13 +5,14 @@
 import {
   decodeShipSimDebrief,
   parseStowageNode,
+  type CargoLine,
   type DockedHullSummary,
   type SimulatorDebriefSummary,
   type SimulatorSlotInfo,
   type StowageSnapshot,
 } from "./spatial";
 
-export type { SimulatorDebriefSummary };
+export type { CargoLine, SimulatorDebriefSummary };
 
 export const PORT_TRADE_FEED = "port.trade";
 export const TACSIM_CONTENT_FEED = "tacsim.content";
@@ -344,6 +345,27 @@ export function summarizeShipSimCareer(
   };
 }
 
+export interface PortBulletinQuote {
+  venue: string;
+  portId: string;
+  portName: string;
+  bestBidMinor: number | null;
+  bestBidText: string | null;
+  bidQty: number;
+  bestAskMinor: number | null;
+  bestAskText: string | null;
+  askQty: number;
+  isCurrentPort: boolean;
+}
+
+export interface MarketBulletinSnapshot {
+  publishedIcDay: number;
+  publishedIcSecs: number;
+  ageIcHours: number;
+  cadence: string;
+  byGood: Record<string, PortBulletinQuote[]>;
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;
@@ -363,6 +385,7 @@ export interface PortTradeSnapshot {
   hullPort: string | null;
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
+  marketBulletins?: MarketBulletinSnapshot | null;
   simulator: {
     isShipSim: boolean;
     rigName: string | null;
@@ -493,6 +516,7 @@ export function emptyStowageSnapshot(): StowageSnapshot {
     provisionsCrewDays: 0,
     provisionsMaxCrewDays: 120,
     cargoLines: [],
+    supplyLines: [],
   };
 }
 
@@ -515,6 +539,7 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     hullPort: null,
     voyage: null,
     berth: null,
+    marketBulletins: null,
     simulator: null,
   };
 }
@@ -866,6 +891,62 @@ export function decodePortTradeFeed(
     voyage = null;
   }
 
+  let marketBulletins: MarketBulletinSnapshot | null = previous.marketBulletins ?? null;
+  const mbObj = asObj(root["market_bulletins"]);
+  if (mbObj) {
+    const byGood: Record<string, PortBulletinQuote[]> = {};
+    const rawByGood = asObj(mbObj["by_good"]);
+    if (rawByGood) {
+      for (const [goodKey, listVal] of Object.entries(rawByGood)) {
+        const arr = asArr(listVal);
+        if (!arr) continue;
+        const quotesForGood: PortBulletinQuote[] = [];
+        for (const qVal of arr) {
+          const q = asObj(qVal);
+          if (!q) continue;
+          const venue = asStr(q["venue"]);
+          const portId = asStr(q["port_id"], venue);
+          const portName = asStr(q["port_name"], portId || venue);
+          if (!portName) continue;
+          const rawBid = q["best_bid_minor"];
+          const bestBidMinor =
+            typeof rawBid === "number" && Number.isFinite(rawBid) ? Math.round(rawBid) : null;
+          const rawAsk = q["best_ask_minor"];
+          const bestAskMinor =
+            typeof rawAsk === "number" && Number.isFinite(rawAsk) ? Math.round(rawAsk) : null;
+          quotesForGood.push({
+            venue: venue || portId,
+            portId: portId || venue,
+            portName,
+            bestBidMinor,
+            bestBidText:
+              asStr(q["best_bid_text"]) ||
+              (bestBidMinor !== null ? formatMinorCredits(bestBidMinor) : null),
+            bidQty: Math.max(0, Math.trunc(asNum(q["bid_qty"], 0))),
+            bestAskMinor,
+            bestAskText:
+              asStr(q["best_ask_text"]) ||
+              (bestAskMinor !== null ? formatMinorCredits(bestAskMinor) : null),
+            askQty: Math.max(0, Math.trunc(asNum(q["ask_qty"], 0))),
+            isCurrentPort: asBool(q["is_current_port"], false),
+          });
+        }
+        if (quotesForGood.length > 0) {
+          byGood[goodKey] = quotesForGood;
+        }
+      }
+    }
+    marketBulletins = {
+      publishedIcDay: Math.max(0, Math.trunc(asNum(mbObj["published_ic_day"], 0))),
+      publishedIcSecs: Math.max(0, Math.trunc(asNum(mbObj["published_ic_secs"], 0))),
+      ageIcHours: Math.max(0, Math.trunc(asNum(mbObj["age_ic_hours"], 0))),
+      cadence: asStr(mbObj["cadence"], "daily"),
+      byGood,
+    };
+  } else if ("market_bulletins" in root && root["market_bulletins"] === null) {
+    marketBulletins = null;
+  }
+
   return {
     venueId,
     venueLabel,
@@ -896,6 +977,7 @@ export function decodePortTradeFeed(
         : previous.hullPort,
     voyage,
     berth,
+    marketBulletins,
     simulator,
   };
 }
@@ -995,6 +1077,300 @@ export function getCorridorMarginHint(
     }
   }
   return null;
+}
+
+export type InventoryCategory = "all" | "cargo" | "supplies" | "ores" | "parts";
+
+export interface CommodityBadgeInfo {
+  glyph: string;
+  tag: string;
+  tone: "ore" | "metal" | "ice" | "alloy" | "part" | "fuel" | "stores" | "ammo" | "cargo";
+}
+
+export function classifyInventoryCategory(
+  item: Pick<CargoLine, "good" | "category" | "stowage" | "isSupply">,
+): Exclude<InventoryCategory, "all"> {
+  const g = (item.good ?? "").toLowerCase().replace(/^tacsim:/, "");
+  const cat = (item.category ?? "").toLowerCase();
+  const stow = (item.stowage ?? "").toLowerCase();
+  if (
+    item.isSupply ||
+    stow === "stow.propellant" ||
+    stow === "stow.provisions" ||
+    g === "propellant" ||
+    g === "provisions" ||
+    cat === "ship_supply"
+  ) {
+    return "supplies";
+  }
+  if (stow === "stow.ore" || g.endsWith("_ore") || cat.includes("ore")) {
+    return "ores";
+  }
+  if (
+    g.startsWith("tacsim.part.") ||
+    g.startsWith("ammo_") ||
+    g === "torpedo" ||
+    g === "industrial_parts" ||
+    cat === "parts" ||
+    cat === "ammo" ||
+    cat === "ordnance"
+  ) {
+    return "parts";
+  }
+  return "cargo";
+}
+
+export function getCommodityBadge(
+  goodId: string | null | undefined,
+  category?: string | null,
+  stowage?: string | null,
+): CommodityBadgeInfo {
+  const g = (goodId ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  const cat = (category ?? "").trim().toLowerCase();
+  const stow = (stowage ?? "").trim().toLowerCase();
+  if (g === "propellant" || stow === "stow.propellant") {
+    return { glyph: "⚡", tag: "FUEL", tone: "fuel" };
+  }
+  if (g === "provisions" || stow === "stow.provisions") {
+    return { glyph: "✚", tag: "FOOD", tone: "stores" };
+  }
+  if (g.startsWith("ammo_") || g === "torpedo" || cat === "ammo" || cat === "ordnance") {
+    return { glyph: "✦", tag: "AMMO", tone: "ammo" };
+  }
+  if (g.startsWith("tacsim.part.") || g === "industrial_parts" || cat === "parts") {
+    return { glyph: "⚙", tag: "PART", tone: "part" };
+  }
+  if (g.endsWith("_ore") || stow === "stow.ore" || cat.includes("ore")) {
+    return { glyph: "◆", tag: "ORE", tone: "ore" };
+  }
+  if (g === "volatiles" || g.includes("ice") || g.includes("water")) {
+    return { glyph: "❄", tag: "ICE", tone: "ice" };
+  }
+  if (g === "structural_alloys" || g.includes("alloy")) {
+    return { glyph: "⬡", tag: "ALLOY", tone: "alloy" };
+  }
+  if (g === "metals" || g.includes("metal")) {
+    return { glyph: "⬢", tag: "METL", tone: "metal" };
+  }
+  return { glyph: "▣", tag: "CARGO", tone: "cargo" };
+}
+
+export function formatMassKg(kg: number): string {
+  if (!Number.isFinite(kg) || kg <= 0) return "0 kg";
+  if (kg >= 1000) return `${(kg / 1000).toFixed(1)} t`;
+  return `${Math.round(kg)} kg`;
+}
+
+export function formatVolumeL(liters: number): string {
+  if (!Number.isFinite(liters) || liters <= 0) return "0 L";
+  if (liters >= 1000) return `${(liters / 1000).toFixed(1)} m³`;
+  return `${Math.round(liters)} L`;
+}
+
+/**
+ * Returns the live owned quantity across stowed cargo lots and ship supplies
+ * (propellant tank tonnes and crew provisions days), for Vendor Shop `[Owned: N]` badges.
+ */
+export function getOwnedQuantity(
+  stowage: StowageSnapshot | null | undefined,
+  goodId: string | null | undefined,
+  itemName?: string | null,
+): number {
+  if (!stowage) return 0;
+  const want = canonicalCargoGoodSlug(goodId) || canonicalCargoGoodSlug(itemName);
+  if (!want) return 0;
+
+  if (want === "propellant") {
+    const supply = (stowage.supplyLines ?? []).find(
+      (s) => canonicalCargoGoodSlug(s.good) === "propellant",
+    );
+    if (supply) return Math.max(0, Math.floor(supply.qty));
+    return Math.max(0, Math.floor((stowage.propellantKg ?? 0) / 1000));
+  }
+  if (want === "provisions") {
+    const supply = (stowage.supplyLines ?? []).find(
+      (s) => canonicalCargoGoodSlug(s.good) === "provisions",
+    );
+    if (supply) return Math.max(0, Math.floor(supply.qty));
+    return Math.max(0, Math.floor(stowage.provisionsCrewDays ?? 0));
+  }
+
+  let total = 0;
+  for (const line of stowage.cargoLines ?? []) {
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (slug === want && line.qty > 0) {
+      total += Math.floor(line.qty);
+    }
+  }
+  for (const line of stowage.supplyLines ?? []) {
+    const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+    if (slug === want && line.qty > 0) {
+      total += Math.floor(line.qty);
+    }
+  }
+  return total;
+}
+
+/**
+ * Merges stowed cargo lots and ship supplies into a single normalized inventory list,
+ * synthesizing reaction mass and voyage provisions rows from tank/stores gauges when
+ * `supplyLines` was not emitted by a legacy snapshot.
+ */
+export function getAllStowedItems(
+  stowage: StowageSnapshot | null | undefined,
+  goodsById?: ReadonlyMap<string, GoodItemDef>,
+): CargoLine[] {
+  if (!stowage) return [];
+  const out: CargoLine[] = [];
+  const seenSupplies = new Set<string>();
+
+  for (const line of stowage.cargoLines ?? []) {
+    if (line.qty <= 0) continue;
+    const shortGood = line.good.replace(/^tacsim:/i, "");
+    const meta = goodsById?.get(line.good) ?? goodsById?.get(shortGood);
+    const unitMassKg = line.unitMassKg ?? (meta?.massKgPerUnit || (line.qty > 0 ? line.massKg / line.qty : 0));
+    const unitVolumeL = line.unitVolumeL ?? meta?.volumeLPerUnit ?? 0;
+    out.push({
+      ...line,
+      unitMassKg,
+      unitVolumeL,
+      volumeL: line.volumeL ?? unitVolumeL * line.qty,
+      isSupply: false,
+    });
+  }
+
+  for (const line of stowage.supplyLines ?? []) {
+    if (line.qty <= 0) continue;
+    const slug = canonicalCargoGoodSlug(line.good);
+    seenSupplies.add(slug);
+    const shortGood = line.good.replace(/^tacsim:/i, "");
+    const meta = goodsById?.get(line.good) ?? goodsById?.get(shortGood);
+    const unitMassKg = line.unitMassKg ?? (meta?.massKgPerUnit || (line.qty > 0 ? line.massKg / line.qty : 0));
+    const unitVolumeL = line.unitVolumeL ?? meta?.volumeLPerUnit ?? 0;
+    out.push({
+      ...line,
+      unitMassKg,
+      unitVolumeL,
+      volumeL: line.volumeL ?? unitVolumeL * line.qty,
+      isSupply: true,
+    });
+  }
+
+  const fuelT = Math.floor(Math.max(0, stowage.propellantKg ?? 0) / 1000);
+  if (fuelT > 0 && !seenSupplies.has("propellant")) {
+    const meta = goodsById?.get("propellant");
+    out.push({
+      good: "propellant",
+      label: meta?.label ?? "reaction mass",
+      qty: fuelT,
+      unit: meta?.ledgerUnit ?? "t",
+      massKg: stowage.propellantKg,
+      unitMassKg: meta?.massKgPerUnit ?? 1000,
+      unitVolumeL: meta?.volumeLPerUnit ?? 1000,
+      volumeL: fuelT * (meta?.volumeLPerUnit ?? 1000),
+      stowage: "stow.propellant",
+      category: "ship_supply",
+      referenceMinor: (meta?.referencePriceCr ?? 40) * 100,
+      isSupply: true,
+    });
+  }
+
+  const storesD = Math.floor(Math.max(0, stowage.provisionsCrewDays ?? 0));
+  if (storesD > 0 && !seenSupplies.has("provisions")) {
+    const meta = goodsById?.get("provisions");
+    out.push({
+      good: "provisions",
+      label: meta?.label ?? "voyage provisions",
+      qty: storesD,
+      unit: meta?.ledgerUnit ?? "crew_day",
+      massKg: storesD * (meta?.massKgPerUnit ?? 4),
+      unitMassKg: meta?.massKgPerUnit ?? 4,
+      unitVolumeL: meta?.volumeLPerUnit ?? 10,
+      volumeL: storesD * (meta?.volumeLPerUnit ?? 10),
+      stowage: "stow.provisions",
+      category: "ship_supply",
+      referenceMinor: (meta?.referencePriceCr ?? 10) * 100,
+      isSupply: true,
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Returns daily published public port quotes for a commodity, sorted highest bid first
+ * then lowest ask, then port name.
+ */
+export function getBulletinQuotesForGood(
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  goodId: string | null | undefined,
+): PortBulletinQuote[] {
+  const byGood = trade?.marketBulletins?.byGood;
+  if (!byGood || !goodId) return [];
+  const trimmed = goodId.trim();
+  const stripped = trimmed.replace(/^tacsim:/i, "");
+  const raw =
+    byGood[trimmed] ??
+    byGood[stripped] ??
+    byGood[canonicalCargoGoodSlug(trimmed)] ??
+    null;
+  if (!raw || raw.length === 0) return [];
+  return [...raw].sort((a, b) => {
+    const bidA = a.bestBidMinor ?? -1;
+    const bidB = b.bestBidMinor ?? -1;
+    if (bidA !== bidB) return bidB - bidA;
+    const askA = a.bestAskMinor ?? Number.MAX_SAFE_INTEGER;
+    const askB = b.bestAskMinor ?? Number.MAX_SAFE_INTEGER;
+    if (askA !== askB) return askA - askB;
+    return a.portName.localeCompare(b.portName);
+  });
+}
+
+export function getBestBulletinBid(
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  goodId: string | null | undefined,
+  excludeCurrentPort = true,
+): PortBulletinQuote | null {
+  const quotes = getBulletinQuotesForGood(trade, goodId);
+  for (const q of quotes) {
+    if (q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
+    if (excludeCurrentPort && q.isCurrentPort) continue;
+    return q;
+  }
+  return null;
+}
+
+/**
+ * Resale hint for Vendor Shop ask rows: prefers real daily published cross-port bids,
+ * falling back to the reference corridor hint when bulletins are absent.
+ */
+export function formatBulletinResaleHint(
+  trade: Pick<PortTradeSnapshot, "marketBulletins"> | null | undefined,
+  venue: string | null | undefined,
+  goodId: string | null | undefined,
+  askUnitPriceMinor = 0,
+): string | null {
+  const best = getBestBulletinBid(trade, goodId, true);
+  if (best && best.bestBidMinor !== null) {
+    const bidStr = best.bestBidText || formatMinorCredits(best.bestBidMinor);
+    if (askUnitPriceMinor > 0) {
+      const deltaMinor = best.bestBidMinor - askUnitPriceMinor;
+      if (deltaMinor > 0) {
+        return `→ ${best.portName} (${bidStr} bid, +${Math.floor(deltaMinor / 100)}cr/u · daily)`;
+      }
+      return `→ ${best.portName} (${bidStr} bid · daily)`;
+    }
+    return `→ ${best.portName} (${bidStr} bid · daily)`;
+  }
+  return getCorridorMarginHint(venue, goodId, askUnitPriceMinor);
+}
+
+export function formatBulletinAgeSummary(
+  bulletin: MarketBulletinSnapshot | null | undefined,
+): string {
+  if (!bulletin) return "Daily Port Bulletin · syncing…";
+  const ageText = bulletin.ageIcHours > 0 ? `${bulletin.ageIcHours}h IC ago` : "fresh";
+  return `Daily Port Bulletin · IC Day ${bulletin.publishedIcDay} (${ageText})`;
 }
 
 export interface SmartVendorQuickBuyResult {
