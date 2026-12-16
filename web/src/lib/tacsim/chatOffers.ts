@@ -300,9 +300,18 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+operation",
   "+chronicle",
   "+chronicle/archive",
+  "+hull/box",
+  "+notes",
 ]);
 
-const SILENT_BARE_ONLY_VERBS = new Set(["+haul", "+escort", "+survey", "+passage"]);
+const SILENT_BARE_ONLY_VERBS = new Set([
+  "+haul",
+  "+escort",
+  "+survey",
+  "+passage",
+  "+party",
+  "+law",
+]);
 
 /**
  * Wave A (P1): Classifies read-only UI hydration queries so modal tab switches do not spam

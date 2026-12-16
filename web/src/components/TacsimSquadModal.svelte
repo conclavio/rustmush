@@ -1,0 +1,959 @@
+<script lang="ts">
+  // Wave P: Visual Squad & Log Desk — Party/Squadron Management (+party),
+  // Hull Black Box Flight Recorder (+hull/box), Customs & Law Receipts (+law),
+  // and Captain's Character Notes (+notes / +note).
+
+  import type { GameApp } from "$lib/game.svelte";
+  import {
+    buildLawReportCommand,
+    buildNoteDeleteCommand,
+    buildNoteWriteCommand,
+    buildPartyAcceptCommand,
+    buildPartyCreateCommand,
+    buildPartyDeclineCommand,
+    buildPartyDisbandCommand,
+    buildPartyInviteCommand,
+    buildPartyKickCommand,
+    buildPartyLeaveCommand,
+    buildPartyRoleCommand,
+    buildPartyUninviteCommand,
+  } from "$lib/tacsim/squadAndLog";
+
+  let {
+    app,
+    onCmd,
+    onClose,
+  }: {
+    app: GameApp;
+    onCmd: (cmd: string) => void;
+    onClose: () => void;
+  } = $props();
+
+  type SquadTab = "party" | "blackbox" | "law" | "notes";
+  let activeTab = $state<SquadTab>("party");
+
+  let newPartyName = $state("");
+  let inviteDraft = $state("");
+  let roleMemberDraft = $state("");
+  let roleLabelDraft = $state("");
+  let noteCatDraft = $state("");
+  let noteBodyDraft = $state("");
+  let actionHint = $state("");
+
+  const squad = $derived(app.tacsim.squadAndLog);
+  const hullId = $derived(app.tacsim.trade.hullId ?? "");
+  const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
+
+  function selectTab(tab: SquadTab): void {
+    activeTab = tab;
+    actionHint = "";
+    app.tacsim.refreshSquadAndLog(tab);
+  }
+
+  function runAndRefresh(cmd: string | null, scope: SquadTab, errMsg: string): void {
+    if (!cmd) {
+      actionHint = errMsg;
+      return;
+    }
+    actionHint = "";
+    onCmd(cmd);
+    setTimeout(() => app.tacsim.refreshSquadAndLog(scope), 350);
+  }
+
+  function handleCreateParty(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const cmd = buildPartyCreateCommand(newPartyName);
+    if (!cmd) {
+      actionHint = "Enter a short party name using letters, numbers, or spaces.";
+      return;
+    }
+    newPartyName = "";
+    runAndRefresh(cmd, "party", "");
+  }
+
+  function handleInvite(partyId: string): void {
+    const cmd = buildPartyInviteCommand(inviteDraft, partyId);
+    if (!cmd) {
+      actionHint = "Enter a valid pilot name or dbref to invite.";
+      return;
+    }
+    inviteDraft = "";
+    runAndRefresh(cmd, "party", "");
+  }
+
+  function handleSetRole(partyId: string): void {
+    const cmd = buildPartyRoleCommand(roleMemberDraft, roleLabelDraft, partyId);
+    if (!cmd) {
+      actionHint = "Enter a member name and a simple role label.";
+      return;
+    }
+    roleMemberDraft = "";
+    roleLabelDraft = "";
+    runAndRefresh(cmd, "party", "");
+  }
+
+  function handleSaveNote(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const cmd = buildNoteWriteCommand("me", noteCatDraft, noteBodyDraft);
+    if (!cmd) {
+      actionHint = "Enter a single-word category (letters/numbers/underscore) and note text.";
+      return;
+    }
+    noteCatDraft = "";
+    noteBodyDraft = "";
+    runAndRefresh(cmd, "notes", "");
+  }
+
+  function editNote(category: string, text: string): void {
+    noteCatDraft = category;
+    noteBodyDraft = text;
+    actionHint = "";
+  }
+</script>
+
+<div class="sq-shell" role="dialog" aria-modal="true" aria-label="Squad and Captain's Log Desk">
+  <header class="sq-header">
+    <div>
+      <div class="sq-eyebrow">Operations, Compliance &amp; Flight Records</div>
+      <h2 class="sq-title">Squad &amp; Captain's Log</h2>
+    </div>
+    <div class="sq-header-actions">
+      <button
+        type="button"
+        class="sq-btn"
+        onclick={() => app.tacsim.refreshSquadAndLog(activeTab)}
+      >
+        Refresh
+      </button>
+      <button type="button" class="sq-btn close" onclick={onClose}>Close</button>
+    </div>
+  </header>
+
+  <nav class="sq-tabs" aria-label="Squad and Log sections">
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "party"}
+      onclick={() => selectTab("party")}
+    >
+      Party &amp; Squadron
+      {#if squad.invitations.length > 0}
+        <span class="sq-pill alert">{squad.invitations.length} inv</span>
+      {:else if squad.parties.length > 0}
+        <span class="sq-pill">{squad.parties.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "blackbox"}
+      onclick={() => selectTab("blackbox")}
+    >
+      Hull Black Box
+      {#if squad.blackBoxTrips.length > 0}
+        <span class="sq-pill">{squad.blackBoxTrips.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "law"}
+      onclick={() => selectTab("law")}
+    >
+      Customs &amp; Law
+      {#if squad.lawReceipts.length > 0}
+        <span class="sq-pill warn">{squad.lawReceipts.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "notes"}
+      onclick={() => selectTab("notes")}
+    >
+      Captain's Notes
+      {#if squad.notes.length > 0}
+        <span class="sq-pill">{squad.notes.length}</span>
+      {/if}
+    </button>
+  </nav>
+
+  {#if actionHint}
+    <div class="sq-hint">{actionHint}</div>
+  {/if}
+
+  <div class="sq-body">
+    {#if activeTab === "party"}
+      <form class="sq-create-bar" onsubmit={handleCreateParty}>
+        <input
+          type="text"
+          class="sq-input"
+          aria-label="New party or squadron name"
+          placeholder="Form a new party or convoy (e.g. Stickney Escort)..."
+          bind:value={newPartyName}
+          maxlength="48"
+        />
+        <button type="submit" class="sq-btn accent">Form Party</button>
+      </form>
+
+      {#if squad.invitations.length > 0}
+        <section class="sq-section">
+          <div class="sq-section-title">Pending Invitations</div>
+          <div class="sq-list">
+            {#each squad.invitations as inv (inv.partyId)}
+              <div class="sq-card invite">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">#{inv.partyId} {inv.partyName}</div>
+                    <div class="sq-sub">Invited by {inv.fromLeader}</div>
+                  </div>
+                  <div class="sq-actions">
+                    <button
+                      type="button"
+                      class="sq-btn accent"
+                      onclick={() =>
+                        runAndRefresh(buildPartyAcceptCommand(inv.partyId), "party", "Invalid party id.")}
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn danger"
+                      onclick={() =>
+                        runAndRefresh(buildPartyDeclineCommand(inv.partyId), "party", "Invalid party id.")}
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      <section class="sq-section">
+        <div class="sq-section-title">Active Parties</div>
+        {#if squad.parties.length === 0}
+          <div class="sq-empty">
+            {squad.partyNotice || "You are not currently in any party. Form one above or wait for an invitation."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each squad.parties as party (party.id)}
+              <div class="sq-card" class:locked={party.isLocked}>
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      #{party.id} {party.name}
+                      <span class="sq-badge" class:warn={party.isLocked}>{party.status}</span>
+                    </div>
+                    <div class="sq-sub">Leader: {party.leader}</div>
+                  </div>
+                  {#if !party.isLocked}
+                    <div class="sq-actions">
+                      <button
+                        type="button"
+                        class="sq-btn"
+                        onclick={() =>
+                          runAndRefresh(buildPartyLeaveCommand(party.id), "party", "Could not leave party.")}
+                      >
+                        Leave
+                      </button>
+                      <button
+                        type="button"
+                        class="sq-btn danger"
+                        onclick={() =>
+                          runAndRefresh(buildPartyDisbandCommand(party.id), "party", "Could not disband party.")}
+                      >
+                        Disband
+                      </button>
+                    </div>
+                  {/if}
+                </div>
+
+                <div class="sq-chip-row">
+                  {#each party.members as mem (mem.name)}
+                    <div class="sq-chip">
+                      <span>{mem.name}</span>
+                      {#if mem.role}
+                        <span class="sq-role">{mem.role}</span>
+                      {/if}
+                      {#if !party.isLocked && mem.name.toLowerCase() !== party.leader.toLowerCase()}
+                        <button
+                          type="button"
+                          class="sq-chip-x"
+                          title={`Remove ${mem.name}`}
+                          onclick={() =>
+                            runAndRefresh(
+                              buildPartyKickCommand(mem.name, party.id),
+                              "party",
+                              "Could not remove member.",
+                            )}
+                        >
+                          ×
+                        </button>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+
+                {#if party.invited.length > 0}
+                  <div class="sq-sub">
+                    Pending invites:
+                    {#each party.invited as invName (invName)}
+                      <span class="sq-inv-chip">
+                        {invName}
+                        {#if !party.isLocked}
+                          <button
+                            type="button"
+                            class="sq-chip-x"
+                            title={`Cancel invitation for ${invName}`}
+                            onclick={() =>
+                              runAndRefresh(
+                                buildPartyUninviteCommand(invName, party.id),
+                                "party",
+                                "Could not cancel invitation.",
+                              )}
+                          >
+                            ×
+                          </button>
+                        {/if}
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if !party.isLocked}
+                  <div class="sq-inline-controls">
+                    <div class="sq-inline-group">
+                      <input
+                        type="text"
+                        class="sq-input compact"
+                        aria-label={`Invite pilot to party ${party.id}`}
+                        placeholder="Invite pilot name..."
+                        bind:value={inviteDraft}
+                      />
+                      <button
+                        type="button"
+                        class="sq-btn accent"
+                        onclick={() => handleInvite(party.id)}
+                      >
+                        Invite
+                      </button>
+                    </div>
+                    <div class="sq-inline-group">
+                      <input
+                        type="text"
+                        class="sq-input compact"
+                        aria-label={`Member for role in party ${party.id}`}
+                        placeholder="Member..."
+                        bind:value={roleMemberDraft}
+                      />
+                      <input
+                        type="text"
+                        class="sq-input compact"
+                        aria-label={`Role label in party ${party.id}`}
+                        placeholder="Role (blank clears)..."
+                        bind:value={roleLabelDraft}
+                      />
+                      <button
+                        type="button"
+                        class="sq-btn"
+                        onclick={() => handleSetRole(party.id)}
+                      >
+                        Set Role
+                      </button>
+                    </div>
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "blackbox"}
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Flight Recorder — {hullName} {hullId ? `(${hullId})` : ""}</div>
+            <div class="sq-sub">Sealed departure and recovery log recorded by the hull black box.</div>
+          </div>
+          <button
+            type="button"
+            class="sq-btn accent"
+            disabled={!hullId}
+            onclick={() => app.tacsim.refreshSquadAndLog("blackbox")}
+          >
+            Read Recorder
+          </button>
+        </div>
+
+        {#if !hullId}
+          <div class="sq-empty">No titled or leased hull detected yet. Open Ship Trade or board a hull first.</div>
+        {:else if squad.blackBoxTrips.length === 0}
+          <div class="sq-empty">
+            {squad.blackBoxNotice || "No readable black box entries yet for this hull."}
+          </div>
+        {:else}
+          <div class="sq-timeline">
+            {#each squad.blackBoxTrips as trip, idx (idx)}
+              <div class="sq-trip" class:out={trip.direction === "out"} class:in={trip.direction === "in"}>
+                <div class="sq-card-row">
+                  <div class="sq-trip-head">
+                    <span class="sq-badge" class:accent={trip.direction === "out"}>
+                      {trip.direction === "out" ? "Departure" : "Recovery"}
+                    </span>
+                    <span class="sq-trip-ts">{trip.timestamp}</span>
+                    <span class="sq-trip-line">{trip.headline}</span>
+                  </div>
+                  {#if trip.hasNoSeal}
+                    <span class="sq-badge warn">No Seal</span>
+                  {:else if trip.ungoverned}
+                    <span class="sq-badge danger">Ungoverned</span>
+                  {/if}
+                </div>
+                {#if trip.sealDetail}
+                  <div class="sq-seal-line">{trip.sealDetail}</div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+          {#if squad.blackBoxFooter}
+            <div class="sq-footer-note">{squad.blackBoxFooter}</div>
+          {/if}
+        {/if}
+      </section>
+    {:else if activeTab === "law"}
+      <section class="sq-section">
+        <div class="sq-section-title">Restricted-Goods Private Sale Receipts</div>
+        <div class="sq-sub">
+          Private sales of restricted goods issue a receipt valid for one IC day. You may preview and file a confidential report if the counterparty lacked papers.
+        </div>
+
+        {#if squad.pendingReportPreviewQuote}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">{squad.pendingReportPreviewText}</div>
+            <div class="sq-actions">
+              <button
+                type="button"
+                class="sq-btn danger"
+                onclick={() =>
+                  runAndRefresh(
+                    buildLawReportCommand(squad.pendingReportPreviewQuote, true),
+                    "law",
+                    "Invalid receipt quote.",
+                  )}
+              >
+                Confirm File Report (#{squad.pendingReportPreviewQuote})
+              </button>
+            </div>
+          </div>
+        {/if}
+
+        {#if squad.lawReceipts.length === 0}
+          <div class="sq-empty">
+            {squad.lawNotice || "You hold no receipts of private sales of restricted goods."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each squad.lawReceipts as rec (rec.quoteId)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      Sale #{rec.quoteId} — {rec.side === "bought" ? "Bought" : "Sold"} {rec.units} {rec.good}
+                    </div>
+                    <div class="sq-sub">Venue: {rec.venue}</div>
+                  </div>
+                  <div class="sq-actions">
+                    {#if rec.reported}
+                      <span class="sq-badge">Reported</span>
+                    {:else}
+                      <button
+                        type="button"
+                        class="sq-btn warn"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildLawReportCommand(rec.quoteId, false),
+                            "law",
+                            "Invalid quote id.",
+                          )}
+                      >
+                        Preview Report
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else}
+      <section class="sq-section">
+        <div class="sq-section-title">Captain's Character Notes</div>
+        <form class="sq-note-form" onsubmit={handleSaveNote}>
+          <input
+            type="text"
+            class="sq-input cat"
+            aria-label="Note category"
+            placeholder="Category (e.g. route)"
+            bind:value={noteCatDraft}
+            maxlength="24"
+          />
+          <input
+            type="text"
+            class="sq-input"
+            aria-label="Note content"
+            placeholder="Write a personal dossier or operational note..."
+            bind:value={noteBodyDraft}
+            maxlength="400"
+          />
+          <button type="submit" class="sq-btn accent">Save Note</button>
+        </form>
+
+        {#if squad.notes.length === 0}
+          <div class="sq-empty">
+            {squad.notesNotice || "You have no saved character notes yet."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each squad.notes as note (note.category)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div class="sq-card-name">
+                    {note.category}
+                    <span class="sq-badge" class:accent={note.approved}>
+                      {note.approved ? "Approved" : "Unapproved"}
+                    </span>
+                    {#if note.staffOnly}
+                      <span class="sq-badge warn">Staff Only</span>
+                    {/if}
+                  </div>
+                  <div class="sq-actions">
+                    <button
+                      type="button"
+                      class="sq-btn"
+                      onclick={() => editNote(note.category, note.text)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn danger"
+                      onclick={() =>
+                        runAndRefresh(
+                          buildNoteDeleteCommand("me", note.category),
+                          "notes",
+                          "Invalid note category.",
+                        )}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+                <div class="sq-prose">{note.text}</div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .sq-shell {
+    width: min(920px, 94vw);
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(165deg, rgba(10, 20, 34, 0.98), rgba(6, 13, 24, 0.99));
+    border: 1px solid rgba(92, 212, 232, 0.34);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+    color: #e6f2fa;
+    overflow: hidden;
+  }
+
+  .sq-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid rgba(92, 212, 232, 0.22);
+    background: rgba(14, 28, 46, 0.75);
+  }
+
+  .sq-eyebrow {
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #6ce4dc;
+    font-weight: 700;
+  }
+
+  .sq-title {
+    margin: 2px 0 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #f0f8ff;
+  }
+
+  .sq-header-actions,
+  .sq-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .sq-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 18px;
+    border-bottom: 1px solid rgba(110, 170, 210, 0.16);
+    background: rgba(8, 16, 28, 0.7);
+    flex-wrap: wrap;
+  }
+
+  .sq-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px;
+    border-radius: 7px;
+    border: 1px solid rgba(120, 175, 215, 0.22);
+    background: rgba(16, 30, 48, 0.65);
+    color: #a9c6dd;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .sq-tab.active {
+    background: rgba(30, 96, 120, 0.68);
+    border-color: rgba(96, 232, 224, 0.68);
+    color: #ffffff;
+  }
+
+  .sq-pill {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    background: rgba(120, 200, 235, 0.22);
+    color: #c8f1ff;
+  }
+
+  .sq-pill.alert {
+    background: rgba(235, 86, 98, 0.34);
+    color: #ffd0d4;
+  }
+
+  .sq-pill.warn {
+    background: rgba(242, 174, 62, 0.28);
+    color: #ffe3ad;
+  }
+
+  .sq-hint {
+    margin: 10px 18px 0;
+    padding: 8px 11px;
+    border-radius: 7px;
+    background: rgba(212, 134, 42, 0.24);
+    border: 1px solid rgba(245, 178, 86, 0.45);
+    font-size: 0.8rem;
+    color: #ffe2ad;
+  }
+
+  .sq-body {
+    padding: 14px 18px 18px;
+    overflow-y: auto;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 360px;
+  }
+
+  .sq-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sq-section-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #79d8e8;
+  }
+
+  .sq-create-bar,
+  .sq-note-form {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .sq-input {
+    flex: 1;
+    min-width: 180px;
+    padding: 7px 11px;
+    border-radius: 7px;
+    border: 1px solid rgba(110, 170, 210, 0.3);
+    background: rgba(7, 15, 25, 0.9);
+    color: #eef7ff;
+    font-size: 0.83rem;
+  }
+
+  .sq-input.cat {
+    flex: 0 0 165px;
+    min-width: 130px;
+  }
+
+  .sq-input.compact {
+    min-width: 120px;
+    padding: 5px 9px;
+    font-size: 0.79rem;
+  }
+
+  .sq-list,
+  .sq-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .sq-card,
+  .sq-trip {
+    background: rgba(15, 29, 46, 0.8);
+    border: 1px solid rgba(112, 174, 216, 0.22);
+    border-radius: 8px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sq-card.invite {
+    border-color: rgba(96, 232, 198, 0.56);
+    background: rgba(16, 44, 52, 0.76);
+  }
+
+  .sq-card.locked {
+    border-color: rgba(242, 174, 62, 0.48);
+  }
+
+  .sq-trip.out {
+    border-left: 3px solid #56dff0;
+  }
+
+  .sq-trip.in {
+    border-left: 3px solid #5ee59e;
+  }
+
+  .sq-card-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .sq-card-name {
+    font-weight: 700;
+    font-size: 0.93rem;
+    color: #f0f8ff;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .sq-sub {
+    font-size: 0.79rem;
+    color: #9ab8cf;
+  }
+
+  .sq-prose {
+    font-size: 0.84rem;
+    line-height: 1.45;
+    color: #e4f2fc;
+  }
+
+  .sq-badge {
+    font-size: 0.69rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(64, 152, 198, 0.28);
+    color: #b8ecff;
+  }
+
+  .sq-badge.accent {
+    background: rgba(52, 190, 144, 0.28);
+    color: #9cf8d2;
+  }
+
+  .sq-badge.warn {
+    background: rgba(238, 174, 62, 0.28);
+    color: #ffe2a8;
+  }
+
+  .sq-badge.danger {
+    background: rgba(235, 84, 96, 0.3);
+    color: #ffc2c8;
+  }
+
+  .sq-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sq-chip,
+  .sq-inv-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(24, 46, 68, 0.88);
+    border: 1px solid rgba(114, 176, 218, 0.28);
+    font-size: 0.79rem;
+    color: #e4f2fc;
+  }
+
+  .sq-inv-chip {
+    margin-left: 6px;
+    background: rgba(34, 64, 82, 0.72);
+  }
+
+  .sq-role {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #7eece2;
+  }
+
+  .sq-chip-x {
+    border: none;
+    background: transparent;
+    color: #ff98a0;
+    font-weight: 800;
+    cursor: pointer;
+    padding: 0 2px;
+    line-height: 1;
+  }
+
+  .sq-inline-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(110, 170, 210, 0.14);
+  }
+
+  .sq-inline-group {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .sq-trip-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .sq-trip-ts {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.77rem;
+    color: #88d8e8;
+  }
+
+  .sq-trip-line {
+    font-size: 0.84rem;
+    color: #eef7ff;
+    font-weight: 600;
+  }
+
+  .sq-seal-line {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76rem;
+    color: #9ec5dd;
+    padding-left: 6px;
+  }
+
+  .sq-footer-note {
+    font-size: 0.78rem;
+    color: #9bb8cf;
+    font-style: italic;
+  }
+
+  .sq-preview-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(154, 48, 58, 0.28);
+    border: 1px solid rgba(242, 114, 124, 0.56);
+  }
+
+  .sq-preview-text {
+    font-size: 0.82rem;
+    color: #ffe2e4;
+    flex: 1;
+  }
+
+  .sq-empty {
+    padding: 20px 14px;
+    text-align: center;
+    font-size: 0.83rem;
+    color: #8eb0ca;
+    background: rgba(8, 16, 28, 0.56);
+    border-radius: 7px;
+    border: 1px dashed rgba(110, 170, 210, 0.22);
+  }
+
+  .sq-btn {
+    border-radius: 7px;
+    padding: 6px 12px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(116, 180, 220, 0.32);
+    background: rgba(20, 38, 58, 0.85);
+    color: #e2f2ff;
+  }
+
+  .sq-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .sq-btn.accent {
+    background: rgba(26, 128, 108, 0.86);
+    border-color: rgba(96, 238, 198, 0.62);
+    color: #ffffff;
+  }
+
+  .sq-btn.warn {
+    background: rgba(154, 106, 28, 0.84);
+    border-color: rgba(246, 196, 98, 0.56);
+    color: #fff4d8;
+  }
+
+  .sq-btn.danger,
+  .sq-btn.close {
+    background: rgba(132, 42, 50, 0.78);
+    border-color: rgba(235, 112, 122, 0.5);
+    color: #ffe6e8;
+  }
+</style>

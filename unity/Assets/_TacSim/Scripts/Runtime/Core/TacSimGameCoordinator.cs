@@ -4833,6 +4833,7 @@ namespace TacSim.Core
                 Hud.SceneIntelModal.SetActiveHullId(TradeState?.ShipHullId);
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
+            Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
 
             if (rv.TacSim != null)
             {

@@ -1351,6 +1351,16 @@
       World
     </button>
 
+    <button
+      type="button"
+      class="btn3d"
+      class:on={app.tacsim.activeModal === "squad"}
+      onclick={() => app.tacsim.openModal("squad")}
+      title="Open Squad & Captain's Log: Party/Squadron, Hull Black Box, Customs Law & Notes"
+    >
+      Squad
+    </button>
+
     {#if showBridgeHoloZoomToggle}
       <button
         type="button"
