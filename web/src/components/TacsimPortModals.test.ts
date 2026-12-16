@@ -4249,4 +4249,89 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metals:5=502");
     r2.unmount();
   });
+
+  it("Wave I: queues full multi-leg arbitrage loop from Exchange and custom +ship/order legs from Sailing Plan builder", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 300_000;
+    app.tacsim.trade.asks = [
+      {
+        listingId: 702,
+        side: "ask",
+        goodId: "volatiles",
+        itemName: "Volatiles & Ice",
+        vendorName: "Occator Ice",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 9_000,
+        unitPriceText: "90.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 25,
+      publishedIcSecs: 2_160_000,
+      ageIcHours: 2,
+      cadence: "daily",
+      byGood: {
+        volatiles: [
+          {
+            venue: "luna",
+            portId: "luna",
+            portName: "Aitken Highport",
+            bestBidMinor: 18_000,
+            bestBidText: "180.00cr",
+            bidQty: 30,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+
+    // 1. Click Queue Full Run on Daily Bulletin Arbitrage banner -> queues buy, depart, sell all & switches to Sailing Plan
+    const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Queue Full Run" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order buy volatiles 20 max=95 short=partial");
+    expect(onCmd).toHaveBeenCalledWith("+ship/order depart luna");
+    expect(onCmd).toHaveBeenCalledWith("+ship/order sell volatiles all min=162 short=partial");
+    expect(app.tacsim.activeModal).toBe("sailing");
+    expect(onSilentCmd).toHaveBeenCalledWith("+ship/orders");
+    r1.unmount();
+
+    // 2. Sailing Plan Leg Builder queues custom Buy / Sell / Auto-Refuel / Depart legs
+    onCmd.mockClear();
+    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const builder = screen.getByLabelText("sailing order leg builder");
+    await fireEvent.click(within(builder).getByRole("button", { name: "+ Auto-Refuel & Stores" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order buy propellant fill short=partial");
+    expect(onCmd).toHaveBeenCalledWith("+ship/order buy provisions fill short=partial");
+
+    await fireEvent.click(within(builder).getByRole("button", { name: "Sell" }));
+    await fireEvent.click(within(builder).getByRole("button", { name: "All" }));
+    await fireEvent.click(within(builder).getByRole("button", { name: "Queue Leg" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order sell metals all short=partial");
+
+    await fireEvent.click(within(builder).getByRole("button", { name: "Depart" }));
+    await fireEvent.click(within(builder).getByRole("button", { name: "Queue Leg" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order depart luna");
+    r2.unmount();
+  });
 });

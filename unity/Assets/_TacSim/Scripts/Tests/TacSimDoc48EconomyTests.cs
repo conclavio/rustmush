@@ -1490,5 +1490,70 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveI_StandingOrderLegBuilder_AndMultiLegArbitrageLoop()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveIOrderBuilderTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Canonical +ship/order leg builder enforces server rules (fill consumables only, all sell only)
+                Assert.AreEqual("+ship/order buy propellant fill short=partial",
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("buy", "propellant", 1, "fill", 0, "partial"));
+                Assert.AreEqual(string.Empty,
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("buy", "metals", 1, "fill", 0, "partial"));
+                Assert.AreEqual("+ship/order sell metals all min=260 short=hold",
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("sell", "metals", 10, "all", 260, "hold"));
+                Assert.AreEqual("+ship/order depart stickney via=kirkwood",
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", viaKirkwood: true));
+                Assert.AreEqual("+ship/order stop",
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("stop"));
+
+                // 2. 1-click Queue Full Loop from Daily Bulletin Arbitrage queues buy -> depart -> sell all
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""credits_minor"": 300000,
+                    ""listings"": [
+                        { ""id"": 702, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Volatiles & Ice"", ""available_qty"": 20, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""vendor_name"": ""Occator Ice"" }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 25,
+                        ""age_ic_hours"": 2,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""volatiles"": [
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 30, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
+                    }
+                }"));
+                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
+                CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=partial");
+                CollectionAssert.Contains(emitted, "+ship/order buy propellant fill short=partial");
+                CollectionAssert.Contains(emitted, "+ship/order buy provisions fill short=partial");
+                CollectionAssert.Contains(emitted, "+ship/order depart luna");
+                CollectionAssert.Contains(emitted, "+ship/order sell volatiles all min=162 short=partial");
+                CollectionAssert.Contains(emitted, "+ship/orders");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

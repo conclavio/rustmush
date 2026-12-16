@@ -1905,3 +1905,117 @@ export function parsePersonalMarketLines(lines: readonly string[]): ParsedPerson
     quotes: [...quotesById.values()],
   };
 }
+
+export type SailingOrderLegAction = "buy" | "sell" | "depart" | "stop";
+export type SailingOrderQtyMode = "count" | "all" | "fill";
+export type SailingOrderShortPolicy = "partial" | "skip" | "hold" | "";
+
+export interface SailingOrderLegDraft {
+  action: SailingOrderLegAction;
+  goodSlug?: string;
+  quantity?: number;
+  qtyMode?: SailingOrderQtyMode;
+  priceLimitMajor?: number | null;
+  shortPolicy?: SailingOrderShortPolicy;
+  destPortId?: string;
+  viaKirkwood?: boolean;
+}
+
+/**
+ * Wave I: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs:776`.
+ */
+export function formatSailingOrderLegCommand(draft: SailingOrderLegDraft): string | null {
+  if (draft.action === "stop") return "+ship/order stop";
+  if (draft.action === "depart") {
+    const port = (draft.destPortId ?? "").trim().toLowerCase();
+    if (!port) return null;
+    return draft.viaKirkwood ? `+ship/order depart ${port} via=kirkwood` : `+ship/order depart ${port}`;
+  }
+  const good = (draft.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  if (!good) return null;
+
+  const isConsumable = good === "propellant" || good === "provisions";
+  const mode = draft.qtyMode ?? "count";
+  let qtyTok: string;
+  if (draft.action === "buy" && mode === "fill") {
+    if (!isConsumable) return null;
+    qtyTok = "fill";
+  } else if (draft.action === "sell" && mode === "all") {
+    qtyTok = "all";
+  } else {
+    const qty = Math.trunc(draft.quantity ?? 0);
+    if (!Number.isFinite(qty) || qty <= 0) return null;
+    qtyTok = String(qty);
+  }
+
+  let cmd = `+ship/order ${draft.action} ${good} ${qtyTok}`;
+  if (
+    typeof draft.priceLimitMajor === "number" &&
+    Number.isFinite(draft.priceLimitMajor) &&
+    Math.trunc(draft.priceLimitMajor) > 0
+  ) {
+    cmd += `${draft.action === "buy" ? " max=" : " min="}${Math.trunc(draft.priceLimitMajor)}`;
+  }
+  const sp = (draft.shortPolicy ?? "").trim().toLowerCase();
+  if (sp === "partial" || sp === "skip" || sp === "hold") {
+    cmd += ` short=${sp}`;
+  }
+  return cmd;
+}
+
+/**
+ * Wave I: Builds a full multi-leg trade loop (`buy -> [fill consumables] -> depart -> sell all`)
+ * from a Daily Bulletin Arbitrage opportunity with a +5% buy cap & -10% sell floor.
+ */
+export function buildArbitrageLoopCommands(opts: {
+  goodSlug: string;
+  quantity: number;
+  askUnitPriceMinor: number;
+  destPortId: string;
+  remoteUnitBidMinor: number;
+  includeConsumableFill?: boolean;
+  viaKirkwood?: boolean;
+}): string[] {
+  const good = (opts.goodSlug ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
+  const dest = (opts.destPortId ?? "").trim().toLowerCase();
+  const qty = Math.trunc(opts.quantity);
+  if (!good || !dest || !Number.isFinite(qty) || qty <= 0) return [];
+
+  const maxMajor =
+    opts.askUnitPriceMinor > 0 ? Math.max(1, Math.ceil((opts.askUnitPriceMinor / 100) * 1.05)) : null;
+  const minMajor =
+    opts.remoteUnitBidMinor > 0
+      ? Math.max(1, Math.floor((opts.remoteUnitBidMinor / 100) * 0.9))
+      : null;
+
+  const out: string[] = [];
+  const buyCmd = formatSailingOrderLegCommand({
+    action: "buy",
+    goodSlug: good,
+    quantity: qty,
+    qtyMode: "count",
+    priceLimitMajor: maxMajor,
+    shortPolicy: "partial",
+  });
+  if (buyCmd) out.push(buyCmd);
+  if (opts.includeConsumableFill) {
+    out.push("+ship/order buy propellant fill short=partial");
+    out.push("+ship/order buy provisions fill short=partial");
+  }
+  const depCmd = formatSailingOrderLegCommand({
+    action: "depart",
+    destPortId: dest,
+    viaKirkwood: opts.viaKirkwood,
+  });
+  if (depCmd) out.push(depCmd);
+  const sellCmd = formatSailingOrderLegCommand({
+    action: "sell",
+    goodSlug: good,
+    quantity: qty,
+    qtyMode: "all",
+    priceLimitMajor: minMajor,
+    shortPolicy: "partial",
+  });
+  if (sellCmd) out.push(sellCmd);
+  return out;
+}
