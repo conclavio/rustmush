@@ -306,6 +306,43 @@ namespace TacSim.World
             OnStateChanged?.Invoke();
         }
 
+        private static double ResolvePortOrbitalAu(string rawPort)
+        {
+            if (string.IsNullOrWhiteSpace(rawPort)) return 2.77;
+            string s = rawPort.Trim().ToLowerInvariant();
+            if (s.Contains("luna") || s.Contains("aitken")) return 1.0;
+            if (s.Contains("mars") || s.Contains("phobos") || s.Contains("stickney") ||
+                s.Contains("deimos") || s.Contains("voltaire") || s.Contains("isidis")) return 1.52;
+            if (s.Contains("titan") || s.Contains("ligeia")) return 9.54;
+            return 2.77;
+        }
+
+        /// <summary>
+        /// Wave L: Computes realistic one-way light-delay relay lag (seconds) along a corridor leg
+        /// to the nearest major port hub (~499s per AU).
+        /// </summary>
+        public static int ComputeCorridorLightLagSeconds(string originPort, string destPort, float progress01)
+        {
+            double p = Math.Max(0.0, Math.Min(1.0, progress01));
+            double r0 = ResolvePortOrbitalAu(originPort);
+            double r1 = ResolvePortOrbitalAu(destPort);
+            double spanAu = Math.Abs(r1 - r0);
+            double distToHubAu = spanAu > 0.01 ? Math.Min(p, 1.0 - p) * spanAu : 0.02 * Math.Sin(p * Math.PI);
+            return Math.Max(1, (int)Math.Round(distToHubAu * 499.0));
+        }
+
+        /// <summary>
+        /// Wave L: Formats light-delay relay lag (`+42s lag` or `+5m 12s lag`).
+        /// </summary>
+        public static string FormatLightLagText(int lagSeconds)
+        {
+            int sec = Math.Max(1, lagSeconds);
+            if (sec < 60) return $"+{sec}s lag";
+            int m = sec / 60;
+            int s = sec % 60;
+            return s > 0 ? $"+{m}m {s}s lag" : $"+{m}m lag";
+        }
+
         public static string FormatArrivalPortDisplayName(string rawPort)
         {
             if (string.IsNullOrWhiteSpace(rawPort)) return string.Empty;
