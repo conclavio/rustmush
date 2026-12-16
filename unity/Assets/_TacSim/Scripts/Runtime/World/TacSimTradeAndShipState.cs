@@ -250,6 +250,7 @@ namespace TacSim.World
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
+        public List<string> PilotConditionLines { get; } = new List<string>();
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
@@ -1369,6 +1370,7 @@ namespace TacSim.World
             SailingPlanMetaLines.Clear();
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
+            PilotConditionLines.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
@@ -2541,6 +2543,7 @@ namespace TacSim.World
             {
                 CoopStatementLines.Clear();
             AccountStandingLines.Clear();
+            PilotConditionLines.Clear();
                 CoopStatementLines.Add(line);
                 mutated = true;
             }
@@ -2548,6 +2551,7 @@ namespace TacSim.World
             {
                 CoopStatementLines.Clear();
             AccountStandingLines.Clear();
+            PilotConditionLines.Clear();
                 CoopStatementLines.Add(line);
                 mutated = true;
             }
@@ -2584,6 +2588,21 @@ namespace TacSim.World
                                        existing.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                        existing.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0)));
                 AccountStandingLines.Add(line);
+                mutated = true;
+            }
+
+            bool isConditionLine =
+                line.StartsWith("Crew:", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("You are under treatment at ", StringComparison.OrdinalIgnoreCase) ||
+                line.Equals("Your treatment is done: you are fit again.", StringComparison.OrdinalIgnoreCase) ||
+                line.IndexOf("cannot bring you home: you are stranded on ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                line.IndexOf("for now: you are incapacitated.", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                line.StartsWith("Extraction requested. A recovery service will lift you to ", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("The recovery service sets you down at ", StringComparison.OrdinalIgnoreCase);
+            if (isConditionLine)
+            {
+                PilotConditionLines.Clear();
+                PilotConditionLines.Add(line);
                 mutated = true;
             }
 

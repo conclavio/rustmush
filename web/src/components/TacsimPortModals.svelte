@@ -53,7 +53,9 @@
     parseJobBoardLines,
     parseMarketHistoryLines,
     parsePersonalMarketLines,
+    parsePilotConditionLines,
     parseSailingPlanLines,
+    parseSortieBoardLines,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
     WORKS_RECIPES,
@@ -220,7 +222,10 @@
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
   const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
+  const parsedSortieBoard = $derived(parseSortieBoardLines(app.tacsim.sortieBoardLines ?? []));
+  const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
+  let sortieBoardOpen = $state(false);
   const personalPostPreviewCmd = $derived(
     formatPersonalPostCommand(postTargetDraft, postPriceCrDraft, postDaysDraft),
   );
@@ -2593,6 +2598,229 @@
               </div>
             {/if}
 
+            {#if sortieBoardOpen || parsedSortieBoard.hasData}
+              <section class="card-section sortie-board" aria-label="sortie roster and launch board">
+                <div class="card-section-head">
+                  <h3>
+                    Sortie Roster &amp; Launch Board{#if parsedSortieBoard.activeDraftId !== null && parsedSortieBoard.activationRev !== null}{" "}— Draft #{parsedSortieBoard.activeDraftId} (Rev {parsedSortieBoard.activationRev}){/if}
+                  </h3>
+                  <div class="act-row">
+                    {#if parsedSortieBoard.dutyLabel}
+                      <span class="pill-info">{parsedSortieBoard.dutyLabel}</span>
+                    {/if}
+                    {#if parsedSortieBoard.workPointText}
+                      <span class="pill-info">WP: {parsedSortieBoard.workPointText}</span>
+                    {/if}
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/plans")}>
+                      Refresh Plans
+                    </button>
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
+                      Medical Check
+                    </button>
+                  </div>
+                </div>
+
+                {#if parsedSortieBoard.reservationsOk !== null || parsedSortieBoard.berthReady !== null || parsedSortieBoard.departureBlocked}
+                  <div class="sortie-lights" aria-label="sortie preflight readiness lights">
+                    {#if parsedSortieBoard.reservationsOk !== null}
+                      <span class="light-pill" class:ok={parsedSortieBoard.reservationsOk} class:bad={!parsedSortieBoard.reservationsOk}>
+                        {parsedSortieBoard.reservationsOk ? "✓ Reservations Intact" : "✗ Reservations Stale"}
+                      </span>
+                    {/if}
+                    {#if parsedSortieBoard.berthReady !== null}
+                      <span class="light-pill" class:ok={parsedSortieBoard.berthReady} class:bad={!parsedSortieBoard.berthReady}>
+                        {parsedSortieBoard.berthReady
+                          ? `✓ Berth: ${parsedSortieBoard.berthSummary ?? "Ready"}`
+                          : `✗ Berth: ${parsedSortieBoard.berthSummary ?? "Unavailable"}`}
+                      </span>
+                    {/if}
+                    {#if parsedSortieBoard.departureBlocked}
+                      <span class="light-pill bad">✗ Departure Clearance Blocks Launch</span>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedSortieBoard.activeDraftId !== null && parsedSortieBoard.activationRev !== null}
+                  <div class="act-row">
+                    {#if parsedSortieBoard.preflightCommand}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => runQuery(parsedSortieBoard.preflightCommand!)}
+                      >
+                        Run Preflight
+                      </button>
+                    {/if}
+                    {#if parsedSortieBoard.launchAllCommand && parsedSortieBoard.activeState !== "closed" && parsedSortieBoard.activeState !== "ended_op"}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => onCmd(parsedSortieBoard.launchAllCommand!)}
+                      >
+                        Launch All
+                      </button>
+                    {/if}
+                    {#if parsedSortieBoard.operationCommand}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => runQuery(parsedSortieBoard.operationCommand!)}
+                      >
+                        Operation Status
+                      </button>
+                    {/if}
+                    {#if parsedSortieBoard.deactivateCommand && parsedSortieBoard.activeState === "prepared"}
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() => onCmd(parsedSortieBoard.deactivateCommand!)}
+                      >
+                        Release Roster
+                      </button>
+                    {/if}
+                    {#if parsedSortieBoard.endOperationCommand && parsedSortieBoard.activeState === "open_op"}
+                      <button
+                        type="button"
+                        class="sellbtn sm"
+                        onclick={() => onCmd(parsedSortieBoard.endOperationCommand!)}
+                      >
+                        End Operation
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if parsedSortieBoard.slots.length > 0}
+                  <div class="action-cards" aria-label="sortie roster slots">
+                    {#each parsedSortieBoard.slots as s (s.slot)}
+                      {@const slotPhaseLow = (s.flightPhase ?? "").toLowerCase()}
+                      {@const canRecover = slotPhaseLow.includes("field") || slotPhaseLow.includes("launched")}
+                      {@const canCancel = slotPhaseLow.includes("pending")}
+                      <div class="action-card">
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill">Slot {s.slot}</span>
+                            <strong>Unit {s.unitId}</strong>
+                            {#if s.controllerId}
+                              <span class="muted">
+                                {s.controllerKind === "npc" ? "NPC" : s.controllerKind === "player" ? "Player" : "Crew"} {s.controllerId}
+                              </span>
+                            {/if}
+                            {#if s.flightPhase}
+                              <span class="pill-info">{s.flightPhase}</span>
+                            {/if}
+                          </div>
+                          <div class="sortie-slot-lights">
+                            {#if s.aboardOk !== null}
+                              <span class="light-chip" class:ok={s.aboardOk} class:bad={!s.aboardOk}>
+                                {s.aboardOk ? "✓ Aboard" : "✗ Not Aboard"}
+                              </span>
+                            {/if}
+                            {#if s.deployOk !== null}
+                              <span class="light-chip" class:ok={s.deployOk} class:bad={!s.deployOk}>
+                                {s.deployOk ? "✓ Deploy Auth" : "✗ Deploy Denied"}
+                              </span>
+                            {/if}
+                            {#if s.operateOk !== null}
+                              <span class="light-chip" class:ok={s.operateOk} class:bad={!s.operateOk}>
+                                {s.operateOk ? "✓ Crew Auth" : "✗ Crew Denied"}
+                              </span>
+                            {/if}
+                            {#if s.unitReady !== null}
+                              <span class="light-chip" class:ok={s.unitReady} class:bad={!s.unitReady}>
+                                {s.unitReady ? `✓ Unit ${s.unitCondition ?? "Ready"}` : `✗ Unit ${s.unitCondition ?? "Fault"}`}
+                              </span>
+                            {/if}
+                            {#if s.personnelStatus}
+                              <span class="light-chip" class:ok={s.personnelOk === true} class:bad={s.personnelOk === false}>
+                                {s.personnelStatus}
+                              </span>
+                            {/if}
+                          </div>
+                        </div>
+                        <div class="ac-btns">
+                          {#if s.seatCommand && (s.controllerKind === "npc" || s.needsNpcSeat)}
+                            <button
+                              type="button"
+                              class="ghost sm"
+                              onclick={() => onCmd(s.seatCommand!)}
+                            >
+                              Seat NPC
+                            </button>
+                          {/if}
+                          {#if s.launchCommand && !canRecover}
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() => onCmd(s.launchCommand!)}
+                            >
+                              Launch
+                            </button>
+                          {/if}
+                          {#if s.recoverCommand && canRecover}
+                            <button
+                              type="button"
+                              class="qbtn-gold"
+                              onclick={() => onCmd(s.recoverCommand!)}
+                            >
+                              Recover
+                            </button>
+                          {/if}
+                          {#if s.cancelLaunchCommand && canCancel}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() => onCmd(s.cancelLaunchCommand!)}
+                            >
+                              Cancel Launch
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if parsedSortieBoard.drafts.length > 0}
+                  <div class="action-cards" aria-label="sortie plan drafts">
+                    {#each parsedSortieBoard.drafts as d (d.draftId)}
+                      <div class="action-card">
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill">Draft #{d.draftId}</span>
+                            <strong>Revision {d.revision}</strong>
+                            <span class="muted">Organizer #{d.organizerId}</span>
+                          </div>
+                        </div>
+                        <div class="ac-btns">
+                          <button type="button" class="ghost sm" onclick={() => runQuery(d.inspectCommand)}>
+                            Inspect
+                          </button>
+                          <button type="button" class="ghost sm" onclick={() => runQuery(d.activeCommand)}>
+                            Active Roster
+                          </button>
+                          <button type="button" class="buybtn sm" onclick={() => onCmd(d.activateMiningCommand)}>
+                            Activate Mining
+                          </button>
+                          <button type="button" class="buybtn sm" onclick={() => onCmd(d.activateCombatCommand)}>
+                            Activate Combat
+                          </button>
+                          <button type="button" class="ghost sm" onclick={() => onCmd(d.activateRecoveryCommand)}>
+                            Recovery
+                          </button>
+                          <button type="button" class="sellbtn sm" onclick={() => onCmd(d.discardCommand)}>
+                            Discard
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if parsedSortieBoard.slots.length === 0}
+                  <p class="muted">No active sortie drafts or rosters loaded yet — click Refresh Plans.</p>
+                {/if}
+              </section>
+            {/if}
+
             <div class="tables">
               <section class="tcol">
                 <h3>Surveys &amp; Active Contracts</h3>
@@ -2627,6 +2855,19 @@
                   <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrieval</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => {
+                      sortieBoardOpen = true;
+                      runQuery("+sortie/plans");
+                    }}
+                  >
+                    Sortie Plans
+                  </button>
+                  <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
+                    Medical Status
+                  </button>
                 </div>
                 <details class="manual-fallback">
                   <summary class="muted">Manual haul contract ID</summary>
@@ -4337,6 +4578,50 @@
                 {/if}
               </div>
             </div>
+          </div>
+        </section>
+        <section class="standing-card medical-strip" aria-label="pilot medical and condition status">
+          <div class="standing-head">
+            <strong>Pilot Medical &amp; Field Condition</strong>
+            <div class="act-row">
+              {#if parsedPilotCondition.hasStatus}
+                <span
+                  class="lic-pill"
+                  class:active={parsedPilotCondition.severity === "fit"}
+                  class:warn={parsedPilotCondition.severity === "injured" || parsedPilotCondition.severity === "processing"}
+                  class:bad={parsedPilotCondition.severity === "incapacitated" || parsedPilotCondition.severity === "stranded" || parsedPilotCondition.severity === "captured"}
+                >
+                  {parsedPilotCondition.badgeLabel}
+                </span>
+              {:else}
+                <span class="lic-pill">Unchecked</span>
+              {/if}
+              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
+                Check Condition
+              </button>
+              {#if parsedPilotCondition.canRequestExtract}
+                <button type="button" class="sellbtn sm" onclick={() => onCmd("+sortie/extract")}>
+                  Request Extraction
+                </button>
+              {/if}
+            </div>
+          </div>
+          <div class="standing-body">
+            {#if parsedPilotCondition.hasStatus}
+              <span class="muted">
+                {parsedPilotCondition.locationText}
+                {#if parsedPilotCondition.treatmentPort}
+                  {" "}· Under treatment at {parsedPilotCondition.treatmentPort}{#if parsedPilotCondition.inMedicalRoom}'s medical room{/if}{#if parsedPilotCondition.waitingForBed} (waiting for bed){/if} — fit in {parsedPilotCondition.treatmentHoursText ?? "—"}
+                {:else if parsedPilotCondition.needsPortForTreatment}
+                  {" "}· Stand in any IC port room (Ceres or Stickney Medical Room for faster care) to begin treatment.
+                {/if}
+                {#if parsedPilotCondition.extractionPort}
+                  {" "}· Extraction inbound to {parsedPilotCondition.extractionPort} ({parsedPilotCondition.extractionHoursText ?? "—"})
+                {/if}
+              </span>
+            {:else}
+              <span class="muted">Check injury, recovery timer, medical room bed status, or stranded extraction state.</span>
+            {/if}
           </div>
         </section>
         {#if parsedCoopStatement.hasStatement}
@@ -8613,5 +8898,41 @@
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
+  }
+
+  /* Wave K: Visual Sortie Roster & Launch Board + Medical Strip */
+  .sortie-lights,
+  .sortie-slot-lights {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .light-pill,
+  .light-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.45rem;
+    border-radius: 4px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    background: rgba(30, 41, 59, 0.85);
+    color: #cbd5e1;
+  }
+
+  .light-pill.ok,
+  .light-chip.ok {
+    background: rgba(20, 83, 45, 0.72);
+    color: #86efac;
+  }
+
+  .light-pill.bad,
+  .light-chip.bad {
+    background: rgba(127, 29, 29, 0.75);
+    color: #fca5a5;
+  }
+
+  .medical-strip {
+    margin-top: 0.1rem;
   }
 </style>

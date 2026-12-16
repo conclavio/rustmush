@@ -189,6 +189,7 @@ namespace TacSim.UI
         public int ParsedIndustryOrderCount { get; private set; }
         public ParsedBayReport LatestBayReport { get; private set; } = new ParsedBayReport();
         public ParsedCoreDesk LatestCoreDesk { get; private set; } = new ParsedCoreDesk();
+        public ParsedSortieBoard LatestSortieBoard { get; private set; } = new ParsedSortieBoard();
         public int RenderedChartBarCount { get; private set; }
         private RectTransform _industryViewportRect;
         private GameObject _industryQuestBanner;
@@ -306,6 +307,70 @@ namespace TacSim.UI
             string id = coreId.Trim().TrimStart('#');
             _emitCommand?.Invoke(confirm ? $"+core/accept #{id}=go" : $"+core/accept #{id}");
             return true;
+        }
+
+        public bool TriggerSortieActivateForTests(int draftId, string duty = "mining")
+        {
+            if (LatestSortieBoard == null) return false;
+            for (int i = 0; i < LatestSortieBoard.Drafts.Count; i++)
+            {
+                var d = LatestSortieBoard.Drafts[i];
+                if (d.DraftId == draftId)
+                {
+                    string cmd = duty == "combat" ? d.ActivateCombatCommand
+                        : duty == "recovery" ? d.ActivateRecoveryCommand
+                        : d.ActivateMiningCommand;
+                    _emitCommand?.Invoke(cmd);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TriggerSortiePreflightForTests()
+        {
+            if (LatestSortieBoard == null || string.IsNullOrEmpty(LatestSortieBoard.PreflightCommand))
+                return false;
+            _emitCommand?.Invoke(LatestSortieBoard.PreflightCommand);
+            return true;
+        }
+
+        public bool TriggerSortieLaunchAllForTests()
+        {
+            if (LatestSortieBoard == null || string.IsNullOrEmpty(LatestSortieBoard.LaunchAllCommand))
+                return false;
+            _emitCommand?.Invoke(LatestSortieBoard.LaunchAllCommand);
+            return true;
+        }
+
+        public bool TriggerSortieSeatForTests(int slotNum)
+        {
+            if (LatestSortieBoard == null) return false;
+            for (int i = 0; i < LatestSortieBoard.Slots.Count; i++)
+            {
+                var s = LatestSortieBoard.Slots[i];
+                if (s.Slot == slotNum && !string.IsNullOrEmpty(s.SeatCommand))
+                {
+                    _emitCommand?.Invoke(s.SeatCommand);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TriggerSortieRecoverForTests(int slotNum)
+        {
+            if (LatestSortieBoard == null) return false;
+            for (int i = 0; i < LatestSortieBoard.Slots.Count; i++)
+            {
+                var s = LatestSortieBoard.Slots[i];
+                if (s.Slot == slotNum && !string.IsNullOrEmpty(s.RecoverCommand))
+                {
+                    _emitCommand?.Invoke(s.RecoverCommand);
+                    return true;
+                }
+            }
+            return false;
         }
 
         public bool SelectQuestHistoryCommodityIfAvailable()
@@ -1018,6 +1083,8 @@ namespace TacSim.UI
             CreateButton(filterRow, "Retrieval", new Color(0.38f, 0.32f, 0.16f), () => _emitCommand?.Invoke("+market/jobs retrieval"));
             CreateButton(filterRow, "Passage", new Color(0.28f, 0.28f, 0.48f), () => _emitCommand?.Invoke("+market/jobs passage"));
             CreateButton(filterRow, "Crew Roster", new Color(0.16f, 0.48f, 0.40f), () => _emitCommand?.Invoke("+sortie/crew"));
+            CreateButton(filterRow, "Sortie Plans", new Color(0.24f, 0.34f, 0.56f), () => _emitCommand?.Invoke("+sortie/plans"));
+            CreateButton(filterRow, "Medical", new Color(0.36f, 0.26f, 0.42f), () => _emitCommand?.Invoke("+sortie/condition"));
 
             var paramsRow = CreateRow(JobsTabBody.transform, "JobsParamsRow", -82f, -44f);
             // The job box starts empty: a placeholder id such as "1" matches no real job.
@@ -1430,11 +1497,14 @@ namespace TacSim.UI
             var cards = TacSimEconomyParsers.ParseJobBoardLines(echoLines);
             TacSimEconomyParsers.ParseActiveCrewAndPassages(echoLines, out var activeCrew, out var passengers);
             var activeContracts = TacSimEconomyParsers.ParseActiveContractsLines(echoLines);
+            var sortieBoard = TacSimSortieParsers.ParseSortieBoardLines(echoLines);
             ParsedJobCardCount = cards.Count;
             ParsedActiveCrewCount = activeCrew.Count;
             ParsedPassengerCount = passengers.Count;
             ParsedActiveContractCount = activeContracts.Count;
-            int totalCards = cards.Count + activeCrew.Count + passengers.Count + activeContracts.Count;
+            LatestSortieBoard = sortieBoard;
+            int totalCards = cards.Count + activeCrew.Count + passengers.Count + activeContracts.Count
+                + (sortieBoard.HasData ? 1 : 0);
             if (_jobCardsRoot == null || _jobCardsPanel == null) return;
             if (totalCards == 0)
             {
@@ -1446,6 +1516,79 @@ namespace TacSim.UI
             _jobCardsPanel.SetActive(true);
             if (_jobsViewportRect != null)
                 _jobsViewportRect.offsetMax = new Vector2(0f, -292f);
+
+            // Wave K: Sortie Roster & Launch Board cards (drafts, preflight lights, slot launch/seat/recover)
+            if (sortieBoard.HasData)
+            {
+                if (sortieBoard.ActiveDraftId > 0 && sortieBoard.ActivationRev > 0)
+                {
+                    Color hdrBg = sortieBoard.DepartureBlocked || sortieBoard.BerthReady == false || sortieBoard.ReservationsOk == false
+                        ? new Color(0.32f, 0.14f, 0.16f, 0.94f)
+                        : new Color(0.10f, 0.22f, 0.34f, 0.95f);
+                    var shCard = CreateCardRow(_jobCardsRoot, "SortieActiveCard", hdrBg, 46f);
+                    string resTag = sortieBoard.ReservationsOk.HasValue ? (sortieBoard.ReservationsOk.Value ? "RES OK" : "RES STALE") : "ROSTER";
+                    string berthTag = sortieBoard.BerthReady.HasValue ? (sortieBoard.BerthReady.Value ? "BERTH OK" : "NO BERTH") : string.Empty;
+                    var shLbl = CreateText(shCard.transform,
+                        $"[SORTIE DRAFT #{sortieBoard.ActiveDraftId} r{sortieBoard.ActivationRev}] {sortieBoard.DutyLabel} · {resTag} {berthTag}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(shLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
+                    string pfCmd = sortieBoard.PreflightCommand;
+                    string laCmd = sortieBoard.LaunchAllCommand;
+                    var pfBtn = CreateButton(shCard.transform, "PREFLIGHT", new Color(0.20f, 0.38f, 0.54f), () => _emitCommand?.Invoke(pfCmd));
+                    SetRect(pfBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 5f), new Vector2(-104f, -5f));
+                    var laBtn = CreateButton(shCard.transform, "LAUNCH ALL", new Color(0.14f, 0.50f, 0.34f), () => _emitCommand?.Invoke(laCmd));
+                    SetRect(laBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
+                }
+
+                for (int s = 0; s < sortieBoard.Slots.Count; s++)
+                {
+                    var slot = sortieBoard.Slots[s];
+                    string phaseLow = (slot.FlightPhase ?? string.Empty).ToLowerInvariant();
+                    bool canRecover = phaseLow.Contains("field") || phaseLow.Contains("launched");
+                    var sc = CreateCardRow(_jobCardsRoot, $"SortieSlot_{slot.Slot}", new Color(0.08f, 0.16f, 0.26f, 0.94f), 42f);
+                    string readyInfo = !string.IsNullOrEmpty(slot.FlightPhase)
+                        ? slot.FlightPhase
+                        : (slot.PersonnelStatus ?? slot.UnitCondition ?? string.Empty);
+                    var sl = CreateText(sc.transform,
+                        $"[SLOT {slot.Slot}] Unit {slot.UnitId} ({slot.ControllerKind.ToUpperInvariant()} {slot.ControllerId}) · {readyInfo}",
+                        11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+                    SetRect(sl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
+                    if (!string.IsNullOrEmpty(slot.SeatCommand) && (slot.ControllerKind == "npc" || slot.NeedsNpcSeat))
+                    {
+                        string seatCmd = slot.SeatCommand;
+                        var stBtn = CreateButton(sc.transform, "SEAT NPC", new Color(0.24f, 0.36f, 0.52f), () => _emitCommand?.Invoke(seatCmd));
+                        SetRect(stBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 5f), new Vector2(-98f, -5f));
+                    }
+                    if (canRecover && !string.IsNullOrEmpty(slot.RecoverCommand))
+                    {
+                        string recCmd = slot.RecoverCommand;
+                        var rcBtn = CreateButton(sc.transform, "RECOVER", new Color(0.54f, 0.36f, 0.12f), () => _emitCommand?.Invoke(recCmd));
+                        SetRect(rcBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
+                    }
+                    else if (!string.IsNullOrEmpty(slot.LaunchCommand))
+                    {
+                        string lnCmd = slot.LaunchCommand;
+                        var lnBtn = CreateButton(sc.transform, "LAUNCH", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(lnCmd));
+                        SetRect(lnBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-92f, 5f), new Vector2(-8f, -5f));
+                    }
+                }
+
+                for (int d = 0; d < sortieBoard.Drafts.Count; d++)
+                {
+                    var draft = sortieBoard.Drafts[d];
+                    string actMining = draft.ActivateMiningCommand;
+                    string actCombat = draft.ActivateCombatCommand;
+                    var dc = CreateCardRow(_jobCardsRoot, $"SortieDraft_{draft.DraftId}", new Color(0.09f, 0.15f, 0.28f, 0.94f), 42f);
+                    var dl = CreateText(dc.transform,
+                        $"[DRAFT #{draft.DraftId} r{draft.Revision}] Organizer #{draft.OrganizerId}",
+                        11, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(dl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
+                    var mBtn = CreateButton(dc.transform, "MINING", new Color(0.16f, 0.46f, 0.38f), () => _emitCommand?.Invoke(actMining));
+                    SetRect(mBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-198f, 5f), new Vector2(-104f, -5f));
+                    var cBtn = CreateButton(dc.transform, "COMBAT", new Color(0.48f, 0.24f, 0.18f), () => _emitCommand?.Invoke(actCombat));
+                    SetRect(cBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 5f), new Vector2(-8f, -5f));
+                }
+            }
 
             for (int i = 0; i < activeContracts.Count; i++)
             {

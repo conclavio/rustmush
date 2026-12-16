@@ -1633,5 +1633,71 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveK_SortieRosterLaunchBoard_AndPilotMedicalConditionStrip()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveKSortieMedicalTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Sortie Draft + Active Roster + Preflight Lights + 1-click Activate / Seat / Preflight / Launch All
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
+                    "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
+                    "Accepted unit/person reservations intact: yes.",
+                    "Carrier surface berth: Freeport Commons; Pad Ramp A.",
+                    "Slot 1: unit #201 — player #12.",
+                    "  Unit currently aboard selected carrier: yes.",
+                    "  Your Deploy authority: allowed now.",
+                    "  Operator OperateCrew authority: allowed now.",
+                    "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
+                    "Slot 2: unit #202 — NPC #802.",
+                    "Arrange NPC station: +sortie/seat 4:3=2"
+                });
+                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
+                Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);
+                Assert.AreEqual(3, hud.EconomyPanels.LatestSortieBoard.ActivationRev);
+                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.ReservationsOk == true);
+                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.BerthReady == true);
+                Assert.IsTrue(hud.EconomyPanels.TriggerSortieActivateForTests(4, "mining"));
+                Assert.IsTrue(hud.EconomyPanels.TriggerSortiePreflightForTests());
+                Assert.IsTrue(hud.EconomyPanels.TriggerSortieSeatForTests(2));
+                Assert.IsTrue(hud.EconomyPanels.TriggerSortieLaunchAllForTests());
+                CollectionAssert.Contains(emitted, "+sortie/activate 4:2=mining");
+                CollectionAssert.Contains(emitted, "+sortie/preflight 4:3");
+                CollectionAssert.Contains(emitted, "+sortie/seat 4:3=2");
+                CollectionAssert.Contains(emitted, "+sortie/launch 4:3=all");
+
+                // 2. Pilot Medical & Condition strip in Character Sheet Pilot tab
+                var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
+                sheet.BuildModal(rootGo.transform, null);
+                sheet.BindTradeState(trade);
+                var sheetCmds = new List<string>();
+                sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
+
+                trade.IngestServerLine("Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.", 0f, out _);
+                sheet.RefreshContents();
+                Assert.IsNotNull(sheet.LastPilotCondition);
+                Assert.AreEqual("incapacitated", sheet.LastPilotCondition.Severity);
+                Assert.IsTrue(sheet.LastPilotCondition.CanRequestExtract);
+                StringAssert.Contains("MEDICAL / CONDITION:", sheet.PilotSummarySnapshot);
+                Assert.IsTrue(sheet.TriggerConditionCheckForTests());
+                Assert.IsTrue(sheet.TriggerExtractForTests());
+                CollectionAssert.Contains(sheetCmds, "+sortie/condition");
+                CollectionAssert.Contains(sheetCmds, "+sortie/extract");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

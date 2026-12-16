@@ -30,7 +30,9 @@ import {
   foldCoopStatementLines,
   foldCoreLines,
   foldPersonalMarketLines,
+  foldPilotConditionLines,
   foldSailingOrderLines,
+  foldSortieBoardLines,
   HISTORY_GOODS,
   isValidHullDbref,
   parseAccountStandingLines,
@@ -41,7 +43,9 @@ import {
   parseCoreLines,
   parseMarketHistoryLines,
   parsePersonalMarketLines,
+  parsePilotConditionLines,
   parseSailingPlanLines,
+  parseSortieBoardLines,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
   SURVEY_OFFERS,
@@ -579,5 +583,78 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(standing.license?.state).toBe("active");
     expect(standing.license?.daysLeft).toBe(94);
     expect(standing.license?.badgeLabel).toBe("Active · 94d left");
+  });
+
+  it("Wave K: parses verbatim +sortie plans, active roster, preflight lights, operation flights, and pilot medical condition", () => {
+    let lines: string[] = [];
+    for (const raw of [
+      "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
+      "Work point: cell 120,84. An NPC commander advances the detachment there if the cell is on the site.",
+      "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
+      "Slot 1: unit #201 — player #12.",
+      "Slot 2: unit #202 — NPC #802.",
+      "Arrange NPC station: +sortie/seat 4:3=2",
+      "Launch preflight for draft 4, activation revision 3 (accepted draft revision 2, Mining).",
+      "Accepted unit/person reservations intact: yes.",
+      "Carrier surface berth: Freeport Commons; Pad Ramp A.",
+      "Slot 1: unit #201; operator #12.",
+      "  Unit currently aboard selected carrier: yes.",
+      "  Your Deploy authority: allowed now.",
+      "  Operator OperateCrew authority: allowed now.",
+      "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
+      "  Player currently aboard selected carrier: yes; accepted physical helm station present: yes.",
+      "Slot 2: unit #202; operator #802.",
+      "  Unit currently aboard selected carrier: yes.",
+      "  NPC personnel: aboard now; accepted contract and duty still match.",
+    ]) {
+      lines = foldSortieBoardLines(lines, raw) ?? lines;
+    }
+    const board = parseSortieBoardLines(lines);
+    expect(board.hasData).toBe(true);
+    expect(board.drafts).toHaveLength(1);
+    expect(board.drafts[0]?.activateMiningCommand).toBe("+sortie/activate 4:2=mining");
+    expect(board.activeDraftId).toBe(4);
+    expect(board.activationRev).toBe(3);
+    expect(board.reservationsOk).toBe(true);
+    expect(board.berthReady).toBe(true);
+    expect(board.preflightCommand).toBe("+sortie/preflight 4:3");
+    expect(board.launchAllCommand).toBe("+sortie/launch 4:3=all");
+    expect(board.slots).toHaveLength(2);
+    expect(board.slots[0]?.personnelOk).toBe(true);
+    expect(board.slots[1]?.seatCommand).toBe("+sortie/seat 4:3=2");
+    expect(board.slots[1]?.personnelOk).toBe(true);
+
+    // Operation state with slot in field -> enables recover
+    let opLines = foldSortieBoardLines(
+      lines,
+      "Open operation 12:4:3; accepted draft revision 2.\nSlot 1: unit #201 — last confirmed field; history: +sortie/history #201:1.",
+    )!;
+    const opBoard = parseSortieBoardLines(opLines);
+    expect(opBoard.activeState).toBe("open_op");
+    expect(opBoard.slots[0]?.flightPhase).toBe("field");
+    expect(opBoard.slots[0]?.recoverCommand).toBe("+sortie/recover 4:3=1");
+
+    // Pilot medical & condition parser
+    const injured = parsePilotConditionLines(
+      foldPilotConditionLines(
+        [],
+        "Crew: injured, at Ceres Freeport; under treatment at Ceres Freeport's medical room, fit again in about 2.5 IC h.",
+      )!,
+    );
+    expect(injured.severity).toBe("injured");
+    expect(injured.treatmentPort).toBe("Ceres Freeport");
+    expect(injured.inMedicalRoom).toBe(true);
+    expect(injured.treatmentHoursText).toBe("2.5 IC h");
+    expect(injured.canRequestExtract).toBe(false);
+
+    const stranded = parsePilotConditionLines(
+      foldPilotConditionLines(
+        [],
+        "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
+      )!,
+    );
+    expect(stranded.severity).toBe("incapacitated");
+    expect(stranded.canRequestExtract).toBe(true);
+    expect(stranded.needsPortForTreatment).toBe(true);
   });
 });

@@ -41,6 +41,8 @@ function makeApp(
       bayReportLines: [],
       coreDeskLines: [],
       accountStandingLines: [],
+      sortieBoardLines: [],
+      pilotConditionLines: [],
       modalLog: [],
       focusedNpc: null,
       detailModal: null,
@@ -4399,6 +4401,61 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onSilentCmd).toHaveBeenCalledWith("+license");
     await fireEvent.click(within(standing).getByRole("button", { name: "Extend License" }));
     expect(onCmd).toHaveBeenCalledWith("+license/buy go");
+    r2.unmount();
+  });
+
+  it("Wave K: renders visual Sortie Roster & Launch Board with preflight lights and Pilot Medical & Extraction strip", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const app = makeApp(quests, "trade");
+    app.tacsim.sortieBoardLines = [
+      "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4\n" +
+        "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).\n" +
+        "Accepted unit/person reservations intact: yes.\n" +
+        "Carrier surface berth: Freeport Commons; Pad Ramp A.\n" +
+        "Slot 1: unit #201 — player #12.\n" +
+        "  Unit currently aboard selected carrier: yes.\n" +
+        "  Your Deploy authority: allowed now.\n" +
+        "  Operator OperateCrew authority: allowed now.\n" +
+        "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.\n" +
+        "  Player currently aboard selected carrier: yes; accepted physical helm station present: yes.\n" +
+        "Slot 2: unit #202 — NPC #802.\n" +
+        "Arrange NPC station: +sortie/seat 4:3=2",
+    ];
+    app.tacsim.pilotConditionLines = [
+      "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
+    ];
+
+    // 1. Jobs & Crew tab renders Sortie Roster & Launch Board with preflight readiness lights & 1-click commands
+    const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const board = screen.getByLabelText("sortie roster and launch board");
+    expect(board.textContent).toContain("Draft #4");
+    expect(board.textContent).toContain("Reservations Intact");
+    expect(board.textContent).toContain("Freeport Commons; Pad Ramp A");
+    await fireEvent.click(within(board).getByRole("button", { name: "Run Preflight" }));
+    expect(onSilentCmd).toHaveBeenCalledWith("+sortie/preflight 4:3");
+    await fireEvent.click(within(board).getByRole("button", { name: "Seat NPC" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/seat 4:3=2");
+    await fireEvent.click(within(board).getByRole("button", { name: "Launch All" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/launch 4:3=all");
+    await fireEvent.click(within(board).getByRole("button", { name: "Activate Mining" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/activate 4:2=mining");
+    r1.unmount();
+
+    // 2. Co-op Desk renders Pilot Medical & Field Condition strip with 1-click Request Extraction when stranded/incapacitated
+    onCmd.mockClear();
+    onSilentCmd.mockClear();
+    app.tacsim.activeModal = "coop";
+    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const med = screen.getByLabelText("pilot medical and condition status");
+    expect(med.textContent).toContain("Incapacitated");
+    expect(med.textContent).toContain("stranded on Ahuna Flank");
+    await fireEvent.click(within(med).getByRole("button", { name: "Check Condition" }));
+    expect(onSilentCmd).toHaveBeenCalledWith("+sortie/condition");
+    await fireEvent.click(within(med).getByRole("button", { name: "Request Extraction" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/extract");
     r2.unmount();
   });
 });
