@@ -1986,6 +1986,117 @@ export function computeDockedTurnaroundPlan(params: {
   };
 }
 
+export type TradeStateDeltaKind = "credits" | "cargo" | "propellant" | "provisions";
+
+export interface TradeStateDelta {
+  id: string;
+  kind: TradeStateDeltaKind;
+  text: string;
+  positive: boolean;
+  expiresAtMs: number;
+}
+
+/**
+ * Wave D (P5): Computes human-readable in-world floating delta chips when `port.trade` updates
+ * after initial hydration (credits spent/earned, cargo lots added/sold, fuel/provisions topped up).
+ */
+export function computeTradeStateDeltas(
+  prev: PortTradeSnapshot,
+  next: PortTradeSnapshot,
+  nowMs = Date.now(),
+  ttlMs = 4200,
+): TradeStateDelta[] {
+  const out: TradeStateDelta[] = [];
+  const expiresAtMs = nowMs + ttlMs;
+  let seq = 0;
+
+  if (prev.creditsMinor !== next.creditsMinor) {
+    const diff = next.creditsMinor - prev.creditsMinor;
+    const sign = diff > 0 ? "+" : "-";
+    const cr = (Math.abs(diff) / 100).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    out.push({
+      id: `delta-${nowMs}-${++seq}`,
+      kind: "credits",
+      text: `${sign}${cr}cr`,
+      positive: diff > 0,
+      expiresAtMs,
+    });
+  }
+
+  const prevTankT = Math.floor(Math.max(0, prev.stowage?.propellantKg ?? 0) / 1000);
+  const nextTankT = Math.floor(Math.max(0, next.stowage?.propellantKg ?? 0) / 1000);
+  if (prevTankT !== nextTankT) {
+    const diff = nextTankT - prevTankT;
+    out.push({
+      id: `delta-${nowMs}-${++seq}`,
+      kind: "propellant",
+      text: `${diff > 0 ? "+" : "-"}${Math.abs(diff)}t Propellant`,
+      positive: diff > 0,
+      expiresAtMs,
+    });
+  }
+
+  const prevStoresD = Math.max(0, Math.floor(prev.stowage?.provisionsCrewDays ?? 0));
+  const nextStoresD = Math.max(0, Math.floor(next.stowage?.provisionsCrewDays ?? 0));
+  if (prevStoresD !== nextStoresD) {
+    const diff = nextStoresD - prevStoresD;
+    out.push({
+      id: `delta-${nowMs}-${++seq}`,
+      kind: "provisions",
+      text: `${diff > 0 ? "+" : "-"}${Math.abs(diff)}d Provisions`,
+      positive: diff > 0,
+      expiresAtMs,
+    });
+  }
+
+  const mapCargo = (lines: readonly CargoLine[] | undefined) => {
+    const m = new Map<string, { qty: number; label: string; unit: string }>();
+    for (const line of lines ?? []) {
+      if (!line || line.qty <= 0) continue;
+      const slug = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
+      if (!slug || slug === "propellant" || slug === "provisions") continue;
+      const existing = m.get(slug);
+      m.set(slug, {
+        qty: (existing?.qty ?? 0) + Math.floor(line.qty),
+        label: existing?.label || line.label || line.good,
+        unit: existing?.unit || line.unit || "t",
+      });
+    }
+    return m;
+  };
+
+  const prevMap = mapCargo(prev.stowage?.cargoLines);
+  const nextMap = mapCargo(next.stowage?.cargoLines);
+  for (const [slug, info] of nextMap.entries()) {
+    const prevQty = prevMap.get(slug)?.qty ?? 0;
+    const diff = info.qty - prevQty;
+    if (diff !== 0) {
+      out.push({
+        id: `delta-${nowMs}-${++seq}`,
+        kind: "cargo",
+        text: `${diff > 0 ? "+" : "-"}${Math.abs(diff)}${info.unit} ${info.label}`,
+        positive: diff > 0,
+        expiresAtMs,
+      });
+    }
+  }
+  for (const [slug, info] of prevMap.entries()) {
+    if (nextMap.has(slug) || info.qty <= 0) continue;
+    out.push({
+      id: `delta-${nowMs}-${++seq}`,
+      kind: "cargo",
+      text: `-${info.qty}${info.unit} ${info.label}`,
+      positive: false,
+      expiresAtMs,
+    });
+  }
+
+  return out;
+}
+
 export interface RouteSupplyTopUpItem {
   slug: "propellant" | "provisions";
   haveQty: number;

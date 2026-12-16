@@ -63,6 +63,7 @@ import {
   computeProfitableCorridorLoad,
   computeRouteSupplyTopUps,
   computeSellableCargoOffers,
+  computeTradeStateDeltas,
   computeVendorQuickBuyPlan,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
@@ -88,6 +89,7 @@ import {
   TACSIM_CONTENT_FEED,
 } from "./trade";
 import {
+  computeOrbitalMiningCollarState,
   decodeSpaceFireFeed,
   formatHeldLockSummary,
   formatMountAtLockEffect,
@@ -9408,5 +9410,118 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Regular conversation passes through unchanged
     expect(sanitizeChatOfferProse("Safe travels, captain.")).toBe("Safe travels, captain.");
+  });
+
+  it("Wave D: emits reactive credit/cargo/supply delta toast chips post-hydration and computes Orbital Mining Collar Reticle states", async () => {
+    const sent: string[] = [];
+    const store = new TacsimPortStore({
+      sendCommand: (c) => sent.push(c),
+      hasPanel: () => true,
+      subscribePanel: () => true,
+      selfCharacterId: () => "#7",
+    });
+
+    // 1. Initial hydration establishes baseline with zero spurious toasts
+    store.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      credits_minor: 500_000,
+      credits_text: "5000.00cr",
+      ship: {
+        hull_id: "#99",
+        stowage: {
+          cargo_kg: 0,
+          cargo_limit_kg: 100_000,
+          tank_kg: 20_000,
+          tank_limit_kg: 80_000,
+          stores_days: 5,
+          stores_limit_days: 120,
+          items: [],
+        },
+      },
+    });
+    expect(store.tradeDeltas).toHaveLength(0);
+
+    // 2. Subsequent purchase emits credit, fuel, stores, and cargo delta chips
+    store.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      credits_minor: 420_000,
+      credits_text: "4200.00cr",
+      ship: {
+        hull_id: "#99",
+        stowage: {
+          cargo_kg: 3_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 30_000,
+          tank_limit_kg: 80_000,
+          stores_days: 15,
+          stores_limit_days: 120,
+          items: [{ good: "metals", label: "Metal Concentrate", qty: 3, unit: "t", mass_kg: 3_000 }],
+        },
+      },
+    });
+    const texts = store.tradeDeltas.map((d) => d.text);
+    expect(texts).toContain("-800.00cr");
+    expect(texts).toContain("+10t Propellant");
+    expect(texts).toContain("+10d Provisions");
+    expect(texts).toContain("+3t Metal Concentrate");
+
+    // Pure diff helper also detects cargo removals (sales)
+    const afterSale = decodePortTradeFeed(
+      {
+        enabled: true,
+        venue: "stickney",
+        credits_minor: 510_000,
+        credits_text: "5100.00cr",
+        ship: {
+          hull_id: "#99",
+          stowage: {
+            cargo_kg: 0,
+            cargo_limit_kg: 100_000,
+            tank_kg: 30_000,
+            tank_limit_kg: 80_000,
+            stores_days: 15,
+            stores_limit_days: 120,
+            items: [],
+          },
+        },
+      },
+      store.goodsById,
+      store.trade,
+      false,
+    );
+    const saleDeltas = computeTradeStateDeltas(store.trade, afterSale, 10_000);
+    expect(saleDeltas.some((d) => d.kind === "credits" && d.positive && d.text === "+900.00cr")).toBe(true);
+    expect(saleDeltas.some((d) => d.kind === "cargo" && !d.positive && d.text === "-3t Metal Concentrate")).toBe(true);
+
+    // 3. Orbital Mining Collar Reticle state transitions cleanly from approach -> collar -> matched/extract
+    const approachingSnap = decodeSpaceFireFeed({
+      active: true,
+      seated: true,
+      mining: { approaching_rock: "A", matched_rock: null, active_drones: 0 },
+    });
+    const holoFar = { rocks: [{ id: "A", spectral: "M-type", range_m: 7400, rel_speed_mps: 12.5 }] };
+    const farCollar = computeOrbitalMiningCollarState(approachingSnap, holoFar);
+    expect(farCollar?.rockId).toBe("A");
+    expect(farCollar?.inEnvelope).toBe(false);
+    expect(farCollar?.primaryActionLabel).toBe("Match Velocity");
+    expect(farCollar?.primaryActionCmd).toBe("+helm/match A");
+
+    const holoIn = { rocks: [{ id: "A", spectral: "M-type", range_m: 1450, rel_speed_mps: 2.1 }] };
+    const inCollar = computeOrbitalMiningCollarState(approachingSnap, holoIn);
+    expect(inCollar?.inEnvelope).toBe(true);
+    expect(inCollar?.statusLabel).toContain("In Collar");
+
+    const matchedSnap = decodeSpaceFireFeed({
+      active: true,
+      seated: true,
+      mining: { approaching_rock: null, matched_rock: "A", active_drones: 0 },
+    });
+    const matchedCollar = computeOrbitalMiningCollarState(matchedSnap, holoIn);
+    expect(matchedCollar?.matched).toBe(true);
+    expect(matchedCollar?.progressPct).toBe(100);
+    expect(matchedCollar?.primaryActionLabel).toBe("Extract Ore");
+    expect(matchedCollar?.primaryActionCmd).toBe("+mine/laser A");
   });
 });

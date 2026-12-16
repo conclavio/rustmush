@@ -1067,5 +1067,107 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveD_TradeDeltaFloatingCallouts_OrbitalCollarReticle_AndSurfacePipelineStrip()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveDMiningAndDeltasTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                // 1. P5: Initial hydration sets baseline without spamming floating callouts
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""credits_minor"": 500000,
+                    ""credits_text"": ""5000.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 5, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+                Assert.AreEqual(0, trade.LastTradeDeltas.Count);
+                Assert.AreEqual(0, hud.FloatingCallouts.ActivePopupCount);
+
+                // Subsequent purchase emits Credit, Propellant, Provisions, and Cargo delta floating callouts
+                var observed = new List<TradeStateDelta>();
+                trade.OnTradeDeltasDetected += d => observed.AddRange(d);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""credits_minor"": 420000,
+                    ""credits_text"": ""4200.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""cargo_kg"": 3000, ""cargo_limit_kg"": 100000,
+                            ""tank_kg"": 30000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 15, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 3, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 3000 }
+                            ]
+                        }
+                    }
+                }"));
+                Assert.AreEqual(4, observed.Count);
+                Assert.IsTrue(observed.Exists(x => x.Kind == TradeStateDeltaKind.Credits && x.FormattedText.Contains("-800.00cr")));
+                Assert.IsTrue(observed.Exists(x => x.Kind == TradeStateDeltaKind.Propellant && x.FormattedText == "+10t Propellant"));
+                Assert.IsTrue(observed.Exists(x => x.Kind == TradeStateDeltaKind.Provisions && x.FormattedText == "+10d Provisions"));
+                Assert.IsTrue(observed.Exists(x => x.Kind == TradeStateDeltaKind.Cargo && x.FormattedText == "+3t Metal Concentrate"));
+                Assert.AreEqual(4, hud.FloatingCallouts.ActivePopupCount);
+
+                // 2. P4: Orbital Mining Collar Reticle transitions closing -> in collar -> matched/extract
+                var emitted = new List<string>();
+                hud.Overlays.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, matchedRockId: null, approachingRockId: "A", rockRangeMeters: 8500.0, rockRelSpeedMps: 18.0);
+                Assert.IsTrue(hud.Overlays.IsOrbitalCollarVisible);
+                Assert.IsFalse(hud.Overlays.OrbitalCollarInEnvelope);
+                Assert.AreEqual("MATCH VELOCITY", hud.Overlays.OrbitalCollarPrimaryLabel);
+                StringAssert.Contains("8500 m", hud.Overlays.OrbitalCollarSnapshot);
+
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, matchedRockId: null, approachingRockId: "A", rockRangeMeters: 1400.0, rockRelSpeedMps: 2.2);
+                Assert.IsTrue(hud.Overlays.OrbitalCollarInEnvelope);
+                StringAssert.Contains("IN COLLAR", hud.Overlays.OrbitalCollarSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
+                Assert.AreEqual("space:helm_match", emitted[emitted.Count - 1]);
+
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, matchedRockId: "A", approachingRockId: null, rockRangeMeters: 800.0, rockRelSpeedMps: 0.1);
+                Assert.AreEqual("EXTRACT ORE", hud.Overlays.OrbitalCollarPrimaryLabel);
+                Assert.IsTrue(hud.Overlays.TriggerOrbitalCollarPrimaryAction());
+                Assert.AreEqual("space:mine_laser", emitted[emitted.Count - 1]);
+
+                // 3. P4: Surface Prospecting 4-Stage Pipeline Strip highlights Scan -> Recover based on live hopper/readings
+                var surfGo = new UnityEngine.GameObject("WaveDSurfaceTest");
+                surfGo.transform.SetParent(rootGo.transform, false);
+                var surf = surfGo.AddComponent<TacSim.Surface.SurfaceMiningController>();
+                surf.BuildSurfaceStage(null, "occator_rim");
+                surf.EnterSurfaceMode();
+                hud.Overlays.BindControllers(surf, null, null);
+                surf.ApplySiteMapFrame(JsonNode.Parse(@"{
+                    ""width"": 4, ""height"": 4, ""cell_cm"": 1000, ""origin_cell"": [10, 10], ""you"": [2, 2],
+                    ""rows"": [[["","", 4]], [["","", 4]], [["","", 4]], [["","", 4]]],
+                    ""site"": { ""site"": ""Occator Rim"", ""addressed"": 1, ""marks"": { ""hull"": [1, 1] }, ""rigs"": [{""slot"":1,""cell"":[12,12],""charge_pct"":90,""hopper"":""2 of 6 t""}] }
+                }"));
+                hud.Overlays.RefreshSurfaceHud();
+                Assert.AreEqual(3, hud.Overlays.SurfacePipelineStageIndex, "Hopper loaded (2t) should highlight stage 4 (RECOVER)");
+                StringAssert.Contains("▸ 4. RECOVER", hud.Overlays.SurfacePipelineSnapshot);
+                Assert.IsTrue(hud.Overlays.TriggerSurfacePipelineNextStage());
+                Assert.AreEqual("surface:recover", emitted[emitted.Count - 1]);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

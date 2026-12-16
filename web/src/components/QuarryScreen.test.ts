@@ -673,4 +673,49 @@ describe("QuarryScreen's side pane", () => {
     screen.getByRole("button", { name: /Undock: Ahuna Flank/i }).click();
     expect(focusComposer).toHaveBeenCalledWith("+ship/undock ahuna");
   });
+
+  it("Wave D: renders 4-stage Surface Prospecting Pipeline Strip (Scan -> Sound -> Drill -> Recover) and prefills rig commands", () => {
+    const raw = fixture("site_map_other.json");
+    raw.site.readings = [
+      { target: "B", line: "B · 120 m N — sounded rich carbon_ore pocket" },
+    ];
+    raw.site.rigs = [
+      {
+        slot: 1,
+        mark: "1",
+        cell: [12, 12],
+        charge_pct: 84,
+        hopper: "2 of 6 t",
+        act: null,
+        leg: null,
+        line: "Rig 1: on ground, charge 84 %, hopper 2 of 6 t.",
+        run: null,
+        queued: null,
+        plan: null,
+      },
+    ];
+    const quarry = new QuarryStore();
+    quarry.applySite(raw, Date.now());
+    const focusComposer = vi.fn();
+    const app = { quarry, focusComposer, refreshQuarry: vi.fn() } as unknown as GameApp;
+
+    render(QuarryScreen, { props: { app } });
+
+    const strip = screen.getByRole("region", { name: "surface prospecting pipeline" });
+    expect(strip.textContent).toContain("1. Scan");
+    expect(strip.textContent).toContain("2. Sound");
+    expect(strip.textContent).toContain("3. Drill");
+    expect(strip.textContent).toContain("4. Recover");
+    expect(strip.textContent).toContain("Hopper 2/6t");
+    expect(strip.textContent).toContain("Battery 84%");
+
+    const recoverStep = screen.getByRole("button", { name: /4\. Recover/i });
+    expect(recoverStep.classList.contains("urgent")).toBe(true);
+    recoverStep.click();
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 recover go");
+
+    const drillStep = screen.getByRole("button", { name: /3\. Drill/i });
+    drillStep.click();
+    expect(focusComposer).toHaveBeenCalledWith("+tv/1 mine go");
+  });
 });

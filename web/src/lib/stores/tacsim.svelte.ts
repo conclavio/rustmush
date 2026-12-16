@@ -46,6 +46,7 @@ import {
 import {
   beginOneClickBuy,
   buildFallbackGoodsTable,
+  computeTradeStateDeltas,
   CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
@@ -60,6 +61,7 @@ import {
   type PendingQuoteLatch,
   type PortListingRow,
   type PortTradeSnapshot,
+  type TradeStateDelta,
 } from "../tacsim/trade";
 import {
   decodeSpaceFireFeed,
@@ -174,6 +176,8 @@ export class TacsimPortStore {
 
   /** Structured `port.trade` snapshot. */
   trade = $state<PortTradeSnapshot>(emptyPortTradeSnapshot());
+  /** Wave D (P5): Floating credit/cargo/supply delta toast chips emitted on post-hydration trade updates. */
+  tradeDeltas = $state<TradeStateDelta[]>([]);
   /** Authoritative Doc 49 (`CC.9`) `space.cockpit` mounts, magazines & 5-band lock snapshot. */
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
 
@@ -203,6 +207,8 @@ export class TacsimPortStore {
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
   #pendingQuote: PendingQuoteLatch | null = null;
   #awaitingAppendTradePage = false;
+  #hasHydratedTrade = false;
+  #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoTradeRefreshAt = 0;
   #playerChoseBridgeInterior = false;
 
@@ -639,17 +645,42 @@ export class TacsimPortStore {
   observePortTrade(data: unknown): void {
     const append = this.#awaitingAppendTradePage;
     this.#awaitingAppendTradePage = false;
-    const prevHullId = this.trade.hullId;
-    const prevDocked = this.trade.hullDocked;
-    const prevHasVoyage = this.trade.voyage !== null;
-    if (this.trade.voyage?.destination) {
-      this.#lastVoyageDestination = this.trade.voyage.destination;
+    const prevTrade = this.trade;
+    const prevHullId = prevTrade.hullId;
+    const prevDocked = prevTrade.hullDocked;
+    const prevHasVoyage = prevTrade.voyage !== null;
+    if (prevTrade.voyage?.destination) {
+      this.#lastVoyageDestination = prevTrade.voyage.destination;
     }
-    const updated = decodePortTradeFeed(data, this.goodsById, this.trade, append);
+    const updated = decodePortTradeFeed(data, this.goodsById, prevTrade, append);
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
     this.trade = updated;
+
+    if (this.#hasHydratedTrade && !append) {
+      const now = Date.now();
+      const fresh = computeTradeStateDeltas(prevTrade, updated, now);
+      if (fresh.length > 0) {
+        const active = this.tradeDeltas.filter((d) => d.expiresAtMs > now);
+        this.tradeDeltas = [...active, ...fresh].slice(-6);
+        const hasCreditOrCargo = fresh.some((d) => d.kind === "credits" || d.kind === "cargo");
+        if (hasCreditOrCargo) {
+          tacsimAudio.playMarketFillChime();
+        } else {
+          tacsimAudio.playUiChime();
+        }
+        if (this.#deltaCleanupTimer !== null) clearTimeout(this.#deltaCleanupTimer);
+        this.#deltaCleanupTimer = setTimeout(() => {
+          this.#deltaCleanupTimer = null;
+          const t = Date.now();
+          this.tradeDeltas = this.tradeDeltas.filter((d) => d.expiresAtMs > t);
+        }, 4300);
+      }
+    }
+    if (!append) {
+      this.#hasHydratedTrade = true;
+    }
     const nowHasVoyage = updated.voyage !== null;
     if (nowHasVoyage !== prevHasVoyage || updated.hullDocked !== prevDocked) {
       const hadKnownHullState = prevHullId !== null || this.roomRevision > 0;
@@ -1001,6 +1032,10 @@ export class TacsimPortStore {
     this.recentArrivalPort = null;
   }
 
+  dismissTradeDelta(id: string): void {
+    this.tradeDeltas = this.tradeDeltas.filter((d) => d.id !== id);
+  }
+
   consumeChatOffer(key: string): void {
     this.chatOffers = consumeChatOfferKey(this.chatOffers, key);
   }
@@ -1197,6 +1232,12 @@ export class TacsimPortStore {
   }
 
   #resetPackCaches(): void {
+    this.#hasHydratedTrade = false;
+    this.tradeDeltas = [];
+    if (this.#deltaCleanupTimer !== null) {
+      clearTimeout(this.#deltaCleanupTimer);
+      this.#deltaCleanupTimer = null;
+    }
     this.#rawPacks.clear();
     this.#manifestDigests.clear();
     this.#packsInFlight.clear();

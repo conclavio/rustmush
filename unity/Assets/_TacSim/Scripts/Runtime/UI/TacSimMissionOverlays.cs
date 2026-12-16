@@ -53,6 +53,14 @@ namespace TacSim.UI
         public bool IsOrbitalQuestStripVisible => _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
         public string OrbitalQuestBannerSnapshot => _orbitalQuestText != null ? _orbitalQuestText.text : string.Empty;
         public string OrbitalQuestButtonLabel => _orbitalQuestBtnLbl != null ? _orbitalQuestBtnLbl.text : string.Empty;
+
+        // Wave D (P4): Surface Prospecting Pipeline Strip & Orbital Mining Collar Reticle telemetry
+        public int SurfacePipelineStageIndex { get; private set; }
+        public string SurfacePipelineSnapshot { get; private set; } = string.Empty;
+        public bool IsOrbitalCollarVisible => _orbitalCollarBar != null && _orbitalCollarBar.activeSelf;
+        public bool OrbitalCollarInEnvelope { get; private set; }
+        public string OrbitalCollarSnapshot => _orbitalCollarText != null ? _orbitalCollarText.text : string.Empty;
+        public string OrbitalCollarPrimaryLabel => _orbitalCollarPrimaryBtnLbl != null ? _orbitalCollarPrimaryBtnLbl.text : string.Empty;
         public Color OrbitalQuestAccentColorSnapshot => _orbitalQuestAccentImg != null ? _orbitalQuestAccentImg.color : Color.clear;
         public Color OrbitalQuestButtonColorSnapshot =>
             _orbitalQuestBtn != null && _orbitalQuestBtn.GetComponent<Image>() != null
@@ -118,6 +126,15 @@ namespace TacSim.UI
         private string _orbitalQuestCommand = string.Empty;
         private bool _orbitalQuestOpenGround;
         private Text _orbitalTargetLabel;
+        private GameObject _orbitalCollarBar;
+        private RectTransform _orbitalCollarBarRt;
+        private Image _orbitalCollarAccentImg;
+        private Image _orbitalCollarFillImg;
+        private Text _orbitalCollarText;
+        private Button _orbitalCollarPrimaryBtn;
+        private Image _orbitalCollarPrimaryBtnImg;
+        private Text _orbitalCollarPrimaryBtnLbl;
+        private string _orbitalCollarPrimaryCmd = string.Empty;
         private GameObject _spaceFireCard;
         private Text _spaceLockSummaryText;
 
@@ -210,6 +227,8 @@ namespace TacSim.UI
         private Image _surfSoundBtnBg;
         private Image _surfMineBtnBg;
         private Image _surfRecoverBtnBg;
+        private readonly List<Image> _surfPipeBtnImages = new List<Image>(4);
+        private readonly List<Text> _surfPipeBtnLabels = new List<Text>(4);
         private Button _surfReturnPortBtn;
         private Text _surfReturnPortBtnLbl;
         private string _surfReturnPortId = string.Empty;
@@ -834,7 +853,9 @@ namespace TacSim.UI
             string contactId,
             string matchedRockId = null,
             string approachingRockId = null,
-            string lockFacet = null)
+            string lockFacet = null,
+            double rockRangeMeters = -1.0,
+            double rockRelSpeedMps = -1.0)
         {
             if (_orbitalTargetLabel != null)
             {
@@ -856,7 +877,134 @@ namespace TacSim.UI
                 _orbitalTargetLabel.text = $"ROCK: <b>{r}</b>{rState} | LOCK: <b>{c}</b>{bandTag}";
             }
             RefreshOrbitalOpsVisibility();
+            RefreshOrbitalCollarHud(rockId, matchedRockId, approachingRockId, rockRangeMeters, rockRelSpeedMps);
             RefreshSpaceFireCard();
+        }
+
+        public bool TriggerOrbitalCollarPrimaryAction()
+        {
+            if (!IsOrbitalCollarVisible || string.IsNullOrEmpty(_orbitalCollarPrimaryCmd))
+                return false;
+            OnCommandRequested?.Invoke(_orbitalCollarPrimaryCmd);
+            return true;
+        }
+
+        private void RefreshOrbitalCollarHud(
+            string rockId,
+            string matchedRockId,
+            string approachingRockId,
+            double explicitRangeMeters,
+            double relSpeedMps)
+        {
+            if (_orbitalCollarBar == null) return;
+            string activeRock = !string.IsNullOrEmpty(rockId)
+                ? rockId.Trim().ToUpperInvariant()
+                : (!string.IsNullOrEmpty(matchedRockId)
+                    ? matchedRockId.Trim().ToUpperInvariant()
+                    : (!string.IsNullOrEmpty(approachingRockId)
+                        ? approachingRockId.Trim().ToUpperInvariant()
+                        : string.Empty));
+            if (string.IsNullOrEmpty(activeRock))
+            {
+                _orbitalCollarBar.SetActive(false);
+                OrbitalCollarInEnvelope = false;
+                _orbitalCollarPrimaryCmd = string.Empty;
+                return;
+            }
+
+            double rangeM = explicitRangeMeters;
+            if (rangeM < 0.0 && _space != null && _space.RadarBlips != null)
+            {
+                for (int i = 0; i < _space.RadarBlips.Count; i++)
+                {
+                    var b = _space.RadarBlips[i];
+                    if (b.IsRock && string.Equals(b.Id, activeRock, StringComparison.OrdinalIgnoreCase))
+                    {
+                        rangeM = Math.Max(0.0, b.RangeKm * 1000.0);
+                        break;
+                    }
+                }
+            }
+
+            bool isMatched = !string.IsNullOrEmpty(matchedRockId) &&
+                string.Equals(activeRock, matchedRockId.Trim(), StringComparison.OrdinalIgnoreCase);
+            bool isLaserActive = _space != null && _space.IsAuthoritativeMiningLaserActive;
+            bool inRangeCollar = isMatched || (rangeM >= 0.0 && rangeM <= 2000.0);
+            bool speedOk = isMatched || relSpeedMps < 0.0 || relSpeedMps < 5.0;
+            OrbitalCollarInEnvelope = inRangeCollar && speedOk;
+
+            float fillFrac;
+            if (isMatched)
+                fillFrac = 1f;
+            else if (rangeM >= 0.0)
+                fillFrac = Mathf.Clamp01(1f - (float)(Math.Max(0.0, rangeM - 2000.0) / 18000.0));
+            else
+                fillFrac = !string.IsNullOrEmpty(approachingRockId) ? 0.55f : 0.25f;
+
+            string rangeTxt = rangeM >= 0.0
+                ? (rangeM >= 10000.0 ? $"{rangeM / 1000.0:0.0} km" : $"{Math.Round(rangeM):0} m")
+                : "RANGE SCANNING";
+            string speedTxt = relSpeedMps >= 0.0 ? $" · {relSpeedMps:0.0} m/s" : string.Empty;
+
+            Color accentCol;
+            Color btnCol;
+            string statusTag;
+            string btnLabel;
+            if (isLaserActive && isMatched)
+            {
+                accentCol = new Color(0.28f, 0.96f, 0.68f, 1f);
+                btnCol = new Color(0.12f, 0.56f, 0.40f, 1f);
+                statusTag = "EXTRACTING ORE";
+                btnLabel = "FIRE MINING LASER";
+                _orbitalCollarPrimaryCmd = "space:mine_laser";
+            }
+            else if (isMatched)
+            {
+                accentCol = new Color(0.28f, 0.96f, 0.68f, 1f);
+                btnCol = new Color(0.12f, 0.60f, 0.38f, 1f);
+                statusTag = "VELOCITY MATCHED · READY TO EXTRACT";
+                btnLabel = "EXTRACT ORE";
+                _orbitalCollarPrimaryCmd = "space:mine_laser";
+            }
+            else if (OrbitalCollarInEnvelope)
+            {
+                accentCol = new Color(0.32f, 0.95f, 0.72f, 1f);
+                btnCol = new Color(0.14f, 0.58f, 0.46f, 1f);
+                statusTag = "IN COLLAR (≤2000m) · MATCH VELOCITY";
+                btnLabel = "MATCH VELOCITY";
+                _orbitalCollarPrimaryCmd = "space:helm_match";
+            }
+            else
+            {
+                accentCol = new Color(0.96f, 0.76f, 0.26f, 1f);
+                btnCol = new Color(0.20f, 0.46f, 0.60f, 1f);
+                statusTag = "CLOSING TO 2000m COLLAR";
+                btnLabel = "MATCH VELOCITY";
+                _orbitalCollarPrimaryCmd = "space:helm_match";
+            }
+
+            if (_orbitalCollarText != null)
+                _orbitalCollarText.text = $"COLLAR: ROCK {activeRock} · {rangeTxt}{speedTxt} · {statusTag}";
+            if (_orbitalCollarAccentImg != null)
+                _orbitalCollarAccentImg.color = accentCol;
+            if (_orbitalCollarFillImg != null)
+            {
+                _orbitalCollarFillImg.color = accentCol;
+                _orbitalCollarFillImg.rectTransform.anchorMax = new Vector2(fillFrac, 1f);
+            }
+            if (_orbitalCollarPrimaryBtnLbl != null)
+                _orbitalCollarPrimaryBtnLbl.text = btnLabel;
+            if (_orbitalCollarPrimaryBtnImg != null)
+                _orbitalCollarPrimaryBtnImg.color = btnCol;
+
+            if (_orbitalCollarBarRt != null)
+            {
+                bool questVisible = _orbitalQuestStrip != null && _orbitalQuestStrip.activeSelf;
+                float yMin = questVisible ? 36f : 4f;
+                _orbitalCollarBarRt.offsetMin = new Vector2(0f, yMin);
+                _orbitalCollarBarRt.offsetMax = new Vector2(0f, yMin + 32f);
+            }
+            _orbitalCollarBar.SetActive(true);
         }
 
         // ---- SLICE 2: ORBITAL MINING, NAVAL TACTICAL BAR & DOC 49 FIRE-CONTROL CARD ----
@@ -944,6 +1092,59 @@ namespace TacSim.UI
             if (_orbitalQuestBtnLbl != null) _orbitalQuestBtnLbl.fontSize = 11;
             SetRect(_orbitalQuestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 3f), new Vector2(-6f, -3f));
             _orbitalQuestStrip.SetActive(false);
+
+            // Wave D (P4): Orbital Mining Approach & Match Velocity Collar Reticle Strip
+            _orbitalCollarBar = CreatePanel(
+                _orbitalOpsBar.transform,
+                "OrbitalCollarReticleBar",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, 36f),
+                new Vector2(0f, 68f),
+                new Color(0.04f, 0.10f, 0.16f, 0.95f));
+            _orbitalCollarBarRt = _orbitalCollarBar.GetComponent<RectTransform>();
+            _orbitalCollarAccentImg = CreatePanel(
+                _orbitalCollarBar.transform,
+                "CollarAccent",
+                new Vector2(0f, 0f),
+                new Vector2(0f, 1f),
+                Vector2.zero,
+                new Vector2(3f, 0f),
+                new Color(0.32f, 0.95f, 0.72f, 0.96f)).GetComponent<Image>();
+            _orbitalCollarText = CreateTxt(
+                _orbitalCollarBar.transform,
+                "COLLAR: —",
+                11,
+                FontStyle.Bold,
+                TextAnchor.UpperLeft,
+                new Color(0.84f, 0.97f, 0.94f));
+            _orbitalCollarText.supportRichText = false;
+            SetRect(_orbitalCollarText.rectTransform, new Vector2(0f, 0.34f), new Vector2(1f, 1f), new Vector2(10f, 0f), new Vector2(-188f, -2f));
+
+            var collarTrack = CreatePanel(
+                _orbitalCollarBar.transform,
+                "CollarEnvelopeTrack",
+                new Vector2(0f, 0.10f),
+                new Vector2(1f, 0.30f),
+                new Vector2(10f, 0f),
+                new Vector2(-188f, 0f),
+                new Color(0.08f, 0.14f, 0.20f, 0.95f));
+            var collarFillGo = new GameObject("CollarEnvelopeFill", typeof(RectTransform), typeof(Image));
+            collarFillGo.transform.SetParent(collarTrack.transform, false);
+            _orbitalCollarFillImg = collarFillGo.GetComponent<Image>();
+            TacSimUiTheme.ApplyBarFillChrome(_orbitalCollarFillImg, new Color(0.32f, 0.95f, 0.72f, 0.96f));
+            SetRect(_orbitalCollarFillImg.rectTransform, Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero);
+
+            _orbitalCollarPrimaryBtn = CreateBtn(
+                _orbitalCollarBar.transform,
+                "MATCH VELOCITY",
+                new Color(0.14f, 0.56f, 0.42f),
+                () => TriggerOrbitalCollarPrimaryAction());
+            _orbitalCollarPrimaryBtnImg = _orbitalCollarPrimaryBtn.GetComponent<Image>();
+            _orbitalCollarPrimaryBtnLbl = _orbitalCollarPrimaryBtn.GetComponentInChildren<Text>();
+            if (_orbitalCollarPrimaryBtnLbl != null) _orbitalCollarPrimaryBtnLbl.fontSize = 11;
+            SetRect(_orbitalCollarPrimaryBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 3f), new Vector2(-6f, -3f));
+            _orbitalCollarBar.SetActive(false);
 
             _orbitalOpsBar.SetActive(false);
         }
@@ -1445,7 +1646,7 @@ namespace TacSim.UI
         {
             _surfaceHudRoot = CreatePanel(parent, "SurfaceMiningHud", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
 
-            var card = CreatePanel(_surfaceHudRoot.transform, "QuarryCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-470f, -376f), new Vector2(-16f, -74f), new Color(0.04f, 0.08f, 0.12f, 0.92f));
+            var card = CreatePanel(_surfaceHudRoot.transform, "QuarryCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-470f, -408f), new Vector2(-16f, -74f), new Color(0.04f, 0.08f, 0.12f, 0.92f));
             _surfaceHeaderText = CreateTxt(card.transform, "OCCATOR RIM — SURFACE PROSPECTOR RIG 1", 15, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.84f, 0.42f));
             SetRect(_surfaceHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -32f), new Vector2(-12f, -6f));
 
@@ -1492,9 +1693,32 @@ namespace TacSim.UI
             }
             HighlightPillGroup(_familyBtnImages, 0, new Color(0.22f, 0.65f, 0.85f));
 
+            // Wave D (P4): 4-Stage Tactile Surface Prospecting Pipeline Strip (SCAN -> SOUND -> DRILL -> RECOVER)
+            var pipeRow = CreatePanel(card.transform, "SurfacePipelineStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -148f), new Vector2(-10f, -120f), Color.clear);
+            var pHlg = pipeRow.AddComponent<HorizontalLayoutGroup>();
+            pHlg.spacing = 4f; pHlg.childControlWidth = true; pHlg.childControlHeight = true; pHlg.childForceExpandWidth = true;
+            _surfPipeBtnImages.Clear();
+            _surfPipeBtnLabels.Clear();
+            var pipeSpecs = new (string label, string cmd)[]
+            {
+                ("1. SCAN", "surface:scan"),
+                ("2. SOUND", "surface:sound"),
+                ("3. DRILL", "surface:mine"),
+                ("4. RECOVER", "surface:recover")
+            };
+            for (int i = 0; i < pipeSpecs.Length; i++)
+            {
+                string pCmd = pipeSpecs[i].cmd;
+                var pb = CreateBtn(pipeRow.transform, pipeSpecs[i].label, new Color(0.10f, 0.18f, 0.26f), () => OnCommandRequested?.Invoke(pCmd));
+                var pLbl = pb.GetComponentInChildren<Text>();
+                if (pLbl != null) pLbl.fontSize = 10;
+                _surfPipeBtnImages.Add(pb.GetComponent<Image>());
+                _surfPipeBtnLabels.Add(pLbl);
+            }
+
             _surfaceReadingsText = CreateTxt(card.transform, "WASD or Left-Click terrain to drive Rig 1.\n1) Click SCAN 9 FIELDS  2) Drive near beacon & SOUND  3) CORE / DRILL!", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _surfaceReadingsText.supportRichText = true;
-            SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, -122f));
+            SetRect(_surfaceReadingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 10f), new Vector2(-12f, -154f));
 
             var actionBar = CreatePanel(_surfaceHudRoot.transform, "SurfaceRoverActions", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-16f, 66f), new Color(0.05f, 0.09f, 0.13f, 0.94f));
             var aHlg = actionBar.AddComponent<HorizontalLayoutGroup>();
@@ -1721,6 +1945,8 @@ namespace TacSim.UI
                                   string.Equals(SurfaceFamilyNames[i], recommendedFam, StringComparison.OrdinalIgnoreCase);
                 _familyBtnLabels[i].text = isQuestFam ? $"[Q] {famUp}" : famUp;
             }
+
+            RefreshSurfacePipelineStrip(HasSurfaceQuestChecklist ? activeQuestMine : (QuestSurfaceMiningStatus?)null);
             sb.AppendLine($"<color=#FFEE77>{MushProtocol.EscapeUnityRichText(_surface.StatusSummaryLine)}</color>");
             if (!string.IsNullOrEmpty(_surface.ActiveRunSummary))
                 sb.AppendLine($"<color=#66FFAA>[RUN] {MushProtocol.EscapeUnityRichText(_surface.ActiveRunSummary)}</color>");
@@ -1773,6 +1999,98 @@ namespace TacSim.UI
             }
             sb.Append("<color=#88CCFF>[WASD / LMB Terrain] Drive   [RMB + Scroll] Orbit   [G] Ground Chart</color>");
             _surfaceReadingsText.text = sb.ToString();
+        }
+
+        public bool TriggerSurfacePipelineNextStage()
+        {
+            if (_surfaceHudRoot == null || !_surfaceHudRoot.activeSelf) return false;
+            string cmd = SurfacePipelineStageIndex switch
+            {
+                0 => "surface:scan",
+                1 => "surface:sound",
+                2 => "surface:mine",
+                3 => "surface:recover",
+                _ => !string.IsNullOrEmpty(_surfReturnPortId) ? $"+ship/plan {_surfReturnPortId}" : string.Empty
+            };
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        private void RefreshSurfacePipelineStrip(QuestSurfaceMiningStatus? qMine)
+        {
+            if (_surfPipeBtnImages.Count < 4 || _surface == null)
+                return;
+
+            bool scanDone;
+            bool soundDone;
+            bool drillDone;
+            bool recoverDone;
+
+            if (qMine.HasValue)
+            {
+                var q = qMine.Value;
+                scanDone = q.ScanDone;
+                soundDone = q.SoundDone;
+                drillDone = q.MineDone;
+                int holdOre = _tradeState != null ? _tradeState.GetHoldCommodityQuantity(q.TargetOreSlug) : 0;
+                recoverDone = q.MineDone && holdOre > 0 && _surface.HopperLoadedTonnes <= 0;
+            }
+            else
+            {
+                bool hasReadings = _surface.RecentSiteLines != null && _surface.RecentSiteLines.Count > 0;
+                bool hasSounded = false;
+                if (_surface.RecentSiteLines != null)
+                {
+                    for (int i = 0; i < _surface.RecentSiteLines.Count; i++)
+                    {
+                        string l = _surface.RecentSiteLines[i] ?? string.Empty;
+                        if (l.IndexOf("pocket", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            l.IndexOf("sound", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            l.IndexOf("vein", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            hasSounded = true;
+                            break;
+                        }
+                    }
+                }
+                bool hopperHasOre = _surface.HopperLoadedTonnes > 0;
+                scanDone = hasReadings || hopperHasOre;
+                soundDone = hasSounded || hopperHasOre;
+                drillDone = hopperHasOre;
+                recoverDone = false;
+            }
+
+            int nextStage = !scanDone ? 0 : (!soundDone ? 1 : (!drillDone ? 2 : (!recoverDone ? 3 : 4)));
+            SurfacePipelineStageIndex = nextStage;
+
+            string[] baseLabels = { "1. SCAN", "2. SOUND", "3. DRILL", "4. RECOVER" };
+            bool[] doneFlags = { scanDone, soundDone, drillDone, recoverDone };
+            Color colDone = new Color(0.12f, 0.46f, 0.30f, 0.96f);
+            Color colActive = new Color(0.74f, 0.52f, 0.10f, 0.98f);
+            Color colRecoverUrgent = new Color(0.76f, 0.24f, 0.18f, 0.98f);
+            Color colPending = new Color(0.10f, 0.18f, 0.26f, 0.90f);
+
+            var snapParts = new List<string>(4);
+            for (int i = 0; i < 4; i++)
+            {
+                bool isDone = doneFlags[i];
+                bool isNext = i == nextStage;
+                string prefix = isDone ? "✓ " : (isNext ? "▸ " : "");
+                string txt = prefix + baseLabels[i];
+                if (_surfPipeBtnLabels[i] != null)
+                    _surfPipeBtnLabels[i].text = txt;
+                if (_surfPipeBtnImages[i] != null)
+                {
+                    _surfPipeBtnImages[i].color = isDone
+                        ? colDone
+                        : (isNext
+                            ? (i == 3 ? colRecoverUrgent : colActive)
+                            : colPending);
+                }
+                snapParts.Add(txt);
+            }
+            SurfacePipelineSnapshot = string.Join(" -> ", snapParts);
         }
 
         // ---- DIEGETIC OOC SIMULATOR SELECTOR CONSOLE MODAL (PURE LIVE MUSHD VERBS) ----

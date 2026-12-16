@@ -136,6 +136,32 @@ namespace TacSim.World
         public long TotalCostMinor;
     }
 
+    public enum TradeStateDeltaKind
+    {
+        Credits = 0,
+        Cargo = 1,
+        Propellant = 2,
+        Provisions = 3
+    }
+
+    public readonly struct TradeStateDelta
+    {
+        public readonly TradeStateDeltaKind Kind;
+        public readonly string Label;
+        public readonly long DeltaValue;
+        public readonly bool IsPositive;
+        public readonly string FormattedText;
+
+        public TradeStateDelta(TradeStateDeltaKind kind, string label, long deltaValue, string formattedText)
+        {
+            Kind = kind;
+            Label = label ?? string.Empty;
+            DeltaValue = deltaValue;
+            IsPositive = deltaValue > 0;
+            FormattedText = formattedText ?? string.Empty;
+        }
+    }
+
     /// <summary>
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
@@ -1204,8 +1230,13 @@ namespace TacSim.World
         private bool _clearListingsOnNextRow;
         private readonly HashSet<ulong> _knownOpenQuoteIds = new HashSet<ulong>();
         private readonly HashSet<ulong> _excludedQuoteIdsForPendingBuy = new HashSet<ulong>();
+        private bool _hasHydratedPortTradeBaseline;
+        private readonly List<TradeStateDelta> _lastTradeDeltas = new List<TradeStateDelta>();
+
+        public IReadOnlyList<TradeStateDelta> LastTradeDeltas => _lastTradeDeltas;
 
         public event Action OnStateChanged;
+        public event Action<IReadOnlyList<TradeStateDelta>> OnTradeDeltasDetected;
 
         public TacSimTradeAndShipState(List<GoodItemDef> goodsCatalog = null)
         {
@@ -1244,6 +1275,8 @@ namespace TacSim.World
             ClearVoyageState();
             _clearListingsOnNextRow = false;
             _knownOpenQuoteIds.Clear();
+            _hasHydratedPortTradeBaseline = false;
+            _lastTradeDeltas.Clear();
             CancelPendingBuy();
             OnStateChanged?.Invoke();
         }
@@ -1419,6 +1452,30 @@ namespace TacSim.World
         {
             if (data == null || !data.IsObject || !data.Bool("enabled", false))
                 return;
+
+            bool trackDeltas = _hasHydratedPortTradeBaseline && !appendPage;
+            long prevCreditsMinor = CreditsMinor;
+            int prevTankTonnes = TankTonnes;
+            int prevStoresDays = StoresCrewDays;
+            Dictionary<string, (int qty, string label, string unit)> prevCargo = null;
+            if (trackDeltas)
+            {
+                prevCargo = new Dictionary<string, (int qty, string label, string unit)>(StringComparer.Ordinal);
+                for (int i = 0; i < CargoLots.Count; i++)
+                {
+                    var lot = CargoLots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    string lbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
+                    string unit = !string.IsNullOrEmpty(lot.Unit) ? lot.Unit : "t";
+                    if (prevCargo.TryGetValue(slug, out var cur))
+                        prevCargo[slug] = (cur.qty + lot.Quantity, cur.label, cur.unit);
+                    else
+                        prevCargo[slug] = (lot.Quantity, lbl, unit);
+                }
+            }
 
             string balTxt = data.Str("balance_text", string.Empty);
             if (string.IsNullOrEmpty(balTxt))
@@ -1668,6 +1725,87 @@ namespace TacSim.World
                 CargoLots.Clear();
                 SupplyLots.Clear();
             }
+
+            if (trackDeltas)
+            {
+                _lastTradeDeltas.Clear();
+                if (CreditsMinor != prevCreditsMinor)
+                {
+                    long diff = CreditsMinor - prevCreditsMinor;
+                    string sign = diff > 0 ? "+" : "-";
+                    double cr = Math.Abs(diff) / 100.0;
+                    _lastTradeDeltas.Add(new TradeStateDelta(
+                        TradeStateDeltaKind.Credits,
+                        "Credits",
+                        diff,
+                        $"{sign}{cr:N2}cr"));
+                }
+                if (TankTonnes != prevTankTonnes)
+                {
+                    int diff = TankTonnes - prevTankTonnes;
+                    string sign = diff > 0 ? "+" : "-";
+                    _lastTradeDeltas.Add(new TradeStateDelta(
+                        TradeStateDeltaKind.Propellant,
+                        "Propellant",
+                        diff,
+                        $"{sign}{Math.Abs(diff)}t Propellant"));
+                }
+                if (StoresCrewDays != prevStoresDays)
+                {
+                    int diff = StoresCrewDays - prevStoresDays;
+                    string sign = diff > 0 ? "+" : "-";
+                    _lastTradeDeltas.Add(new TradeStateDelta(
+                        TradeStateDeltaKind.Provisions,
+                        "Provisions",
+                        diff,
+                        $"{sign}{Math.Abs(diff)}d Provisions"));
+                }
+                var nowCargo = new Dictionary<string, (int qty, string label, string unit)>(StringComparer.Ordinal);
+                for (int i = 0; i < CargoLots.Count; i++)
+                {
+                    var lot = CargoLots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    string lbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
+                    string unit = !string.IsNullOrEmpty(lot.Unit) ? lot.Unit : "t";
+                    if (nowCargo.TryGetValue(slug, out var cur))
+                        nowCargo[slug] = (cur.qty + lot.Quantity, cur.label, cur.unit);
+                    else
+                        nowCargo[slug] = (lot.Quantity, lbl, unit);
+                }
+                foreach (var kv in nowCargo)
+                {
+                    int prevQty = prevCargo != null && prevCargo.TryGetValue(kv.Key, out var prevInfo) ? prevInfo.qty : 0;
+                    int diff = kv.Value.qty - prevQty;
+                    if (diff != 0)
+                    {
+                        string sign = diff > 0 ? "+" : "-";
+                        _lastTradeDeltas.Add(new TradeStateDelta(
+                            TradeStateDeltaKind.Cargo,
+                            kv.Value.label,
+                            diff,
+                            $"{sign}{Math.Abs(diff)}{kv.Value.unit} {kv.Value.label}"));
+                    }
+                }
+                if (prevCargo != null)
+                {
+                    foreach (var kv in prevCargo)
+                    {
+                        if (nowCargo.ContainsKey(kv.Key) || kv.Value.qty <= 0) continue;
+                        _lastTradeDeltas.Add(new TradeStateDelta(
+                            TradeStateDeltaKind.Cargo,
+                            kv.Value.label,
+                            -kv.Value.qty,
+                            $"-{kv.Value.qty}{kv.Value.unit} {kv.Value.label}"));
+                    }
+                }
+                if (_lastTradeDeltas.Count > 0)
+                    OnTradeDeltasDetected?.Invoke(_lastTradeDeltas);
+            }
+            if (!appendPage)
+                _hasHydratedPortTradeBaseline = true;
 
             OnStateChanged?.Invoke();
         }

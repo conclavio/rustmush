@@ -34,6 +34,7 @@
     type QuickActionQuestContext,
   } from "$lib/tacsim/spatial";
   import {
+    computeOrbitalMiningCollarState,
     formatHeldLockSummary,
     formatMountAtLockEffect,
     formatMountMeta,
@@ -1187,6 +1188,11 @@
     };
   });
 
+  const orbitalCollar = $derived(
+    computeOrbitalMiningCollarState(app.tacsim.spaceFire, app.picture?.spaceHolotankData),
+  );
+  const activeTradeDeltas = $derived(app.tacsim.tradeDeltas ?? []);
+
   function planQuestDestination(): void {
     if (!questDest) return;
     app.tacsim.selectedDestination = questDest.portId;
@@ -1395,6 +1401,24 @@
     {/if}
   </div>
 
+  {#if activeTradeDeltas.length > 0}
+    <div class="trade-delta-toasts" role="status" aria-live="polite" aria-label="trade delta feedback">
+      {#each activeTradeDeltas as delta (delta.id)}
+        <button
+          type="button"
+          class="delta-chip"
+          class:pos={delta.positive}
+          class:neg={!delta.positive}
+          data-kind={delta.kind}
+          onclick={() => app.tacsim.dismissTradeDelta?.(delta.id)}
+          title="Dismiss update"
+        >
+          {delta.text}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   {#if berthReadiness}
     <div
       class="berth-readiness-strip"
@@ -1569,6 +1593,43 @@
                 Dismiss
               </button>
             </div>
+          </div>
+        {/if}
+
+        {#if orbitalCollar}
+          <div
+            class="orbital-collar-hud"
+            class:in-envelope={orbitalCollar.inEnvelope}
+            class:matched={orbitalCollar.matched}
+            role="status"
+            aria-label="orbital mining collar reticle"
+          >
+            <div class="oc-info">
+              <span class="oc-badge">{orbitalCollar.matched ? "MATCHED" : orbitalCollar.inEnvelope ? "IN COLLAR" : "APPROACH"}</span>
+              <strong>{orbitalCollar.rockLabel}</strong>
+              <span class="oc-range">
+                {#if orbitalCollar.rangeM !== null}
+                  {orbitalCollar.rangeM >= 10000 ? `${(orbitalCollar.rangeM / 1000).toFixed(1)} km` : `${orbitalCollar.rangeM} m`}
+                {:else}
+                  Scanning range
+                {/if}
+                {#if orbitalCollar.relSpeedMps !== null}
+                  {" "}· {orbitalCollar.relSpeedMps.toFixed(1)} m/s
+                {/if}
+              </span>
+              <span class="oc-status">{orbitalCollar.statusLabel}</span>
+            </div>
+            <div class="oc-bar-wrap" aria-label="collar envelope progress">
+              <div class="oc-bar-fill" style="width: {orbitalCollar.progressPct}%"></div>
+            </div>
+            <button
+              type="button"
+              class="oc-cta"
+              class:ready={orbitalCollar.inEnvelope || orbitalCollar.matched}
+              onclick={() => sendTacCmd(orbitalCollar.primaryActionCmd)}
+            >
+              {orbitalCollar.primaryActionLabel}
+            </button>
           </div>
         {/if}
 
@@ -2892,5 +2953,132 @@
     align-items: center;
     gap: 0.35rem;
     flex: none;
+  }
+
+  /* Wave D (P5): Floating Credit / Cargo / Supply Delta Toast Chips */
+  .trade-delta-toasts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.25rem 0.75rem;
+    background: rgb(6 14 24 / 92%);
+    border-bottom: 1px solid rgb(56 189 248 / 28%);
+  }
+
+  .delta-chip {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 800;
+    padding: 0.12rem 0.52rem;
+    border-radius: 999px;
+    cursor: pointer;
+    border: 1px solid rgb(52 211 153 / 65%);
+    background: rgb(12 68 48 / 85%);
+    color: #a7f3d0;
+  }
+
+  .delta-chip[data-kind="cargo"].pos {
+    border-color: rgb(56 189 248 / 68%);
+    background: rgb(14 58 84 / 88%);
+    color: #bae6fd;
+  }
+
+  .delta-chip.neg {
+    border-color: rgb(251 146 60 / 65%);
+    background: rgb(104 42 14 / 86%);
+    color: #fed7aa;
+  }
+
+  /* Wave D (P4): Orbital Mining Collar Reticle Bar */
+  .orbital-collar-hud {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.36rem 0.72rem;
+    border-bottom: 1px solid rgb(251 191 36 / 52%);
+    background: rgb(28 20 8 / 92%);
+    color: #fef3c7;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+
+  .orbital-collar-hud.in-envelope,
+  .orbital-collar-hud.matched {
+    border-bottom-color: rgb(52 211 153 / 65%);
+    background: rgb(8 34 26 / 94%);
+    color: #d1fae5;
+  }
+
+  .oc-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .oc-badge {
+    font-size: 0.65rem;
+    font-weight: 800;
+    padding: 0.08rem 0.42rem;
+    border-radius: 4px;
+    background: #fbbf24;
+    color: #451a03;
+  }
+
+  .orbital-collar-hud.in-envelope .oc-badge,
+  .orbital-collar-hud.matched .oc-badge {
+    background: #34d399;
+    color: #052e16;
+  }
+
+  .oc-range {
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+
+  .oc-status {
+    color: #e2e8f0;
+  }
+
+  .oc-bar-wrap {
+    flex: 1 1 110px;
+    max-width: 180px;
+    height: 7px;
+    border-radius: 999px;
+    background: rgb(15 23 42 / 90%);
+    border: 1px solid rgb(148 163 184 / 35%);
+    overflow: hidden;
+  }
+
+  .oc-bar-fill {
+    height: 100%;
+    background: #fbbf24;
+    transition: width 180ms ease;
+  }
+
+  .orbital-collar-hud.in-envelope .oc-bar-fill,
+  .orbital-collar-hud.matched .oc-bar-fill {
+    background: #34d399;
+  }
+
+  .oc-cta {
+    border-radius: 4px;
+    padding: 0.2rem 0.62rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid rgb(56 189 248 / 70%);
+    background: rgb(14 96 130 / 90%);
+    color: #f0f9ff;
+  }
+
+  .oc-cta.ready {
+    border-color: rgb(52 211 153 / 85%);
+    background: rgb(16 128 84 / 92%);
+    color: #ecfdf5;
   }
 </style>

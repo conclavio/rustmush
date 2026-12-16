@@ -5421,7 +5421,10 @@ namespace TacSim.UI
         public void BindTradeState(TacSimTradeAndShipState state)
         {
             if (_boundTradeState != null)
+            {
                 _boundTradeState.OnStateChanged -= HandleBoundTradeStateChanged;
+                _boundTradeState.OnTradeDeltasDetected -= HandleBoundTradeDeltasDetected;
+            }
             _boundTradeState = state;
             QuestJournal?.BindTradeState(state);
             Overlays?.BindTradeState(state);
@@ -5433,9 +5436,31 @@ namespace TacSim.UI
             _lastListingsSignature = null;
             _listingRowQuantities.Clear();
             if (_boundTradeState != null)
+            {
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
+                _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
+            }
             SelectTradeQuantityPreset(0, 1);
             SelectDestinationPort(CorridorDestinationIndex("stickney"), "stickney");
+        }
+
+        private void HandleBoundTradeDeltasDetected(IReadOnlyList<TradeStateDelta> deltas)
+        {
+            if (deltas == null || deltas.Count == 0 || FloatingCallouts == null)
+                return;
+            int shown = Math.Min(deltas.Count, 5);
+            for (int i = 0; i < shown; i++)
+            {
+                var d = deltas[i];
+                Color col;
+                if (d.Kind == TradeStateDeltaKind.Credits)
+                    col = d.IsPositive ? new Color(0.38f, 1.0f, 0.64f, 1f) : new Color(1.0f, 0.72f, 0.36f, 1f);
+                else if (d.Kind == TradeStateDeltaKind.Cargo)
+                    col = d.IsPositive ? new Color(0.45f, 0.92f, 1.0f, 1f) : new Color(0.95f, 0.76f, 0.45f, 1f);
+                else
+                    col = d.IsPositive ? new Color(0.68f, 0.98f, 0.72f, 1f) : new Color(0.92f, 0.68f, 0.42f, 1f);
+                FloatingCallouts.ShowCallout(d.FormattedText, col, durationSec: 2.5f);
+            }
         }
 
         public void OpenTradeAndSailingModal(string header, bool openSailingTab)
