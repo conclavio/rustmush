@@ -101,6 +101,7 @@ namespace TacSim.UI
         public TacSimUnitFrames UnitFrames { get; private set; }
         public TacSimTacticalMinimap Minimap { get; private set; }
         public TacSimCharacterSheet CharacterSheet { get; private set; }
+        public TacSimInventoryModal InventoryModal { get; private set; }
         public TacSimTacticalBrackets TacticalBrackets { get; private set; }
         public TacSimOpsDirectory OpsDirectory { get; private set; }
         public TacSimFloatingCallouts FloatingCallouts { get; private set; }
@@ -145,6 +146,7 @@ namespace TacSim.UI
             (SolarMap != null && SolarMap.IsOpen) ||
             (GroundChart != null && GroundChart.IsOpen) ||
             (CharacterSheet != null && CharacterSheet.IsOpen) ||
+            (InventoryModal != null && InventoryModal.IsOpen) ||
             (OpsDirectory != null && OpsDirectory.IsOpen) ||
             (CommandPalette != null && CommandPalette.IsOpen) ||
             (KeybindHelp != null && KeybindHelp.IsOpen) ||
@@ -552,14 +554,46 @@ namespace TacSim.UI
         {
             public GameObject Root;
             public Image Background;
+            public Image IconFrame;
+            public Image IconImage;
             public Text Description;
             public Button ActionButton;
             public Image ActionButtonBg;
             public Text ActionButtonLabel;
+            public Button DecButton;
+            public Button IncButton;
+            public Button MaxButton;
+            public Text QtyStepText;
             public Action OnActionClick;
+            public Action OnDecClick;
+            public Action OnIncClick;
+            public Action OnMaxClick;
+        }
+
+        private sealed class PooledVendorHoldRow
+        {
+            public GameObject Root;
+            public Image Background;
+            public Image IconFrame;
+            public Image IconImage;
+            public Text InfoText;
+            public Button SellOneButton;
+            public Text SellOneLabel;
+            public Button SellAllButton;
+            public Action OnSellOne;
+            public Action OnSellAll;
         }
 
         private readonly List<PooledListingCard> _listingCardPool = new List<PooledListingCard>();
+        private readonly Dictionary<ulong, int> _listingRowQuantities = new Dictionary<ulong, int>();
+        private readonly List<PooledVendorHoldRow> _vendorHoldRowPool = new List<PooledVendorHoldRow>();
+        private RectTransform _vendorHoldPaneRect;
+        private Transform _vendorHoldContentRoot;
+        private Text _vendorHoldHeaderText;
+        private GameObject _vendorHoldEmptyRow;
+        private Text _vendorHoldEmptyText;
+        public int VisibleVendorHoldRowCount { get; private set; }
+        public string VendorHoldSummarySnapshot { get; private set; } = string.Empty;
         private GameObject _emptyListingsRow;
         private Text _emptyListingsText;
         private GameObject _loadMoreListingsRow;
@@ -932,6 +966,8 @@ namespace TacSim.UI
             SolarMap?.ResetSessionState();
             GroundChart?.ResetSessionState();
             CharacterSheet?.ResetSessionState();
+            InventoryModal?.ResetSessionState();
+            _listingRowQuantities.Clear();
             OpsDirectory?.ResetSessionState();
             CommandPalette?.ResetSessionState();
             KeybindHelp?.ResetSessionState();
@@ -970,6 +1006,13 @@ namespace TacSim.UI
             _quickSlotActions.Clear();
             _quickSlotLabels.Clear();
             _listingCardPool.Clear();
+            _listingRowQuantities.Clear();
+            _vendorHoldRowPool.Clear();
+            _vendorHoldPaneRect = null;
+            _vendorHoldContentRoot = null;
+            _vendorHoldHeaderText = null;
+            _vendorHoldEmptyRow = null;
+            _vendorHoldEmptyText = null;
             _emptyListingsRow = null;
             _emptyListingsText = null;
             _loadMoreListingsRow = null;
@@ -1034,6 +1077,9 @@ namespace TacSim.UI
 
             CharacterSheet = gameObject.GetComponent<TacSimCharacterSheet>() ?? gameObject.AddComponent<TacSimCharacterSheet>();
             CharacterSheet.BuildModal(_hudRoot.transform, _uiFont);
+
+            InventoryModal = gameObject.GetComponent<TacSimInventoryModal>() ?? gameObject.AddComponent<TacSimInventoryModal>();
+            InventoryModal.BuildModal(_hudRoot.transform, _uiFont);
 
             OpsDirectory = gameObject.GetComponent<TacSimOpsDirectory>() ?? gameObject.AddComponent<TacSimOpsDirectory>();
             OpsDirectory.BuildUi(_hudRoot.transform, _uiFont);
@@ -1157,7 +1203,7 @@ namespace TacSim.UI
             _locationText.resizeTextForBestFit = true;
             _locationText.resizeTextMinSize = 11;
             _locationText.resizeTextMaxSize = 18;
-            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-758f, 0f));
+            SetRect(_locationText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 0f), new Vector2(-824f, 0f));
 
             // 1a. Dedicated dark-backed Top-Right Clock & Network Status Card (docked cleanly above TacticalMinimap at x = -232..-16)
             // Keeps IC clock, ship state, and [ONLINE] badge high-contrast and completely clear of TopStrip buttons at every UI scale!
@@ -1177,10 +1223,15 @@ namespace TacSim.UI
 
             _topUpdateBtn = CreateButton(topBar.transform, "UPDATE!", new Color(0.14f, 0.56f, 0.36f), () => OnClientUpdateInstallRequested?.Invoke());
             _topUpdateBtn.name = "TopUpdateAvailableButton";
-            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-826f, 6f), new Vector2(-754f, -6f));
+            SetRect(_topUpdateBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-896f, 6f), new Vector2(-824f, -6f));
             ConfigureTopStripButtonLabel(_topUpdateBtn);
             _topUpdateBtnLabel = _topUpdateBtn.GetComponentInChildren<Text>();
             _topUpdateBtn.gameObject.SetActive(false);
+
+            var cargoTopBtn = CreateButton(topBar.transform, "[I] CARGO", new Color(0.16f, 0.44f, 0.42f), () => InventoryModal?.ToggleOpen());
+            cargoTopBtn.name = "TopCargoButton";
+            SetRect(cargoTopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-820f, 6f), new Vector2(-754f, -6f));
+            ConfigureTopStripButtonLabel(cargoTopBtn);
 
             _hudUpdateProgressBanner = CreatePanel(_hudRoot.transform, "HudUpdateProgressBanner", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-240f, -104f), new Vector2(240f, -70f), new Color(0.06f, 0.24f, 0.18f, 0.96f));
             _hudUpdateProgressText = CreateText(_hudUpdateProgressBanner.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 1f, 0.86f));
@@ -1859,7 +1910,7 @@ namespace TacSim.UI
 
         private void BuildTradeAndSailingTerminal(Transform parent)
         {
-            _tradePanel = CreatePanel(parent, "TradeAndSailingTerminal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-475f, -305f), new Vector2(475f, 305f), new Color(0.03f, 0.07f, 0.12f, 0.99f));
+            _tradePanel = CreatePanel(parent, "TradeAndSailingTerminal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-520f, -310f), new Vector2(520f, 310f), new Color(0.03f, 0.07f, 0.12f, 0.99f));
 
             _tradeHeaderText = CreateText(_tradePanel.transform, "CERES PORT EXCHANGE & SHIP LOGISTICS", 19, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.42f, 0.92f, 1f));
             SetRect(_tradeHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(0.62f, 1f), new Vector2(20f, -44f), new Vector2(0f, -8f));
@@ -1911,8 +1962,8 @@ namespace TacSim.UI
             var qLabel = CreateText(qtyStrip.transform, "LOT QTY:", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.75f, 0.88f, 0.96f));
             SetRect(qLabel.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(10f, 0f), new Vector2(78f, 0f));
 
-            int[] presets = { 5, 10, 25, 50, -1 };
-            string[] presetLabels = { "5", "10", "25", "50", "MAX FIT / ALL" };
+            int[] presets = { 1, 5, 10, 25, -1 };
+            string[] presetLabels = { "1", "5", "10", "25", "MAX FIT / ALL" };
             float cursorX = 82f;
             for (int i = 0; i < presets.Length; i++)
             {
@@ -2059,7 +2110,8 @@ namespace TacSim.UI
             ConfigureTopStripButtonLabel(_exchangeProfitLoadBtn);
             _exchangeProfitLoadBanner.SetActive(false);
 
-            var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(0f, -46f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
+            // Split-Pane Vendor Shop: Left Pane = Vendor Stock Listings (`ListingsViewport`, kept as direct child of ExchangeTabBody)
+            var listViewport = CreatePanel(_exchangeTabBody.transform, "ListingsViewport", new Vector2(0f, 0f), new Vector2(0.655f, 1f), new Vector2(0f, 0f), new Vector2(-4f, -46f), new Color(0.02f, 0.05f, 0.09f, 0.85f));
             _listingsViewportRect = listViewport.GetComponent<RectTransform>();
             listViewport.AddComponent<RectMask2D>();
             var listScroll = listViewport.AddComponent<ScrollRect>();
@@ -2109,6 +2161,61 @@ namespace TacSim.UI
             listScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
             listScroll.verticalNormalizedPosition = 1f;
             _listingsContentRoot = contentGo.transform;
+
+            // Split-Pane Right Pane: Live Your Cargo Hold & Supplies (updates live as you buy/sell!)
+            var holdPane = CreatePanel(_exchangeTabBody.transform, "VendorHoldPane", new Vector2(0.66f, 0f), new Vector2(1f, 1f), new Vector2(4f, 0f), new Vector2(0f, -46f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
+            _vendorHoldPaneRect = holdPane.GetComponent<RectTransform>();
+
+            var holdHdr = CreatePanel(holdPane.transform, "VendorHoldHeader", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -34f), Vector2.zero, new Color(0.06f, 0.13f, 0.20f, 0.96f));
+            _vendorHoldHeaderText = CreateText(holdHdr.transform, "YOUR HOLD & SUPPLIES", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.50f, 0.94f, 1f));
+            _vendorHoldHeaderText.supportRichText = true;
+            SetRect(_vendorHoldHeaderText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-106f, 0f));
+
+            var inspectHoldBtn = CreateButton(holdHdr.transform, "INSPECT [I]", new Color(0.16f, 0.44f, 0.48f), () =>
+            {
+                _tradePanel.SetActive(false);
+                InventoryModal?.SetOpen(true);
+            });
+            SetRect(inspectHoldBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
+            ConfigureTopStripButtonLabel(inspectHoldBtn);
+
+            var holdViewport = CreatePanel(holdPane.transform, "VendorHoldViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-4f, -36f), new Color(0.02f, 0.05f, 0.09f, 0.88f));
+            holdViewport.AddComponent<RectMask2D>();
+            var holdScroll = holdViewport.AddComponent<ScrollRect>();
+
+            var holdContentGo = new GameObject("VendorHoldContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            holdContentGo.transform.SetParent(holdViewport.transform, false);
+            var holdContentRt = holdContentGo.GetComponent<RectTransform>();
+            holdContentRt.anchorMin = new Vector2(0f, 1f);
+            holdContentRt.anchorMax = new Vector2(1f, 1f);
+            holdContentRt.pivot = new Vector2(0.5f, 1f);
+            holdContentRt.offsetMin = Vector2.zero;
+            holdContentRt.offsetMax = Vector2.zero;
+            var holdVlg = holdContentGo.GetComponent<VerticalLayoutGroup>();
+            holdVlg.spacing = 5f;
+            holdVlg.padding = new RectOffset(5, 5, 5, 5);
+            holdVlg.childControlWidth = true;
+            holdVlg.childControlHeight = true;
+            holdVlg.childForceExpandWidth = true;
+            holdVlg.childForceExpandHeight = false;
+            var holdCsf = holdContentGo.GetComponent<ContentSizeFitter>();
+            holdCsf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            holdCsf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            holdScroll.viewport = holdViewport.GetComponent<RectTransform>();
+            holdScroll.content = holdContentRt;
+            holdScroll.horizontal = false;
+            holdScroll.vertical = true;
+            holdScroll.movementType = ScrollRect.MovementType.Clamped;
+            holdScroll.scrollSensitivity = 32f;
+            _vendorHoldContentRoot = holdContentGo.transform;
+
+            _vendorHoldEmptyRow = CreatePanel(_vendorHoldContentRoot, "VendorHoldEmpty", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.9f));
+            var vheLe = _vendorHoldEmptyRow.AddComponent<LayoutElement>();
+            vheLe.minHeight = 64f;
+            vheLe.preferredHeight = 64f;
+            _vendorHoldEmptyText = CreateText(_vendorHoldEmptyRow.transform, "Hold empty — click BUY on the left to watch items appear here live.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.72f, 0.86f, 0.95f));
+            SetRect(_vendorHoldEmptyText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 4f), new Vector2(-8f, -4f));
+            _vendorHoldEmptyRow.SetActive(false);
 
             // ---- TAB 2: SAILING PLAN & CORRIDOR ROUTE BUILDER ----
             _sailingTabBody = CreatePanel(_tradePanel.transform, "SailingTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
@@ -3506,6 +3613,11 @@ namespace TacSim.UI
                 CharacterSheet.SetOpen(false);
                 return true;
             }
+            if (InventoryModal != null && InventoryModal.IsOpen)
+            {
+                InventoryModal.SetOpen(false);
+                return true;
+            }
             if (OpsDirectory != null && OpsDirectory.IsOpen)
             {
                 OpsDirectory.SetOpen(false);
@@ -3668,6 +3780,14 @@ namespace TacSim.UI
                 CharacterSheet?.ToggleOpen();
             }
 
+            if (Input.GetKeyDown(KeyCode.I) && !IsTextInputFocused &&
+                !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
+                !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
+                (_loginPanel == null || !_loginPanel.activeSelf))
+            {
+                InventoryModal?.ToggleOpen();
+            }
+
             if (Input.GetKeyDown(KeyCode.N) && !IsTextInputFocused &&
                 !Input.GetKey(KeyCode.LeftControl) && !Input.GetKey(KeyCode.RightControl) &&
                 !Input.GetKey(KeyCode.LeftAlt) && !Input.GetKey(KeyCode.RightAlt) &&
@@ -3737,6 +3857,7 @@ namespace TacSim.UI
                 (SolarMap == null || !SolarMap.IsOpen) &&
                 (GroundChart == null || !GroundChart.IsOpen) &&
                 (CharacterSheet == null || !CharacterSheet.IsOpen) &&
+                (InventoryModal == null || !InventoryModal.IsOpen) &&
                 (OpsDirectory == null || !OpsDirectory.IsOpen) &&
                 (CommandPalette == null || !CommandPalette.IsOpen) &&
                 (KeybindHelp == null || !KeybindHelp.IsOpen) &&
@@ -5299,10 +5420,12 @@ namespace TacSim.UI
             SolarMap?.BindTradeState(state);
             OpsDirectory?.BindTradeState(state);
             CharacterSheet?.BindTradeState(state);
+            InventoryModal?.BindTradeState(state);
             _lastListingsSignature = null;
+            _listingRowQuantities.Clear();
             if (_boundTradeState != null)
                 _boundTradeState.OnStateChanged += HandleBoundTradeStateChanged;
-            SelectTradeQuantityPreset(1, 10);
+            SelectTradeQuantityPreset(0, 1);
             SelectDestinationPort(CorridorDestinationIndex("stickney"), "stickney");
         }
 
@@ -5355,7 +5478,7 @@ namespace TacSim.UI
         public void SelectCustomTradeQuantity(int qty)
         {
             int safeQty = Mathf.Max(1, qty);
-            int matchedIdx = safeQty == 5 ? 0 : (safeQty == 10 ? 1 : (safeQty == 25 ? 2 : (safeQty == 50 ? 3 : -1)));
+            int matchedIdx = safeQty == 1 ? 0 : (safeQty == 5 ? 1 : (safeQty == 10 ? 2 : (safeQty == 25 ? 3 : -1)));
             SelectTradeQuantityPreset(matchedIdx, safeQty);
         }
 
@@ -5557,6 +5680,7 @@ namespace TacSim.UI
 
         private void SelectTradeQuantityPreset(int index, int val)
         {
+            _listingRowQuantities.Clear();
             if (_boundTradeState != null)
             {
                 if (val <= 0)
@@ -5575,6 +5699,7 @@ namespace TacSim.UI
                     ? new Color(0.22f, 0.66f, 0.88f, 1f)
                     : new Color(0.13f, 0.24f, 0.35f, 0.92f);
             }
+            _lastListingsSignature = null;
             if (_tradePanel != null && _tradePanel.activeSelf)
                 RebuildListingCards();
         }
@@ -6407,9 +6532,10 @@ namespace TacSim.UI
             }
             if (!hasNeed)
                 return false;
+            _listingRowQuantities.Clear();
             _boundTradeState.SelectedSellAll = false;
             _boundTradeState.SelectedTradeQuantity = Mathf.Max(1, need.TargetQuantity);
-            int[] presets = { 5, 10, 25, 50 };
+            int[] presets = { 1, 5, 10, 25 };
             int matchIdx = -1;
             for (int i = 0; i < presets.Length; i++)
             {
@@ -6451,7 +6577,18 @@ namespace TacSim.UI
               .Append(_boundTradeState.NextAfterListingId ?? 0UL).Append('|')
               .Append(_boundTradeState.ActiveVenue ?? string.Empty).Append('|')
               .Append(_boundTradeState.AboardDockedPortHint ?? string.Empty).Append('|')
-              .Append(_activePortHint ?? string.Empty);
+              .Append(_activePortHint ?? string.Empty).Append('|')
+              .Append(_boundTradeState.CargoLots.Count).Append(':').Append(_boundTradeState.SupplyLots.Count).Append('|')
+              .Append(_boundTradeState.BulletinPublishedIcDay);
+            foreach (var rq in _listingRowQuantities)
+                sb.Append("|RQ:").Append(rq.Key).Append('=').Append(rq.Value);
+            for (int cIdx = 0; cIdx < _boundTradeState.CargoLots.Count; cIdx++)
+            {
+                var lot = _boundTradeState.CargoLots[cIdx];
+                if (lot == null) continue;
+                sb.Append("|H:").Append(lot.GoodId).Append('=').Append(lot.Quantity)
+                  .Append(':').Append(lot.AvgCostMinor ?? -1L);
+            }
             ResolveExchangeRouteNeeds(out string sigDestCode, out _, out int sigNeedFuel, out int sigNeedStores);
             sb.Append("|RT:").Append(sigDestCode).Append(':').Append(sigNeedFuel).Append(':').Append(sigNeedStores);
             if (QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out var qNeed, out var qAllNeeds))
@@ -6501,6 +6638,61 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
+        public int GetListingEffectiveQuantityForTests(ulong listingId)
+        {
+            if (_boundTradeState == null) return 1;
+            if (_listingRowQuantities.TryGetValue(listingId, out int custom) && custom > 0)
+                return custom;
+            return Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+        }
+
+        public void StepListingQuantityForTests(ulong listingId, int delta)
+        {
+            if (_boundTradeState == null) return;
+            var row = _boundTradeState.Listings.Find(r => r.ListingId == listingId);
+            int maxQty = ComputeMaxStepperQuantity(row);
+            int cur = GetListingEffectiveQuantityForTests(listingId);
+            int next = Mathf.Clamp(cur + delta, 1, Mathf.Max(1, maxQty));
+            _listingRowQuantities[listingId] = next;
+            _lastListingsSignature = null;
+            RebuildListingCards();
+        }
+
+        public void SetListingMaxQuantityForTests(ulong listingId)
+        {
+            if (_boundTradeState == null) return;
+            var row = _boundTradeState.Listings.Find(r => r.ListingId == listingId);
+            int maxQty = ComputeMaxStepperQuantity(row);
+            _listingRowQuantities[listingId] = Mathf.Max(1, maxQty);
+            _lastListingsSignature = null;
+            RebuildListingCards();
+        }
+
+        private int ComputeMaxStepperQuantity(MarketListingRow row)
+        {
+            if (row == null || _boundTradeState == null) return 1;
+            if (!row.IsWantedBid)
+            {
+                var good = _boundTradeState.FindGoodByNameOrCode(row.GoodCode);
+                int maxUnits = row.Quantity > 0 ? row.Quantity : 1;
+                int freeUnits = ComputeFreeUnitsForGood(good);
+                if (freeUnits > 0) maxUnits = Mathf.Min(maxUnits, freeUnits);
+                long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                if (_boundTradeState.CreditsMinor > 0 && unitMinor > 0)
+                {
+                    int afford = (int)Math.Min(int.MaxValue, _boundTradeState.CreditsMinor / unitMinor);
+                    if (afford > 0) maxUnits = Mathf.Min(maxUnits, afford);
+                }
+                return Mathf.Max(1, maxUnits);
+            }
+            int held = Mathf.Max(
+                _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
+                _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
+            if (held > 0)
+                return Mathf.Max(1, Mathf.Min(held, Mathf.Max(1, row.Quantity)));
+            return Mathf.Max(1, row.Quantity);
+        }
+
         private PooledListingCard GetOrCreatePooledListingCard(int index)
         {
             while (_listingCardPool.Count <= index)
@@ -6508,30 +6700,211 @@ namespace TacSim.UI
                 var card = CreatePanel(_listingsContentRoot, $"PooledListingCard_{_listingCardPool.Count}", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.06f, 0.12f, 0.18f, 0.94f));
                 var cardRt = card.GetComponent<RectTransform>();
                 cardRt.pivot = new Vector2(0.5f, 1f);
-                cardRt.sizeDelta = new Vector2(0f, 48f);
+                cardRt.sizeDelta = new Vector2(0f, 58f);
                 var cardLe = card.AddComponent<LayoutElement>();
-                cardLe.minHeight = 48f;
-                cardLe.preferredHeight = 48f;
+                cardLe.minHeight = 58f;
+                cardLe.preferredHeight = 58f;
                 cardLe.flexibleHeight = 0f;
-
-                var txt = CreateText(card.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                txt.supportRichText = true;
-                SetRect(txt.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(12f, 2f), new Vector2(-190f, -2f));
 
                 var slot = new PooledListingCard
                 {
                     Root = card,
-                    Background = card.GetComponent<Image>(),
-                    Description = txt
+                    Background = card.GetComponent<Image>()
                 };
+
+                // IMPORTANT: Create primary ActionButton FIRST in child order so GetComponentInChildren<Button>(true)
+                // always resolves the BUY / SELL / HOLD FULL button (preserving U-M12 test invariants).
                 slot.ActionButton = CreateButton(card.transform, "BUY", new Color(0.14f, 0.52f, 0.36f), () => slot.OnActionClick?.Invoke());
-                SetRect(slot.ActionButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-178f, 6f), new Vector2(-10f, -6f));
+                SetRect(slot.ActionButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 8f), new Vector2(-8f, -8f));
                 slot.ActionButtonBg = slot.ActionButton.GetComponent<Image>();
                 slot.ActionButtonLabel = slot.ActionButton.GetComponentInChildren<Text>();
+                if (slot.ActionButtonLabel != null)
+                {
+                    slot.ActionButtonLabel.fontSize = 11;
+                    slot.ActionButtonLabel.resizeTextForBestFit = true;
+                    slot.ActionButtonLabel.resizeTextMinSize = 9;
+                    slot.ActionButtonLabel.resizeTextMaxSize = 12;
+                }
+
+                // Inline WoW / Starfield per-row amount stepper: [- ] [ qty ] [ + ] [MAX]
+                slot.DecButton = CreateButton(card.transform, "-", new Color(0.13f, 0.24f, 0.36f), () => slot.OnDecClick?.Invoke());
+                slot.DecButton.name = "QtyDecBtn";
+                SetRect(slot.DecButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-246f, 12f), new Vector2(-222f, -12f));
+
+                var qtyWell = CreatePanel(card.transform, "QtyWell", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-220f, 12f), new Vector2(-186f, -12f), new Color(0.03f, 0.07f, 0.11f, 0.96f));
+                TacSimUiTheme.ApplyInputChrome(qtyWell.GetComponent<Image>(), qtyWell.GetComponent<Image>().color);
+                slot.QtyStepText = CreateText(qtyWell.transform, "1", 12, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.92f, 0.98f, 1f));
+                SetRect(slot.QtyStepText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+                slot.IncButton = CreateButton(card.transform, "+", new Color(0.13f, 0.24f, 0.36f), () => slot.OnIncClick?.Invoke());
+                slot.IncButton.name = "QtyIncBtn";
+                SetRect(slot.IncButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-184f, 12f), new Vector2(-160f, -12f));
+
+                slot.MaxButton = CreateButton(card.transform, "M", new Color(0.16f, 0.32f, 0.44f), () => slot.OnMaxClick?.Invoke());
+                slot.MaxButton.name = "QtyMaxBtn";
+                SetRect(slot.MaxButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-158f, 12f), new Vector2(-132f, -12f));
+                var maxLbl = slot.MaxButton.GetComponentInChildren<Text>();
+                if (maxLbl != null) maxLbl.fontSize = 10;
+
+                // Framed commodity icon (`Item Frame.png` + Kalamona Sci-Fi Icon)
+                var iconFrameGo = CreatePanel(card.transform, "IconFrame", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(8f, -20f), new Vector2(48f, 20f), new Color(0.09f, 0.17f, 0.26f, 0.96f));
+                slot.IconFrame = iconFrameGo.GetComponent<Image>();
+                TacSimUiTheme.ApplyItemFrameChrome(slot.IconFrame, slot.IconFrame.color);
+                slot.IconFrame.raycastTarget = false;
+                var iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+                iconGo.transform.SetParent(iconFrameGo.transform, false);
+                slot.IconImage = iconGo.GetComponent<Image>();
+                slot.IconImage.raycastTarget = false;
+                SetRect(slot.IconImage.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 4f), new Vector2(-4f, -4f));
+
+                var txt = CreateText(card.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                txt.supportRichText = true;
+                SetRect(txt.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(56f, 2f), new Vector2(-252f, -2f));
+                slot.Description = txt;
+
                 card.SetActive(false);
                 _listingCardPool.Add(slot);
             }
             return _listingCardPool[index];
+        }
+
+        private PooledVendorHoldRow GetOrCreateVendorHoldRow(int index)
+        {
+            while (_vendorHoldRowPool.Count <= index)
+            {
+                var row = CreatePanel(_vendorHoldContentRoot, $"VendorHoldRow_{_vendorHoldRowPool.Count}", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.11f, 0.17f, 0.95f));
+                var le = row.AddComponent<LayoutElement>();
+                le.minHeight = 52f;
+                le.preferredHeight = 52f;
+                le.flexibleHeight = 0f;
+
+                var slot = new PooledVendorHoldRow
+                {
+                    Root = row,
+                    Background = row.GetComponent<Image>()
+                };
+
+                var iconFrameGo = CreatePanel(row.transform, "HoldIconFrame", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(6f, -18f), new Vector2(42f, 18f), new Color(0.09f, 0.17f, 0.26f, 0.96f));
+                slot.IconFrame = iconFrameGo.GetComponent<Image>();
+                TacSimUiTheme.ApplyItemFrameChrome(slot.IconFrame, slot.IconFrame.color);
+                slot.IconFrame.raycastTarget = false;
+                var iconGo = new GameObject("HoldIcon", typeof(RectTransform), typeof(Image));
+                iconGo.transform.SetParent(iconFrameGo.transform, false);
+                slot.IconImage = iconGo.GetComponent<Image>();
+                slot.IconImage.raycastTarget = false;
+                SetRect(slot.IconImage.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 4f), new Vector2(-4f, -4f));
+
+                slot.InfoText = CreateText(row.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                slot.InfoText.supportRichText = true;
+                SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-104f, -2f));
+
+                slot.SellOneButton = CreateButton(row.transform, "SELL 1", new Color(0.56f, 0.36f, 0.12f), () => slot.OnSellOne?.Invoke());
+                SetRect(slot.SellOneButton.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 1f), new Vector2(-100f, 2f), new Vector2(-6f, -4f));
+                slot.SellOneLabel = slot.SellOneButton.GetComponentInChildren<Text>();
+                if (slot.SellOneLabel != null) slot.SellOneLabel.fontSize = 10;
+
+                slot.SellAllButton = CreateButton(row.transform, "SELL ALL", new Color(0.66f, 0.42f, 0.10f), () => slot.OnSellAll?.Invoke());
+                SetRect(slot.SellAllButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-100f, 4f), new Vector2(-6f, -2f));
+                var saLbl = slot.SellAllButton.GetComponentInChildren<Text>();
+                if (saLbl != null) saLbl.fontSize = 10;
+
+                row.SetActive(false);
+                _vendorHoldRowPool.Add(slot);
+            }
+            return _vendorHoldRowPool[index];
+        }
+
+        private void RebuildVendorHoldPane()
+        {
+            if (_vendorHoldContentRoot == null || _boundTradeState == null) return;
+            var allHeld = _boundTradeState.GetAllStowedItems();
+            VisibleVendorHoldRowCount = allHeld.Count;
+
+            if (_vendorHoldHeaderText != null)
+            {
+                _vendorHoldHeaderText.text = $"YOUR HOLD ({allHeld.Count}) · <color=#77FFBB>{MushProtocol.EscapeUnityRichText(_boundTradeState.CreditsText)}</color>";
+            }
+
+            if (allHeld.Count == 0)
+            {
+                for (int i = 0; i < _vendorHoldRowPool.Count; i++)
+                    _vendorHoldRowPool[i].Root.SetActive(false);
+                if (_vendorHoldEmptyRow != null) _vendorHoldEmptyRow.SetActive(true);
+                VendorHoldSummarySnapshot = "EMPTY";
+                return;
+            }
+
+            if (_vendorHoldEmptyRow != null) _vendorHoldEmptyRow.SetActive(false);
+            var sumSb = new StringBuilder(160);
+            for (int i = 0; i < allHeld.Count; i++)
+            {
+                var lot = allHeld[i];
+                var slot = GetOrCreateVendorHoldRow(i);
+                slot.Root.name = $"VendorHold_{lot.GoodId}";
+                slot.Background.color = lot.IsSupply
+                    ? new Color(0.07f, 0.10f, 0.17f, 0.94f)
+                    : new Color(0.05f, 0.12f, 0.18f, 0.95f);
+
+                var iconSprite = TacSimUiTheme.GetCommodityIcon(lot.GoodId, out var iconTint);
+                slot.IconImage.sprite = iconSprite;
+                slot.IconImage.color = iconTint;
+
+                string unitWord = string.Equals(lot.Unit, "crew_day", StringComparison.OrdinalIgnoreCase) ? "d" : (string.IsNullOrEmpty(lot.Unit) ? "t" : lot.Unit);
+                string safeName = MushProtocol.EscapeUnityRichText((lot.Label ?? lot.GoodId).ToUpperInvariant());
+                string paidPart = lot.AvgCostMinor.HasValue
+                    ? (lot.CostSource == "mined" ? "Mined" : $"Paid {lot.AvgCostMinor.Value / 100.0:0}cr")
+                    : $"{lot.TotalMassKg / 1000.0:0.0}t";
+
+                // Find best funded local bid at this vendor/port so player can sell straight from their hold!
+                MarketListingRow matchingBid = null;
+                string wantCanon = TacSimTradeAndShipState.CanonicalGoodSlug(lot.GoodId);
+                for (int b = 0; b < _boundTradeState.Listings.Count; b++)
+                {
+                    var cand = _boundTradeState.Listings[b];
+                    if (cand == null || !cand.IsWantedBid || !cand.IsFunded || cand.Quantity <= 0) continue;
+                    string candCanon = TacSimTradeAndShipState.CanonicalGoodSlug(cand.GoodCode);
+                    if (string.IsNullOrEmpty(candCanon)) candCanon = TacSimTradeAndShipState.CanonicalGoodSlug(cand.ItemName);
+                    if (candCanon != wantCanon) continue;
+                    if (matchingBid == null || cand.UnitPriceMinor > matchingBid.UnitPriceMinor)
+                        matchingBid = cand;
+                }
+
+                string bidSuffix = matchingBid != null
+                    ? $" · <color=#FFCC66>Bid {matchingBid.UnitPriceMinor / 100.0:0}cr</color>"
+                    : string.Empty;
+                slot.InfoText.text = $"<b>{safeName}</b>  <color=#77FFBB><b>×{lot.Quantity}{MushProtocol.EscapeUnityRichText(unitWord)}</b></color>\n<color=#99B8CC>{paidPart}{bidSuffix}</color>";
+
+                if (sumSb.Length > 0) sumSb.Append(", ");
+                sumSb.Append(lot.GoodId).Append('=').Append(lot.Quantity);
+
+                if (matchingBid != null && !lot.IsSupply)
+                {
+                    SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-104f, -2f));
+                    slot.SellOneButton.gameObject.SetActive(true);
+                    slot.SellAllButton.gameObject.SetActive(true);
+                    var capturedBid = matchingBid;
+                    int sellAllQty = Mathf.Min(lot.Quantity, matchingBid.Quantity);
+                    bool sellAllExact = sellAllQty >= lot.Quantity;
+                    slot.SellOneLabel.text = $"SELL 1 (+{matchingBid.UnitPriceMinor / 100.0:0}cr)";
+                    slot.OnSellOne = () => OnMarketSellRequested?.Invoke(capturedBid, 1, false);
+                    slot.OnSellAll = () => OnMarketSellRequested?.Invoke(capturedBid, sellAllQty, sellAllExact);
+                }
+                else
+                {
+                    SetRect(slot.InfoText.rectTransform, Vector2.zero, Vector2.one, new Vector2(48f, 2f), new Vector2(-8f, -2f));
+                    slot.SellOneButton.gameObject.SetActive(false);
+                    slot.SellAllButton.gameObject.SetActive(false);
+                    slot.OnSellOne = null;
+                    slot.OnSellAll = null;
+                }
+
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = allHeld.Count; i < _vendorHoldRowPool.Count; i++)
+            {
+                if (_vendorHoldRowPool[i].Root.activeSelf) _vendorHoldRowPool[i].Root.SetActive(false);
+            }
+            VendorHoldSummarySnapshot = sumSb.ToString();
         }
 
         private void EnsureEmptyAndLoadMoreRows()
@@ -7104,8 +7477,13 @@ namespace TacSim.UI
 
             if (_listingsViewportRect != null)
             {
-                _listingsViewportRect.offsetMax = new Vector2(0f, bannerCursorTop - 4f);
+                _listingsViewportRect.offsetMax = new Vector2(-4f, bannerCursorTop - 4f);
             }
+            if (_vendorHoldPaneRect != null)
+            {
+                _vendorHoldPaneRect.offsetMax = new Vector2(0f, bannerCursorTop - 4f);
+            }
+            RebuildVendorHoldPane();
 
             HighlightedQuestListingCount = 0;
             FirstExchangeListingIdSnapshot = 0;
@@ -7240,6 +7618,13 @@ namespace TacSim.UI
                         ? new Color(0.13f, 0.10f, 0.06f, 0.94f)
                         : new Color(0.06f, 0.12f, 0.18f, 0.94f));
 
+                if (slot.IconImage != null)
+                {
+                    var itemIcon = TacSimUiTheme.GetCommodityIcon(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, out var iconTint);
+                    slot.IconImage.sprite = itemIcon;
+                    slot.IconImage.color = iconTint;
+                }
+
                 string questPrefix = isRefitClear
                     ? "<color=#FFDD44><b>[REFIT CLEAR]</b></color> "
                     : (isRestockAsk
@@ -7258,11 +7643,19 @@ namespace TacSim.UI
                 string vendorClause = MushProtocol.EscapeUnityRichText(rawVendor);
                 string safeItem = MushProtocol.EscapeUnityRichText((row.ItemName ?? string.Empty).ToUpperInvariant());
                 string safePrice = MushProtocol.EscapeUnityRichText(row.UnitPriceText);
+
+                int ownedQty = Math.Max(
+                    _boundTradeState.GetHoldCommodityQuantity(row.GoodCode),
+                    _boundTradeState.GetHoldCommodityQuantity(row.ItemName));
+                string ownedBadge = ownedQty > 0
+                    ? $"  <color=#55EEFF><b>[Owned: {ownedQty}]</b></color>"
+                    : "  <color=#6E8799>[Owned: 0]</color>";
+
                 string askGuidance = string.Empty;
                 if (!row.IsWantedBid)
                 {
                     string venueForHint = !string.IsNullOrEmpty(_boundTradeState.ActiveVenue) ? _boundTradeState.ActiveVenue : row.Venue;
-                    string marginHint = TacSimTradeAndShipState.FormatCorridorMarginHint(venueForHint, row.GoodCode, row.UnitPriceMinor);
+                    string marginHint = _boundTradeState.FormatBulletinResaleHint(venueForHint, row.GoodCode, row.UnitPriceMinor);
                     if (!string.IsNullOrEmpty(marginHint))
                         askGuidance += $"  <color=#66EEAA>{MushProtocol.EscapeUnityRichText(marginHint)}</color>";
                     if (!string.IsNullOrEmpty(_boundTradeState.ShipHullId))
@@ -7275,24 +7668,38 @@ namespace TacSim.UI
                 string unfundedNote = row.IsWantedBid && !row.IsFunded
                     ? "  <color=#CC8877>(unfunded)</color>"
                     : string.Empty;
-                slot.Description.text = $"{questPrefix}{badge}  <b>{safeItem}</b>{measureInfo}   —   <b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color>   <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
+                slot.Description.text = $"{questPrefix}{badge} <b>{safeItem}</b>{measureInfo}{ownedBadge}\n<b>{row.Quantity}</b> × <color=#77FFBB>{safePrice}</color> <color=#99B8CC>[{vendorClause}]</color>{askGuidance}{unfundedNote}";
                 if (i == 0) FirstExchangeListingTextSnapshot = slot.Description.text;
+
+                bool hasRowOverride = _listingRowQuantities.TryGetValue(row.ListingId, out int rowStepQty) && rowStepQty > 0;
+                int desiredQty = hasRowOverride ? rowStepQty : Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
+                bool useMaxMode = !hasRowOverride && _boundTradeState.SelectedSellAll;
+                ulong capturedId = row.ListingId;
+                slot.OnDecClick = () => StepListingQuantityForTests(capturedId, -1);
+                slot.OnIncClick = () => StepListingQuantityForTests(capturedId, +1);
+                slot.OnMaxClick = () => SetListingMaxQuantityForTests(capturedId);
 
                 if (!row.IsWantedBid)
                 {
                     int freeUnits = ComputeFreeUnitsForGood(good);
-                    int buyQty = _boundTradeState.SelectedSellAll
+                    int buyQty = useMaxMode
                         ? Mathf.Min(row.Quantity, freeUnits)
-                        : Mathf.Min(row.Quantity, _boundTradeState.SelectedTradeQuantity);
+                        : Mathf.Min(row.Quantity, desiredQty);
 
-                    bool canBuy = row.Quantity > 0 && (!_boundTradeState.SelectedSellAll || freeUnits > 0) && buyQty > 0;
+                    bool canBuy = row.Quantity > 0 && (!useMaxMode || freeUnits > 0) && buyQty > 0;
                     var capturedRow = row;
                     int capturedQty = buyQty;
-                    bool capturedMaxFit = _boundTradeState.SelectedSellAll;
+                    bool capturedMaxFit = useMaxMode;
+
+                    if (slot.QtyStepText != null)
+                        slot.QtyStepText.text = useMaxMode ? (buyQty > 0 ? buyQty.ToString() : "0") : desiredQty.ToString();
+
+                    long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    string costSuffix = unitMinor > 0 ? $"\n({(unitMinor * (long)buyQty / 100.0):0}cr)" : string.Empty;
 
                     slot.ActionButtonLabel.text = !canBuy
                         ? (row.Quantity <= 0 ? "SOLD OUT" : "HOLD FULL")
-                        : $"BUY {buyQty}";
+                        : $"BUY {buyQty}{costSuffix}";
                     ApplyButtonNormalColor(slot.ActionButton, canBuy ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.25f, 0.25f, 0.28f));
                     slot.ActionButton.interactable = canBuy;
                     slot.OnActionClick = canBuy
@@ -7301,9 +7708,13 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    bool sellAll = _boundTradeState.SelectedSellAll;
-                    int sellQty = Mathf.Max(1, _boundTradeState.SelectedTradeQuantity);
-                    string btnLbl = !row.IsFunded ? "UNFUNDED" : (sellAll ? "SELL ALL" : $"SELL {sellQty}");
+                    bool sellAll = useMaxMode;
+                    int sellQty = Mathf.Max(1, desiredQty);
+                    if (slot.QtyStepText != null)
+                        slot.QtyStepText.text = sellAll ? "ALL" : sellQty.ToString();
+                    long unitMinor = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
+                    string revSuffix = (!sellAll && unitMinor > 0) ? $"\n(+{(unitMinor * (long)sellQty / 100.0):0}cr)" : string.Empty;
+                    string btnLbl = !row.IsFunded ? "UNFUNDED" : (sellAll ? "SELL ALL" : $"SELL {sellQty}{revSuffix}");
                     var capturedRow = row;
                     slot.ActionButtonLabel.text = btnLbl;
                     ApplyButtonNormalColor(slot.ActionButton, row.IsFunded ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.25f, 0.25f, 0.28f));
@@ -7338,7 +7749,7 @@ namespace TacSim.UI
 
             if (contentRt != null)
             {
-                float computedHeight = 16f + visibleCount * 48f + Math.Max(0, visibleCount - 1) * 6f + (showLoadMore ? 48f : 0f);
+                float computedHeight = 16f + visibleCount * 58f + Math.Max(0, visibleCount - 1) * 6f + (showLoadMore ? 48f : 0f);
                 contentRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, computedHeight);
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
             }

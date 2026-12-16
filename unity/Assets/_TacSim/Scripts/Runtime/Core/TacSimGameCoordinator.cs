@@ -703,12 +703,38 @@ namespace TacSim.Core
                 Hud.CharacterSheet.OnArenaActionRequested += HandleArenaCockpitVerb;
                 Hud.CharacterSheet.OnOpenTradeTerminalRequested += () =>
                     OpenVisualTradeTerminal("CERES PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                Hud.CharacterSheet.OnOpenInventoryRequested += () => Hud.InventoryModal?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenSailingPlanRequested += () =>
                     OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
                 Hud.CharacterSheet.OnOpenSolarChartRequested += () => Hud.SolarMap?.SetOpen(true);
                 Hud.CharacterSheet.OnOpenQuestJournalRequested += () => Hud.QuestJournal?.SetOpen(true);
                 Hud.CharacterSheet.OnRefreshSheetRequested += RequestLiveSheetHydration;
                 Hud.CharacterSheet.OnRefreshUnitAndVitalsRequested += RequestLiveVitalsAndUnitHydration;
+            }
+            if (Hud.InventoryModal != null)
+            {
+                Hud.InventoryModal.OnRefreshRequested += () =>
+                {
+                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
+                    {
+                        _awaitingAppendedTradePage = false;
+                        _ws.SendPanelSubscribe("port.trade");
+                    }
+                    else
+                    {
+                        ExecutePlayerCommand("+ship/hold");
+                    }
+                };
+                Hud.InventoryModal.OnOpenExchangeRequested += () =>
+                    OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                Hud.InventoryModal.OnSellAtCurrentPortRequested += _ =>
+                    OpenVendorShop("PORT EXCHANGE — SELL CARGO", TacSimHudController.ExchangeListingFilter.SellBids, 0);
+                Hud.InventoryModal.OnPlotCourseRequested += portId =>
+                {
+                    if (!string.IsNullOrWhiteSpace(portId) && TradeState != null)
+                        TradeState.SelectedDestinationPort = portId.Trim();
+                    OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                };
             }
 
             if (Hud.TacticalBrackets != null)
@@ -860,6 +886,8 @@ namespace TacSim.Core
                     switch (act)
                     {
                         case "ui:sheet": Hud.CharacterSheet?.SetOpen(true); break;
+                        case "ui:inventory":
+                        case "ui:cargo": Hud.InventoryModal?.SetOpen(true); break;
                         case "ui:solar_map": Hud.SolarMap?.SetOpen(true); break;
                         case "ui:ground_chart": Hud.GroundChart?.SetOpen(true); break;
                         case "ui:ops_dir": Hud.OpsDirectory?.SetOpen(true); break;

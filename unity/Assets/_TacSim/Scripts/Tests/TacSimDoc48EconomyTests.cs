@@ -636,5 +636,215 @@ namespace TacSim.Tests
             Assert.AreEqual("+survey/accept 7", TacSimEconomyPanels.BuildSurveyAcceptCommand(" 7 ", confirm: false));
             Assert.AreEqual("+survey/accept 7 go", TacSimEconomyPanels.BuildSurveyAcceptCommand("7", confirm: true));
         }
+
+        [Test]
+        public void SplitPaneVendorShop_DefaultsBuy1_StepsPerRow_AndUpdatesLiveHoldPane()
+        {
+            var rootGo = new GameObject("SplitPaneVendorShopTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                Assert.AreEqual(1, trade.SelectedTradeQuantity, "Vendor shop must default to Buy 1");
+
+                MarketListingRow boughtRow = null;
+                int boughtQty = 0;
+                MarketListingRow soldRow = null;
+                int soldQty = 0;
+                bool soldAll = false;
+                hud.OnMarketBuyRequested += (r, q, _) => { boughtRow = r; boughtQty = q; };
+                hud.OnMarketSellRequested += (r, q, all) => { soldRow = r; soldQty = q; soldAll = all; };
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_minor"": 100000,
+                    ""balance_text"": ""1000.00cr"",
+                    ""listings"": [
+                        { ""id"": 63, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""metal concentrate"", ""available_qty"": 50, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport Exchange"", ""funded"": true },
+                        { ""id"": 18, ""side"": ""bid"", ""good"": ""industrial_parts"", ""good_label"": ""yard fittings, crated"", ""available_qty"": 25, ""unit_price_minor"": 60000, ""price_text"": ""600.00cr"", ""vendor_name"": ""Belt Co-op"", ""funded"": true }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 42,
+                        ""published_ic_secs"": 3628800,
+                        ""age_ic_hours"": 3,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 4000, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false },
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": null, ""bid_qty"": 0, ""best_ask_minor"": 20000, ""best_ask_text"": ""200.00cr"", ""ask_qty"": 50, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#411"",
+                        ""hull_name"": ""Salt Moth"",
+                        ""docked"": true,
+                        ""port"": ""ceres_port"",
+                        ""stowage"": {
+                            ""cargo_kg"": 2000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 4600, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 15000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 20, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""industrial_parts"", ""label"": ""yard fittings, crated"", ""category"": ""industrial_parts"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 2, ""unit_mass_kg"": 1000, ""unit_volume_l"": 2300, ""total_mass_kg"": 2000, ""total_volume_l"": 4600, ""avg_cost_minor"": 40000, ""avg_cost_text"": ""400.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
+                            ],
+                            ""supplies"": [
+                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 15, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 15000, ""total_volume_l"": 15000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 60000, ""total_cost_text"": ""600.00cr"", ""cost_source"": ""purchased"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
+
+                // Listing #63 defaults to BUY 1, shows Owned: 0 and live daily bulletin Stickney resale hint.
+                StringAssert.Contains("[Owned: 0]", hud.FirstExchangeListingTextSnapshot);
+                StringAssert.Contains("Stickney Yards", hud.FirstExchangeListingTextSnapshot);
+                Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(63UL));
+
+                // Stepping listing #63 up twice moves ONLY listing #63 to 3, leaving listing #18 at 1.
+                hud.StepListingQuantityForTests(63UL, +2);
+                Assert.AreEqual(3, hud.GetListingEffectiveQuantityForTests(63UL));
+                Assert.AreEqual(1, hud.GetListingEffectiveQuantityForTests(18UL));
+
+                // Clicking listing #63's primary BUY button dispatches qty 3.
+                var listingsRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/ListingsViewport/ListingsContent");
+                var card63 = listingsRoot.Find("Listing_63").gameObject;
+                var buyBtn = card63.GetComponentInChildren<Button>(true);
+                StringAssert.Contains("BUY 3", buyBtn.GetComponentInChildren<Text>().text);
+                buyBtn.onClick.Invoke();
+                Assert.IsNotNull(boughtRow);
+                Assert.AreEqual(63UL, boughtRow.ListingId);
+                Assert.AreEqual(3, boughtQty);
+
+                // MAX button clamps to liquid credits (1000cr / 200cr = 5).
+                hud.SetListingMaxQuantityForTests(63UL);
+                Assert.AreEqual(5, hud.GetListingEffectiveQuantityForTests(63UL));
+
+                // Live right-pane Your Hold displays industrial_parts + propellant + provisions and offers inline SELL 1.
+                Assert.AreEqual(3, hud.VisibleVendorHoldRowCount);
+                StringAssert.Contains("industrial_parts=2", hud.VendorHoldSummarySnapshot);
+
+                var holdContent = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/ExchangeTabBody/VendorHoldPane/VendorHoldViewport/VendorHoldContent");
+                var partsHoldRow = holdContent.Find("VendorHold_industrial_parts");
+                Assert.IsNotNull(partsHoldRow);
+                var holdBtns = partsHoldRow.GetComponentsInChildren<Button>(true);
+                Assert.GreaterOrEqual(holdBtns.Length, 2);
+                holdBtns[0].onClick.Invoke();
+                Assert.IsNotNull(soldRow);
+                Assert.AreEqual(18UL, soldRow.ListingId);
+                Assert.AreEqual(1, soldQty);
+                Assert.IsFalse(soldAll);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void InventoryManifestModal_ShowsWeightSpaceCostBasis_AndDailyPortOffers()
+        {
+            var rootGo = new GameObject("InventoryModalTestRoot");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+
+                string plottedPort = null;
+                string soldGood = null;
+                hud.InventoryModal.OnPlotCourseRequested += p => plottedPort = p;
+                hud.InventoryModal.OnSellAtCurrentPortRequested += g => soldGood = g;
+
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""balance_minor"": 250000,
+                    ""balance_text"": ""2500.00cr"",
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 14,
+                        ""published_ic_secs"": 1209600,
+                        ""age_ic_hours"": 4,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""bid_qty"": 4000, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false },
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""bid_qty"": 840, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": false }
+                            ],
+                            ""carbon_ore"": [
+                                { ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""Ceres Freeport"", ""best_bid_minor"": 5000, ""best_bid_text"": ""50.00cr"", ""bid_qty"": 120, ""best_ask_minor"": null, ""ask_qty"": 0, ""is_current_port"": true }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#411"",
+                        ""hull_name"": ""Salt Moth"",
+                        ""docked"": true,
+                        ""port"": ""ceres_port"",
+                        ""stowage"": {
+                            ""cargo_kg"": 15000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 10000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""metal concentrate"", ""category"": ""metals"", ""unit"": ""t"", ""stowage"": ""stow.bulk"", ""qty"": 10, ""unit_mass_kg"": 1000, ""unit_volume_l"": 400, ""total_mass_kg"": 10000, ""total_volume_l"": 4000, ""note"": ""Dense belt metal concentrate."", ""avg_cost_minor"": 20000, ""avg_cost_text"": ""200.00cr"", ""total_cost_minor"": 200000, ""total_cost_text"": ""2000.00cr"", ""cost_source"": ""purchased"" },
+                                { ""good"": ""carbon_ore"", ""label"": ""carbon ore, run-of-mine"", ""category"": ""carbon_feedstock"", ""unit"": ""t"", ""stowage"": ""stow.ore"", ""qty"": 5, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1200, ""total_mass_kg"": 5000, ""total_volume_l"": 6000, ""avg_cost_minor"": 0, ""avg_cost_text"": ""0.00cr"", ""total_cost_minor"": 0, ""total_cost_text"": ""0.00cr"", ""cost_source"": ""mined"" }
+                            ],
+                            ""supplies"": [
+                                { ""good"": ""propellant"", ""label"": ""reaction mass"", ""category"": ""propellant"", ""unit"": ""t"", ""stowage"": ""stow.propellant"", ""qty"": 20, ""unit_mass_kg"": 1000, ""unit_volume_l"": 1000, ""total_mass_kg"": 20000, ""total_volume_l"": 20000, ""avg_cost_minor"": 4000, ""avg_cost_text"": ""40.00cr"", ""total_cost_minor"": 80000, ""total_cost_text"": ""800.00cr"", ""cost_source"": ""purchased"" }
+                            ]
+                        }
+                    }
+                }"));
+
+                hud.InventoryModal.SetOpen(true);
+                Assert.IsTrue(hud.InventoryModal.IsOpen);
+                Assert.IsTrue(hud.HasHudCanvasModalOpen);
+                Assert.AreEqual(4, hud.InventoryModal.VisibleItemCount, "Should display 2 cargo lots + propellant + synthesized provisions");
+                Assert.AreEqual("metals", hud.InventoryModal.SelectedGoodId);
+                StringAssert.Contains("IC Day 14", hud.InventoryModal.BulletinHeaderSnapshot);
+                StringAssert.Contains("10.0 t", hud.InventoryModal.InspectorSummarySnapshot);
+                StringAssert.Contains("4.0 m³", hud.InventoryModal.InspectorSummarySnapshot);
+                StringAssert.Contains("200.00cr", hud.InventoryModal.InspectorSummarySnapshot);
+                StringAssert.Contains("Stickney Yards", hud.InventoryModal.InspectorSummarySnapshot);
+                Assert.AreEqual(2, hud.InventoryModal.VisiblePortOfferCount);
+
+                // Clicking Stickney Yards row's PLOT COURSE button raises OnPlotCourseRequested("stickney").
+                var offersRoot = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/InventoryManifestModal/InventorySplitBody/ItemInspectorPane/PortOffersViewport/PortOffersContent");
+                var stickneyOffer = offersRoot.Find("PortOffer_stickney");
+                Assert.IsNotNull(stickneyOffer);
+                stickneyOffer.GetComponentInChildren<Button>(true).onClick.Invoke();
+                Assert.AreEqual("stickney", plottedPort);
+
+                // Re-open, filter to ORES, and verify SELL HERE at current port (Ceres).
+                hud.InventoryModal.SetOpen(true);
+                hud.InventoryModal.SelectCategoryFilter(InventoryCategoryFilter.Ores);
+                Assert.AreEqual(1, hud.InventoryModal.VisibleItemCount);
+                Assert.AreEqual("carbon_ore", hud.InventoryModal.SelectedGoodId);
+                StringAssert.Contains("[MINED]", hud.InventoryModal.InspectorSummarySnapshot);
+
+                var ceresOffer = offersRoot.Find("PortOffer_ceres");
+                Assert.IsNotNull(ceresOffer);
+                ceresOffer.GetComponentInChildren<Button>(true).onClick.Invoke();
+                Assert.AreEqual("carbon_ore", soldGood);
+
+                // Commodity icon helper resolves non-null sprites across distinct commodity families.
+                Assert.IsNotNull(TacSimUiTheme.GetCommodityIcon("metals", out _));
+                Assert.IsNotNull(TacSimUiTheme.GetCommodityIcon("volatiles", out _));
+                Assert.IsNotNull(TacSimUiTheme.GetCommodityIcon("propellant", out _));
+                Assert.IsNotNull(TacSimUiTheme.GetCommodityIcon("ammo_he_105", out _));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

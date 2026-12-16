@@ -30,7 +30,38 @@ namespace TacSim.World
     {
         public string GoodId;
         public string Label;
+        public string Category;
+        public string Unit;
+        public string Stowage;
         public int Quantity;
+        public int UnitMassKg;
+        public int UnitVolumeL;
+        public long TotalMassKg;
+        public long TotalVolumeL;
+        public long ReferenceMinor;
+        public string Note;
+        public long? AvgCostMinor;
+        public string AvgCostText;
+        public long? TotalCostMinor;
+        public string TotalCostText;
+        public string CostSource;
+        public bool IsSupply;
+    }
+
+    [Serializable]
+    public sealed class PortBulletinQuote
+    {
+        public string Venue;
+        public string PortId;
+        public string PortName;
+        public string GoodCode;
+        public long? BestBidMinor;
+        public string BestBidText;
+        public int BidQuantity;
+        public long? BestAskMinor;
+        public string BestAskText;
+        public int AskQuantity;
+        public bool IsCurrentPort;
     }
 
     public struct ProfitableCorridorLoadPlan
@@ -144,11 +175,19 @@ namespace TacSim.World
         public List<GoodItemDef> GoodsCatalog { get; private set; }
         public List<MarketListingRow> Listings { get; } = new List<MarketListingRow>();
         public List<HoldCargoLot> CargoLots { get; } = new List<HoldCargoLot>();
+        public List<HoldCargoLot> SupplyLots { get; } = new List<HoldCargoLot>();
+        public Dictionary<string, List<PortBulletinQuote>> BulletinByGood { get; } =
+            new Dictionary<string, List<PortBulletinQuote>>(StringComparer.OrdinalIgnoreCase);
+        public long BulletinPublishedIcDay { get; private set; }
+        public long BulletinPublishedIcSecs { get; private set; }
+        public long BulletinAgeIcHours { get; private set; }
+        public string BulletinCadence { get; private set; } = "daily";
+        public bool HasMarketBulletin => BulletinByGood.Count > 0;
         public List<string> SailingOrderLines { get; } = new List<string>();
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
-        public int SelectedTradeQuantity { get; set; } = 10;
+        public int SelectedTradeQuantity { get; set; } = 1;
         public bool SelectedSellAll { get; set; }
         public string SelectedDestinationPort { get; set; } = "stickney";
         public bool PreferViaKirkwood { get; set; }
@@ -211,6 +250,98 @@ namespace TacSim.World
             if (low == "titan" || low.Contains("ligeia")) return "Ligeia Terminal";
             if (low == "isidis" || low.Contains("isidis")) return "Isidis Concession";
             return rawPort.Trim();
+        }
+
+        /// <summary>
+        /// Returns all stowed items across cargo hold and ship supplies (propellant / provisions),
+        /// synthesizing supply entries from tank/locker gauges when connected to older servers.
+        /// </summary>
+        public List<HoldCargoLot> GetAllStowedItems()
+        {
+            var result = new List<HoldCargoLot>(CargoLots.Count + SupplyLots.Count + 2);
+            for (int i = 0; i < CargoLots.Count; i++)
+            {
+                if (CargoLots[i] != null && CargoLots[i].Quantity > 0)
+                    result.Add(CargoLots[i]);
+            }
+            bool hasPropSupply = false;
+            bool hasProvSupply = false;
+            for (int i = 0; i < SupplyLots.Count; i++)
+            {
+                var s = SupplyLots[i];
+                if (s == null || s.Quantity <= 0) continue;
+                string slug = CanonicalCargoGoodSlug(s.GoodId);
+                if (slug == "propellant") hasPropSupply = true;
+                else if (slug == "provisions") hasProvSupply = true;
+                result.Add(s);
+            }
+            if (!hasPropSupply && TankTonnes > 0)
+                result.Add(BuildFallbackHoldLot("propellant", "reaction mass", TankTonnes, isSupply: true));
+            if (!hasProvSupply && StoresCrewDays > 0)
+                result.Add(BuildFallbackHoldLot("provisions", "voyage provisions", StoresCrewDays, isSupply: true));
+            return result;
+        }
+
+        public List<PortBulletinQuote> GetBulletinQuotesForGood(string goodCodeOrName)
+        {
+            string slug = CanonicalCargoGoodSlug(goodCodeOrName);
+            if (!string.IsNullOrEmpty(slug) && BulletinByGood.TryGetValue(slug, out var list) && list != null)
+                return list;
+            string rawNorm = NormalizeGoodSlug(goodCodeOrName);
+            if (!string.IsNullOrEmpty(rawNorm) && BulletinByGood.TryGetValue(rawNorm, out var rawList) && rawList != null)
+                return rawList;
+            return null;
+        }
+
+        public bool TryGetBestBulletinBid(string goodCodeOrName, out PortBulletinQuote bestBid, bool excludeCurrentPort = false)
+        {
+            bestBid = null;
+            var quotes = GetBulletinQuotesForGood(goodCodeOrName);
+            if (quotes == null || quotes.Count == 0)
+                return false;
+            for (int i = 0; i < quotes.Count; i++)
+            {
+                var q = quotes[i];
+                if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0 || q.BidQuantity <= 0)
+                    continue;
+                if (excludeCurrentPort && q.IsCurrentPort)
+                    continue;
+                if (bestBid == null || q.BestBidMinor.Value > bestBid.BestBidMinor.Value)
+                    bestBid = q;
+            }
+            return bestBid != null;
+        }
+
+        /// <summary>
+        /// Formats a daily published resale hint for an Ask row using live `market_bulletins`,
+        /// falling back cleanly to static corridor hints if no daily bulletin has arrived yet.
+        /// </summary>
+        public string FormatBulletinResaleHint(string venue, string goodSlug, long askUnitPriceMinor = 0)
+        {
+            if (TryGetBestBulletinBid(goodSlug, out var bestBid, excludeCurrentPort: true) &&
+                bestBid.BestBidMinor.HasValue && bestBid.BestBidMinor.Value > 0)
+            {
+                long bidMinor = bestBid.BestBidMinor.Value;
+                string bidTxt = !string.IsNullOrEmpty(bestBid.BestBidText)
+                    ? bestBid.BestBidText
+                    : $"{bidMinor / 100.0:0}cr";
+                if (askUnitPriceMinor > 0)
+                {
+                    long deltaMinor = bidMinor - askUnitPriceMinor;
+                    if (deltaMinor > 0)
+                        return $"→ {bestBid.PortName} ({bidTxt} bid, +{deltaMinor / 100.0:0}cr)";
+                }
+                return $"→ {bestBid.PortName} ({bidTxt} bid)";
+            }
+            return FormatCorridorMarginHint(venue, goodSlug, askUnitPriceMinor);
+        }
+
+        public string FormatBulletinAgeSummary()
+        {
+            if (!HasMarketBulletin)
+                return "Daily Port Bulletin: awaiting feed";
+            string age = BulletinAgeIcHours <= 0 ? "fresh" : $"{BulletinAgeIcHours}h IC ago";
+            return $"Daily Port Bulletin · IC Day {BulletinPublishedIcDay} ({age})";
         }
 
         /// <summary>
@@ -903,6 +1034,12 @@ namespace TacSim.World
         {
             Listings.Clear();
             CargoLots.Clear();
+            SupplyLots.Clear();
+            BulletinByGood.Clear();
+            BulletinPublishedIcDay = 0;
+            BulletinPublishedIcSecs = 0;
+            BulletinAgeIcHours = 0;
+            BulletinCadence = "daily";
             SailingOrderLines.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
@@ -1181,6 +1318,58 @@ namespace TacSim.World
                 }
             }
 
+            var bulletinObj = data["market_bulletins"];
+            if (bulletinObj.IsObject)
+            {
+                BulletinPublishedIcDay = bulletinObj.Long("published_ic_day", 0);
+                BulletinPublishedIcSecs = bulletinObj.Long("published_ic_secs", 0);
+                BulletinAgeIcHours = bulletinObj.Long("age_ic_hours", 0);
+                BulletinCadence = bulletinObj.Str("cadence", "daily");
+                var byGoodObj = bulletinObj["by_good"].AsObject();
+                if (byGoodObj != null)
+                {
+                    BulletinByGood.Clear();
+                    foreach (var kv in byGoodObj)
+                    {
+                        var rowsArr = kv.Value.AsArray();
+                        if (rowsArr == null || rowsArr.Count == 0) continue;
+                        var parsed = new List<PortBulletinQuote>(rowsArr.Count);
+                        for (int r = 0; r < rowsArr.Count; r++)
+                        {
+                            var qn = rowsArr[r];
+                            if (!qn.IsObject) continue;
+                            var bidNode = qn["best_bid_minor"];
+                            var askNode = qn["best_ask_minor"];
+                            long? bidMinor = (bidNode != null && !bidNode.IsNull) ? (long?)bidNode.AsLong(0) : null;
+                            long? askMinor = (askNode != null && !askNode.IsNull) ? (long?)askNode.AsLong(0) : null;
+                            parsed.Add(new PortBulletinQuote
+                            {
+                                Venue = qn.Str("venue", string.Empty),
+                                PortId = qn.Str("port_id", qn.Str("venue", string.Empty)),
+                                PortName = qn.Str("port_name", qn.Str("venue", string.Empty)),
+                                GoodCode = kv.Key,
+                                BestBidMinor = bidMinor,
+                                BestBidText = qn.Str("best_bid_text", bidMinor.HasValue ? $"{bidMinor.Value / 100.0:0.00}cr" : string.Empty),
+                                BidQuantity = qn.Int("bid_qty", 0),
+                                BestAskMinor = askMinor,
+                                BestAskText = qn.Str("best_ask_text", askMinor.HasValue ? $"{askMinor.Value / 100.0:0.00}cr" : string.Empty),
+                                AskQuantity = qn.Int("ask_qty", 0),
+                                IsCurrentPort = qn.Bool("is_current_port", false)
+                            });
+                        }
+                        if (parsed.Count > 0)
+                        {
+                            string rawKey = NormalizeGoodSlug(kv.Key);
+                            string canonKey = CanonicalCargoGoodSlug(kv.Key);
+                            if (!string.IsNullOrEmpty(rawKey))
+                                BulletinByGood[rawKey] = parsed;
+                            if (!string.IsNullOrEmpty(canonKey) && !BulletinByGood.ContainsKey(canonKey))
+                                BulletinByGood[canonKey] = parsed;
+                        }
+                    }
+                }
+            }
+
             var berthObj = data["berth"];
             if (berthObj.IsObject)
             {
@@ -1277,27 +1466,107 @@ namespace TacSim.World
                     CargoLots.Clear();
                     for (int i = 0; i < itemsArr.Count; i++)
                     {
-                        var it = itemsArr[i];
-                        if (!it.IsObject) continue;
-                        string gid = it.Str("good", it.Str("good_id", string.Empty));
-                        int qty = it.Int("qty", it.Int("quantity", 0));
-                        if (string.IsNullOrEmpty(gid) || qty <= 0) continue;
-                        string lbl = it.Str("label", it.Str("name", gid));
-                        CargoLots.Add(new HoldCargoLot
-                        {
-                            GoodId = gid,
-                            Label = lbl,
-                            Quantity = qty
-                        });
+                        var lot = ParseHoldLot(itemsArr[i], isSupply: false);
+                        if (lot != null) CargoLots.Add(lot);
+                    }
+                }
+                var suppliesArr = st["supplies"].AsArray();
+                if (suppliesArr != null)
+                {
+                    SupplyLots.Clear();
+                    for (int i = 0; i < suppliesArr.Count; i++)
+                    {
+                        var sup = ParseHoldLot(suppliesArr[i], isSupply: true);
+                        if (sup != null) SupplyLots.Add(sup);
                     }
                 }
             }
             else if (data.ContainsKey("ship") && (!shipObj.IsObject || (shipObj.ContainsKey("stowage") && shipObj["stowage"].IsNull)))
             {
                 CargoLots.Clear();
+                SupplyLots.Clear();
             }
 
             OnStateChanged?.Invoke();
+        }
+
+        private HoldCargoLot ParseHoldLot(JsonNode it, bool isSupply)
+        {
+            if (it == null || !it.IsObject) return null;
+            string gid = it.Str("good", it.Str("good_id", string.Empty));
+            int qty = it.Int("qty", it.Int("quantity", 0));
+            if (string.IsNullOrEmpty(gid) || qty <= 0) return null;
+
+            var def = FindGoodByNameOrCode(gid);
+            string lbl = it.Str("label", it.Str("name", def != null && !string.IsNullOrEmpty(def.Label) ? def.Label : gid));
+            string unit = it.Str("unit", def != null && !string.IsNullOrEmpty(def.LedgerUnit) ? def.LedgerUnit : "t");
+            string stowage = it.Str("stowage", def != null && !string.IsNullOrEmpty(def.Stowage) ? def.Stowage : (isSupply ? "stow.supply" : "stow.bulk"));
+            string category = it.Str("category", def != null && !string.IsNullOrEmpty(def.GoodClass) ? def.GoodClass : (isSupply ? "ship_supply" : "trade"));
+            int unitMass = it.Int("unit_mass_kg", def != null ? def.MassKgPerUnit : 0);
+            int unitVol = it.Int("unit_volume_l", def != null ? def.VolumeLPerUnit : 0);
+            long totalMass = it.Long("total_mass_kg", (long)unitMass * qty);
+            long totalVol = it.Long("total_volume_l", (long)unitVol * qty);
+            long refMinor = it.Long("reference_minor", def != null ? (long)def.ReferencePriceCr * 100L : 0L);
+            string note = it.Str("note", def != null && !string.IsNullOrEmpty(def.Note) ? def.Note : string.Empty);
+
+            var avgNode = it["avg_cost_minor"];
+            var totNode = it["total_cost_minor"];
+            long? avgCost = (avgNode != null && !avgNode.IsNull) ? (long?)avgNode.AsLong(0) : null;
+            long? totCost = (totNode != null && !totNode.IsNull) ? (long?)totNode.AsLong(0) : null;
+            string avgText = it.Str("avg_cost_text", avgCost.HasValue ? $"{avgCost.Value / 100.0:0.00}cr" : string.Empty);
+            string totText = it.Str("total_cost_text", totCost.HasValue ? $"{totCost.Value / 100.0:0.00}cr" : string.Empty);
+            string costSrc = it.Str("cost_source", stowage == "stow.ore" ? "mined" : "unknown");
+
+            return new HoldCargoLot
+            {
+                GoodId = gid,
+                Label = lbl,
+                Category = category,
+                Unit = unit,
+                Stowage = stowage,
+                Quantity = qty,
+                UnitMassKg = unitMass,
+                UnitVolumeL = unitVol,
+                TotalMassKg = totalMass,
+                TotalVolumeL = totalVol,
+                ReferenceMinor = refMinor,
+                Note = note,
+                AvgCostMinor = avgCost,
+                AvgCostText = avgText,
+                TotalCostMinor = totCost,
+                TotalCostText = totText,
+                CostSource = costSrc,
+                IsSupply = isSupply
+            };
+        }
+
+        private HoldCargoLot BuildFallbackHoldLot(string gid, string defaultLabel, int qty, bool isSupply)
+        {
+            var def = FindGoodByNameOrCode(gid);
+            int unitMass = def != null ? def.MassKgPerUnit : (gid == "provisions" ? 4 : 1000);
+            int unitVol = def != null ? def.VolumeLPerUnit : (gid == "provisions" ? 10 : 1000);
+            string unit = def != null && !string.IsNullOrEmpty(def.LedgerUnit) ? def.LedgerUnit : (gid == "provisions" ? "crew_day" : "t");
+            return new HoldCargoLot
+            {
+                GoodId = gid,
+                Label = def != null && !string.IsNullOrEmpty(def.Label) ? def.Label : defaultLabel,
+                Category = isSupply ? "ship_supply" : "trade",
+                Unit = unit,
+                Stowage = def != null && !string.IsNullOrEmpty(def.Stowage) ? def.Stowage : (gid == "propellant" ? "stow.propellant" : "stow.provisions"),
+                Quantity = qty,
+                UnitMassKg = unitMass,
+                UnitVolumeL = unitVol,
+                TotalMassKg = (long)unitMass * qty,
+                TotalVolumeL = (long)unitVol * qty,
+                ReferenceMinor = def != null ? (long)def.ReferencePriceCr * 100L : 0L,
+                Note = def != null && !string.IsNullOrEmpty(def.Note) ? def.Note : string.Empty,
+                AvgCostMinor = null,
+                AvgCostText = string.Empty,
+                TotalCostMinor = null,
+                TotalCostText = string.Empty,
+                CostSource = "unknown",
+                IsSupply = isSupply
+            };
         }
 
         public int GetHoldCommodityQuantity(string commoditySlug)

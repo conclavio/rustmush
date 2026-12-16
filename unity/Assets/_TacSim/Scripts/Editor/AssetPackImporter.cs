@@ -51,9 +51,11 @@ namespace TacSim.Editor
             "Slava Z/3D ModelsCharactersRobots/Mech Constructor Light and Medium Robots.unitypackage",
             "Slava Z/3D ModelsVehiclesAir/Sci-Fi Vehicle Constructor.unitypackage",
 
-            // Wave 192: Sci-Fi 9-Slice UI Interface Packs (Devion Games Space Gui Pack + Carbon Concept Space Steel GUI)
+            // Wave 192+: Sci-Fi 9-Slice UI Interface Packs & Commodity Icons
+            // (Devion Games Space Gui Pack + Carbon Concept Space Steel GUI + Kalamona Sci-Fi Icons)
             "Devion Games/Textures MaterialsGUI Skins/Space Gui Pack.unitypackage",
-            "Carbon Concept/Textures MaterialsIcons UI/Space Steel GUI.unitypackage"
+            "Carbon Concept/Textures MaterialsIcons UI/Space Steel GUI.unitypackage",
+            "Kalamona/Textures MaterialsIcons UI/Sci-Fi Icons.unitypackage"
         };
 
         private static readonly string[] NestedUrpUpgradePatterns =
@@ -510,13 +512,20 @@ namespace TacSim.Editor
             {
                 // Edge-to-edge 9-slice UI sprites (no outer transparent margins or protruding icons)
                 ("Assets/Space Gui Pack/Space UI Sliced/Slot 1.png", new Vector4(22f, 22f, 22f, 22f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Slot 2.png", new Vector4(18f, 18f, 18f, 18f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Item Frame.png", new Vector4(16f, 16f, 16f, 16f)),
+                ("Assets/Space Gui Pack/Space UI Sliced/Seperator 1.png", new Vector4(10f, 2f, 10f, 2f)),
                 ("Assets/Space Gui Pack/Space UI Sliced/Button 3.png", new Vector4(22f, 22f, 22f, 22f)),
                 ("Assets/Space Gui Pack/Space UI Sliced/Frame 1.png", new Vector4(14f, 14f, 14f, 14f)),
                 ("Assets/Space Gui Pack/Space UI Sliced/Input 2.png", new Vector4(14f, 14f, 14f, 14f)),
                 ("Assets/Space Gui Pack/Space UI Sliced/Bar Green.png", new Vector4(12f, 6f, 12f, 6f)),
                 ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/smallPanel_withBG_bg.png", new Vector4(18f, 18f, 18f, 18f)),
                 ("Assets/CarbonConcept/SpaceSteelUI/PNG/BG/Panel_bg_noBlack.png", new Vector4(16f, 16f, 16f, 16f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/IconHolder_big.png", new Vector4(14f, 14f, 14f, 14f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Misc/iconHolder.png", new Vector4(12f, 12f, 12f, 12f)),
                 ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/energy_bar.png", new Vector4(12f, 6f, 12f, 6f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/hp_bar.png", new Vector4(12f, 6f, 12f, 6f)),
+                ("Assets/CarbonConcept/SpaceSteelUI/PNG/Bars/greyBar.png", new Vector4(12f, 6f, 12f, 6f)),
             };
 
             foreach (var spec in uiSpriteSpecs)
@@ -542,6 +551,47 @@ namespace TacSim.Editor
                 if (!importer.isReadable)
                 {
                     importer.isReadable = true;
+                    dirty = true;
+                }
+                if (dirty)
+                    importer.SaveAndReimport();
+            }
+
+            // Configure Kalamona Sci-Fi Icons (64px) as non-sliced UI Sprites for Vendor & Cargo Inventory rows.
+            string[] iconPaths =
+            {
+                "Assets/SF_Icons/SFI_64/crate02_64.png",
+                "Assets/SF_Icons/SFI_64/crate03_64.png",
+                "Assets/SF_Icons/SFI_64/crystal_64.png",
+                "Assets/SF_Icons/SFI_64/crystal2_64.png",
+                "Assets/SF_Icons/SFI_64/thruster_64.png",
+                "Assets/SF_Icons/Additional/64/09_backpack_64.png",
+                "Assets/SF_Icons/SFI_64/chest01_64.png",
+                "Assets/SF_Icons/SFI_64/circuit_64.png",
+                "Assets/SF_Icons/SFI_64/processor01_64.png",
+                "Assets/SF_Icons/SFI_64/asteroid1_64.png",
+                "Assets/SF_Icons/SFI_64/asteroidMining_64.png",
+                "Assets/SF_Icons/SFI_64/bombs01_64.png",
+                "Assets/SF_Icons/SFI_64/rocket01_64.png",
+                "Assets/SF_Icons/SFI_64/turret01_64.png",
+                "Assets/SF_Icons/SFI_64/radar_scan01_64.png",
+                "Assets/SF_Icons/SFI_64/powerCore_64.png",
+                "Assets/SF_Icons/SFI_64/armor01_64.png",
+                "Assets/SF_Icons/SFI_64/gadget01_64.png",
+            };
+            foreach (string iconPath in iconPaths)
+            {
+                var importer = AssetImporter.GetAtPath(iconPath) as TextureImporter;
+                if (importer == null) continue;
+                bool dirty = false;
+                if (importer.textureType != TextureImporterType.Sprite)
+                {
+                    importer.textureType = TextureImporterType.Sprite;
+                    dirty = true;
+                }
+                if (importer.spriteImportMode != SpriteImportMode.Single)
+                {
+                    importer.spriteImportMode = SpriteImportMode.Single;
                     dirty = true;
                 }
                 if (dirty)
