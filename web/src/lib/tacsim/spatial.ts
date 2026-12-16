@@ -174,6 +174,8 @@ export interface CargoLine {
 }
 
 export interface StowageSnapshot {
+  vaultId?: number | null;
+  charterLocked?: boolean;
   cargoKg: number;
   cargoMaxKg: number;
   cargoL: number;
@@ -1724,7 +1726,7 @@ export interface StowageGoodMeta {
   referencePriceCr?: number;
 }
 
-function parseStowageItem(
+export function parseStowageItem(
   lnVal: unknown,
   goodsLookup: ReadonlyMap<string, StowageGoodMeta> | undefined,
   isSupply: boolean,
@@ -1817,7 +1819,15 @@ export function parseStowageNode(
       if (parsed) supplyLines.push(parsed);
     }
   }
+  const rawVault = node["vault_id"];
+  const vaultId =
+    typeof rawVault === "number" && Number.isFinite(rawVault) && rawVault > 0
+      ? Math.trunc(rawVault)
+      : null;
+  const charterLocked = node["charter_locked"] === true;
   return {
+    vaultId,
+    charterLocked,
     cargoKg: asNum(node["cargo_kg"], 0),
     cargoMaxKg: Math.max(
       1,

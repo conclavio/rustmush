@@ -226,6 +226,19 @@ namespace TacSim.World
         public List<MarketListingRow> Listings { get; } = new List<MarketListingRow>();
         public List<HoldCargoLot> CargoLots { get; } = new List<HoldCargoLot>();
         public List<HoldCargoLot> SupplyLots { get; } = new List<HoldCargoLot>();
+        public ulong ShipHoldVaultId { get; private set; }
+        public bool ShipHoldCharterLocked { get; private set; }
+        public bool HasPortLocker { get; private set; }
+        public bool PortLockerOpen { get; private set; }
+        public string PortLockerVenue { get; private set; } = string.Empty;
+        public ulong PortLockerVaultId { get; private set; }
+        public long PortLockerMassKg { get; private set; }
+        public long PortLockerMassLimitKg { get; private set; } = 20000;
+        public long PortLockerVolumeL { get; private set; }
+        public long PortLockerVolumeLimitL { get; private set; } = 40000;
+        public string PortLockerRateText { get; private set; } = "0.00cr";
+        public string PortLockerArrearsText { get; private set; } = "0.00cr";
+        public List<HoldCargoLot> PortLockerItems { get; } = new List<HoldCargoLot>();
         public Dictionary<string, List<PortBulletinQuote>> BulletinByGood { get; } =
             new Dictionary<string, List<PortBulletinQuote>>(StringComparer.OrdinalIgnoreCase);
         public long BulletinPublishedIcDay { get; private set; }
@@ -780,6 +793,17 @@ namespace TacSim.World
 
         public static string CanonicalGoodSlug(string raw) => CanonicalCargoGoodSlug(raw);
 
+        public static string FormatVaultMoveCommand(ulong fromVaultId, ulong toVaultId, string goodId, int quantity)
+        {
+            if (fromVaultId == 0 || toVaultId == 0 || fromVaultId == toVaultId || quantity <= 0)
+                return string.Empty;
+            string cleanGood = (goodId ?? string.Empty).Trim();
+            if (cleanGood.StartsWith("tacsim:", StringComparison.OrdinalIgnoreCase))
+                cleanGood = cleanGood.Substring(7);
+            if (string.IsNullOrEmpty(cleanGood)) return string.Empty;
+            return $"@inv/move {fromVaultId}/{cleanGood}:{quantity}={toVaultId}";
+        }
+
         private static string CanonicalCargoGoodSlug(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
@@ -1322,6 +1346,19 @@ namespace TacSim.World
             Listings.Clear();
             CargoLots.Clear();
             SupplyLots.Clear();
+            ShipHoldVaultId = 0;
+            ShipHoldCharterLocked = false;
+            HasPortLocker = false;
+            PortLockerOpen = false;
+            PortLockerVenue = string.Empty;
+            PortLockerVaultId = 0;
+            PortLockerMassKg = 0;
+            PortLockerMassLimitKg = 20000;
+            PortLockerVolumeL = 0;
+            PortLockerVolumeLimitL = 40000;
+            PortLockerRateText = "0.00cr";
+            PortLockerArrearsText = "0.00cr";
+            PortLockerItems.Clear();
             BulletinByGood.Clear();
             BulletinPublishedIcDay = 0;
             BulletinPublishedIcSecs = 0;
@@ -1764,6 +1801,9 @@ namespace TacSim.World
             if (shipObj.IsObject && shipObj["stowage"].IsObject)
             {
                 var st = shipObj["stowage"];
+                long rawHoldVault = st.Long("vault_id", 0);
+                ShipHoldVaultId = rawHoldVault > 0 ? (ulong)rawHoldVault : 0UL;
+                ShipHoldCharterLocked = st.Bool("charter_locked", false);
                 ApplyRawStowageNumbers(
                     st.Long("cargo_kg", 0),
                     st.Long("cargo_limit_kg", 100000),
@@ -1800,6 +1840,41 @@ namespace TacSim.World
             {
                 CargoLots.Clear();
                 SupplyLots.Clear();
+                ShipHoldVaultId = 0;
+                ShipHoldCharterLocked = false;
+            }
+
+            var lockerObj = data["locker"];
+            if (lockerObj.IsObject)
+            {
+                HasPortLocker = true;
+                PortLockerOpen = lockerObj.Bool("open", false);
+                PortLockerVenue = lockerObj.Str("venue", ActiveVenue);
+                long lkVault = lockerObj.Long("vault_id", 0);
+                PortLockerVaultId = lkVault > 0 ? (ulong)lkVault : 0UL;
+                PortLockerMassKg = Math.Max(0L, lockerObj.Long("mass_kg", 0));
+                PortLockerMassLimitKg = Math.Max(1L, lockerObj.Long("mass_limit_kg", 20000));
+                PortLockerVolumeL = Math.Max(0L, lockerObj.Long("volume_l", 0));
+                PortLockerVolumeLimitL = Math.Max(1L, lockerObj.Long("volume_limit_l", 40000));
+                PortLockerRateText = lockerObj.Str("rate_text", "0.00cr");
+                PortLockerArrearsText = lockerObj.Str("arrears_text", "0.00cr");
+                PortLockerItems.Clear();
+                var lkItems = lockerObj["items"].AsArray();
+                if (lkItems != null)
+                {
+                    for (int i = 0; i < lkItems.Count; i++)
+                    {
+                        var lot = ParseHoldLot(lkItems[i], isSupply: false);
+                        if (lot != null) PortLockerItems.Add(lot);
+                    }
+                }
+            }
+            else if (data.ContainsKey("locker") && lockerObj.IsNull)
+            {
+                HasPortLocker = false;
+                PortLockerOpen = false;
+                PortLockerVaultId = 0;
+                PortLockerItems.Clear();
             }
 
             if (trackDeltas)

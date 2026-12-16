@@ -4,6 +4,7 @@
 
 import {
   decodeShipSimDebrief,
+  parseStowageItem,
   parseStowageNode,
   type CargoLine,
   type DockedHullSummary,
@@ -366,6 +367,21 @@ export interface MarketBulletinSnapshot {
   byGood: Record<string, PortBulletinQuote[]>;
 }
 
+export interface PortLockerSnapshot {
+  open: boolean;
+  venue: string;
+  vaultId: number | null;
+  massKg: number;
+  massLimitKg: number;
+  volumeL: number;
+  volumeLimitL: number;
+  rateMinor: number;
+  rateText: string;
+  arrearsMinor: number;
+  arrearsText: string;
+  items: CargoLine[];
+}
+
 export interface PortTradeSnapshot {
   venueId: string;
   venueLabel: string;
@@ -386,6 +402,7 @@ export interface PortTradeSnapshot {
   voyage: PortVoyageSnapshot | null;
   berth: BerthGallerySnapshot | null;
   marketBulletins?: MarketBulletinSnapshot | null;
+  locker?: PortLockerSnapshot | null;
   simulator: {
     isShipSim: boolean;
     rigName: string | null;
@@ -540,6 +557,7 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     voyage: null,
     berth: null,
     marketBulletins: null,
+    locker: null,
     simulator: null,
   };
 }
@@ -947,6 +965,40 @@ export function decodePortTradeFeed(
     marketBulletins = null;
   }
 
+  let locker: PortLockerSnapshot | null = previous.locker ?? null;
+  const lkObj = asObj(root["locker"]);
+  if (lkObj) {
+    const lkItems: CargoLine[] = [];
+    const lkArr = asArr(lkObj["items"]);
+    if (lkArr) {
+      for (const lnVal of lkArr) {
+        const parsed = parseStowageItem(lnVal, goodsById, false);
+        if (parsed) lkItems.push(parsed);
+      }
+    }
+    const rawLkVault = lkObj["vault_id"];
+    const lkVaultId =
+      typeof rawLkVault === "number" && Number.isFinite(rawLkVault) && rawLkVault > 0
+        ? Math.trunc(rawLkVault)
+        : null;
+    locker = {
+      open: asBool(lkObj["open"], false),
+      venue: asStr(lkObj["venue"], venueId),
+      vaultId: lkVaultId,
+      massKg: Math.max(0, asNum(lkObj["mass_kg"], 0)),
+      massLimitKg: Math.max(1, asNum(lkObj["mass_limit_kg"], 20_000)),
+      volumeL: Math.max(0, asNum(lkObj["volume_l"], 0)),
+      volumeLimitL: Math.max(1, asNum(lkObj["volume_limit_l"], 40_000)),
+      rateMinor: Math.max(0, Math.trunc(asNum(lkObj["rate_minor"], 0))),
+      rateText: asStr(lkObj["rate_text"], "0.00cr"),
+      arrearsMinor: Math.max(0, Math.trunc(asNum(lkObj["arrears_minor"], 0))),
+      arrearsText: asStr(lkObj["arrears_text"], "0.00cr"),
+      items: lkItems,
+    };
+  } else if ("locker" in root && root["locker"] === null) {
+    locker = null;
+  }
+
   return {
     venueId,
     venueLabel,
@@ -978,6 +1030,7 @@ export function decodePortTradeFeed(
     voyage,
     berth,
     marketBulletins,
+    locker,
     simulator,
   };
 }
@@ -2703,6 +2756,34 @@ export function formatCorridorPlanCommand(
   const cleanDest = destPort.trim() || "stickney";
   const suffix = viaKirkwood && supportsKirkwoodViaOption(originPort, cleanDest) ? " via=kirkwood" : "";
   return `+ship/${verb} ${cleanDest}${suffix}`;
+}
+
+/**
+ * Wave H: Formats an authoritative `@inv/move <fromVault>/<good>:<qty>=<toVault>` transfer
+ * between a docked ship's hold vault and the player's port storage locker vault.
+ */
+export function formatVaultMoveCommand(
+  fromVaultId: number | null | undefined,
+  toVaultId: number | null | undefined,
+  goodId: string,
+  quantity: number,
+): string | null {
+  if (
+    typeof fromVaultId !== "number" ||
+    typeof toVaultId !== "number" ||
+    !Number.isFinite(fromVaultId) ||
+    !Number.isFinite(toVaultId) ||
+    fromVaultId <= 0 ||
+    toVaultId <= 0 ||
+    fromVaultId === toVaultId
+  ) {
+    return null;
+  }
+  const qty = Math.trunc(quantity);
+  if (!Number.isFinite(qty) || qty <= 0) return null;
+  const cleanGood = (goodId ?? "").trim().replace(/^tacsim:/i, "");
+  if (!cleanGood) return null;
+  return `@inv/move ${Math.trunc(fromVaultId)}/${cleanGood}:${qty}=${Math.trunc(toVaultId)}`;
 }
 
 export function formatRealTransitDuration(icSeconds: number, icRate = 24): string {
