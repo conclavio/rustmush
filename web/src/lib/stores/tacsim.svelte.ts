@@ -17,6 +17,7 @@ import {
   foldIndustryOrderLines,
   foldJobBoardLines,
   foldMarketHistoryLine,
+  foldSailingOrderLines,
   isValidHullDbref,
 } from "../tacsim/economy";
 import {
@@ -150,6 +151,8 @@ export class TacsimPortStore {
   industryOrderLines = $state<string[]>([]);
   /** Latest `+debts` ledger lines for interactive 1-click Pay Debt cards. */
   debtLines = $state<string[]>([]);
+  /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
+  sailingOrderLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -346,6 +349,7 @@ export class TacsimPortStore {
     this.jobBoardLines = [];
     this.industryOrderLines = [];
     this.debtLines = [];
+    this.sailingOrderLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -547,6 +551,8 @@ export class TacsimPortStore {
     if (industry !== null) this.industryOrderLines = industry;
     const debts = foldDebtLines(this.debtLines, line);
     if (debts !== null) this.debtLines = debts;
+    const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
+    if (sailingOrders !== null) this.sailingOrderLines = sailingOrders;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,

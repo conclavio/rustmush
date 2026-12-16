@@ -1169,5 +1169,103 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveE_BulletinArbitragePlanner_AndInteractiveSailingPlanCards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveEArbitrageAndSailingTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Live Daily Bulletin Arbitrage ranks top remote opportunities across commodities & ports
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""credits_minor"": 300000,
+                    ""credits_text"": ""3000.00cr"",
+                    ""listings"": [
+                        { ""id"": 701, ""side"": ""ask"", ""good"": ""metals"", ""good_label"": ""Metal Concentrate"", ""available_qty"": 15, ""unit_price_minor"": 20000, ""price_text"": ""200.00cr"", ""vendor_name"": ""Freeport Metals"" },
+                        { ""id"": 702, ""side"": ""ask"", ""good"": ""volatiles"", ""good_label"": ""Volatiles & Ice"", ""available_qty"": 20, ""unit_price_minor"": 9000, ""price_text"": ""90.00cr"", ""vendor_name"": ""Occator Ice"" }
+                    ],
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 25,
+                        ""age_ic_hours"": 2,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 27000, ""best_bid_text"": ""270.00cr"", ""bid_qty"": 40, ""is_current_port"": false }
+                            ],
+                            ""volatiles"": [
+                                { ""venue"": ""luna"", ""port_id"": ""luna"", ""port_name"": ""Aitken Highport"", ""best_bid_minor"": 18000, ""best_bid_text"": ""180.00cr"", ""bid_qty"": 30, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""hull_name"": ""Salt Moth"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""cargo_kg"": 0, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 0, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 60000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 40, ""stores_limit_days"": 120,
+                            ""items"": []
+                        }
+                    }
+                }"));
+
+                var opps = trade.ComputeBulletinArbitrageOpportunities(maxResults: 3);
+                Assert.AreEqual(2, opps.Count);
+                Assert.IsTrue(opps[0].IsBulletinBacked);
+                // Volatiles -> Luna: 20 units * 90cr/u = +1800cr profit > Metals -> Stickney: 15 units * 70cr/u = +1050cr
+                Assert.AreEqual("luna", opps[0].DestinationPortId);
+                Assert.AreEqual(20, opps[0].Quantity);
+                Assert.AreEqual(180000L, opps[0].EstimatedProfitMinor);
+                Assert.AreEqual("stickney", opps[1].DestinationPortId);
+                Assert.AreEqual(15, opps[1].Quantity);
+
+                // Exchange banner surfaces the #1 bulletin run and 1-click Plot -> Luna switches to Sailing Plan + plans route
+                hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
+                CollectionAssert.Contains(emitted, "+ship/plan luna");
+
+                // 2. Filed Sailing Plan Itinerary Cards parse exact +ship/orders output & dispatch Skip/Strike/Pause/Resume
+                emitted.Clear();
+                trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 4: running.", 1f, out _);
+                trade.IngestServerLine("  1. buy 20t volatiles — next, at Ceres Freeport", 1f, out _);
+                trade.IngestServerLine("  2. depart luna — pending", 1f, out _);
+                trade.IngestServerLine("  3. sell 20t volatiles — done, at Aitken Highport", 1f, out _);
+                trade.IngestServerLine("Next due: order 1 at Ceres Freeport", 1f, out _);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+
+                Assert.AreEqual(3, hud.ParsedSailingOrderCount);
+                Assert.AreEqual("running", hud.SailingPlanStateSnapshot);
+
+                Assert.IsTrue(hud.TriggerStrikeSailingOrderForTests(2));
+                CollectionAssert.Contains(emitted, "+ship/order del 2");
+
+                Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
+                CollectionAssert.Contains(emitted, "+ship/order pause");
+
+                // Paused plan notice flips toggle CTA to +ship/order resume
+                emitted.Clear();
+                trade.IngestServerLine("The sailing plan is paused; nothing more runs until +ship/order resume.", 2f, out _);
+                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                Assert.AreEqual("paused", hud.SailingPlanStateSnapshot);
+                Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
+                CollectionAssert.Contains(emitted, "+ship/order resume");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

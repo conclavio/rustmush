@@ -39,6 +39,7 @@
     parseIndustryOrderLines,
     parseJobBoardLines,
     parseMarketHistoryLines,
+    parseSailingPlanLines,
     SIM_UNIT_CHASSIS,
     SURVEY_OFFERS,
     WORKS_RECIPES,
@@ -48,6 +49,7 @@
     buildNpcTopics,
     classifyInventoryCategory,
     classifyShipSimMedal,
+    computeBulletinArbitrageOpportunities,
     computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
@@ -628,22 +630,27 @@
   });
   const routeSupplyTopUps = $derived(routeSupplyTopUpPlan?.items ?? []);
 
-  // Wave 171: Fuel-safe profitable corridor cargo load (reserves credits for missing route fuel/stores, suppressed during Step 5 refit)
-  const profitableCorridorLoad = $derived.by(() => {
-    if (refitHoldReadiness && questCoopAction?.kind === "refit") return null;
+  // Wave 171 + Wave E: Live Daily Bulletin Cross-Port Arbitrage / Trade Runs Planner
+  // (reserves credits for missing route fuel/stores, suppressed during Step 5 refit).
+  const bulletinArbitrageOpportunities = $derived.by(() => {
+    if (refitHoldReadiness && questCoopAction?.kind === "refit") return [];
     const reserveMinor = routeSupplyTopUps.reduce(
       (sum, tu) => sum + Math.max(0, tu.ask.unitPriceMinor * tu.qty),
       0,
     );
-    return computeProfitableCorridorLoad(
-      trade.venueId || currentVenueId,
-      trade.asks,
-      app.tacsim.goodsById,
-      st,
-      trade.creditsMinor,
-      reserveMinor,
-    );
+    return computeBulletinArbitrageOpportunities({
+      venue: trade.venueId || currentVenueId,
+      asks: trade.asks,
+      marketBulletins: trade.marketBulletins,
+      goodsById: app.tacsim.goodsById,
+      stowage: st,
+      creditsMinor: trade.creditsMinor,
+      routeReserveMinor: reserveMinor,
+      maxResults: 3,
+    });
   });
+  const profitableCorridorLoad = $derived(bulletinArbitrageOpportunities[0] ?? null);
+  const parsedSailingPlan = $derived(parseSailingPlanLines(app.tacsim.sailingOrderLines ?? []));
 
   const routeTelemetryByPort = $derived.by(() => {
     const routes = app.chart?.frame?.chart?.routes ?? [];
@@ -1425,27 +1432,99 @@
           {/if}
 
           {#if profitableCorridorLoad}
-            <div class="quest-banner ready" role="status" aria-label="profitable corridor cargo loader">
-              <div class="qb-text">
-                <span class="qtag">[CORRIDOR CARGO]</span>
-                <strong>
-                  {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} → {profitableCorridorLoad.destLabel}
-                </strong>
-                <span class="muted">
-                  Est. +{Math.floor(profitableCorridorLoad.estProfitMinor / 100)}cr profit (+{profitableCorridorLoad.unitProfitCr}cr/t){#if profitableCorridorLoad.reservedFuelMinor > 0}{" "}· reserving {(profitableCorridorLoad.reservedFuelMinor / 100).toFixed(0)}cr for fuel/stores{/if}
-                </span>
+            <div
+              class="quest-banner ready arb-banner"
+              role="status"
+              aria-label="profitable corridor cargo loader"
+              data-bulletin-arbitrage={profitableCorridorLoad.isBulletinBacked ? "1" : "0"}
+            >
+              <div class="arb-primary-row">
+                <div class="qb-text">
+                  {#if profitableCorridorLoad.isBulletinBacked}
+                    <span class="qtag">[BULLETIN TRADE]</span>
+                  {:else}
+                    <span class="qtag">[CORRIDOR CARGO]</span>
+                  {/if}
+                  <strong>
+                    {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} → {profitableCorridorLoad.destLabel}
+                  </strong>
+                  <span class="muted">
+                    Est. +{Math.floor(profitableCorridorLoad.estProfitMinor / 100)}cr profit (+{profitableCorridorLoad.unitProfitCr}cr/unit){#if profitableCorridorLoad.reservedFuelMinor > 0}{" "}· reserving {(profitableCorridorLoad.reservedFuelMinor / 100).toFixed(0)}cr for fuel/stores{/if}
+                  </span>
+                </div>
+                <div class="act-row">
+                  <button
+                    type="button"
+                    class="buybtn"
+                    onclick={() =>
+                      app.tacsim.buyListingAtomic(
+                        profitableCorridorLoad.ask,
+                        profitableCorridorLoad.qty,
+                      )}
+                  >
+                    Load {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} ({(profitableCorridorLoad.totalCostMinor / 100).toFixed(2)}cr)
+                  </button>
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => {
+                      app.tacsim.selectedDestination = profitableCorridorLoad.destPortId;
+                      app.tacsim.activeModal = "sailing";
+                      onCmd(
+                        formatCorridorPlanCommand(
+                          "plan",
+                          profitableCorridorLoad.destPortId,
+                          false,
+                          currentVenueId,
+                        ),
+                      );
+                    }}
+                  >
+                    Plot → {profitableCorridorLoad.destLabel}
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                class="buybtn"
-                onclick={() =>
-                  app.tacsim.buyListingAtomic(
-                    profitableCorridorLoad.ask,
-                    profitableCorridorLoad.qty,
-                  )}
-              >
-                Load {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} ({(profitableCorridorLoad.totalCostMinor / 100).toFixed(2)}cr)
-              </button>
+              {#if bulletinArbitrageOpportunities.length > 1}
+                <div class="arb-alt-list" aria-label="bulletin arbitrage opportunities">
+                  {#each bulletinArbitrageOpportunities.slice(1) as alt (alt.ask.listingId + ":" + alt.destPortId)}
+                    <div class="arb-alt-row">
+                      <span class="arb-alt-meta">
+                        <strong>{alt.qty} {alt.ask.itemName} → {alt.destLabel}</strong>
+                        <span class="muted">
+                          Est. +{Math.floor(alt.estProfitMinor / 100)}cr (+{alt.unitProfitCr}cr/u · bid {(alt.remoteUnitBidMinor / 100).toFixed(0)}cr)
+                        </span>
+                      </span>
+                      <span class="act-row">
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          onclick={() => app.tacsim.buyListingAtomic(alt.ask, alt.qty)}
+                        >
+                          Buy {alt.qty} ({(alt.totalCostMinor / 100).toFixed(0)}cr)
+                        </button>
+                        <button
+                          type="button"
+                          class="ghost sm"
+                          onclick={() => {
+                            app.tacsim.selectedDestination = alt.destPortId;
+                            app.tacsim.activeModal = "sailing";
+                            onCmd(
+                              formatCorridorPlanCommand(
+                                "plan",
+                                alt.destPortId,
+                                false,
+                                currentVenueId,
+                              ),
+                            );
+                          }}
+                        >
+                          Plot → {alt.destLabel}
+                        </button>
+                      </span>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
             </div>
           {/if}
 
@@ -3109,6 +3188,118 @@
                 {/if}
               </button>
             </div>
+            <section class="sailing-itinerary" aria-label="filed sailing plan orders">
+              <div class="sailing-itinerary-head">
+                <div class="sailing-itinerary-title">
+                  <strong>Filed Sailing Plan Itinerary</strong>
+                  {#if parsedSailingPlan.orders.length > 0}
+                    <span
+                      class="plan-state-pill"
+                      class:paused={parsedSailingPlan.planState === "paused"}
+                      class:held={parsedSailingPlan.planState === "held"}
+                    >
+                      {parsedSailingPlan.planState}
+                    </span>
+                    {#if parsedSailingPlan.revision > 0}
+                      <span class="muted">Rev {parsedSailingPlan.revision}</span>
+                    {/if}
+                    <span class="muted">
+                      ({parsedSailingPlan.orders.length} {parsedSailingPlan.orders.length === 1 ? "leg" : "legs"})
+                    </span>
+                  {/if}
+                </div>
+                <div class="act-row">
+                  {#if parsedSailingPlan.orders.length > 0}
+                    {#if parsedSailingPlan.planState === "paused" || parsedSailingPlan.planState === "held"}
+                      <button
+                        type="button"
+                        class="buybtn sm"
+                        onclick={() => onCmd("+ship/order resume")}
+                      >
+                        Resume Plan
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        class="ghost sm"
+                        onclick={() => onCmd("+ship/order pause")}
+                      >
+                        Pause Plan
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => onCmd("+ship/order clear")}
+                    >
+                      Clear Plan
+                    </button>
+                  {/if}
+                  <button
+                    type="button"
+                    class="ghost sm"
+                    onclick={() => runQuery("+ship/orders")}
+                  >
+                    Refresh Orders
+                  </button>
+                </div>
+              </div>
+              {#if parsedSailingPlan.nextDue || parsedSailingPlan.holdReason}
+                <div class="sailing-itinerary-notice">
+                  {#if parsedSailingPlan.nextDue}
+                    <span>Next due: <strong>{parsedSailingPlan.nextDue}</strong></span>
+                  {/if}
+                  {#if parsedSailingPlan.holdReason}
+                    <span class="warn-txt">{parsedSailingPlan.holdReason}</span>
+                  {/if}
+                </div>
+              {/if}
+              {#if parsedSailingPlan.orders.length > 0}
+                <div class="sailing-order-list">
+                  {#each parsedSailingPlan.orders as ord (ord.orderId)}
+                    <div
+                      class="sailing-order-card"
+                      class:next={ord.isNext}
+                      class:terminal={ord.isTerminal}
+                      class:held={ord.status === "held"}
+                    >
+                      <div class="sailing-order-meta">
+                        <span class="order-seq">#{ord.orderId}</span>
+                        <strong>{ord.summary}</strong>
+                        {#if ord.portLabel}
+                          <span class="muted">@ {ord.portLabel}</span>
+                        {/if}
+                        <span class="order-status-pill" data-status={ord.status}>
+                          {ord.status}
+                        </span>
+                      </div>
+                      {#if !ord.isTerminal}
+                        <div class="act-row">
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => onCmd(ord.skipCommand)}
+                          >
+                            Skip
+                          </button>
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() => onCmd(ord.strikeCommand)}
+                          >
+                            Strike
+                          </button>
+                        </div>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {:else}
+                <p class="muted sailing-empty-hint">
+                  No standing sailing orders filed yet. Pick a destination above and click File Sailing Plan, or click Refresh Orders to sync from the port registry.
+                </p>
+              {/if}
+            </section>
           </div>
         {/if}
 
@@ -6785,5 +6976,178 @@
 
   .sys-jump-btn:hover {
     background: rgba(30, 68, 102, 0.95);
+  }
+
+  /* Wave E: Bulletin Arbitrage Trade Runs & Interactive Sailing Plan Itinerary */
+  .arb-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+  }
+
+  .arb-primary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .arb-alt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid rgba(56, 189, 248, 0.24);
+  }
+
+  .arb-alt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .arb-alt-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .sailing-itinerary {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 0.65rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    background: rgba(7, 16, 28, 0.92);
+  }
+
+  .sailing-itinerary-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .sailing-itinerary-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.84rem;
+  }
+
+  .plan-state-pill {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 0.1rem 0.42rem;
+    border-radius: 999px;
+    border: 1px solid rgba(52, 211, 153, 0.65);
+    background: rgba(16, 84, 58, 0.55);
+    color: #6ee7b7;
+  }
+
+  .plan-state-pill.paused {
+    border-color: rgba(251, 191, 36, 0.65);
+    background: rgba(120, 74, 14, 0.55);
+    color: #fde68a;
+  }
+
+  .plan-state-pill.held {
+    border-color: rgba(248, 113, 113, 0.7);
+    background: rgba(127, 29, 29, 0.55);
+    color: #fecaca;
+  }
+
+  .sailing-itinerary-notice {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    font-size: 0.76rem;
+    color: #cbd5e1;
+  }
+
+  .sailing-itinerary-notice .warn-txt {
+    color: #fca5a5;
+  }
+
+  .sailing-order-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+  }
+
+  .sailing-order-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    padding: 0.38rem 0.55rem;
+    border-radius: 5px;
+    border: 1px solid rgba(71, 85, 105, 0.55);
+    background: rgba(11, 22, 36, 0.9);
+    font-size: 0.8rem;
+  }
+
+  .sailing-order-card.next {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(11, 34, 34, 0.92);
+  }
+
+  .sailing-order-card.held {
+    border-color: rgba(248, 113, 113, 0.65);
+  }
+
+  .sailing-order-card.terminal {
+    opacity: 0.62;
+  }
+
+  .sailing-order-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .order-seq {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: #7dd3fc;
+  }
+
+  .order-status-pill {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    text-transform: uppercase;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    background: rgba(30, 58, 86, 0.75);
+    color: #bae6fd;
+  }
+
+  .order-status-pill[data-status="next"],
+  .order-status-pill[data-status="at the counter"] {
+    background: rgba(16, 84, 58, 0.75);
+    color: #6ee7b7;
+  }
+
+  .order-status-pill[data-status="held"] {
+    background: rgba(127, 29, 29, 0.75);
+    color: #fecaca;
+  }
+
+  .sailing-empty-hint {
+    margin: 0;
+    font-size: 0.78rem;
   }
 </style>

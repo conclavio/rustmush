@@ -962,3 +962,178 @@ export function foldDebtLines(current: readonly string[], rawLine: string): stri
   }
   return null;
 }
+
+export interface ParsedSailingOrderCard {
+  orderId: number;
+  summary: string;
+  status: "next" | "pending" | "at the counter" | "done" | "skipped" | "held" | "filed";
+  portLabel: string | null;
+  isNext: boolean;
+  isTerminal: boolean;
+  skipCommand: string;
+  strikeCommand: string;
+}
+
+export interface ParsedSailingPlan {
+  hullLabel: string | null;
+  revision: number;
+  planState: "running" | "paused" | "held" | "empty";
+  nextDue: string | null;
+  holdReason: string | null;
+  orders: ParsedSailingOrderCard[];
+}
+
+// Mirrors `crates/tacsim/src/port/orders.rs`:
+// `The Salt Moth's sailing plan (DR-01), revision 3: running.`
+const SAILING_HEADER_RE =
+  /^The\s+(.+?)'s\s+sailing\s+plan\s*\([^)]*\),\s*revision\s+(\d+):\s*([a-z]+)\.?$/i;
+// `  1. buy 10t metals — next, at Ceres Freeport`
+const SAILING_ORDER_ROW_RE =
+  /^(\d+)\.\s+(.+?)\s+[—-]\s+(next|pending|at the counter|done|skipped|held)(?:,\s*at\s+(.+))?$/i;
+// Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
+const SAILING_ORDER_SIMPLE_RE = /^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$/i;
+const SAILING_STRUCK_RE = /^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s+plan/i;
+const SAILING_CLEARED_RE =
+  /^(?:Sailing\s+plan\s+cleared|The\s+.+?\s+has\s+no\s+sailing\s+plan|No\s+sailing\s+orders)/i;
+
+/**
+ * Wave E: Rolling line accumulator for `+ship/orders`, `+ship/plan`, and `+ship/order` replies.
+ */
+export function foldSailingOrderLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => SAILING_CLEARED_RE.test(l))) {
+    return [];
+  }
+
+  const struckLine = sublines.find((l) => SAILING_STRUCK_RE.test(l));
+  if (struckLine) {
+    const m = SAILING_STRUCK_RE.exec(struckLine);
+    if (m && m[1]) {
+      const struckId = m[1];
+      const dropRow = new RegExp(`^(?:Order\\s+)?${struckId}(?:[.:]\\s+|\\s+filed:)`, "i");
+      return current.filter((block) =>
+        !block.split(/\r?\n/).some((l) => dropRow.test(l.trim())),
+      );
+    }
+  }
+
+  if (
+    sublines.some(
+      (l) =>
+        SAILING_HEADER_RE.test(l) ||
+        /^The\s+sailing\s+plan\s+from\s+order\s+\d+/i.test(l),
+    )
+  ) {
+    return [trimmed];
+  }
+
+  const relevant = sublines.some(
+    (l) =>
+      SAILING_ORDER_ROW_RE.test(l) ||
+      /^Order\s+\d+\s+filed:/i.test(l) ||
+      /^\d+[.:]\s*(?:buy|sell|depart|stop|await)\b/i.test(l) ||
+      /^Next due:/i.test(l) ||
+      /^Waiting:/i.test(l) ||
+      /^Held:/i.test(l) ||
+      /^The\s+sailing\s+plan\s+is\s+(?:paused|resumed)/i.test(l),
+  );
+  if (!relevant) return null;
+
+  const next = [...current, trimmed];
+  if (next.length > 32) next.splice(0, next.length - 32);
+  return next;
+}
+
+/**
+ * Wave E: Parses `+ship/orders` & `+ship/order` server output into interactive Sailing Plan
+ * itinerary order cards with 1-click Skip (`+ship/order skip N`) & Strike (`+ship/order del N`).
+ */
+export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPlan {
+  let hullLabel: string | null = null;
+  let revision = 0;
+  let planState: ParsedSailingPlan["planState"] = "empty";
+  let nextDue: string | null = null;
+  let holdReason: string | null = null;
+  const byId = new Map<number, ParsedSailingOrderCard>();
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const hm = SAILING_HEADER_RE.exec(line);
+      if (hm && hm[1] && hm[2] && hm[3]) {
+        hullLabel = hm[1].trim();
+        revision = Number.parseInt(hm[2], 10) || 0;
+        const st = hm[3].trim().toLowerCase();
+        planState = st === "paused" ? "paused" : st === "held" ? "held" : "running";
+        continue;
+      }
+      if (/^The\s+sailing\s+plan\s+is\s+paused/i.test(line)) {
+        planState = "paused";
+        continue;
+      }
+      if (/^The\s+sailing\s+plan\s+is\s+resumed/i.test(line)) {
+        planState = "running";
+        holdReason = null;
+        continue;
+      }
+      if (/^Next due:/i.test(line)) {
+        nextDue = line.slice(9).trim();
+        continue;
+      }
+      if (/^Waiting:/i.test(line) || /^Held:/i.test(line)) {
+        holdReason = line;
+        if (/^Held:/i.test(line)) planState = "held";
+        continue;
+      }
+
+      const om = SAILING_ORDER_ROW_RE.exec(line);
+      if (om && om[1] && om[2] && om[3]) {
+        const id = Number.parseInt(om[1], 10);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        const statusRaw = om[3].trim().toLowerCase() as ParsedSailingOrderCard["status"];
+        byId.set(id, {
+          orderId: id,
+          summary: om[2].trim(),
+          status: statusRaw,
+          portLabel: om[4] ? om[4].trim() : null,
+          isNext: statusRaw === "next" || statusRaw === "at the counter",
+          isTerminal: statusRaw === "done" || statusRaw === "skipped",
+          skipCommand: `+ship/order skip ${id}`,
+          strikeCommand: `+ship/order del ${id}`,
+        });
+        continue;
+      }
+
+      const sm = SAILING_ORDER_SIMPLE_RE.exec(line);
+      if (sm && sm[1] && sm[2]) {
+        const id = Number.parseInt(sm[1], 10);
+        if (!Number.isFinite(id) || id <= 0 || byId.has(id)) continue;
+        byId.set(id, {
+          orderId: id,
+          summary: sm[2].trim(),
+          status: "filed",
+          portLabel: null,
+          isNext: false,
+          isTerminal: false,
+          skipCommand: `+ship/order skip ${id}`,
+          strikeCommand: `+ship/order del ${id}`,
+        });
+      }
+    }
+  }
+
+  const orders = [...byId.values()].sort((a, b) => a.orderId - b.orderId);
+  if (orders.length > 0 && planState === "empty") {
+    planState = "running";
+  }
+  return { hullLabel, revision, planState, nextDue, holdReason, orders };
+}
