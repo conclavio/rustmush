@@ -638,7 +638,7 @@ namespace TacSim.Core
                     {
                         Hud.SolarMap.ApplyStatusMessage(
                             "SKY.CHART NOT ADVERTISED",
-                            "Server did not advertise the <i>sky.chart</i> panel feed in this session's hello manifest. Probing feed now — if unavailable, reconnect after gateway sync or click <b>WINDOW SCAN (+chart)</b>.");
+                            "Server did not advertise the <i>sky.chart</i> panel feed in this session's hello manifest. Probing feed now — if unavailable, reconnect after gateway sync or click <b>LAUNCH WINDOWS</b>.");
                         _ws.SendPanelSubscribe("sky.chart");
                         return;
                     }
@@ -658,6 +658,18 @@ namespace TacSim.Core
                 {
                     Hud.SolarMap.SetOpen(false);
                     Hud.GroundChart?.SetOpen(true);
+                };
+                Hud.SolarMap.OnOpenExchangeRequested += () =>
+                    OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                Hud.SolarMap.OnTurnaroundCommandsRequested += cmds =>
+                {
+                    if (cmds == null) return;
+                    for (int i = 0; i < cmds.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(cmds[i]))
+                            ExecutePlayerCommand(cmds[i]);
+                    }
+                    RequestPortTradeRefresh();
                 };
             }
 
@@ -734,6 +746,33 @@ namespace TacSim.Core
                     if (!string.IsNullOrWhiteSpace(portId) && TradeState != null)
                         TradeState.SelectedDestinationPort = portId.Trim();
                     OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
+                };
+                Hud.InventoryModal.OnTurnaroundCommandsRequested += cmds =>
+                {
+                    if (cmds == null) return;
+                    for (int i = 0; i < cmds.Count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(cmds[i]))
+                            ExecutePlayerCommand(cmds[i]);
+                    }
+                    RequestPortTradeRefresh();
+                };
+                Hud.InventoryModal.OnOpenShipSystemRequested += section =>
+                {
+                    if (string.Equals(section, "coop", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ShowCoopEnrolPrompt();
+                    }
+                    else if (string.Equals(section, "industry", StringComparison.OrdinalIgnoreCase))
+                    {
+                        OpenVisualTradeTerminal("WORKS & SHIPYARD", openSailingTab: false);
+                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: true);
+                    }
+                    else if (string.Equals(section, "jobs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        OpenVisualTradeTerminal("JOBS & CREW ROSTER", openSailingTab: false);
+                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: true);
+                    }
                 };
             }
 

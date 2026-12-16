@@ -3835,4 +3835,77 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+yard/collect 8");
     r.unmount();
   });
+
+  it("Wave C: renders Visual Hold Bay Crate Bar, 1-Click Docked Turnaround Bar, and Ship Systems links in Inventory modal", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      cargoKg: 15_000,
+      cargoMaxKg: 100_000,
+      cargoL: 7_000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 2,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "Metal Concentrate", qty: 10, unit: "t", massKg: 10_000 },
+        { good: "carbon_ore", label: "Carbon Ore", qty: 5, unit: "t", massKg: 5_000 },
+      ],
+    });
+    app.tacsim.trade.creditsMinor = 500_000;
+    app.tacsim.trade.asks = [
+      {
+        listingId: 501,
+        side: "ask",
+        goodId: "propellant",
+        itemName: "Reaction Mass",
+        vendorName: "Occator",
+        venue: "ceres",
+        quantity: 100,
+        unit: "t",
+        unitPriceMinor: 1200,
+        unitPriceText: "12.00cr",
+        funded: true,
+      },
+      {
+        listingId: 502,
+        side: "ask",
+        goodId: "provisions",
+        itemName: "Voyage Provisions",
+        vendorName: "Co-op",
+        venue: "ceres",
+        quantity: 100,
+        unit: "d",
+        unitPriceMinor: 1500,
+        unitPriceText: "15.00cr",
+        funded: true,
+      },
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+
+    // 1. Visual Hold Bay Crate Bar renders 2 clickable crates; clicking Carbon Ore selects it in inspector
+    const crateBar = screen.getByLabelText("visual hold bay crates");
+    const crateBtns = crateBar.querySelectorAll("button.hold-crate-seg");
+    expect(crateBtns).toHaveLength(2);
+    await fireEvent.click(crateBtns[1] as HTMLButtonElement);
+    const detailPane = screen.getByLabelText("selected item details and port offers");
+    expect(detailPane.textContent).toContain("Carbon Ore");
+
+    // 2. 1-Click Docked Turnaround Bar fires atomic Fuel + Stores buys via Turnaround All
+    const turnBar = screen.getByLabelText("docked turnaround bar");
+    expect(turnBar.textContent).toContain("Top Up Fuel (+60t");
+    expect(turnBar.textContent).toContain("Top Up Stores (+28d");
+    await fireEvent.click(screen.getByRole("button", { name: /Turnaround All/i }));
+    expect(onCmd).toHaveBeenCalledWith("+market/buy #501=60 go max=72000");
+    expect(onCmd).toHaveBeenCalledWith("+market/buy #502=28 go max=42000");
+
+    // 3. Ship Systems quick jump opens Works & Shipyard and silently queries +works
+    await fireEvent.click(screen.getByRole("button", { name: "Works & Shipyard" }));
+    expect(app.tacsim.activeModal).toBe("trade");
+    expect(onSilentCmd).toHaveBeenCalledWith("+works");
+    r.unmount();
+  });
 });

@@ -23,6 +23,8 @@ namespace TacSim.UI
         public event Action<string> OnCommandRequested;
         public event Action<string> OnOpenSailingPlanRequested;
         public event Action OnOpenGroundChartRequested;
+        public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;
+        public event Action OnOpenExchangeRequested;
 
         public bool IsOpen => _overlay != null && _overlay.activeSelf;
         public TacSimSolarChartFrame CurrentFrame { get; private set; }
@@ -40,6 +42,14 @@ namespace TacSim.UI
         public string FirstSidebarRouteLabelSnapshot { get; private set; } = string.Empty;
         public bool IsArrivedAtQuestDestination { get; private set; }
         public string DossierSnapshot => _dossierText != null ? _dossierText.text : string.Empty;
+        public bool PreflightFuelReady { get; private set; }
+        public bool PreflightStoresReady { get; private set; }
+        public bool HasInlineTurnaroundFix => _pfFixBtn != null && _pfFixBtn.gameObject.activeSelf;
+        public string InlineFixButtonLabelSnapshot => _pfFixBtnLbl != null ? _pfFixBtnLbl.text : string.Empty;
+        public string PreflightDrawerSnapshot =>
+            $"{(_pfFuelPillText != null ? _pfFuelPillText.text : string.Empty)} | " +
+            $"{(_pfStoresPillText != null ? _pfStoresPillText.text : string.Empty)} | " +
+            $"{(_pfHoldPillText != null ? _pfHoldPillText.text : string.Empty)}";
 
         private const int TexSize = 512;
 
@@ -69,6 +79,20 @@ namespace TacSim.UI
         private Button _departBtn;
         private Button _windowBtn;
         private Button _sailingTabBtn;
+
+        // Wave C (P3): Map-First 3-Icon Route & Preflight Drawer Strip
+        private GameObject _preflightDrawerBar;
+        private Image _pfFuelPillBg;
+        private Text _pfFuelPillText;
+        private Image _pfStoresPillBg;
+        private Text _pfStoresPillText;
+        private Image _pfHoldPillBg;
+        private Text _pfHoldPillText;
+        private Button _pfFixBtn;
+        private Text _pfFixBtnLbl;
+        private List<string> _inlineTurnaroundCmds = new List<string>();
+        private bool _inlineFixOpensExchange;
+        private bool _inlineFixStepsAshore;
 
         private readonly List<Text> _bodyLabelPool = new List<Text>();
 
@@ -197,7 +221,7 @@ namespace TacSim.UI
             var listHdr = CreateText(rightPane.transform, "CORRIDOR DESTINATIONS & SYSTEM BODIES", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 0.98f));
             SetRect(listHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -30f), new Vector2(-12f, -6f));
 
-            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.46f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
+            var listViewport = CreatePanel(rightPane.transform, "DestinationsViewport", new Vector2(0f, 0.50f), new Vector2(1f, 1f), new Vector2(10f, 4f), new Vector2(-10f, -34f), new Color(0.02f, 0.04f, 0.07f, 0.92f));
             listViewport.AddComponent<RectMask2D>();
             var listScroll = listViewport.AddComponent<ScrollRect>();
             var contentGo = new GameObject("DestinationsContent", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -225,12 +249,42 @@ namespace TacSim.UI
             listScroll.scrollSensitivity = 26f;
             _routeListRoot = contentGo.transform;
 
-            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.16f), new Vector2(1f, 0.45f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
+            var dossierBox = CreatePanel(rightPane.transform, "TargetDossierBox", new Vector2(0f, 0.255f), new Vector2(1f, 0.495f), new Vector2(10f, 4f), new Vector2(-10f, -4f), new Color(0.04f, 0.08f, 0.13f, 0.95f));
             _dossierText = CreateText(dossierBox.transform, "Press <b>REFRESH SKY</b> or wait for the server's live <i>sky.chart</i> ephemeris feed to inspect orbital bodies, light lag, and corridor launch windows.", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.98f));
             _dossierText.supportRichText = true;
             _dossierText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _dossierText.verticalOverflow = VerticalWrapMode.Overflow;
             SetRect(_dossierText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
+
+            // Wave C (P3): Map-First 3-Icon Route & Preflight Drawer Strip
+            _preflightDrawerBar = CreatePanel(rightPane.transform, "PreflightDrawerBar", new Vector2(0f, 0.155f), new Vector2(1f, 0.25f), new Vector2(10f, 2f), new Vector2(-10f, -2f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
+            var pfPillsRow = CreatePanel(_preflightDrawerBar.transform, "PreflightPillsRow", new Vector2(0f, 0.44f), new Vector2(1f, 1f), new Vector2(6f, 2f), new Vector2(-6f, -3f), Color.clear);
+            var pfHlg = pfPillsRow.AddComponent<HorizontalLayoutGroup>();
+            pfHlg.spacing = 4f;
+            pfHlg.childControlWidth = true;
+            pfHlg.childControlHeight = true;
+            pfHlg.childForceExpandWidth = true;
+
+            var fuelPill = CreatePanel(pfPillsRow.transform, "PreflightFuelPill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.18f, 0.26f, 0.94f));
+            _pfFuelPillBg = fuelPill.GetComponent<Image>();
+            _pfFuelPillText = CreateText(fuelPill.transform, "FUEL —", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.84f, 0.94f, 0.98f));
+            SetRect(_pfFuelPillText.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 1f), new Vector2(-4f, -1f));
+
+            var storesPill = CreatePanel(pfPillsRow.transform, "PreflightStoresPill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.18f, 0.26f, 0.94f));
+            _pfStoresPillBg = storesPill.GetComponent<Image>();
+            _pfStoresPillText = CreateText(storesPill.transform, "STORES —", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.84f, 0.94f, 0.98f));
+            SetRect(_pfStoresPillText.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 1f), new Vector2(-4f, -1f));
+
+            var holdPill = CreatePanel(pfPillsRow.transform, "PreflightHoldPill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.18f, 0.26f, 0.94f));
+            _pfHoldPillBg = holdPill.GetComponent<Image>();
+            _pfHoldPillText = CreateText(holdPill.transform, "HOLD —", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.98f, 0.88f, 0.48f));
+            SetRect(_pfHoldPillText.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 1f), new Vector2(-4f, -1f));
+
+            _pfFixBtn = CreateButton(_preflightDrawerBar.transform, "TOP UP SUPPLIES", new Color(0.62f, 0.36f, 0.10f), () => TriggerInlineTurnaroundFix());
+            SetRect(_pfFixBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0.42f), new Vector2(6f, 3f), new Vector2(-6f, -1f));
+            _pfFixBtnLbl = _pfFixBtn.GetComponentInChildren<Text>();
+            if (_pfFixBtnLbl != null) _pfFixBtnLbl.fontSize = 10;
+            _pfFixBtn.gameObject.SetActive(false);
 
             // One-click astrogation actions
             var actRow1 = CreatePanel(rightPane.transform, "NavActionsRow1", new Vector2(0f, 0.08f), new Vector2(1f, 0.15f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
@@ -240,7 +294,7 @@ namespace TacSim.UI
             a1Hlg.childControlHeight = true;
             a1Hlg.childForceExpandWidth = true;
 
-            _plotBtn = CreateButton(actRow1.transform, "PLOT COURSE (+ship/plan)", new Color(0.14f, 0.46f, 0.58f), DispatchPlotCourse);
+            _plotBtn = CreateButton(actRow1.transform, "PLOT COURSE", new Color(0.14f, 0.46f, 0.58f), DispatchPlotCourse);
             _departBtn = CreateButton(actRow1.transform, "QUEUE DEPART", new Color(0.16f, 0.54f, 0.40f), DispatchQueueDepart);
 
             var actRow2 = CreatePanel(rightPane.transform, "NavActionsRow2", new Vector2(0f, 0.01f), new Vector2(1f, 0.08f), new Vector2(10f, 2f), new Vector2(-10f, -2f), Color.clear);
@@ -250,7 +304,7 @@ namespace TacSim.UI
             a2Hlg.childControlHeight = true;
             a2Hlg.childForceExpandWidth = true;
 
-            _windowBtn = CreateButton(actRow2.transform, "WINDOW SCAN (+chart)", new Color(0.24f, 0.34f, 0.52f), DispatchWindowScan);
+            _windowBtn = CreateButton(actRow2.transform, "LAUNCH WINDOWS", new Color(0.24f, 0.34f, 0.52f), DispatchWindowScan);
             _sailingTabBtn = CreateButton(actRow2.transform, "OPEN SAILING PLAN", new Color(0.46f, 0.34f, 0.14f), DispatchOpenSailingPlan);
 
             RefreshToggleHighlights();
@@ -612,7 +666,7 @@ namespace TacSim.UI
                 _questJournal.OnQuestsPanelUpdated -= RefreshQuestGuidance;
             if (_boundTradeState != null)
             {
-                _boundTradeState.OnStateChanged -= RefreshSelectedDossier;
+                _boundTradeState.OnStateChanged -= RefreshQuestGuidance;
                 _boundTradeState = null;
             }
             if (_orreryTex != null)
@@ -979,12 +1033,148 @@ namespace TacSim.UI
                 }
             }
             _dossierText.text = questHeader + liveRouteBlock + CurrentFrame.BuildBodyAndRouteDossier(body, route);
+            RefreshPreflightDrawer(route);
 
             bool hasPort = route != null && MushProtocol.TryValidateSafeCommandToken(route.To, out _, maxLen: 48);
             if (_departBtn != null) _departBtn.interactable = hasPort;
             if (_plotBtn != null) _plotBtn.interactable = true;
             if (_windowBtn != null) _windowBtn.interactable = true;
             if (_sailingTabBtn != null) _sailingTabBtn.interactable = true;
+        }
+
+        public bool TriggerInlineTurnaroundFix()
+        {
+            if (_inlineTurnaroundCmds.Count > 0)
+            {
+                OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
+                return true;
+            }
+            if (_inlineFixStepsAshore)
+            {
+                OnCommandRequested?.Invoke("+ship/leave");
+                return true;
+            }
+            if (_inlineFixOpensExchange)
+            {
+                SetOpen(false);
+                OnOpenExchangeRequested?.Invoke();
+                return true;
+            }
+            return false;
+        }
+
+        private void RefreshPreflightDrawer(SolarChartRoute route)
+        {
+            _inlineTurnaroundCmds.Clear();
+            _inlineFixOpensExchange = false;
+            _inlineFixStepsAshore = false;
+            PreflightFuelReady = true;
+            PreflightStoresReady = true;
+
+            if (_preflightDrawerBar == null) return;
+
+            Color okBg = new Color(0.08f, 0.32f, 0.22f, 0.95f);
+            Color warnBg = new Color(0.46f, 0.20f, 0.12f, 0.96f);
+            Color infoBg = new Color(0.08f, 0.18f, 0.28f, 0.94f);
+            Color goldBg = new Color(0.38f, 0.28f, 0.08f, 0.95f);
+
+            var passage = route?.Loaded ?? route?.Empty;
+            int needFuelT = passage != null && passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
+            int needStoresD = passage != null && passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
+            bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
+
+            if (!hasHull || route == null || (needFuelT <= 0 && needStoresD <= 0))
+            {
+                if (_pfFuelPillBg != null) _pfFuelPillBg.color = infoBg;
+                if (_pfFuelPillText != null) _pfFuelPillText.text = hasHull ? $"FUEL {_boundTradeState.TankTonnes}t" : "FUEL —";
+                if (_pfStoresPillBg != null) _pfStoresPillBg.color = infoBg;
+                if (_pfStoresPillText != null) _pfStoresPillText.text = hasHull ? $"STORES {_boundTradeState.StoresCrewDays}d" : "STORES —";
+                if (_pfHoldPillBg != null) _pfHoldPillBg.color = infoBg;
+                if (_pfHoldPillText != null) _pfHoldPillText.text = hasHull ? $"HOLD {_boundTradeState.HoldMassTonnes}/{_boundTradeState.HoldMassLimitTonnes}t" : "SELECT ROUTE";
+                if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(false);
+                return;
+            }
+
+            int haveFuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
+            int haveStoresD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
+            PreflightFuelReady = needFuelT <= 0 || haveFuelT >= needFuelT;
+            PreflightStoresReady = needStoresD <= 0 || haveStoresD >= needStoresD;
+
+            if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? okBg : warnBg;
+            if (_pfFuelPillText != null)
+            {
+                _pfFuelPillText.text = PreflightFuelReady
+                    ? $"✓ FUEL {haveFuelT}/{needFuelT}t"
+                    : $"✗ FUEL {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)";
+            }
+
+            if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? okBg : warnBg;
+            if (_pfStoresPillText != null)
+            {
+                _pfStoresPillText.text = PreflightStoresReady
+                    ? $"✓ STORES {haveStoresD}/{needStoresD}d"
+                    : $"✗ STORES {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)";
+            }
+
+            string portKey = !string.IsNullOrEmpty(route.Venue) ? route.Venue : route.To;
+            if (_boundTradeState.TryEstimateDestinationCargoPayout(portKey, out var payout))
+            {
+                if (_pfHoldPillBg != null) _pfHoldPillBg.color = goldBg;
+                if (_pfHoldPillText != null) _pfHoldPillText.text = $"★ CARGO ~{payout.EstimatedGrossMinor / 100}cr";
+            }
+            else
+            {
+                if (_pfHoldPillBg != null) _pfHoldPillBg.color = infoBg;
+                if (_pfHoldPillText != null) _pfHoldPillText.text = $"HOLD {_boundTradeState.HoldMassTonnes}/{_boundTradeState.HoldMassLimitTonnes}t";
+            }
+
+            bool needsFix = !PreflightFuelReady || !PreflightStoresReady;
+            string vantagePort = !string.IsNullOrEmpty(CurrentFrame?.Vantage?.Port)
+                ? CurrentFrame.Vantage.Port
+                : CurrentFrame?.Vantage?.Body;
+            bool isSurfacePad = TacSimQuestJournal.IsSurfaceLandingPadPort(vantagePort) ||
+                TacSimQuestJournal.IsSurfaceLandingPadPort(_boundTradeState.ActiveVenue);
+
+            if (!needsFix || isSurfacePad || _boundTradeState.IsVoyageUnderWay)
+            {
+                if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(false);
+                return;
+            }
+
+            var plan = _boundTradeState.ComputeDockedTurnaroundPlan(
+                targetFuelTonnes: PreflightFuelReady ? -1 : needFuelT,
+                targetStoresDays: PreflightStoresReady ? -1 : needStoresD);
+
+            if (!PreflightFuelReady && plan.HasFuelBuy && !string.IsNullOrEmpty(plan.FuelBuyCommand))
+                _inlineTurnaroundCmds.Add(plan.FuelBuyCommand);
+            if (!PreflightStoresReady && plan.HasStoresBuy && !string.IsNullOrEmpty(plan.StoresBuyCommand))
+                _inlineTurnaroundCmds.Add(plan.StoresBuyCommand);
+
+            if (_inlineTurnaroundCmds.Count > 0)
+            {
+                if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
+                if (_pfFixBtnLbl != null)
+                {
+                    if (_inlineTurnaroundCmds.Count == 2)
+                        _pfFixBtnLbl.text = $"TOP UP FUEL & STORES ({plan.TotalCostMinor / 100.0:0.00}cr)";
+                    else if (!PreflightFuelReady && plan.HasFuelBuy)
+                        _pfFixBtnLbl.text = $"TOP UP FUEL +{plan.FuelBuy.BuyQuantity}t ({plan.FuelBuy.CostMinor / 100.0:0.00}cr)";
+                    else
+                        _pfFixBtnLbl.text = $"TOP UP STORES +{plan.StoresBuy.BuyQuantity}d ({plan.StoresBuy.CostMinor / 100.0:0.00}cr)";
+                }
+            }
+            else if (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint))
+            {
+                _inlineFixStepsAshore = true;
+                if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
+                if (_pfFixBtnLbl != null) _pfFixBtnLbl.text = "STEP ASHORE TO RESTOCK";
+            }
+            else
+            {
+                _inlineFixOpensExchange = true;
+                if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
+                if (_pfFixBtnLbl != null) _pfFixBtnLbl.text = "OPEN EXCHANGE TO RESTOCK";
+            }
         }
 
         private void RefreshToggleHighlights()

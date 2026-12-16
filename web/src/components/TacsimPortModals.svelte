@@ -48,6 +48,7 @@
     buildNpcTopics,
     classifyInventoryCategory,
     classifyShipSimMedal,
+    computeDockedTurnaroundPlan,
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
     computeRemainingFitUnits,
@@ -799,6 +800,38 @@
     activeInventoryItem ? getBulletinQuotesForGood(trade, activeInventoryItem.good) : [],
   );
   const bulletinAgeText = $derived(formatBulletinAgeSummary(trade.marketBulletins));
+
+  const holdCrateSegments = $derived.by(() => {
+    const lots = (st.cargoLines ?? []).filter((l) => l && l.qty > 0);
+    const maxKg = Math.max(1000, st.cargoMaxKg || 100_000);
+    return lots.map((lot) => {
+      const lotKg = lot.massKg > 0 ? lot.massKg : Math.max(1000, lot.qty * 1000);
+      const rawPct = (lotKg / maxKg) * 100;
+      const badge = getCommodityBadge(lot.good, lot.category, lot.stowage);
+      return {
+        lot,
+        badge,
+        widthPct: Math.max(4, Math.min(100, Number(rawPct.toFixed(1)))),
+        massPct: Math.round(rawPct),
+      };
+    });
+  });
+
+  const inventoryTurnaroundPlan = $derived(
+    computeDockedTurnaroundPlan({
+      asks: trade.asks ?? [],
+      goodsById: app.tacsim.goodsById ?? new Map(),
+      stowage: st,
+      creditsMinor: trade.creditsMinor ?? 0,
+    }),
+  );
+
+  function executeTurnaroundCommands(cmds: string[]): void {
+    for (const c of cmds) {
+      if (c) onCmd(c);
+    }
+    app.tacsim.requestPortTrade?.();
+  }
 
   function findLocalFundedBidForItem(item: CargoLine): PortListingRow | null {
     const want = normalizeGoodSlug(item.good) || normalizeGoodSlug(item.label);
@@ -4454,6 +4487,138 @@
           </div>
         </div>
 
+        <section class="hold-crate-strip" aria-label="visual hold bay crates">
+          <div class="hold-crate-head">
+            <strong>Visual Hold Bay</strong>
+            <span class="muted">
+              {(st.cargoKg / 1000).toFixed(1)} / {(st.cargoMaxKg / 1000).toFixed(0)} t ({massPct}% full · {holdCrateSegments.length} {holdCrateSegments.length === 1 ? "cargo lot" : "cargo lots"} · Free: {Math.max(0, (st.cargoMaxKg - st.cargoKg) / 1000).toFixed(1)} t)
+            </span>
+          </div>
+          <div class="hold-crate-track">
+            {#if holdCrateSegments.length === 0}
+              <span class="hold-crate-empty">Empty hold bay — buy commodities or mine ore to fill crates</span>
+            {:else}
+              {#each holdCrateSegments as seg (`crate-${seg.lot.good}`)}
+                <button
+                  type="button"
+                  class="hold-crate-seg"
+                  class:selected={activeInventoryItem?.good === seg.lot.good}
+                  data-tone={seg.badge.tone}
+                  style="width: {seg.widthPct}%"
+                  title={`${seg.lot.label}: ${seg.lot.qty} ${seg.lot.unit} (${formatMassKg(seg.lot.massKg)})`}
+                  onclick={() => {
+                    invCategory = "all";
+                    selectedInvGood = seg.lot.good;
+                  }}
+                >
+                  <span class="crate-lbl">{seg.lot.label} ×{seg.lot.qty}</span>
+                </button>
+              {/each}
+            {/if}
+          </div>
+        </section>
+
+        <section class="turnaround-strip" aria-label="docked turnaround bar">
+          <div class="turnaround-left">
+            {#if inventoryTurnaroundPlan.bothReady}
+              <span class="turn-ready-pill">✓ Fuel &amp; Stores Topped Up</span>
+            {:else}
+              <span class="turn-label">Docked Turnaround:</span>
+              {#if inventoryTurnaroundPlan.fuel.missingQty > 0}
+                {#if inventoryTurnaroundPlan.fuel.buyCommand}
+                  <button
+                    type="button"
+                    class="turn-btn fuel"
+                    onclick={() => executeTurnaroundCommands([inventoryTurnaroundPlan.fuel.buyCommand!])}
+                  >
+                    Top Up Fuel (+{inventoryTurnaroundPlan.fuel.buyQty}t · {inventoryTurnaroundPlan.fuel.costText})
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="turn-btn ghost-turn"
+                    onclick={() => {
+                      app.tacsim.activeModal = "trade";
+                      tradeSubView = "book";
+                    }}
+                  >
+                    Fuel -{inventoryTurnaroundPlan.fuel.missingQty}t (Open Exchange)
+                  </button>
+                {/if}
+              {/if}
+              {#if inventoryTurnaroundPlan.stores.missingQty > 0}
+                {#if inventoryTurnaroundPlan.stores.buyCommand}
+                  <button
+                    type="button"
+                    class="turn-btn stores"
+                    onclick={() => executeTurnaroundCommands([inventoryTurnaroundPlan.stores.buyCommand!])}
+                  >
+                    Top Up Stores (+{inventoryTurnaroundPlan.stores.buyQty}d · {inventoryTurnaroundPlan.stores.costText})
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="turn-btn ghost-turn"
+                    onclick={() => {
+                      app.tacsim.activeModal = "trade";
+                      tradeSubView = "book";
+                    }}
+                  >
+                    Stores -{inventoryTurnaroundPlan.stores.missingQty}d (Open Exchange)
+                  </button>
+                {/if}
+              {/if}
+              {#if inventoryTurnaroundPlan.canBuyAll}
+                <button
+                  type="button"
+                  class="turn-btn all"
+                  onclick={() =>
+                    executeTurnaroundCommands([
+                      inventoryTurnaroundPlan.fuel.buyCommand!,
+                      inventoryTurnaroundPlan.stores.buyCommand!,
+                    ])}
+                >
+                  Turnaround All ({inventoryTurnaroundPlan.totalCostText})
+                </button>
+              {/if}
+            {/if}
+          </div>
+          <div class="turnaround-systems" aria-label="ship systems quick links">
+            <button
+              type="button"
+              class="sys-jump-btn"
+              onclick={() => {
+                app.tacsim.activeModal = "coop";
+                runQuery("+coop/statement");
+              }}
+            >
+              Co-op &amp; Refit
+            </button>
+            <button
+              type="button"
+              class="sys-jump-btn"
+              onclick={() => {
+                app.tacsim.activeModal = "trade";
+                tradeSubView = "industry";
+                runQuery("+works");
+              }}
+            >
+              Works &amp; Shipyard
+            </button>
+            <button
+              type="button"
+              class="sys-jump-btn"
+              onclick={() => {
+                app.tacsim.activeModal = "trade";
+                tradeSubView = "jobs";
+                runQuery("+market/jobs");
+              }}
+            >
+              Crew Roster
+            </button>
+          </div>
+        </section>
+
         <div class="qty-row" role="tablist" aria-label="inventory categories">
           <span class="muted">Filter:</span>
           {#each [
@@ -6454,5 +6619,171 @@
     font-family: var(--font-mono);
     font-size: 0.69rem;
     color: var(--fg-muted);
+  }
+
+  /* Wave C (P2): Visual Hold Bay Crate Bar & 1-Click Docked Turnaround Strip */
+  .hold-crate-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    background: rgba(8, 17, 29, 0.92);
+  }
+
+  .hold-crate-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
+  }
+
+  .hold-crate-track {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    min-height: 1.7rem;
+    padding: 2px;
+    border-radius: 5px;
+    border: 1px solid rgba(71, 85, 105, 0.55);
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(15, 23, 42, 0.9),
+      rgba(15, 23, 42, 0.9) 6px,
+      rgba(30, 41, 59, 0.45) 6px,
+      rgba(30, 41, 59, 0.45) 12px
+    );
+    overflow: hidden;
+  }
+
+  .hold-crate-empty {
+    margin: auto;
+    font-size: 0.74rem;
+    color: var(--fg-muted);
+    font-style: italic;
+  }
+
+  .hold-crate-seg {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.2rem;
+    padding: 0 0.35rem;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 3px;
+    background: rgba(14, 116, 144, 0.8);
+    color: #f8fafc;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hold-crate-seg[data-tone="ore"] { background: rgba(180, 83, 9, 0.85); }
+  .hold-crate-seg[data-tone="fuel"] { background: rgba(194, 65, 12, 0.85); }
+  .hold-crate-seg[data-tone="food"] { background: rgba(109, 40, 217, 0.82); }
+  .hold-crate-seg[data-tone="metal"] { background: rgba(2, 132, 199, 0.85); }
+  .hold-crate-seg[data-tone="part"] { background: rgba(15, 118, 110, 0.85); }
+
+  .hold-crate-seg.selected {
+    outline: 2px solid #fde047;
+    outline-offset: -1px;
+    filter: brightness(1.18);
+  }
+
+  .crate-lbl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .turnaround-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(251, 191, 36, 0.3);
+    background: rgba(10, 20, 34, 0.94);
+  }
+
+  .turnaround-left,
+  .turnaround-systems {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+  }
+
+  .turn-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #fcd34d;
+  }
+
+  .turn-ready-pill {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.55);
+    border: 1px solid rgba(52, 211, 153, 0.6);
+    border-radius: 4px;
+    padding: 0.18rem 0.5rem;
+  }
+
+  .turn-btn {
+    border-radius: 4px;
+    padding: 0.22rem 0.55rem;
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    color: #f8fafc;
+  }
+
+  .turn-btn.fuel {
+    background: rgba(180, 83, 9, 0.78);
+    border-color: rgba(251, 146, 60, 0.7);
+  }
+
+  .turn-btn.stores {
+    background: rgba(109, 40, 217, 0.72);
+    border-color: rgba(196, 181, 253, 0.65);
+  }
+
+  .turn-btn.all {
+    background: rgba(16, 128, 84, 0.85);
+    border-color: rgba(52, 211, 153, 0.75);
+  }
+
+  .turn-btn.ghost-turn {
+    background: rgba(30, 41, 59, 0.82);
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.45);
+  }
+
+  .sys-jump-btn {
+    border-radius: 4px;
+    padding: 0.22rem 0.5rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: rgba(22, 46, 70, 0.9);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    color: #bae6fd;
+  }
+
+  .sys-jump-btn:hover {
+    background: rgba(30, 68, 102, 0.95);
   }
 </style>
