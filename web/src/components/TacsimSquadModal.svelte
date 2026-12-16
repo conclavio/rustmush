@@ -18,6 +18,13 @@
     buildPartyRoleCommand,
     buildPartyUninviteCommand,
   } from "$lib/tacsim/squadAndLog";
+  import {
+    buildFocusCommand,
+    buildGuestAddCommand,
+    buildGuestRemoveCommand,
+    buildHomeLeaveCommand,
+    buildReleaseFocusCommand,
+  } from "$lib/tacsim/quartersAndRelay";
 
   let {
     app,
@@ -29,7 +36,7 @@
     onClose: () => void;
   } = $props();
 
-  type SquadTab = "party" | "blackbox" | "law" | "notes";
+  type SquadTab = "party" | "quarters" | "billets" | "relay" | "blackbox" | "law" | "notes";
   let activeTab = $state<SquadTab>("party");
 
   let newPartyName = $state("");
@@ -38,16 +45,28 @@
   let roleLabelDraft = $state("");
   let noteCatDraft = $state("");
   let noteBodyDraft = $state("");
+  let guestDraft = $state("");
+  let armedLeaveTenancyId = $state("");
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
+  const qr = $derived(app.tacsim.quartersAndRelay);
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
+
+  function refreshCurrentTab(tab: SquadTab): void {
+    if (tab === "quarters" || tab === "billets" || tab === "relay") {
+      app.tacsim.refreshQuartersAndRelay(tab);
+    } else {
+      app.tacsim.refreshSquadAndLog(tab);
+    }
+  }
 
   function selectTab(tab: SquadTab): void {
     activeTab = tab;
     actionHint = "";
-    app.tacsim.refreshSquadAndLog(tab);
+    armedLeaveTenancyId = "";
+    refreshCurrentTab(tab);
   }
 
   function runAndRefresh(cmd: string | null, scope: SquadTab, errMsg: string): void {
@@ -57,7 +76,27 @@
     }
     actionHint = "";
     onCmd(cmd);
-    setTimeout(() => app.tacsim.refreshSquadAndLog(scope), 350);
+    setTimeout(() => refreshCurrentTab(scope), 350);
+  }
+
+  function handleAddGuest(tenancyId: string): void {
+    const cmd = buildGuestAddCommand(guestDraft, tenancyId);
+    if (!cmd) {
+      actionHint = "Enter a valid character name or dbref to invite into your quarters.";
+      return;
+    }
+    guestDraft = "";
+    runAndRefresh(cmd, "quarters", "");
+  }
+
+  function handleLeaveHome(tenancyId: string): void {
+    if (armedLeaveTenancyId !== tenancyId) {
+      armedLeaveTenancyId = tenancyId;
+      actionHint = `Moving out of tenancy #${tenancyId} is permanent. Click Confirm Move Out to proceed.`;
+      return;
+    }
+    armedLeaveTenancyId = "";
+    runAndRefresh(buildHomeLeaveCommand(tenancyId), "quarters", "");
   }
 
   function handleCreateParty(ev: SubmitEvent): void {
@@ -114,14 +153,14 @@
 <div class="sq-shell" role="dialog" aria-modal="true" aria-label="Squad and Captain's Log Desk">
   <header class="sq-header">
     <div>
-      <div class="sq-eyebrow">Operations, Compliance &amp; Flight Records</div>
-      <h2 class="sq-title">Squad &amp; Captain's Log</h2>
+      <div class="sq-eyebrow">Operations, Quarters, Relay &amp; Flight Records</div>
+      <h2 class="sq-title">Squad, Quarters &amp; Captain's Log</h2>
     </div>
     <div class="sq-header-actions">
       <button
         type="button"
         class="sq-btn"
-        onclick={() => app.tacsim.refreshSquadAndLog(activeTab)}
+        onclick={() => refreshCurrentTab(activeTab)}
       >
         Refresh
       </button>
@@ -141,6 +180,39 @@
         <span class="sq-pill alert">{squad.invitations.length} inv</span>
       {:else if squad.parties.length > 0}
         <span class="sq-pill">{squad.parties.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "quarters"}
+      onclick={() => selectTab("quarters")}
+    >
+      Quarters
+      {#if qr.tenancies.length > 0}
+        <span class="sq-pill">{qr.tenancies.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "billets"}
+      onclick={() => selectTab("billets")}
+    >
+      Billets
+      {#if qr.billets.length > 0}
+        <span class="sq-pill">{qr.billets.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "relay"}
+      onclick={() => selectTab("relay")}
+    >
+      Relay Net
+      {#if qr.relayLinks.length > 0}
+        <span class="sq-pill">{qr.relayLinks.length}</span>
       {/if}
     </button>
     <button
@@ -367,6 +439,216 @@
                     </div>
                   </div>
                 {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "quarters"}
+      <section class="sq-section">
+        <div class="sq-section-title">Residence &amp; Guest Access</div>
+        {#if qr.tenancies.length === 0}
+          <div class="sq-empty">
+            {qr.homeNotice || "You have no home and no standing guest invitation."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each qr.tenancies as home, idx (`${home.tenancyId}-${home.propertyName}-${idx}`)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      {home.propertyName}
+                      {#if home.isGuestOnly}
+                        <span class="sq-badge">Guest Access</span>
+                      {:else}
+                        <span class="sq-badge accent">Tenancy #{home.tenancyId} · {home.status}</span>
+                      {/if}
+                    </div>
+                    {#if !home.isGuestOnly && home.tenants.length > 0}
+                      <div class="sq-sub">Tenants: {home.tenants.join(", ")}</div>
+                    {/if}
+                  </div>
+                  {#if !home.isGuestOnly}
+                    <button
+                      type="button"
+                      class="sq-btn danger"
+                      onclick={() => handleLeaveHome(home.tenancyId)}
+                    >
+                      {armedLeaveTenancyId === home.tenancyId ? "Confirm Move Out" : "Move Out"}
+                    </button>
+                  {/if}
+                </div>
+
+                {#if home.pendingNotice}
+                  <div class="sq-prose">Notice: {home.pendingNotice}</div>
+                {/if}
+
+                {#if !home.isGuestOnly}
+                  <div class="sq-chip-row">
+                    {#if home.guests.length === 0}
+                      <span class="sq-sub">No guests admitted.</span>
+                    {:else}
+                      {#each home.guests as guestName (guestName)}
+                        <span class="sq-chip">
+                          {guestName}
+                          <button
+                            type="button"
+                            class="sq-chip-x"
+                            title={`Remove guest ${guestName}`}
+                            onclick={() =>
+                              runAndRefresh(
+                                buildGuestRemoveCommand(guestName, home.tenancyId),
+                                "quarters",
+                                "Invalid guest name.",
+                              )}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      {/each}
+                    {/if}
+                  </div>
+                  <div class="sq-inline-group">
+                    <input
+                      type="text"
+                      class="sq-input compact"
+                      aria-label={`Admit guest to tenancy ${home.tenancyId}`}
+                      placeholder="Admit guest by name..."
+                      bind:value={guestDraft}
+                    />
+                    <button
+                      type="button"
+                      class="sq-btn accent"
+                      onclick={() => handleAddGuest(home.tenancyId)}
+                    >
+                      Admit Guest
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "billets"}
+      <section class="sq-section">
+        <div class="sq-section-title">Active Control Billets &amp; Foreground Focus</div>
+        <div class="sq-sub">
+          Switch foreground control between ships, rigs, or assigned proxy stations with one click.
+        </div>
+        {#if qr.billets.length === 0}
+          <div class="sq-empty">
+            {qr.billetsNotice || "You hold no active control billets."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each qr.billets as billet, idx (`${billet.unitName}-${billet.stationId}-${idx}`)}
+              <div class="sq-card" class:invite={billet.isFocused}>
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      {billet.unitName} · {billet.stationId}
+                      {#if billet.isFocused}
+                        <span class="sq-badge accent">Focused</span>
+                      {/if}
+                      {#if billet.isProxySeat}
+                        <span class="sq-badge warn">Proxy Seat</span>
+                      {/if}
+                    </div>
+                    <div class="sq-sub">Role: {billet.role}</div>
+                  </div>
+                  <div class="sq-actions">
+                    {#if billet.isFocused}
+                      <button
+                        type="button"
+                        class="sq-btn warn"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildReleaseFocusCommand(billet.isProxySeat),
+                            "billets",
+                            "Could not release focus.",
+                          )}
+                      >
+                        {billet.isProxySeat ? "Leave Seat" : "Release Focus"}
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        class="sq-btn accent"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildFocusCommand(billet.unitName, billet.stationId),
+                            "billets",
+                            "Invalid unit or station billet.",
+                          )}
+                      >
+                        Take Control
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "relay"}
+      <section class="sq-section">
+        <div class="sq-section-title">Corridor Relay Board &amp; Light-Speed Tariffs</div>
+        {#if qr.relayBoardHeader}
+          <div class="sq-prose">{qr.relayBoardHeader}</div>
+        {/if}
+        {#if qr.relayTariffLine}
+          <div class="sq-sub">{qr.relayTariffLine}</div>
+        {/if}
+
+        {#if qr.relayLinks.length === 0}
+          <div class="sq-empty">
+            {qr.relayNotice || "No discoverable relay links reported yet."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each qr.relayLinks as link, idx (idx)}
+              {@const svc = link.serviceState.toLowerCase()}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div class="sq-card-name">
+                    {link.scheduleDetail}
+                  </div>
+                  <div class="sq-actions">
+                    <span class="sq-badge">{link.userClass}</span>
+                    <span
+                      class="sq-badge"
+                      class:accent={svc === "served"}
+                      class:warn={svc === "throttled"}
+                      class:danger={svc === "suspended"}
+                    >
+                      {link.serviceState}
+                    </span>
+                  </div>
+                </div>
+                <div class="sq-sub">Link state: {link.pairState}</div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="sq-section-title">Arrived Relay Receipts</div>
+        {#if qr.relayReceipts.length === 0}
+          <div class="sq-empty">No arrived relay traffic receipts on record.</div>
+        {:else}
+          <div class="sq-list">
+            {#each qr.relayReceipts as rec, idx (idx)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div class="sq-card-name">
+                    {rec.pair} · {rec.kind}
+                    <span class="sq-badge">{rec.trafficClass}</span>
+                  </div>
+                  <span class="sq-sub">{rec.units} units</span>
+                </div>
+                <div class="sq-sub">{rec.timing}</div>
               </div>
             {/each}
           </div>

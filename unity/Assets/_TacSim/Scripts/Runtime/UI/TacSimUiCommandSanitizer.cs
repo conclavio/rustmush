@@ -76,6 +76,10 @@ namespace TacSim.UI
                 case "+chronicle/archive":
                 case "+hull/box":
                 case "+notes":
+                case "+stations":
+                case "+relay/outbox":
+                case "+relay/purchases":
+                case "+relay/receipts":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -83,6 +87,10 @@ namespace TacSim.UI
                 case "+passage":
                 case "+party":
                 case "+law":
+                case "+home":
+                case "+guest":
+                case "+focus":
+                case "+relay":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;

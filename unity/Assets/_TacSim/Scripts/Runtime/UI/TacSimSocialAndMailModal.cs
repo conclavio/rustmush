@@ -14,7 +14,8 @@ namespace TacSim.UI
         Mail = 1,
         Channels = 2,
         PartySquad = 3,
-        LogAndLaw = 4
+        LogAndLaw = 4,
+        QuartersRelay = 5
     }
 
     public sealed class MailFolderSummary
@@ -71,6 +72,20 @@ namespace TacSim.UI
         private const int MaxInviteRows = 2;
         private const int MaxLawRows = 4;
         private const int MaxNoteRows = 4;
+        private const int MaxBilletRows = 4;
+        private const int MaxRelayLinkRows = 4;
+
+        private sealed class PooledBilletRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button ActionBtn;
+            public Text ActionBtnLabel;
+            public string BoundUnit;
+            public string BoundStation;
+            public bool BoundFocused;
+            public bool BoundProxy;
+        }
 
         private sealed class PooledWhoRow
         {
@@ -144,7 +159,7 @@ namespace TacSim.UI
         private GameObject _modalRoot;
         private Text _headerText;
         private readonly List<Image> _tabImages = new List<Image>();
-        private readonly GameObject[] _tabBodies = new GameObject[5];
+        private readonly GameObject[] _tabBodies = new GameObject[6];
 
         // Tab 0: WHO
         private Text _whoSummaryText;
@@ -196,6 +211,17 @@ namespace TacSim.UI
         private Text _notesEmptyText;
         private readonly List<PooledNoteRow> _notePool = new List<PooledNoteRow>(MaxNoteRows);
 
+        // Tab 5: Wave Q Quarters, Control Billets & Corridor Relay Network
+        private readonly TacSimQuartersAndRelayState _quartersRelay = new TacSimQuartersAndRelayState();
+        private Text _homeSummaryText;
+        private InputField _homeGuestInput;
+        private Button _homeLeaveBtn;
+        private Text _homeLeaveBtnLabel;
+        private bool _armedHomeLeave;
+        private Text _billetsEmptyText;
+        private readonly List<PooledBilletRow> _billetPool = new List<PooledBilletRow>(MaxBilletRows);
+        private Text _relayBoardText;
+
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
         public int UnreadMailCount { get; private set; }
@@ -205,6 +231,36 @@ namespace TacSim.UI
         public string ActiveMailFolder => _activeMailFolder;
         public string SelectedChannelName => _selectedChannelName;
         public SquadAndLogSnapshot SquadState => _squadState.Snapshot;
+        public QuartersAndRelaySnapshot QuartersRelayState => _quartersRelay.Snapshot;
+        public string HomeSummarySnapshot => _homeSummaryText != null ? _homeSummaryText.text : string.Empty;
+        public string RelayBoardSnapshot => _relayBoardText != null ? _relayBoardText.text : string.Empty;
+        public int VisibleBilletRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _billetPool.Count; i++)
+                    if (_billetPool[i].Root != null && _billetPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public bool ClickBilletActionForTests(int index)
+        {
+            if (index < 0 || index >= _billetPool.Count || _billetPool[index].Root == null || !_billetPool[index].Root.activeSelf)
+                return false;
+            var slot = _billetPool[index];
+            string cmd = slot.BoundFocused
+                ? TacSimQuartersAndRelayState.BuildReleaseFocusCommand(slot.BoundProxy)
+                : TacSimQuartersAndRelayState.BuildFocusCommand(slot.BoundUnit, slot.BoundStation);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool TriggerHomeLeaveClickForTests()
+        {
+            HandleHomeLeaveClicked();
+            return true;
+        }
         public string BlackBoxSnapshot => _blackBoxText != null ? _blackBoxText.text : string.Empty;
         public bool IsLawPreviewVisible => _lawPreviewBanner != null && _lawPreviewBanner.activeSelf;
 
@@ -321,7 +377,8 @@ namespace TacSim.UI
                        (_partyRoleWhoInput != null && _partyRoleWhoInput.isFocused) ||
                        (_partyRoleLabelInput != null && _partyRoleLabelInput.isFocused) ||
                        (_noteCatInput != null && _noteCatInput.isFocused) ||
-                       (_noteBodyInput != null && _noteBodyInput.isFocused);
+                       (_noteBodyInput != null && _noteBodyInput.isFocused) ||
+                       (_homeGuestInput != null && _homeGuestInput.isFocused);
             }
         }
 
@@ -372,6 +429,7 @@ namespace TacSim.UI
             _partyPool.Clear();
             _lawPool.Clear();
             _notePool.Clear();
+            _billetPool.Clear();
 
             _modalRoot = CreatePanel(
                 parent,
@@ -398,7 +456,7 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            string[] labels = { "ONLINE PILOTS", "IC MAIL", "CHANNELS", "PARTY / SQUAD", "LOG & LAW" };
+            string[] labels = { "PILOTS", "IC MAIL", "CHANNELS", "PARTY / SQUAD", "LOG & LAW", "QUARTERS & RELAY" };
             for (int i = 0; i < labels.Length; i++)
             {
                 var tab = (SocialModalTab)i;
@@ -411,6 +469,7 @@ namespace TacSim.UI
             BuildChannelsTab(_modalRoot.transform);
             BuildPartySquadTab(_modalRoot.transform);
             BuildLogAndLawTab(_modalRoot.transform);
+            BuildQuartersAndRelayTab(_modalRoot.transform);
 
             SelectTab(SocialModalTab.OnlineWho, autoRefresh: false);
             _modalRoot.SetActive(false);
@@ -871,6 +930,137 @@ namespace TacSim.UI
             SetRect(saveNoteBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
         }
 
+        private void BuildQuartersAndRelayTab(Transform parent)
+        {
+            var body = CreatePanel(parent, "TabQuartersRelay", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
+            _tabBodies[5] = body;
+
+            // Top-left: Quarters & Guest Access (+home / +guest)
+            var homePane = CreatePanel(body.transform, "QuartersPane", new Vector2(0f, 0.48f), new Vector2(0.50f, 1f), new Vector2(8f, 4f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var homeTitle = CreateText(homePane.transform, "QUARTERS & GUEST ACCESS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
+            SetRect(homeTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var homeRefBtn = CreateButton(homePane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestHomeRefresh);
+            SetRect(homeRefBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _homeSummaryText = CreateText(homePane.transform, "Click REFRESH to inspect your residence tenancy and guest list.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _homeSummaryText.supportRichText = true;
+            _homeSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_homeSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 42f), new Vector2(-8f, -28f));
+
+            _homeGuestInput = CreateInputField(homePane.transform, "Guest name...", new Vector2(0f, 0f), new Vector2(0.42f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
+            var addGuestBtn = CreateButton(homePane.transform, "ADD", new Color(0.14f, 0.48f, 0.38f), () => SubmitGuestChange(add: true));
+            SetRect(addGuestBtn.GetComponent<RectTransform>(), new Vector2(0.43f, 0f), new Vector2(0.58f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            var remGuestBtn = CreateButton(homePane.transform, "REMOVE", new Color(0.38f, 0.28f, 0.16f), () => SubmitGuestChange(add: false));
+            SetRect(remGuestBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.77f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _homeLeaveBtn = CreateButton(homePane.transform, "MOVE OUT", new Color(0.50f, 0.18f, 0.20f), HandleHomeLeaveClicked);
+            _homeLeaveBtnLabel = _homeLeaveBtn.GetComponentInChildren<Text>();
+            SetRect(_homeLeaveBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+
+            // Top-right: Control Billets & Foreground Focus (+stations / +focus)
+            var bilPane = CreatePanel(body.transform, "BilletsPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var bilTitle = CreateText(bilPane.transform, "CONTROL BILLETS & FOCUS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
+            SetRect(bilTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var bilRefBtn = CreateButton(bilPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), () => OnCommandRequested?.Invoke("+stations"));
+            SetRect(bilRefBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            var bilList = CreatePanel(bilPane.transform, "BilletsList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
+            var bvlg = bilList.AddComponent<VerticalLayoutGroup>();
+            bvlg.spacing = 4f; bvlg.childControlWidth = true; bvlg.childControlHeight = false; bvlg.childForceExpandWidth = true; bvlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxBilletRows; i++)
+            {
+                var slot = new PooledBilletRow();
+                var go = CreatePanel(bilList.transform, "BilletRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 30f);
+                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-92f, -2f));
+                slot.ActionBtn = CreateButton(go.transform, "FOCUS", new Color(0.14f, 0.46f, 0.38f), () =>
+                {
+                    string cmd = slot.BoundFocused
+                        ? TacSimQuartersAndRelayState.BuildReleaseFocusCommand(slot.BoundProxy)
+                        : TacSimQuartersAndRelayState.BuildFocusCommand(slot.BoundUnit, slot.BoundStation);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        OnCommandRequested?.Invoke("+stations");
+                    }
+                });
+                slot.ActionBtnLabel = slot.ActionBtn.GetComponentInChildren<Text>();
+                SetRect(slot.ActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-4f, -3f));
+                slot.Root = go;
+                slot.Label = lbl;
+                go.SetActive(false);
+                _billetPool.Add(slot);
+            }
+            _billetsEmptyText = CreateText(bilList.transform, "No active control billets held.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _billetsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            // Bottom: Corridor Relay Network & Arrived Traffic Receipts (+relay, +relay/receipts)
+            var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD & ARRIVED RECEIPTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var relayRefBtn = CreateButton(relayPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestRelayRefresh);
+            SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _relayBoardText = CreateText(relayPane.transform, "Click REFRESH to pull live Corridor Relay tariffs, link status, and arrived receipts.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _relayBoardText.supportRichText = true;
+            _relayBoardText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_relayBoardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -28f));
+        }
+
+        private void RequestHomeRefresh()
+        {
+            _armedHomeLeave = false;
+            _quartersRelay.PrepareFreshHomeQuery();
+            OnCommandRequested?.Invoke("+home");
+        }
+
+        private void RequestRelayRefresh()
+        {
+            _quartersRelay.PrepareFreshRelayReceiptsQuery();
+            OnCommandRequested?.Invoke("+relay");
+            OnCommandRequested?.Invoke("+relay/receipts");
+        }
+
+        private string PrimaryOwnedTenancyId()
+        {
+            var list = _quartersRelay.Snapshot.Tenancies;
+            for (int i = 0; i < list.Count; i++)
+                if (!list[i].IsGuestOnly && !string.IsNullOrEmpty(list[i].TenancyId))
+                    return list[i].TenancyId;
+            return null;
+        }
+
+        private void SubmitGuestChange(bool add)
+        {
+            if (_homeGuestInput == null) return;
+            string tid = PrimaryOwnedTenancyId();
+            string cmd = add
+                ? TacSimQuartersAndRelayState.BuildGuestAddCommand(_homeGuestInput.text, tid)
+                : TacSimQuartersAndRelayState.BuildGuestRemoveCommand(_homeGuestInput.text, tid);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _homeGuestInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            RequestHomeRefresh();
+        }
+
+        private void HandleHomeLeaveClicked()
+        {
+            string tid = PrimaryOwnedTenancyId();
+            if (string.IsNullOrEmpty(tid)) return;
+            if (!_armedHomeLeave)
+            {
+                _armedHomeLeave = true;
+                if (_homeLeaveBtnLabel != null) _homeLeaveBtnLabel.text = "CONFIRM";
+                return;
+            }
+            _armedHomeLeave = false;
+            if (_homeLeaveBtnLabel != null) _homeLeaveBtnLabel.text = "MOVE OUT";
+            OnCommandRequested?.Invoke(TacSimQuartersAndRelayState.BuildHomeLeaveCommand(tid));
+            RequestHomeRefresh();
+        }
+
         private void RequestBlackBoxRefresh()
         {
             string cmd = TacSimSquadAndLogState.BuildBlackBoxCommand(_activeHullId, 24);
@@ -988,7 +1178,9 @@ namespace TacSim.UI
             _selectedChannelName = string.Empty;
             _mailQuotaLabel = string.Empty;
             _activeHullId = string.Empty;
+            _armedHomeLeave = false;
             _squadState.Reset();
+            _quartersRelay.Reset();
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -1026,6 +1218,11 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke("+notes");
                     if (!string.IsNullOrEmpty(_activeHullId))
                         RequestBlackBoxRefresh();
+                    break;
+                case SocialModalTab.QuartersRelay:
+                    RequestHomeRefresh();
+                    OnCommandRequested?.Invoke("+stations");
+                    RequestRelayRefresh();
                     break;
             }
         }
@@ -1113,6 +1310,8 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(plain)) return;
             if (_squadState.IngestOutput(plain))
                 RefreshSquadAndLogUi();
+            if (_quartersRelay.IngestOutput(plain))
+                RefreshQuartersAndRelayUi();
             if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
             if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
 
@@ -1345,6 +1544,113 @@ namespace TacSim.UI
             RefreshMailUi();
             RefreshChannelsUi();
             RefreshSquadAndLogUi();
+            RefreshQuartersAndRelayUi();
+        }
+
+        private void RefreshQuartersAndRelayUi()
+        {
+            var snap = _quartersRelay.Snapshot;
+
+            if (_homeSummaryText != null)
+            {
+                if (snap.Tenancies.Count == 0)
+                {
+                    _homeSummaryText.text = !string.IsNullOrEmpty(snap.HomeNotice)
+                        ? MushProtocol.EscapeUnityRichText(snap.HomeNotice)
+                        : "Click REFRESH to inspect your residence tenancy and guest list.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(256);
+                    for (int i = 0; i < snap.Tenancies.Count; i++)
+                    {
+                        var t = snap.Tenancies[i];
+                        if (t.IsGuestOnly)
+                        {
+                            sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(t.PropertyName)}</b> <color=#88CCEE>[GUEST]</color>");
+                        }
+                        else
+                        {
+                            sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(t.PropertyName)}</b> <color=#66EEAA>[#{t.TenancyId} · {MushProtocol.EscapeUnityRichText(t.Status.ToUpperInvariant())}]</color>");
+                            if (t.Tenants.Count > 0)
+                                sb.AppendLine($"   Tenants: {MushProtocol.EscapeUnityRichText(string.Join(", ", t.Tenants))}");
+                            sb.AppendLine($"   Guests: {(t.Guests.Count > 0 ? MushProtocol.EscapeUnityRichText(string.Join(", ", t.Guests)) : "none")}");
+                            if (!string.IsNullOrEmpty(t.PendingNotice))
+                                sb.AppendLine($"   <color=#FFCC66>Notice: {MushProtocol.EscapeUnityRichText(t.PendingNotice)}</color>");
+                        }
+                    }
+                    _homeSummaryText.text = sb.ToString().TrimEnd();
+                }
+            }
+            if (_homeLeaveBtn != null)
+            {
+                _homeLeaveBtn.interactable = !string.IsNullOrEmpty(PrimaryOwnedTenancyId());
+                if (_homeLeaveBtnLabel != null && !_armedHomeLeave)
+                    _homeLeaveBtnLabel.text = "MOVE OUT";
+            }
+
+            int shownBil = Mathf.Min(snap.Billets.Count, _billetPool.Count);
+            for (int i = 0; i < shownBil; i++)
+            {
+                var b = snap.Billets[i];
+                var slot = _billetPool[i];
+                slot.BoundUnit = b.UnitName;
+                slot.BoundStation = b.StationId;
+                slot.BoundFocused = b.IsFocused;
+                slot.BoundProxy = b.IsProxySeat;
+                string focTag = b.IsFocused ? " <color=#55FF99><b>[FOCUSED]</b></color>" : string.Empty;
+                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(b.UnitName)}</b> · {MushProtocol.EscapeUnityRichText(b.StationId)} <color=#8EB0CA>({MushProtocol.EscapeUnityRichText(b.Role)})</color>{focTag}";
+                if (slot.ActionBtnLabel != null)
+                    slot.ActionBtnLabel.text = b.IsFocused ? (b.IsProxySeat ? "LEAVE SEAT" : "RELEASE") : "FOCUS";
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownBil; i < _billetPool.Count; i++)
+                if (_billetPool[i].Root.activeSelf) _billetPool[i].Root.SetActive(false);
+            if (_billetsEmptyText != null)
+            {
+                _billetsEmptyText.text = !string.IsNullOrEmpty(snap.BilletsNotice)
+                    ? snap.BilletsNotice
+                    : "No active control billets held.";
+                _billetsEmptyText.gameObject.SetActive(shownBil == 0);
+            }
+
+            if (_relayBoardText != null)
+            {
+                if (string.IsNullOrEmpty(snap.RelayBoardHeader) && snap.RelayLinks.Count == 0 && snap.RelayReceipts.Count == 0)
+                {
+                    _relayBoardText.text = !string.IsNullOrEmpty(snap.RelayNotice)
+                        ? MushProtocol.EscapeUnityRichText(snap.RelayNotice)
+                        : "Click REFRESH to pull live Corridor Relay tariffs, link status, and arrived receipts.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(384);
+                    if (!string.IsNullOrEmpty(snap.RelayTariffLine))
+                        sb.AppendLine($"<color=#FFEE88>{MushProtocol.EscapeUnityRichText(snap.RelayTariffLine)}</color>");
+                    else if (!string.IsNullOrEmpty(snap.RelayBoardHeader))
+                        sb.AppendLine(MushProtocol.EscapeUnityRichText(snap.RelayBoardHeader));
+                    int lim = Math.Min(snap.RelayLinks.Count, MaxRelayLinkRows);
+                    for (int i = 0; i < lim; i++)
+                    {
+                        var l = snap.RelayLinks[i];
+                        string svcCol = string.Equals(l.ServiceState, "Served", StringComparison.OrdinalIgnoreCase)
+                            ? "#66EEAA"
+                            : (string.Equals(l.ServiceState, "Throttled", StringComparison.OrdinalIgnoreCase) ? "#FFCC66" : "#FF6E7A");
+                        sb.AppendLine($"• <color={svcCol}><b>[{MushProtocol.EscapeUnityRichText(l.ServiceState.ToUpperInvariant())}]</b></color> {MushProtocol.EscapeUnityRichText(l.ScheduleDetail)}  <color=#88BBCC>(class: {MushProtocol.EscapeUnityRichText(l.UserClass)})</color>");
+                    }
+                    if (snap.RelayReceipts.Count > 0)
+                    {
+                        sb.AppendLine("<color=#66EEFF><b>ARRIVED RECEIPTS:</b></color>");
+                        int rlim = Math.Min(snap.RelayReceipts.Count, 3);
+                        for (int i = 0; i < rlim; i++)
+                        {
+                            var r = snap.RelayReceipts[i];
+                            sb.AppendLine($"  {MushProtocol.EscapeUnityRichText(r.Pair)} {MushProtocol.EscapeUnityRichText(r.Kind)} [{MushProtocol.EscapeUnityRichText(r.TrafficClass)}] ({r.Units}u) — {MushProtocol.EscapeUnityRichText(r.Timing)}");
+                        }
+                    }
+                    _relayBoardText.text = sb.ToString().TrimEnd();
+                }
+            }
         }
 
         private void RefreshSquadAndLogUi()

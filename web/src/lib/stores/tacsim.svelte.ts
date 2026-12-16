@@ -104,6 +104,13 @@ import {
   prepareFreshBlackBox,
   type SquadAndLogState,
 } from "../tacsim/squadAndLog";
+import {
+  emptyQuartersAndRelayState,
+  foldQuartersAndRelayOutput,
+  prepareFreshHome,
+  prepareFreshRelayReceipts,
+  type QuartersAndRelayState,
+} from "../tacsim/quartersAndRelay";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -215,6 +222,8 @@ export class TacsimPortStore {
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave P: Structured Party/Squadron, Law Receipts, Hull Black Box, and Character Notes state. */
   squadAndLog = $state<SquadAndLogState>(emptySquadAndLogState());
+  /** Wave Q: Structured Quarters/Guests (+home), Control Billets (+stations), and Relay Board (+relay). */
+  quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -429,6 +438,7 @@ export class TacsimPortStore {
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
     this.squadAndLog = emptySquadAndLogState();
+    this.quartersAndRelay = emptyQuartersAndRelayState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -656,6 +666,8 @@ export class TacsimPortStore {
     if (nextWorld !== null) this.worldAffairs = nextWorld;
     const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
     if (nextSquad !== null) this.squadAndLog = nextSquad;
+    const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
+    if (nextQuarters !== null) this.quartersAndRelay = nextQuarters;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1038,6 +1050,23 @@ export class TacsimPortStore {
       this.refreshWorldAffairs("all");
     } else if (kind === "squad") {
       this.refreshSquadAndLog("all");
+      this.refreshQuartersAndRelay("all");
+    }
+  }
+
+  refreshQuartersAndRelay(scope: "all" | "quarters" | "billets" | "relay"): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    if (scope === "all" || scope === "quarters") {
+      this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
+      query("+home");
+    }
+    if (scope === "all" || scope === "billets") {
+      query("+stations");
+    }
+    if (scope === "all" || scope === "relay") {
+      this.quartersAndRelay = prepareFreshRelayReceipts(this.quartersAndRelay);
+      query("+relay");
+      query("+relay/receipts");
     }
   }
 

@@ -302,6 +302,10 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+chronicle/archive",
   "+hull/box",
   "+notes",
+  "+stations",
+  "+relay/outbox",
+  "+relay/purchases",
+  "+relay/receipts",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
@@ -311,6 +315,10 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+passage",
   "+party",
   "+law",
+  "+home",
+  "+guest",
+  "+focus",
+  "+relay",
 ]);
 
 /**
