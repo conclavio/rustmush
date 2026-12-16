@@ -88,7 +88,7 @@ namespace TacSim.UI
                 "<b>[Ctrl+K]</b> Quick Command & Fast-Travel Palette\n" +
                 "<b>[C]</b> Pilot/Ship Sheet   <b>[M]</b> Solar Orrery   <b>[G]</b> Ground Survey\n" +
                 "<b>[N]</b> 3D Wayfinder Directory & Room Roster\n" +
-                "<b>[O]</b> Social, Online WHO, IC Mail & Channels\n" +
+                "<b>[O]</b> Social, Mail, Channels, Party/Squad & Log\n" +
                 "<b>[J]</b> Mission/Passage/Survey/Claims Journal   <b>[L]</b> World Affairs, Scenes & Intel\n" +
                 "<b>[+ / / / @ / Enter]</b> Focus Command Bar   <b>[F12]</b> Report Bug (+Screenshot)\n" +
                 "<b>[F9]</b> Cinematic HUD  <b>[F10]</b> Minds  <b>[F11]</b> Fullscreen");

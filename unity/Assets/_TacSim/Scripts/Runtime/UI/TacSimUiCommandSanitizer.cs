@@ -74,11 +74,15 @@ namespace TacSim.UI
                 case "+operation":
                 case "+chronicle":
                 case "+chronicle/archive":
+                case "+hull/box":
+                case "+notes":
                     return true;
                 case "+haul":
                 case "+escort":
                 case "+survey":
                 case "+passage":
+                case "+party":
+                case "+law":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;

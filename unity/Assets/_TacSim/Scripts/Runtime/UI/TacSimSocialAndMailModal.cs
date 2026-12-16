@@ -12,7 +12,9 @@ namespace TacSim.UI
     {
         OnlineWho = 0,
         Mail = 1,
-        Channels = 2
+        Channels = 2,
+        PartySquad = 3,
+        LogAndLaw = 4
     }
 
     public sealed class MailFolderSummary
@@ -65,14 +67,54 @@ namespace TacSim.UI
         private const int MaxWhoRows = 14;
         private const int MaxMailRows = 10;
         private const int MaxChannelRows = 10;
+        private const int MaxPartyRows = 3;
+        private const int MaxInviteRows = 2;
+        private const int MaxLawRows = 4;
+        private const int MaxNoteRows = 4;
 
         private sealed class PooledWhoRow
         {
             public GameObject Root;
             public Text Label;
+            public Button InviteBtn;
             public Button PageBtn;
             public Button MailBtn;
             public string BoundName;
+        }
+
+        private sealed class PooledPartyCard
+        {
+            public GameObject Root;
+            public Image Bg;
+            public Text Label;
+            public Button LeaveBtn;
+            public Button DisbandBtn;
+            public string BoundPartyId;
+        }
+
+        private sealed class PooledInviteCard
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button AcceptBtn;
+            public Button DeclineBtn;
+            public string BoundPartyId;
+        }
+
+        private sealed class PooledLawRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button PreviewBtn;
+            public string BoundQuoteId;
+        }
+
+        private sealed class PooledNoteRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button DeleteBtn;
+            public string BoundCategory;
         }
 
         private sealed class PooledMailRow
@@ -102,7 +144,7 @@ namespace TacSim.UI
         private GameObject _modalRoot;
         private Text _headerText;
         private readonly List<Image> _tabImages = new List<Image>();
-        private readonly GameObject[] _tabBodies = new GameObject[3];
+        private readonly GameObject[] _tabBodies = new GameObject[5];
 
         // Tab 0: WHO
         private Text _whoSummaryText;
@@ -133,6 +175,27 @@ namespace TacSim.UI
         private readonly List<ComsysChannelInfo> _channels = new List<ComsysChannelInfo>();
         private string _selectedChannelName = string.Empty;
 
+        // Tab 3 & 4: Wave P Party/Squad, Black Box, Law Receipts & Captain's Notes
+        private readonly TacSimSquadAndLogState _squadState = new TacSimSquadAndLogState();
+        private string _activeHullId = string.Empty;
+        private InputField _partyCreateInput;
+        private InputField _partyInviteInput;
+        private InputField _partyRoleWhoInput;
+        private InputField _partyRoleLabelInput;
+        private Text _partyEmptyText;
+        private readonly List<PooledInviteCard> _invitePool = new List<PooledInviteCard>(MaxInviteRows);
+        private readonly List<PooledPartyCard> _partyPool = new List<PooledPartyCard>(MaxPartyRows);
+
+        private Text _blackBoxText;
+        private Text _lawEmptyText;
+        private GameObject _lawPreviewBanner;
+        private Text _lawPreviewText;
+        private readonly List<PooledLawRow> _lawPool = new List<PooledLawRow>(MaxLawRows);
+        private InputField _noteCatInput;
+        private InputField _noteBodyInput;
+        private Text _notesEmptyText;
+        private readonly List<PooledNoteRow> _notePool = new List<PooledNoteRow>(MaxNoteRows);
+
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
         public int UnreadMailCount { get; private set; }
@@ -141,6 +204,106 @@ namespace TacSim.UI
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
         public string SelectedChannelName => _selectedChannelName;
+        public SquadAndLogSnapshot SquadState => _squadState.Snapshot;
+        public string BlackBoxSnapshot => _blackBoxText != null ? _blackBoxText.text : string.Empty;
+        public bool IsLawPreviewVisible => _lawPreviewBanner != null && _lawPreviewBanner.activeSelf;
+
+        public int VisiblePartyCardCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _partyPool.Count; i++)
+                    if (_partyPool[i].Root != null && _partyPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+
+        public int VisibleInviteCardCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _invitePool.Count; i++)
+                    if (_invitePool[i].Root != null && _invitePool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+
+        public int VisibleLawReceiptCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _lawPool.Count; i++)
+                    if (_lawPool[i].Root != null && _lawPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+
+        public int VisibleNoteRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _notePool.Count; i++)
+                    if (_notePool[i].Root != null && _notePool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+
+        public bool ClickWhoInviteForTests(int index)
+        {
+            if (index < 0 || index >= _whoPool.Count || _whoPool[index].Root == null || !_whoPool[index].Root.activeSelf)
+                return false;
+            string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(_whoPool[index].BoundName);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool ClickInviteAcceptForTests(int index)
+        {
+            if (index < 0 || index >= _invitePool.Count || _invitePool[index].Root == null || !_invitePool[index].Root.activeSelf)
+                return false;
+            string cmd = TacSimSquadAndLogState.BuildPartyAcceptCommand(_invitePool[index].BoundPartyId);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool ClickLawPreviewForTests(int index)
+        {
+            if (index < 0 || index >= _lawPool.Count || _lawPool[index].Root == null || !_lawPool[index].Root.activeSelf)
+                return false;
+            string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_lawPool[index].BoundQuoteId, confirm: false);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool ClickLawConfirmForTests()
+        {
+            string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_squadState.Snapshot.PendingReportPreviewQuote, confirm: true);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool ClickNoteDeleteForTests(int index)
+        {
+            if (index < 0 || index >= _notePool.Count || _notePool[index].Root == null || !_notePool[index].Root.activeSelf)
+                return false;
+            string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", _notePool[index].BoundCategory);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public void SetActiveHullId(string hullId)
+        {
+            _activeHullId = hullId ?? string.Empty;
+        }
 
         public bool IsAnyInputFocused
         {
@@ -152,7 +315,13 @@ namespace TacSim.UI
                        (_mailBodyInput != null && _mailBodyInput.isFocused) ||
                        (_chanSpeakInput != null && _chanSpeakInput.isFocused) ||
                        (_chanJoinAliasInput != null && _chanJoinAliasInput.isFocused) ||
-                       (_chanJoinNameInput != null && _chanJoinNameInput.isFocused);
+                       (_chanJoinNameInput != null && _chanJoinNameInput.isFocused) ||
+                       (_partyCreateInput != null && _partyCreateInput.isFocused) ||
+                       (_partyInviteInput != null && _partyInviteInput.isFocused) ||
+                       (_partyRoleWhoInput != null && _partyRoleWhoInput.isFocused) ||
+                       (_partyRoleLabelInput != null && _partyRoleLabelInput.isFocused) ||
+                       (_noteCatInput != null && _noteCatInput.isFocused) ||
+                       (_noteBodyInput != null && _noteBodyInput.isFocused);
             }
         }
 
@@ -199,6 +368,10 @@ namespace TacSim.UI
             _whoPool.Clear();
             _mailPool.Clear();
             _chanPool.Clear();
+            _invitePool.Clear();
+            _partyPool.Clear();
+            _lawPool.Clear();
+            _notePool.Clear();
 
             _modalRoot = CreatePanel(
                 parent,
@@ -211,8 +384,8 @@ namespace TacSim.UI
 
             CreatePanel(_modalRoot.transform, "TopAccent", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -3f), Vector2.zero, new Color(0.32f, 0.92f, 0.78f, 0.95f));
 
-            _headerText = CreateText(_modalRoot.transform, "SOCIAL, IC MAIL & COMSYS CHANNELS [O]", 18, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.94f, 0.88f));
-            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.75f, 1f), new Vector2(18f, -42f), new Vector2(0f, -8f));
+            _headerText = CreateText(_modalRoot.transform, "SOCIAL, MAIL, CHANNELS, SQUAD & CAPTAIN'S LOG [O]", 17, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.94f, 0.88f));
+            SetRect(_headerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.80f, 1f), new Vector2(18f, -42f), new Vector2(0f, -8f));
 
             var closeBtn = CreateButton(_modalRoot.transform, "CLOSE [ESC]", new Color(0.46f, 0.16f, 0.18f), () => SetOpen(false));
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -40f), new Vector2(-14f, -10f));
@@ -225,7 +398,7 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            string[] labels = { "ONLINE PILOTS (WHO)", "IC MAIL (@mail)", "CHANNELS (comsys)" };
+            string[] labels = { "ONLINE PILOTS", "IC MAIL", "CHANNELS", "PARTY / SQUAD", "LOG & LAW" };
             for (int i = 0; i < labels.Length; i++)
             {
                 var tab = (SocialModalTab)i;
@@ -236,6 +409,8 @@ namespace TacSim.UI
             BuildWhoTab(_modalRoot.transform);
             BuildMailTab(_modalRoot.transform);
             BuildChannelsTab(_modalRoot.transform);
+            BuildPartySquadTab(_modalRoot.transform);
+            BuildLogAndLawTab(_modalRoot.transform);
 
             SelectTab(SocialModalTab.OnlineWho, autoRefresh: false);
             _modalRoot.SetActive(false);
@@ -267,9 +442,16 @@ namespace TacSim.UI
                 rowGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 29f);
                 var lbl = CreateText(rowGo.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
                 lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-152f, 0f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 0f), new Vector2(-222f, 0f));
 
                 var row = new PooledWhoRow { Root = rowGo, Label = lbl };
+                row.InviteBtn = CreateButton(rowGo.transform, "INVITE", new Color(0.16f, 0.44f, 0.38f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(row.BoundName);
+                    if (!string.IsNullOrEmpty(cmd)) OnCommandRequested?.Invoke(cmd);
+                });
+                SetRect(row.InviteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-214f, 3f), new Vector2(-148f, -3f));
+
                 row.PageBtn = CreateButton(rowGo.transform, "PAGE", new Color(0.16f, 0.42f, 0.50f), () =>
                 {
                     if (string.IsNullOrEmpty(row.BoundName)) return;
@@ -471,6 +653,304 @@ namespace TacSim.UI
             SetRect(sendChanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-82f, 8f), new Vector2(-8f, 38f));
         }
 
+        private void BuildPartySquadTab(Transform parent)
+        {
+            var body = CreatePanel(parent, "TabPartySquad", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
+            _tabBodies[3] = body;
+
+            // Top bar: Form Party + Refresh
+            _partyCreateInput = CreateInputField(body.transform, "New party / convoy name (e.g. Stickney Escort)...", new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(10f, -38f), new Vector2(-4f, -8f));
+            var createBtn = CreateButton(body.transform, "FORM PARTY", new Color(0.14f, 0.48f, 0.38f), SubmitCreateParty);
+            SetRect(createBtn.GetComponent<RectTransform>(), new Vector2(0.69f, 1f), new Vector2(0.84f, 1f), new Vector2(2f, -38f), new Vector2(-2f, -8f));
+            var refBtn = CreateButton(body.transform, "REFRESH", new Color(0.14f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+party"));
+            SetRect(refBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 1f), new Vector2(1f, 1f), new Vector2(2f, -38f), new Vector2(-10f, -8f));
+
+            // Middle: Pending Invitations + Active Parties
+            var listPane = CreatePanel(body.transform, "PartyListPane", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 86f), new Vector2(-10f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
+            var vlg = listPane.AddComponent<VerticalLayoutGroup>();
+            vlg.spacing = 6f;
+            vlg.padding = new RectOffset(8, 8, 8, 8);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxInviteRows; i++)
+            {
+                var card = new PooledInviteCard();
+                var go = CreatePanel(listPane.transform, "InviteCard_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.22f, 0.26f, 0.95f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 40f);
+                var lbl = CreateText(go.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-168f, -2f));
+                card.AcceptBtn = CreateButton(go.transform, "ACCEPT", new Color(0.14f, 0.50f, 0.38f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildPartyAcceptCommand(card.BoundPartyId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        OnCommandRequested?.Invoke("+party");
+                    }
+                });
+                SetRect(card.AcceptBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 5f), new Vector2(-84f, -5f));
+                card.DeclineBtn = CreateButton(go.transform, "DECLINE", new Color(0.48f, 0.18f, 0.20f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildPartyDeclineCommand(card.BoundPartyId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        OnCommandRequested?.Invoke("+party");
+                    }
+                });
+                SetRect(card.DeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 5f), new Vector2(-6f, -5f));
+                card.Root = go;
+                card.Label = lbl;
+                go.SetActive(false);
+                _invitePool.Add(card);
+            }
+
+            for (int i = 0; i < MaxPartyRows; i++)
+            {
+                var card = new PooledPartyCard();
+                var go = CreatePanel(listPane.transform, "PartyCard_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.95f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 64f);
+                var lbl = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 4f), new Vector2(-168f, -4f));
+                card.LeaveBtn = CreateButton(go.transform, "LEAVE", new Color(0.36f, 0.28f, 0.14f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildPartyLeaveCommand(card.BoundPartyId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        OnCommandRequested?.Invoke("+party");
+                    }
+                });
+                SetRect(card.LeaveBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 14f), new Vector2(-86f, -14f));
+                card.DisbandBtn = CreateButton(go.transform, "DISBAND", new Color(0.50f, 0.18f, 0.20f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildPartyDisbandCommand(card.BoundPartyId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        OnCommandRequested?.Invoke("+party");
+                    }
+                });
+                SetRect(card.DisbandBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 14f), new Vector2(-6f, -14f));
+                card.Root = go;
+                card.Bg = go.GetComponent<Image>();
+                card.Label = lbl;
+                go.SetActive(false);
+                _partyPool.Add(card);
+            }
+
+            _partyEmptyText = CreateText(listPane.transform, "You are not currently in a party. Form a squadron above or accept an invitation.", 12, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.65f, 0.78f, 0.88f));
+            _partyEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 34f);
+
+            // Bottom bar: Invite Pilot & Assign Role
+            var ctrlBar = CreatePanel(body.transform, "PartyControlBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-10f, 80f), new Color(0.05f, 0.10f, 0.16f, 0.94f));
+            _partyInviteInput = CreateInputField(ctrlBar.transform, "Pilot name to invite or kick...", new Vector2(0f, 0.52f), new Vector2(0.56f, 1f), new Vector2(8f, 3f), new Vector2(-4f, -4f));
+            var invBtn = CreateButton(ctrlBar.transform, "INVITE", new Color(0.14f, 0.48f, 0.38f), SubmitInvitePilot);
+            SetRect(invBtn.GetComponent<RectTransform>(), new Vector2(0.57f, 0.52f), new Vector2(0.71f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
+            var uninvBtn = CreateButton(ctrlBar.transform, "UNINVITE", new Color(0.32f, 0.28f, 0.40f), SubmitUninvitePilot);
+            SetRect(uninvBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 0.52f), new Vector2(0.86f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
+            var kickBtn = CreateButton(ctrlBar.transform, "KICK", new Color(0.48f, 0.18f, 0.20f), SubmitKickPilot);
+            SetRect(kickBtn.GetComponent<RectTransform>(), new Vector2(0.87f, 0.52f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-8f, -4f));
+
+            _partyRoleWhoInput = CreateInputField(ctrlBar.transform, "Member name...", new Vector2(0f, 0f), new Vector2(0.38f, 0.48f), new Vector2(8f, 4f), new Vector2(-4f, -3f));
+            _partyRoleLabelInput = CreateInputField(ctrlBar.transform, "Role label (blank clears)...", new Vector2(0.39f, 0f), new Vector2(0.78f, 0.48f), new Vector2(2f, 4f), new Vector2(-4f, -3f));
+            var roleBtn = CreateButton(ctrlBar.transform, "SET ROLE", new Color(0.16f, 0.38f, 0.50f), SubmitAssignRole);
+            SetRect(roleBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0.48f), new Vector2(2f, 4f), new Vector2(-8f, -3f));
+        }
+
+        private void BuildLogAndLawTab(Transform parent)
+        {
+            var body = CreatePanel(parent, "TabLogAndLaw", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
+            _tabBodies[4] = body;
+
+            // Top-left: Hull Black Box Flight Recorder
+            var boxPane = CreatePanel(body.transform, "BlackBoxPane", new Vector2(0f, 0.48f), new Vector2(0.50f, 1f), new Vector2(8f, 4f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var boxTitle = CreateText(boxPane.transform, "HULL BLACK BOX FLIGHT RECORDER", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.90f, 0.96f));
+            SetRect(boxTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(8f, -26f), new Vector2(-4f, -4f));
+            var boxBtn = CreateButton(boxPane.transform, "READ BOX", new Color(0.14f, 0.44f, 0.48f), RequestBlackBoxRefresh);
+            SetRect(boxBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-6f, -4f));
+            _blackBoxText = CreateText(boxPane.transform, "Click READ BOX to inspect your active hull's sealed flight recorder.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
+            _blackBoxText.supportRichText = true;
+            _blackBoxText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_blackBoxText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -30f));
+
+            // Top-right: Customs & Law Receipts
+            var lawPane = CreatePanel(body.transform, "LawPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var lawTitle = CreateText(lawPane.transform, "CUSTOMS & RESTRICTED-GOODS RECEIPTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.78f, 0.44f));
+            SetRect(lawTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(8f, -26f), new Vector2(-4f, -4f));
+            var lawRefBtn = CreateButton(lawPane.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+law"));
+            SetRect(lawRefBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-6f, -4f));
+
+            var lawList = CreatePanel(lawPane.transform, "LawList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 42f), new Vector2(-6f, -30f), Color.clear);
+            var lvlg = lawList.AddComponent<VerticalLayoutGroup>();
+            lvlg.spacing = 4f; lvlg.childControlWidth = true; lvlg.childControlHeight = false; lvlg.childForceExpandWidth = true; lvlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxLawRows; i++)
+            {
+                var row = new PooledLawRow();
+                var go = CreatePanel(lawList.transform, "LawRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.14f, 0.22f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 28f);
+                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-92f, -2f));
+                row.PreviewBtn = CreateButton(go.transform, "PREVIEW", new Color(0.50f, 0.34f, 0.14f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildLawReportCommand(row.BoundQuoteId, confirm: false);
+                    if (!string.IsNullOrEmpty(cmd)) OnCommandRequested?.Invoke(cmd);
+                });
+                SetRect(row.PreviewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-4f, -3f));
+                row.Root = go;
+                row.Label = lbl;
+                go.SetActive(false);
+                _lawPool.Add(row);
+            }
+            _lawEmptyText = CreateText(lawList.transform, "No restricted-goods private sale receipts held.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _lawEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            _lawPreviewBanner = CreatePanel(lawPane.transform, "LawPreviewBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 4f), new Vector2(-6f, 38f), new Color(0.36f, 0.12f, 0.16f, 0.96f));
+            _lawPreviewText = CreateText(_lawPreviewBanner.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 0.90f, 0.90f));
+            SetRect(_lawPreviewText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-114f, -2f));
+            var confirmLawBtn = CreateButton(_lawPreviewBanner.transform, "FILE REPORT", new Color(0.62f, 0.20f, 0.24f), () =>
+            {
+                string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_squadState.Snapshot.PendingReportPreviewQuote, confirm: true);
+                if (!string.IsNullOrEmpty(cmd))
+                {
+                    OnCommandRequested?.Invoke(cmd);
+                    OnCommandRequested?.Invoke("+law");
+                }
+            });
+            SetRect(confirmLawBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-4f, -4f));
+            _lawPreviewBanner.SetActive(false);
+
+            // Bottom: Captain's Character Notes
+            var notesPane = CreatePanel(body.transform, "NotesPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var notesTitle = CreateText(notesPane.transform, "CAPTAIN'S CHARACTER NOTES", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.82f));
+            SetRect(notesTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.80f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var notesRefBtn = CreateButton(notesPane.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+notes"));
+            SetRect(notesRefBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            var notesList = CreatePanel(notesPane.transform, "NotesList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 40f), new Vector2(-6f, -28f), Color.clear);
+            var nvlg = notesList.AddComponent<VerticalLayoutGroup>();
+            nvlg.spacing = 4f; nvlg.childControlWidth = true; nvlg.childControlHeight = false; nvlg.childForceExpandWidth = true; nvlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxNoteRows; i++)
+            {
+                var row = new PooledNoteRow();
+                var go = CreatePanel(notesList.transform, "NoteRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.12f, 0.20f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 28f);
+                var lbl = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-78f, -2f));
+                row.DeleteBtn = CreateButton(go.transform, "DELETE", new Color(0.48f, 0.18f, 0.20f), () =>
+                {
+                    string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", row.BoundCategory);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        OnCommandRequested?.Invoke("+notes");
+                    }
+                });
+                SetRect(row.DeleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 3f), new Vector2(-4f, -3f));
+                row.Root = go;
+                row.Label = lbl;
+                go.SetActive(false);
+                _notePool.Add(row);
+            }
+            _notesEmptyText = CreateText(notesList.transform, "No character notes recorded yet. Add one below.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _notesEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            _noteCatInput = CreateInputField(notesPane.transform, "Category (e.g. route)", new Vector2(0f, 0f), new Vector2(0.24f, 0f), new Vector2(8f, 6f), new Vector2(-4f, 34f));
+            _noteBodyInput = CreateInputField(notesPane.transform, "Write a personal operational note...", new Vector2(0.25f, 0f), new Vector2(0.84f, 0f), new Vector2(2f, 6f), new Vector2(-4f, 34f));
+            var saveNoteBtn = CreateButton(notesPane.transform, "SAVE NOTE", new Color(0.14f, 0.48f, 0.38f), SubmitSaveNote);
+            SetRect(saveNoteBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+        }
+
+        private void RequestBlackBoxRefresh()
+        {
+            string cmd = TacSimSquadAndLogState.BuildBlackBoxCommand(_activeHullId, 24);
+            if (string.IsNullOrEmpty(cmd))
+            {
+                if (_blackBoxText != null)
+                    _blackBoxText.text = "No active titled or leased hull detected yet.";
+                return;
+            }
+            _squadState.PrepareFreshBlackBoxQuery();
+            OnCommandRequested?.Invoke(cmd);
+        }
+
+        private void SubmitCreateParty()
+        {
+            if (_partyCreateInput == null) return;
+            string cmd = TacSimSquadAndLogState.BuildPartyCreateCommand(_partyCreateInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _partyCreateInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+party");
+        }
+
+        private void SubmitInvitePilot()
+        {
+            if (_partyInviteInput == null) return;
+            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(_partyInviteInput.text, pid);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _partyInviteInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+party");
+        }
+
+        private void SubmitUninvitePilot()
+        {
+            if (_partyInviteInput == null) return;
+            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string cmd = TacSimSquadAndLogState.BuildPartyUninviteCommand(_partyInviteInput.text, pid);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _partyInviteInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+party");
+        }
+
+        private void SubmitKickPilot()
+        {
+            if (_partyInviteInput == null) return;
+            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string cmd = TacSimSquadAndLogState.BuildPartyKickCommand(_partyInviteInput.text, pid);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _partyInviteInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+party");
+        }
+
+        private void SubmitAssignRole()
+        {
+            if (_partyRoleWhoInput == null) return;
+            string pid = _squadState.Snapshot.Parties.Count > 0 ? _squadState.Snapshot.Parties[0].Id : null;
+            string role = _partyRoleLabelInput != null ? _partyRoleLabelInput.text : string.Empty;
+            string cmd = TacSimSquadAndLogState.BuildPartyRoleCommand(_partyRoleWhoInput.text, role, pid);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _partyRoleWhoInput.text = string.Empty;
+            if (_partyRoleLabelInput != null) _partyRoleLabelInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+party");
+        }
+
+        private void SubmitSaveNote()
+        {
+            if (_noteCatInput == null || _noteBodyInput == null) return;
+            string cmd = TacSimSquadAndLogState.BuildNoteWriteCommand("me", _noteCatInput.text, _noteBodyInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _noteCatInput.text = string.Empty;
+            _noteBodyInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+notes");
+        }
+
         public void SetOpen(bool open, SocialModalTab? tabOverride = null)
         {
             if (_modalRoot == null) return;
@@ -507,6 +987,8 @@ namespace TacSim.UI
             _activeMailFolder = "inbox";
             _selectedChannelName = string.Empty;
             _mailQuotaLabel = string.Empty;
+            _activeHullId = string.Empty;
+            _squadState.Reset();
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -538,6 +1020,13 @@ namespace TacSim.UI
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
+                case SocialModalTab.PartySquad: OnCommandRequested?.Invoke("+party"); break;
+                case SocialModalTab.LogAndLaw:
+                    OnCommandRequested?.Invoke("+law");
+                    OnCommandRequested?.Invoke("+notes");
+                    if (!string.IsNullOrEmpty(_activeHullId))
+                        RequestBlackBoxRefresh();
+                    break;
             }
         }
 
@@ -622,6 +1111,8 @@ namespace TacSim.UI
         public void IngestMailReadOutput(string plain, string rich)
         {
             if (string.IsNullOrWhiteSpace(plain)) return;
+            if (_squadState.IngestOutput(plain))
+                RefreshSquadAndLogUi();
             if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
             if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
 
@@ -853,6 +1344,146 @@ namespace TacSim.UI
             RefreshWhoUi();
             RefreshMailUi();
             RefreshChannelsUi();
+            RefreshSquadAndLogUi();
+        }
+
+        private void RefreshSquadAndLogUi()
+        {
+            var snap = _squadState.Snapshot;
+
+            // 1. Invitations
+            int shownInv = Mathf.Min(snap.Invitations.Count, _invitePool.Count);
+            for (int i = 0; i < shownInv; i++)
+            {
+                var inv = snap.Invitations[i];
+                var slot = _invitePool[i];
+                slot.BoundPartyId = inv.PartyId;
+                slot.Label.text = $"<color=#66FFCC><b>INVITE #{MushProtocol.EscapeUnityRichText(inv.PartyId)}</b></color> <b>{MushProtocol.EscapeUnityRichText(inv.PartyName)}</b>  — from {MushProtocol.EscapeUnityRichText(inv.FromLeader)}";
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownInv; i < _invitePool.Count; i++)
+                if (_invitePool[i].Root.activeSelf) _invitePool[i].Root.SetActive(false);
+
+            // 2. Active Parties
+            int shownParties = Mathf.Min(snap.Parties.Count, _partyPool.Count);
+            for (int i = 0; i < shownParties; i++)
+            {
+                var p = snap.Parties[i];
+                var slot = _partyPool[i];
+                slot.BoundPartyId = p.Id;
+                var membersSb = new StringBuilder(128);
+                for (int m = 0; m < p.Members.Count; m++)
+                {
+                    if (m > 0) membersSb.Append(", ");
+                    membersSb.Append(MushProtocol.EscapeUnityRichText(p.Members[m].Name));
+                    if (!string.IsNullOrEmpty(p.Members[m].Role))
+                        membersSb.Append($" <color=#66EECC>[{MushProtocol.EscapeUnityRichText(p.Members[m].Role)}]</color>");
+                }
+                string invPart = p.Invited.Count > 0
+                    ? $"\n<color=#FFCC66>Invited:</color> {MushProtocol.EscapeUnityRichText(string.Join(", ", p.Invited))}"
+                    : string.Empty;
+                string statusCol = p.IsLocked ? "#FFBB55" : "#66EEAA";
+                slot.Label.text =
+                    $"<b>#{MushProtocol.EscapeUnityRichText(p.Id)} {MushProtocol.EscapeUnityRichText(p.Name)}</b>  <color={statusCol}>[{MushProtocol.EscapeUnityRichText(p.Status.ToUpperInvariant())}]</color> · Lead: <b>{MushProtocol.EscapeUnityRichText(p.Leader)}</b>\n" +
+                    $"Roster: {(membersSb.Length > 0 ? membersSb.ToString() : "(nobody)")}{invPart}";
+                slot.LeaveBtn.interactable = !p.IsLocked;
+                slot.DisbandBtn.interactable = !p.IsLocked;
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownParties; i < _partyPool.Count; i++)
+                if (_partyPool[i].Root.activeSelf) _partyPool[i].Root.SetActive(false);
+
+            if (_partyEmptyText != null)
+            {
+                _partyEmptyText.text = !string.IsNullOrEmpty(snap.PartyNotice)
+                    ? snap.PartyNotice
+                    : "You are not currently in a party. Form a squadron above or accept an invitation.";
+                _partyEmptyText.gameObject.SetActive(shownParties == 0 && shownInv == 0);
+            }
+
+            // 3. Hull Black Box
+            if (_blackBoxText != null)
+            {
+                if (snap.BlackBoxTrips.Count == 0)
+                {
+                    _blackBoxText.text = !string.IsNullOrEmpty(snap.BlackBoxNotice)
+                        ? MushProtocol.EscapeUnityRichText(snap.BlackBoxNotice)
+                        : "Click READ BOX to inspect your active hull's sealed flight recorder.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(384);
+                    int start = Math.Max(0, snap.BlackBoxTrips.Count - 7);
+                    for (int i = start; i < snap.BlackBoxTrips.Count; i++)
+                    {
+                        var t = snap.BlackBoxTrips[i];
+                        string dirTag = string.Equals(t.Direction, "out", StringComparison.Ordinal)
+                            ? "<color=#55E6FF><b>[OUT]</b></color>"
+                            : "<color=#66EEAA><b>[IN]</b></color>";
+                        sb.AppendLine($"{dirTag} <color=#99BBCC>{MushProtocol.EscapeUnityRichText(t.Timestamp)}</color> {MushProtocol.EscapeUnityRichText(t.Headline)}");
+                        if (!string.IsNullOrEmpty(t.SealDetail))
+                        {
+                            string sealCol = t.Ungoverned ? "#FF8877" : "#88BBD4";
+                            sb.AppendLine($"   <color={sealCol}>{MushProtocol.EscapeUnityRichText(t.SealDetail)}</color>");
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(snap.BlackBoxFooter))
+                        sb.Append($"<color=#99AABB><i>{MushProtocol.EscapeUnityRichText(snap.BlackBoxFooter)}</i></color>");
+                    _blackBoxText.text = sb.ToString().TrimEnd();
+                }
+            }
+
+            // 4. Law Receipts & Preview Confirmation
+            int shownLaw = Mathf.Min(snap.LawReceipts.Count, _lawPool.Count);
+            for (int i = 0; i < shownLaw; i++)
+            {
+                var r = snap.LawReceipts[i];
+                var slot = _lawPool[i];
+                slot.BoundQuoteId = r.QuoteId;
+                string repTag = r.Reported ? " <color=#77EEAA>[REPORTED]</color>" : string.Empty;
+                slot.Label.text = $"<b>#{MushProtocol.EscapeUnityRichText(r.QuoteId)}</b> {MushProtocol.EscapeUnityRichText(r.Side)} {MushProtocol.EscapeUnityRichText(r.Units)} {MushProtocol.EscapeUnityRichText(r.Good)} @ {MushProtocol.EscapeUnityRichText(r.Venue)}{repTag}";
+                slot.PreviewBtn.gameObject.SetActive(!r.Reported);
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownLaw; i < _lawPool.Count; i++)
+                if (_lawPool[i].Root.activeSelf) _lawPool[i].Root.SetActive(false);
+
+            if (_lawEmptyText != null)
+            {
+                _lawEmptyText.text = !string.IsNullOrEmpty(snap.LawNotice)
+                    ? snap.LawNotice
+                    : "No restricted-goods private sale receipts held.";
+                _lawEmptyText.gameObject.SetActive(shownLaw == 0);
+            }
+            if (_lawPreviewBanner != null)
+            {
+                bool showPrev = !string.IsNullOrEmpty(snap.PendingReportPreviewQuote);
+                _lawPreviewBanner.SetActive(showPrev);
+                if (showPrev && _lawPreviewText != null)
+                    _lawPreviewText.text = snap.PendingReportPreviewText;
+            }
+
+            // 5. Captain's Notes
+            int shownNotes = Mathf.Min(snap.Notes.Count, _notePool.Count);
+            for (int i = 0; i < shownNotes; i++)
+            {
+                var n = snap.Notes[i];
+                var slot = _notePool[i];
+                slot.BoundCategory = n.Category;
+                string statusTag = n.Approved ? "<color=#66EEAA>[APPROVED]</color>" : "<color=#FFCC66>[UNAPPROVED]</color>";
+                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(n.Category)}</b> {statusTag}  {MushProtocol.EscapeUnityRichText(n.Text)}";
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownNotes; i < _notePool.Count; i++)
+                if (_notePool[i].Root.activeSelf) _notePool[i].Root.SetActive(false);
+
+            if (_notesEmptyText != null)
+            {
+                _notesEmptyText.text = !string.IsNullOrEmpty(snap.NotesNotice)
+                    ? snap.NotesNotice
+                    : "No character notes recorded yet. Add one below.";
+                _notesEmptyText.gameObject.SetActive(shownNotes == 0);
+            }
         }
 
         private void RefreshWhoUi()

@@ -97,6 +97,13 @@ import {
   selectWorldFaction,
   type WorldAffairsState,
 } from "../tacsim/worldAffairs";
+import {
+  buildBlackBoxCommand,
+  emptySquadAndLogState,
+  foldSquadAndLogOutput,
+  prepareFreshBlackBox,
+  type SquadAndLogState,
+} from "../tacsim/squadAndLog";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -114,6 +121,7 @@ export type TacsimModalKind =
   | "detail"
   | "avatar"
   | "world"
+  | "squad"
   | null;
 
 export interface TacsimTransportHooks {
@@ -205,6 +213,8 @@ export class TacsimPortStore {
   miningClaimLines = $state<string[]>([]);
   /** Wave O: Structured Corridor World Affairs state (factions, standing, clocks, territory, operation, chronicle). */
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
+  /** Wave P: Structured Party/Squadron, Law Receipts, Hull Black Box, and Character Notes state. */
+  squadAndLog = $state<SquadAndLogState>(emptySquadAndLogState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -418,6 +428,7 @@ export class TacsimPortStore {
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
+    this.squadAndLog = emptySquadAndLogState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -643,6 +654,8 @@ export class TacsimPortStore {
     if (claims !== null) this.miningClaimLines = claims;
     const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
     if (nextWorld !== null) this.worldAffairs = nextWorld;
+    const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
+    if (nextSquad !== null) this.squadAndLog = nextSquad;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1023,6 +1036,28 @@ export class TacsimPortStore {
       }
     } else if (kind === "world") {
       this.refreshWorldAffairs("all");
+    } else if (kind === "squad") {
+      this.refreshSquadAndLog("all");
+    }
+  }
+
+  refreshSquadAndLog(scope: "all" | "party" | "blackbox" | "law" | "notes"): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    if (scope === "all" || scope === "party") {
+      query("+party");
+    }
+    if (scope === "all" || scope === "law") {
+      query("+law");
+    }
+    if (scope === "all" || scope === "notes") {
+      query("+notes");
+    }
+    if (scope === "all" || scope === "blackbox") {
+      const boxCmd = buildBlackBoxCommand(this.trade.hullId, 24);
+      if (boxCmd) {
+        this.squadAndLog = prepareFreshBlackBox(this.squadAndLog);
+        query(boxCmd);
+      }
     }
   }
 
