@@ -2239,9 +2239,9 @@ fn build_port_trade_frame(
         w,
         venue.as_ref().map(mush_market::MarketId::as_str),
     );
-    let locker_json = ctx.zip(venue.as_ref()).and_then(|(c, v)| {
-        locker_stowage_json(c, w, store, actor, v)
-    });
+    let locker_json = ctx
+        .zip(venue.as_ref())
+        .and_then(|(c, v)| locker_stowage_json(c, w, store, actor, v));
 
     json!({
         "schema": { "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION },
