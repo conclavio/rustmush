@@ -1,0 +1,1164 @@
+<script lang="ts">
+  // Wave O: Visual World Affairs Desk — Factions & Reputation, Progress Clocks,
+  // Territory Control & Isidis Operation, and Corridor Chronicle with Archive Pagination.
+
+  import type { GameApp } from "$lib/game.svelte";
+  import {
+    buildOperationAcceptCommand,
+    normalizeStandingPercent,
+    standingTone,
+    type OperationWorkOffer,
+  } from "$lib/tacsim/worldAffairs";
+
+  let {
+    app,
+    onCmd,
+    onClose,
+  }: {
+    app: GameApp;
+    onCmd: (cmd: string) => void;
+    onClose: () => void;
+  } = $props();
+
+  type WorldTab = "factions" | "clocks" | "territory" | "chronicle";
+  let activeTab = $state<WorldTab>("factions");
+
+  const world = $derived(app.tacsim.worldAffairs);
+  const selectedFaction = $derived(
+    world.factions.find(
+      (f) => f.name.toLowerCase() === world.selectedFactionName.toLowerCase(),
+    ) ?? null,
+  );
+  const contestedCount = $derived(
+    world.territories.filter((r) => r.holdings.some((h) => h.contestedBy.length > 0)).length,
+  );
+
+  function selectTab(tab: WorldTab): void {
+    activeTab = tab;
+    app.tacsim.refreshWorldAffairs(tab);
+  }
+
+  function inspectFaction(name: string): void {
+    app.tacsim.inspectWorldFaction(name);
+  }
+
+  function acceptOpWork(offer: OperationWorkOffer): void {
+    const cmd = buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
+    if (cmd) onCmd(cmd);
+  }
+
+  function requestArchivePage(page: number): void {
+    if (page < 0) return;
+    app.tacsim.requestChronicleArchivePage(page);
+  }
+
+  function formatSigned(n: number): string {
+    return n >= 0 ? `+${n}` : `${n}`;
+  }
+
+  function segmentSlots(total: number): number[] {
+    const count = Math.max(1, Math.min(16, total));
+    return Array.from({ length: count }, (_, i) => i);
+  }
+
+  function clockUrgency(filled: number, segments: number): "done" | "critical" | "warn" | "steady" {
+    if (segments <= 0) return "steady";
+    if (filled >= segments) return "done";
+    const ratio = filled / segments;
+    if (ratio >= 0.75) return "critical";
+    if (ratio >= 0.5) return "warn";
+    return "steady";
+  }
+
+  function tankFarmPct(): number {
+    const cur = world.operation.tankFarmCurrentT;
+    const thr = world.operation.tankFarmThresholdT;
+    if (cur === null || thr === null || thr <= 0) return 0;
+    return Math.max(0, Math.min(100, Math.round((cur / thr) * 100)));
+  }
+</script>
+
+<div class="wm-shell" role="dialog" aria-modal="true" aria-label="World Affairs Desk">
+  <header class="wm-header">
+    <div class="wm-title-group">
+      <div class="wm-eyebrow">Corridor Intelligence &amp; Politics</div>
+      <h2 class="wm-title">World Affairs Desk</h2>
+    </div>
+    <div class="wm-header-actions">
+      <button
+        type="button"
+        class="wm-btn-ghost"
+        onclick={() => app.tacsim.refreshWorldAffairs(activeTab)}
+      >
+        Refresh
+      </button>
+      <button type="button" class="wm-btn-close" onclick={onClose}>Close</button>
+    </div>
+  </header>
+
+  <nav class="wm-tabs" aria-label="World Affairs sections">
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "factions"}
+      onclick={() => selectTab("factions")}
+    >
+      Factions &amp; Standing
+      {#if world.factions.length > 0}
+        <span class="wm-pill">{world.factions.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "clocks"}
+      onclick={() => selectTab("clocks")}
+    >
+      Progress Clocks
+      {#if world.clocks.length > 0}
+        <span class="wm-pill">{world.clocks.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "territory"}
+      onclick={() => selectTab("territory")}
+    >
+      Territory &amp; Operation
+      {#if world.operation.isActive}
+        <span class="wm-pill alert">Live</span>
+      {:else if contestedCount > 0}
+        <span class="wm-pill warn">{contestedCount}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "chronicle"}
+      onclick={() => selectTab("chronicle")}
+    >
+      Corridor Chronicle
+      {#if world.chronicle.length > 0}
+        <span class="wm-pill">{world.chronicle.length}</span>
+      {/if}
+    </button>
+  </nav>
+
+  <div class="wm-body">
+    {#if activeTab === "factions"}
+      <div class="wm-split">
+        <section class="wm-pane">
+          <div class="wm-pane-title">Known Factions &amp; Reputation</div>
+          {#if world.factions.length === 0}
+            <div class="wm-empty">
+              No factions loaded yet. Click Refresh to pull public faction rosters and your standing.
+            </div>
+          {:else}
+            <div class="wm-card-list">
+              {#each world.factions as fac (fac.name)}
+                {@const tone = standingTone(fac.standingScore, fac.standingBand)}
+                {@const pct = normalizeStandingPercent(fac.standingScore)}
+                <button
+                  type="button"
+                  class="wm-faction-card"
+                  class:selected={world.selectedFactionName.toLowerCase() === fac.name.toLowerCase()}
+                  onclick={() => inspectFaction(fac.name)}
+                >
+                  <div class="wm-card-top">
+                    <span class="wm-card-name">{fac.name}</span>
+                    <div class="wm-badges">
+                      {#if fac.isMember}
+                        <span class="wm-badge member">{fac.memberTitle || "Member"}</span>
+                      {/if}
+                      {#if fac.knownMembers > 0}
+                        <span class="wm-badge muted">{fac.knownMembers} known</span>
+                      {/if}
+                    </div>
+                  </div>
+                  {#if fac.hasStanding}
+                    <div class="wm-standing-row">
+                      <span class="wm-band tone-{tone}">{fac.standingBand}</span>
+                      <span class="wm-score tone-{tone}">{formatSigned(fac.standingScore)}</span>
+                    </div>
+                    <div class="wm-meter-track" aria-label={`Standing ${fac.standingScore}`}>
+                      <div class="wm-meter-mid"></div>
+                      <div class="wm-meter-fill tone-{tone}" style={`width: ${pct}%`}></div>
+                    </div>
+                  {:else}
+                    <div class="wm-card-sub">Click to inspect charter, holdings, and standing.</div>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
+        <section class="wm-pane detail">
+          <div class="wm-pane-title">
+            {world.selectedFactionName ? `${world.selectedFactionName} — Dossier` : "Faction Dossier"}
+          </div>
+          {#if !world.selectedFactionName}
+            <div class="wm-empty">
+              Select a faction on the left to inspect its charter, known members, holdings, declared
+              stances, and your recent standing receipts.
+            </div>
+          {:else}
+            {#if selectedFaction?.hasStanding}
+              {@const tone = standingTone(selectedFaction.standingScore, selectedFaction.standingBand)}
+              <div class="wm-dossier-standing">
+                <div>
+                  <span class="wm-band tone-{tone}">{selectedFaction.standingBand}</span>
+                  <span class="wm-score tone-{tone}">
+                    ({formatSigned(selectedFaction.standingScore)} / 100)
+                  </span>
+                </div>
+                <div class="wm-meter-track wide">
+                  <div class="wm-meter-mid"></div>
+                  <div
+                    class="wm-meter-fill tone-{tone}"
+                    style={`width: ${normalizeStandingPercent(selectedFaction.standingScore)}%`}
+                  ></div>
+                </div>
+              </div>
+            {/if}
+
+            {#if world.selectedFactionDossierLines.length > 0}
+              <div class="wm-dossier-block">
+                {#each world.selectedFactionDossierLines as line, idx (idx)}
+                  <div class="wm-dossier-line" class:lead={idx === 0}>{line}</div>
+                {/each}
+              </div>
+            {:else}
+              <div class="wm-empty compact">Fetching faction charter and roster...</div>
+            {/if}
+
+            <div class="wm-subhead">Standing Cause Receipts</div>
+            {#if world.selectedFactionReceipts.length === 0}
+              <div class="wm-empty compact">
+                No recorded standing receipts yet for {world.selectedFactionName}.
+              </div>
+            {:else}
+              <div class="wm-receipts">
+                {#each world.selectedFactionReceipts as rec, i (i)}
+                  <div class="wm-receipt" class:voided={rec.voided}>
+                    <span class="wm-delta" class:pos={rec.delta > 0} class:neg={rec.delta < 0}>
+                      {formatSigned(rec.delta)}
+                    </span>
+                    <span class="wm-receipt-reason">{rec.reason}</span>
+                    <span class="wm-receipt-cause">{rec.cause}</span>
+                    {#if rec.voided}
+                      <span class="wm-badge muted">Voided</span>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          {/if}
+        </section>
+      </div>
+    {:else if activeTab === "clocks"}
+      <section class="wm-pane full">
+        <div class="wm-pane-title">Active Faction Progress Clocks</div>
+        {#if world.clocks.length === 0}
+          <div class="wm-empty">
+            No active faction progress clocks are currently visible to you.
+          </div>
+        {:else}
+          <div class="wm-clock-grid">
+            {#each world.clocks as clk, idx (`${clk.faction}-${clk.title}-${idx}`)}
+              {@const urg = clockUrgency(clk.filled, clk.segments)}
+              <div class="wm-clock-card urg-{urg}">
+                <div class="wm-card-top">
+                  <span class="wm-card-name">{clk.title}</span>
+                  <span class="wm-clock-count urg-{urg}">
+                    {clk.filled} / {clk.segments}
+                  </span>
+                </div>
+                <div class="wm-clock-faction">{clk.faction}</div>
+                <div class="wm-pips" aria-label={`${clk.filled} of ${clk.segments} segments filled`}>
+                  {#each segmentSlots(clk.segments) as slot (slot)}
+                    <div class="wm-pip" class:filled={slot < clk.filled}></div>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "territory"}
+      <div class="wm-split">
+        <section class="wm-pane">
+          <div class="wm-pane-title">Isidis Concession Operation</div>
+          {#if !world.operation.hasData}
+            <div class="wm-empty">
+              Loading Isidis Concession operational brief...
+            </div>
+          {:else}
+            <div class="wm-op-card" class:live={world.operation.isActive}>
+              <div class="wm-card-top">
+                <span class="wm-card-name">
+                  {world.operation.isActive
+                    ? `Operation #${world.operation.operationId}`
+                    : "Standby — No Operation Declared"}
+                </span>
+                <span class="wm-badge" class:alert={world.operation.isActive}>
+                  {world.operation.isActive ? "Active" : "Quiet"}
+                </span>
+              </div>
+              <p class="wm-prose">{world.operation.headline}</p>
+              {#if world.operation.windowLine}
+                <p class="wm-prose accent">{world.operation.windowLine}</p>
+              {/if}
+              {#if world.operation.stake}
+                <p class="wm-prose">{world.operation.stake}</p>
+              {/if}
+
+              {#if world.operation.tankFarmThresholdT !== null}
+                <div class="wm-tank-box">
+                  <div class="wm-standing-row">
+                    <span>Occator Tank Farm ({world.operation.tankFarmGood})</span>
+                    <span>
+                      {world.operation.tankFarmCurrentT ?? "—"} / {world.operation.tankFarmThresholdT} t
+                    </span>
+                  </div>
+                  <div class="wm-meter-track wide">
+                    <div class="wm-meter-fill tone-warm" style={`width: ${tankFarmPct()}%`}></div>
+                  </div>
+                </div>
+              {/if}
+
+              {#if world.operation.clocks.length > 0}
+                <div class="wm-op-clocks">
+                  {#each world.operation.clocks as clk, idx (idx)}
+                    {@const urg = clockUrgency(clk.filled, clk.segments)}
+                    <div class="wm-mini-clock urg-{urg}">
+                      <div class="wm-standing-row">
+                        <span>{clk.title} ({clk.faction})</span>
+                        <span>{clk.filled} / {clk.segments}</span>
+                      </div>
+                      <div class="wm-pips compact">
+                        {#each segmentSlots(clk.segments) as slot (slot)}
+                          <div class="wm-pip" class:filled={slot < clk.filled}></div>
+                        {/each}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+
+              {#if world.operation.openWork.length > 0}
+                <div class="wm-subhead">Open Operation Contracts</div>
+                <div class="wm-work-list">
+                  {#each world.operation.openWork as offer (`${offer.kind}-${offer.jobId}`)}
+                    <div class="wm-work-card">
+                      <div class="wm-work-info">
+                        <div class="wm-work-head">
+                          <span class="wm-badge">{offer.kind === "haul" ? "Haul" : "Escort"} #{offer.jobId}</span>
+                          <span class="wm-work-pay">{offer.pay}</span>
+                        </div>
+                        <div class="wm-card-sub">{offer.summary} · At {offer.venue}</div>
+                      </div>
+                      <button
+                        type="button"
+                        class="wm-btn-accent"
+                        onclick={() => acceptOpWork(offer)}
+                      >
+                        Accept
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+
+              {#if world.operation.holderLine}
+                <div class="wm-holder-note">{world.operation.holderLine}</div>
+              {/if}
+            </div>
+          {/if}
+        </section>
+
+        <section class="wm-pane">
+          <div class="wm-pane-title">Corridor Territory Holdings</div>
+          {#if world.territories.length === 0}
+            <div class="wm-empty">No corridor territories are currently mapped.</div>
+          {:else}
+            <div class="wm-card-list">
+              {#each world.territories as region (region.name)}
+                {@const isContested = region.holdings.some((h) => h.contestedBy.length > 0)}
+                <div class="wm-territory-card" class:contested={isContested}>
+                  <div class="wm-card-top">
+                    <span class="wm-card-name">{region.name}</span>
+                    {#if region.isUnclaimed}
+                      <span class="wm-badge muted">Unclaimed</span>
+                    {:else if isContested}
+                      <span class="wm-badge alert">Contested</span>
+                    {:else}
+                      <span class="wm-badge member">Held</span>
+                    {/if}
+                  </div>
+                  {#if !region.isUnclaimed}
+                    {#each region.holdings as hold, hi (hi)}
+                      <div class="wm-hold-row">
+                        <span class="wm-hold-holder">{hold.holder}</span>
+                        {#if hold.kind}
+                          <span class="wm-badge muted">{hold.kind}</span>
+                        {/if}
+                        {#if hold.sinceDate}
+                          <span class="wm-hold-since">since {hold.sinceDate}</span>
+                        {/if}
+                      </div>
+                      {#if hold.contestedBy.length > 0}
+                        <div class="wm-hold-contest">
+                          Contested by: {hold.contestedBy.join(", ")}
+                        </div>
+                      {/if}
+                    {/each}
+                  {/if}
+                  {#if region.mapFootprint}
+                    <div class="wm-card-sub">{region.mapFootprint}</div>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      </div>
+    {:else}
+      <section class="wm-pane full">
+        <div class="wm-chron-bar">
+          <div class="wm-pane-title">
+            {world.chronicleArchivePage === null
+              ? "Recent Corridor Chronicle"
+              : `Chronicle Archive — Page ${world.chronicleArchivePage}`}
+          </div>
+          <div class="wm-chron-nav">
+            <button
+              type="button"
+              class="wm-btn-ghost"
+              class:active={world.chronicleArchivePage === null}
+              onclick={() => app.tacsim.refreshWorldAffairs("chronicle")}
+            >
+              Recent
+            </button>
+            {#if world.chronicleArchivePage !== null && world.chronicleArchivePage > 0}
+              <button
+                type="button"
+                class="wm-btn-ghost"
+                onclick={() => requestArchivePage((world.chronicleArchivePage ?? 1) - 1)}
+              >
+                Newer Page
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="wm-btn-ghost"
+              onclick={() =>
+                requestArchivePage(
+                  world.chronicleArchivePage === null ? 0 : world.chronicleArchivePage + 1,
+                )}
+            >
+              Older Archive
+            </button>
+          </div>
+        </div>
+
+        {#if world.chronicleNotice}
+          <div class="wm-notice">{world.chronicleNotice}</div>
+        {/if}
+
+        {#if world.chronicle.length === 0}
+          <div class="wm-empty">
+            No chronicle entries loaded yet. Click Recent to fetch recorded canon events.
+          </div>
+        {:else}
+          <div class="wm-timeline">
+            {#each world.chronicle as entry, idx (idx)}
+              <article class="wm-event" class:retconned={entry.retconned}>
+                <div class="wm-event-dot"></div>
+                <div class="wm-event-content">
+                  <div class="wm-event-summary">{entry.summary}</div>
+                  {#if entry.entities.length > 0 || entry.retconned}
+                    <div class="wm-badges">
+                      {#each entry.entities as ent (ent)}
+                        <span class="wm-badge muted">{ent}</span>
+                      {/each}
+                      {#if entry.retconned}
+                        <span class="wm-badge warn">Retconned</span>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              </article>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .wm-shell {
+    width: min(980px, 94vw);
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(165deg, rgba(10, 20, 34, 0.98), rgba(6, 13, 24, 0.99));
+    border: 1px solid rgba(92, 212, 232, 0.34);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+    color: #e6f2fa;
+    overflow: hidden;
+  }
+
+  .wm-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid rgba(92, 212, 232, 0.22);
+    background: rgba(14, 28, 46, 0.75);
+  }
+
+  .wm-eyebrow {
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #6ce4dc;
+    font-weight: 700;
+  }
+
+  .wm-title {
+    margin: 2px 0 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #f0f8ff;
+  }
+
+  .wm-header-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .wm-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 18px;
+    border-bottom: 1px solid rgba(110, 170, 210, 0.16);
+    background: rgba(8, 16, 28, 0.7);
+    flex-wrap: wrap;
+  }
+
+  .wm-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 13px;
+    border-radius: 7px;
+    border: 1px solid rgba(120, 175, 215, 0.22);
+    background: rgba(16, 30, 48, 0.65);
+    color: #a9c6dd;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+
+  .wm-tab:hover {
+    background: rgba(26, 48, 72, 0.85);
+    color: #eef7ff;
+  }
+
+  .wm-tab.active {
+    background: rgba(30, 96, 120, 0.68);
+    border-color: rgba(96, 232, 224, 0.68);
+    color: #ffffff;
+  }
+
+  .wm-pill {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    background: rgba(120, 200, 235, 0.22);
+    color: #c8f1ff;
+  }
+
+  .wm-pill.alert {
+    background: rgba(235, 86, 98, 0.32);
+    color: #ffc8cc;
+  }
+
+  .wm-pill.warn {
+    background: rgba(242, 174, 62, 0.28);
+    color: #ffe3ad;
+  }
+
+  .wm-body {
+    padding: 14px 18px 18px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 360px;
+  }
+
+  .wm-split {
+    display: grid;
+    grid-template-columns: minmax(280px, 1fr) minmax(300px, 1.1fr);
+    gap: 14px;
+  }
+
+  @media (max-width: 720px) {
+    .wm-split {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .wm-pane {
+    background: rgba(10, 19, 32, 0.78);
+    border: 1px solid rgba(110, 170, 210, 0.16);
+    border-radius: 9px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .wm-pane.full {
+    min-height: 340px;
+  }
+
+  .wm-pane-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #79d8e8;
+  }
+
+  .wm-subhead {
+    margin-top: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #9ec0d8;
+  }
+
+  .wm-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .wm-faction-card,
+  .wm-territory-card,
+  .wm-clock-card,
+  .wm-op-card {
+    text-align: left;
+    background: rgba(16, 30, 48, 0.78);
+    border: 1px solid rgba(112, 174, 216, 0.22);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .wm-faction-card {
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .wm-faction-card:hover {
+    border-color: rgba(100, 224, 232, 0.52);
+    background: rgba(22, 42, 66, 0.88);
+  }
+
+  .wm-faction-card.selected {
+    border-color: rgba(94, 238, 224, 0.82);
+    background: rgba(24, 58, 78, 0.85);
+  }
+
+  .wm-territory-card.contested,
+  .wm-op-card.live {
+    border-color: rgba(245, 166, 76, 0.56);
+  }
+
+  .wm-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .wm-card-name {
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: #f0f8ff;
+  }
+
+  .wm-card-sub {
+    font-size: 0.78rem;
+    color: #9bb8cf;
+  }
+
+  .wm-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .wm-badge {
+    font-size: 0.69rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(64, 152, 198, 0.28);
+    color: #b8ecff;
+  }
+
+  .wm-badge.member {
+    background: rgba(58, 196, 146, 0.26);
+    color: #98f7cf;
+  }
+
+  .wm-badge.muted {
+    background: rgba(120, 150, 180, 0.2);
+    color: #b0c8dc;
+  }
+
+  .wm-badge.alert {
+    background: rgba(235, 84, 96, 0.28);
+    color: #ffc2c8;
+  }
+
+  .wm-badge.warn {
+    background: rgba(238, 174, 62, 0.26);
+    color: #ffe2a8;
+  }
+
+  .wm-standing-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .tone-allied {
+    color: #55ecff;
+  }
+
+  .tone-warm {
+    color: #62eb9e;
+  }
+
+  .tone-neutral {
+    color: #9fc0d8;
+  }
+
+  .tone-cold {
+    color: #ffaa5e;
+  }
+
+  .tone-hostile {
+    color: #ff6674;
+  }
+
+  .wm-meter-track {
+    position: relative;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(10, 18, 28, 0.9);
+    border: 1px solid rgba(112, 165, 204, 0.22);
+    overflow: hidden;
+  }
+
+  .wm-meter-track.wide {
+    height: 9px;
+  }
+
+  .wm-meter-mid {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: rgba(255, 255, 255, 0.26);
+  }
+
+  .wm-meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+
+  .wm-meter-fill.tone-allied {
+    background: linear-gradient(90deg, #28a6cc, #55ecff);
+  }
+
+  .wm-meter-fill.tone-warm {
+    background: linear-gradient(90deg, #289e6e, #62eb9e);
+  }
+
+  .wm-meter-fill.tone-neutral {
+    background: linear-gradient(90deg, #4f6c86, #8cb0cc);
+  }
+
+  .wm-meter-fill.tone-cold {
+    background: linear-gradient(90deg, #c26a26, #ffaa5e);
+  }
+
+  .wm-meter-fill.tone-hostile {
+    background: linear-gradient(90deg, #b82c3a, #ff6674);
+  }
+
+  .wm-dossier-standing {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: rgba(15, 28, 44, 0.85);
+  }
+
+  .wm-dossier-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: rgba(8, 16, 26, 0.72);
+    font-size: 0.82rem;
+    line-height: 1.42;
+    color: #d6e7f4;
+  }
+
+  .wm-dossier-line.lead {
+    font-weight: 700;
+    color: #ffffff;
+  }
+
+  .wm-receipts {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .wm-receipt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 6px 9px;
+    border-radius: 6px;
+    background: rgba(15, 28, 44, 0.72);
+    font-size: 0.79rem;
+  }
+
+  .wm-receipt.voided {
+    opacity: 0.58;
+    text-decoration: line-through;
+  }
+
+  .wm-delta {
+    font-weight: 800;
+    min-width: 34px;
+  }
+
+  .wm-delta.pos {
+    color: #62eb9e;
+  }
+
+  .wm-delta.neg {
+    color: #ff6c78;
+  }
+
+  .wm-receipt-reason {
+    flex: 1;
+    color: #e4f0fa;
+  }
+
+  .wm-receipt-cause {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.73rem;
+    color: #88aec9;
+  }
+
+  .wm-clock-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 10px;
+  }
+
+  .wm-clock-faction {
+    font-size: 0.78rem;
+    color: #90b5cf;
+  }
+
+  .wm-clock-count {
+    font-size: 0.82rem;
+    font-weight: 800;
+  }
+
+  .wm-clock-count.urg-steady {
+    color: #6de4f5;
+  }
+
+  .wm-clock-count.urg-warn {
+    color: #ffd06b;
+  }
+
+  .wm-clock-count.urg-critical,
+  .wm-clock-count.urg-done {
+    color: #ff6e78;
+  }
+
+  .wm-pips {
+    display: flex;
+    gap: 4px;
+    margin-top: 2px;
+  }
+
+  .wm-pip {
+    flex: 1;
+    height: 11px;
+    border-radius: 3px;
+    background: rgba(12, 22, 34, 0.92);
+    border: 1px solid rgba(114, 174, 214, 0.24);
+  }
+
+  .wm-pips.compact .wm-pip {
+    height: 8px;
+  }
+
+  .urg-steady .wm-pip.filled {
+    background: linear-gradient(180deg, #5ce4f2, #2692b8);
+    border-color: #7bf0fa;
+  }
+
+  .urg-warn .wm-pip.filled {
+    background: linear-gradient(180deg, #ffce66, #cc8224);
+    border-color: #ffe094;
+  }
+
+  .urg-critical .wm-pip.filled,
+  .urg-done .wm-pip.filled {
+    background: linear-gradient(180deg, #ff747e, #c43040);
+    border-color: #ff9ca4;
+  }
+
+  .wm-prose {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.44;
+    color: #d6e7f4;
+  }
+
+  .wm-prose.accent {
+    color: #ffe29c;
+    font-weight: 600;
+  }
+
+  .wm-tank-box,
+  .wm-mini-clock {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: rgba(9, 18, 30, 0.78);
+  }
+
+  .wm-op-clocks,
+  .wm-work-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .wm-work-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: rgba(14, 29, 46, 0.86);
+    border: 1px solid rgba(92, 200, 215, 0.28);
+  }
+
+  .wm-work-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .wm-work-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .wm-work-pay {
+    font-weight: 700;
+    font-size: 0.82rem;
+    color: #72f0ad;
+  }
+
+  .wm-holder-note {
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(110, 170, 210, 0.16);
+    font-size: 0.79rem;
+    color: #a9c7de;
+  }
+
+  .wm-hold-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    font-size: 0.82rem;
+  }
+
+  .wm-hold-holder {
+    font-weight: 600;
+    color: #dff0fc;
+  }
+
+  .wm-hold-since {
+    font-size: 0.76rem;
+    color: #8eb0c9;
+  }
+
+  .wm-hold-contest {
+    font-size: 0.78rem;
+    color: #ffb072;
+    font-weight: 600;
+  }
+
+  .wm-chron-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .wm-chron-nav {
+    display: flex;
+    gap: 6px;
+  }
+
+  .wm-notice {
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: rgba(42, 92, 126, 0.34);
+    border: 1px solid rgba(96, 204, 232, 0.32);
+    font-size: 0.8rem;
+    color: #ccefff;
+  }
+
+  .wm-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-left: 6px;
+    border-left: 2px solid rgba(94, 212, 224, 0.28);
+  }
+
+  .wm-event {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 8px 11px;
+    border-radius: 7px;
+    background: rgba(15, 29, 46, 0.76);
+  }
+
+  .wm-event.retconned {
+    opacity: 0.62;
+  }
+
+  .wm-event.retconned .wm-event-summary {
+    text-decoration: line-through;
+  }
+
+  .wm-event-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #62e4dc;
+    margin-top: 6px;
+    flex-shrink: 0;
+  }
+
+  .wm-event-content {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    flex: 1;
+  }
+
+  .wm-event-summary {
+    font-size: 0.84rem;
+    line-height: 1.44;
+    color: #eaf5ff;
+  }
+
+  .wm-empty {
+    padding: 20px 14px;
+    text-align: center;
+    font-size: 0.83rem;
+    color: #8eb0ca;
+    background: rgba(8, 16, 28, 0.56);
+    border-radius: 7px;
+    border: 1px dashed rgba(110, 170, 210, 0.22);
+  }
+
+  .wm-empty.compact {
+    padding: 12px;
+  }
+
+  .wm-btn-ghost,
+  .wm-btn-close,
+  .wm-btn-accent {
+    border-radius: 7px;
+    padding: 6px 12px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(116, 180, 220, 0.32);
+    background: rgba(20, 38, 58, 0.85);
+    color: #e2f2ff;
+  }
+
+  .wm-btn-ghost:hover,
+  .wm-btn-ghost.active {
+    background: rgba(34, 88, 114, 0.78);
+    border-color: rgba(96, 232, 224, 0.6);
+  }
+
+  .wm-btn-close {
+    background: rgba(128, 40, 48, 0.72);
+    border-color: rgba(235, 112, 122, 0.48);
+  }
+
+  .wm-btn-close:hover {
+    background: rgba(164, 52, 62, 0.85);
+  }
+
+  .wm-btn-accent {
+    background: rgba(28, 134, 112, 0.85);
+    border-color: rgba(96, 238, 198, 0.62);
+    color: #ffffff;
+  }
+
+  .wm-btn-accent:hover {
+    background: rgba(38, 166, 138, 0.92);
+  }
+</style>

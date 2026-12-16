@@ -4830,6 +4830,7 @@ namespace TacSim.Core
             {
                 if (_ws?.ActiveCharacter != null)
                     Hud.SceneIntelModal.SetLocalCharacter(_ws.ActiveCharacter.Id, _ws.ActiveCharacter.Name);
+                Hud.SceneIntelModal.SetActiveHullId(TradeState?.ShipHullId);
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
 

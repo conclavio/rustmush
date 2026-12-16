@@ -66,6 +66,14 @@ namespace TacSim.UI
                 case "+coop/statement":
                 case "+locker":
                 case "@facility/list":
+                case "+factions":
+                case "+faction":
+                case "+standing":
+                case "+clocks":
+                case "+territory":
+                case "+operation":
+                case "+chronicle":
+                case "+chronicle/archive":
                     return true;
                 case "+haul":
                 case "+escort":
