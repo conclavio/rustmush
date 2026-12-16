@@ -2074,7 +2074,11 @@ pub(crate) fn hull_stowage_json(
             _ => {}
         }
     }
+    let charter_locked =
+        vault.is_some_and(|v| crate::port::proceeds::is_chartered_hold(w, EndpointRef(v)));
     Some(serde_json::json!({
+        "vault_id": vault_id,
+        "charter_locked": charter_locked,
         "cargo_kg": cargo_kg,
         "cargo_limit_kg": cargo_limit_kg,
         "cargo_l": cargo_l,
@@ -2085,6 +2089,78 @@ pub(crate) fn hull_stowage_json(
         "stores_limit_days": stores_limit_days,
         "items": items,
         "supplies": supplies,
+    }))
+}
+
+/// Projects the actor's port storage locker at `venue` (capacity, daily rent, arrears,
+/// vault endpoint id, and itemized stored lots) for the `port.trade` feed (Wave H).
+pub(crate) fn locker_stowage_json(
+    ctx: &HookReadContext<'_>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+    venue: &mush_market::MarketId,
+) -> Option<serde_json::Value> {
+    let goods = store.goods()?;
+    let mass_id = CanonicalId::new(crate::definitions::logistics::MASS_KG).ok()?;
+    let vol_id = CanonicalId::new(crate::definitions::logistics::VOLUME_L).ok()?;
+    let Some(record) = crate::port::locker::locker_of(w, actor, venue) else {
+        return Some(serde_json::json!({
+            "open": false,
+            "venue": venue.as_str(),
+            "vault_id": serde_json::Value::Null,
+            "mass_kg": 0,
+            "mass_limit_kg": crate::port::locker::LOCKER_KG,
+            "volume_l": 0,
+            "volume_limit_l": crate::port::locker::LOCKER_L,
+            "rate_minor": 0,
+            "rate_text": crate::port::board::money(w, mush_economy::Amount::from_minor(0)),
+            "arrears_minor": 0,
+            "arrears_text": crate::port::board::money(w, mush_economy::Amount::from_minor(0)),
+            "items": [],
+        }));
+    };
+    let endpoint = EndpointRef(mush_economy::VaultId(record.vault));
+    let item_ctx = StowageItemCtx {
+        w,
+        store,
+        goods,
+        mass_id: &mass_id,
+        vol_id: &vol_id,
+        actor,
+        vault_id: Some(record.vault),
+    };
+    let mut mass_kg: u64 = 0;
+    let mut volume_l: u64 = 0;
+    let mut items = Vec::new();
+    for good in &goods.goods {
+        let qty = crate::port_tick::read_held_in(ctx, endpoint, &good.id).unwrap_or(0);
+        if qty == 0 {
+            continue;
+        }
+        mass_kg = mass_kg.saturating_add(good.mass_kg_per_unit().unwrap_or(0).saturating_mul(qty));
+        let unit_vol = good.measures.get(&vol_id).copied().unwrap_or(0);
+        volume_l = volume_l.saturating_add(unit_vol.saturating_mul(qty));
+        items.push(build_stowage_item_json(&item_ctx, &good.id, qty));
+    }
+    let tonnes = i64::try_from(mass_kg.div_ceil(1_000)).unwrap_or(i64::MAX);
+    let rate_minor = tonnes.saturating_mul(crate::port::locker::LOCKER_MINOR_PER_T_DAY);
+    let ns = crate::port::berth::locker_namespace(venue.as_str(), actor);
+    let arrears_minor =
+        crate::port::berth::arrears_of(w, &mush_org::PrincipalId::Object(actor), &ns);
+    Some(serde_json::json!({
+        "open": true,
+        "venue": venue.as_str(),
+        "vault_id": record.vault,
+        "mass_kg": mass_kg,
+        "mass_limit_kg": crate::port::locker::LOCKER_KG,
+        "volume_l": volume_l,
+        "volume_limit_l": crate::port::locker::LOCKER_L,
+        "rate_minor": rate_minor,
+        "rate_text": crate::port::board::money(w, mush_economy::Amount::from_minor(rate_minor)),
+        "arrears_minor": arrears_minor,
+        "arrears_text": crate::port::board::money(w, mush_economy::Amount::from_minor(arrears_minor)),
+        "items": items,
     }))
 }
 

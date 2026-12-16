@@ -400,6 +400,20 @@
       "vendor_name": "Occator Water & Propellant"
     }
   ],
+  "locker": {
+    "arrears_minor": 0,
+    "arrears_text": "0.00cr",
+    "items": [],
+    "mass_kg": 0,
+    "mass_limit_kg": 20000,
+    "open": false,
+    "rate_minor": 0,
+    "rate_text": "0.00cr",
+    "vault_id": null,
+    "venue": "ceres",
+    "volume_l": 0,
+    "volume_limit_l": 40000
+  },
   "market_bulletins": {
     "age_ic_hours": 0,
     "by_good": {
@@ -1456,6 +1470,7 @@
       "cargo_l": 0,
       "cargo_limit_kg": 100000,
       "cargo_limit_l": 120000,
+      "charter_locked": true,
       "items": [
         {
           "avg_cost_minor": 20000,
@@ -1481,7 +1496,8 @@
       "stores_limit_days": 120,
       "supplies": [],
       "tank_kg": 0,
-      "tank_limit_kg": 80000
+      "tank_limit_kg": 80000,
+      "vault_id": 167
     },
     "unit": "tacsim.unit.dray",
     "voyage": null

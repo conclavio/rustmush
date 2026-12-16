@@ -1405,5 +1405,90 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveH_PortLockerDualPaneTransfer_AndCharterLockGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHPortLockerTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.InventoryModal.OnTransferCommandRequested += cmd => emitted.Add(cmd);
+
+                // 1. Chartered hull blocks Hold -> Locker while allowing Locker -> Hold
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""credits_minor"": 500000,
+                    ""credits_text"": ""5000.00cr"",
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""hull_name"": ""Salt Moth"",
+                        ""docked"": true,
+                        ""port"": ""ceres"",
+                        ""stowage"": {
+                            ""vault_id"": 401,
+                            ""charter_locked"": true,
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 2000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 20, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 5000 }
+                            ]
+                        }
+                    },
+                    ""locker"": {
+                        ""open"": true,
+                        ""venue"": ""ceres"",
+                        ""vault_id"": 502,
+                        ""mass_kg"": 3000, ""mass_limit_kg"": 20000,
+                        ""volume_l"": 1200, ""volume_limit_l"": 40000,
+                        ""rate_minor"": 300, ""rate_text"": ""3.00cr"",
+                        ""arrears_minor"": 0, ""arrears_text"": ""0.00cr"",
+                        ""items"": [
+                            { ""good"": ""structural_alloys"", ""label"": ""Structural Alloys"", ""qty"": 3, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 3000 }
+                        ]
+                    }
+                }"));
+
+                hud.InventoryModal.SetOpen(true);
+                hud.InventoryModal.SetLockerViewOpen(true);
+                Assert.IsTrue(hud.InventoryModal.IsLockerViewOpen);
+                Assert.AreEqual(1, hud.InventoryModal.VisibleLockerItemCount);
+                StringAssert.Contains("CHARTER HOLD", hud.InventoryModal.LockerSummarySnapshot);
+                Assert.IsFalse(hud.InventoryModal.TriggerTransferToLockerForTests("metals", 2));
+                Assert.IsTrue(hud.InventoryModal.TriggerTransferToHoldForTests("structural_alloys", 2));
+                CollectionAssert.Contains(emitted, "@inv/move 502/structural_alloys:2=401");
+
+                // 2. Owned hull (charter_locked: false) unlocks Hold -> Locker transfer
+                emitted.Clear();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""stowage"": {
+                            ""vault_id"": 401,
+                            ""charter_locked"": false,
+                            ""cargo_kg"": 5000, ""cargo_limit_kg"": 100000,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 5, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 5000 }
+                            ]
+                        }
+                    }
+                }"));
+                Assert.IsTrue(hud.InventoryModal.TriggerTransferToLockerForTests("metals", 4));
+                CollectionAssert.Contains(emitted, "@inv/move 401/metals:4=502");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

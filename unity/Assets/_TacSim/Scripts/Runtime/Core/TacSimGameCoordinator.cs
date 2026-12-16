@@ -757,6 +757,14 @@ namespace TacSim.Core
                     }
                     RequestPortTradeRefresh();
                 };
+                Hud.InventoryModal.OnTransferCommandRequested += cmd =>
+                {
+                    if (!string.IsNullOrWhiteSpace(cmd))
+                    {
+                        ExecutePlayerCommand(cmd);
+                        RequestPortTradeRefresh();
+                    }
+                };
                 Hud.InventoryModal.OnOpenShipSystemRequested += section =>
                 {
                     if (string.Equals(section, "coop", StringComparison.OrdinalIgnoreCase))

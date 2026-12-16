@@ -33,6 +33,7 @@ namespace TacSim.UI
         public event Action OnOpenExchangeRequested;
         public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;
         public event Action<string> OnOpenShipSystemRequested;
+        public event Action<string> OnTransferCommandRequested;
 
         private Font _font;
         private GameObject _modalRoot;
@@ -97,6 +98,17 @@ namespace TacSim.UI
         private GameObject _emptyOffersRow;
         private Text _emptyOffersText;
 
+        // Wave H: Dual-Pane Ship Hold <-> Port Locker Transfer View
+        private GameObject _splitBodyGo;
+        private GameObject _lockerBodyGo;
+        private Button _lockerModeToggleBtn;
+        private Text _lockerModeToggleLbl;
+        private Text _lockerStatusText;
+        private Button _openLockerBtn;
+        private Transform _lockerHoldListRoot;
+        private Transform _lockerVaultListRoot;
+        private bool _lockerViewOpen;
+
         private TacSimTradeAndShipState _trade;
         private string _selectedGoodId = string.Empty;
 
@@ -139,6 +151,37 @@ namespace TacSim.UI
             $"{(_inspectorWeightSpaceText != null ? _inspectorWeightSpaceText.text : string.Empty)}\n" +
             $"{(_inspectorCostBasisText != null ? _inspectorCostBasisText.text : string.Empty)}";
         public string BulletinHeaderSnapshot => _bulletinMetaText != null ? _bulletinMetaText.text : string.Empty;
+        public bool IsLockerViewOpen => _lockerViewOpen;
+        public string LockerSummarySnapshot => _lockerStatusText != null ? _lockerStatusText.text : string.Empty;
+        public int VisibleLockerItemCount => _trade != null ? _trade.PortLockerItems.Count : 0;
+
+        public void SetLockerViewOpen(bool open)
+        {
+            _lockerViewOpen = open;
+            if (_splitBodyGo != null) _splitBodyGo.SetActive(!open);
+            if (_lockerBodyGo != null) _lockerBodyGo.SetActive(open);
+            if (_lockerModeToggleLbl != null)
+                _lockerModeToggleLbl.text = open ? "HOLD & OFFERS" : "PORT LOCKER";
+            if (open) RefreshLockerTransferView();
+        }
+
+        public bool TriggerTransferToLockerForTests(string goodId, int qty)
+        {
+            if (_trade == null || !_trade.PortLockerOpen || _trade.ShipHoldCharterLocked) return false;
+            string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, goodId, qty);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnTransferCommandRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool TriggerTransferToHoldForTests(string goodId, int qty)
+        {
+            if (_trade == null || !_trade.PortLockerOpen) return false;
+            string cmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, goodId, qty);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnTransferCommandRequested?.Invoke(cmd);
+            return true;
+        }
 
         public void BuildModal(Transform parent, Font sharedFont)
         {
@@ -264,8 +307,43 @@ namespace TacSim.UI
             var crewTxt = crewSysBtn.GetComponentInChildren<Text>();
             if (crewTxt != null) crewTxt.fontSize = 10;
 
+            _lockerModeToggleBtn = CreateButton(sysActions.transform, "PORT LOCKER", new Color(0.16f, 0.44f, 0.38f), () => SetLockerViewOpen(!_lockerViewOpen));
+            _lockerModeToggleLbl = _lockerModeToggleBtn.GetComponentInChildren<Text>();
+            if (_lockerModeToggleLbl != null) _lockerModeToggleLbl.fontSize = 10;
+
             // Split-Pane Body
             var body = CreatePanel(_modalRoot.transform, "InventorySplitBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -196f), Color.clear);
+            _splitBodyGo = body;
+
+            // Wave H: Dual-Pane Port Locker Transfer Body
+            _lockerBodyGo = CreatePanel(_modalRoot.transform, "PortLockerTransferBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -196f), new Color(0.03f, 0.07f, 0.12f, 0.94f));
+            _lockerStatusText = CreateText(_lockerBodyGo.transform, "PORT STORAGE LOCKER", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.94f, 1f));
+            _lockerStatusText.supportRichText = true;
+            SetRect(_lockerStatusText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -38f), new Vector2(-180f, -6f));
+
+            _openLockerBtn = CreateButton(_lockerBodyGo.transform, "OPEN LOCKER", new Color(0.14f, 0.52f, 0.36f), () => OnTransferCommandRequested?.Invoke("+locker/open"));
+            SetRect(_openLockerBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-172f, -36f), new Vector2(-10f, -8f));
+
+            var lkLeft = CreatePanel(_lockerBodyGo.transform, "LockerShipHoldPane", new Vector2(0f, 0f), new Vector2(0.492f, 1f), new Vector2(8f, 8f), new Vector2(0f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var lkLeftVlg = lkLeft.AddComponent<VerticalLayoutGroup>();
+            lkLeftVlg.spacing = 4f;
+            lkLeftVlg.padding = new RectOffset(6, 6, 6, 6);
+            lkLeftVlg.childControlWidth = true;
+            lkLeftVlg.childControlHeight = true;
+            lkLeftVlg.childForceExpandWidth = true;
+            lkLeftVlg.childForceExpandHeight = false;
+            _lockerHoldListRoot = lkLeft.transform;
+
+            var lkRight = CreatePanel(_lockerBodyGo.transform, "LockerVaultPane", new Vector2(0.508f, 0f), new Vector2(1f, 1f), new Vector2(0f, 8f), new Vector2(-8f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var lkRightVlg = lkRight.AddComponent<VerticalLayoutGroup>();
+            lkRightVlg.spacing = 4f;
+            lkRightVlg.padding = new RectOffset(6, 6, 6, 6);
+            lkRightVlg.childControlWidth = true;
+            lkRightVlg.childControlHeight = true;
+            lkRightVlg.childForceExpandWidth = true;
+            lkRightVlg.childForceExpandHeight = false;
+            _lockerVaultListRoot = lkRight.transform;
+            _lockerBodyGo.SetActive(false);
 
             // LEFT PANE: Category Filters + Stowed Items List
             var leftPane = CreatePanel(body.transform, "CargoListPane", new Vector2(0f, 0f), new Vector2(0.445f, 1f), Vector2.zero, Vector2.zero, new Color(0.03f, 0.07f, 0.12f, 0.92f));
@@ -516,6 +594,7 @@ namespace TacSim.UI
 
             RefreshHoldBayCrateBar();
             RefreshTurnaroundBar();
+            if (_lockerViewOpen) RefreshLockerTransferView();
 
             var allItems = _trade.GetAllStowedItems();
             var visible = new List<HoldCargoLot>(allItems.Count);
@@ -604,6 +683,86 @@ namespace TacSim.UI
             }
 
             RefreshInspectorPane(selected);
+        }
+
+        private void RefreshLockerTransferView()
+        {
+            if (_lockerBodyGo == null || _trade == null) return;
+            if (_openLockerBtn != null)
+                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen);
+
+            if (_lockerStatusText != null)
+            {
+                if (_trade.PortLockerOpen)
+                {
+                    string venueLbl = string.IsNullOrEmpty(_trade.PortLockerVenue)
+                        ? "PORT"
+                        : _trade.PortLockerVenue.ToUpperInvariant();
+                    string lockTag = _trade.ShipHoldCharterLocked ? "  <color=#FFCC66>[CHARTER HOLD: SELL ONLY]</color>" : string.Empty;
+                    _lockerStatusText.text =
+                        $"<color=#55FFAA><b>PORT LOCKER ({MushProtocol.EscapeUnityRichText(venueLbl)})</b></color>  ·  " +
+                        $"{_trade.PortLockerMassKg / 1000f:0.1}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
+                        $"Rent {_trade.PortLockerRateText}/d · Arrears {_trade.PortLockerArrearsText}{lockTag}";
+                }
+                else
+                {
+                    _lockerStatusText.text = "<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — 20 t / 40 m³ port vault (1.00cr/t per IC day)";
+                }
+            }
+
+            ClearChildren(_lockerHoldListRoot);
+            ClearChildren(_lockerVaultListRoot);
+
+            if (_lockerHoldListRoot != null)
+            {
+                var hTitle = CreateText(_lockerHoldListRoot, $"SHIP HOLD ({_trade.CargoLots.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
+                hTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+                for (int i = 0; i < _trade.CargoLots.Count; i++)
+                {
+                    var lot = _trade.CargoLots[i];
+                    var row = CreatePanel(_lockerHoldListRoot, $"HoldTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.94f));
+                    row.AddComponent<LayoutElement>().preferredHeight = 32f;
+                    var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
+                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.ShipHoldVaultId, _trade.PortLockerVaultId, lot.GoodId, lot.Quantity);
+                    bool canMove = _trade.PortLockerOpen && !_trade.ShipHoldCharterLocked && !string.IsNullOrEmpty(moveCmd);
+                    var btn = CreateButton(row.transform, "STASH ->", canMove ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.22f, 0.26f, 0.30f), () =>
+                    {
+                        if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
+                    });
+                    btn.interactable = canMove;
+                    SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
+                }
+            }
+
+            if (_lockerVaultListRoot != null)
+            {
+                var lTitle = CreateText(_lockerVaultListRoot, $"PORT LOCKER ({_trade.PortLockerItems.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
+                lTitle.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+                for (int i = 0; i < _trade.PortLockerItems.Count; i++)
+                {
+                    var lot = _trade.PortLockerItems[i];
+                    var row = CreatePanel(_lockerVaultListRoot, $"LockerTransfer_{lot.GoodId}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.16f, 0.19f, 0.94f));
+                    row.AddComponent<LayoutElement>().preferredHeight = 32f;
+                    var lbl = CreateText(row.transform, $"{lot.Label} · {lot.Quantity} {lot.Unit}", 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-118f, 0f));
+                    string moveCmd = TacSimTradeAndShipState.FormatVaultMoveCommand(_trade.PortLockerVaultId, _trade.ShipHoldVaultId, lot.GoodId, lot.Quantity);
+                    bool canMove = _trade.PortLockerOpen && !string.IsNullOrEmpty(moveCmd);
+                    var btn = CreateButton(row.transform, "<- LOAD", canMove ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.22f, 0.26f, 0.30f), () =>
+                    {
+                        if (canMove) OnTransferCommandRequested?.Invoke(moveCmd);
+                    });
+                    btn.interactable = canMove;
+                    SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-112f, 3f), new Vector2(-6f, -3f));
+                }
+            }
+        }
+
+        private static void ClearChildren(Transform root)
+        {
+            if (root == null) return;
+            for (int i = root.childCount - 1; i >= 0; i--)
+                UnityEngine.Object.DestroyImmediate(root.GetChild(i).gameObject);
         }
 
         public bool ClickHoldCrateSegment(int index)

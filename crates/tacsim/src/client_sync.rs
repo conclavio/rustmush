@@ -50,7 +50,7 @@ use crate::port::credit::own_account;
 use crate::port::market::{PortVenueGate, port_of_venue};
 use crate::port::ship::{
     Berth, berth_gallery_json, berth_of, hull_of_room, hull_stowage_json, hull_view,
-    may_view_stowage, resolve_actor_hull, simulator_lobby_json,
+    locker_stowage_json, may_view_stowage, resolve_actor_hull, simulator_lobby_json,
 };
 use crate::store::TacsimStore;
 
@@ -2239,6 +2239,9 @@ fn build_port_trade_frame(
         w,
         venue.as_ref().map(mush_market::MarketId::as_str),
     );
+    let locker_json = ctx
+        .zip(venue.as_ref())
+        .and_then(|(c, v)| locker_stowage_json(c, w, store, actor, v));
 
     json!({
         "schema": { "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION },
@@ -2253,6 +2256,7 @@ fn build_port_trade_frame(
         "open_quotes": open_quotes_json,
         "market_bulletins": market_bulletins_json,
         "ship": ship_json,
+        "locker": locker_json,
         "berth": berth_json,
         "simulator": simulator_json,
     })

@@ -75,6 +75,7 @@
     formatShipSimRunReceipt,
     formatSimLeaderGap,
     formatSimSplitPaceDelta,
+    formatVaultMoveCommand,
     formatVolumeL,
     getAllStowedItems,
     getBestBulletinBid,
@@ -130,6 +131,8 @@
   let copiedSimReceipt = $state<boolean>(false);
   let rowQtyOverrides = $state<Record<number, number>>({});
   let invCategory = $state<InventoryCategory>("all");
+  let invSubView = $state<"hold" | "locker">("hold");
+  let lockerTransferQty = $state<number | "all">(1);
   let selectedInvGood = $state<string | null>(null);
 
   function copySimReceipt(receipt: string): void {
@@ -165,6 +168,7 @@
     } else if (app.tacsim.activeModal === "inventory") {
       selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
       invCategory = "all";
+      invSubView = "hold";
     } else if (
       app.tacsim.activeModal === "sailing" &&
       questDestPort &&
@@ -5174,8 +5178,141 @@
             >
               Crew Roster
             </button>
+            <button
+              type="button"
+              class="sys-jump-btn"
+              class:active-sys={invSubView === "locker"}
+              onclick={() => {
+                invSubView = invSubView === "locker" ? "hold" : "locker";
+              }}
+            >
+              {invSubView === "locker"
+                ? "Hold & Offers"
+                : `Port Locker${trade.locker?.items?.length ? ` (${trade.locker.items.length})` : ""}`}
+            </button>
           </div>
         </section>
+
+        {#if invSubView === "locker"}
+          {@const lk = trade.locker ?? null}
+          {@const lkMassPct = lk ? Math.min(100, Math.round((lk.massKg / Math.max(1, lk.massLimitKg)) * 100)) : 0}
+          {@const lkVolPct = lk ? Math.min(100, Math.round((lk.volumeL / Math.max(1, lk.volumeLimitL)) * 100)) : 0}
+          <section class="locker-transfer-deck" aria-label="ship hold and port locker transfer">
+            <div class="locker-head">
+              <div class="locker-head-meta">
+                <strong>Port Storage Locker — {trade.portName || trade.venueLabel || "Current Port"}</strong>
+                {#if lk?.open}
+                  <span class="muted">
+                    {(lk.massKg / 1000).toFixed(1)}/{(lk.massLimitKg / 1000).toFixed(0)} t ({lkMassPct}%) · {(lk.volumeL / 1000).toFixed(1)}/{(lk.volumeLimitL / 1000).toFixed(0)} m³ ({lkVolPct}%) · Rent {lk.rateText}/day · Arrears {lk.arrearsText}
+                  </span>
+                {:else}
+                  <span class="muted">20 t · 40 m³ port storage vault · 1.00cr/t per IC day</span>
+                {/if}
+              </div>
+              <div class="act-row">
+                {#if lk?.open}
+                  <span class="muted">Move Qty:</span>
+                  {#each [1, 5, "all"] as const as q (q)}
+                    <button
+                      type="button"
+                      class="qchip"
+                      class:on={lockerTransferQty === q}
+                      onclick={() => (lockerTransferQty = q)}
+                    >
+                      {q === "all" ? "All" : `${q}`}
+                    </button>
+                  {/each}
+                {:else}
+                  <button
+                    type="button"
+                    class="buybtn"
+                    onclick={() => {
+                      onCmd("+locker/open");
+                      app.tacsim.requestPortTrade();
+                    }}
+                  >
+                    Open Port Locker
+                  </button>
+                {/if}
+              </div>
+            </div>
+            {#if lk?.open}
+              {#if st.charterLocked}
+                <div class="locker-charter-note" role="status">
+                  Chartered hull cargo must be sold from your hold (buy out your hull to stash cargo into a port locker; loading from locker into hold is always allowed).
+                </div>
+              {/if}
+              <div class="locker-dual-panes">
+                <div class="locker-pane" aria-label="ship hold transfer list">
+                  <h4>Ship Hold ({st.cargoLines.length} {st.cargoLines.length === 1 ? "lot" : "lots"})</h4>
+                  {#if st.cargoLines.length === 0}
+                    <p class="muted sailing-empty-hint">Cargo hold is empty.</p>
+                  {:else}
+                    {#each st.cargoLines as item (`lk-hold-${item.good}`)}
+                      {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
+                      {@const moveCmd = formatVaultMoveCommand(st.vaultId, lk.vaultId, item.good, moveQty)}
+                      <div class="locker-row">
+                        <div class="locker-row-meta">
+                          <strong>{item.label}</strong>
+                          <span class="muted">{item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t)</span>
+                        </div>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          disabled={Boolean(st.charterLocked) || moveCmd === null}
+                          title={st.charterLocked ? "Chartered hold cargo cannot be moved to locker" : "Move cargo to port locker"}
+                          onclick={() => {
+                            if (moveCmd) {
+                              onCmd(moveCmd);
+                              app.tacsim.requestPortTrade();
+                            }
+                          }}
+                        >
+                          Store {moveQty} →
+                        </button>
+                      </div>
+                    {/each}
+                  {/if}
+                </div>
+                <div class="locker-pane" aria-label="port locker transfer list">
+                  <h4>Port Locker ({lk.items.length} {lk.items.length === 1 ? "lot" : "lots"})</h4>
+                  {#if lk.items.length === 0}
+                    <p class="muted sailing-empty-hint">Port locker is empty.</p>
+                  {:else}
+                    {#each lk.items as item (`lk-vault-${item.good}`)}
+                      {@const moveQty = lockerTransferQty === "all" ? item.qty : Math.min(item.qty, lockerTransferQty)}
+                      {@const moveCmd = formatVaultMoveCommand(lk.vaultId, st.vaultId, item.good, moveQty)}
+                      <div class="locker-row">
+                        <div class="locker-row-meta">
+                          <strong>{item.label}</strong>
+                          <span class="muted">{item.qty} {item.unit} ({(item.massKg / 1000).toFixed(1)} t)</span>
+                        </div>
+                        <button
+                          type="button"
+                          class="buybtn sm"
+                          disabled={moveCmd === null}
+                          title={moveCmd === null ? "Dock your ship at this port to load into hold" : "Load cargo into ship hold"}
+                          onclick={() => {
+                            if (moveCmd) {
+                              onCmd(moveCmd);
+                              app.tacsim.requestPortTrade();
+                            }
+                          }}
+                        >
+                          ← Load {moveQty}
+                        </button>
+                      </div>
+                    {/each}
+                  {/if}
+                </div>
+              </div>
+            {:else}
+              <p class="muted sailing-empty-hint">
+                Open a port locker here to store cargo off-ship, stage materials for Works/Shipyard orders, or receive goods when undocked.
+              </p>
+            {/if}
+          </section>
+        {:else}
 
         <div class="qty-row" role="tablist" aria-label="inventory categories">
           <span class="muted">Filter:</span>
@@ -5436,6 +5573,7 @@
             {/if}
           </section>
         </div>
+        {/if}
 
       {:else if modal === "detail" && app.tacsim.detailModal}
         <header class="mhead">
@@ -7630,5 +7768,92 @@
   .action-card.contract-active {
     border-color: rgba(52, 211, 153, 0.58);
     background: rgba(9, 30, 31, 0.92);
+  }
+
+  /* Wave H: Port Storage Locker & Dual-Pane Hold <-> Locker Transfer */
+  .sys-jump-btn.active-sys {
+    background: rgba(16, 94, 74, 0.92);
+    border-color: rgba(52, 211, 153, 0.75);
+    color: #ecfdf5;
+  }
+
+  .locker-transfer-deck {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.36);
+    background: rgba(7, 17, 29, 0.94);
+  }
+
+  .locker-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .locker-head-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.8rem;
+  }
+
+  .locker-charter-note {
+    padding: 0.42rem 0.6rem;
+    border-radius: 5px;
+    border: 1px solid rgba(251, 191, 36, 0.48);
+    background: rgba(92, 56, 12, 0.42);
+    color: #fde68a;
+    font-size: 0.77rem;
+  }
+
+  .locker-dual-panes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  @media (max-width: 720px) {
+    .locker-dual-panes {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .locker-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 5px;
+    border: 1px solid rgba(71, 85, 105, 0.55);
+    background: rgba(9, 20, 34, 0.9);
+  }
+
+  .locker-pane h4 {
+    margin: 0 0 0.2rem;
+    font-size: 0.82rem;
+    color: #7dd3fc;
+  }
+
+  .locker-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.35rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    background: rgba(12, 26, 42, 0.9);
+    font-size: 0.79rem;
+  }
+
+  .locker-row-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
   }
 </style>

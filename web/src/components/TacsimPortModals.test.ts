@@ -4187,4 +4187,66 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+salvage/accept R-7 go");
     r.unmount();
   });
+
+  it("Wave H: renders dual-pane Ship Hold <-> Port Locker transfer view with charter-lock guard and @inv/move dispatch", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const app = makeApp(quests, "inventory", {
+      vaultId: 401,
+      charterLocked: true,
+      cargoKg: 5_000,
+      cargoMaxKg: 100_000,
+      cargoL: 2_000,
+      cargoMaxL: 120_000,
+      propellantKg: 40_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 20,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [
+        { good: "metals", label: "Metal Concentrate", qty: 5, unit: "t", massKg: 5_000 },
+      ],
+    } as never);
+    app.tacsim.trade.locker = {
+      open: true,
+      venue: "ceres",
+      vaultId: 502,
+      massKg: 3_000,
+      massLimitKg: 20_000,
+      volumeL: 1_200,
+      volumeLimitL: 40_000,
+      rateMinor: 300,
+      rateText: "3.00cr",
+      arrearsMinor: 0,
+      arrearsText: "0.00cr",
+      items: [
+        { good: "structural_alloys", label: "Structural Alloys", qty: 3, unit: "t", massKg: 3_000 },
+      ],
+    };
+
+    const r1 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Port Locker (1)" }));
+    const deck = screen.getByLabelText("ship hold and port locker transfer");
+    expect(deck.textContent).toContain("Rent 3.00cr/day");
+    expect(deck.textContent).toContain("Chartered hull cargo must be sold from your hold");
+
+    const storeBtnDisabled = within(deck).getByRole("button", { name: "Store 1 →" }) as HTMLButtonElement;
+    expect(storeBtnDisabled.disabled).toBe(true);
+
+    // Selecting "All" moves all 3 Structural Alloys from Locker -> Hold
+    await fireEvent.click(within(deck).getByRole("button", { name: "All" }));
+    await fireEvent.click(within(deck).getByRole("button", { name: "← Load 3" }));
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 502/structural_alloys:3=401");
+    r1.unmount();
+
+    // Owned hull (charterLocked: false) enables Hold -> Locker transfer
+    onCmd.mockClear();
+    (app.tacsim.trade.stowage as { charterLocked?: boolean }).charterLocked = false;
+    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Port Locker (1)" }));
+    const deck2 = screen.getByLabelText("ship hold and port locker transfer");
+    await fireEvent.click(within(deck2).getByRole("button", { name: "5" }));
+    await fireEvent.click(within(deck2).getByRole("button", { name: "Store 5 →" }));
+    expect(onCmd).toHaveBeenCalledWith("@inv/move 401/metals:5=502");
+    r2.unmount();
+  });
 });
