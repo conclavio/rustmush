@@ -34,6 +34,8 @@ function makeApp(
       goodsById: new Map(),
       marketHistoryLines: [],
       sailingOrderLines: [],
+      coopStatementLines: [],
+      activeRosterLines: [],
       modalLog: [],
       focusedNpc: null,
       detailModal: null,
@@ -4051,5 +4053,77 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Clear Plan" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order clear");
     r2.unmount();
+  });
+
+  it("Wave F: renders Visual Co-op Buyout Progress Meter and Active Crew & Passenger Roster cards", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+
+    // 1. Partial Co-op Statement (74% funded) disables Buy Out Hull button and shows shortfall
+    const partialApp = makeApp(quests, "coop");
+    partialApp.tacsim.coopStatementLines = [
+      "Statement: the Salt Moth (DR-01), First Captain program.",
+      "  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.",
+      "  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.",
+      "  Cash: 18,500.00cr available; the buyout is 25,000.00cr.",
+      "  Charter: in force.",
+    ];
+    const r1 = render(TacsimPortModals, { props: { app: partialApp, onCmd, onSilentCmd } });
+    const meter1 = screen.getByLabelText("coop charter buyout progress");
+    expect(meter1.textContent).toContain("74% to Buyout");
+    expect(meter1.textContent).toContain("6500.00cr remaining");
+    expect(meter1.textContent).toContain("Sales: 4");
+    const buyOutDisabled = screen.getByRole("button", { name: /Buy Out Hull \(74%\)/i }) as HTMLButtonElement;
+    expect(buyOutDisabled.disabled).toBe(true);
+    r1.unmount();
+
+    // 2. Funded Co-op Statement (100%) enables 1-click Buy Out Hull (+coop/buyout) & Release Charter (+coop/release)
+    const readyApp = makeApp(quests, "coop");
+    readyApp.tacsim.coopStatementLines = [
+      "Statement: the Salt Moth (DR-01), First Captain program.",
+      "  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.",
+      "  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.",
+      "  Cash: 27,500.00cr available; the buyout is 25,000.00cr.",
+      "  Charter: in force.",
+    ];
+    const r2 = render(TacsimPortModals, { props: { app: readyApp, onCmd, onSilentCmd } });
+    const buyOutBtn = screen.getByRole("button", { name: "Buy Out Hull" }) as HTMLButtonElement;
+    expect(buyOutBtn.disabled).toBe(false);
+    await fireEvent.click(buyOutBtn);
+    expect(onCmd).toHaveBeenCalledWith("+coop/buyout");
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh Statement" }));
+    expect(onSilentCmd).toHaveBeenCalledWith("+coop/statement");
+    await fireEvent.click(screen.getByRole("button", { name: "Release Charter" }));
+    expect(onCmd).toHaveBeenCalledWith("+coop/release");
+    r2.unmount();
+
+    // 3. Active Crew & Passengers Roster cards in Jobs & Crew tab
+    onCmd.mockClear();
+    const rosterApp = makeApp(quests, "trade");
+    rosterApp.tacsim.activeRosterLines = [
+      "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
+      "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
+      "Leila Mensah-Kovács: fare reserved; ready to board. Passage to stickney aboard Salt Moth; agreed fare 300.00cr.",
+    ];
+    const r3 = render(TacsimPortModals, { props: { app: rosterApp, onCmd, onSilentCmd } });
+    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
+    const rosterBox = screen.getByLabelText("active crew and passenger roster");
+    expect(rosterBox.textContent).toContain("CREW #802");
+    expect(rosterBox.textContent).toContain("unit operator; duties: scout");
+    expect(rosterBox.textContent).toContain("Leila Mensah-Kovács → stickney");
+    expect(rosterBox.textContent).toContain("300.00cr");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Board Crew" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/board #802");
+    await fireEvent.click(screen.getByRole("button", { name: "Unseat" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/unseat #802");
+    await fireEvent.click(screen.getByRole("button", { name: "Discharge" }));
+    expect(onCmd).toHaveBeenCalledWith("+sortie/discharge #802");
+    await fireEvent.click(screen.getByRole("button", { name: "Invite Aboard" }));
+    expect(onCmd).toHaveBeenCalledWith("+passage/board Leila Mensah-Kovács");
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel Passage" }));
+    expect(onCmd).toHaveBeenCalledWith("+passage/cancel Leila Mensah-Kovács");
+    r3.unmount();
   });
 });

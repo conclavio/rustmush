@@ -20,9 +20,13 @@ import {
   formatMarketDepthCommand,
   formatMarketHistoryCommand,
   formatSurveyAcceptCommand,
+  foldActiveRosterLines,
+  foldCoopStatementLines,
   foldSailingOrderLines,
   HISTORY_GOODS,
   isValidHullDbref,
+  parseActiveRosterLines,
+  parseCoopStatementLines,
   parseMarketHistoryLines,
   parseSailingPlanLines,
   SIM_UNIT_CHASSIS,
@@ -376,5 +380,44 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     parsed = parseSailingPlanLines(lines);
     expect(parsed.orders).toHaveLength(0);
     expect(parsed.planState).toBe("empty");
+  });
+
+  it("Wave F: folds and parses +coop/statement buyout progress and +sortie/contract + +passage roster", () => {
+    let stmtLines: string[] = [];
+    for (const raw of [
+      "Statement: the Salt Moth (DR-01), First Captain program.",
+      "  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.",
+      "  Sales: 6; margin 10,000.00cr; Co-op share paid 1,500.00cr.",
+      "  Cash: 25,000.00cr available; the buyout is 25,000.00cr.",
+      "  Charter: in force.",
+    ]) {
+      stmtLines = foldCoopStatementLines(stmtLines, raw) ?? stmtLines;
+    }
+    const stmt = parseCoopStatementLines(stmtLines);
+    expect(stmt.hasStatement).toBe(true);
+    expect(stmt.hullName).toBe("Salt Moth");
+    expect(stmt.mark).toBe("DR-01");
+    expect(stmt.sharePermille).toBe(150);
+    expect(stmt.salesCount).toBe(6);
+    expect(stmt.progressPct).toBe(100);
+    expect(stmt.canBuyout).toBe(true);
+    expect(stmt.shortfallMinor).toBe(0);
+
+    let rosterLines: string[] = [];
+    for (const raw of [
+      "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
+      "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
+      "Leila Mensah-Kovács: aboard. Passage to ceres aboard Phoenix; agreed fare 300.00cr.",
+    ]) {
+      rosterLines = foldActiveRosterLines(rosterLines, raw) ?? rosterLines;
+    }
+    const roster = parseActiveRosterLines(rosterLines);
+    expect(roster.crew).toHaveLength(1);
+    expect(roster.crew[0]!.boardCommand).toBe("+sortie/board #802");
+    expect(roster.crew[0]!.dischargeCommand).toBe("+sortie/discharge #802");
+    expect(roster.passengers).toHaveLength(1);
+    expect(roster.passengers[0]!.phase).toBe("aboard");
+    expect(roster.passengers[0]!.canBoard).toBe(false);
+    expect(roster.passengers[0]!.canCancel).toBe(false);
   });
 });

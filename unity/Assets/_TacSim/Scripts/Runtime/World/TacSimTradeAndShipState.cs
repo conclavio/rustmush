@@ -235,6 +235,7 @@ namespace TacSim.World
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
         public List<string> SailingOrderLines { get; } = new List<string>();
         public List<string> SailingPlanMetaLines { get; } = new List<string>();
+        public List<string> CoopStatementLines { get; } = new List<string>();
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
@@ -1328,6 +1329,7 @@ namespace TacSim.World
             BulletinCadence = "daily";
             SailingOrderLines.Clear();
             SailingPlanMetaLines.Clear();
+            CoopStatementLines.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
@@ -2454,6 +2456,30 @@ namespace TacSim.World
             {
                 SailingOrderLines.Clear();
                 SailingPlanMetaLines.Clear();
+                mutated = true;
+            }
+
+            if (line.StartsWith("Statement: the ", StringComparison.OrdinalIgnoreCase) &&
+                line.IndexOf("First Captain program", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                CoopStatementLines.Clear();
+                CoopStatementLines.Add(line);
+                mutated = true;
+            }
+            else if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
+            {
+                CoopStatementLines.Clear();
+                CoopStatementLines.Add(line);
+                mutated = true;
+            }
+            else if (CoopStatementLines.Count > 0 &&
+                     (line.StartsWith("Terms: stake ", StringComparison.OrdinalIgnoreCase) ||
+                      line.StartsWith("Sales:", StringComparison.OrdinalIgnoreCase) ||
+                      line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
+                      line.StartsWith("Charter:", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (CoopStatementLines.Count < 8)
+                    CoopStatementLines.Add(line);
                 mutated = true;
             }
 

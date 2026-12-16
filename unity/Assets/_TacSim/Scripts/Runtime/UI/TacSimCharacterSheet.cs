@@ -61,6 +61,14 @@ namespace TacSim.UI
         private Text _tankLabel;
         private Image _storesFill;
         private Text _storesLabel;
+        private GameObject _coopBuyoutPanel;
+        private Text _coopBuyoutHeaderText;
+        private Image _coopBuyoutFill;
+        private Text _coopBuyoutBarLabel;
+        private Button _coopBuyoutBtn;
+        private Text _coopBuyoutBtnLabel;
+        private Button _coopReleaseBtn;
+        private ParsedCoopStatement _lastCoopStatement;
         private Text _shipOrdersText;
 
         // Space Fit tab
@@ -104,6 +112,21 @@ namespace TacSim.UI
         public PlayerAvatarPreset SelectedAvatar => _selectedAvatar;
         public string PilotSummarySnapshot => _pilotSummaryText != null ? _pilotSummaryText.text : string.Empty;
         public string ShipOrdersSnapshot => _shipOrdersText != null ? _shipOrdersText.text : string.Empty;
+        public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
+        public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
+        public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
+        public bool TriggerCoopBuyoutForTests()
+        {
+            if (!CoopCanBuyout) return false;
+            OnCommandRequested?.Invoke("+coop/buyout");
+            return true;
+        }
+        public bool TriggerCoopReleaseForTests()
+        {
+            if (_lastCoopStatement == null || _lastCoopStatement.CharterStatus != "in_force") return false;
+            OnCommandRequested?.Invoke("+coop/release");
+            return true;
+        }
         public string SpaceMountsSnapshot => _spaceMountsText != null ? _spaceMountsText.text : string.Empty;
         public string ArenaRigDossierSnapshot => _arenaRigText != null ? _arenaRigText.text : string.Empty;
         public string RulesetSheetSnapshot => _rulesetSheetText != null ? _rulesetSheetText.text : string.Empty;
@@ -246,6 +269,37 @@ namespace TacSim.UI
             BuildGaugeCell(gauges.transform, 1, "PACKED VOL", "0.0 / 120 m³", new Color(0.32f, 0.85f, 0.65f), out _volFill, out _volLabel);
             BuildGaugeCell(gauges.transform, 2, "REACTION TANK", "0 / 80 t", new Color(0.92f, 0.58f, 0.18f), out _tankFill, out _tankLabel);
             BuildGaugeCell(gauges.transform, 3, "CREW STORES", "0 / 120 d", new Color(0.68f, 0.55f, 0.95f), out _storesFill, out _storesLabel);
+
+            // Wave F: Visual Co-op Charter & Buyout Progress Meter
+            _coopBuyoutPanel = CreatePanel(body.transform, "CoopBuyoutMeterPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -214f), new Vector2(-14f, -140f), new Color(0.05f, 0.12f, 0.19f, 0.96f));
+            _coopBuyoutHeaderText = CreateText(_coopBuyoutPanel.transform, "CO-OP CHARTER STATEMENT", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.92f, 1f));
+            _coopBuyoutHeaderText.supportRichText = true;
+            SetRect(_coopBuyoutHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-280f, -4f));
+
+            var barBg = CreatePanel(_coopBuyoutPanel.transform, "CoopBuyoutTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-280f, 36f), new Color(0.02f, 0.05f, 0.09f, 0.96f));
+            var fillGo = CreatePanel(barBg.transform, "CoopBuyoutFill", Vector2.zero, new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.18f, 0.72f, 0.54f, 0.92f));
+            _coopBuyoutFill = fillGo.GetComponent<Image>();
+            _coopBuyoutBarLabel = CreateText(barBg.transform, "Run Statement (+coop/statement) to sync buyout progress", 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            SetRect(_coopBuyoutBarLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
+
+            _coopBuyoutBtn = CreateButton(_coopBuyoutPanel.transform, "BUY OUT HULL", new Color(0.14f, 0.56f, 0.36f), () =>
+            {
+                if (CoopCanBuyout) OnCommandRequested?.Invoke("+coop/buyout");
+            });
+            _coopBuyoutBtnLabel = _coopBuyoutBtn.GetComponentInChildren<Text>();
+            if (_coopBuyoutBtnLabel != null) _coopBuyoutBtnLabel.fontSize = 11;
+            SetRect(_coopBuyoutBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-272f, 8f), new Vector2(-150f, -8f));
+
+            var refreshStmtBtn = CreateButton(_coopBuyoutPanel.transform, "STATEMENT", new Color(0.16f, 0.34f, 0.52f), () => OnCommandRequested?.Invoke("+coop/statement"));
+            var rsTxt = refreshStmtBtn.GetComponentInChildren<Text>();
+            if (rsTxt != null) rsTxt.fontSize = 10;
+            SetRect(refreshStmtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 1f), new Vector2(-144f, 2f), new Vector2(-8f, -6f));
+
+            _coopReleaseBtn = CreateButton(_coopBuyoutPanel.transform, "RELEASE CHARTER", new Color(0.42f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("+coop/release"));
+            var relTxt = _coopReleaseBtn.GetComponentInChildren<Text>();
+            if (relTxt != null) relTxt.fontSize = 10;
+            SetRect(_coopReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 0.5f), new Vector2(-144f, 6f), new Vector2(-8f, -2f));
+            _coopBuyoutPanel.SetActive(false);
 
             _shipOrdersText = CreateText(body.transform, "No queued sailing orders.", 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.80f, 0.90f, 0.96f));
             _shipOrdersText.supportRichText = true;
@@ -830,6 +884,58 @@ namespace TacSim.UI
                 SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), $"{_trade.HoldVolumeM3:0.0} / {_trade.HoldVolumeLimitM3:0} m³");
                 SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
                 SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
+            }
+
+            // Wave F: Refresh Co-op Charter & Buyout Progress Meter
+            _lastCoopStatement = _trade != null && _trade.CoopStatementLines.Count > 0
+                ? TacSimEconomyParsers.ParseCoopStatementLines(_trade.CoopStatementLines)
+                : null;
+            bool showCoopMeter = _lastCoopStatement != null && _lastCoopStatement.HasStatement;
+            if (_coopBuyoutPanel != null)
+            {
+                _coopBuyoutPanel.SetActive(showCoopMeter);
+                if (showCoopMeter)
+                {
+                    string statusHex = _lastCoopStatement.CharterStatus == "bought_out" ? "#55FF99"
+                        : (_lastCoopStatement.CanBuyout ? "#66FFAA"
+                        : (_lastCoopStatement.CharterStatus == "in_force" ? "#66DDFF" : "#FFAA55"));
+                    if (_coopBuyoutHeaderText != null)
+                    {
+                        _coopBuyoutHeaderText.text =
+                            $"<b>{MushProtocol.EscapeUnityRichText(_lastCoopStatement.HullName)} ({MushProtocol.EscapeUnityRichText(_lastCoopStatement.Mark)})</b> " +
+                            $"<color={statusHex}>[{MushProtocol.EscapeUnityRichText(_lastCoopStatement.CharterStatusLabel.ToUpperInvariant())}]</color>  ·  " +
+                            $"Sales: {_lastCoopStatement.SalesCount} · Lay {_lastCoopStatement.SharePermille}‰ · Paid {MushProtocol.EscapeUnityRichText(_lastCoopStatement.SharePaidText)}";
+                    }
+                    if (_coopBuyoutFill != null)
+                    {
+                        float ratio = Mathf.Clamp01(_lastCoopStatement.ProgressPct / 100f);
+                        _coopBuyoutFill.rectTransform.anchorMax = new Vector2(ratio, 1f);
+                        _coopBuyoutFill.color = _lastCoopStatement.CharterStatus == "bought_out" || _lastCoopStatement.CanBuyout
+                            ? new Color(0.16f, 0.78f, 0.48f, 0.94f)
+                            : new Color(0.18f, 0.56f, 0.82f, 0.92f);
+                    }
+                    if (_coopBuyoutBarLabel != null)
+                    {
+                        _coopBuyoutBarLabel.text = _lastCoopStatement.CharterStatus == "bought_out"
+                            ? "100% — BOUGHT OUT · HULL OWNED"
+                            : _lastCoopStatement.CanBuyout
+                                ? $"{_lastCoopStatement.ProgressPct}% — {_lastCoopStatement.CashAvailableText} / {_lastCoopStatement.BuyoutText} (READY TO BUY OUT)"
+                                : $"{_lastCoopStatement.ProgressPct}% — {_lastCoopStatement.CashAvailableText} / {_lastCoopStatement.BuyoutText} ({_lastCoopStatement.ShortfallMinor / 100.0:0.00}cr remaining)";
+                    }
+                    if (_coopBuyoutBtn != null)
+                    {
+                        _coopBuyoutBtn.interactable = _lastCoopStatement.CanBuyout;
+                        var bImg = _coopBuyoutBtn.GetComponent<Image>();
+                        if (bImg != null)
+                            bImg.color = _lastCoopStatement.CanBuyout ? new Color(0.14f, 0.58f, 0.36f) : new Color(0.20f, 0.24f, 0.30f);
+                    }
+                    if (_coopReleaseBtn != null)
+                        _coopReleaseBtn.gameObject.SetActive(_lastCoopStatement.CharterStatus == "in_force");
+                }
+            }
+            if (_shipOrdersText != null)
+            {
+                _shipOrdersText.rectTransform.offsetMax = new Vector2(-16f, showCoopMeter ? -222f : -144f);
             }
 
             if (_shipOrdersText != null)

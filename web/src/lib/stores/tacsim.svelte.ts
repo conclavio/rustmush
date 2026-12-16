@@ -13,6 +13,8 @@ import {
   type ChatOfferAction,
 } from "../tacsim/chatOffers";
 import {
+  foldActiveRosterLines,
+  foldCoopStatementLines,
   foldDebtLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
@@ -153,6 +155,10 @@ export class TacsimPortStore {
   debtLines = $state<string[]>([]);
   /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
   sailingOrderLines = $state<string[]>([]);
+  /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
+  coopStatementLines = $state<string[]>([]);
+  /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
+  activeRosterLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -350,6 +356,8 @@ export class TacsimPortStore {
     this.industryOrderLines = [];
     this.debtLines = [];
     this.sailingOrderLines = [];
+    this.coopStatementLines = [];
+    this.activeRosterLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -553,6 +561,10 @@ export class TacsimPortStore {
     if (debts !== null) this.debtLines = debts;
     const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
     if (sailingOrders !== null) this.sailingOrderLines = sailingOrders;
+    const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
+    if (coopStmt !== null) this.coopStatementLines = coopStmt;
+    const roster = foldActiveRosterLines(this.activeRosterLines, line);
+    if (roster !== null) this.activeRosterLines = roster;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,

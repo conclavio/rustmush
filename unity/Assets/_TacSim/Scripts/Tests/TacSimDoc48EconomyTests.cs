@@ -896,6 +896,7 @@ namespace TacSim.Tests
                 hud.BuildHud();
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. 24-Week Graphical Chart bars + Open Debt Cards with 1-click PAY NOW
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
@@ -1182,6 +1183,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. Live Daily Bulletin Arbitrage ranks top remote opportunities across commodities & ports
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -1261,6 +1263,80 @@ namespace TacSim.Tests
                 Assert.AreEqual("paused", hud.SailingPlanStateSnapshot);
                 Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
                 CollectionAssert.Contains(emitted, "+ship/order resume");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void WaveF_CoopBuyoutProgressMeter_AndActiveCrewPassengerRoster()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveFCoopAndRosterTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
+
+                // 1. Partial Co-op Statement (74% funded) -> Buyout meter shows shortfall & blocks Buy Out
+                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 1f, out _);
+                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.", 1f, out _);
+                trade.IngestServerLine("  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.", 1f, out _);
+                trade.IngestServerLine("  Cash: 18,500.00cr available; the buyout is 25,000.00cr.", 1f, out _);
+                trade.IngestServerLine("  Charter: in force.", 1f, out _);
+
+                hud.CharacterSheet.SetOpen(true);
+                hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
+                Assert.AreEqual(74, hud.CharacterSheet.CoopProgressPct);
+                Assert.IsFalse(hud.CharacterSheet.CoopCanBuyout);
+                StringAssert.Contains("74%", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
+                StringAssert.Contains("6500.00cr remaining", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
+                Assert.IsFalse(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+
+                // 2. Funded Co-op Statement (100% funded) -> Enables 1-click +coop/buyout and +coop/release
+                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 2f, out _);
+                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.", 2f, out _);
+                trade.IngestServerLine("  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.", 2f, out _);
+                trade.IngestServerLine("  Cash: 27,500.00cr available; the buyout is 25,000.00cr.", 2f, out _);
+                trade.IngestServerLine("  Charter: in force.", 2f, out _);
+                hud.CharacterSheet.RefreshContents();
+
+                Assert.AreEqual(100, hud.CharacterSheet.CoopProgressPct);
+                Assert.IsTrue(hud.CharacterSheet.CoopCanBuyout);
+                StringAssert.Contains("READY TO BUY OUT", hud.CharacterSheet.CoopBuyoutProgressSnapshot);
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopBuyoutForTests());
+                CollectionAssert.Contains(emitted, "+coop/buyout");
+                Assert.IsTrue(hud.CharacterSheet.TriggerCoopReleaseForTests());
+                CollectionAssert.Contains(emitted, "+coop/release");
+
+                // 3. Active Crew Contracts & Booked Passengers render interactive Roster Cards inside Jobs & Crew tab
+                emitted.Clear();
+                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
+                {
+                    "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
+                    "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
+                    "Leila Mensah-Kovács: fare reserved; ready to board. Passage to stickney aboard Salt Moth; agreed fare 300.00cr."
+                });
+                Assert.AreEqual(1, hud.EconomyPanels.ParsedActiveCrewCount);
+                Assert.AreEqual(1, hud.EconomyPanels.ParsedPassengerCount);
+
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "UNSEAT").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "DISCHARGE").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "BOARD PASSENGER").onClick.Invoke();
+                FindButton(hud.EconomyPanels.JobsTabBody.transform, "CANCEL").onClick.Invoke();
+
+                CollectionAssert.Contains(emitted, "+sortie/board #802");
+                CollectionAssert.Contains(emitted, "+sortie/unseat #802");
+                CollectionAssert.Contains(emitted, "+sortie/discharge #802");
+                CollectionAssert.Contains(emitted, "+passage/board Leila Mensah-Kovács");
+                CollectionAssert.Contains(emitted, "+passage/cancel Leila Mensah-Kovács");
             }
             finally
             {
