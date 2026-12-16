@@ -50,6 +50,28 @@ namespace TacSim.UI
         public string PayCommand = string.Empty;
     }
 
+    public sealed class ParsedSailingOrderCard
+    {
+        public int OrderId;
+        public string Summary = string.Empty;
+        public string Status = string.Empty;
+        public string PortLabel = string.Empty;
+        public bool IsNext;
+        public bool IsTerminal;
+        public string StrikeCommand = string.Empty;
+        public string SkipCommand = string.Empty;
+    }
+
+    public sealed class ParsedSailingPlan
+    {
+        public string HullLabel = string.Empty;
+        public int Revision;
+        public string PlanState = string.Empty;
+        public string NextDue = string.Empty;
+        public string HoldReason = string.Empty;
+        public readonly List<ParsedSailingOrderCard> Orders = new List<ParsedSailingOrderCard>();
+    }
+
     /// <summary>
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works`, `+yard`,
     /// and `+debts` server replies into structured interactive cards with direct 1-click actions.
@@ -90,6 +112,21 @@ namespace TacSim.UI
 
         private static readonly Regex RxFineLine = new Regex(
             @"fine\s+#(\d+)\s+of\s+([^,]+),\s*(past its grace|due)[^()]*\(\+debts/pay\s+\d+\)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // `+ship/orders`: `The Salt Moth's sailing plan (DR-01), revision 3: running.`
+        private static readonly Regex RxSailingHeader = new Regex(
+            @"^The\s+(.+?)'s\s+sailing\s+plan\s*\([^)]*\),\s*revision\s+(\d+):\s*([a-z]+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // `  1. buy 10t metals — next, at Ceres Freeport`
+        private static readonly Regex RxSailingOrderRow = new Regex(
+            @"^(\d+)\.\s+(.+?)\s+[—-]\s+(next|pending|at the counter|done|skipped|held)(?:,\s*at\s+(.+))?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
+        private static readonly Regex RxSailingOrderSimple = new Regex(
+            @"^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
@@ -344,6 +381,98 @@ namespace TacSim.UI
             }
             if (result.Count > 0) settledEmpty = false;
             return result;
+        }
+
+        public static ParsedSailingPlan ParseSailingPlanLines(IReadOnlyList<string> rawLines)
+        {
+            var plan = new ParsedSailingPlan();
+            if (rawLines == null || rawLines.Count == 0) return plan;
+
+            var byId = new Dictionary<int, ParsedSailingOrderCard>();
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var hm = RxSailingHeader.Match(line);
+                    if (hm.Success)
+                    {
+                        plan.HullLabel = hm.Groups[1].Value.Trim();
+                        int.TryParse(hm.Groups[2].Value, out plan.Revision);
+                        plan.PlanState = hm.Groups[3].Value.Trim().ToLowerInvariant();
+                        continue;
+                    }
+                    if (line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase))
+                    {
+                        plan.PlanState = "paused";
+                        continue;
+                    }
+                    if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        plan.NextDue = line.Substring(9).Trim();
+                        continue;
+                    }
+                    if (line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
+                        line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        plan.HoldReason = line;
+                        if (line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase))
+                            plan.PlanState = "held";
+                        continue;
+                    }
+
+                    var rm = RxSailingOrderRow.Match(line);
+                    if (rm.Success && int.TryParse(rm.Groups[1].Value, out int oid))
+                    {
+                        string status = rm.Groups[3].Value.Trim().ToLowerInvariant();
+                        var card = new ParsedSailingOrderCard
+                        {
+                            OrderId = oid,
+                            Summary = rm.Groups[2].Value.Trim(),
+                            Status = status,
+                            PortLabel = rm.Groups[4].Success ? rm.Groups[4].Value.Trim() : string.Empty,
+                            IsNext = status == "next" || status == "at the counter",
+                            IsTerminal = status == "done" || status == "skipped",
+                            StrikeCommand = $"+ship/order del {oid}",
+                            SkipCommand = $"+ship/order skip {oid}"
+                        };
+                        if (!byId.ContainsKey(oid))
+                            plan.Orders.Add(card);
+                        else
+                        {
+                            int idx = plan.Orders.FindIndex(o => o.OrderId == oid);
+                            if (idx >= 0) plan.Orders[idx] = card;
+                        }
+                        byId[oid] = card;
+                        continue;
+                    }
+
+                    var sm = RxSailingOrderSimple.Match(line);
+                    if (sm.Success && int.TryParse(sm.Groups[1].Value, out int soid))
+                    {
+                        var card = new ParsedSailingOrderCard
+                        {
+                            OrderId = soid,
+                            Summary = sm.Groups[2].Value.Trim(),
+                            Status = "pending",
+                            PortLabel = string.Empty,
+                            IsNext = plan.Orders.Count == 0,
+                            IsTerminal = false,
+                            StrikeCommand = $"+ship/order del {soid}",
+                            SkipCommand = $"+ship/order skip {soid}"
+                        };
+                        if (!byId.ContainsKey(soid))
+                            plan.Orders.Add(card);
+                        byId[soid] = card;
+                    }
+                }
+            }
+            return plan;
         }
     }
 }

@@ -20,9 +20,11 @@ import {
   formatMarketDepthCommand,
   formatMarketHistoryCommand,
   formatSurveyAcceptCommand,
+  foldSailingOrderLines,
   HISTORY_GOODS,
   isValidHullDbref,
   parseMarketHistoryLines,
+  parseSailingPlanLines,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
   SURVEY_OFFERS,
@@ -334,5 +336,45 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(readiness.textContent).toContain("METALS");
     expect(readiness.textContent).toContain("5 / 5");
     expect(readiness.textContent).toContain("[READY]");
+  });
+
+  it("Wave E: folds and parses +ship/orders header, rows, pause/resume, strike, and clear", () => {
+    let lines: string[] = [];
+    for (const raw of [
+      "The Salt Moth's sailing plan (DR-01), revision 3: running.",
+      "  1. buy 10t metals — next, at Ceres Freeport",
+      "  2. depart stickney — pending",
+      "Next due: order 1 at Ceres Freeport",
+    ]) {
+      const next = foldSailingOrderLines(lines, raw);
+      if (next !== null) lines = next;
+    }
+    let parsed = parseSailingPlanLines(lines);
+    expect(parsed.hullLabel).toBe("Salt Moth");
+    expect(parsed.revision).toBe(3);
+    expect(parsed.planState).toBe("running");
+    expect(parsed.nextDue).toBe("order 1 at Ceres Freeport");
+    expect(parsed.orders).toHaveLength(2);
+    expect(parsed.orders[0]!.isNext).toBe(true);
+    expect(parsed.orders[0]!.portLabel).toBe("Ceres Freeport");
+    expect(parsed.orders[1]!.strikeCommand).toBe("+ship/order del 2");
+    expect(parsed.orders[1]!.skipCommand).toBe("+ship/order skip 2");
+
+    // Striking order 2 drops only order 2
+    lines = foldSailingOrderLines(lines, "Order 2 is struck from the sailing plan.") ?? lines;
+    parsed = parseSailingPlanLines(lines);
+    expect(parsed.orders).toHaveLength(1);
+    expect(parsed.orders[0]!.orderId).toBe(1);
+
+    // Pause notice sets paused state
+    lines = foldSailingOrderLines(lines, "The sailing plan is paused; nothing more runs until +ship/order resume.") ?? lines;
+    parsed = parseSailingPlanLines(lines);
+    expect(parsed.planState).toBe("paused");
+
+    // Clearing empties orders
+    lines = foldSailingOrderLines(lines, "Sailing plan cleared.") ?? lines;
+    parsed = parseSailingPlanLines(lines);
+    expect(parsed.orders).toHaveLength(0);
+    expect(parsed.planState).toBe("empty");
   });
 });

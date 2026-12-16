@@ -2465,6 +2465,153 @@ export interface ProfitableCorridorLoadPlan {
   reservedFuelMinor: number;
 }
 
+export interface BulletinArbitrageOpportunity {
+  ask: PortListingRow;
+  qty: number;
+  destPortId: string;
+  destLabel: string;
+  totalCostMinor: number;
+  estProfitMinor: number;
+  unitProfitCr: number;
+  remoteUnitBidMinor: number;
+  reservedFuelMinor: number;
+  isBulletinBacked: boolean;
+}
+
+function normalizeArbitrageGoodSlug(raw: string): string {
+  const s = (raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^tacsim:/, "")
+    .replace(/[\s-]+/g, "_");
+  if (s === "metal_concentrate" || s === "refined_metals") return "metals";
+  return s;
+}
+
+/**
+ * Wave E: Ranks profitable cross-port trade runs from the current port by crossing every
+ * in-stock local Ask against live Daily Port Bulletin remote bids (with credit reservation for
+ * missing route fuel/stores and hold mass/volume clamping). Falls back to the classic
+ * Ceres <-> Stickney corridor reference rates when no bulletins are loaded yet.
+ */
+export function computeBulletinArbitrageOpportunities(opts: {
+  venue: string | null | undefined;
+  asks: readonly PortListingRow[];
+  marketBulletins?: MarketBulletinSnapshot | null;
+  goodsById: ReadonlyMap<string, GoodItemDef>;
+  stowage: StowageSnapshot;
+  creditsMinor: number;
+  routeReserveMinor?: number;
+  maxResults?: number;
+}): BulletinArbitrageOpportunity[] {
+  const {
+    venue,
+    asks,
+    marketBulletins,
+    goodsById,
+    stowage,
+    creditsMinor,
+    routeReserveMinor = 0,
+    maxResults = 3,
+  } = opts;
+  if (asks.length === 0 || creditsMinor <= 0) return [];
+
+  const reserved = Math.max(0, Math.trunc(routeReserveMinor));
+  const spendableMinor = Math.max(0, creditsMinor - reserved);
+  if (spendableMinor <= 0) return [];
+
+  const byGood = marketBulletins?.byGood ?? null;
+  const bestByKey = new Map<string, BulletinArbitrageOpportunity>();
+  let anyBulletinEvaluated = false;
+
+  if (byGood && Object.keys(byGood).length > 0) {
+    const normalizedBulletinIndex = new Map<string, PortBulletinQuote[]>();
+    for (const [key, quotes] of Object.entries(byGood)) {
+      const nk = normalizeArbitrageGoodSlug(key);
+      if (!nk || !Array.isArray(quotes)) continue;
+      const existing = normalizedBulletinIndex.get(nk);
+      if (existing) existing.push(...quotes);
+      else normalizedBulletinIndex.set(nk, [...quotes]);
+    }
+
+    for (const ask of asks) {
+      if (ask.side !== "ask" || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
+      const canon = normalizeArbitrageGoodSlug(ask.goodId);
+      const quotes = normalizedBulletinIndex.get(canon);
+      if (!quotes || quotes.length === 0) continue;
+
+      const fitUnits = computeRemainingFitUnits(ask, goodsById, stowage);
+      if (fitUnits === null || fitUnits <= 0) continue;
+      const affordUnits = Math.floor(spendableMinor / ask.unitPriceMinor);
+      if (affordUnits <= 0) continue;
+
+      for (const q of quotes) {
+        if (q.isCurrentPort) continue;
+        anyBulletinEvaluated = true;
+        if (typeof q.bestBidMinor !== "number" || q.bestBidMinor <= ask.unitPriceMinor) continue;
+        const unitMarginMinor = q.bestBidMinor - ask.unitPriceMinor;
+        const capByBid = q.bidQty > 0 ? Math.min(ask.quantity, q.bidQty) : ask.quantity;
+        const qty = Math.min(capByBid, fitUnits, affordUnits);
+        if (qty <= 0) continue;
+
+        const destPortId = (q.portId || q.venue || "").trim().toLowerCase() || "stickney";
+        const destLabel = (q.portName || q.portId || q.venue || destPortId).trim();
+        const candidate: BulletinArbitrageOpportunity = {
+          ask,
+          qty,
+          destPortId,
+          destLabel,
+          totalCostMinor: qty * ask.unitPriceMinor,
+          estProfitMinor: qty * unitMarginMinor,
+          unitProfitCr: Math.floor(unitMarginMinor / 100),
+          remoteUnitBidMinor: q.bestBidMinor,
+          reservedFuelMinor: reserved,
+          isBulletinBacked: true,
+        };
+        const dedupeKey = `${canon}->${destPortId}`;
+        const prev = bestByKey.get(dedupeKey);
+        if (!prev || candidate.estProfitMinor > prev.estProfitMinor) {
+          bestByKey.set(dedupeKey, candidate);
+        }
+      }
+    }
+  }
+
+  // Fallback to classic Ceres <-> Stickney corridor reference bids when no bulletins are present.
+  if (!anyBulletinEvaluated && bestByKey.size === 0 && venue) {
+    const fallback = computeProfitableCorridorLoad(
+      venue,
+      asks,
+      goodsById,
+      stowage,
+      creditsMinor,
+      reserved,
+    );
+    if (fallback) {
+      const destPortId = fallback.destLabel.toLowerCase().includes("ceres") ? "ceres" : "stickney";
+      const remoteUnitBidMinor =
+        fallback.ask.unitPriceMinor + Math.round(fallback.estProfitMinor / Math.max(1, fallback.qty));
+      bestByKey.set(`${normalizeArbitrageGoodSlug(fallback.ask.goodId)}->${destPortId}`, {
+        ask: fallback.ask,
+        qty: fallback.qty,
+        destPortId,
+        destLabel: fallback.destLabel,
+        totalCostMinor: fallback.totalCostMinor,
+        estProfitMinor: fallback.estProfitMinor,
+        unitProfitCr: fallback.unitProfitCr,
+        remoteUnitBidMinor,
+        reservedFuelMinor: fallback.reservedFuelMinor,
+        isBulletinBacked: false,
+      });
+    }
+  }
+
+  const ranked = [...bestByKey.values()].sort(
+    (a, b) => b.estProfitMinor - a.estProfitMinor || b.unitProfitCr - a.unitProfitCr,
+  );
+  return maxResults > 0 ? ranked.slice(0, maxResults) : ranked;
+}
+
 /**
  * Wave 171: Computes a fuel-safe profitable corridor cargo load that fits the ship's remaining
  * hold mass & volume while reserving credits for any missing route fuel & provisions top-up.

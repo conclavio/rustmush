@@ -541,6 +541,42 @@ namespace TacSim.UI
         };
 
         private Text _sailingPlanOutputText;
+        // Wave E: Interactive Sailing Plan Order Cards + Bulletin Arbitrage Plot button
+        private Button _exchangeProfitPlotBtn;
+        private Text _exchangeProfitPlotBtnLbl;
+        private GameObject _sailingOrdersCardsPanel;
+        private RectTransform _sailingOrdersCardsRt;
+        private Text _sailingPlanHeaderText;
+        private Button _sailingPlanPauseBtn;
+        private Text _sailingPlanPauseBtnLbl;
+        private Transform _sailingOrderCardsContent;
+        private ParsedSailingPlan _lastParsedSailingPlan;
+
+        private sealed class PooledSailingOrderRow
+        {
+            public GameObject Root;
+            public Image Background;
+            public Text Label;
+            public Button SkipButton;
+            public Button StrikeButton;
+            public Action OnSkip;
+            public Action OnStrike;
+        }
+
+        private readonly List<PooledSailingOrderRow> _sailingOrderRowPool = new List<PooledSailingOrderRow>();
+
+        public int ParsedSailingOrderCount => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.Orders.Count : 0;
+        public string SailingPlanStateSnapshot => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.PlanState : string.Empty;
+        public bool TriggerExchangeProfitLoadPlotForTests() => TriggerExchangeProfitLoadPlot();
+        public bool TriggerStrikeSailingOrderForTests(int orderId)
+        {
+            if (_lastParsedSailingPlan == null) return false;
+            var found = _lastParsedSailingPlan.Orders.Find(o => o.OrderId == orderId);
+            if (found == null || string.IsNullOrEmpty(found.StrikeCommand)) return false;
+            OnCommandSubmitted?.Invoke(found.StrikeCommand);
+            return true;
+        }
+        public bool TriggerToggleSailingPlanPauseForTests() => TriggerToggleSailingPlanPause();
         private const int MaxTabEchoLines = 64;
         private readonly Dictionary<TradeTerminalTab, List<string>> _tabEchoLines = new Dictionary<TradeTerminalTab, List<string>>
         {
@@ -2104,7 +2140,11 @@ namespace TacSim.UI
             _exchangeProfitLoadText.resizeTextForBestFit = true;
             _exchangeProfitLoadText.resizeTextMinSize = 9;
             _exchangeProfitLoadText.resizeTextMaxSize = 12;
-            SetRect(_exchangeProfitLoadText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-248f, 0f));
+            SetRect(_exchangeProfitLoadText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-366f, 0f));
+            _exchangeProfitPlotBtn = CreateButton(_exchangeProfitLoadBanner.transform, "PLOT ROUTE", new Color(0.14f, 0.40f, 0.56f), () => TriggerExchangeProfitLoadPlot());
+            SetRect(_exchangeProfitPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-358f, 3f), new Vector2(-246f, -3f));
+            _exchangeProfitPlotBtnLbl = _exchangeProfitPlotBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeProfitPlotBtn);
             _exchangeProfitLoadBtn = CreateButton(_exchangeProfitLoadBanner.transform, "LOAD CARGO", new Color(0.14f, 0.56f, 0.36f), () => TriggerExchangeProfitLoadBuy());
             SetRect(_exchangeProfitLoadBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-240f, 3f), new Vector2(-6f, -3f));
             _exchangeProfitLoadBtnLbl = _exchangeProfitLoadBtn.GetComponentInChildren<Text>();
@@ -2312,6 +2352,30 @@ namespace TacSim.UI
             var sailViewport = CreatePanel(_sailingTabBody.transform, "SailingOutputViewport", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, -144f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
             _sailingOutputViewportRect = sailViewport.GetComponent<RectTransform>();
             sailViewport.AddComponent<RectMask2D>();
+
+            // Wave E: Interactive Filed Sailing Plan Order Cards panel docked at top of SailingOutputViewport
+            _sailingOrdersCardsPanel = CreatePanel(sailViewport.transform, "SailingOrdersCardsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -124f), new Vector2(-8f, -6f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
+            _sailingOrdersCardsRt = _sailingOrdersCardsPanel.GetComponent<RectTransform>();
+            _sailingPlanHeaderText = CreateText(_sailingOrdersCardsPanel.transform, "FILED SAILING PLAN", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.94f, 0.80f));
+            _sailingPlanHeaderText.supportRichText = true;
+            SetRect(_sailingPlanHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-118f, -2f));
+            _sailingPlanPauseBtn = CreateButton(_sailingOrdersCardsPanel.transform, "PAUSE PLAN", new Color(0.52f, 0.36f, 0.12f), () => TriggerToggleSailingPlanPause());
+            _sailingPlanPauseBtnLbl = _sailingPlanPauseBtn.GetComponentInChildren<Text>();
+            if (_sailingPlanPauseBtnLbl != null) _sailingPlanPauseBtnLbl.fontSize = 10;
+            SetRect(_sailingPlanPauseBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-112f, -24f), new Vector2(-6f, -4f));
+
+            var ordListGo = new GameObject("SailingOrderCardsContent", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            ordListGo.transform.SetParent(_sailingOrdersCardsPanel.transform, false);
+            SetRect(ordListGo.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-6f, -28f));
+            var oVlg = ordListGo.GetComponent<VerticalLayoutGroup>();
+            oVlg.spacing = 4f;
+            oVlg.childControlWidth = true;
+            oVlg.childControlHeight = true;
+            oVlg.childForceExpandWidth = true;
+            oVlg.childForceExpandHeight = false;
+            _sailingOrderCardsContent = ordListGo.transform;
+            _sailingOrdersCardsPanel.SetActive(false);
+
             var sailScroll = sailViewport.AddComponent<ScrollRect>();
             _sailingPlanOutputText = CreateText(sailViewport.transform, "Select a corridor destination above to preview burn & stores or queue captain's standing orders.", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 1f));
             _sailingPlanOutputText.supportRichText = true;
@@ -6407,6 +6471,30 @@ namespace TacSim.UI
             return true;
         }
 
+        private bool TriggerExchangeProfitLoadPlot()
+        {
+            if (!_hasExchangeProfitLoadPlan || _boundTradeState == null)
+                return false;
+            string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
+                ? _exchangeProfitLoadPlan.DestinationPortId
+                : "stickney";
+            int idx = CorridorDestinationIndex(destId);
+            if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
+            else _boundTradeState.SelectedDestinationPort = destId;
+            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OnCommandSubmitted?.Invoke($"+ship/plan {destId}");
+            return true;
+        }
+
+        private bool TriggerToggleSailingPlanPause()
+        {
+            if (_lastParsedSailingPlan == null) return false;
+            bool pausedOrHeld = string.Equals(_lastParsedSailingPlan.PlanState, "paused", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(_lastParsedSailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
+            OnCommandSubmitted?.Invoke(pausedOrHeld ? "+ship/order resume" : "+ship/order pause");
+            return true;
+        }
+
         public bool TriggerExchangeRouteTopUpFuel()
         {
             if (!_hasExchangeRouteTopUpPlan || !_exchangeRouteTopUpPlan.HasFuel || _boundTradeState == null ||
@@ -7490,8 +7578,19 @@ namespace TacSim.UI
                         : string.Empty;
                     if (_exchangeProfitLoadText != null)
                     {
+                        string badge = profitPlan.IsBulletinBacked ? "[BULLETIN TRADE RUN]" : "[CORRIDOR CARGO]";
+                        string bidNote = profitPlan.IsBulletinBacked && profitPlan.RemoteUnitBidMinor > 0
+                            ? $" @ {profitPlan.RemoteUnitBidMinor / 100.0:0}cr bid"
+                            : string.Empty;
                         _exchangeProfitLoadText.text =
-                            $"<color=#55EE99><b>[CORRIDOR CARGO]</b></color> <b>{profitPlan.Quantity} {MushProtocol.EscapeUnityRichText(itemShort)}</b> → {MushProtocol.EscapeUnityRichText(profitPlan.DestinationLabel)}  <color=#FFEE88>(Est. +{estProfitCr}cr profit{reserveNote})</color>";
+                            $"<color=#55EE99><b>{badge}</b></color> <b>{profitPlan.Quantity} {MushProtocol.EscapeUnityRichText(itemShort)}</b> → {MushProtocol.EscapeUnityRichText(profitPlan.DestinationLabel)}{bidNote}  <color=#FFEE88>(Est. +{estProfitCr}cr profit{reserveNote})</color>";
+                    }
+                    if (_exchangeProfitPlotBtnLbl != null)
+                    {
+                        string destBtnTag = !string.IsNullOrEmpty(profitPlan.DestinationPortId)
+                            ? profitPlan.DestinationPortId.ToUpperInvariant()
+                            : "ROUTE";
+                        _exchangeProfitPlotBtnLbl.text = $"PLOT → {destBtnTag}";
                     }
                     if (_exchangeProfitLoadBtnLbl != null)
                     {
@@ -7938,7 +8037,102 @@ namespace TacSim.UI
                     sb.AppendLine(sailingLines[i]);
             }
             _sailingPlanOutputText.text = sb.ToString();
+            RefreshSailingOrderCards();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_sailingPlanOutputText.rectTransform);
+        }
+
+        private void RefreshSailingOrderCards()
+        {
+            if (_sailingOrdersCardsPanel == null || _boundTradeState == null) return;
+            var combined = new List<string>(
+                _boundTradeState.SailingPlanMetaLines.Count +
+                _boundTradeState.SailingOrderLines.Count +
+                _tabEchoLines[TradeTerminalTab.Sailing].Count);
+            combined.AddRange(_boundTradeState.SailingPlanMetaLines);
+            combined.AddRange(_boundTradeState.SailingOrderLines);
+            combined.AddRange(_tabEchoLines[TradeTerminalTab.Sailing]);
+            _lastParsedSailingPlan = TacSimEconomyParsers.ParseSailingPlanLines(combined);
+
+            int count = _lastParsedSailingPlan.Orders.Count;
+            if (count == 0)
+            {
+                _sailingOrdersCardsPanel.SetActive(false);
+                if (_sailingPlanOutputText != null)
+                    _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, 0f);
+                return;
+            }
+
+            bool pausedOrHeld = string.Equals(_lastParsedSailingPlan.PlanState, "paused", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(_lastParsedSailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
+            string stBadge = !string.IsNullOrEmpty(_lastParsedSailingPlan.PlanState)
+                ? _lastParsedSailingPlan.PlanState.ToUpperInvariant()
+                : "ACTIVE";
+            string duePart = !string.IsNullOrEmpty(_lastParsedSailingPlan.NextDue)
+                ? $" · Next: {MushProtocol.EscapeUnityRichText(_lastParsedSailingPlan.NextDue)}"
+                : string.Empty;
+            if (_sailingPlanHeaderText != null)
+                _sailingPlanHeaderText.text = $"<color=#66EEAA><b>SAILING PLAN [{stBadge}]</b></color> ({count} {(count == 1 ? "leg" : "legs")}){duePart}";
+            if (_sailingPlanPauseBtnLbl != null)
+                _sailingPlanPauseBtnLbl.text = pausedOrHeld ? "RESUME PLAN" : "PAUSE PLAN";
+
+            int shown = Math.Min(count, 4);
+            float panelHeight = 32f + shown * 30f;
+            if (_sailingOrdersCardsRt != null)
+                _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(panelHeight + 6f));
+            if (_sailingPlanOutputText != null)
+                _sailingPlanOutputText.rectTransform.offsetMax = new Vector2(-12f, -(panelHeight + 12f));
+
+            for (int i = 0; i < shown; i++)
+            {
+                var ord = _lastParsedSailingPlan.Orders[i];
+                var row = GetOrCreateSailingOrderRow(i);
+                string portTag = !string.IsNullOrEmpty(ord.PortLabel) ? $" @ {MushProtocol.EscapeUnityRichText(ord.PortLabel)}" : string.Empty;
+                string statusCol = ord.IsNext ? "#55FF99" : (ord.Status == "held" ? "#FF8866" : (ord.IsTerminal ? "#8899AA" : "#88CCFF"));
+                row.Label.text = $"<b>#{ord.OrderId}</b> {MushProtocol.EscapeUnityRichText(ord.Summary)}{portTag}  <color={statusCol}>[{ord.Status.ToUpperInvariant()}]</color>";
+                row.Background.color = ord.IsNext
+                    ? new Color(0.08f, 0.24f, 0.22f, 0.96f)
+                    : new Color(0.05f, 0.11f, 0.18f, 0.94f);
+                string skipCmd = ord.SkipCommand;
+                string strikeCmd = ord.StrikeCommand;
+                row.OnSkip = () => OnCommandSubmitted?.Invoke(skipCmd);
+                row.OnStrike = () => OnCommandSubmitted?.Invoke(strikeCmd);
+                row.SkipButton.gameObject.SetActive(!ord.IsTerminal);
+                row.StrikeButton.gameObject.SetActive(!ord.IsTerminal);
+                row.Root.SetActive(true);
+            }
+            for (int i = shown; i < _sailingOrderRowPool.Count; i++)
+                _sailingOrderRowPool[i].Root.SetActive(false);
+
+            _sailingOrdersCardsPanel.SetActive(true);
+        }
+
+        private PooledSailingOrderRow GetOrCreateSailingOrderRow(int index)
+        {
+            while (_sailingOrderRowPool.Count <= index)
+            {
+                var go = CreatePanel(_sailingOrderCardsContent, $"SailingOrderCard_{_sailingOrderRowPool.Count}", new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.11f, 0.18f, 0.94f));
+                var le = go.AddComponent<LayoutElement>();
+                le.minHeight = 26f;
+                le.preferredHeight = 26f;
+                var slot = new PooledSailingOrderRow { Root = go, Background = go.GetComponent<Image>() };
+                slot.Label = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                slot.Label.supportRichText = true;
+                SetRect(slot.Label.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-132f, 0f));
+
+                slot.SkipButton = CreateButton(go.transform, "SKIP", new Color(0.32f, 0.34f, 0.44f), () => slot.OnSkip?.Invoke());
+                var skTxt = slot.SkipButton.GetComponentInChildren<Text>();
+                if (skTxt != null) skTxt.fontSize = 10;
+                SetRect(slot.SkipButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 2f), new Vector2(-70f, -2f));
+
+                slot.StrikeButton = CreateButton(go.transform, "STRIKE", new Color(0.50f, 0.18f, 0.20f), () => slot.OnStrike?.Invoke());
+                var stTxt = slot.StrikeButton.GetComponentInChildren<Text>();
+                if (stTxt != null) stTxt.fontSize = 10;
+                SetRect(slot.StrikeButton.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-66f, 2f), new Vector2(-4f, -2f));
+
+                go.SetActive(false);
+                _sailingOrderRowPool.Add(slot);
+            }
+            return _sailingOrderRowPool[index];
         }
 
         private void AddQuickBtn(string label, Action onClick, bool isQuestHighlight = false, QuickActionTone tone = QuickActionTone.Default)

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
+import { buildFallbackGoodsTable } from "$lib/tacsim/trade";
 
 function makeApp(
   quests: QuestsStore,
@@ -32,6 +33,7 @@ function makeApp(
       selectedQtyPreset: 1,
       goodsById: new Map(),
       marketHistoryLines: [],
+      sailingOrderLines: [],
       modalLog: [],
       focusedNpc: null,
       detailModal: null,
@@ -3907,5 +3909,147 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(app.tacsim.activeModal).toBe("trade");
     expect(onSilentCmd).toHaveBeenCalledWith("+works");
     r.unmount();
+  });
+
+  it("Wave E: renders Daily Bulletin Arbitrage Trade Runs with 1-click Buy & Plot and Interactive Sailing Plan Order Cards", async () => {
+    const quests = new QuestsStore();
+    const onCmd = vi.fn();
+    const onSilentCmd = vi.fn();
+    const buyListingAtomic = vi.fn();
+    const app = makeApp(quests, "trade", {
+      cargoKg: 0,
+      cargoMaxKg: 100_000,
+      cargoL: 0,
+      cargoMaxL: 120_000,
+      propellantKg: 60_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 40,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [],
+    });
+    app.tacsim.goodsById = buildFallbackGoodsTable();
+    app.tacsim.buyListingAtomic = buyListingAtomic;
+    app.tacsim.trade.venueId = "ceres";
+    app.tacsim.trade.creditsMinor = 300_000;
+    app.tacsim.trade.asks = [
+      {
+        listingId: 701,
+        side: "ask",
+        goodId: "metals",
+        itemName: "Metal Concentrate",
+        vendorName: "Freeport Metals",
+        venue: "ceres",
+        quantity: 15,
+        unit: "t",
+        unitPriceMinor: 20_000,
+        unitPriceText: "200.00cr",
+        funded: true,
+      },
+      {
+        listingId: 702,
+        side: "ask",
+        goodId: "volatiles",
+        itemName: "Volatiles & Ice",
+        vendorName: "Occator Ice",
+        venue: "ceres",
+        quantity: 20,
+        unit: "t",
+        unitPriceMinor: 9_000,
+        unitPriceText: "90.00cr",
+        funded: true,
+      },
+    ];
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 25,
+      publishedIcSecs: 2_160_000,
+      ageIcHours: 2,
+      cadence: "daily",
+      byGood: {
+        metals: [
+          {
+            venue: "stickney",
+            portId: "stickney",
+            portName: "Stickney Yards",
+            bestBidMinor: 27_000,
+            bestBidText: "270.00cr",
+            bidQty: 40,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+        volatiles: [
+          {
+            venue: "luna",
+            portId: "luna",
+            portName: "Aitken Highport",
+            bestBidMinor: 18_000,
+            bestBidText: "180.00cr",
+            bidQty: 30,
+            bestAskMinor: null,
+            bestAskText: null,
+            askQty: 0,
+            isCurrentPort: false,
+          },
+        ],
+      },
+    };
+    app.tacsim.sailingOrderLines = [
+      "The Salt Moth's sailing plan (DR-01), revision 4: running.",
+      "  1. buy 20t volatiles — next, at Ceres Freeport",
+      "  2. depart luna — pending",
+      "  3. sell 20t volatiles — done, at Aitken Highport",
+      "Next due: order 1 at Ceres Freeport",
+    ];
+
+    const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+
+    // 1. Top Bulletin Trade Run banner ranks Volatiles -> Aitken Highport (#1) and Metals -> Stickney Yards (#2)
+    const banner = screen.getByRole("status", { name: "profitable corridor cargo loader" });
+    expect(banner.getAttribute("data-bulletin-arbitrage")).toBe("1");
+    expect(banner.textContent).toContain("[BULLETIN TRADE]");
+    expect(banner.textContent).toContain("20 Volatiles & Ice → Aitken Highport");
+    expect(banner.textContent).toContain("+1800cr profit");
+
+    const altList = screen.getByLabelText("bulletin arbitrage opportunities");
+    expect(altList.textContent).toContain("15 Metal Concentrate → Stickney Yards");
+
+    // 1-click Load triggers atomic buy for #1 run
+    await fireEvent.click(screen.getByRole("button", { name: /Load 20 Volatiles & Ice/i }));
+    expect(buyListingAtomic).toHaveBeenCalledWith(expect.objectContaining({ listingId: 702 }), 20);
+
+    // 1-click Plot -> Aitken Highport switches to Sailing Plan and files +ship/plan luna
+    await fireEvent.click(screen.getByRole("button", { name: "Plot → Aitken Highport" }));
+    expect(app.tacsim.selectedDestination).toBe("luna");
+    expect(app.tacsim.activeModal).toBe("sailing");
+    expect(onCmd).toHaveBeenCalledWith("+ship/plan luna");
+    r.unmount();
+
+    // 2. Sailing Plan modal renders interactive Filed Sailing Plan Itinerary order cards
+    onCmd.mockClear();
+    const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
+    const itinerary = screen.getByLabelText("filed sailing plan orders");
+    expect(itinerary.textContent).toContain("running");
+    expect(itinerary.textContent).toContain("Rev 4");
+    expect(itinerary.textContent).toContain("buy 20t volatiles");
+    expect(itinerary.textContent).toContain("depart luna");
+    expect(itinerary.textContent).toContain("Next due: order 1 at Ceres Freeport");
+
+    // 2 non-terminal orders (1 & 2) have Skip + Strike buttons; order 3 (done) has none
+    const skipBtns = screen.getAllByRole("button", { name: "Skip" });
+    const strikeBtns = screen.getAllByRole("button", { name: "Strike" });
+    expect(skipBtns).toHaveLength(2);
+    expect(strikeBtns).toHaveLength(2);
+
+    await fireEvent.click(skipBtns[0]!);
+    expect(onCmd).toHaveBeenCalledWith("+ship/order skip 1");
+    await fireEvent.click(strikeBtns[1]!);
+    expect(onCmd).toHaveBeenCalledWith("+ship/order del 2");
+    await fireEvent.click(screen.getByRole("button", { name: "Pause Plan" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order pause");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear Plan" }));
+    expect(onCmd).toHaveBeenCalledWith("+ship/order clear");
+    r2.unmount();
   });
 });

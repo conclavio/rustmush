@@ -68,11 +68,14 @@ namespace TacSim.World
     {
         public MarketListingRow Ask;
         public int Quantity;
+        public string DestinationPortId;
         public string DestinationLabel;
         public long TotalCostMinor;
         public long EstimatedProfitMinor;
         public long UnitProfitCr;
         public long ReservedFuelMinor;
+        public long RemoteUnitBidMinor;
+        public bool IsBulletinBacked;
     }
 
     public struct SellableCargoOffer
@@ -231,6 +234,7 @@ namespace TacSim.World
         public string BulletinCadence { get; private set; } = "daily";
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
         public List<string> SailingOrderLines { get; } = new List<string>();
+        public List<string> SailingPlanMetaLines { get; } = new List<string>();
         public List<TacSimDockedHullRef> BerthDockedHulls { get; } = new List<TacSimDockedHullRef>();
         public bool HasAuthoritativeBerthFeed { get; private set; }
 
@@ -625,83 +629,152 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave 171: Computes the best fuel-safe profitable corridor cargo load for the current port,
-        /// clamped to remaining hold mass/volume and liquid credits minus `routeReserveMinor`.
+        /// Wave E: Scans all in-stock local Asks against Daily Published Port Bulletins at remote ports
+        /// (falling back to corridor reference rates when no bulletin is loaded), clamping to hold
+        /// mass/volume and liquid credits minus `routeReserveMinor`, and returns the top profitable runs.
         /// </summary>
-        public bool TryComputeProfitableCorridorLoad(long routeReserveMinor, out ProfitableCorridorLoadPlan plan)
+        public List<ProfitableCorridorLoadPlan> ComputeBulletinArbitrageOpportunities(
+            int maxResults = 3,
+            long routeReserveMinor = 0)
         {
-            plan = default;
-            string venue = !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : AboardDockedPortHint;
-            if (string.IsNullOrWhiteSpace(venue) || Listings.Count == 0 || CreditsMinor <= 0)
-                return false;
-
-            string v = venue.Trim().ToLowerInvariant();
-            bool isCeres = v.Contains("ceres") || v.Contains("occator") || v.Contains("freeport");
-            bool isStickney = v.Contains("stickney") || v.Contains("phobos");
-            if (!isCeres && !isStickney) return false;
+            var results = new List<ProfitableCorridorLoadPlan>();
+            if (Listings == null || Listings.Count == 0 || CreditsMinor <= 0)
+                return results;
 
             long reserved = Math.Max(0L, routeReserveMinor);
             long spendable = Math.Max(0L, CreditsMinor - reserved);
-            if (spendable <= 0) return false;
+            if (spendable <= 0) return results;
 
             int freeKg = Math.Max(0, (HoldMassLimitTonnes - HoldMassTonnes) * 1000);
             int freeL = Math.Max(0, Mathf.RoundToInt((HoldVolumeLimitM3 - HoldVolumeM3) * 1000f));
-            if (freeKg <= 0 || freeL <= 0) return false;
+            if (freeKg <= 0 || freeL <= 0) return results;
 
-            bool found = false;
+            string curVenue = (!string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : AboardDockedPortHint ?? string.Empty).Trim().ToLowerInvariant();
+            bool isCeres = curVenue.Contains("ceres") || curVenue.Contains("occator") || curVenue.Contains("freeport");
+            bool isStickney = curVenue.Contains("stickney") || curVenue.Contains("phobos");
+
+            var bestByKey = new Dictionary<string, ProfitableCorridorLoadPlan>(StringComparer.OrdinalIgnoreCase);
+
             for (int i = 0; i < Listings.Count; i++)
             {
                 var row = Listings[i];
-                if (row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0) continue;
-                string g = NormalizeGoodSlug(row.GoodCode);
-                long refBidMinor = 0;
-                string destLabel = string.Empty;
-                if (isCeres && (g == "metals" || g == "metal_concentrate" || g == "refined_metals"))
-                {
-                    refBidMinor = 28000;
-                    destLabel = "Stickney Yards";
-                }
-                else if (isStickney && g == "industrial_parts")
-                {
-                    refBidMinor = 60000;
-                    destLabel = "Ceres Freeport";
-                }
-                else
-                {
+                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
                     continue;
-                }
-
-                long unitMargin = refBidMinor - row.UnitPriceMinor;
-                if (unitMargin <= 0) continue;
+                string canon = CanonicalCargoGoodSlug(row.GoodCode);
+                if (string.IsNullOrEmpty(canon)) canon = CanonicalCargoGoodSlug(row.ItemName);
+                if (string.IsNullOrEmpty(canon) || canon == "propellant" || canon == "provisions")
+                    continue;
 
                 var goodDef = FindGoodByNameOrCode(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                 int massPerUnit = goodDef != null && goodDef.MassKgPerUnit > 0 ? goodDef.MassKgPerUnit : 1000;
                 int volPerUnit = goodDef != null && goodDef.VolumeLPerUnit > 0 ? goodDef.VolumeLPerUnit : 1200;
                 int fitUnits = Math.Min(freeKg / massPerUnit, freeL / volPerUnit);
                 if (fitUnits <= 0) continue;
-
                 int affordUnits = (int)Math.Min(int.MaxValue, spendable / row.UnitPriceMinor);
-                int qty = Math.Min(row.Quantity, Math.Min(fitUnits, affordUnits));
-                if (qty <= 0) continue;
+                if (affordUnits <= 0) continue;
 
-                long totalCost = row.UnitPriceMinor * qty;
-                long estProfit = unitMargin * qty;
-                if (!found || estProfit > plan.EstimatedProfitMinor)
+                var quotes = GetBulletinQuotesForGood(canon);
+                if (quotes != null && quotes.Count > 0)
                 {
-                    found = true;
-                    plan = new ProfitableCorridorLoadPlan
+                    for (int qIdx = 0; qIdx < quotes.Count; qIdx++)
+                    {
+                        var q = quotes[qIdx];
+                        if (q == null || q.IsCurrentPort || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= row.UnitPriceMinor || q.BidQuantity <= 0)
+                            continue;
+                        long unitMargin = q.BestBidMinor.Value - row.UnitPriceMinor;
+                        int qty = Math.Min(row.Quantity, Math.Min(q.BidQuantity, Math.Min(fitUnits, affordUnits)));
+                        if (qty <= 0) continue;
+                        string destId = !string.IsNullOrEmpty(q.PortId) ? q.PortId : q.Venue;
+                        string destLbl = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destId);
+                        var candidate = new ProfitableCorridorLoadPlan
+                        {
+                            Ask = row,
+                            Quantity = qty,
+                            DestinationPortId = destId,
+                            DestinationLabel = destLbl,
+                            TotalCostMinor = row.UnitPriceMinor * qty,
+                            EstimatedProfitMinor = unitMargin * qty,
+                            UnitProfitCr = unitMargin / 100,
+                            ReservedFuelMinor = reserved,
+                            RemoteUnitBidMinor = q.BestBidMinor.Value,
+                            IsBulletinBacked = true
+                        };
+                        string key = $"{canon}->{destId}";
+                        if (!bestByKey.TryGetValue(key, out var existing) ||
+                            candidate.EstimatedProfitMinor > existing.EstimatedProfitMinor)
+                        {
+                            bestByKey[key] = candidate;
+                        }
+                    }
+                }
+                else if (isCeres || isStickney)
+                {
+                    long refBidMinor = 0;
+                    string destId = string.Empty;
+                    string destLbl = string.Empty;
+                    if (isCeres && canon == "metals")
+                    {
+                        refBidMinor = 28000;
+                        destId = "stickney";
+                        destLbl = "Stickney Yards";
+                    }
+                    else if (isStickney && canon == "industrial_parts")
+                    {
+                        refBidMinor = 60000;
+                        destId = "ceres";
+                        destLbl = "Ceres Freeport";
+                    }
+                    if (refBidMinor <= row.UnitPriceMinor) continue;
+                    long unitMargin = refBidMinor - row.UnitPriceMinor;
+                    int qty = Math.Min(row.Quantity, Math.Min(fitUnits, affordUnits));
+                    if (qty <= 0) continue;
+                    var candidate = new ProfitableCorridorLoadPlan
                     {
                         Ask = row,
                         Quantity = qty,
-                        DestinationLabel = destLabel,
-                        TotalCostMinor = totalCost,
-                        EstimatedProfitMinor = estProfit,
+                        DestinationPortId = destId,
+                        DestinationLabel = destLbl,
+                        TotalCostMinor = row.UnitPriceMinor * qty,
+                        EstimatedProfitMinor = unitMargin * qty,
                         UnitProfitCr = unitMargin / 100,
-                        ReservedFuelMinor = reserved
+                        ReservedFuelMinor = reserved,
+                        RemoteUnitBidMinor = refBidMinor,
+                        IsBulletinBacked = false
                     };
+                    string key = $"{canon}->{destId}";
+                    if (!bestByKey.TryGetValue(key, out var existing) ||
+                        candidate.EstimatedProfitMinor > existing.EstimatedProfitMinor)
+                    {
+                        bestByKey[key] = candidate;
+                    }
                 }
             }
-            return found;
+
+            foreach (var kv in bestByKey)
+                results.Add(kv.Value);
+            results.Sort((a, b) =>
+            {
+                int cmp = b.EstimatedProfitMinor.CompareTo(a.EstimatedProfitMinor);
+                if (cmp != 0) return cmp;
+                return b.UnitProfitCr.CompareTo(a.UnitProfitCr);
+            });
+            if (maxResults > 0 && results.Count > maxResults)
+                results.RemoveRange(maxResults, results.Count - maxResults);
+            return results;
+        }
+
+        /// <summary>
+        /// Wave 171 + Wave E: Computes the best fuel-safe profitable trade cargo load for the current port,
+        /// preferring live Daily Port Bulletins across all ports &amp; commodities and falling back to
+        /// Ceres &lt;-&gt; Stickney corridor reference rates when bulletins are absent.
+        /// </summary>
+        public bool TryComputeProfitableCorridorLoad(long routeReserveMinor, out ProfitableCorridorLoadPlan plan)
+        {
+            plan = default;
+            var ops = ComputeBulletinArbitrageOpportunities(maxResults: 1, routeReserveMinor: routeReserveMinor);
+            if (ops.Count == 0) return false;
+            plan = ops[0];
+            return true;
         }
 
         public static string CanonicalGoodSlug(string raw) => CanonicalCargoGoodSlug(raw);
@@ -1254,6 +1327,7 @@ namespace TacSim.World
             BulletinAgeIcHours = 0;
             BulletinCadence = "daily";
             SailingOrderLines.Clear();
+            SailingPlanMetaLines.Clear();
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
             ActiveVenue = string.Empty;
@@ -2348,6 +2422,18 @@ namespace TacSim.World
             {
                 // Fresh `+ship/orders` or `+ship/plan` header resets previous cached order rows
                 SailingOrderLines.Clear();
+                SailingPlanMetaLines.Clear();
+                SailingPlanMetaLines.Add(line);
+                mutated = true;
+            }
+            else if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase) ||
+                     line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
+                     line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase) ||
+                     line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase) ||
+                     line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase))
+            {
+                if (SailingPlanMetaLines.Count >= 12) SailingPlanMetaLines.RemoveAt(0);
+                SailingPlanMetaLines.Add(line);
                 mutated = true;
             }
             else if (Regex.IsMatch(line, @"^\s*\d+[.:]\s*(?:buy|sell|depart|stop|await)\b", RegexOptions.IgnoreCase) ||
@@ -2367,6 +2453,7 @@ namespace TacSim.World
                      line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 SailingOrderLines.Clear();
+                SailingPlanMetaLines.Clear();
                 mutated = true;
             }
 
