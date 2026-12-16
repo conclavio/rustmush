@@ -377,13 +377,13 @@ namespace TacSim.Tests
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("interior:bay", isSeatedAtHelm: false);
                 Assert.IsNull(FindButton(rootGo.transform, "Lease Rig"), "interior:bay must not expose invalid +tv/lease go");
-                FindButton(rootGo.transform, "Rig Status (+tv)").onClick.Invoke();
+                FindButton(rootGo.transform, "Rig Status").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tv" }, emitted);
 
                 emitted.Clear();
                 hud.RefreshContextualQuickActions("room.p11_service", isSeatedAtHelm: false);
-                FindButton(rootGo.transform, "Shipyard (+yard)").onClick.Invoke();
-                FindButton(rootGo.transform, "Bay Status (+bay ship)").onClick.Invoke();
+                FindButton(rootGo.transform, "Shipyard").onClick.Invoke();
+                FindButton(rootGo.transform, "Shipyard Bay").onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+yard", "+bay ship" }, emitted);
 
                 emitted.Clear();
@@ -845,6 +845,45 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
+        }
+
+        [Test]
+        public void WaveA_Sanitizer_ClassifiesSilentUiQueries_AndStripsRawOfferTokensFromChatProse()
+        {
+            // Read-only UI hydration queries are silent; state mutations and chat are never silent.
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"));
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+yard"));
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"));
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"));
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"));
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
+            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"));
+
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works/buy 1"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts/pay 1"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/buy #63=1 go max=20000"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/undock stickney"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("say hello"));
+
+            // Urgent refusals / voyage departures always remain visible in Comms.
+            Assert.IsTrue(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Clearance granted. Salt Moth is under way."));
+            Assert.IsTrue(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Refused: insufficient balance."));
+            Assert.IsFalse(TacSimUiCommandSanitizer.ShouldAlwaysShowInComms("Works orders (0 open)."));
+
+            // Raw HMAC passage quote tokens are stripped cleanly from graphical chat prose.
+            const string rawPassage =
+                "I can pay 300.00cr for passage to ceres aboard Phoenix, paid on arrival. If those exact terms suit you, confirm:\n" +
+                "+passage/accept #801=30000.1796226491.6d7bbfd72b731839da1fbc99\n" +
+                "(Or simply type: +passage/accept #801) Then invite me aboard before you file departure clearance.";
+            Assert.IsTrue(TacSimUiCommandSanitizer.TrySanitizeChatProse(rawPassage, out string cleanPassage));
+            StringAssert.Contains("300.00cr for passage to ceres", cleanPassage);
+            StringAssert.Contains("Accept Passage button", cleanPassage);
+            StringAssert.DoesNotContain("6d7bbfd72b731839da1fbc99", cleanPassage);
+            StringAssert.DoesNotContain("+passage/accept", cleanPassage);
+
+            // Normal conversational prose passes through unmodified.
+            Assert.IsFalse(TacSimUiCommandSanitizer.TrySanitizeChatProse("Good morning, captain.", out string unchanged));
+            Assert.AreEqual("Good morning, captain.", unchanged);
         }
     }
 }

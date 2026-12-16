@@ -1059,6 +1059,7 @@ namespace TacSim.Core
         }
 
         private bool _awaitingAppendedTradePage;
+        private float _silentUiQueryUntilUnscaled;
 
         private void Update()
         {
@@ -2948,16 +2949,16 @@ namespace TacSim.Core
                                 }
                                 if (!bayMining.ScanDone)
                                 {
-                                    bayActions.Add(("Buy Mining License (+license/buy go)", () => ExecutePlayerCommand("+license/buy go")));
-                                    bayActions.Add(("Ground Chart (+chart/ground)", () => ExecutePlayerCommand("+chart/ground")));
+                                    bayActions.Add(("Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
+                                    bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                                 }
                             }
                         }
-                        bayActions.Add(("Launch Down Stern Ramp (+tv/1 launch go)", () => ExecutePlayerCommand("surface:launch")));
+                        bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
                         if (!hasBayQuest || bayMining.ScanDone)
-                            bayActions.Add(("Buy Mining License (+license/buy go)", () => ExecutePlayerCommand("+license/buy go")));
-                        bayActions.Add(("Lease Rig (+tv/lease go)", () => ExecutePlayerCommand("+tv/lease go")));
-                        bayActions.Add(("Return to Hold (+tv/bay out)", () => ExecutePlayerCommand("+tv/bay out")));
+                            bayActions.Add(("Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
+                        bayActions.Add(("Lease Surface Rig", () => ExecutePlayerCommand("+tv/lease go")));
+                        bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
                             "DRAY-P VEHICLE BAY — PROSPECTOR RIG CRADLE",
                             $"{bayQuestBanner}Launch your tracked prospecting rig down the stern ramp onto a planetary surface site (`Occator Rim`, `Rheasilvia`, `Ahuna Flank`):",
@@ -3347,12 +3348,12 @@ namespace TacSim.Core
                         !qMining.MineDone;
                     if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
                     {
-                        topics.Add(("[PROSPECTING] Buy Mining License (+license/buy go)", () => ExecutePlayerCommand("+license/buy go")));
-                        topics.Add(("[PROSPECTING] Lease Surface Rig (+tv/lease go)", () => ExecutePlayerCommand("+tv/lease go")));
-                        topics.Add(("[PROSPECTING] Ground Chart (+chart/ground)", () => ExecutePlayerCommand("+chart/ground")));
+                        topics.Add(("[PROSPECTING] Buy Mining License", () => ExecutePlayerCommand("+license/buy go")));
+                        topics.Add(("[PROSPECTING] Lease Surface Rig", () => ExecutePlayerCommand("+tv/lease go")));
+                        topics.Add(("[PROSPECTING] Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                     }
                     topics.Add(("Ask about volatiles & fuel", () => ExecutePlayerCommand($"say {name}, what are Occator's volatiles and reaction mass lines looking like?")));
-                    topics.Add(("Ask about +survey work", () => ExecutePlayerCommand($"say {name}, what survey commissions is Occator running?")));
+                    topics.Add(("Ask about survey work", () => ExecutePlayerCommand($"say {name}, what survey commissions is Occator running?")));
                 }
                 else if (name.IndexOf("Margit", StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("Søndergaard", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
@@ -4451,7 +4452,7 @@ namespace TacSim.Core
                         if (Player != null && Player.IsSeatedAtHelm)
                             StandFromHelm();
                         _pendingLeaveShipAtAirlock = true;
-                        Hud?.AppendLogLine("<color=#66EEFF>[AIRLOCK]</color> Heading to the Airlock to step ashore (<b>+ship/leave</b>)...");
+                        Hud?.AppendLogLine("<color=#66EEFF>[AIRLOCK]</color> Heading to the Airlock to step ashore...");
                         if (Wayfinder != null)
                         {
                             Vector3 pPos = Player != null ? Player.transform.position : ShipInterior.GetCompartmentSpawnWorldPos(_serverShipCompartment);
@@ -4470,10 +4471,20 @@ namespace TacSim.Core
                 _pendingLeaveShipAtAirlock = false;
             }
 
+            bool isTypedChat = Hud != null && Hud.IsSubmittingTypedChat;
+            bool isSilentQuery = !isTypedChat && Hud != null && Hud.IsModalOpen && TacSimUiCommandSanitizer.IsBackgroundUiQuery(cmd);
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
-            Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
+            if (isSilentQuery)
+            {
+                _silentUiQueryUntilUnscaled = Time.unscaledTime + 2.0f;
+            }
+            else
+            {
+                _silentUiQueryUntilUnscaled = 0f;
+                Hud.AppendLogLine($"<color=#66CCFF>> {safeCmd}</color>");
+            }
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine($"<color=#66CCFF>> {safeCmd}</color>", resetPreviousResponses: true);
+                Hud.AppendModalResponseLine(isSilentQuery ? string.Empty : $"<color=#66CCFF>> {safeCmd}</color>", resetPreviousResponses: true);
 
             OnCommandDispatched?.Invoke(cmd);
 
@@ -5347,8 +5358,14 @@ namespace TacSim.Core
 
         private void HandleServerNarrative(MushNarrativeEvent nar)
         {
+            if (!string.IsNullOrEmpty(nar.Text))
+                Hud.ObserveChatOfferLine(nar.Text, nar.Actor?.Name);
+
+            bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(nar.Text, out string cleanPlain);
             string speaker = nar.Actor != null ? MushProtocol.EscapeUnityRichText(nar.Actor.Name) : "";
-            string body = !string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text);
+            string body = wasSanitized
+                ? MushProtocol.EscapeUnityRichText(cleanPlain)
+                : (!string.IsNullOrEmpty(nar.RichMarkup) ? nar.RichMarkup : MushProtocol.EscapeUnityRichText(nar.Text));
             string formatted = nar.Kind == "say" && !string.IsNullOrEmpty(speaker)
                 ? $"<b>{speaker}</b> says, \"{body}\""
                 : (!string.IsNullOrEmpty(speaker) ? $"<b>{speaker}</b> {body}" : body);
@@ -5356,15 +5373,14 @@ namespace TacSim.Core
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
                 Hud.AppendModalResponseLine(formatted);
-            if (!string.IsNullOrEmpty(nar.Text))
-                Hud.ObserveChatOfferLine(nar.Text, nar.Actor?.Name);
 
             if (nar.Actor != null)
             {
+                string bubbleText = wasSanitized ? cleanPlain : nar.Text;
                 if (_isAboardShip)
-                    ShipInterior?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, nar.Text);
+                    ShipInterior?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, bubbleText);
                 else
-                    StationWorld?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, nar.Text);
+                    StationWorld?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, bubbleText);
             }
 
             // Event-driven live roster/berth refresh when another pilot acts in Simulator Lobby, Berth Gallery,
@@ -5406,14 +5422,23 @@ namespace TacSim.Core
 
         private void HandleServerSystemLine(string plainLine, string richMarkup)
         {
-            string display = !string.IsNullOrEmpty(richMarkup)
-                ? $"<color=#BBD8EE>{richMarkup}</color>"
-                : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-            Hud.AppendLogLine(display);
-            if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(display);
             if (!string.IsNullOrEmpty(plainLine))
                 Hud.ObserveChatOfferLine(plainLine, null);
+
+            bool wasSanitized = TacSimUiCommandSanitizer.TrySanitizeChatProse(plainLine, out string cleanPlain);
+            string display = wasSanitized
+                ? $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(cleanPlain)}</color>"
+                : (!string.IsNullOrEmpty(richMarkup)
+                    ? $"<color=#BBD8EE>{richMarkup}</color>"
+                    : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
+
+            bool suppressCommsSpam = Hud.IsModalOpen &&
+                Time.unscaledTime <= _silentUiQueryUntilUnscaled &&
+                !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
+            if (!suppressCommsSpam)
+                Hud.AppendLogLine(display);
+            if (Hud.IsModalOpen)
+                Hud.AppendModalResponseLine(display);
             Hud.SocialModal?.IngestMailReadOutput(plainLine, richMarkup);
             Hud.QuestJournal?.IngestServerOutput(plainLine, richMarkup);
             Hud.SceneIntelModal?.IngestServerOutput(plainLine, richMarkup);

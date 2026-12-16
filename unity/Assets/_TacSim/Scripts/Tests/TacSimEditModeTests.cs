@@ -23473,12 +23473,12 @@ namespace TacSim.Tests
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License (+license/buy go)"));
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
                 Assert.IsTrue(sent.Contains("+license/buy go"));
 
                 sent.Clear();
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig (+tv/lease go)"));
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
                 Assert.IsTrue(sent.Contains("+tv/lease go"));
 
                 // 4. Ceres Exchange Hall contextual quick bar upgrades to 1-click [Q] Buy License & [Q] Lease Rig when Step 6 is active

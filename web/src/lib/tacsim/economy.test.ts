@@ -224,7 +224,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect((screen.getByRole("button", { name: "Accept Haul" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    await fireEvent.click(screen.getByRole("button", { name: "Crew Terms (+sortie/crew)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Crew Terms" }));
     expect(socket.sent.some((raw) => raw.includes("+sortie/crew"))).toBe(true);
 
     await fireEvent.click(screen.getByRole("button", { name: "Preview Survey" }));
@@ -232,7 +232,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Accept Survey" }));
     expect(socket.sent.some((raw) => raw.includes("+survey/accept ahuna-a go"))).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: /Post Escort \(#99/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /Post Escort \(Salt Moth/ }));
     expect(socket.sent.some((raw) => raw.includes("+escort/post #99 to=stickney fee=250 go"))).toBe(true);
 
     // 3. Switch to Works & Yard tab & verify Works / Yard / Rearm dispatch with `#99`
@@ -240,7 +240,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+works"))).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Rearm Magazines (+bay/order =rearm)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Rearm Magazines" }));
     expect(socket.sent.some((raw) => raw.includes("+bay/order #99=rearm"))).toBe(true);
 
     // 4. W3D-M7: Pressing Escape on window closes the modal even when body (not modal) has focus

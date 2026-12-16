@@ -898,7 +898,7 @@ namespace TacSim.UI
                 {
                     string id = _debtIdInput != null && !string.IsNullOrWhiteSpace(_debtIdInput.text) ? _debtIdInput.text.Trim() : "1";
                     if (_historyOutputText != null)
-                        _historyOutputText.text = $"<color=#FFCC66>Confirm payment of Debt #{MushProtocol.EscapeUnityRichText(id)}: click CONFIRM PAY to run +debts/pay {MushProtocol.EscapeUnityRichText(id)}.</color>";
+                        _historyOutputText.text = $"<color=#FFCC66>Confirm payment of Debt #{MushProtocol.EscapeUnityRichText(id)}: click CONFIRM PAY to settle.</color>";
                 },
                 onConfirmed: () =>
                 {
@@ -907,7 +907,7 @@ namespace TacSim.UI
                 });
 
             var sparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
-            _historySparkText = CreateText(sparkCard.transform, "Select a commodity above to fetch 24 IC-week house ask & bid trends (`+market/history`).", 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            _historySparkText = CreateText(sparkCard.transform, "Select a commodity above to view 24 IC-week house ask & bid price trends.", 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
             _historySparkText.supportRichText = true;
             SetRect(_historySparkText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 4f), new Vector2(-12f, -4f));
 
@@ -933,7 +933,7 @@ namespace TacSim.UI
             CreateButton(filterRow, "Survey", new Color(0.18f, 0.42f, 0.34f), () => _emitCommand?.Invoke("+market/jobs survey"));
             CreateButton(filterRow, "Retrieval", new Color(0.38f, 0.32f, 0.16f), () => _emitCommand?.Invoke("+market/jobs retrieval"));
             CreateButton(filterRow, "Passage", new Color(0.28f, 0.28f, 0.48f), () => _emitCommand?.Invoke("+market/jobs passage"));
-            CreateButton(filterRow, "Crew (+sortie/crew)", new Color(0.16f, 0.48f, 0.40f), () => _emitCommand?.Invoke("+sortie/crew"));
+            CreateButton(filterRow, "Crew Roster", new Color(0.16f, 0.48f, 0.40f), () => _emitCommand?.Invoke("+sortie/crew"));
 
             var paramsRow = CreateRow(JobsTabBody.transform, "JobsParamsRow", -82f, -44f);
             // The job box starts empty: a placeholder id such as "1" matches no real job.
@@ -1011,7 +1011,7 @@ namespace TacSim.UI
                     {
                         DisarmConfirm();
                         if (_jobsOutputText != null)
-                            _jobsOutputText.text = "<color=#FFAA55>Cannot post escort: no active hull #‹dbref› detected. Refresh Exchange/Ship status while docked first.</color>";
+                            _jobsOutputText.text = "<color=#FFAA55>Cannot post escort: no active vessel detected. Refresh vessel status while docked first.</color>";
                         return;
                     }
                     string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
@@ -1024,7 +1024,7 @@ namespace TacSim.UI
                     if (string.IsNullOrEmpty(hull))
                     {
                         if (_jobsOutputText != null)
-                            _jobsOutputText.text = "<color=#FFAA55>Cannot post escort: no active hull #‹dbref› detected.</color>";
+                            _jobsOutputText.text = "<color=#FFAA55>Cannot post escort: no active vessel detected.</color>";
                         return;
                     }
                     string dest = _resolveSelectedPort != null ? _resolveSelectedPort() : "stickney";
@@ -1051,9 +1051,9 @@ namespace TacSim.UI
             IndustryTabBody = CreatePanel(parent, "IndustryTabBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -154f), Color.clear);
 
             var topRow = CreateRow(IndustryTabBody.transform, "WorksStatusRow", -38f, 0f);
-            CreateButton(topRow, "Works (+works)", new Color(0.16f, 0.44f, 0.54f), () => _emitCommand?.Invoke("+works"));
-            CreateButton(topRow, "Shipyard (+yard)", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke("+yard"));
-            _bayHullInput = CreateMiniInput(topRow, "Hull/#", string.Empty);
+            CreateButton(topRow, "Works", new Color(0.16f, 0.44f, 0.54f), () => _emitCommand?.Invoke("+works"));
+            CreateButton(topRow, "Shipyard", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke("+yard"));
+            _bayHullInput = CreateMiniInput(topRow, "Ship", string.Empty);
             CreateButton(topRow, "Bay Status", new Color(0.18f, 0.42f, 0.36f), () =>
             {
                 _emitCommand?.Invoke($"+bay {ResolveBayTarget()}");
@@ -1082,24 +1082,24 @@ namespace TacSim.UI
                         _industryOutputText.text = $"<color=#FFCC66>Confirm full repair order for {MushProtocol.EscapeUnityRichText(ResolveBayTarget())}: click CONFIRM REPAIR to commit.</color>";
                 },
                 onConfirmed: () => _emitCommand?.Invoke($"+bay/order {ResolveBayTarget()}=all"));
-            CreateButton(topRow, "Core Shop (+core)", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
+            CreateButton(topRow, "Core Shop", new Color(0.32f, 0.26f, 0.48f), () => _emitCommand?.Invoke("+core"));
             CreateButton(topRow, "Facilities", new Color(0.22f, 0.32f, 0.42f), () => _emitCommand?.Invoke("@facility/list"));
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
             CreateConfirmButton(recipeRow, "works_metals", "Mill Metals", "CONFIRM MILL", new Color(0.16f, 0.40f, 0.46f),
-                () => NotifyIndustryConfirm("+works/order metals"), () => _emitCommand?.Invoke("+works/order metals"));
+                () => NotifyIndustryConfirm("Mill Metals batch"), () => _emitCommand?.Invoke("+works/order metals"));
             CreateConfirmButton(recipeRow, "works_fittings", "Fittings Batch", "CONFIRM FIT", new Color(0.16f, 0.40f, 0.46f),
-                () => NotifyIndustryConfirm("+works/order fittings"), () => _emitCommand?.Invoke("+works/order fittings"));
+                () => NotifyIndustryConfirm("Yard Fittings batch"), () => _emitCommand?.Invoke("+works/order fittings"));
             CreateConfirmButton(recipeRow, "works_ap30", "30mm AP Box", "CONFIRM 30MM", new Color(0.42f, 0.28f, 0.16f),
-                () => NotifyIndustryConfirm("+works/order ap_30"), () => _emitCommand?.Invoke("+works/order ap_30"));
+                () => NotifyIndustryConfirm("30mm AP ammunition box"), () => _emitCommand?.Invoke("+works/order ap_30"));
             CreateConfirmButton(recipeRow, "works_he105", "105mm HE", "CONFIRM 105MM", new Color(0.42f, 0.28f, 0.16f),
-                () => NotifyIndustryConfirm("+works/order he_105"), () => _emitCommand?.Invoke("+works/order he_105"));
+                () => NotifyIndustryConfirm("105mm HE shells"), () => _emitCommand?.Invoke("+works/order he_105"));
             CreateConfirmButton(recipeRow, "yard_dray", "Order Dray", "CONFIRM DRAY", new Color(0.20f, 0.42f, 0.56f),
-                () => NotifyIndustryConfirm("+yard/order dray"), () => _emitCommand?.Invoke("+yard/order dray"));
+                () => NotifyIndustryConfirm("Dray bulk hauler hull"), () => _emitCommand?.Invoke("+yard/order dray"));
             CreateConfirmButton(recipeRow, "yard_dray_p", "Order Dray-P", "CONFIRM DRAY-P", new Color(0.20f, 0.42f, 0.56f),
-                () => NotifyIndustryConfirm("+yard/order dray_p"), () => _emitCommand?.Invoke("+yard/order dray_p"));
+                () => NotifyIndustryConfirm("Dray-P Prospector hull"), () => _emitCommand?.Invoke("+yard/order dray_p"));
             CreateConfirmButton(recipeRow, "yard_tank", "Order Line Tank", "CONFIRM TANK", new Color(0.46f, 0.24f, 0.22f),
-                () => NotifyIndustryConfirm("+yard/order line_tank"), () => _emitCommand?.Invoke("+yard/order line_tank"));
+                () => NotifyIndustryConfirm("Line Tank armored chassis"), () => _emitCommand?.Invoke("+yard/order line_tank"));
 
             var orderRow = CreateRow(IndustryTabBody.transform, "OrderEscrowRow", -126f, -88f);
             _workOrderIdInput = CreateMiniInput(orderRow, "Order #", "1");
@@ -1107,7 +1107,7 @@ namespace TacSim.UI
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
-                    NotifyIndustryConfirm($"+works/buy {ord}");
+                    NotifyIndustryConfirm($"Pay Works Bill #{ord}");
                 },
                 () =>
                 {
@@ -1123,7 +1123,7 @@ namespace TacSim.UI
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
-                    NotifyIndustryConfirm($"+yard/buy {ord}");
+                    NotifyIndustryConfirm($"Pay Shipyard Bill #{ord}");
                 },
                 () =>
                 {
@@ -1134,7 +1134,7 @@ namespace TacSim.UI
                 () =>
                 {
                     string ord = _workOrderIdInput != null && !string.IsNullOrWhiteSpace(_workOrderIdInput.text) ? _workOrderIdInput.text.Trim() : "1";
-                    NotifyIndustryConfirm($"+yard/collect {ord}");
+                    NotifyIndustryConfirm($"Commission Hull #{ord}");
                 },
                 () =>
                 {
@@ -1146,7 +1146,7 @@ namespace TacSim.UI
             _industryQuestBannerBg = _industryQuestBanner.GetComponent<Image>();
             _industryQuestLabel = CreateText(_industryQuestBanner.transform, "[QUEST] REFIT DRAY-P", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.94f, 0.72f));
             SetRect(_industryQuestLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 2f), new Vector2(-216f, -2f));
-            var iqBtn = CreateButton(_industryQuestBanner.transform, "Run +coop/refit prospector", new Color(0.56f, 0.39f, 0.10f), () => TriggerIndustryQuestActionForTests());
+            var iqBtn = CreateButton(_industryQuestBanner.transform, "Refit to Prospector", new Color(0.56f, 0.39f, 0.10f), () => TriggerIndustryQuestActionForTests());
             SetRect(iqBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-208f, 4f), new Vector2(-8f, -4f));
             _industryQuestBtnLabel = iqBtn.GetComponentInChildren<Text>();
             _industryQuestBanner.SetActive(false);

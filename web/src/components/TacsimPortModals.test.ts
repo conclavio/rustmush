@@ -1546,9 +1546,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const capBanner = screen.getByRole("status", { name: "corridor captain jobs board" });
     expect(capBanner.textContent).toContain("[★ CORRIDOR CAPTAIN 7/7]");
     expect(capBanner.textContent).toContain("GUIDED TOUR COMPLETE");
-    await fireEvent.click(screen.getByRole("button", { name: /Haulage \(\+market\/jobs haul\)/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Haulage Contracts/i }));
     expect(onCmd2).toHaveBeenCalledWith("+market/jobs haul");
-    await fireEvent.click(screen.getByRole("button", { name: /Surveys \(\+market\/jobs survey\)/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /Survey Commissions/i }));
     expect(onCmd2).toHaveBeenCalledWith("+market/jobs survey");
   });
 
