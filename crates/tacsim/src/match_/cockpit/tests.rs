@@ -4076,3 +4076,119 @@ fn m1b1_the_slot_notices_say_their_sentences_and_carry_their_keys() {
         "a notice that is not a slot's carries no slot key"
     );
 }
+
+/// Regression for onboard ship simulator manual throttle (`SPEED <kph>` / `W` key):
+/// virtual ship-sim units do not live in `mush_tactics::module::unit_of`, so
+/// `speed_ceilings` previously returned `(0, 0)` and refused every non-zero
+/// `SPEED` with `SPEED -0 to 0.` on both default and heavy tanks.
+#[test]
+fn ship_sim_virtual_unit_speed_uses_virtual_ceilings_and_frame_fallback() {
+    let catalog = crate::definitions::Catalog::build_fielded(&[], crate::store::NS)
+        .expect("shipped fielded catalog");
+    let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(crate::TacsimRuleset::new())]);
+    let pilot = mush_core::GOD;
+    let station = mush_sim::StationId::new(STATION).expect("station");
+
+    for schema_id in ["tacsim.unit.line_tank", "tacsim.unit.heavy_mk1"] {
+        let match_id =
+            crate::arena_task::MatchId(crate::match_::ship_sim::SHIP_SIM_MATCH_ID_BASE + 90);
+        let uid = crate::match_::ship_sim::ShipSimBook::virtual_unit_id(match_id, 0);
+        let key = mush_core::CanonicalId::new(schema_id).expect("schema key");
+        let spec = catalog.specs.get(&key).expect("spec");
+        let binding = catalog.bindings.get(&key).expect("binding");
+        let cells = crate::definitions::unit::to_tactical_unit(spec, binding, uid)
+            .expect("virtual tactical unit");
+        let expected_rules = crate::match_::tracked_rules(&cells);
+        let expected_max_kph = cms_to_kph(i32::try_from(expected_rules.max_speed_cms).unwrap());
+        let expected_rev_kph =
+            cms_to_kph(i32::try_from(expected_rules.reverse_ceiling_cms()).unwrap());
+        assert!(expected_max_kph > 0 && expected_rev_kph > 0);
+
+        {
+            let book = tw
+                .world_mut()
+                .module_state_mut::<crate::match_::MatchBook>()
+                .expect("MatchBook registered");
+            book.ship_sims_mut().insert_test_virtual_unit(
+                uid,
+                match_id,
+                cells,
+                format!("Red {} 1", spec.label),
+            );
+        }
+
+        assert_eq!(
+            speed_ceilings(tw.world(), pilot, uid),
+            (
+                expected_rules.max_speed_cms,
+                expected_rules.reverse_ceiling_cms()
+            )
+        );
+        assert_eq!(
+            unit_display_name(tw.world(), uid),
+            format!("Red {} 1", spec.label)
+        );
+
+        let seat = Seat {
+            driver: pilot,
+            unit: uid,
+            station: station.clone(),
+        };
+        let mut out = mush_core::Outbox::new();
+        let engine = tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: pilot,
+            switches: Default::default(),
+            args: Default::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(crate::store::NS.into()),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+
+        // Valid forward & reverse speeds pass the ceiling check (only gated by
+        // cold power, never refused as `SPEED -0 to 0.`).
+        assert_eq!(
+            speed(&mut ctx, &seat, "15 QUIET"),
+            Err(CockpitError::PowerNotOnline),
+            "{schema_id}: valid forward speed must pass speed_ceilings"
+        );
+        assert_eq!(
+            speed(&mut ctx, &seat, "-10 QUIET"),
+            Err(CockpitError::PowerNotOnline),
+            "{schema_id}: valid reverse speed must pass speed_ceilings"
+        );
+
+        // An out-of-range speed quotes the unit's actual positive ceilings.
+        assert_eq!(
+            speed(&mut ctx, &seat, "999"),
+            Err(CockpitError::Usage(format!(
+                "That unit makes {expected_max_kph} kph ahead and {expected_rev_kph} astern; \
+                 SPEED -{expected_rev_kph} to {expected_max_kph}."
+            ))),
+            "{schema_id}: over-limit refusal must report real chassis ceilings"
+        );
+    }
+
+    // Fallback check: even without a `virtual_units` record, a published arena
+    // frame supplies the real speed ceilings instead of `(0, 0)`.
+    let unrecorded = crate::match_::ship_sim::ShipSimBook::virtual_unit_id(
+        crate::arena_task::MatchId(crate::match_::ship_sim::SHIP_SIM_MATCH_ID_BASE + 91),
+        0,
+    );
+    assert_eq!(speed_ceilings(tw.world(), pilot, unrecorded), (0, 0));
+    let mut frame = ap3_scene();
+    frame.unit = unrecorded;
+    frame.max_speed_cms = 1_500;
+    frame.reverse_cms = 750;
+    tw.world_mut()
+        .module_state_mut::<crate::arena_bridge::ArenaRegistry>()
+        .expect("ArenaRegistry registered")
+        .record_test_frame(
+            pilot,
+            crate::arena_task::MatchId(crate::match_::ship_sim::SHIP_SIM_MATCH_ID_BASE + 91),
+            frame,
+        );
+    assert_eq!(speed_ceilings(tw.world(), pilot, unrecorded), (1_500, 750));
+}

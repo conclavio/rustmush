@@ -937,7 +937,7 @@ pub(super) fn status(ctx: &mut Ctx<'_>, seat: &Seat) -> Result<(), CockpitError>
                 format!("Callsign {}.{}", frame.callsign, range_sentence(frame)),
                 format!(
                     "{}{}: power {}, {} kph, heading {}°{}{}",
-                    display_name(ctx.w, seat.unit),
+                    unit_display_name(ctx.w, seat.unit),
                     // **16b cut D.3 (`T-60`)**: the chassis, when it is not the
                     // one the pod authors.
                     fitted_bracket(ctx.w, seat.unit, frame),
@@ -1033,7 +1033,7 @@ pub(super) fn status(ctx: &mut Ctx<'_>, seat: &Seat) -> Result<(), CockpitError>
         }
         None => vec![format!(
             "{}: power off. The panel has told you nothing yet.",
-            display_name(ctx.w, seat.unit)
+            unit_display_name(ctx.w, seat.unit)
         )],
     };
     say_and_frame(ctx, held.as_ref(), lines);
@@ -1498,9 +1498,25 @@ pub(super) const READY_AT_CELL: &str = "ready_at_ms";
 /// is exactly what the unit decoder gives one (`definitions/unit.rs`). Read
 /// structurally rather than by looking the weapon definition up, because the
 /// question here is what *this* tank is carrying now.
+/// Tactical unit record for either a world-backed unit or an active ephemeral
+/// onboard ship simulator unit.
+pub(super) fn tactical_unit_of(w: &World, unit: ObjId) -> Option<&mush_tactics::TacticalUnit> {
+    mush_tactics::module::unit_of(w, unit)
+        .or_else(|| crate::match_::ship_sim::virtual_unit_of(w, unit))
+}
+
+/// Human-facing unit name for a world-backed unit or an active ephemeral
+/// onboard ship simulator unit.
+pub(super) fn unit_display_name(w: &World, unit: ObjId) -> String {
+    if let Some(name) = crate::match_::ship_sim::virtual_unit_name(w, unit) {
+        return name.to_owned();
+    }
+    display_name(w, unit)
+}
+
 #[must_use]
 pub fn weapons_of(w: &World, unit: ObjId) -> Vec<WeaponRow> {
-    let Some(cells) = mush_tactics::module::unit_of(w, unit) else {
+    let Some(cells) = tactical_unit_of(w, unit) else {
         return Vec::new();
     };
     let (Ok(ammo), Ok(ready_at)) = (
@@ -1686,16 +1702,21 @@ pub(super) fn choose_weapon(rows: &[WeaponRow], rest: &str) -> Result<WeaponRow,
 ///
 /// One read of the same `tracked` rules the arena's own apply reads
 /// ([`crate::arena::state::TrackedRules::reverse_ceiling_cms`]), so `SPEED`'s
-/// refusal and the arena's clamp cannot disagree about where the floor is. A unit
-/// with no tactical record at all makes nothing in either direction.
-pub(super) fn speed_ceilings(w: &World, unit: ObjId) -> (u32, u32) {
-    match mush_tactics::module::unit_of(w, unit) {
-        Some(cells) => {
-            let rules = crate::match_::tracked_rules(cells);
-            (rules.max_speed_cms, rules.reverse_ceiling_cms())
-        }
-        None => (0, 0),
+/// refusal and the arena's clamp cannot disagree about where the floor is.
+/// Reads world-backed units via `mush_tactics`, onboard ship-simulator units
+/// via [`crate::match_::ship_sim::virtual_unit_of`], and falls back to the
+/// arena's latest published cockpit frame for `driver` when no tactical record
+/// is registered in RAM. A unit with none of those makes nothing in either
+/// direction.
+pub(super) fn speed_ceilings(w: &World, driver: ObjId, unit: ObjId) -> (u32, u32) {
+    if let Some(cells) = tactical_unit_of(w, unit) {
+        let rules = crate::match_::tracked_rules(cells);
+        return (rules.max_speed_cms, rules.reverse_ceiling_cms());
     }
+    if let Some(held) = last_frame(w, driver) {
+        return (held.frame.max_speed_cms, held.frame.reverse_cms);
+    }
+    (0, 0)
 }
 
 /// Kilometres an hour to centimetres a second, and back. Integer both ways (doc

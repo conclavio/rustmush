@@ -2658,7 +2658,7 @@ pub(super) fn mind(ctx: &mut Ctx<'_>, seat: &Seat, rest: &str) -> Result<(), Coc
 pub(super) fn mind_posture(ctx: &mut Ctx<'_>, seat: &Seat, tail: &str) -> Result<(), CockpitError> {
     use crate::match_::practice;
     use crate::posture::order;
-    let name = display_name(ctx.w, seat.unit);
+    let name = unit_display_name(ctx.w, seat.unit);
     let practising = practice::match_of(ctx.w, seat.unit).is_some();
     let lines = if tail.trim().is_empty() {
         vec![if practising {
@@ -2708,7 +2708,7 @@ pub(super) fn mind_practice(
     if practice::match_of(ctx.w, seat.unit).is_none() {
         return Err(CockpitError::Refused(practice::PRACTICE_ONLY.to_owned()));
     }
-    let name = display_name(ctx.w, seat.unit);
+    let name = unit_display_name(ctx.w, seat.unit);
     // No proxy guard: unlike `EXIT`, letting go keeps the driver at the station, able to take
     // the controls back at a word. It is the tactical discretion a seat is lent (doc 10 §19
     // T11), not an abandonment.

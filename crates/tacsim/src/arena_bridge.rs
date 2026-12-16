@@ -1384,6 +1384,25 @@ impl ArenaRegistry {
         self.last_frames.get(&pilot)
     }
 
+    #[cfg(test)]
+    pub(crate) fn record_test_frame(
+        &mut self,
+        pilot: ObjId,
+        match_id: MatchId,
+        frame: crate::arena::Frame,
+    ) {
+        self.last_frames.insert(
+            pilot,
+            CockpitFrame {
+                match_id,
+                arena_ms: frame.t_ms,
+                frame,
+                ranges: std::collections::BTreeMap::new(),
+                received: std::time::Instant::now(),
+            },
+        );
+    }
+
     /// The ground one running match is fought over (16b cut K.2, K3).
     #[must_use]
     pub fn arena_of(&self, match_id: MatchId) -> Option<&crate::arena::state::ArenaDefinition> {
