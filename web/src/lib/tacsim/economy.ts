@@ -1483,3 +1483,425 @@ export function parseActiveRosterLines(lines: readonly string[]): ParsedActiveRo
     noPassages: noPassages && passByName.size === 0,
   };
 }
+
+export interface ParsedActiveContractCard {
+  kind: "Haul" | "Escort" | "Survey" | "Retrieval";
+  contractId: string;
+  title: string;
+  stage: string;
+  destinationPort: string | null;
+  destinationPortId: string | null;
+  primaryLabel: string | null;
+  primaryCommand: string | null;
+  isUrgentOrActive: boolean;
+}
+
+export interface ParsedActiveContractsPortfolio {
+  contracts: ParsedActiveContractCard[];
+  emptyNotice: string | null;
+}
+
+const HAUL_ROW_RE =
+  /^([A-Za-z0-9_#-]+)\s+(\d+)\s+(.+?)\s+on\s+hire\s+from\s+(.+?)\s+to\s+([^:]+):\s*(.+)$/i;
+const ESCORT_ROW_RE = /^([A-Za-z0-9_#-]+)\s+([^,]+),\s*escorted\s+on\s+([^:]+):\s*(.+)$/i;
+const SURVEY_ROW_RE =
+  /^([a-z0-9][a-z0-9_-]{1,31}):\s+(.+?),\s+block\s+([A-Z])\s+[—-]\s+([^,]+),\s+(\d+)\s+IC\s+days;\s*(.+?)\.?$/i;
+const RETRIEVAL_ROW_RE =
+  /^([A-Za-z0-9_#-]+)\s+(.+?)\s+[—-]\s+lies\s+([^;]+);\s*to\s+([^;]+);\s*fee\s+([^;]+);\s*(\d+)\s+IC\s+days\s+left(.*)$/i;
+
+function normalizeContractPortId(portName: string): string | null {
+  const low = (portName ?? "").trim().toLowerCase();
+  if (!low) return null;
+  if (low.includes("ceres") || low.includes("freeport")) return "ceres";
+  if (low.includes("stickney") || low.includes("phobos")) return "stickney";
+  if (low.includes("luna") || low.includes("aitken")) return "luna";
+  if (low.includes("deimos") || low.includes("voltaire")) return "deimos";
+  if (low.includes("titan") || low.includes("ligeia")) return "titan";
+  if (low.includes("isidis")) return "isidis";
+  return low.split(/\s+/)[0] ?? null;
+}
+
+/**
+ * Wave G: Rolling accumulator for `+haul`, `+escort`, `+survey`, and `+salvage/jobs` replies.
+ */
+export function foldActiveContractsLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  const dropKind = (re: RegExp) =>
+    current.filter((blk) => !blk.split(/\r?\n/).some((l) => re.test(l.trim())));
+
+  if (sublines.some((l) => /^You have no hauls\.?$/i.test(l))) {
+    return [...dropKind(HAUL_ROW_RE), "You have no hauls."];
+  }
+  if (sublines.some((l) => /^You have no escorts\.?$/i.test(l))) {
+    return [...dropKind(ESCORT_ROW_RE), "You have no escorts."];
+  }
+  if (sublines.some((l) => /^No retrieval jobs are open\.?$/i.test(l))) {
+    return [...dropKind(RETRIEVAL_ROW_RE), "No retrieval jobs are open."];
+  }
+
+  // Prune withdrawn or handed-over hauls/escorts immediately
+  const haulDone = /^(?:Haul\s+([A-Za-z0-9_#-]+)\s+is\s+withdrawn|The\s+goods\s+of\s+haul\s+([A-Za-z0-9_#-]+)\s+are\s+handed\s+over)/i.exec(
+    trimmed,
+  );
+  if (haulDone && (haulDone[1] || haulDone[2])) {
+    const id = (haulDone[1] || haulDone[2])!;
+    return current.filter((blk) => !blk.includes(id));
+  }
+  const escortDone = /^Escort\s+([A-Za-z0-9_#-]+)\s+is\s+withdrawn/i.exec(trimmed);
+  if (escortDone && escortDone[1]) {
+    const id = escortDone[1];
+    return current.filter((blk) => !blk.includes(id));
+  }
+
+  if (sublines.some((l) => /^Your hauls, posted and taken:?$/i.test(l))) {
+    return [...dropKind(HAUL_ROW_RE), trimmed];
+  }
+  if (sublines.some((l) => /^Your escorts:?$/i.test(l))) {
+    return [...dropKind(ESCORT_ROW_RE), trimmed];
+  }
+  if (sublines.some((l) => /^Occator survey commissions/i.test(l))) {
+    return [...dropKind(SURVEY_ROW_RE), trimmed];
+  }
+  if (sublines.some((l) => /^Open retrieval jobs:?$/i.test(l))) {
+    return [...dropKind(RETRIEVAL_ROW_RE), trimmed];
+  }
+
+  const relevant = sublines.some(
+    (l) =>
+      HAUL_ROW_RE.test(l) ||
+      ESCORT_ROW_RE.test(l) ||
+      SURVEY_ROW_RE.test(l) ||
+      RETRIEVAL_ROW_RE.test(l),
+  );
+  if (!relevant) return null;
+
+  const next = [...current, trimmed];
+  if (next.length > 64) next.splice(0, next.length - 64);
+  return next;
+}
+
+/**
+ * Wave G: Parses `+haul`, `+escort`, `+survey`, and `+salvage/jobs` into interactive contract cards.
+ */
+export function parseActiveContractsLines(
+  lines: readonly string[],
+): ParsedActiveContractsPortfolio {
+  const byKey = new Map<string, ParsedActiveContractCard>();
+  let emptyNotice: string | null = null;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      if (
+        /^You have no hauls\.?$/i.test(line) ||
+        /^You have no escorts\.?$/i.test(line) ||
+        /^No retrieval jobs are open\.?$/i.test(line)
+      ) {
+        emptyNotice = line;
+        continue;
+      }
+
+      const hm = HAUL_ROW_RE.exec(line);
+      if (hm && hm[1] && hm[2] && hm[3] && hm[4] && hm[5] && hm[6]) {
+        const id = hm[1].trim();
+        const dest = hm[5].trim();
+        const stage = hm[6].trim();
+        const low = stage.toLowerCase();
+        byKey.set(`haul:${id}`, {
+          kind: "Haul",
+          contractId: id,
+          title: `${hm[2].trim()} ${hm[3].trim()} (${hm[4].trim()} → ${dest})`,
+          stage,
+          destinationPort: dest,
+          destinationPortId: normalizeContractPortId(dest),
+          primaryLabel: low.includes("aboard")
+            ? "Deliver Haul"
+            : low.startsWith("posted")
+              ? "Withdraw Haul"
+              : null,
+          primaryCommand: low.includes("aboard")
+            ? `+haul/deliver ${id} go`
+            : low.startsWith("posted")
+              ? `+haul/withdraw ${id} go`
+              : null,
+          isUrgentOrActive: low.includes("aboard") || low.includes("taken"),
+        });
+        continue;
+      }
+
+      const em = ESCORT_ROW_RE.exec(line);
+      if (em && em[1] && em[2] && em[3] && em[4]) {
+        const id = em[1].trim();
+        const stage = em[4].trim();
+        const low = stage.toLowerCase();
+        byKey.set(`escort:${id}`, {
+          kind: "Escort",
+          contractId: id,
+          title: `Escort ${em[2].trim()} (${em[3].trim()})`,
+          stage,
+          destinationPort: null,
+          destinationPortId: null,
+          primaryLabel: low.startsWith("posted") ? "Withdraw Escort" : null,
+          primaryCommand: low.startsWith("posted") ? `+escort/withdraw ${id} go` : null,
+          isUrgentOrActive: low.includes("under way") || low.includes("taken"),
+        });
+        continue;
+      }
+
+      const sm = SURVEY_ROW_RE.exec(line);
+      if (sm && sm[1] && sm[2] && sm[3] && sm[4] && sm[5] && sm[6]) {
+        const id = sm[1].trim();
+        const state = sm[6].trim();
+        const low = state.toLowerCase();
+        byKey.set(`survey:${id}`, {
+          kind: "Survey",
+          contractId: id,
+          title: `${sm[2].trim()} Block ${sm[3].trim()} (${sm[4].trim()} · ${sm[5].trim()}d)`,
+          stage: state,
+          destinationPort: null,
+          destinationPortId: null,
+          primaryLabel: low.startsWith("yours:")
+            ? "Cancel Survey"
+            : low === "open"
+              ? "Accept Survey"
+              : null,
+          primaryCommand: low.startsWith("yours:")
+            ? `+survey/cancel ${id} go`
+            : low === "open"
+              ? `+survey/accept ${id} go`
+              : null,
+          isUrgentOrActive: low.startsWith("yours:"),
+        });
+        continue;
+      }
+
+      const rm = RETRIEVAL_ROW_RE.exec(line);
+      if (rm && rm[1] && rm[2] && rm[3] && rm[4] && rm[5] && rm[6]) {
+        const id = rm[1].trim();
+        const port = rm[4].trim();
+        const tail = (rm[7] ?? "").trim();
+        const taken = tail.toLowerCase().includes("taken");
+        byKey.set(`retrieval:${id}`, {
+          kind: "Retrieval",
+          contractId: id,
+          title: `Retrieve ${rm[2].trim()} (${rm[3].trim()} → ${port}) · ${rm[5].trim()}`,
+          stage: `${rm[6].trim()} IC days left${tail ? ` ${tail}` : ""}`,
+          destinationPort: port,
+          destinationPortId: normalizeContractPortId(port),
+          primaryLabel: taken ? null : "Accept Retrieval",
+          primaryCommand: taken ? null : `+salvage/accept ${id} go`,
+          isUrgentOrActive: !taken,
+        });
+      }
+    }
+  }
+
+  const contracts = [...byKey.values()];
+  return {
+    contracts,
+    emptyNotice: contracts.length === 0 ? emptyNotice : null,
+  };
+}
+
+export interface ParsedPersonalListingCard {
+  listingId: string;
+  side: "ask" | "bid";
+  itemName: string;
+  quantityText: string;
+  unitPriceText: string;
+  venue: string;
+  withdrawCommand: string;
+}
+
+export interface ParsedOpenQuoteCard {
+  quoteId: string;
+  summary: string;
+  stateText: string;
+  isOpen: boolean;
+  acceptCommand: string;
+}
+
+export interface ParsedPersonalMarketDesk {
+  slotSummary: string | null;
+  emptyListings: boolean;
+  emptyOrders: boolean;
+  listings: ParsedPersonalListingCard[];
+  quotes: ParsedOpenQuoteCard[];
+}
+
+const MINE_BID_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+wanted\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$/i;
+const MINE_ASK_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$/i;
+const MINE_COUNT_RE = /^You\s+hold\s+(\d+)\s+of\s+the\s+(\d+)\s+listings/i;
+const OPEN_QUOTE_ROW_RE = /^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$/i;
+const LISTING_WITHDRAWN_RE = /^(?:Withdrew\s+#(\d+)|Bid\s+#(\d+)\s+withdrawn)/i;
+
+/**
+ * Formats `+market/post <lot|#object> price=<minor>` converting human-readable credits into
+ * server minor units (e.g. 250.00 -> price=25000).
+ */
+export function formatPersonalPostCommand(
+  targetLotOrHull: string,
+  priceCredits: number,
+  days = 0,
+  privateTo?: string | null,
+): string | null {
+  const cleanTarget = (targetLotOrHull ?? "").trim();
+  if (!cleanTarget || !Number.isFinite(priceCredits) || priceCredits <= 0) return null;
+  const minor = Math.round(priceCredits * 100);
+  if (minor <= 0) return null;
+  let cmd = `+market/post ${cleanTarget} price=${minor}`;
+  if (Number.isFinite(days) && Math.trunc(days) > 0) cmd += ` days=${Math.trunc(days)}`;
+  const cleanTo = (privateTo ?? "").trim();
+  if (cleanTo) cmd += ` to=${cleanTo}`;
+  return cmd;
+}
+
+/**
+ * Wave G: Rolling accumulator for `+market/mine` & `+market/orders` replies.
+ */
+export function foldPersonalMarketLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  const wm = LISTING_WITHDRAWN_RE.exec(trimmed);
+  if (wm && (wm[1] || wm[2])) {
+    const id = (wm[1] || wm[2])!;
+    const dropRe = new RegExp(`^#${id}\\b`);
+    return current.filter((blk) => !blk.split(/\r?\n/).some((l) => dropRe.test(l.trim())));
+  }
+
+  if (sublines.some((l) => /^You have nothing listed\.?$/i.test(l))) {
+    const ordersOnly = current.filter((blk) =>
+      blk.split(/\r?\n/).some((l) => OPEN_QUOTE_ROW_RE.test(l.trim())),
+    );
+    return [...ordersOnly, "You have nothing listed."];
+  }
+  if (sublines.some((l) => /^You have no orders\.?$/i.test(l))) {
+    const listingsOnly = current.filter((blk) =>
+      blk.split(/\r?\n/).some((l) => MINE_ASK_ROW_RE.test(l.trim()) || MINE_BID_ROW_RE.test(l.trim()) || MINE_COUNT_RE.test(l.trim())),
+    );
+    return [...listingsOnly, "You have no orders."];
+  }
+  if (sublines.some((l) => /^Your listings:?$/i.test(l))) {
+    const ordersOnly = current.filter((blk) =>
+      blk.split(/\r?\n/).some((l) => OPEN_QUOTE_ROW_RE.test(l.trim())),
+    );
+    return [...ordersOnly, trimmed];
+  }
+
+  const relevant = sublines.some(
+    (l) =>
+      MINE_BID_ROW_RE.test(l) ||
+      MINE_ASK_ROW_RE.test(l) ||
+      MINE_COUNT_RE.test(l) ||
+      OPEN_QUOTE_ROW_RE.test(l),
+  );
+  if (!relevant) return null;
+
+  const next = [...current, trimmed];
+  if (next.length > 48) next.splice(0, next.length - 48);
+  return next;
+}
+
+/**
+ * Wave G: Parses `+market/mine` & `+market/orders` lines into interactive cards.
+ */
+export function parsePersonalMarketLines(lines: readonly string[]): ParsedPersonalMarketDesk {
+  const listingsById = new Map<string, ParsedPersonalListingCard>();
+  const quotesById = new Map<string, ParsedOpenQuoteCard>();
+  let slotSummary: string | null = null;
+  let emptyListings = false;
+  let emptyOrders = false;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      if (/^You have nothing listed\.?$/i.test(line)) {
+        emptyListings = true;
+        listingsById.clear();
+        continue;
+      }
+      if (/^You have no orders\.?$/i.test(line)) {
+        emptyOrders = true;
+        quotesById.clear();
+        continue;
+      }
+
+      const cm = MINE_COUNT_RE.exec(line);
+      if (cm && cm[1] && cm[2]) {
+        slotSummary = `${cm[1]}/${cm[2]} listings`;
+        continue;
+      }
+
+      const bm = MINE_BID_ROW_RE.exec(line);
+      if (bm && bm[1] && bm[2] && bm[3] && bm[4] && bm[5]) {
+        const id = bm[1];
+        listingsById.set(id, {
+          listingId: id,
+          side: "bid",
+          itemName: bm[2].trim(),
+          quantityText: bm[3].trim(),
+          unitPriceText: bm[4].trim(),
+          venue: bm[5].trim(),
+          withdrawCommand: `+market/withdraw ${id}`,
+        });
+        emptyListings = false;
+        continue;
+      }
+
+      const am = MINE_ASK_ROW_RE.exec(line);
+      if (am && am[1] && am[2] && am[3] && am[4] && am[5]) {
+        const id = am[1];
+        listingsById.set(id, {
+          listingId: id,
+          side: "ask",
+          itemName: am[2].trim(),
+          quantityText: am[3].trim(),
+          unitPriceText: am[4].trim(),
+          venue: am[5].trim(),
+          withdrawCommand: `+market/withdraw ${id}`,
+        });
+        emptyListings = false;
+        continue;
+      }
+
+      const qm = OPEN_QUOTE_ROW_RE.exec(line);
+      if (qm && qm[1] && qm[2] && qm[3]) {
+        const id = qm[1];
+        const stateText = qm[3].trim();
+        quotesById.set(id, {
+          quoteId: id,
+          summary: qm[2].trim(),
+          stateText,
+          isOpen: stateText.toLowerCase().startsWith("open"),
+          acceptCommand: `+market/accept #${id}`,
+        });
+        emptyOrders = false;
+      }
+    }
+  }
+
+  return {
+    slotSummary,
+    emptyListings: emptyListings && listingsById.size === 0,
+    emptyOrders: emptyOrders && quotesById.size === 0,
+    listings: [...listingsById.values()],
+    quotes: [...quotesById.values()],
+  };
+}

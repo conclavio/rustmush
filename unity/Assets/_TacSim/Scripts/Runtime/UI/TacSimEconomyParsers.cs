@@ -121,6 +121,49 @@ namespace TacSim.UI
         public string CancelCommand = string.Empty;
     }
 
+    public sealed class ParsedActiveContractCard
+    {
+        public string Kind = string.Empty; // Haul | Escort | Survey | Retrieval
+        public string ContractId = string.Empty;
+        public string Title = string.Empty;
+        public string Stage = string.Empty;
+        public string DestinationPort = string.Empty;
+        public string PrimaryLabel = string.Empty;
+        public string PrimaryCommand = string.Empty;
+        public string SecondaryLabel = string.Empty;
+        public string SecondaryCommand = string.Empty;
+        public bool IsUrgentOrActive;
+    }
+
+    public sealed class ParsedPersonalListingCard
+    {
+        public string ListingId = string.Empty;
+        public bool IsBid;
+        public string ItemName = string.Empty;
+        public string QuantityText = string.Empty;
+        public string UnitPriceText = string.Empty;
+        public string Venue = string.Empty;
+        public string WithdrawCommand = string.Empty;
+    }
+
+    public sealed class ParsedOpenQuoteCard
+    {
+        public string QuoteId = string.Empty;
+        public string Summary = string.Empty;
+        public string StateText = string.Empty;
+        public bool IsOpen;
+        public string AcceptCommand = string.Empty;
+    }
+
+    public sealed class ParsedPersonalMarketDesk
+    {
+        public string SlotSummary = string.Empty;
+        public bool EmptyListings;
+        public bool EmptyOrders;
+        public readonly List<ParsedPersonalListingCard> Listings = new List<ParsedPersonalListingCard>();
+        public readonly List<ParsedOpenQuoteCard> Quotes = new List<ParsedOpenQuoteCard>();
+    }
+
     /// <summary>
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works`, `+yard`,
     /// and `+debts` server replies into structured interactive cards with direct 1-click actions.
@@ -204,6 +247,32 @@ namespace TacSim.UI
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex RxPassageRow = new Regex(
             @"^([^:\r\n]{2,64}):\s*(fare\s+reserved;\s*ready\s+to\s+board|awaiting\s+fare\s+reservation|aboard|arrived\s+and\s+paid|arrived;\s*payment\s+settling|canceled[^.]*)\.\s*Passage\s+to\s+(.+?)\s+aboard\s+([^;]+);\s*agreed\s+fare\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Wave G: `+haul`, `+escort`, `+survey`, `+salvage/jobs`, `+market/mine`, `+market/orders`
+        private static readonly Regex RxHaulRow = new Regex(
+            @"^([A-Za-z0-9_#-]+)\s+(\d+)\s+(.+?)\s+on\s+hire\s+from\s+(.+?)\s+to\s+([^:]+):\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxEscortRow = new Regex(
+            @"^([A-Za-z0-9_#-]+)\s+([^,]+),\s*escorted\s+on\s+([^:]+):\s*(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxSurveyRow = new Regex(
+            @"^([a-z0-9][a-z0-9_-]{1,31}):\s+(.+?),\s+block\s+([A-Z])\s+[—-]\s+([^,]+),\s+(\d+)\s+IC\s+days;\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxRetrievalRow = new Regex(
+            @"^([A-Za-z0-9_#-]+)\s+(.+?)\s+[—-]\s+lies\s+([^;]+);\s*to\s+([^;]+);\s*fee\s+([^;]+);\s*(\d+)\s+IC\s+days\s+left(.*)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMineBidRow = new Regex(
+            @"^#(\d+)\s+(.+?)\s+[—-]\s+wanted\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMineAskRow = new Regex(
+            @"^#(\d+)\s+(.+?)\s+[—-]\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxMineCountRow = new Regex(
+            @"^You\s+hold\s+(\d+)\s+of\s+the\s+(\d+)\s+listings",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxOpenQuoteRow = new Regex(
+            @"^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
@@ -792,6 +861,271 @@ namespace TacSim.UI
                     }
                 }
             }
+        }
+
+        public static string FormatPersonalPostCommand(string targetLotOrHull, decimal priceCredits, int days = 0, string privateTo = null)
+        {
+            string cleanTarget = (targetLotOrHull ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(cleanTarget) || priceCredits <= 0m) return string.Empty;
+            long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+            if (minor <= 0) return string.Empty;
+            var sb = new System.Text.StringBuilder(64);
+            sb.Append("+market/post ").Append(cleanTarget).Append(" price=").Append(minor);
+            if (days > 0) sb.Append(" days=").Append(days);
+            if (!string.IsNullOrWhiteSpace(privateTo)) sb.Append(" to=").Append(privateTo.Trim());
+            return sb.ToString();
+        }
+
+        public static List<ParsedActiveContractCard> ParseActiveContractsLines(IReadOnlyList<string> rawLines)
+        {
+            var result = new List<ParsedActiveContractCard>();
+            if (rawLines == null || rawLines.Count == 0) return result;
+            var byKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            void Upsert(string key, ParsedActiveContractCard card)
+            {
+                if (byKey.TryGetValue(key, out int idx))
+                    result[idx] = card;
+                else
+                {
+                    byKey[key] = result.Count;
+                    result.Add(card);
+                }
+            }
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var hm = RxHaulRow.Match(line);
+                    if (hm.Success)
+                    {
+                        string id = hm.Groups[1].Value.Trim();
+                        string qty = hm.Groups[2].Value.Trim();
+                        string good = hm.Groups[3].Value.Trim();
+                        string origin = hm.Groups[4].Value.Trim();
+                        string dest = hm.Groups[5].Value.Trim();
+                        string stage = hm.Groups[6].Value.Trim();
+                        string stageLow = stage.ToLowerInvariant();
+                        var card = new ParsedActiveContractCard
+                        {
+                            Kind = "Haul",
+                            ContractId = id,
+                            Title = $"{qty} {good} ({origin} -> {dest})",
+                            Stage = stage,
+                            DestinationPort = dest,
+                            IsUrgentOrActive = stageLow.Contains("aboard") || stageLow.Contains("taken")
+                        };
+                        if (stageLow.Contains("aboard"))
+                        {
+                            card.PrimaryLabel = "DELIVER HAUL";
+                            card.PrimaryCommand = $"+haul/deliver {id} go";
+                        }
+                        else if (stageLow.StartsWith("posted"))
+                        {
+                            card.PrimaryLabel = "WITHDRAW";
+                            card.PrimaryCommand = $"+haul/withdraw {id} go";
+                        }
+                        Upsert("haul:" + id, card);
+                        continue;
+                    }
+
+                    var em = RxEscortRow.Match(line);
+                    if (em.Success)
+                    {
+                        string id = em.Groups[1].Value.Trim();
+                        string hull = em.Groups[2].Value.Trim();
+                        string journey = em.Groups[3].Value.Trim();
+                        string stage = em.Groups[4].Value.Trim();
+                        string stageLow = stage.ToLowerInvariant();
+                        var card = new ParsedActiveContractCard
+                        {
+                            Kind = "Escort",
+                            ContractId = id,
+                            Title = $"Escort {hull} ({journey})",
+                            Stage = stage,
+                            IsUrgentOrActive = stageLow.Contains("under way") || stageLow.Contains("taken")
+                        };
+                        if (stageLow.StartsWith("posted"))
+                        {
+                            card.PrimaryLabel = "WITHDRAW";
+                            card.PrimaryCommand = $"+escort/withdraw {id} go";
+                        }
+                        Upsert("escort:" + id, card);
+                        continue;
+                    }
+
+                    var sm = RxSurveyRow.Match(line);
+                    if (sm.Success)
+                    {
+                        string id = sm.Groups[1].Value.Trim();
+                        string site = sm.Groups[2].Value.Trim();
+                        string block = sm.Groups[3].Value.Trim();
+                        string reward = sm.Groups[4].Value.Trim();
+                        string days = sm.Groups[5].Value.Trim();
+                        string state = sm.Groups[6].Value.Trim();
+                        string stateLow = state.ToLowerInvariant();
+                        var card = new ParsedActiveContractCard
+                        {
+                            Kind = "Survey",
+                            ContractId = id,
+                            Title = $"{site} Block {block} ({reward} · {days}d)",
+                            Stage = state,
+                            IsUrgentOrActive = stateLow.StartsWith("yours:")
+                        };
+                        if (stateLow.StartsWith("yours:"))
+                        {
+                            card.PrimaryLabel = "CANCEL SURVEY";
+                            card.PrimaryCommand = $"+survey/cancel {id} go";
+                        }
+                        else if (stateLow == "open")
+                        {
+                            card.PrimaryLabel = "ACCEPT SURVEY";
+                            card.PrimaryCommand = $"+survey/accept {id} go";
+                        }
+                        Upsert("survey:" + id, card);
+                        continue;
+                    }
+
+                    var rm = RxRetrievalRow.Match(line);
+                    if (rm.Success)
+                    {
+                        string id = rm.Groups[1].Value.Trim();
+                        string hull = rm.Groups[2].Value.Trim();
+                        string lies = rm.Groups[3].Value.Trim();
+                        string port = rm.Groups[4].Value.Trim();
+                        string fee = rm.Groups[5].Value.Trim();
+                        string days = rm.Groups[6].Value.Trim();
+                        string tail = rm.Groups[7].Value.Trim();
+                        bool taken = tail.IndexOf("taken", StringComparison.OrdinalIgnoreCase) >= 0;
+                        var card = new ParsedActiveContractCard
+                        {
+                            Kind = "Retrieval",
+                            ContractId = id,
+                            Title = $"Retrieve {hull} ({lies} -> {port}) · {fee}",
+                            Stage = $"{days} IC days left{(string.IsNullOrEmpty(tail) ? string.Empty : " " + tail)}",
+                            DestinationPort = port,
+                            IsUrgentOrActive = !taken
+                        };
+                        if (!taken)
+                        {
+                            card.PrimaryLabel = "ACCEPT RETRIEVAL";
+                            card.PrimaryCommand = $"+salvage/accept {id} go";
+                        }
+                        Upsert("retrieval:" + id, card);
+                    }
+                }
+            }
+            return result;
+        }
+
+        public static ParsedPersonalMarketDesk ParsePersonalMarketLines(IReadOnlyList<string> rawLines)
+        {
+            var desk = new ParsedPersonalMarketDesk();
+            if (rawLines == null || rawLines.Count == 0) return desk;
+            var listingsById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var quotesById = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    if (line.Equals("You have nothing listed.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.EmptyListings = true;
+                        desk.Listings.Clear();
+                        listingsById.Clear();
+                        continue;
+                    }
+                    if (line.Equals("You have no orders.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        desk.EmptyOrders = true;
+                        desk.Quotes.Clear();
+                        quotesById.Clear();
+                        continue;
+                    }
+
+                    var cm = RxMineCountRow.Match(line);
+                    if (cm.Success)
+                    {
+                        desk.SlotSummary = $"{cm.Groups[1].Value}/{cm.Groups[2].Value} listings";
+                        continue;
+                    }
+
+                    var bm = RxMineBidRow.Match(line);
+                    if (bm.Success)
+                    {
+                        string id = bm.Groups[1].Value;
+                        var card = new ParsedPersonalListingCard
+                        {
+                            ListingId = id,
+                            IsBid = true,
+                            ItemName = bm.Groups[2].Value.Trim(),
+                            QuantityText = bm.Groups[3].Value.Trim(),
+                            UnitPriceText = bm.Groups[4].Value.Trim(),
+                            Venue = bm.Groups[5].Value.Trim(),
+                            WithdrawCommand = $"+market/withdraw {id}"
+                        };
+                        if (listingsById.TryGetValue(id, out int idx)) desk.Listings[idx] = card;
+                        else { listingsById[id] = desk.Listings.Count; desk.Listings.Add(card); }
+                        desk.EmptyListings = false;
+                        continue;
+                    }
+
+                    var am = RxMineAskRow.Match(line);
+                    if (am.Success)
+                    {
+                        string id = am.Groups[1].Value;
+                        var card = new ParsedPersonalListingCard
+                        {
+                            ListingId = id,
+                            IsBid = false,
+                            ItemName = am.Groups[2].Value.Trim(),
+                            QuantityText = am.Groups[3].Value.Trim(),
+                            UnitPriceText = am.Groups[4].Value.Trim(),
+                            Venue = am.Groups[5].Value.Trim(),
+                            WithdrawCommand = $"+market/withdraw {id}"
+                        };
+                        if (listingsById.TryGetValue(id, out int idx)) desk.Listings[idx] = card;
+                        else { listingsById[id] = desk.Listings.Count; desk.Listings.Add(card); }
+                        desk.EmptyListings = false;
+                        continue;
+                    }
+
+                    var qm = RxOpenQuoteRow.Match(line);
+                    if (qm.Success)
+                    {
+                        string id = qm.Groups[1].Value;
+                        string state = qm.Groups[3].Value.Trim();
+                        bool isOpen = state.StartsWith("open", StringComparison.OrdinalIgnoreCase);
+                        var qCard = new ParsedOpenQuoteCard
+                        {
+                            QuoteId = id,
+                            Summary = qm.Groups[2].Value.Trim(),
+                            StateText = state,
+                            IsOpen = isOpen,
+                            AcceptCommand = $"+market/accept #{id}"
+                        };
+                        if (quotesById.TryGetValue(id, out int idx)) desk.Quotes[idx] = qCard;
+                        else { quotesById[id] = desk.Quotes.Count; desk.Quotes.Add(qCard); }
+                        desk.EmptyOrders = false;
+                    }
+                }
+            }
+
+            return desk;
         }
     }
 }

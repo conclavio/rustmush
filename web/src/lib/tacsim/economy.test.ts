@@ -19,15 +19,20 @@ import {
   formatJobCommand,
   formatMarketDepthCommand,
   formatMarketHistoryCommand,
+  formatPersonalPostCommand,
   formatSurveyAcceptCommand,
+  foldActiveContractsLines,
   foldActiveRosterLines,
   foldCoopStatementLines,
+  foldPersonalMarketLines,
   foldSailingOrderLines,
   HISTORY_GOODS,
   isValidHullDbref,
+  parseActiveContractsLines,
   parseActiveRosterLines,
   parseCoopStatementLines,
   parseMarketHistoryLines,
+  parsePersonalMarketLines,
   parseSailingPlanLines,
   SIM_UNIT_CHASSIS,
   SIMULATOR_CHASSIS_IDS,
@@ -419,5 +424,39 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(roster.passengers[0]!.phase).toBe("aboard");
     expect(roster.passengers[0]!.canBoard).toBe(false);
     expect(roster.passengers[0]!.canCancel).toBe(false);
+  });
+
+  it("Wave G: folds and parses active contracts (+haul/+escort/+survey/+salvage) and personal market desk", () => {
+    let cLines: string[] = [];
+    for (const raw of [
+      "Your hauls, posted and taken:",
+      "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
+      "Your escorts:",
+      "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
+    ]) {
+      cLines = foldActiveContractsLines(cLines, raw) ?? cLines;
+    }
+    expect(parseActiveContractsLines(cLines).contracts).toHaveLength(2);
+    // Withdrawal prunes E-11 immediately
+    cLines = foldActiveContractsLines(cLines, "Escort E-11 is withdrawn; your fee is back in your account.") ?? cLines;
+    expect(parseActiveContractsLines(cLines).contracts).toHaveLength(1);
+
+    let mLines: string[] = [];
+    for (const raw of [
+      "Your listings:",
+      "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
+      "You hold 1 of the 12 listings a seller may.",
+      "#88 5 × 200.00cr = 1000.00cr — open until 999999",
+    ]) {
+      mLines = foldPersonalMarketLines(mLines, raw) ?? mLines;
+    }
+    const desk = parsePersonalMarketLines(mLines);
+    expect(desk.listings).toHaveLength(1);
+    expect(desk.quotes).toHaveLength(1);
+    expect(desk.slotSummary).toBe("1/12 listings");
+    // Withdrawing #301 prunes it immediately
+    mLines = foldPersonalMarketLines(mLines, "Withdrew #301; its goods are yours to use again.") ?? mLines;
+    expect(parsePersonalMarketLines(mLines).listings).toHaveLength(0);
+    expect(formatPersonalPostCommand("#99", 250.5, 5, "Maren")).toBe("+market/post #99 price=25050 days=5 to=Maren");
   });
 });

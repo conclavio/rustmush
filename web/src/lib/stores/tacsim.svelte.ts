@@ -13,12 +13,14 @@ import {
   type ChatOfferAction,
 } from "../tacsim/chatOffers";
 import {
+  foldActiveContractsLines,
   foldActiveRosterLines,
   foldCoopStatementLines,
   foldDebtLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
   foldMarketHistoryLine,
+  foldPersonalMarketLines,
   foldSailingOrderLines,
   isValidHullDbref,
 } from "../tacsim/economy";
@@ -159,6 +161,10 @@ export class TacsimPortStore {
   coopStatementLines = $state<string[]>([]);
   /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
   activeRosterLines = $state<string[]>([]);
+  /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
+  activeContractLines = $state<string[]>([]);
+  /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
+  personalMarketLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -358,6 +364,8 @@ export class TacsimPortStore {
     this.sailingOrderLines = [];
     this.coopStatementLines = [];
     this.activeRosterLines = [];
+    this.activeContractLines = [];
+    this.personalMarketLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -565,6 +573,10 @@ export class TacsimPortStore {
     if (coopStmt !== null) this.coopStatementLines = coopStmt;
     const roster = foldActiveRosterLines(this.activeRosterLines, line);
     if (roster !== null) this.activeRosterLines = roster;
+    const contracts = foldActiveContractsLines(this.activeContractLines, line);
+    if (contracts !== null) this.activeContractLines = contracts;
+    const personal = foldPersonalMarketLines(this.personalMarketLines, line);
+    if (personal !== null) this.personalMarketLines = personal;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
