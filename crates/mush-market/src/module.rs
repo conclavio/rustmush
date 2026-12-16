@@ -422,6 +422,31 @@ pub struct SettledSale<'a> {
     pub basis: mush_economy::Amount,
 }
 
+/// **A settled lot purchase (Draw or Hold ask)**: what the policy's
+/// `settled_purchase` hook is told once as a buy contract settles, so rulesets
+/// can track per-hold acquisition cost basis without coupling to market internals.
+#[derive(Clone, Debug)]
+pub struct SettledPurchase<'a> {
+    /// The settled purchase quote.
+    pub quote: crate::QuoteId,
+    /// Its contract.
+    pub contract: ContractId,
+    /// The buyer principal.
+    pub buyer: &'a PrincipalId,
+    /// The seller principal.
+    pub seller: &'a PrincipalId,
+    /// The market venue.
+    pub market: &'a crate::MarketId,
+    /// The destination endpoint receiving the goods.
+    pub destination: mush_inventory::EndpointRef,
+    /// The commodity bought.
+    pub commodity: &'a mush_core::CanonicalId,
+    /// Units bought.
+    pub quantity: u64,
+    /// Unit price paid.
+    pub price: mush_economy::Amount,
+}
+
 /// **A private sale of a lot, settled** (doc 50 unit LW.3; Q-50-66): what the policy's
 /// `private_sale` hook is told, once, as the sale's contract settles.
 #[derive(Clone, Debug)]
@@ -475,6 +500,9 @@ pub trait ProceedsPolicy: Send + Sync + std::fmt::Debug {
     /// One sale into a bid settled: called exactly once per sale, from the market's
     /// settlement ear after its own idempotency check. Default: nothing.
     fn settled(&self, _ctx: &mut Ctx<'_>, _sale: &SettledSale<'_>) {}
+    /// One lot purchase from an ask settled: called once per settled Draw/Hold buy
+    /// from the market's settlement ear. Default: nothing.
+    fn settled_purchase(&self, _ctx: &mut Ctx<'_>, _purchase: &SettledPurchase<'_>) {}
     /// **A private sale of a lot settled** (doc 50 unit LW.3; Q-50-66): called exactly once per
     /// settled sale on a private listing, from the same ear as [`Self::settled`]. Default:
     /// nothing.

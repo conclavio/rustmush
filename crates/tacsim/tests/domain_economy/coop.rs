@@ -3028,12 +3028,30 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
         "the fixture frame carries a bid: {frame}"
     );
     // The fixture's cargo line: the hold holds nothing at enrolment, so one
-    // `items` row is planted the way the server writes it (`good`, `qty`).
+    // enriched `items` row is planted matching the exact shape `hull_stowage_json` emits.
     if frame["ship"]["stowage"]["items"]
         .as_array()
         .is_some_and(Vec::is_empty)
     {
-        frame["ship"]["stowage"]["items"] = serde_json::json!([{ "good": "metals", "qty": 3 }]);
+        frame["ship"]["stowage"]["items"] = serde_json::json!([{
+            "good": "metals",
+            "label": "metal concentrate",
+            "category": "metals",
+            "unit": "t",
+            "stowage": "stow.bulk",
+            "qty": 3,
+            "unit_mass_kg": 1000,
+            "unit_volume_l": 400,
+            "total_mass_kg": 3000,
+            "total_volume_l": 1200,
+            "reference_minor": 20000,
+            "note": "Ceres's export and the Kasei refinery's input.",
+            "avg_cost_minor": 20000,
+            "avg_cost_text": "200.00cr",
+            "total_cost_minor": 60000,
+            "total_cost_text": "600.00cr",
+            "cost_source": "purchased"
+        }]);
     }
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../web/src/lib/fixtures/port/port_trade.json");
@@ -3057,6 +3075,150 @@ fn port_trade_frame_matches_the_clients_shared_fixture() {
         frame_shape(&frame),
         "port_trade.json no longer has the live port.trade shape: rerun with TACSIM_BLESS=1, fix the decoders"
     );
+}
+
+/// Daily public port market bulletins & per-hold weighted-average cost basis over `port.trade`:
+/// 1. `port.trade` publishes a system-wide daily bulletin covering both Ceres and Stickney public
+///    bids/asks without requiring the pilot to have visited Stickney.
+/// 2. Mid-day changes do NOT republish until the next IC day ticks; advancing 1 IC day refreshes
+///    the daily bulletin cleanly.
+/// 3. Buying cargo settles through `CoopProceeds::settled_purchase` and populates enriched
+///    `ship.stowage.items` with unit/total mass, volume, `avg_cost_minor`, `total_cost_minor`,
+///    and `cost_source == "purchased"`.
+#[test]
+fn port_trade_emits_daily_market_bulletins_and_cost_basis_after_purchase() {
+    let (mut rig, who) = enrolled();
+    let gallery = c01(&rig.tw);
+    teleport(&mut rig.tw, who, gallery);
+
+    let query_trade = |tw: &mut mush_testkit::TestWorld, actor: ObjId| -> serde_json::Value {
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        tw.engine_mut().step(
+            mush_core::Inbound::Query {
+                conn: 1,
+                actor,
+                id: 1,
+                name: smol_str::SmolStr::new_static(tacsim::client_sync::PORT_TRADE_FEED),
+                args: serde_json::json!({}),
+            },
+            &mut out,
+            &mut fx,
+        );
+        out.events()
+            .iter()
+            .find_map(|(_, event)| match event {
+                mush_proto::OutputEvent::Reply { event, .. } => match event.as_ref() {
+                    mush_proto::OutputEvent::Panel { data, .. } => Some(data.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("port.trade reply panel")
+    };
+
+    // Fire port tick so today's daily bulletin is persisted into TacsimStore.
+    sweep(&mut rig.tw, 65);
+    let before = query_trade(&mut rig.tw, who);
+    let bulletin = &before["market_bulletins"];
+    assert_eq!(bulletin["cadence"], serde_json::json!("daily"));
+    let published_day_0 = bulletin["published_ic_day"]
+        .as_i64()
+        .expect("published_ic_day is integer");
+    let metals_quotes = bulletin["by_good"]["metals"]
+        .as_array()
+        .expect("daily bulletin includes metals across ports");
+    assert!(
+        metals_quotes
+            .iter()
+            .any(|q| q["venue"].as_str() == Some("stickney")
+                && q["best_bid_minor"].as_i64().unwrap_or(0) > 0),
+        "daily bulletin exposes Stickney's public metals bid while pilot is still at Ceres: {metals_quotes:?}"
+    );
+    assert!(
+        metals_quotes
+            .iter()
+            .any(|q| q["venue"].as_str() == Some("ceres")
+                && q["is_current_port"] == serde_json::json!(true)),
+        "daily bulletin flags pilot's current port: {metals_quotes:?}"
+    );
+
+    // Mid-day port tick does NOT republish the daily bulletin.
+    let published_secs_0 = bulletin["published_ic_secs"].as_i64().unwrap_or(0);
+    sweep(&mut rig.tw, 65);
+    let midday = query_trade(&mut rig.tw, who);
+    assert_eq!(
+        midday["market_bulletins"]["published_ic_secs"].as_i64(),
+        Some(published_secs_0),
+        "daily bulletin stays pinned within the same IC day"
+    );
+
+    // Advancing past 1 IC day (86_400 IC seconds on the test clock) publishes the next day's bulletin.
+    sweep(&mut rig.tw, 86_400 + 65);
+    let next_day = query_trade(&mut rig.tw, who);
+    assert!(
+        next_day["market_bulletins"]["published_ic_day"]
+            .as_i64()
+            .unwrap_or(published_day_0)
+            > published_day_0,
+        "daily bulletin republishes on the next IC day"
+    );
+
+    // Buy 2t of metals at Ceres and let economy + market settle it into the Dray's hold.
+    let metals_ask = before["listings"]
+        .as_array()
+        .and_then(|rows| {
+            rows.iter().find(|r| {
+                r["side"].as_str() == Some("ask")
+                    && r["good"].as_str() == Some("metals")
+                    && r["available_qty"].as_u64().unwrap_or(0) >= 2
+            })
+        })
+        .expect("live metals ask at Ceres");
+    let ask_id = metals_ask["id"].as_u64().expect("ask id");
+    let unit_price_minor = metals_ask["unit_price_minor"].as_i64().expect("unit price");
+    let buy_out = run(
+        &mut rig.tw,
+        who,
+        &format!("+market/buy #{ask_id}=2 go max={}", unit_price_minor * 2),
+    );
+    assert!(
+        buy_out.contains("Agreed") || buy_out.contains("Contract #"),
+        "atomic buy succeeded: {buy_out}"
+    );
+    // Land the staged Draw + settle through market/economy sweeps into the hold vault.
+    for _ in 0..8 {
+        let mut submits = Vec::new();
+        while let Some(submit) = rig.tw.engine_mut().take_authoritative_submit() {
+            submits.push(*submit);
+        }
+        for submit in &submits {
+            land_typed(&mut rig, submit).expect("staged market lot draw lands");
+        }
+        sweep(&mut rig.tw, 65);
+    }
+
+    let after = query_trade(&mut rig.tw, who);
+    let items = after["ship"]["stowage"]["items"]
+        .as_array()
+        .expect("stowage items array");
+    let metals_item = items
+        .iter()
+        .find(|it| it["good"].as_str() == Some("metals"))
+        .unwrap_or_else(|| panic!("expected metals in stowage items after buy: {after}"));
+    assert_eq!(metals_item["qty"].as_u64(), Some(2));
+    assert_eq!(metals_item["unit_mass_kg"].as_u64(), Some(1000));
+    assert_eq!(metals_item["unit_volume_l"].as_u64(), Some(400));
+    assert_eq!(metals_item["total_mass_kg"].as_u64(), Some(2000));
+    assert_eq!(metals_item["total_volume_l"].as_u64(), Some(800));
+    assert_eq!(
+        metals_item["avg_cost_minor"].as_i64(),
+        Some(unit_price_minor)
+    );
+    assert_eq!(
+        metals_item["total_cost_minor"].as_i64(),
+        Some(unit_price_minor * 2)
+    );
+    assert_eq!(metals_item["cost_source"].as_str(), Some("purchased"));
 }
 
 /// The share frozen on `who`'s enrollment (`{who}Acct`, `seed`).

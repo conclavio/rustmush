@@ -138,6 +138,7 @@ pub mod berth;
 /// Doc 39 cut IN.9: the design's bill — §4.8's partition and §4.7's bill (Q-39-14).
 pub mod bill;
 pub mod board;
+pub mod bulletin;
 pub mod burn;
 pub mod buyout;
 pub mod capacity;
