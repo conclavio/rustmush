@@ -72,6 +72,55 @@ namespace TacSim.UI
         public readonly List<ParsedSailingOrderCard> Orders = new List<ParsedSailingOrderCard>();
     }
 
+    public sealed class ParsedCoopStatement
+    {
+        public bool HasStatement;
+        public bool NoCharter;
+        public string HullName = string.Empty;
+        public string Mark = string.Empty;
+        public string StakeText = string.Empty;
+        public int SharePermille;
+        public string BuyoutText = string.Empty;
+        public long BuyoutMinor;
+        public int SalesCount;
+        public string MarginText = string.Empty;
+        public string SharePaidText = string.Empty;
+        public string CashAvailableText = string.Empty;
+        public long CashAvailableMinor;
+        public bool HasCashAccount = true;
+        public string CharterStatus = "none"; // in_force | bought_out | buyout_pending | ended | none
+        public string CharterStatusLabel = "No Charter";
+        public int ProgressPct;
+        public bool CanBuyout;
+        public long ShortfallMinor;
+    }
+
+    public sealed class ParsedActiveCrewCard
+    {
+        public string NpcId = string.Empty;
+        public string EmployerId = string.Empty;
+        public string RoleSummary = string.Empty;
+        public string WageSummary = string.Empty;
+        public string BoardCommand = string.Empty;
+        public string UnseatCommand = string.Empty;
+        public string DischargeCommand = string.Empty;
+    }
+
+    public sealed class ParsedPassageCard
+    {
+        public string TravelerName = string.Empty;
+        public string TargetRef = string.Empty;
+        public string Destination = string.Empty;
+        public string HullName = string.Empty;
+        public string FareText = string.Empty;
+        public string Phase = "awaiting_funds"; // ready_to_board | awaiting_funds | aboard | delivered | canceled
+        public string StatusText = string.Empty;
+        public bool CanBoard;
+        public bool CanCancel;
+        public string BoardCommand = string.Empty;
+        public string CancelCommand = string.Empty;
+    }
+
     /// <summary>
     /// Wave B (P0): Deterministic parsers turning `+market/jobs`, `+sortie/crew`, `+works`, `+yard`,
     /// and `+debts` server replies into structured interactive cards with direct 1-click actions.
@@ -127,6 +176,34 @@ namespace TacSim.UI
         // Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
         private static readonly Regex RxSailingOrderSimple = new Regex(
             @"^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Wave F: `+coop/statement` verbatim lines (`crates/tacsim/src/port/coop.rs:1354-1394`)
+        private static readonly Regex RxCoopStatementHead = new Regex(
+            @"^Statement:\s+the\s+(.+?)\s*\(([^)]+)\),\s*First\s+Captain\s+program\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxCoopTerms = new Regex(
+            @"^Terms:\s*stake\s+([^;]+);\s*(\d+)‰\s+of\s+trading\s+margin;\s*buyout\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxCoopSales = new Regex(
+            @"^Sales:\s*(\d+);\s*margin\s+([^;]+);\s*Co-op\s+share\s+paid\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxCoopCash = new Regex(
+            @"^Cash:\s*(.+?)\s+available;\s*the\s+buyout\s+is\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxCoopNoAccount = new Regex(
+            @"^Cash:\s*no\s+account\s+is\s+open;\s*the\s+buyout\s+is\s+(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxCoopCharter = new Regex(
+            @"^Charter:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // Wave F: `+sortie/contract` & `+passage` verbatim lines
+        private static readonly Regex RxCrewContractHead = new Regex(
+            @"^Crew\s+contract\s+[—-]\s+NPC\s+#(\d+);\s*employer\s+#(\d+);\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RxPassageRow = new Regex(
+            @"^([^:\r\n]{2,64}):\s*(fare\s+reserved;\s*ready\s+to\s+board|awaiting\s+fare\s+reservation|aboard|arrived\s+and\s+paid|arrived;\s*payment\s+settling|canceled[^.]*)\.\s*Passage\s+to\s+(.+?)\s+aboard\s+([^;]+);\s*agreed\s+fare\s+(.+?)\.?$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static List<ParsedJobBoardCard> ParseJobBoardLines(IReadOnlyList<string> rawLines)
@@ -473,6 +550,248 @@ namespace TacSim.UI
                 }
             }
             return plan;
+        }
+
+        private static long ParseCreditsMinor(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return 0L;
+            var cleaned = Regex.Replace(raw, @"[^\d.\-]", string.Empty);
+            if (decimal.TryParse(cleaned, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out decimal major))
+                return (long)Math.Round(major * 100m, MidpointRounding.AwayFromZero);
+            return 0L;
+        }
+
+        public static ParsedCoopStatement ParseCoopStatementLines(IReadOnlyList<string> rawLines)
+        {
+            var st = new ParsedCoopStatement();
+            if (rawLines == null || rawLines.Count == 0) return st;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    if (line.Equals("You hold no charter.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        st = new ParsedCoopStatement { NoCharter = true, CharterStatus = "none", CharterStatusLabel = "No Charter" };
+                        continue;
+                    }
+
+                    var hm = RxCoopStatementHead.Match(line);
+                    if (hm.Success)
+                    {
+                        st = new ParsedCoopStatement
+                        {
+                            HasStatement = true,
+                            HullName = hm.Groups[1].Value.Trim(),
+                            Mark = hm.Groups[2].Value.Trim()
+                        };
+                        continue;
+                    }
+
+                    var tm = RxCoopTerms.Match(line);
+                    if (tm.Success)
+                    {
+                        st.HasStatement = true;
+                        st.StakeText = tm.Groups[1].Value.Trim();
+                        int.TryParse(tm.Groups[2].Value, out st.SharePermille);
+                        st.BuyoutText = tm.Groups[3].Value.Trim();
+                        st.BuyoutMinor = ParseCreditsMinor(st.BuyoutText);
+                        continue;
+                    }
+
+                    var sm = RxCoopSales.Match(line);
+                    if (sm.Success)
+                    {
+                        st.HasStatement = true;
+                        int.TryParse(sm.Groups[1].Value, out st.SalesCount);
+                        st.MarginText = sm.Groups[2].Value.Trim();
+                        st.SharePaidText = sm.Groups[3].Value.Trim();
+                        continue;
+                    }
+
+                    var cm = RxCoopCash.Match(line);
+                    if (cm.Success)
+                    {
+                        st.HasStatement = true;
+                        st.HasCashAccount = true;
+                        st.CashAvailableText = cm.Groups[1].Value.Trim();
+                        st.CashAvailableMinor = ParseCreditsMinor(st.CashAvailableText);
+                        st.BuyoutText = cm.Groups[2].Value.Trim();
+                        st.BuyoutMinor = ParseCreditsMinor(st.BuyoutText);
+                        continue;
+                    }
+
+                    var nm = RxCoopNoAccount.Match(line);
+                    if (nm.Success)
+                    {
+                        st.HasStatement = true;
+                        st.HasCashAccount = false;
+                        st.CashAvailableText = "0.00cr";
+                        st.CashAvailableMinor = 0L;
+                        st.BuyoutText = nm.Groups[1].Value.Trim();
+                        st.BuyoutMinor = ParseCreditsMinor(st.BuyoutText);
+                        continue;
+                    }
+
+                    var chm = RxCoopCharter.Match(line);
+                    if (chm.Success)
+                    {
+                        st.HasStatement = true;
+                        string rawStatus = chm.Groups[1].Value.Trim().ToLowerInvariant();
+                        if (rawStatus.StartsWith("in force"))
+                        {
+                            st.CharterStatus = "in_force";
+                            st.CharterStatusLabel = "In Force";
+                        }
+                        else if (rawStatus.StartsWith("bought out; the hull is yours"))
+                        {
+                            st.CharterStatus = "bought_out";
+                            st.CharterStatusLabel = "Bought Out — Hull Owned";
+                        }
+                        else if (rawStatus.StartsWith("bought out"))
+                        {
+                            st.CharterStatus = "bought_out";
+                            st.CharterStatusLabel = "Bought Out";
+                        }
+                        else if (rawStatus.Contains("buyout being entered"))
+                        {
+                            st.CharterStatus = "buyout_pending";
+                            st.CharterStatusLabel = "Buyout Pending";
+                        }
+                        else if (rawStatus.StartsWith("ended"))
+                        {
+                            st.CharterStatus = "ended";
+                            st.CharterStatusLabel = "Ended";
+                        }
+                        else
+                        {
+                            st.CharterStatus = "none";
+                            st.CharterStatusLabel = "Not In Force";
+                        }
+                    }
+                }
+            }
+
+            if (st.HasStatement)
+            {
+                if (st.CharterStatus == "bought_out")
+                {
+                    st.ProgressPct = 100;
+                    st.ShortfallMinor = 0;
+                    st.CanBuyout = false;
+                }
+                else if (st.BuyoutMinor > 0)
+                {
+                    double pct = (Math.Max(0L, st.CashAvailableMinor) * 100.0) / st.BuyoutMinor;
+                    st.ProgressPct = (int)Math.Max(0, Math.Min(100, Math.Round(pct)));
+                    st.ShortfallMinor = Math.Max(0L, st.BuyoutMinor - st.CashAvailableMinor);
+                    st.CanBuyout = st.CharterStatus == "in_force" && st.HasCashAccount && st.CashAvailableMinor >= st.BuyoutMinor;
+                }
+            }
+
+            return st;
+        }
+
+        public static void ParseActiveCrewAndPassages(
+            IReadOnlyList<string> rawLines,
+            out List<ParsedActiveCrewCard> crew,
+            out List<ParsedPassageCard> passengers)
+        {
+            crew = new List<ParsedActiveCrewCard>();
+            passengers = new List<ParsedPassageCard>();
+            if (rawLines == null || rawLines.Count == 0) return;
+
+            var crewById = new Dictionary<string, ParsedActiveCrewCard>(StringComparer.OrdinalIgnoreCase);
+            var passByName = new Dictionary<string, ParsedPassageCard>(StringComparer.OrdinalIgnoreCase);
+            ParsedActiveCrewCard lastCrew = null;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
+                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
+                for (int j = 0; j < lines.Length; j++)
+                {
+                    string line = lines[j].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var cm = RxCrewContractHead.Match(line);
+                    if (cm.Success)
+                    {
+                        string npcId = "#" + cm.Groups[1].Value;
+                        var card = new ParsedActiveCrewCard
+                        {
+                            NpcId = npcId,
+                            EmployerId = "#" + cm.Groups[2].Value,
+                            RoleSummary = cm.Groups[3].Value.Trim(),
+                            BoardCommand = $"+sortie/board {npcId}",
+                            UnseatCommand = $"+sortie/unseat {npcId}",
+                            DischargeCommand = $"+sortie/discharge {npcId}"
+                        };
+                        if (!crewById.ContainsKey(npcId))
+                            crew.Add(card);
+                        else
+                        {
+                            int idx = crew.FindIndex(x => string.Equals(x.NpcId, npcId, StringComparison.OrdinalIgnoreCase));
+                            if (idx >= 0) crew[idx] = card;
+                        }
+                        crewById[npcId] = card;
+                        lastCrew = card;
+                        continue;
+                    }
+
+                    if (lastCrew != null &&
+                        (line.StartsWith("Wage:", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("No wage is charged:", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        lastCrew.WageSummary = line;
+                        continue;
+                    }
+
+                    var pm = RxPassageRow.Match(line);
+                    if (pm.Success)
+                    {
+                        string traveler = pm.Groups[1].Value.Trim();
+                        string statusRaw = pm.Groups[2].Value.Trim();
+                        string low = statusRaw.ToLowerInvariant();
+                        string phase = "awaiting_funds";
+                        if (low.Contains("ready to board")) phase = "ready_to_board";
+                        else if (low == "aboard") phase = "aboard";
+                        else if (low.StartsWith("arrived")) phase = "delivered";
+                        else if (low.StartsWith("canceled")) phase = "canceled";
+
+                        var pCard = new ParsedPassageCard
+                        {
+                            TravelerName = traveler,
+                            TargetRef = traveler,
+                            StatusText = statusRaw,
+                            Destination = pm.Groups[3].Value.Trim(),
+                            HullName = pm.Groups[4].Value.Trim(),
+                            FareText = pm.Groups[5].Value.Trim(),
+                            Phase = phase,
+                            CanBoard = phase == "ready_to_board",
+                            CanCancel = phase == "ready_to_board" || phase == "awaiting_funds",
+                            BoardCommand = $"+passage/board {traveler}",
+                            CancelCommand = $"+passage/cancel {traveler}"
+                        };
+                        if (!passByName.ContainsKey(traveler))
+                            passengers.Add(pCard);
+                        else
+                        {
+                            int idx = passengers.FindIndex(x => string.Equals(x.TravelerName, traveler, StringComparison.OrdinalIgnoreCase));
+                            if (idx >= 0) passengers[idx] = pCard;
+                        }
+                        passByName[traveler] = pCard;
+                        lastCrew = null;
+                    }
+                }
+            }
         }
     }
 }

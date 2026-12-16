@@ -35,6 +35,8 @@
     formatSurveyAcceptCommand,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
+    parseActiveRosterLines,
+    parseCoopStatementLines,
     parseDebtLines,
     parseIndustryOrderLines,
     parseJobBoardLines,
@@ -185,6 +187,8 @@
   const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
   const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
   const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
+  const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
+  const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
   const escortHullRef = $derived(app.tacsim.activeHullRef);
   const escortPostLine = $derived(
     formatEscortPostCommand(
@@ -2240,6 +2244,99 @@
               {/if}
             </div>
 
+            {#if parsedActiveRoster.crew.length > 0 || parsedActiveRoster.passengers.length > 0 || parsedActiveRoster.noPassages}
+              <div class="card-section roster-section" aria-label="active crew and passenger roster">
+                <div class="card-section-head">
+                  <h3>Active Crew &amp; Passengers Roster</h3>
+                  <div class="act-row">
+                    <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>
+                      Refresh Passengers
+                    </button>
+                  </div>
+                </div>
+                {#if parsedActiveRoster.crew.length > 0 || parsedActiveRoster.passengers.length > 0}
+                  <div class="action-cards">
+                    {#each parsedActiveRoster.crew as c (c.npcId)}
+                      <div class="action-card roster-crew">
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill">CREW {c.npcId}</span>
+                            <strong>{c.roleSummary}</strong>
+                          </div>
+                          {#if c.wageSummary}
+                            <span class="muted">{c.wageSummary}</span>
+                          {/if}
+                        </div>
+                        <div class="ac-btns">
+                          <button
+                            type="button"
+                            class="buybtn sm"
+                            onclick={() => onCmd(c.boardCommand)}
+                          >
+                            Board Crew
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => onCmd(c.unseatCommand)}
+                          >
+                            Unseat
+                          </button>
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() => onCmd(c.dischargeCommand)}
+                          >
+                            Discharge
+                          </button>
+                        </div>
+                      </div>
+                    {/each}
+                    {#each parsedActiveRoster.passengers as p (p.travelerName)}
+                      <div class="action-card roster-passenger" class:aboard={p.phase === "aboard"}>
+                        <div class="ac-main">
+                          <div class="ac-top">
+                            <span class="kind-pill">PASSENGER</span>
+                            <strong>{p.travelerName} → {p.destination}</strong>
+                            <span class="order-status-pill" data-status={p.phase === "aboard" ? "next" : p.phase === "canceled" ? "held" : "pending"}>
+                              {p.statusText}
+                            </span>
+                          </div>
+                          <span class="muted">
+                            Agreed fare <strong class="cr">{p.fareText}</strong> · Hull: {p.hullName}
+                          </span>
+                        </div>
+                        <div class="ac-btns">
+                          {#if p.canBoard}
+                            <button
+                              type="button"
+                              class="buybtn sm"
+                              onclick={() => onCmd(p.boardCommand)}
+                            >
+                              Invite Aboard
+                            </button>
+                          {/if}
+                          {#if p.canCancel}
+                            <button
+                              type="button"
+                              class="sellbtn sm"
+                              onclick={() => onCmd(p.cancelCommand)}
+                            >
+                              Cancel Passage
+                            </button>
+                          {/if}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else}
+                  <p class="muted sailing-empty-hint">
+                    No active passage bookings yet. Negotiate with travelers in port rooms to book passage.
+                  </p>
+                {/if}
+              </div>
+            {/if}
+
             <div class="tables">
               <section class="tcol">
                 <h3>Surveys &amp; Active Contracts</h3>
@@ -3493,6 +3590,78 @@
               0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.
             </div>
           </div>
+        {/if}
+        {#if parsedCoopStatement.hasStatement}
+          <section class="coop-buyout-card" aria-label="coop charter buyout progress">
+            <div class="buyout-head">
+              <div class="buyout-title">
+                <strong>
+                  {parsedCoopStatement.hullName ?? activeCharterHullName}{#if parsedCoopStatement.mark}{" "}({parsedCoopStatement.mark}){/if}
+                </strong>
+                <span
+                  class="plan-state-pill"
+                  class:paused={parsedCoopStatement.charterStatus === "buyout_pending"}
+                  class:held={parsedCoopStatement.charterStatus === "ended"}
+                >
+                  {parsedCoopStatement.charterStatusLabel}
+                </span>
+              </div>
+              <span class="buyout-pct">
+                {#if parsedCoopStatement.charterStatus === "bought_out"}
+                  100% · Hull Owned
+                {:else}
+                  {parsedCoopStatement.progressPct}% to Buyout
+                {/if}
+              </span>
+            </div>
+            <div class="buyout-bar-track" role="progressbar" aria-valuenow={parsedCoopStatement.progressPct} aria-valuemin={0} aria-valuemax={100}>
+              <div
+                class="buyout-bar-fill"
+                class:ready={parsedCoopStatement.canBuyout || parsedCoopStatement.charterStatus === "bought_out"}
+                style={`width: ${parsedCoopStatement.progressPct}%`}
+              ></div>
+            </div>
+            <div class="buyout-stats">
+              <span>
+                Cash: <strong>{parsedCoopStatement.cashAvailableText ?? "—"}</strong> / Buyout <strong>{parsedCoopStatement.buyoutText ?? "—"}</strong>
+                {#if parsedCoopStatement.shortfallMinor > 0 && parsedCoopStatement.charterStatus === "in_force"}
+                  <span class="muted">({(parsedCoopStatement.shortfallMinor / 100).toFixed(2)}cr remaining)</span>
+                {/if}
+              </span>
+              <span class="muted">
+                Sales: {parsedCoopStatement.salesCount} · Lay {parsedCoopStatement.sharePermille}‰ · Paid {parsedCoopStatement.sharePaidText ?? "0.00cr"}{#if parsedCoopStatement.marginText}{" "}· Margin {parsedCoopStatement.marginText}{/if}
+              </span>
+            </div>
+            <div class="act-row">
+              {#if parsedCoopStatement.charterStatus === "in_force"}
+                <button
+                  type="button"
+                  class="buybtn"
+                  disabled={!parsedCoopStatement.canBuyout}
+                  title={parsedCoopStatement.canBuyout ? "Pay off Co-op charter and take full title" : "Earn more available cash to reach buyout price"}
+                  onclick={() => onCmd("+coop/buyout")}
+                >
+                  {parsedCoopStatement.canBuyout ? "Buy Out Hull" : `Buy Out Hull (${parsedCoopStatement.progressPct}%)`}
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="ghost sm"
+                onclick={() => runQuery("+coop/statement")}
+              >
+                Refresh Statement
+              </button>
+              {#if parsedCoopStatement.charterStatus === "in_force"}
+                <button
+                  type="button"
+                  class="sellbtn sm"
+                  onclick={() => onCmd("+coop/release")}
+                >
+                  Release Charter
+                </button>
+              {/if}
+            </div>
+          </section>
         {/if}
         <p class="prose">
           The Co-op stakes a Stickney-built Dray bulk hauler and your initial hold; it takes its lay
@@ -7149,5 +7318,77 @@
   .sailing-empty-hint {
     margin: 0;
     font-size: 0.78rem;
+  }
+
+  /* Wave F: Visual Co-op Buyout Progress Meter & Active Crew/Passenger Roster */
+  .coop-buyout-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    background: rgba(8, 19, 33, 0.94);
+  }
+
+  .buyout-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    font-size: 0.85rem;
+  }
+
+  .buyout-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+
+  .buyout-pct {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #6ee7b7;
+  }
+
+  .buyout-bar-track {
+    height: 0.65rem;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(71, 85, 105, 0.6);
+  }
+
+  .buyout-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #0284c7, #38bdf8);
+    transition: width 180ms ease-out;
+  }
+
+  .buyout-bar-fill.ready {
+    background: linear-gradient(90deg, #059669, #34d399);
+  }
+
+  .buyout-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+    font-size: 0.78rem;
+  }
+
+  .roster-section {
+    border-color: rgba(52, 211, 153, 0.34);
+  }
+
+  .action-card.roster-crew {
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+
+  .action-card.roster-passenger.aboard {
+    border-color: rgba(52, 211, 153, 0.6);
+    background: rgba(10, 34, 30, 0.92);
   }
 </style>

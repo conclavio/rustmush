@@ -1137,3 +1137,349 @@ export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPl
   }
   return { hullLabel, revision, planState, nextDue, holdReason, orders };
 }
+
+export interface ParsedCoopStatement {
+  hasStatement: boolean;
+  noCharter: boolean;
+  hullName: string | null;
+  mark: string | null;
+  stakeText: string | null;
+  sharePermille: number;
+  buyoutText: string | null;
+  buyoutMinor: number;
+  salesCount: number;
+  marginText: string | null;
+  sharePaidText: string | null;
+  cashAvailableText: string | null;
+  cashAvailableMinor: number;
+  hasCashAccount: boolean;
+  charterStatus: "in_force" | "bought_out" | "buyout_pending" | "ended" | "none";
+  charterStatusLabel: string;
+  progressPct: number;
+  canBuyout: boolean;
+  shortfallMinor: number;
+}
+
+const COOP_STMT_HEAD_RE =
+  /^Statement:\s+the\s+(.+?)\s*\(([^)]+)\),\s*First\s+Captain\s+program\.?$/i;
+const COOP_TERMS_RE =
+  /^Terms:\s*stake\s+([^;]+);\s*(\d+)‰\s+of\s+trading\s+margin;\s*buyout\s+(.+?)\.?$/i;
+const COOP_SALES_RE =
+  /^Sales:\s*(\d+);\s*margin\s+([^;]+);\s*Co-op\s+share\s+paid\s+(.+?)\.?$/i;
+const COOP_CASH_RE = /^Cash:\s*(.+?)\s+available;\s*the\s+buyout\s+is\s+(.+?)\.?$/i;
+const COOP_NO_ACCT_RE = /^Cash:\s*no\s+account\s+is\s+open;\s*the\s+buyout\s+is\s+(.+?)\.?$/i;
+const COOP_CHARTER_RE = /^Charter:\s*(.+?)\.?$/i;
+
+function parseCreditsMinor(raw: string): number {
+  const cleaned = (raw ?? "").replace(/[^\d.-]/g, "");
+  const major = Number.parseFloat(cleaned);
+  return Number.isFinite(major) ? Math.round(major * 100) : 0;
+}
+
+/**
+ * Wave F: Rolling accumulator for `+coop/statement` server lines.
+ */
+export function foldCoopStatementLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => /^You hold no charter\.?$/i.test(l))) {
+    return ["You hold no charter."];
+  }
+  if (sublines.some((l) => COOP_STMT_HEAD_RE.test(l))) {
+    return [trimmed];
+  }
+  if (
+    current.length > 0 &&
+    sublines.some(
+      (l) =>
+        COOP_TERMS_RE.test(l) ||
+        COOP_SALES_RE.test(l) ||
+        COOP_CASH_RE.test(l) ||
+        COOP_NO_ACCT_RE.test(l) ||
+        COOP_CHARTER_RE.test(l),
+    )
+  ) {
+    const next = [...current, trimmed];
+    if (next.length > 10) next.splice(0, next.length - 10);
+    return next;
+  }
+  return null;
+}
+
+/**
+ * Wave F: Parses verbatim `+coop/statement` lines into visual buyout progress telemetry.
+ */
+export function parseCoopStatementLines(lines: readonly string[]): ParsedCoopStatement {
+  const empty = (): ParsedCoopStatement => ({
+    hasStatement: false,
+    noCharter: false,
+    hullName: null,
+    mark: null,
+    stakeText: null,
+    sharePermille: 0,
+    buyoutText: null,
+    buyoutMinor: 0,
+    salesCount: 0,
+    marginText: null,
+    sharePaidText: null,
+    cashAvailableText: null,
+    cashAvailableMinor: 0,
+    hasCashAccount: true,
+    charterStatus: "none",
+    charterStatusLabel: "No Charter",
+    progressPct: 0,
+    canBuyout: false,
+    shortfallMinor: 0,
+  });
+
+  let st = empty();
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (/^You hold no charter\.?$/i.test(line)) {
+        st = { ...empty(), noCharter: true };
+        continue;
+      }
+      const hm = COOP_STMT_HEAD_RE.exec(line);
+      if (hm && hm[1] && hm[2]) {
+        st = { ...empty(), hasStatement: true, hullName: hm[1].trim(), mark: hm[2].trim() };
+        continue;
+      }
+      const tm = COOP_TERMS_RE.exec(line);
+      if (tm && tm[1] && tm[2] && tm[3]) {
+        st.hasStatement = true;
+        st.stakeText = tm[1].trim();
+        st.sharePermille = Number.parseInt(tm[2], 10) || 0;
+        st.buyoutText = tm[3].trim();
+        st.buyoutMinor = parseCreditsMinor(st.buyoutText);
+        continue;
+      }
+      const sm = COOP_SALES_RE.exec(line);
+      if (sm && sm[1] && sm[2] && sm[3]) {
+        st.hasStatement = true;
+        st.salesCount = Number.parseInt(sm[1], 10) || 0;
+        st.marginText = sm[2].trim();
+        st.sharePaidText = sm[3].trim();
+        continue;
+      }
+      const cm = COOP_CASH_RE.exec(line);
+      if (cm && cm[1] && cm[2]) {
+        st.hasStatement = true;
+        st.hasCashAccount = true;
+        st.cashAvailableText = cm[1].trim();
+        st.cashAvailableMinor = parseCreditsMinor(st.cashAvailableText);
+        st.buyoutText = cm[2].trim();
+        st.buyoutMinor = parseCreditsMinor(st.buyoutText);
+        continue;
+      }
+      const nm = COOP_NO_ACCT_RE.exec(line);
+      if (nm && nm[1]) {
+        st.hasStatement = true;
+        st.hasCashAccount = false;
+        st.cashAvailableText = "0.00cr";
+        st.cashAvailableMinor = 0;
+        st.buyoutText = nm[1].trim();
+        st.buyoutMinor = parseCreditsMinor(st.buyoutText);
+        continue;
+      }
+      const chm = COOP_CHARTER_RE.exec(line);
+      if (chm && chm[1]) {
+        st.hasStatement = true;
+        const low = chm[1].trim().toLowerCase();
+        if (low.startsWith("in force")) {
+          st.charterStatus = "in_force";
+          st.charterStatusLabel = "In Force";
+        } else if (low.startsWith("bought out; the hull is yours")) {
+          st.charterStatus = "bought_out";
+          st.charterStatusLabel = "Bought Out — Hull Owned";
+        } else if (low.startsWith("bought out")) {
+          st.charterStatus = "bought_out";
+          st.charterStatusLabel = "Bought Out";
+        } else if (low.includes("buyout being entered")) {
+          st.charterStatus = "buyout_pending";
+          st.charterStatusLabel = "Buyout Pending";
+        } else if (low.startsWith("ended")) {
+          st.charterStatus = "ended";
+          st.charterStatusLabel = "Ended";
+        } else {
+          st.charterStatus = "none";
+          st.charterStatusLabel = "Not In Force";
+        }
+      }
+    }
+  }
+
+  if (st.hasStatement) {
+    if (st.charterStatus === "bought_out") {
+      st.progressPct = 100;
+      st.shortfallMinor = 0;
+      st.canBuyout = false;
+    } else if (st.buyoutMinor > 0) {
+      const pct = Math.round((Math.max(0, st.cashAvailableMinor) * 100) / st.buyoutMinor);
+      st.progressPct = Math.max(0, Math.min(100, pct));
+      st.shortfallMinor = Math.max(0, st.buyoutMinor - st.cashAvailableMinor);
+      st.canBuyout =
+        st.charterStatus === "in_force" &&
+        st.hasCashAccount &&
+        st.cashAvailableMinor >= st.buyoutMinor;
+    }
+  }
+  return st;
+}
+
+export interface ParsedActiveCrewCard {
+  npcId: string;
+  employerId: string;
+  roleSummary: string;
+  wageSummary: string | null;
+  boardCommand: string;
+  unseatCommand: string;
+  dischargeCommand: string;
+}
+
+export interface ParsedPassageCard {
+  travelerName: string;
+  targetRef: string;
+  destination: string;
+  hullName: string;
+  fareText: string;
+  phase: "ready_to_board" | "awaiting_funds" | "aboard" | "delivered" | "canceled";
+  statusText: string;
+  canBoard: boolean;
+  canCancel: boolean;
+  boardCommand: string;
+  cancelCommand: string;
+}
+
+export interface ParsedActiveRoster {
+  crew: ParsedActiveCrewCard[];
+  passengers: ParsedPassageCard[];
+  noPassages: boolean;
+}
+
+const CREW_CONTRACT_HEAD_RE =
+  /^Crew\s+contract\s+[—-]\s+NPC\s+#(\d+);\s*employer\s+#(\d+);\s*(.+?)\.?$/i;
+const CREW_WAGE_LINE_RE = /^(?:Wage:\s*.+|No\s+wage\s+is\s+charged:.+)$/i;
+const PASSAGE_ROW_RE =
+  /^([^:\r\n]{2,64}):\s*(fare\s+reserved;\s*ready\s+to\s+board|awaiting\s+fare\s+reservation|aboard|arrived\s+and\s+paid|arrived;\s*payment\s+settling|canceled[^.]*)\.\s*Passage\s+to\s+(.+?)\s+aboard\s+([^;]+);\s*agreed\s+fare\s+(.+?)\.?$/i;
+const NO_PASSAGE_RE = /^You\s+have\s+no\s+passage\s+agreement/i;
+
+/**
+ * Wave F: Rolling line accumulator for `+sortie/contract` & `+passage` active roster updates.
+ */
+export function foldActiveRosterLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  if (sublines.some((l) => NO_PASSAGE_RE.test(l))) {
+    const crewOnly = current.filter(
+      (block) => !block.split(/\r?\n/).some((l) => PASSAGE_ROW_RE.test(l.trim()) || NO_PASSAGE_RE.test(l.trim())),
+    );
+    return [...crewOnly, "You have no passage agreement."];
+  }
+
+  const relevant = sublines.some(
+    (l) =>
+      CREW_CONTRACT_HEAD_RE.test(l) ||
+      CREW_WAGE_LINE_RE.test(l) ||
+      PASSAGE_ROW_RE.test(l),
+  );
+  if (!relevant) return null;
+
+  const next = [
+    ...current.filter((block) => !NO_PASSAGE_RE.test(block.trim())),
+    trimmed,
+  ];
+  if (next.length > 48) next.splice(0, next.length - 48);
+  return next;
+}
+
+/**
+ * Wave F: Parses `+sortie/contract` & `+passage` lines into interactive Active Crew & Passenger Roster cards.
+ */
+export function parseActiveRosterLines(lines: readonly string[]): ParsedActiveRoster {
+  const crewById = new Map<string, ParsedActiveCrewCard>();
+  const passByName = new Map<string, ParsedPassageCard>();
+  let noPassages = false;
+  let lastCrew: ParsedActiveCrewCard | null = null;
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      if (NO_PASSAGE_RE.test(line)) {
+        noPassages = true;
+        continue;
+      }
+
+      const cm = CREW_CONTRACT_HEAD_RE.exec(line);
+      if (cm && cm[1] && cm[2] && cm[3]) {
+        const npcId = `#${cm[1]}`;
+        const card: ParsedActiveCrewCard = {
+          npcId,
+          employerId: `#${cm[2]}`,
+          roleSummary: cm[3].trim(),
+          wageSummary: null,
+          boardCommand: `+sortie/board ${npcId}`,
+          unseatCommand: `+sortie/unseat ${npcId}`,
+          dischargeCommand: `+sortie/discharge ${npcId}`,
+        };
+        crewById.set(npcId, card);
+        lastCrew = card;
+        continue;
+      }
+
+      if (lastCrew && CREW_WAGE_LINE_RE.test(line)) {
+        lastCrew.wageSummary = line;
+        continue;
+      }
+
+      const pm = PASSAGE_ROW_RE.exec(line);
+      if (pm && pm[1] && pm[2] && pm[3] && pm[4] && pm[5]) {
+        const travelerName = pm[1].trim();
+        const statusText = pm[2].trim();
+        const low = statusText.toLowerCase();
+        let phase: ParsedPassageCard["phase"] = "awaiting_funds";
+        if (low.includes("ready to board")) phase = "ready_to_board";
+        else if (low === "aboard") phase = "aboard";
+        else if (low.startsWith("arrived")) phase = "delivered";
+        else if (low.startsWith("canceled")) phase = "canceled";
+
+        noPassages = false;
+        passByName.set(travelerName.toLowerCase(), {
+          travelerName,
+          targetRef: travelerName,
+          destination: pm[3].trim(),
+          hullName: pm[4].trim(),
+          fareText: pm[5].trim(),
+          phase,
+          statusText,
+          canBoard: phase === "ready_to_board",
+          canCancel: phase === "ready_to_board" || phase === "awaiting_funds",
+          boardCommand: `+passage/board ${travelerName}`,
+          cancelCommand: `+passage/cancel ${travelerName}`,
+        });
+        lastCrew = null;
+      }
+    }
+  }
+
+  return {
+    crew: [...crewById.values()],
+    passengers: [...passByName.values()],
+    noPassages: noPassages && passByName.size === 0,
+  };
+}

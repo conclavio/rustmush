@@ -181,6 +181,8 @@ namespace TacSim.UI
 
         public int ParsedDebtCount { get; private set; }
         public int ParsedJobCardCount { get; private set; }
+        public int ParsedActiveCrewCount { get; private set; }
+        public int ParsedPassengerCount { get; private set; }
         public int ParsedIndustryOrderCount { get; private set; }
         public int RenderedChartBarCount { get; private set; }
         private RectTransform _industryViewportRect;
@@ -560,6 +562,8 @@ namespace TacSim.UI
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
             ParsedDebtCount = 0;
             ParsedJobCardCount = 0;
+            ParsedActiveCrewCount = 0;
+            ParsedPassengerCount = 0;
             ParsedIndustryOrderCount = 0;
             if (_industrySlotsLabel != null) _industrySlotsLabel.text = string.Empty;
             if (_historyOutputText != null) _historyOutputText.text = "Ready.";
@@ -1348,9 +1352,13 @@ namespace TacSim.UI
         {
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             var cards = TacSimEconomyParsers.ParseJobBoardLines(echoLines);
+            TacSimEconomyParsers.ParseActiveCrewAndPassages(echoLines, out var activeCrew, out var passengers);
             ParsedJobCardCount = cards.Count;
+            ParsedActiveCrewCount = activeCrew.Count;
+            ParsedPassengerCount = passengers.Count;
+            int totalCards = cards.Count + activeCrew.Count + passengers.Count;
             if (_jobCardsRoot == null || _jobCardsPanel == null) return;
-            if (cards.Count == 0)
+            if (totalCards == 0)
             {
                 if (_jobsViewportRect != null)
                     _jobsViewportRect.offsetMax = new Vector2(0f, IsJobsQuestBannerVisible ? -176f : -134f);
@@ -1360,6 +1368,53 @@ namespace TacSim.UI
             _jobCardsPanel.SetActive(true);
             if (_jobsViewportRect != null)
                 _jobsViewportRect.offsetMax = new Vector2(0f, -292f);
+
+            for (int i = 0; i < activeCrew.Count; i++)
+            {
+                var c = activeCrew[i];
+                string boardCmd = c.BoardCommand;
+                string unseatCmd = c.UnseatCommand;
+                string dischargeCmd = c.DischargeCommand;
+                var card = CreateCardRow(_jobCardsRoot, $"ActiveCrewCard_{i}", new Color(0.08f, 0.22f, 0.28f, 0.95f), 48f);
+                string wageTail = !string.IsNullOrEmpty(c.WageSummary) ? $"\n{c.WageSummary}" : string.Empty;
+                var lbl = CreateText(card.transform,
+                    $"[HIRED CREW {c.NpcId}] {c.RoleSummary}{wageTail}",
+                    11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.90f, 0.98f, 1f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-274f, -2f));
+
+                var boardBtn = CreateButton(card.transform, "BOARD", new Color(0.14f, 0.50f, 0.36f), () => _emitCommand?.Invoke(boardCmd));
+                SetRect(boardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-268f, 6f), new Vector2(-186f, -6f));
+
+                var unseatBtn = CreateButton(card.transform, "UNSEAT", new Color(0.24f, 0.36f, 0.50f), () => _emitCommand?.Invoke(unseatCmd));
+                SetRect(unseatBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-180f, 6f), new Vector2(-100f, -6f));
+
+                var disBtn = CreateButton(card.transform, "DISCHARGE", new Color(0.46f, 0.18f, 0.20f), () => _emitCommand?.Invoke(dischargeCmd));
+                SetRect(disBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-94f, 6f), new Vector2(-8f, -6f));
+            }
+
+            for (int i = 0; i < passengers.Count; i++)
+            {
+                var p = passengers[i];
+                string boardCmd = p.BoardCommand;
+                string cancelCmd = p.CancelCommand;
+                Color bg = p.Phase == "aboard" ? new Color(0.08f, 0.26f, 0.20f, 0.95f) : new Color(0.12f, 0.18f, 0.28f, 0.95f);
+                var card = CreateCardRow(_jobCardsRoot, $"PassengerCard_{i}", bg, 46f);
+                var lbl = CreateText(card.transform,
+                    $"[PASSENGER] {p.TravelerName} -> {p.Destination} ({p.FareText})\nStatus: {p.StatusText} · Hull: {p.HullName}",
+                    11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1f));
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-224f, -2f));
+
+                if (p.CanBoard)
+                {
+                    var pBoardBtn = CreateButton(card.transform, "BOARD PASSENGER", new Color(0.14f, 0.52f, 0.36f), () => _emitCommand?.Invoke(boardCmd));
+                    SetRect(pBoardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 5f), new Vector2(-96f, -5f));
+                }
+                if (p.CanCancel)
+                {
+                    var pCanBtn = CreateButton(card.transform, "CANCEL", new Color(0.44f, 0.18f, 0.20f), () => _emitCommand?.Invoke(cancelCmd));
+                    SetRect(pCanBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 5f), new Vector2(-8f, -5f));
+                }
+            }
 
             for (int i = 0; i < cards.Count; i++)
             {
