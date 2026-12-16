@@ -7,6 +7,16 @@ import { plainText } from "../render";
 import { storageGet, storageSet } from "../storage";
 import { tacsimAudio } from "../tacsim/audio";
 import {
+  AVATAR_FEED,
+  clampAvatarProfile,
+  createDefaultAvatar,
+  encodeAvatarSpec,
+  loadLocalAvatar,
+  parseAvatarSpec,
+  saveLocalAvatar,
+  type AvatarProfile,
+} from "../tacsim/avatar";
+import {
   consumeChatOfferKey,
   foldChatOffersFromLine,
   sanitizeChatOfferProse,
@@ -94,6 +104,7 @@ export type TacsimModalKind =
   | "sim"
   | "rig"
   | "detail"
+  | "avatar"
   | null;
 
 export interface TacsimTransportHooks {
@@ -217,6 +228,11 @@ export class TacsimPortStore {
   /** Active speech bubbles & composing flags keyed by actor id or lowercase name. */
   actorSpeech = $state<Record<string, { text: string; expiresAt: number }>>({});
   actorComposing = $state<Record<string, boolean>>({});
+
+  /** Wave N: Server-synced 3D character avatar profile & room players' customized looks. */
+  selfAvatar = $state<AvatarProfile>(loadLocalAvatar());
+  avatarSyncedWire = $state<string | null>(null);
+  remoteAvatars = $state<Record<string, AvatarProfile>>({});
 
   /** Focused 3D interactable prompt (`[E] ...`). */
   focusedPrompt = $state<{ title: string; subtitle: string } | null>(null);
@@ -1460,6 +1476,98 @@ export class TacsimPortStore {
       }
     }
     this.#schedulePackMaintenance(now);
+  }
+
+  refreshAvatars(): void {
+    if (!this.#hooks.hasPanel(AVATAR_FEED)) return;
+    this.#hooks.subscribePanel(AVATAR_FEED);
+  }
+
+  previewSelfAvatar(profile: AvatarProfile): void {
+    const clean = clampAvatarProfile(profile);
+    this.selfAvatar = clean;
+    saveLocalAvatar(clean);
+  }
+
+  saveSelfAvatar(profile: AvatarProfile): void {
+    const clean = clampAvatarProfile(profile);
+    const wire = encodeAvatarSpec(clean);
+    this.selfAvatar = clean;
+    this.avatarSyncedWire = wire;
+    saveLocalAvatar(clean);
+    this.#hooks.sendCommand(`+avatar/set ${wire}`);
+  }
+
+  resetSelfAvatar(): void {
+    const def = createDefaultAvatar(this.selfAvatar.archetype);
+    this.selfAvatar = def;
+    this.avatarSyncedWire = null;
+    saveLocalAvatar(def);
+    this.#hooks.sendCommand("+avatar/reset");
+  }
+
+  observeAvatarPanel(raw: unknown): void {
+    const obj = asObj(raw);
+    if (!obj) return;
+    const selfId =
+      typeof obj["self_id"] === "string" && obj["self_id"].trim()
+        ? obj["self_id"].trim()
+        : this.#hooks.selfCharacterId();
+
+    if (typeof obj["self_avatar"] === "string") {
+      const parsed = parseAvatarSpec(obj["self_avatar"]);
+      if (parsed) {
+        this.selfAvatar = parsed;
+        this.avatarSyncedWire = encodeAvatarSpec(parsed);
+        saveLocalAvatar(parsed);
+      }
+    }
+
+    const avatarsObj = asObj(obj["avatars"]);
+    if (avatarsObj) {
+      const nextRemotes: Record<string, AvatarProfile> = {};
+      for (const [id, val] of Object.entries(avatarsObj)) {
+        if (typeof val !== "string") continue;
+        const parsed = parseAvatarSpec(val);
+        if (!parsed) continue;
+        if (selfId && id === selfId) {
+          this.selfAvatar = parsed;
+          this.avatarSyncedWire = encodeAvatarSpec(parsed);
+          saveLocalAvatar(parsed);
+        } else {
+          nextRemotes[id] = parsed;
+        }
+      }
+      this.remoteAvatars = nextRemotes;
+    }
+
+    const updatesObj = asObj(obj["updates"]);
+    if (updatesObj) {
+      let changedRemotes = false;
+      const nextRemotes = { ...this.remoteAvatars };
+      for (const [id, val] of Object.entries(updatesObj)) {
+        const parsed = typeof val === "string" ? parseAvatarSpec(val) : null;
+        if (selfId && id === selfId) {
+          if (parsed) {
+            this.selfAvatar = parsed;
+            this.avatarSyncedWire = encodeAvatarSpec(parsed);
+            saveLocalAvatar(parsed);
+          } else {
+            this.avatarSyncedWire = null;
+          }
+          continue;
+        }
+        if (parsed) {
+          nextRemotes[id] = parsed;
+        } else {
+          delete nextRemotes[id];
+        }
+        changedRemotes = true;
+      }
+      if (changedRemotes) {
+        this.remoteAvatars = nextRemotes;
+      }
+    }
   }
 
   #rebuildStationPack(packId: string): void {

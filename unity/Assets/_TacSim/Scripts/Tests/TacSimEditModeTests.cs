@@ -27963,5 +27963,191 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveN_AvatarProfile_RoundTripsAllSixPcArchetypes_AndRejectsNpcOnlyTwg()
+        {
+            var presets = new[]
+            {
+                TacSim.Core.PlayerAvatarPreset.StellarTrooperMale,
+                TacSim.Core.PlayerAvatarPreset.StellarTrooperFemale,
+                TacSim.Core.PlayerAvatarPreset.CyberpunkStreetFighterMale,
+                TacSim.Core.PlayerAvatarPreset.CyberpunkStreetFighterFemale,
+                TacSim.Core.PlayerAvatarPreset.StellarGirlAstra,
+                TacSim.Core.PlayerAvatarPreset.StellarGirlCeleste
+            };
+
+            for (int i = 0; i < presets.Length; i++)
+            {
+                var p = TacSim.Core.TacSimAvatarProfile.CreateDefault(presets[i]);
+                p.Face = TacSim.Core.TacSimAvatarProfile.GetMaxFaceIndex(presets[i]);
+                p.Hair = TacSim.Core.TacSimAvatarProfile.GetMaxHairIndex(presets[i]);
+                p.Bangs = TacSim.Core.TacSimAvatarProfile.GetMaxBangsIndex(presets[i]);
+                p.HairColor = 9;
+                p.HairTip = 5;
+                p.Eyes = 8;
+                p.Outfit = 5;
+                p.PrimaryHex = "22aaff";
+                p.AccentHex = "ff55aa";
+
+                string wire = p.ToWireSpec();
+                Assert.IsTrue(TacSim.Core.TacSimAvatarProfile.TryParse(wire, out var parsed), $"Failed parsing {wire}");
+                Assert.AreEqual(p.Archetype, parsed.Archetype);
+                Assert.AreEqual(p.Hair, parsed.Hair);
+                Assert.AreEqual(p.Bangs, parsed.Bangs);
+                Assert.AreEqual("22aaff", parsed.PrimaryHex);
+                Assert.AreEqual("ff55aa", parsed.AccentHex);
+            }
+
+            Assert.IsFalse(TacSim.Core.TacSimAvatarProfile.TryParse("v1:a=twg", out _));
+            Assert.IsFalse(TacSim.Core.TacSimAvatarProfile.TryParse("v1:a=techwear", out _));
+            Assert.IsFalse(TacSim.Core.TacSimAvatarProfile.TryParse("v1:a=astra;p=zzzzzz", out _));
+            Assert.IsFalse(TacSim.Core.TacSimAvatarProfile.TryParse("v2:a=celeste", out _));
+        }
+
+        [Test]
+        public void WaveN_CharacterVisualSpawner_TogglesModularMeshesAndNeverEnablesLingerie()
+        {
+            var rootGo = new UnityEngine.GameObject("ModularAvatarTest");
+            var catalog = UnityEngine.ScriptableObject.CreateInstance<TacSim.Core.TacSimAssetCatalog>();
+            var mockTrooperM = new UnityEngine.GameObject("MockTrooperMModular");
+            var mockAstra = new UnityEngine.GameObject("MockAstraModular");
+            var mockCyberF = new UnityEngine.GameObject("MockCyberFModular");
+            try
+            {
+                // Build mock Trooper M AllPartsTogether hierarchy (including vendor's MHAIR_03_helmet spelling)
+                foreach (string child in new[]
+                {
+                    "HEAD_JOSE1", "HEAD_MINHO1", "SK_TROOPER_M_BODY_FULL", "SK_TROOPER_M_BODY_PART",
+                    "SK_TROOPER_M_SUIT", "SK_TROOPER_M_HELMET", "SK_TROOPER_M_HELMET_GLASS", "SK_TROOPER_M_BAG",
+                    "SK_TROOPER_M_HAIR_BUZZCUT", "SK_TROOPER_M_HAIR_03", "SK_TROOPER_MHAIR_03_helmet"
+                })
+                {
+                    new UnityEngine.GameObject(child).transform.SetParent(mockTrooperM.transform, false);
+                }
+
+                // Build mock Astra AllPartsTogether hierarchy (with _forHood auto-swap)
+                foreach (string child in new[]
+                {
+                    "SK_STELLARGIRL_BODY_FULL", "SK_STELLARGIRL_SUIT", "SK_STELLARGIRL_SHOES",
+                    "SK_STELLARGIRL_HOOD", "SK_STELLARGIRL_SCARF", "SK_STELLARGIRL_HEAD_ACS_01", "SK_STELLARGIRL_HEAD_ACS_02",
+                    "SK_STELLARGIRL_HAIR_PONYTAIL", "SK_STELLARGIRL_HAIR_PONYTAIL_forHood",
+                    "SK_STELLARGIRL_HAIR_BANGS", "SK_STELLARGIRL_HAIR_BANGS_forHood"
+                })
+                {
+                    new UnityEngine.GameObject(child).transform.SetParent(mockAstra.transform, false);
+                }
+
+                // Build mock Cyber SF F AllPartsTogether hierarchy (including jacket/shirt swap & lingerie guard)
+                foreach (string child in new[]
+                {
+                    "SK_CSF_F_BODY_FULL", "SK_CSF_F_BODY_PART_01", "SK_CSF_F_BODY_PART_02", "SK_CSF_F_BODY_PART_05", "SK_CSF_F_BODY_PART_08",
+                    "SK_CSF_F_JACKET", "SK_CSF_F_COLLAR", "SK_CSF_F_SHIRT_under_jacket", "SK_CSF_F_SHIRT_V1",
+                    "SK_CSF_F_PANTS", "SK_CSF_F_SHOES", "SK_CSF_F_GREAVES", "SK_CSF_F_GLOVES",
+                    "SK_CSF_F_HAIR_01", "SK_CSF_F_HAIR_01_for_mask", "SK_CSF_F_MASK", "SK_CSF_F_MASK_FRAME", "SK_CSF_F_MASK_GLASS",
+                    "SK_F_LINGERIE_BRA", "SK_F_LINGERIE_PANTS"
+                })
+                {
+                    new UnityEngine.GameObject(child).transform.SetParent(mockCyberF.transform, false);
+                }
+
+                catalog.stellarTrooperMaleModular = mockTrooperM;
+                catalog.stellarGirlAstraModular = mockAstra;
+                catalog.cyberStreetFighterFemaleModular = mockCyberF;
+
+                var spawner = rootGo.AddComponent<TacSim.Character.CharacterVisualSpawner>();
+
+                // 1. Trooper M: Minho head + Hair 03 + Helmet ON -> activates SK_TROOPER_MHAIR_03_helmet & hides BODY_FULL
+                var trooperProf = TacSim.Core.TacSimAvatarProfile.CreateDefault(TacSim.Core.PlayerAvatarPreset.StellarTrooperMale);
+                trooperProf.Face = 4; // Minho
+                trooperProf.Hair = 3;
+                trooperProf.SetGear(TacSim.Core.AvatarGearFlags.Headgear, true);
+                trooperProf.SetGear(TacSim.Core.AvatarGearFlags.Visor, true);
+                spawner.BuildAvatarVisual(catalog, trooperProf);
+
+                var modelRoot = rootGo.transform.Find("CharacterModel");
+                Assert.IsNotNull(modelRoot);
+                Assert.IsFalse(modelRoot.Find("HEAD_JOSE1").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("HEAD_MINHO1").gameObject.activeSelf);
+                Assert.IsFalse(modelRoot.Find("SK_TROOPER_M_BODY_FULL").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_TROOPER_M_HELMET").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_TROOPER_M_HELMET_GLASS").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_TROOPER_MHAIR_03_helmet").gameObject.activeSelf);
+                Assert.IsFalse(modelRoot.Find("SK_TROOPER_M_HAIR_03").gameObject.activeSelf);
+
+                // 2. Astra: Hood ON auto-switches ponytail + bangs to _forHood variants
+                var astraProf = TacSim.Core.TacSimAvatarProfile.CreateDefault(TacSim.Core.PlayerAvatarPreset.StellarGirlAstra);
+                astraProf.Hair = 3; // Ponytail
+                astraProf.Bangs = 1;
+                astraProf.SetGear(TacSim.Core.AvatarGearFlags.Headgear, true); // Hood ON
+                astraProf.SetGear(TacSim.Core.AvatarGearFlags.OuterLayer, true); // Scarf ON
+                spawner.BuildAvatarVisual(catalog, astraProf);
+                modelRoot = rootGo.transform.Find("CharacterModel");
+                Assert.IsTrue(modelRoot.Find("SK_STELLARGIRL_HOOD").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_STELLARGIRL_SCARF").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_STELLARGIRL_HAIR_PONYTAIL_forHood").gameObject.activeSelf);
+                Assert.IsFalse(modelRoot.Find("SK_STELLARGIRL_HAIR_PONYTAIL").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_STELLARGIRL_HAIR_BANGS_forHood").gameObject.activeSelf);
+
+                // 3. Cyber SF F: Jacket OFF swaps to SHIRT_V1 + BODY_PART_02/05, Mask ON swaps hair to _for_mask, Lingerie ALWAYS OFF
+                var cyberProf = TacSim.Core.TacSimAvatarProfile.CreateDefault(TacSim.Core.PlayerAvatarPreset.CyberpunkStreetFighterFemale);
+                cyberProf.Hair = 0;
+                cyberProf.SetGear(TacSim.Core.AvatarGearFlags.OuterLayer, false); // Jacket OFF
+                cyberProf.SetGear(TacSim.Core.AvatarGearFlags.Headgear, true);    // Mask ON
+                spawner.BuildAvatarVisual(catalog, cyberProf);
+                modelRoot = rootGo.transform.Find("CharacterModel");
+                Assert.IsFalse(modelRoot.Find("SK_CSF_F_JACKET").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_CSF_F_SHIRT_V1").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_CSF_F_BODY_PART_02").gameObject.activeSelf);
+                Assert.IsTrue(modelRoot.Find("SK_CSF_F_HAIR_01_for_mask").gameObject.activeSelf);
+                Assert.IsFalse(modelRoot.Find("SK_F_LINGERIE_BRA").gameObject.activeSelf);
+                Assert.IsFalse(modelRoot.Find("SK_F_LINGERIE_PANTS").gameObject.activeSelf);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+                UnityEngine.Object.DestroyImmediate(mockTrooperM);
+                UnityEngine.Object.DestroyImmediate(mockAstra);
+                UnityEngine.Object.DestroyImmediate(mockCyberF);
+                UnityEngine.Object.DestroyImmediate(catalog);
+            }
+        }
+
+        [Test]
+        public void WaveN_CharacterSheetCustomizer_SavesSyncedProfileAndSupportsAstraAndCeleste()
+        {
+            var rootGo = new UnityEngine.GameObject("CustomizerSheetTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.CharacterSheet.SetOpen(true);
+
+                TacSim.Core.TacSimAvatarProfile saved = null;
+                hud.CharacterSheet.OnAvatarProfileSaved += p => saved = p;
+
+                hud.CharacterSheet.ApplyAvatarChoice(TacSim.Core.PlayerAvatarPreset.StellarGirlCeleste, notify: true);
+                Assert.AreEqual(TacSim.Core.PlayerAvatarPreset.StellarGirlCeleste, hud.CharacterSheet.SelectedAvatar);
+
+                hud.CharacterSheet.CycleHair(1);
+                hud.CharacterSheet.SetHairColor(8);
+                hud.CharacterSheet.ToggleGear(TacSim.Core.AvatarGearFlags.OuterLayer);
+                hud.CharacterSheet.SetPrimarySuitHex("9c2b34");
+                Assert.IsTrue(hud.CharacterSheet.HasUnsavedAvatarChanges);
+
+                hud.CharacterSheet.SaveAndSyncCurrentAvatar();
+                Assert.IsNotNull(saved);
+                Assert.AreEqual(TacSim.Core.PlayerAvatarPreset.StellarGirlCeleste, saved.Archetype);
+                Assert.AreEqual(1, saved.Hair);
+                Assert.AreEqual(8, saved.HairColor);
+                Assert.AreEqual(5, saved.Outfit);
+                Assert.AreEqual("9c2b34", saved.PrimaryHex);
+                Assert.IsFalse(hud.CharacterSheet.HasUnsavedAvatarChanges);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

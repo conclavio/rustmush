@@ -7,6 +7,17 @@ import * as THREE from "three";
 import { isTextField } from "../keys";
 import { GUIDED_TOUR_KEYS, guidedStepNumber } from "../stores/quests.svelte";
 import { tacsimAudio } from "./audio";
+import {
+  AVATAR_GEAR,
+  encodeAvatarSpec,
+  resolveAvatarAccentHex,
+  resolveAvatarEyeHex,
+  resolveAvatarHairHex,
+  resolveAvatarHairTipHex,
+  resolveAvatarSkinHex,
+  resolveAvatarSuitHex,
+  type AvatarProfile,
+} from "./avatar";
 import { classifyFlipBurnPhase, type OrbitalFlipBurnPhase } from "./trade";
 import {
   AMBER_RIG_RAMP,
@@ -270,24 +281,41 @@ export function lerpAngleShortestRad(current: number, target: number, alpha: num
  * Builds a 2-segment articulated flight-suit rig (`hips -> torso -> head`, thigh -> knee/boot,
  * upper-arm -> elbow/glove) so player & NPC locomotion bends fluidly across every joint.
  */
-export function createArticulatedSuitRig(suitHex: number, visorHex: number): ArticulatedSuitRig {
+export function createArticulatedSuitRig(
+  suitHex: number,
+  visorHex: number,
+  avatar?: AvatarProfile | null,
+): ArticulatedSuitRig {
+  const effectiveSuitHex = avatar ? resolveAvatarSuitHex(avatar) : suitHex;
+  const effectiveVisorHex = avatar ? resolveAvatarAccentHex(avatar) : visorHex;
+  const headgearOn = avatar ? (avatar.gear & AVATAR_GEAR.Headgear) !== 0 : true;
+  const visorOn = avatar ? headgearOn && (avatar.gear & AVATAR_GEAR.Visor) !== 0 : true;
+  const backpackOn = avatar ? (avatar.gear & AVATAR_GEAR.Backpack) !== 0 : true;
+  const outerLayerOn = avatar ? (avatar.gear & AVATAR_GEAR.OuterLayer) !== 0 : false;
+  const accessoriesOn = avatar ? (avatar.gear & AVATAR_GEAR.Accessories) !== 0 : false;
+  const sleekFrame =
+    avatar?.archetype === "astra" ||
+    avatar?.archetype === "celeste" ||
+    avatar?.archetype === "trooper_f" ||
+    avatar?.archetype === "cyber_f";
+
   const root = new THREE.Group();
   const suitMat = new THREE.MeshStandardMaterial({
-    color: suitHex,
-    emissive: suitHex,
+    color: effectiveSuitHex,
+    emissive: effectiveSuitHex,
     emissiveIntensity: 0.14,
     roughness: 0.42,
     metalness: 0.32,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0xb6cadc,
+    color: avatar && avatar.outfit === 5 ? effectiveVisorHex : 0xb6cadc,
     roughness: 0.38,
     metalness: 0.55,
   });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x242c38, roughness: 0.55, metalness: 0.45 });
   const visorMat = new THREE.MeshStandardMaterial({
-    color: visorHex,
-    emissive: visorHex,
+    color: effectiveVisorHex,
+    emissive: effectiveVisorHex,
     emissiveIntensity: 1.8,
     roughness: 0.18,
   });
@@ -295,7 +323,7 @@ export function createArticulatedSuitRig(suitHex: number, visorHex: number): Art
   // Subtle grounded locator ring
   const footRing = new THREE.Mesh(
     new THREE.RingGeometry(0.24, 0.34, 18),
-    new THREE.MeshBasicMaterial({ color: visorHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: effectiveVisorHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
   );
   footRing.rotation.x = -Math.PI * 0.5;
   footRing.position.set(0, 0.02, 0);
@@ -306,7 +334,7 @@ export function createArticulatedSuitRig(suitHex: number, visorHex: number): Art
   hips.position.set(0, hipsRestY, 0);
   root.add(hips);
 
-  const pelvisMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.24), darkMat);
+  const pelvisMesh = new THREE.Mesh(new THREE.BoxGeometry(sleekFrame ? 0.32 : 0.36, 0.14, 0.22), darkMat);
   pelvisMesh.position.set(0, 0.03, 0);
   hips.add(pelvisMesh);
 
@@ -314,36 +342,149 @@ export function createArticulatedSuitRig(suitHex: number, visorHex: number): Art
   torso.position.set(0, 0.08, 0);
   hips.add(torso);
 
-  const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.28), suitMat);
+  const torsoW = sleekFrame ? 0.38 : 0.46;
+  const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(torsoW, 0.52, sleekFrame ? 0.24 : 0.28), suitMat);
   torsoMesh.position.set(0, 0.26, 0);
   torso.add(torsoMesh);
 
-  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.31), trimMat);
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(torsoW * 0.78, 0.24, sleekFrame ? 0.27 : 0.31), trimMat);
   chestPlate.position.set(0, 0.33, 0.01);
   torso.add(chestPlate);
 
-  const leftPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
-  leftPauldron.position.set(-0.29, 0.49, 0);
+  const pauldronX = sleekFrame ? 0.24 : 0.29;
+  const leftPauldron = new THREE.Mesh(new THREE.BoxGeometry(sleekFrame ? 0.12 : 0.16, 0.13, 0.22), trimMat);
+  leftPauldron.position.set(-pauldronX, 0.49, 0);
   torso.add(leftPauldron);
-  const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.24), trimMat);
-  rightPauldron.position.set(0.29, 0.49, 0);
+  const rightPauldron = new THREE.Mesh(new THREE.BoxGeometry(sleekFrame ? 0.12 : 0.16, 0.13, 0.22), trimMat);
+  rightPauldron.position.set(pauldronX, 0.49, 0);
   torso.add(rightPauldron);
 
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.15), darkMat);
-  pack.position.set(0, 0.27, -0.19);
-  torso.add(pack);
+  if (backpackOn) {
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.36, 0.14), darkMat);
+    pack.name = "avatar_backpack";
+    pack.position.set(0, 0.27, -0.18);
+    torso.add(pack);
+  }
+
+  if (avatar && outerLayerOn) {
+    const outerMat = new THREE.MeshStandardMaterial({
+      color: avatar.archetype === "astra" ? effectiveVisorHex : darkMat.color.getHex(),
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+    if (avatar.archetype === "astra") {
+      // Flowing scarf collar around shoulders
+      const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.28), outerMat);
+      scarf.name = "avatar_outer_layer";
+      scarf.position.set(0, 0.51, 0);
+      torso.add(scarf);
+    } else if (avatar.archetype === "celeste") {
+      // Draped over-cloak mantle
+      const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.48, 0.07), outerMat);
+      cloak.name = "avatar_outer_layer";
+      cloak.position.set(0, 0.24, -0.16);
+      torso.add(cloak);
+    } else {
+      // Cyberpunk Street Fighter high-collar jacket shell
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(torsoW + 0.05, 0.14, 0.30), outerMat);
+      collar.name = "avatar_outer_layer";
+      collar.position.set(0, 0.50, -0.02);
+      torso.add(collar);
+    }
+  }
 
   const head = new THREE.Group();
   head.position.set(0, 0.56, 0);
   torso.add(head);
 
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), suitMat);
-  headMesh.position.set(0, 0.12, 0);
-  head.add(headMesh);
+  if (!avatar || headgearOn) {
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), suitMat);
+    headMesh.name = "avatar_helmet";
+    headMesh.position.set(0, 0.12, 0);
+    head.add(headMesh);
 
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.11), visorMat);
-  visor.position.set(0, 0.13, 0.11);
-  head.add(visor);
+    if (visorOn) {
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.09, 0.11), visorMat);
+      visor.name = "avatar_visor";
+      visor.position.set(0, 0.13, 0.11);
+      head.add(visor);
+    }
+  } else {
+    // Unhelmeted customized face, eyes, and stylized 3D hair silhouette
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: resolveAvatarSkinHex(avatar),
+      roughness: 0.52,
+      metalness: 0.04,
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: resolveAvatarEyeHex(avatar),
+      emissive: resolveAvatarEyeHex(avatar),
+      emissiveIntensity: 0.45,
+      roughness: 0.2,
+    });
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: resolveAvatarHairHex(avatar),
+      roughness: 0.62,
+      metalness: 0.08,
+    });
+    const hairTipMat = new THREE.MeshStandardMaterial({
+      color: resolveAvatarHairTipHex(avatar),
+      roughness: 0.58,
+      metalness: 0.08,
+    });
+
+    const faceSphere = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), skinMat);
+    faceSphere.name = "avatar_head_skin";
+    faceSphere.position.set(0, 0.12, 0);
+    head.add(faceSphere);
+
+    const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 0.02), eyeMat);
+    leftEye.position.set(-0.048, 0.13, 0.134);
+    head.add(leftEye);
+    const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 0.02), eyeMat);
+    rightEye.position.set(0.048, 0.13, 0.134);
+    head.add(rightEye);
+
+    // Base hair crown
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.156, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+    crown.name = "avatar_hair_crown";
+    crown.position.set(0, 0.135, -0.008);
+    head.add(crown);
+
+    const isPonytail = avatar.archetype === "astra" && avatar.hair === 3;
+    const isLongHair =
+      (avatar.archetype === "astra" && avatar.hair === 2) ||
+      (avatar.archetype !== "trooper_m" && avatar.hair >= 1) ||
+      (avatar.archetype === "trooper_m" && avatar.hair >= 4);
+
+    if (isPonytail) {
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.34, 8), hairTipMat);
+      tail.name = "avatar_hair_ponytail";
+      tail.position.set(0, 0.07, -0.18);
+      tail.rotation.x = 0.45;
+      head.add(tail);
+    } else if (isLongHair) {
+      const lengthY = avatar.archetype === "astra" && avatar.hair === 2 ? 0.38 : 0.24;
+      const backHair = new THREE.Mesh(new THREE.BoxGeometry(0.24, lengthY, 0.10), hairTipMat);
+      backHair.name = "avatar_hair_back";
+      backHair.position.set(0, 0.10 - lengthY * 0.45, -0.11);
+      head.add(backHair);
+    }
+
+    if (avatar.bangs > 0) {
+      const bangs = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.06, 0.06), hairTipMat);
+      bangs.name = "avatar_hair_bangs";
+      bangs.position.set(0, 0.19, 0.125);
+      head.add(bangs);
+    }
+
+    if (accessoriesOn && avatar.archetype === "astra") {
+      const ornament = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), visorMat);
+      ornament.name = "avatar_head_accessory";
+      ornament.position.set(0, 0.26, 0.04);
+      head.add(ornament);
+    }
+  }
 
   const makeTwoSegmentLeg = (hx: number): { hip: THREE.Group; knee: THREE.Group } => {
     const hip = new THREE.Group();
@@ -711,6 +852,7 @@ interface SpawnedActorRecord {
   questMarker: StageQuestMarker | null;
   interactable: WorldInteractable3D;
   safeBounds: { minX: number; maxX: number; minZ: number; maxZ: number; margin: number };
+  avatarSig?: string;
 }
 
 interface StairSpan {
@@ -1015,6 +1157,7 @@ export class TacsimStage3D {
 
   private readonly playerGroup = new THREE.Group();
   private playerRig!: ArticulatedSuitRig;
+  private appliedSelfAvatarSig = "";
   private playerWalkPhase = 0;
   private playerIdlePhase = 0;
   private playerCurrentSpeed = 0;
@@ -1411,6 +1554,8 @@ export class TacsimStage3D {
     visibleActors: VisibleRoomActor[];
     actorSpeech: Record<string, { text: string; expiresAt: number }>;
     actorComposing: Record<string, boolean>;
+    selfAvatar?: AvatarProfile | null;
+    remoteAvatars?: Record<string, AvatarProfile>;
     roomMarkers?: ReadonlyArray<StageQuestMarker>;
     questRoomEntry?: string | null;
     questShipCompartment?: string | null;
@@ -1442,6 +1587,8 @@ export class TacsimStage3D {
       visibleActors,
       actorSpeech,
       actorComposing,
+      selfAvatar,
+      remoteAvatars,
       roomMarkers,
       questRoomEntry,
       questShipCompartment,
@@ -1681,7 +1828,17 @@ export class TacsimStage3D {
     const scopeKey = isAboardShip
       ? `ship:${shipTemplate.unitId}:${serverShipCompartment ?? "airlock"}`
       : `station:${stationPack.packId}:${serverStationRoomEntry ?? this.activeStationRoomEntry}`;
-    this.syncOccupants(scopeKey, visibleActors, actorSpeech, actorComposing, roomMarkers ?? []);
+    if (selfAvatar) {
+      this.syncPlayerAvatar(selfAvatar);
+    }
+    this.syncOccupants(
+      scopeKey,
+      visibleActors,
+      actorSpeech,
+      actorComposing,
+      roomMarkers ?? [],
+      remoteAvatars ?? {},
+    );
     this.syncQuestWayfinder(
       isAboardShip,
       questRoomEntry ?? null,
@@ -1795,14 +1952,29 @@ export class TacsimStage3D {
 
   // -- Avatar & Occupants ---------------------------------------------------
 
-  private buildPlayerAvatar(): void {
-    const suit = createArticulatedSuitRig(0x365a82, 0x33ddff);
+  private buildPlayerAvatar(avatar?: AvatarProfile | null): void {
+    const suit = createArticulatedSuitRig(0x365a82, 0x33ddff, avatar);
     this.playerGroup.add(suit.root);
     this.playerRig = suit;
+    this.appliedSelfAvatarSig = avatar ? encodeAvatarSpec(avatar) : "";
   }
 
-  private createArticulatedSuit(suitHex: number, visorHex: number): ArticulatedSuitRig {
-    return createArticulatedSuitRig(suitHex, visorHex);
+  private syncPlayerAvatar(avatar: AvatarProfile): void {
+    const nextSig = encodeAvatarSpec(avatar);
+    if (nextSig === this.appliedSelfAvatarSig) return;
+    if (this.playerRig) {
+      this.playerGroup.remove(this.playerRig.root);
+      this.disposeSubtree(this.playerRig.root);
+    }
+    this.buildPlayerAvatar(avatar);
+  }
+
+  private createArticulatedSuit(
+    suitHex: number,
+    visorHex: number,
+    avatar?: AvatarProfile | null,
+  ): ArticulatedSuitRig {
+    return createArticulatedSuitRig(suitHex, visorHex, avatar);
   }
 
   private pruneActorInteractable(actorId: string): void {
@@ -1842,6 +2014,7 @@ export class TacsimStage3D {
     actorSpeech: Record<string, { text: string; expiresAt: number }>,
     actorComposing: Record<string, boolean>,
     roomMarkers: ReadonlyArray<StageQuestMarker>,
+    remoteAvatars: Record<string, AvatarProfile> = {},
   ): void {
     if (scopeKey !== this.spawnedActorsScopeKey) {
       this.clearAllActors();
@@ -1910,12 +2083,34 @@ export class TacsimStage3D {
         extraQuestCount,
       );
 
+      const remoteAvatar = !act.isNpc ? (remoteAvatars[act.id] ?? null) : null;
+      const desiredAvatarSig = remoteAvatar ? encodeAvatarSpec(remoteAvatar) : "";
+
       const existing = this.spawnedActors.get(act.id);
       if (existing) {
         existing.actor = act;
         existing.targetPos.copy(spot);
         existing.safeBounds = safeBounds;
         existing.questMarker = qMarker;
+        if (!act.isNpc && (existing.avatarSig ?? "") !== desiredAvatarSig) {
+          const prevPos = existing.group.position.clone();
+          const prevYaw = existing.group.rotation.y;
+          this.actorsRoot.remove(existing.group);
+          this.disposeSubtree(existing.group);
+          let rHash = 2166136261;
+          for (let ci = 0; ci < act.name.length; ci++) {
+            rHash = Math.imul(rHash ^ act.name.charCodeAt(ci), 16777619) >>> 0;
+          }
+          const rSuitCol = new THREE.Color().setHSL((rHash % 360) / 360, 0.42, 0.42).getHex();
+          const nextSuit = this.createArticulatedSuit(rSuitCol, 0x55ff99, remoteAvatar);
+          nextSuit.root.position.copy(prevPos);
+          nextSuit.root.rotation.y = prevYaw;
+          this.actorsRoot.add(nextSuit.root);
+          existing.group = nextSuit.root;
+          existing.rig = nextSuit;
+          existing.interactable.meshTargets = [nextSuit.root];
+          existing.avatarSig = desiredAvatarSig;
+        }
         const promptChanged =
           existing.interactable.title !== prompt.title ||
           existing.interactable.subtitle !== prompt.subtitle;
@@ -1941,7 +2136,7 @@ export class TacsimStage3D {
       const hue = (hash % 360) / 360;
       const suitCol = new THREE.Color().setHSL(hue, 0.42, 0.42).getHex();
       const visorCol = act.isNpc ? 0xffb844 : 0x55ff99;
-      const suit = this.createArticulatedSuit(suitCol, visorCol);
+      const suit = this.createArticulatedSuit(suitCol, visorCol, remoteAvatar);
       suit.root.position.copy(spot);
       suit.root.rotation.y = Math.PI;
 
@@ -2012,6 +2207,7 @@ export class TacsimStage3D {
         questMarker: qMarker,
         interactable: actorWi,
         safeBounds,
+        avatarSig: desiredAvatarSig,
       };
       this.spawnedActors.set(act.id, rec);
       this.refreshActorBillboard(rec, act, actorSpeech, actorComposing, now);

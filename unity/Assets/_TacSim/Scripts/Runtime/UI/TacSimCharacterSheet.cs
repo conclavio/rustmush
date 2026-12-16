@@ -29,6 +29,9 @@ namespace TacSim.UI
     public sealed class TacSimCharacterSheet : MonoBehaviour
     {
         public event Action<PlayerAvatarPreset> OnAvatarPresetSelected;
+        public event Action<TacSimAvatarProfile> OnAvatarProfilePreviewed;
+        public event Action<TacSimAvatarProfile> OnAvatarProfileSaved;
+        public event Action OnAvatarProfileResetRequested;
         public event Action<string> OnCommandRequested;
         public event Action<string> OnArenaActionRequested;
         public event Action OnOpenTradeTerminalRequested;
@@ -46,10 +49,32 @@ namespace TacSim.UI
         private readonly List<Image> _tabImages = new List<Image>();
         private readonly GameObject[] _tabBodies = new GameObject[5];
 
-        // Pilot tab
+        // Pilot & Avatar Customizer tab
         private Text _pilotSummaryText;
         private readonly List<Image> _avatarButtons = new List<Image>();
         private PlayerAvatarPreset _selectedAvatar = PlayerAvatarPreset.StellarTrooperFemale;
+        private TacSimAvatarProfile _draftAvatar = TacSimAvatarProfile.CreateDefault();
+        private string _syncedAvatarWire = string.Empty;
+        private TacSimAssetCatalog _assetCatalog;
+        private TacSimAvatarPreviewStudio _previewStudio;
+        private RawImage _previewRawImage;
+        private Text _zoomToggleLabel;
+        private int _customizerSubTab;
+        private readonly List<Image> _subTabImages = new List<Image>();
+        private readonly GameObject[] _subTabBodies = new GameObject[3];
+        private Text _faceValueText;
+        private Text _hairValueText;
+        private Text _bangsValueText;
+        private Text _eyesValueText;
+        private Text _outfitValueText;
+        private Text _avatarSyncStatusText;
+        private readonly List<Image> _hairColorSwatches = new List<Image>();
+        private readonly List<Image> _hairTipSwatches = new List<Image>();
+        private readonly List<Image> _primarySwatches = new List<Image>();
+        private readonly List<Image> _accentSwatches = new List<Image>();
+        private readonly Dictionary<AvatarGearFlags, Button> _gearToggleButtons = new Dictionary<AvatarGearFlags, Button>();
+        private readonly Dictionary<AvatarGearFlags, Text> _gearToggleLabels = new Dictionary<AvatarGearFlags, Text>();
+        private readonly Dictionary<AvatarGearFlags, Image> _gearToggleImages = new Dictionary<AvatarGearFlags, Image>();
 
         // Ship & Cargo tab
         private Text _shipIdentityText;
@@ -115,6 +140,9 @@ namespace TacSim.UI
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public CharacterSheetTab ActiveTab { get; private set; } = CharacterSheetTab.Pilot;
         public PlayerAvatarPreset SelectedAvatar => _selectedAvatar;
+        public TacSimAvatarProfile CurrentAvatarProfile => _draftAvatar != null ? _draftAvatar.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
+        public bool HasUnsavedAvatarChanges => _draftAvatar != null && !string.Equals(_draftAvatar.ToWireSpec(), _syncedAvatarWire, StringComparison.Ordinal);
+        public TacSimAvatarPreviewStudio StudioPreview => _previewStudio;
         public string PilotSummarySnapshot => _pilotSummaryText != null ? _pilotSummaryText.text : string.Empty;
         public string ShipOrdersSnapshot => _shipOrdersText != null ? _shipOrdersText.text : string.Empty;
         public string CoopBuyoutProgressSnapshot => _coopBuyoutBarLabel != null ? _coopBuyoutBarLabel.text : string.Empty;
@@ -228,31 +256,113 @@ namespace TacSim.UI
             var body = CreatePanel(parent, "TabPilot", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -92f), new Color(0.04f, 0.08f, 0.13f, 0.85f));
             _tabBodies[0] = body;
 
-            _pilotSummaryText = CreateText(body.transform, "Loading pilot telemetry...", 14, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.99f));
+            // Left Column: 3D Avatar Preview Studio + Compact Pilot Dossier
+            var leftPane = CreatePanel(body.transform, "PilotLeftPane", new Vector2(0f, 0f), new Vector2(0.39f, 1f), new Vector2(10f, 64f), new Vector2(-6f, -10f), Color.clear);
+
+            var previewFrame = CreatePanel(leftPane.transform, "AvatarPreviewFrame", new Vector2(0f, 0.42f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.96f));
+            var previewGo = new GameObject("AvatarPreviewRawImage");
+            previewGo.transform.SetParent(previewFrame.transform, false);
+            var previewRt = previewGo.AddComponent<RectTransform>();
+            previewRt.anchorMin = new Vector2(0f, 0f);
+            previewRt.anchorMax = new Vector2(1f, 1f);
+            previewRt.offsetMin = new Vector2(4f, 36f);
+            previewRt.offsetMax = new Vector2(-4f, -4f);
+            _previewRawImage = previewGo.AddComponent<RawImage>();
+            _previewRawImage.color = Color.white;
+
+            _previewStudio = gameObject.GetComponent<TacSimAvatarPreviewStudio>();
+            if (_previewStudio == null)
+                _previewStudio = gameObject.AddComponent<TacSimAvatarPreviewStudio>();
+            _previewStudio.EnsureInitialized();
+            if (_previewStudio.PreviewTexture != null)
+                _previewRawImage.texture = _previewStudio.PreviewTexture;
+
+            var drag = previewGo.AddComponent<AvatarPreviewDragOrbit>();
+            drag.Studio = _previewStudio;
+
+            var studioBar = CreatePanel(previewFrame.transform, "StudioControlBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(4f, 4f), new Vector2(-4f, 32f), Color.clear);
+            var studioHlg = studioBar.AddComponent<HorizontalLayoutGroup>();
+            studioHlg.spacing = 4f;
+            studioHlg.childControlWidth = true;
+            studioHlg.childControlHeight = true;
+            studioHlg.childForceExpandWidth = true;
+
+            CreateButton(studioBar.transform, "< TURN", new Color(0.14f, 0.24f, 0.34f), () => _previewStudio?.RotateYaw(-35f));
+            CreateButton(studioBar.transform, "TURN >", new Color(0.14f, 0.24f, 0.34f), () => _previewStudio?.RotateYaw(35f));
+            var zoomBtn = CreateButton(studioBar.transform, "FACE ZOOM", new Color(0.18f, 0.34f, 0.48f), () =>
+            {
+                if (_previewStudio == null) return;
+                bool nextZoom = !_previewStudio.IsPortraitZoom;
+                _previewStudio.SetPortraitZoom(nextZoom);
+                if (_zoomToggleLabel != null)
+                    _zoomToggleLabel.text = nextZoom ? "FULL BODY" : "FACE ZOOM";
+            });
+            _zoomToggleLabel = zoomBtn.GetComponentInChildren<Text>();
+            CreateButton(studioBar.transform, "RANDOM", new Color(0.32f, 0.22f, 0.48f), () =>
+            {
+                _draftAvatar.Randomize();
+                NotifyDraftPreviewChanged();
+            });
+
+            var dossierBox = CreatePanel(leftPane.transform, "PilotDossierBox", new Vector2(0f, 0f), new Vector2(1f, 0.40f), Vector2.zero, Vector2.zero, new Color(0.05f, 0.10f, 0.16f, 0.92f));
+            _pilotSummaryText = CreateText(dossierBox.transform, "Loading pilot telemetry...", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.94f, 0.99f));
             _pilotSummaryText.supportRichText = true;
-            SetRect(_pilotSummaryText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(16f, 6f), new Vector2(-16f, -14f));
+            SetRect(_pilotSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 6f), new Vector2(-10f, -6f));
 
-            var avHdr = CreateText(body.transform, "LIVE 3D AVATAR RIG (SWAPS INSTANTLY IN STATION / SHIP)", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
-            SetRect(avHdr.rectTransform, new Vector2(0f, 0.38f), new Vector2(1f, 0.46f), new Vector2(16f, 0f), new Vector2(-16f, 0f));
+            // Right Column: 6-Archetype Wardrobe & Server-Synced Customizer
+            var rightPane = CreatePanel(body.transform, "AvatarCustomizerPane", new Vector2(0.40f, 0f), new Vector2(1f, 1f), new Vector2(6f, 64f), new Vector2(-10f, -10f), new Color(0.05f, 0.09f, 0.15f, 0.92f));
 
-            var avRow = CreatePanel(body.transform, "AvatarPresetRow", new Vector2(0f, 0.22f), new Vector2(1f, 0.36f), new Vector2(16f, 0f), new Vector2(-16f, 0f), Color.clear);
-            var avHlg = avRow.AddComponent<HorizontalLayoutGroup>();
-            avHlg.spacing = 8f;
-            avHlg.childControlWidth = true;
-            avHlg.childControlHeight = true;
-            avHlg.childForceExpandWidth = true;
+            var avHdr = CreateText(rightPane.transform, "CHARACTER CUSTOMIZER — 6 PLAYABLE IDA FABER RIGS (SERVER-SYNCED)", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
+            SetRect(avHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -28f), new Vector2(-12f, -6f));
 
-            string[] avLabels = { "Stellar Trooper (M)", "Stellar Trooper (F)", "Street Fighter (M)", "Street Fighter (F)" };
+            string[] avLabels = { "Trooper (M)", "Trooper (F)", "Street Fighter (M)", "Street Fighter (F)", "Astra", "Celeste" };
+            var archRow1 = CreatePanel(rightPane.transform, "ArchetypeRow1", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -64f), new Vector2(-10f, -32f), Color.clear);
+            var hlg1 = archRow1.AddComponent<HorizontalLayoutGroup>();
+            hlg1.spacing = 6f; hlg1.childControlWidth = true; hlg1.childControlHeight = true; hlg1.childForceExpandWidth = true;
+
+            var archRow2 = CreatePanel(rightPane.transform, "ArchetypeRow2", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -100f), new Vector2(-10f, -68f), Color.clear);
+            var hlg2 = archRow2.AddComponent<HorizontalLayoutGroup>();
+            hlg2.spacing = 6f; hlg2.childControlWidth = true; hlg2.childControlHeight = true; hlg2.childForceExpandWidth = true;
+
             for (int i = 0; i < avLabels.Length; i++)
             {
                 var preset = (PlayerAvatarPreset)i;
-                var btn = CreateButton(avRow.transform, avLabels[i], new Color(0.14f, 0.25f, 0.36f), () => ApplyAvatarChoice(preset, notify: true));
+                Transform rowParent = i < 3 ? archRow1.transform : archRow2.transform;
+                var btn = CreateButton(rowParent, avLabels[i], new Color(0.14f, 0.25f, 0.36f), () => ApplyAvatarChoice(preset, notify: true));
                 _avatarButtons.Add(btn.GetComponent<Image>());
             }
 
-            var actRow = CreatePanel(body.transform, "PilotActionsRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(16f, 14f), new Vector2(-16f, 56f), Color.clear);
+            // Customizer sub-tabs
+            var subTabRow = CreatePanel(rightPane.transform, "CustomizerSubTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -136f), new Vector2(-10f, -106f), Color.clear);
+            var subHlg = subTabRow.AddComponent<HorizontalLayoutGroup>();
+            subHlg.spacing = 6f; subHlg.childControlWidth = true; subHlg.childControlHeight = true; subHlg.childForceExpandWidth = true;
+            string[] subNames = { "HAIR & FACE", "GEAR & OUTFIT", "SUIT COLORS" };
+            for (int i = 0; i < subNames.Length; i++)
+            {
+                int captured = i;
+                var sbBtn = CreateButton(subTabRow.transform, subNames[i], new Color(0.12f, 0.22f, 0.32f), () => SelectCustomizerSubTab(captured));
+                _subTabImages.Add(sbBtn.GetComponent<Image>());
+            }
+
+            BuildCustomizerHairFaceSubTab(rightPane.transform);
+            BuildCustomizerGearOutfitSubTab(rightPane.transform);
+            BuildCustomizerSuitColorsSubTab(rightPane.transform);
+            SelectCustomizerSubTab(0);
+
+            // Sync footer bar inside right pane
+            var syncBar = CreatePanel(rightPane.transform, "AvatarSyncBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-10f, 44f), new Color(0.06f, 0.12f, 0.19f, 0.96f));
+            _avatarSyncStatusText = CreateText(syncBar.transform, "READY TO SYNC", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.60f, 0.90f, 0.78f));
+            SetRect(_avatarSyncStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(10f, 0f), new Vector2(-4f, 0f));
+
+            var saveBtn = CreateButton(syncBar.transform, "SAVE & SYNC LOOK", new Color(0.14f, 0.52f, 0.38f), SaveAndSyncCurrentAvatar);
+            SetRect(saveBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0.10f), new Vector2(0.79f, 0.90f), Vector2.zero, Vector2.zero);
+
+            var resetBtn = CreateButton(syncBar.transform, "RESET", new Color(0.42f, 0.22f, 0.24f), ResetCurrentAvatarToDefault);
+            SetRect(resetBtn.GetComponent<RectTransform>(), new Vector2(0.81f, 0.10f), new Vector2(0.98f, 0.90f), Vector2.zero, Vector2.zero);
+
+            var actRow = CreatePanel(body.transform, "PilotActionsRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 10f), new Vector2(-10f, 52f), Color.clear);
             var actHlg = actRow.AddComponent<HorizontalLayoutGroup>();
-            actHlg.spacing = 8f;
+            actHlg.spacing = 6f;
             actHlg.childControlWidth = true;
             actHlg.childControlHeight = true;
             actHlg.childForceExpandWidth = true;
@@ -290,6 +400,330 @@ namespace TacSim.UI
                 SetOpen(false);
                 OnCommandRequested?.Invoke("+ic");
             });
+        }
+
+        private void BuildCustomizerHairFaceSubTab(Transform parent)
+        {
+            var pane = CreatePanel(parent, "SubTabHairFace", Vector2.zero, Vector2.one, new Vector2(10f, 52f), new Vector2(-10f, -142f), Color.clear);
+            _subTabBodies[0] = pane;
+
+            _faceValueText = BuildCycleRow(pane.transform, "FACE / SKIN", 0, () => CycleFace(-1), () => CycleFace(1));
+            _hairValueText = BuildCycleRow(pane.transform, "HAIRSTYLE", 1, () => CycleHair(-1), () => CycleHair(1));
+            _bangsValueText = BuildCycleRow(pane.transform, "BANGS / FRINGE", 2, () => CycleBangs(-1), () => CycleBangs(1));
+            _eyesValueText = BuildCycleRow(pane.transform, "EYE STYLE", 3, () => CycleEyes(-1), () => CycleEyes(1));
+
+            var hcLbl = CreateText(pane.transform, "HAIR COLOR", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
+            SetRect(hcLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -158f), new Vector2(-4f, -138f));
+
+            var hcRow = CreatePanel(pane.transform, "HairColorSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -188f), new Vector2(-4f, -160f), Color.clear);
+            var hcHlg = hcRow.AddComponent<HorizontalLayoutGroup>();
+            hcHlg.spacing = 4f; hcHlg.childControlWidth = true; hcHlg.childControlHeight = true; hcHlg.childForceExpandWidth = true;
+            for (int i = 0; i < TacSimAvatarProfile.HairSwatches.Length; i++)
+            {
+                int captured = i;
+                var btn = CreateSwatchButton(hcRow.transform, TacSimAvatarProfile.HairSwatches[i].Color, () => SetHairColor(captured));
+                _hairColorSwatches.Add(btn.GetComponent<Image>());
+            }
+
+            var htLbl = CreateText(pane.transform, "HAIR TIP / OMBRE TINT (MATCH ROOT OR PICK ACCENT)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
+            SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -214f), new Vector2(-4f, -194f));
+
+            var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -244f), new Vector2(-4f, -216f), Color.clear);
+            var htHlg = htRow.AddComponent<HorizontalLayoutGroup>();
+            htHlg.spacing = 4f; htHlg.childControlWidth = true; htHlg.childControlHeight = true; htHlg.childForceExpandWidth = true;
+            var matchBtn = CreateButton(htRow.transform, "MATCH", new Color(0.18f, 0.28f, 0.38f), () => SetHairTipColor(0));
+            _hairTipSwatches.Add(matchBtn.GetComponent<Image>());
+            for (int i = 0; i < TacSimAvatarProfile.HairSwatches.Length; i++)
+            {
+                int captured = i + 1;
+                var btn = CreateSwatchButton(htRow.transform, TacSimAvatarProfile.HairSwatches[i].Color, () => SetHairTipColor(captured));
+                _hairTipSwatches.Add(btn.GetComponent<Image>());
+            }
+        }
+
+        private void BuildCustomizerGearOutfitSubTab(Transform parent)
+        {
+            var pane = CreatePanel(parent, "SubTabGearOutfit", Vector2.zero, Vector2.one, new Vector2(10f, 52f), new Vector2(-10f, -142f), Color.clear);
+            _subTabBodies[1] = pane;
+
+            _outfitValueText = BuildCycleRow(pane.transform, "OUTFIT PALETTE", 0, () => CycleOutfit(-1), () => CycleOutfit(1));
+
+            var gearHdr = CreateText(pane.transform, "MODULAR GEAR & LAYERS (AUTO-FITS HAIR UNDER HELMET / HOOD / MASK)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
+            SetRect(gearHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -64f), new Vector2(-4f, -42f));
+
+            AvatarGearFlags[] flags =
+            {
+                AvatarGearFlags.Headgear,
+                AvatarGearFlags.Visor,
+                AvatarGearFlags.Backpack,
+                AvatarGearFlags.OuterLayer,
+                AvatarGearFlags.Accessories,
+                AvatarGearFlags.Weathered
+            };
+
+            for (int i = 0; i < flags.Length; i++)
+            {
+                var captured = flags[i];
+                int row = i / 2;
+                int col = i % 2;
+                float top = -70f - row * 44f;
+                var btn = CreateButton(pane.transform, captured.ToString(), new Color(0.14f, 0.24f, 0.34f), () => ToggleGear(captured));
+                var rt = btn.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(col == 0 ? 0f : 0.51f, 1f);
+                rt.anchorMax = new Vector2(col == 0 ? 0.49f : 1f, 1f);
+                rt.offsetMin = new Vector2(4f, top - 36f);
+                rt.offsetMax = new Vector2(-4f, top);
+                _gearToggleButtons[captured] = btn;
+                _gearToggleLabels[captured] = btn.GetComponentInChildren<Text>();
+                _gearToggleImages[captured] = btn.GetComponent<Image>();
+            }
+        }
+
+        private void BuildCustomizerSuitColorsSubTab(Transform parent)
+        {
+            var pane = CreatePanel(parent, "SubTabSuitColors", Vector2.zero, Vector2.one, new Vector2(10f, 52f), new Vector2(-10f, -142f), Color.clear);
+            _subTabBodies[2] = pane;
+
+            var note = CreateText(pane.transform, "Picking a custom suit or accent swatch switches Outfit Palette to Custom Trim (drives Ida Faber MatID shaders in Unity & suit colors in Web 3D).", 11, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.72f, 0.84f, 0.92f));
+            SetRect(note.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -38f), new Vector2(-4f, -4f));
+
+            var pLbl = CreateText(pane.transform, "PRIMARY SUIT COLOR", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
+            SetRect(pLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -66f), new Vector2(-4f, -46f));
+
+            var pRow = CreatePanel(pane.transform, "PrimarySuitSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -104f), new Vector2(-4f, -70f), Color.clear);
+            var pHlg = pRow.AddComponent<HorizontalLayoutGroup>();
+            pHlg.spacing = 6f; pHlg.childControlWidth = true; pHlg.childControlHeight = true; pHlg.childForceExpandWidth = true;
+            for (int i = 0; i < TacSimAvatarProfile.PrimarySwatches.Length; i++)
+            {
+                string hex = TacSimAvatarProfile.PrimarySwatches[i].Hex;
+                var btn = CreateSwatchButton(pRow.transform, TacSimAvatarProfile.PrimarySwatches[i].Color, () => SetPrimarySuitHex(hex));
+                _primarySwatches.Add(btn.GetComponent<Image>());
+            }
+
+            var aLbl = CreateText(pane.transform, "VISOR & ACCENT GLOW", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
+            SetRect(aLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -134f), new Vector2(-4f, -114f));
+
+            var aRow = CreatePanel(pane.transform, "AccentGlowSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -172f), new Vector2(-4f, -138f), Color.clear);
+            var aHlg = aRow.AddComponent<HorizontalLayoutGroup>();
+            aHlg.spacing = 6f; aHlg.childControlWidth = true; aHlg.childControlHeight = true; aHlg.childForceExpandWidth = true;
+            for (int i = 0; i < TacSimAvatarProfile.AccentSwatches.Length; i++)
+            {
+                string hex = TacSimAvatarProfile.AccentSwatches[i].Hex;
+                var btn = CreateSwatchButton(aRow.transform, TacSimAvatarProfile.AccentSwatches[i].Color, () => SetAccentGlowHex(hex));
+                _accentSwatches.Add(btn.GetComponent<Image>());
+            }
+        }
+
+        private Text BuildCycleRow(Transform parent, string label, int rowIndex, Action onPrev, Action onNext)
+        {
+            float top = -4f - rowIndex * 33f;
+            var row = CreatePanel(parent, $"CycleRow_{label}", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, top - 29f), new Vector2(-4f, top), new Color(0.07f, 0.13f, 0.21f, 0.90f));
+            var lbl = CreateText(row.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.86f, 0.98f));
+            SetRect(lbl.rectTransform, new Vector2(0f, 0f), new Vector2(0.36f, 1f), new Vector2(8f, 0f), Vector2.zero);
+
+            var prevBtn = CreateButton(row.transform, "<", new Color(0.14f, 0.28f, 0.40f), onPrev);
+            SetRect(prevBtn.GetComponent<RectTransform>(), new Vector2(0.37f, 0.08f), new Vector2(0.46f, 0.92f), Vector2.zero, Vector2.zero);
+
+            var valTxt = CreateText(row.transform, "—", 12, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            SetRect(valTxt.rectTransform, new Vector2(0.47f, 0f), new Vector2(0.89f, 1f), Vector2.zero, Vector2.zero);
+
+            var nextBtn = CreateButton(row.transform, ">", new Color(0.14f, 0.28f, 0.40f), onNext);
+            SetRect(nextBtn.GetComponent<RectTransform>(), new Vector2(0.90f, 0.08f), new Vector2(0.99f, 0.92f), Vector2.zero, Vector2.zero);
+            return valTxt;
+        }
+
+        private Button CreateSwatchButton(Transform parent, Color swatchColor, Action onClick)
+        {
+            var go = new GameObject("Swatch");
+            go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>();
+            img.color = swatchColor;
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = img;
+            btn.onClick.AddListener(() => onClick?.Invoke());
+            return btn;
+        }
+
+        public void BindAssetCatalog(TacSimAssetCatalog catalog)
+        {
+            _assetCatalog = catalog;
+            if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
+                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
+        }
+
+        public void SelectCustomizerSubTab(int index)
+        {
+            _customizerSubTab = Mathf.Clamp(index, 0, _subTabBodies.Length - 1);
+            for (int i = 0; i < _subTabBodies.Length; i++)
+            {
+                if (_subTabBodies[i] != null)
+                    _subTabBodies[i].SetActive(i == _customizerSubTab);
+            }
+            for (int i = 0; i < _subTabImages.Count; i++)
+            {
+                _subTabImages[i].color = (i == _customizerSubTab)
+                    ? new Color(0.20f, 0.56f, 0.78f, 1f)
+                    : new Color(0.11f, 0.20f, 0.30f, 0.95f);
+            }
+        }
+
+        public void SetAvatarProfile(TacSimAvatarProfile profile, bool markSynced)
+        {
+            _draftAvatar = profile != null ? profile.Clone() : TacSimAvatarProfile.CreateDefault(_selectedAvatar);
+            _draftAvatar.ClampForArchetype();
+            _selectedAvatar = _draftAvatar.Archetype;
+            if (markSynced)
+                _syncedAvatarWire = _draftAvatar.ToWireSpec();
+            RefreshAvatarCustomizerControls();
+            if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
+                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
+        }
+
+        public void CycleFace(int delta)
+        {
+            int max = TacSimAvatarProfile.GetMaxFaceIndex(_draftAvatar.Archetype) + 1;
+            _draftAvatar.Face = ((_draftAvatar.Face + delta) % max + max) % max;
+            NotifyDraftPreviewChanged();
+        }
+
+        public void CycleHair(int delta)
+        {
+            int max = TacSimAvatarProfile.GetMaxHairIndex(_draftAvatar.Archetype) + 1;
+            _draftAvatar.Hair = ((_draftAvatar.Hair + delta) % max + max) % max;
+            NotifyDraftPreviewChanged();
+        }
+
+        public void CycleBangs(int delta)
+        {
+            int max = TacSimAvatarProfile.GetMaxBangsIndex(_draftAvatar.Archetype) + 1;
+            if (max <= 1) return;
+            _draftAvatar.Bangs = ((_draftAvatar.Bangs + delta) % max + max) % max;
+            NotifyDraftPreviewChanged();
+        }
+
+        public void CycleEyes(int delta)
+        {
+            int max = TacSimAvatarProfile.MaxEyeIndex + 1;
+            _draftAvatar.Eyes = ((_draftAvatar.Eyes + delta) % max + max) % max;
+            NotifyDraftPreviewChanged();
+        }
+
+        public void CycleOutfit(int delta)
+        {
+            int max = TacSimAvatarProfile.MaxOutfitIndex + 1;
+            _draftAvatar.Outfit = ((_draftAvatar.Outfit + delta) % max + max) % max;
+            NotifyDraftPreviewChanged();
+        }
+
+        public void SetHairColor(int swatchIndex)
+        {
+            _draftAvatar.HairColor = Mathf.Clamp(swatchIndex, 0, TacSimAvatarProfile.MaxHairColorIndex);
+            NotifyDraftPreviewChanged();
+        }
+
+        public void SetHairTipColor(int tipIndex)
+        {
+            _draftAvatar.HairTip = Mathf.Clamp(tipIndex, 0, TacSimAvatarProfile.MaxHairTipIndex);
+            NotifyDraftPreviewChanged();
+        }
+
+        public void ToggleGear(AvatarGearFlags flag)
+        {
+            if (TacSimAvatarProfile.GetGearLabel(_draftAvatar.Archetype, flag) == null) return;
+            _draftAvatar.SetGear(flag, !_draftAvatar.HasGear(flag));
+            NotifyDraftPreviewChanged();
+        }
+
+        public void SetPrimarySuitHex(string hex)
+        {
+            _draftAvatar.PrimaryHex = TacSimAvatarProfile.SanitizeHex6(hex, _draftAvatar.PrimaryHex);
+            _draftAvatar.Outfit = TacSimAvatarProfile.MaxOutfitIndex; // Switch to Custom Trim so primary hex shows cleanly
+            NotifyDraftPreviewChanged();
+        }
+
+        public void SetAccentGlowHex(string hex)
+        {
+            _draftAvatar.AccentHex = TacSimAvatarProfile.SanitizeHex6(hex, _draftAvatar.AccentHex);
+            _draftAvatar.Outfit = TacSimAvatarProfile.MaxOutfitIndex;
+            NotifyDraftPreviewChanged();
+        }
+
+        public void SaveAndSyncCurrentAvatar()
+        {
+            _draftAvatar.ClampForArchetype();
+            _syncedAvatarWire = _draftAvatar.ToWireSpec();
+            _draftAvatar.SaveLocal();
+            RefreshAvatarCustomizerControls();
+            OnAvatarProfileSaved?.Invoke(_draftAvatar.Clone());
+        }
+
+        public void ResetCurrentAvatarToDefault()
+        {
+            _draftAvatar = TacSimAvatarProfile.CreateDefault(_draftAvatar.Archetype);
+            _syncedAvatarWire = string.Empty;
+            NotifyDraftPreviewChanged();
+            OnAvatarProfileResetRequested?.Invoke();
+        }
+
+        private void NotifyDraftPreviewChanged()
+        {
+            _draftAvatar.ClampForArchetype();
+            _selectedAvatar = _draftAvatar.Archetype;
+            RefreshAvatarCustomizerControls();
+            if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
+                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
+            OnAvatarProfilePreviewed?.Invoke(_draftAvatar.Clone());
+        }
+
+        private void RefreshAvatarCustomizerControls()
+        {
+            for (int i = 0; i < _avatarButtons.Count; i++)
+            {
+                _avatarButtons[i].color = (i == (int)_draftAvatar.Archetype)
+                    ? new Color(0.22f, 0.64f, 0.86f, 1f)
+                    : new Color(0.13f, 0.22f, 0.32f, 0.94f);
+            }
+            if (_faceValueText != null)
+                _faceValueText.text = TacSimAvatarProfile.GetFaceLabel(_draftAvatar.Archetype, _draftAvatar.Face);
+            if (_hairValueText != null)
+                _hairValueText.text = TacSimAvatarProfile.GetHairLabel(_draftAvatar.Archetype, _draftAvatar.Hair);
+            if (_bangsValueText != null)
+                _bangsValueText.text = TacSimAvatarProfile.GetBangsLabel(_draftAvatar.Archetype, _draftAvatar.Bangs);
+            if (_eyesValueText != null)
+                _eyesValueText.text = TacSimAvatarProfile.EyeNames[Mathf.Clamp(_draftAvatar.Eyes, 0, TacSimAvatarProfile.EyeNames.Length - 1)];
+            if (_outfitValueText != null)
+                _outfitValueText.text = TacSimAvatarProfile.OutfitNames[Mathf.Clamp(_draftAvatar.Outfit, 0, TacSimAvatarProfile.OutfitNames.Length - 1)];
+
+            foreach (var kv in _gearToggleButtons)
+            {
+                string lbl = TacSimAvatarProfile.GetGearLabel(_draftAvatar.Archetype, kv.Key);
+                bool supported = !string.IsNullOrEmpty(lbl);
+                kv.Value.gameObject.SetActive(supported);
+                if (!supported) continue;
+                bool active = _draftAvatar.HasGear(kv.Key);
+                if (_gearToggleLabels.TryGetValue(kv.Key, out var txt) && txt != null)
+                    txt.text = $"{lbl}: {(active ? "ON" : "OFF")}";
+                if (_gearToggleImages.TryGetValue(kv.Key, out var img) && img != null)
+                    img.color = active ? new Color(0.18f, 0.54f, 0.44f, 1f) : new Color(0.13f, 0.21f, 0.30f, 0.92f);
+            }
+
+            for (int i = 0; i < _hairColorSwatches.Count; i++)
+                _hairColorSwatches[i].rectTransform.localScale = i == _draftAvatar.HairColor ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+            for (int i = 0; i < _hairTipSwatches.Count; i++)
+                _hairTipSwatches[i].rectTransform.localScale = i == _draftAvatar.HairTip ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+            for (int i = 0; i < _primarySwatches.Count; i++)
+                _primarySwatches[i].rectTransform.localScale = string.Equals(TacSimAvatarProfile.PrimarySwatches[i].Hex, _draftAvatar.PrimaryHex, StringComparison.OrdinalIgnoreCase)
+                    ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+            for (int i = 0; i < _accentSwatches.Count; i++)
+                _accentSwatches[i].rectTransform.localScale = string.Equals(TacSimAvatarProfile.AccentSwatches[i].Hex, _draftAvatar.AccentHex, StringComparison.OrdinalIgnoreCase)
+                    ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+
+            if (_avatarSyncStatusText != null)
+            {
+                bool unsaved = HasUnsavedAvatarChanges;
+                _avatarSyncStatusText.text = unsaved ? "UNSAVED — CLICK SAVE TO SYNC" : "SYNCED WITH SERVER";
+                _avatarSyncStatusText.color = unsaved ? new Color(1.0f, 0.84f, 0.42f) : new Color(0.45f, 0.95f, 0.72f);
+            }
         }
 
         private void BuildShipCargoTab(Transform parent)
@@ -607,16 +1041,19 @@ namespace TacSim.UI
         {
             if (_modalRoot == null) return;
             _modalRoot.SetActive(open);
-            if (open)
+            if (!open)
             {
-                if (ActiveTab == CharacterSheetTab.Pilot &&
-                    (_activeStage == TacSimActiveStage.SimulatorArena || _activeStage == TacSimActiveStage.PlanetarySurface))
-                {
-                    SelectTab(CharacterSheetTab.GroundArena);
-                    return;
-                }
-                RefreshContents();
+                _previewStudio?.SetActive(false);
+                return;
             }
+            if (ActiveTab == CharacterSheetTab.Pilot &&
+                (_activeStage == TacSimActiveStage.SimulatorArena || _activeStage == TacSimActiveStage.PlanetarySurface))
+            {
+                SelectTab(CharacterSheetTab.GroundArena);
+                return;
+            }
+            UpdatePreviewStudioVisibility();
+            RefreshContents();
         }
 
         public void ToggleOpen() => SetOpen(!IsOpen);
@@ -648,20 +1085,39 @@ namespace TacSim.UI
                     ? new Color(0.20f, 0.56f, 0.78f, 1f)
                     : new Color(0.11f, 0.20f, 0.30f, 0.95f);
             }
+            UpdatePreviewStudioVisibility();
             RefreshContents();
+        }
+
+        private void UpdatePreviewStudioVisibility()
+        {
+            if (_previewStudio == null) return;
+            bool show = IsOpen && ActiveTab == CharacterSheetTab.Pilot;
+            _previewStudio.SetActive(show);
+            if (show)
+            {
+                if (_previewRawImage != null && _previewStudio.PreviewTexture != null)
+                    _previewRawImage.texture = _previewStudio.PreviewTexture;
+                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
+                RefreshAvatarCustomizerControls();
+            }
         }
 
         public void ApplyAvatarChoice(PlayerAvatarPreset preset, bool notify)
         {
             _selectedAvatar = preset;
-            for (int i = 0; i < _avatarButtons.Count; i++)
-            {
-                _avatarButtons[i].color = (i == (int)preset)
-                    ? new Color(0.22f, 0.64f, 0.86f, 1f)
-                    : new Color(0.13f, 0.22f, 0.32f, 0.94f);
-            }
+            if (_draftAvatar == null)
+                _draftAvatar = TacSimAvatarProfile.CreateDefault(preset);
+            else
+                _draftAvatar.SwitchArchetype(preset);
+            RefreshAvatarCustomizerControls();
+            if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
+                _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
             if (notify)
+            {
                 OnAvatarPresetSelected?.Invoke(preset);
+                OnAvatarProfilePreviewed?.Invoke(_draftAvatar.Clone());
+            }
         }
 
         private void Update()

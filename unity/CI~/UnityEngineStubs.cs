@@ -526,10 +526,31 @@ namespace UnityEngine
         public static T Instantiate<T>(T original, Transform parent, bool instantiateInWorldSpace = false) where T : Object => original;
         public static T Instantiate<T>(T original, Vector3 position, Quaternion rotation) where T : Object => original;
         public static T Instantiate<T>(T original, Vector3 position, Quaternion rotation, Transform parent) where T : Object => original;
-        public static GameObject Instantiate(GameObject original) => new GameObject(original?.name ?? "Clone");
-        public static GameObject Instantiate(GameObject original, Transform parent, bool worldPositionStays = false)
+        private static GameObject CloneHierarchy(GameObject original)
         {
             var go = new GameObject(original?.name ?? "Clone");
+            if (original != null)
+            {
+                go.SetActive(original.activeSelf);
+                go.transform.localPosition = original.transform.localPosition;
+                go.transform.localRotation = original.transform.localRotation;
+                go.transform.localScale = original.transform.localScale;
+                for (int i = 0; i < original.transform.childCount; i++)
+                {
+                    var childT = original.transform.GetChild(i);
+                    if (childT != null && childT.gameObject != null)
+                    {
+                        var clonedChild = CloneHierarchy(childT.gameObject);
+                        clonedChild.transform.SetParent(go.transform, false);
+                    }
+                }
+            }
+            return go;
+        }
+        public static GameObject Instantiate(GameObject original) => CloneHierarchy(original);
+        public static GameObject Instantiate(GameObject original, Transform parent, bool worldPositionStays = false)
+        {
+            var go = CloneHierarchy(original);
             go.transform.SetParent(parent, worldPositionStays);
             return go;
         }
@@ -890,6 +911,48 @@ namespace UnityEngine
         public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { }
     }
 
+    public enum RenderTextureFormat { ARGB32 = 0, Default = 7 }
+
+    public class RenderTexture : Texture
+    {
+        public int depth { get; set; }
+        public int antiAliasing { get; set; } = 1;
+        public RenderTextureFormat format { get; set; }
+        public RenderTexture(int width, int height, int depth, RenderTextureFormat format = RenderTextureFormat.ARGB32)
+        {
+            this.width = width;
+            this.height = height;
+            this.depth = depth;
+            this.format = format;
+        }
+        public bool Create() => true;
+        public void Release() { }
+    }
+
+    public static class SystemInfo
+    {
+        public static Rendering.GraphicsDeviceType graphicsDeviceType => Rendering.GraphicsDeviceType.Null;
+    }
+
+    public static class ColorUtility
+    {
+        public static bool TryParseHtmlString(string htmlString, out Color color)
+        {
+            color = Color.white;
+            if (string.IsNullOrWhiteSpace(htmlString)) return false;
+            string s = htmlString.Trim();
+            if (s.StartsWith("#")) s = s.Substring(1);
+            if (s.Length != 6 && s.Length != 8) return false;
+            if (!byte.TryParse(s.Substring(0, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte r)) return false;
+            if (!byte.TryParse(s.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte g)) return false;
+            if (!byte.TryParse(s.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out byte b)) return false;
+            byte a = 255;
+            if (s.Length == 8 && !byte.TryParse(s.Substring(6, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out a)) return false;
+            color = new Color(r / 255f, g / 255f, b / 255f, a / 255f);
+            return true;
+        }
+    }
+
     public static class ImageConversion
     {
         public static byte[] EncodeToJPG(this Texture2D tex, int quality = 75) => new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 };
@@ -1042,6 +1105,7 @@ namespace UnityEngine
         public Color backgroundColor { get; set; }
         public int cullingMask { get; set; } = -1;
         public float depth { get; set; }
+        public RenderTexture targetTexture { get; set; }
         public Ray ScreenPointToRay(Vector3 pos) => new Ray(transform.position, Vector3.forward);
         public Vector3 WorldToScreenPoint(Vector3 position) => new Vector3(960f, 540f, 10f);
     }
@@ -1844,6 +1908,15 @@ namespace UnityEditor
             public static AnimatorController CreateAnimatorControllerAtPath(string path) => new AnimatorController();
             public void AddParameter(string name, UnityEngine.AnimatorControllerParameterType type) { }
         }
+    }
+}
+
+namespace UnityEngine.Rendering
+{
+    public enum GraphicsDeviceType
+    {
+        Direct3D11 = 2,
+        Null = 4
     }
 }
 

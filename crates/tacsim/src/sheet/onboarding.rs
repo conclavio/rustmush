@@ -41,7 +41,7 @@ pub fn is_onboarding_verb(verb: &str) -> bool {
         // Perception + basic room roleplay in the chargen area.
         "look", "l", "say", "pose", "semipose", "think", // Help + who + leaving.
         "help", "+help", "who", "quit", // Character generation.
-        "+chargen", "+stat", "+sheet",
+        "+chargen", "+stat", "+sheet", "+avatar",
         // Channel management (join/list); speaking on a channel is gated.
         "addcom", "delcom", "comlist", "comtitle", "clist",
     ];
@@ -61,6 +61,7 @@ pub fn is_onboarding_query(name: &str) -> bool {
         "who",
         "commands.list",
         "tacsim.sheet",
+        "tacsim.avatar",
         "comsys.state",
     ];
     let name = name.to_ascii_lowercase();

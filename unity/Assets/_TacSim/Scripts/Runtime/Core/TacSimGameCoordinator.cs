@@ -699,17 +699,49 @@ namespace TacSim.Core
 
             if (Hud.CharacterSheet != null)
             {
+                Hud.CharacterSheet.BindAssetCatalog(AssetCatalog);
                 Hud.CharacterSheet.OnAvatarPresetSelected += preset =>
                 {
                     _activeAvatarPreset = preset;
+                    if (_activeAvatarProfile == null)
+                        _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(preset);
+                    else
+                        _activeAvatarProfile.SwitchArchetype(preset);
                     if (Player != null && Player.VisualSpawner != null)
-                        Player.VisualSpawner.BuildPlayerVisual(AssetCatalog, preset);
-                    if (Application.isPlaying)
-                    {
-                        PlayerPrefs.SetInt("TacSim.LastAvatarPreset", (int)preset);
-                        PlayerPrefs.Save();
-                    }
-                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Switched 3D avatar rig to <b>{preset}</b>.");
+                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+                    _activeAvatarProfile.SaveLocal();
+                    Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Switched 3D avatar rig to <b>{TacSimAvatarProfile.GetArchetypeLabel(preset)}</b>.");
+                };
+                Hud.CharacterSheet.OnAvatarProfilePreviewed += profile =>
+                {
+                    if (profile == null) return;
+                    _activeAvatarProfile = profile.Clone();
+                    _activeAvatarPreset = _activeAvatarProfile.Archetype;
+                    if (Player != null && Player.VisualSpawner != null)
+                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+                };
+                Hud.CharacterSheet.OnAvatarProfileSaved += profile =>
+                {
+                    if (profile == null) return;
+                    _activeAvatarProfile = profile.Clone();
+                    _activeAvatarPreset = _activeAvatarProfile.Archetype;
+                    _activeAvatarProfile.SaveLocal();
+                    if (Player != null && Player.VisualSpawner != null)
+                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+                    string wire = _activeAvatarProfile.ToWireSpec();
+                    if (_ws != null && _ws.IsConnected)
+                        ExecutePlayerCommand($"+avatar/set {wire}");
+                    else
+                        Hud.AppendLogLine($"<color=#66EEAA>[AVATAR]</color> Saved customized look locally (connect to sync with other players).");
+                };
+                Hud.CharacterSheet.OnAvatarProfileResetRequested += () =>
+                {
+                    _activeAvatarProfile = TacSimAvatarProfile.CreateDefault(_activeAvatarPreset);
+                    _activeAvatarProfile.SaveLocal();
+                    if (Player != null && Player.VisualSpawner != null)
+                        Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+                    if (_ws != null && _ws.IsConnected)
+                        ExecutePlayerCommand("+avatar/reset");
                 };
                 Hud.CharacterSheet.OnCommandRequested += ExecutePlayerCommand;
                 Hud.CharacterSheet.OnArenaActionRequested += HandleArenaCockpitVerb;
@@ -1077,6 +1109,8 @@ namespace TacSim.Core
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
                     _ws.SendPanelSubscribe("tacsim.quests");
+                if (_ws.HasAdvertisedPanel("tacsim.avatar"))
+                    _ws.SendPanelSubscribe("tacsim.avatar");
                 if (_ws.HasAdvertisedPanel("port.trade"))
                     RequestPortTradeRefresh();
                 Hud?.CharacterSheet?.ResetVitalsWatermarks();
@@ -1167,6 +1201,7 @@ namespace TacSim.Core
 
         private float _nextUnitFrameSyncAt;
         private PlayerAvatarPreset _activeAvatarPreset = PlayerAvatarPreset.StellarTrooperFemale;
+        private TacSimAvatarProfile _activeAvatarProfile = TacSimAvatarProfile.CreateDefault();
 
         private void PlotStationWayfinderRoute(string targetRoomEntry, bool autoWalk, bool isQuestObjective = false)
         {
@@ -2614,7 +2649,11 @@ namespace TacSim.Core
 
                 Hud.SetLoginStatus($"Attaching WebSocket to <b>{safeChar}</b>...");
                 _activeAvatarPreset = avatar;
-                Player.VisualSpawner.BuildPlayerVisual(AssetCatalog, avatar);
+                _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar);
+                if (_activeAvatarProfile.Archetype != avatar)
+                    _activeAvatarProfile.SwitchArchetype(avatar);
+                Player.VisualSpawner.BuildAvatarVisual(AssetCatalog, _activeAvatarProfile);
+                Hud.CharacterSheet?.SetAvatarProfile(_activeAvatarProfile, markSynced: false);
                 Hud.CharacterSheet?.SetPilotContext(chosen.Name, "Ceres Freeport", _currentHullBadge, ActiveStage, avatar);
                 await _ws.ConnectAsync(session, chosen.Key, resetResume: true);
                 Hud.SetConnectionBadge(_ws.State);
@@ -5137,6 +5176,8 @@ namespace TacSim.Core
 
             if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tacsim.quests"))
                 _ws.SendPanelSubscribe("tacsim.quests");
+            if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tacsim.avatar"))
+                _ws.SendPanelSubscribe("tacsim.avatar");
 
             if (!string.IsNullOrWhiteSpace(rv.Name))
             {
@@ -5572,6 +5613,77 @@ namespace TacSim.Core
             }
         }
 
+        public void ApplyServerAvatarPanel(JsonNode data)
+        {
+            if (data == null || !data.IsObject) return;
+            string selfId = data.Str("self_id", _ws?.ActiveCharacter?.Id ?? string.Empty);
+
+            // Keyframe: self_avatar + room avatars map
+            string selfSpec = data.Str("self_avatar", string.Empty);
+            if (!string.IsNullOrEmpty(selfSpec) && TacSimAvatarProfile.TryParse(selfSpec, out var parsedSelf))
+            {
+                _activeAvatarProfile = parsedSelf;
+                _activeAvatarPreset = parsedSelf.Archetype;
+                _activeAvatarProfile.SaveLocal();
+                Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsedSelf);
+                Hud?.CharacterSheet?.SetAvatarProfile(parsedSelf, markSynced: true);
+            }
+
+            var avatarsMap = data["avatars"]?.AsObject();
+            if (avatarsMap != null)
+            {
+                foreach (var kv in avatarsMap)
+                {
+                    if (string.IsNullOrEmpty(kv.Key)) continue;
+                    string spec = kv.Value != null ? kv.Value.AsString(string.Empty) : string.Empty;
+                    TacSimAvatarProfile parsed = null;
+                    if (!string.IsNullOrEmpty(spec))
+                        TacSimAvatarProfile.TryParse(spec, out parsed);
+                    if (!string.IsNullOrEmpty(selfId) && string.Equals(kv.Key, selfId, StringComparison.Ordinal))
+                    {
+                        if (parsed != null)
+                        {
+                            _activeAvatarProfile = parsed;
+                            _activeAvatarPreset = parsed.Archetype;
+                            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsed);
+                            Hud?.CharacterSheet?.SetAvatarProfile(parsed, markSynced: true);
+                        }
+                        continue;
+                    }
+                    StationWorld?.ApplyRemoteAvatar(kv.Key, parsed);
+                    ShipInterior?.ApplyRemoteAvatar(kv.Key, parsed);
+                }
+            }
+
+            // Live Delta: updates map (`{ "#id": "v1:..." | null }`)
+            var updatesMap = data["updates"]?.AsObject();
+            if (updatesMap != null)
+            {
+                foreach (var kv in updatesMap)
+                {
+                    if (string.IsNullOrEmpty(kv.Key)) continue;
+                    string spec = (kv.Value != null && !kv.Value.IsNull) ? kv.Value.AsString(string.Empty) : string.Empty;
+                    TacSimAvatarProfile parsed = null;
+                    if (!string.IsNullOrEmpty(spec))
+                        TacSimAvatarProfile.TryParse(spec, out parsed);
+                    if (!string.IsNullOrEmpty(selfId) && string.Equals(kv.Key, selfId, StringComparison.Ordinal))
+                    {
+                        if (parsed != null)
+                        {
+                            _activeAvatarProfile = parsed;
+                            _activeAvatarPreset = parsed.Archetype;
+                            _activeAvatarProfile.SaveLocal();
+                            Player?.VisualSpawner?.BuildAvatarVisual(AssetCatalog, parsed);
+                            Hud?.CharacterSheet?.SetAvatarProfile(parsed, markSynced: true);
+                        }
+                        continue;
+                    }
+                    StationWorld?.ApplyRemoteAvatar(kv.Key, parsed);
+                    ShipInterior?.ApplyRemoteAvatar(kv.Key, parsed);
+                }
+            }
+        }
+
         private void HandleServerPanelUpdated(string feed, JsonNode data)
         {
             switch (feed)
@@ -5628,6 +5740,9 @@ namespace TacSim.Core
                     }
                     break;
                 }
+                case "tacsim.avatar":
+                    ApplyServerAvatarPanel(data);
+                    break;
                 case "port.trade":
                 {
                     bool append = _awaitingAppendedTradePage;
