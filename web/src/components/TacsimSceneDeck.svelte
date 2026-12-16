@@ -1341,6 +1341,16 @@
       Avatar
     </button>
 
+    <button
+      type="button"
+      class="btn3d"
+      class:on={app.tacsim.activeModal === "world"}
+      onclick={() => app.tacsim.openModal("world")}
+      title="Open World Affairs Desk: Factions, Standing, Progress Clocks, Territory & Chronicle"
+    >
+      World
+    </button>
+
     {#if showBridgeHoloZoomToggle}
       <button
         type="button"

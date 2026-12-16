@@ -89,6 +89,14 @@ import {
   emptySpaceFireSnapshot,
   type SpaceFireSnapshot,
 } from "../tacsim/space-fire";
+import {
+  buildFactionInspectCommand,
+  buildStandingInspectCommand,
+  emptyWorldAffairsState,
+  foldWorldAffairsOutput,
+  selectWorldFaction,
+  type WorldAffairsState,
+} from "../tacsim/worldAffairs";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -105,6 +113,7 @@ export type TacsimModalKind =
   | "rig"
   | "detail"
   | "avatar"
+  | "world"
   | null;
 
 export interface TacsimTransportHooks {
@@ -194,6 +203,8 @@ export class TacsimPortStore {
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
+  /** Wave O: Structured Corridor World Affairs state (factions, standing, clocks, territory, operation, chronicle). */
+  worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -406,6 +417,7 @@ export class TacsimPortStore {
     this.sortieBoardLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
+    this.worldAffairs = emptyWorldAffairsState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -629,6 +641,8 @@ export class TacsimPortStore {
     if (pilotCond !== null) this.pilotConditionLines = pilotCond;
     const claims = foldMiningClaimsLines(this.miningClaimLines, line);
     if (claims !== null) this.miningClaimLines = claims;
+    const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
+    if (nextWorld !== null) this.worldAffairs = nextWorld;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1007,7 +1021,42 @@ export class TacsimPortStore {
       if (kind === "sailing") {
         (this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand)("+ship/orders");
       }
+    } else if (kind === "world") {
+      this.refreshWorldAffairs("all");
     }
+  }
+
+  refreshWorldAffairs(scope: "all" | "factions" | "clocks" | "territory" | "chronicle"): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    if (scope === "all" || scope === "factions") {
+      query("+factions");
+      query("+standing");
+    }
+    if (scope === "all" || scope === "clocks") {
+      query("+clocks");
+    }
+    if (scope === "all" || scope === "territory") {
+      query("+territory");
+      query("+operation");
+    }
+    if (scope === "all" || scope === "chronicle") {
+      query("+chronicle");
+    }
+  }
+
+  inspectWorldFaction(factionName: string): void {
+    this.worldAffairs = selectWorldFaction(this.worldAffairs, factionName);
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    const facCmd = buildFactionInspectCommand(factionName);
+    const standCmd = buildStandingInspectCommand(factionName);
+    if (facCmd) query(facCmd);
+    if (standCmd) query(standCmd);
+  }
+
+  requestChronicleArchivePage(page: number): void {
+    if (!Number.isInteger(page) || page < 0) return;
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query(`+chronicle/archive ${page}`);
   }
 
   openInventoryModal(goodId?: string): void {

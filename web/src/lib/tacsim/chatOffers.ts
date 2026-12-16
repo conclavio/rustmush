@@ -292,6 +292,14 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+coop/statement",
   "+locker",
   "@facility/list",
+  "+factions",
+  "+faction",
+  "+standing",
+  "+clocks",
+  "+territory",
+  "+operation",
+  "+chronicle",
+  "+chronicle/archive",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set(["+haul", "+escort", "+survey", "+passage"]);

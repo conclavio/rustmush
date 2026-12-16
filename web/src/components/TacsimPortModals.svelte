@@ -6,6 +6,7 @@
 
   import type { GameApp } from "$lib/game.svelte";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
+  import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import {
     GUIDED_TOUR_KEYS,
     evaluateQuestStowageReadiness,
@@ -1023,6 +1024,19 @@
         }}
       >
         <TacsimAvatarModal {app} onClose={() => app.tacsim.closeModal()} />
+      </div>
+    {:else if modal === "world"}
+      <div
+        role="presentation"
+        onclick={(ev) => ev.stopPropagation()}
+        onkeydown={(ev) => {
+          if (ev.key === "Escape") {
+            ev.stopPropagation();
+            app.tacsim.closeModal();
+          }
+        }}
+      >
+        <TacsimWorldModal {app} {onCmd} onClose={() => app.tacsim.closeModal()} />
       </div>
     {:else}
     <div
