@@ -115,6 +115,27 @@ namespace TacSim.World
         public long TotalCostMinor;
     }
 
+    public struct DockedTurnaroundPlan
+    {
+        public int FuelHaveTonnes;
+        public int FuelTargetTonnes;
+        public int FuelMissingTonnes;
+        public bool HasFuelBuy;
+        public RouteSupplyTopUpItem FuelBuy;
+        public string FuelBuyCommand;
+
+        public int StoresHaveDays;
+        public int StoresTargetDays;
+        public int StoresMissingDays;
+        public bool HasStoresBuy;
+        public RouteSupplyTopUpItem StoresBuy;
+        public string StoresBuyCommand;
+
+        public bool BothSuppliesReady;
+        public bool CanBuyAll;
+        public long TotalCostMinor;
+    }
+
     /// <summary>
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
@@ -769,8 +790,161 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave 173: Estimates reference destination payout for commercial corridor cargo currently
-        /// stowed in the hold so Sailing Plan and docked helm summaries show what a trip will earn.
+        /// Wave C (P2/P3): Computes an actionable 1-click docked turnaround plan for topping up
+        /// Reaction Tank propellant and Crew Provisions against either a specific route requirement
+        /// (when `targetFuelTonnes` / `targetStoresDays` &gt; 0) or standard full-tank / 30d turnaround
+        /// targets, using cheapest available local port asks and atomic `+market/buy` commands.
+        /// </summary>
+        public DockedTurnaroundPlan ComputeDockedTurnaroundPlan(int targetFuelTonnes = -1, int targetStoresDays = -1)
+        {
+            int maxTank = Mathf.Max(1, TankLimitTonnes);
+            int maxStores = Mathf.Max(1, StoresLimitCrewDays);
+            int haveFuel = Mathf.Max(0, TankTonnes);
+            int haveStores = Mathf.Max(0, StoresCrewDays);
+
+            int wantFuel = targetFuelTonnes > 0
+                ? Mathf.Min(maxTank, targetFuelTonnes)
+                : maxTank;
+            int wantStores = targetStoresDays > 0
+                ? Mathf.Min(maxStores, targetStoresDays)
+                : Mathf.Min(maxStores, 30);
+
+            int missingFuel = Mathf.Max(0, wantFuel - haveFuel);
+            int missingStores = Mathf.Max(0, wantStores - haveStores);
+
+            var plan = new DockedTurnaroundPlan
+            {
+                FuelHaveTonnes = haveFuel,
+                FuelTargetTonnes = wantFuel,
+                FuelMissingTonnes = missingFuel,
+                StoresHaveDays = haveStores,
+                StoresTargetDays = wantStores,
+                StoresMissingDays = missingStores,
+                BothSuppliesReady = missingFuel <= 0 && missingStores <= 0
+            };
+
+            MarketListingRow PickCheapestAsk(string wantSlug)
+            {
+                if (Listings == null || Listings.Count == 0) return null;
+                MarketListingRow best = null;
+                for (int i = 0; i < Listings.Count; i++)
+                {
+                    var row = Listings[i];
+                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0)
+                        continue;
+                    string slug = CanonicalCargoGoodSlug(row.GoodCode);
+                    if (string.IsNullOrEmpty(slug))
+                        slug = CanonicalCargoGoodSlug(row.ItemName);
+                    if (slug != wantSlug) continue;
+                    if (best == null ||
+                        row.UnitPriceMinor < best.UnitPriceMinor ||
+                        (row.UnitPriceMinor == best.UnitPriceMinor && row.ListingId < best.ListingId))
+                    {
+                        best = row;
+                    }
+                }
+                return best;
+            }
+
+            if (missingFuel > 0)
+            {
+                var fuelAsk = PickCheapestAsk("propellant");
+                if (fuelAsk != null)
+                {
+                    int buyQty = ComputeSmartQuickBuyQty(fuelAsk, "propellant", wantFuel, false, out _, out _);
+                    if (buyQty > 0)
+                    {
+                        string cmd = FormatOneClickAtomicBuyCommand(fuelAsk.ListingId, buyQty, fuelAsk.UnitPriceMinor);
+                        if (!string.IsNullOrEmpty(cmd))
+                        {
+                            long costMinor = fuelAsk.UnitPriceMinor * buyQty;
+                            plan.HasFuelBuy = true;
+                            plan.FuelBuy = new RouteSupplyTopUpItem
+                            {
+                                Slug = "propellant",
+                                HaveQuantity = haveFuel,
+                                NeedQuantity = wantFuel,
+                                BuyQuantity = buyQty,
+                                Unit = "t",
+                                Ask = fuelAsk,
+                                CostMinor = costMinor
+                            };
+                            plan.FuelBuyCommand = cmd;
+                            plan.TotalCostMinor += costMinor;
+                        }
+                    }
+                }
+            }
+
+            if (missingStores > 0)
+            {
+                var provAsk = PickCheapestAsk("provisions");
+                if (provAsk != null)
+                {
+                    int buyQty = ComputeSmartQuickBuyQty(provAsk, "provisions", wantStores, false, out _, out _);
+                    if (buyQty > 0)
+                    {
+                        string cmd = FormatOneClickAtomicBuyCommand(provAsk.ListingId, buyQty, provAsk.UnitPriceMinor);
+                        if (!string.IsNullOrEmpty(cmd))
+                        {
+                            long costMinor = provAsk.UnitPriceMinor * buyQty;
+                            plan.HasStoresBuy = true;
+                            plan.StoresBuy = new RouteSupplyTopUpItem
+                            {
+                                Slug = "provisions",
+                                HaveQuantity = haveStores,
+                                NeedQuantity = wantStores,
+                                BuyQuantity = buyQty,
+                                Unit = "d",
+                                Ask = provAsk,
+                                CostMinor = costMinor
+                            };
+                            plan.StoresBuyCommand = cmd;
+                            plan.TotalCostMinor += costMinor;
+                        }
+                    }
+                }
+            }
+
+            plan.CanBuyAll = plan.HasFuelBuy && plan.HasStoresBuy &&
+                (CreditsMinor <= 0 || plan.TotalCostMinor <= CreditsMinor);
+            return plan;
+        }
+
+        private bool TryFindBulletinBidForPort(string destPort, string goodSlug, out long bidMinor, out string portLabel)
+        {
+            bidMinor = 0;
+            portLabel = string.Empty;
+            var quotes = GetBulletinQuotesForGood(goodSlug);
+            if (quotes == null || quotes.Count == 0 || string.IsNullOrWhiteSpace(destPort))
+                return false;
+            string needle = destPort.Trim().ToLowerInvariant();
+            for (int i = 0; i < quotes.Count; i++)
+            {
+                var q = quotes[i];
+                if (q == null || !q.BestBidMinor.HasValue || q.BestBidMinor.Value <= 0 || q.BidQuantity <= 0)
+                    continue;
+                string pid = (q.PortId ?? string.Empty).Trim().ToLowerInvariant();
+                string ven = (q.Venue ?? string.Empty).Trim().ToLowerInvariant();
+                string pnm = (q.PortName ?? string.Empty).Trim().ToLowerInvariant();
+                bool match =
+                    pid == needle || ven == needle || pnm == needle ||
+                    (!string.IsNullOrEmpty(pid) && needle.Contains(pid, StringComparison.Ordinal)) ||
+                    (!string.IsNullOrEmpty(pnm) && pnm.Contains(needle, StringComparison.Ordinal)) ||
+                    (needle == "phobos" && (pid == "stickney" || pnm.Contains("stickney", StringComparison.Ordinal)));
+                if (match && q.BestBidMinor.Value > bidMinor)
+                {
+                    bidMinor = q.BestBidMinor.Value;
+                    portLabel = !string.IsNullOrEmpty(q.PortName) ? q.PortName : FormatArrivalPortDisplayName(destPort);
+                }
+            }
+            return bidMinor > 0;
+        }
+
+        /// <summary>
+        /// Wave 173 + Wave C: Estimates destination payout for commercial corridor cargo currently
+        /// stowed in the hold, preferring live Daily Port Bulletin bids for the destination port
+        /// when present and falling back to Corridor reference bids for Stickney / Ceres.
         /// </summary>
         public bool TryEstimateDestinationCargoPayout(string destPort, out DestinationCargoPayout payout)
         {
@@ -781,9 +955,11 @@ namespace TacSim.World
             string d = destPort.Trim().ToLowerInvariant();
             bool isStickney = d == "stickney" || d.Contains("stickney") || d == "phobos";
             bool isCeres = d == "ceres" || d.Contains("ceres") || d.Contains("freeport");
-            if (!isStickney && !isCeres) return false;
+            if (!isStickney && !isCeres && !HasMarketBulletin) return false;
 
-            string destLabel = isStickney ? "Stickney Yards" : "Ceres Freeport";
+            string destLabel = isStickney
+                ? "Stickney Yards"
+                : (isCeres ? "Ceres Freeport" : FormatArrivalPortDisplayName(destPort));
             var heldBySlug = new Dictionary<string, (int qty, string name)>(StringComparer.Ordinal);
             for (int i = 0; i < CargoLots.Count; i++)
             {
@@ -823,7 +999,13 @@ namespace TacSim.World
             foreach (var kv in heldBySlug)
             {
                 long refBidMinor = 0;
-                if (isStickney)
+                if (TryFindBulletinBidForPort(destPort, kv.Key, out long bulletinBid, out string bPortLabel))
+                {
+                    refBidMinor = bulletinBid;
+                    if (!string.IsNullOrEmpty(bPortLabel))
+                        destLabel = bPortLabel;
+                }
+                else if (isStickney)
                 {
                     if (kv.Key == "metals") refBidMinor = 28000;
                     else if (kv.Key == "volatiles") refBidMinor = 15000;

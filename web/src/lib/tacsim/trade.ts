@@ -1759,21 +1759,57 @@ export interface DestinationCargoPayout {
   itemSummary: string;
 }
 
+function findBulletinBidForPort(
+  marketBulletins: MarketBulletinSnapshot | null | undefined,
+  destPort: string,
+  goodSlug: string,
+): { bidMinor: number; portName: string } | null {
+  if (!marketBulletins?.byGood) return null;
+  const want = canonicalCargoGoodSlug(goodSlug);
+  const rows =
+    marketBulletins.byGood[want] ??
+    marketBulletins.byGood[goodSlug.trim().toLowerCase()] ??
+    null;
+  if (!rows || rows.length === 0) return null;
+  const needle = destPort.trim().toLowerCase();
+  let best: { bidMinor: number; portName: string } | null = null;
+  for (const q of rows) {
+    if (q.bestBidMinor === null || q.bestBidMinor <= 0 || q.bidQty <= 0) continue;
+    const pid = (q.portId || "").trim().toLowerCase();
+    const ven = (q.venue || "").trim().toLowerCase();
+    const pnm = (q.portName || "").trim().toLowerCase();
+    const match =
+      pid === needle ||
+      ven === needle ||
+      pnm === needle ||
+      (pid.length > 0 && needle.includes(pid)) ||
+      (pnm.length > 0 && pnm.includes(needle)) ||
+      (needle === "phobos" && (pid === "stickney" || pnm.includes("stickney")));
+    if (match && (!best || q.bestBidMinor > best.bidMinor)) {
+      best = { bidMinor: q.bestBidMinor, portName: q.portName || destPort };
+    }
+  }
+  return best;
+}
+
 /**
- * Wave 173: Estimates reference destination payout for commercial corridor cargo currently
- * stowed in the hold so Sailing Plan and docked helm summaries show what a trip will earn.
+ * Wave 173 + Wave C: Estimates destination payout for commercial corridor cargo currently
+ * stowed in the hold, preferring live Daily Port Bulletin bids for the destination port
+ * when available and falling back to Corridor reference bids for Stickney / Ceres.
  */
 export function estimateDestinationCargoPayout(
   destPort: string | null | undefined,
   stowage: StowageSnapshot,
+  marketBulletins?: MarketBulletinSnapshot | null,
 ): DestinationCargoPayout | null {
   if (!destPort) return null;
   const d = destPort.trim().toLowerCase();
   const isStickney = d === "stickney" || d.includes("stickney") || d === "phobos";
   const isCeres = d === "ceres" || d.includes("ceres") || d.includes("freeport");
-  if (!isStickney && !isCeres) return null;
+  const hasBulletins = Boolean(marketBulletins?.byGood && Object.keys(marketBulletins.byGood).length > 0);
+  if (!isStickney && !isCeres && !hasBulletins) return null;
 
-  const destLabel = isStickney ? "Stickney Yards" : "Ceres Freeport";
+  let destLabel = isStickney ? "Stickney Yards" : isCeres ? "Ceres Freeport" : destPort.trim();
   const cargoLines = stowage.cargoLines ?? [];
   if (cargoLines.length === 0) return null;
 
@@ -1810,7 +1846,11 @@ export function estimateDestinationCargoPayout(
   const parts: Array<{ gross: number; text: string }> = [];
   for (const [slug, info] of heldBySlug.entries()) {
     let refBidMinor = 0;
-    if (isStickney) {
+    const bMatch = findBulletinBidForPort(marketBulletins, destPort, slug);
+    if (bMatch) {
+      refBidMinor = bMatch.bidMinor;
+      if (bMatch.portName) destLabel = bMatch.portName;
+    } else if (isStickney) {
       if (slug === "metals") refBidMinor = 28000;
       else if (slug === "volatiles") refBidMinor = 15000;
       else if (slug === "strategic_ore") refBidMinor = 70000;
@@ -1837,6 +1877,112 @@ export function estimateDestinationCargoPayout(
     totalTonnes,
     estGrossMinor,
     itemSummary: parts.map((p) => p.text).join(" + "),
+  };
+}
+
+export interface DockedTurnaroundItem {
+  slug: "propellant" | "provisions";
+  haveQty: number;
+  targetQty: number;
+  missingQty: number;
+  buyQty: number;
+  unit: "t" | "d";
+  ask: PortListingRow | null;
+  costMinor: number;
+  costText: string;
+  buyCommand: string | null;
+}
+
+export interface DockedTurnaroundPlan {
+  fuel: DockedTurnaroundItem;
+  stores: DockedTurnaroundItem;
+  bothReady: boolean;
+  canBuyAll: boolean;
+  totalCostMinor: number;
+  totalCostText: string;
+}
+
+/**
+ * Wave C (P2/P3): Computes an actionable 1-click docked turnaround plan for topping up
+ * Reaction Tank propellant and Crew Provisions against either a specific route target
+ * or standard full-tank / 30d turnaround targets, producing atomic `+market/buy` commands.
+ */
+export function computeDockedTurnaroundPlan(params: {
+  asks: readonly PortListingRow[];
+  goodsById: ReadonlyMap<string, GoodItemDef>;
+  stowage: StowageSnapshot;
+  creditsMinor: number;
+  targetFuelTonnes?: number | null;
+  targetStoresDays?: number | null;
+}): DockedTurnaroundPlan {
+  const { asks, goodsById, stowage, creditsMinor, targetFuelTonnes, targetStoresDays } = params;
+  const maxTankT = Math.max(1, Math.floor(Math.max(0, stowage.propellantMaxKg ?? 80_000) / 1000));
+  const maxStoresD = Math.max(1, Math.floor(Math.max(0, stowage.provisionsMaxCrewDays ?? 120)));
+  const haveFuelT = Math.floor(Math.max(0, stowage.propellantKg ?? 0) / 1000);
+  const haveStoresD = Math.max(0, Math.floor(stowage.provisionsCrewDays ?? 0));
+
+  const wantFuelT =
+    typeof targetFuelTonnes === "number" && targetFuelTonnes > 0
+      ? Math.min(maxTankT, Math.ceil(targetFuelTonnes))
+      : maxTankT;
+  const wantStoresD =
+    typeof targetStoresDays === "number" && targetStoresDays > 0
+      ? Math.min(maxStoresD, Math.ceil(targetStoresDays))
+      : Math.min(maxStoresD, 30);
+
+  const missingFuelT = Math.max(0, wantFuelT - haveFuelT);
+  const missingStoresD = Math.max(0, wantStoresD - haveStoresD);
+
+  const buildItem = (
+    slug: "propellant" | "provisions",
+    unit: "t" | "d",
+    haveQty: number,
+    targetQty: number,
+    missingQty: number,
+  ): DockedTurnaroundItem => {
+    const base: DockedTurnaroundItem = {
+      slug,
+      haveQty,
+      targetQty,
+      missingQty,
+      buyQty: 0,
+      unit,
+      ask: null,
+      costMinor: 0,
+      costText: "0.00cr",
+      buyCommand: null,
+    };
+    if (missingQty <= 0) return base;
+    const ask = pickCheapestVendorAsk(asks, slug);
+    if (!ask) return base;
+    const res = computeSmartVendorQuickBuy(ask, slug, targetQty, false, goodsById, stowage, creditsMinor);
+    if (res.qty <= 0) return { ...base, ask };
+    const costMinor = ask.unitPriceMinor * res.qty;
+    return {
+      ...base,
+      ask,
+      buyQty: res.qty,
+      costMinor,
+      costText: `${(costMinor / 100).toFixed(2)}cr`,
+      buyCommand: `+market/buy #${ask.listingId}=${res.qty} go max=${costMinor}`,
+    };
+  };
+
+  const fuel = buildItem("propellant", "t", haveFuelT, wantFuelT, missingFuelT);
+  const stores = buildItem("provisions", "d", haveStoresD, wantStoresD, missingStoresD);
+  const totalCostMinor = fuel.costMinor + stores.costMinor;
+  const canBuyAll =
+    Boolean(fuel.buyCommand) &&
+    Boolean(stores.buyCommand) &&
+    (creditsMinor <= 0 || totalCostMinor <= creditsMinor);
+
+  return {
+    fuel,
+    stores,
+    bothReady: missingFuelT <= 0 && missingStoresD <= 0,
+    canBuyAll,
+    totalCostMinor,
+    totalCostText: `${(totalCostMinor / 100).toFixed(2)}cr`,
   };
 }
 

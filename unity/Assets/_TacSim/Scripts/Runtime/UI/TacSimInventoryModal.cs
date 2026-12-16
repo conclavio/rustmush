@@ -31,6 +31,8 @@ namespace TacSim.UI
         public event Action<string> OnPlotCourseRequested;
         public event Action<string> OnSellAtCurrentPortRequested;
         public event Action OnOpenExchangeRequested;
+        public event Action<IReadOnlyList<string>> OnTurnaroundCommandsRequested;
+        public event Action<string> OnOpenShipSystemRequested;
 
         private Font _font;
         private GameObject _modalRoot;
@@ -46,6 +48,33 @@ namespace TacSim.UI
         private Text _tankLabel;
         private Image _storesFill;
         private Text _storesLabel;
+
+        // Wave C (P2): Visual Hold Bay Crate Bar + 1-Click Docked Turnaround & Ship Systems Strip
+        private Transform _crateTrackRoot;
+        private Text _crateBarSummaryText;
+        private GameObject _crateEmptyTextGo;
+        private Text _turnaroundStatusText;
+        private Button _turnaroundFuelBtn;
+        private Text _turnaroundFuelBtnLbl;
+        private Button _turnaroundStoresBtn;
+        private Text _turnaroundStoresBtnLbl;
+        private Button _turnaroundAllBtn;
+        private Text _turnaroundAllBtnLbl;
+        private DockedTurnaroundPlan _lastTurnaroundPlan;
+        private bool _hasTurnaroundPlan;
+
+        private sealed class PooledCrateSegment
+        {
+            public GameObject Root;
+            public RectTransform Rect;
+            public Image Background;
+            public Button Button;
+            public Text Label;
+            public string GoodId;
+            public Action OnClick;
+        }
+
+        private readonly List<PooledCrateSegment> _cratePool = new List<PooledCrateSegment>();
 
         private readonly List<Image> _filterBtnImages = new List<Image>();
         private InventoryCategoryFilter _activeFilter = InventoryCategoryFilter.All;
@@ -102,6 +131,9 @@ namespace TacSim.UI
         public string SelectedGoodId => _selectedGoodId;
         public int VisibleItemCount { get; private set; }
         public int VisiblePortOfferCount { get; private set; }
+        public int HoldCrateSegmentCount { get; private set; }
+        public string HoldCrateBarSnapshot => _crateBarSummaryText != null ? _crateBarSummaryText.text : string.Empty;
+        public string TurnaroundStatusSnapshot => _turnaroundStatusText != null ? _turnaroundStatusText.text : string.Empty;
         public string InspectorSummarySnapshot =>
             $"{(_inspectorTitleText != null ? _inspectorTitleText.text : string.Empty)}\n" +
             $"{(_inspectorWeightSpaceText != null ? _inspectorWeightSpaceText.text : string.Empty)}\n" +
@@ -118,8 +150,8 @@ namespace TacSim.UI
                 "InventoryManifestModal",
                 new Vector2(0.5f, 0.5f),
                 new Vector2(0.5f, 0.5f),
-                new Vector2(-490f, -310f),
-                new Vector2(490f, 310f),
+                new Vector2(-490f, -342f),
+                new Vector2(490f, 342f),
                 new Color(0.03f, 0.06f, 0.11f, 0.99f));
 
             // Top accent rim
@@ -163,8 +195,77 @@ namespace TacSim.UI
             BuildGaugeCell(gaugesStrip.transform, 2, "REACTION TANK", "0 / 80 t", new Color(0.92f, 0.58f, 0.18f), out _tankFill, out _tankLabel);
             BuildGaugeCell(gaugesStrip.transform, 3, "CREW STORES", "0 / 120 d", new Color(0.68f, 0.55f, 0.95f), out _storesFill, out _storesLabel);
 
+            // Wave C (P2): Visual Hold Bay Crate Occupancy Bar
+            var crateStrip = CreatePanel(_modalRoot.transform, "HoldBayCrateBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -152f), new Vector2(-16f, -122f), new Color(0.04f, 0.08f, 0.13f, 0.96f));
+            _crateBarSummaryText = CreateText(crateStrip.transform, "HOLD BAY: 0 / 100 t (Empty)", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.88f, 0.96f));
+            _crateBarSummaryText.supportRichText = true;
+            SetRect(_crateBarSummaryText.rectTransform, new Vector2(0f, 0f), new Vector2(0.28f, 1f), new Vector2(10f, 2f), new Vector2(-4f, -2f));
+
+            var crateTrack = CreatePanel(crateStrip.transform, "HoldCrateTrack", new Vector2(0.28f, 0.14f), new Vector2(1f, 0.86f), new Vector2(4f, 0f), new Vector2(-10f, 0f), new Color(0.02f, 0.05f, 0.09f, 0.96f));
+            _crateTrackRoot = crateTrack.transform;
+            var crateEmptyTxt = CreateText(_crateTrackRoot, "Empty Hold Bay — buy goods or mine ore to fill crates", 10, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.48f, 0.62f, 0.72f));
+            SetRect(crateEmptyTxt.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            _crateEmptyTextGo = crateEmptyTxt.gameObject;
+
+            // Wave C (P2): 1-Click Docked Turnaround Bar & Ship Systems Quick Strip
+            var turnaroundBar = CreatePanel(_modalRoot.transform, "TurnaroundAndSystemsBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -190f), new Vector2(-16f, -156f), new Color(0.04f, 0.09f, 0.14f, 0.96f));
+
+            _turnaroundStatusText = CreateText(turnaroundBar.transform, "DOCKED TURNAROUND", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.96f, 0.72f));
+            _turnaroundStatusText.supportRichText = true;
+            SetRect(_turnaroundStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(0.24f, 1f), new Vector2(10f, 2f), new Vector2(-4f, -2f));
+
+            var turnActions = CreatePanel(turnaroundBar.transform, "TurnaroundActionButtons", new Vector2(0.24f, 0.10f), new Vector2(0.67f, 0.90f), new Vector2(2f, 0f), new Vector2(-4f, 0f), Color.clear);
+            var tHlg = turnActions.AddComponent<HorizontalLayoutGroup>();
+            tHlg.spacing = 5f;
+            tHlg.childControlWidth = true;
+            tHlg.childControlHeight = true;
+            tHlg.childForceExpandWidth = true;
+
+            _turnaroundFuelBtn = CreateButton(turnActions.transform, "TOP UP FUEL", new Color(0.60f, 0.36f, 0.10f), () => TriggerTurnaroundFuel());
+            _turnaroundFuelBtnLbl = _turnaroundFuelBtn.GetComponentInChildren<Text>();
+            if (_turnaroundFuelBtnLbl != null) _turnaroundFuelBtnLbl.fontSize = 10;
+
+            _turnaroundStoresBtn = CreateButton(turnActions.transform, "TOP UP STORES", new Color(0.40f, 0.28f, 0.58f), () => TriggerTurnaroundStores());
+            _turnaroundStoresBtnLbl = _turnaroundStoresBtn.GetComponentInChildren<Text>();
+            if (_turnaroundStoresBtnLbl != null) _turnaroundStoresBtnLbl.fontSize = 10;
+
+            _turnaroundAllBtn = CreateButton(turnActions.transform, "TURNAROUND ALL", new Color(0.14f, 0.52f, 0.36f), () => TriggerTurnaroundAll());
+            _turnaroundAllBtnLbl = _turnaroundAllBtn.GetComponentInChildren<Text>();
+            if (_turnaroundAllBtnLbl != null) _turnaroundAllBtnLbl.fontSize = 10;
+
+            var sysActions = CreatePanel(turnaroundBar.transform, "ShipSystemsQuickButtons", new Vector2(0.68f, 0.10f), new Vector2(1f, 0.90f), new Vector2(4f, 0f), new Vector2(-8f, 0f), Color.clear);
+            var sHlg = sysActions.AddComponent<HorizontalLayoutGroup>();
+            sHlg.spacing = 4f;
+            sHlg.childControlWidth = true;
+            sHlg.childControlHeight = true;
+            sHlg.childForceExpandWidth = true;
+
+            var coopSysBtn = CreateButton(sysActions.transform, "CO-OP / REFIT", new Color(0.14f, 0.30f, 0.44f), () =>
+            {
+                SetOpen(false);
+                OnOpenShipSystemRequested?.Invoke("coop");
+            });
+            var coopTxt = coopSysBtn.GetComponentInChildren<Text>();
+            if (coopTxt != null) coopTxt.fontSize = 10;
+
+            var worksSysBtn = CreateButton(sysActions.transform, "WORKS / YARD", new Color(0.14f, 0.30f, 0.44f), () =>
+            {
+                SetOpen(false);
+                OnOpenShipSystemRequested?.Invoke("industry");
+            });
+            var worksTxt = worksSysBtn.GetComponentInChildren<Text>();
+            if (worksTxt != null) worksTxt.fontSize = 10;
+
+            var crewSysBtn = CreateButton(sysActions.transform, "CREW & JOBS", new Color(0.14f, 0.30f, 0.44f), () =>
+            {
+                SetOpen(false);
+                OnOpenShipSystemRequested?.Invoke("jobs");
+            });
+            var crewTxt = crewSysBtn.GetComponentInChildren<Text>();
+            if (crewTxt != null) crewTxt.fontSize = 10;
+
             // Split-Pane Body
-            var body = CreatePanel(_modalRoot.transform, "InventorySplitBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -126f), Color.clear);
+            var body = CreatePanel(_modalRoot.transform, "InventorySplitBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 14f), new Vector2(-16f, -196f), Color.clear);
 
             // LEFT PANE: Category Filters + Stowed Items List
             var leftPane = CreatePanel(body.transform, "CargoListPane", new Vector2(0f, 0f), new Vector2(0.445f, 1f), Vector2.zero, Vector2.zero, new Color(0.03f, 0.07f, 0.12f, 0.92f));
@@ -413,6 +514,9 @@ namespace TacSim.UI
             SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, _trade.TankLimitTonnes, $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
             SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, _trade.StoresLimitCrewDays, $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
 
+            RefreshHoldBayCrateBar();
+            RefreshTurnaroundBar();
+
             var allItems = _trade.GetAllStowedItems();
             var visible = new List<HoldCargoLot>(allItems.Count);
             for (int i = 0; i < allItems.Count; i++)
@@ -500,6 +604,232 @@ namespace TacSim.UI
             }
 
             RefreshInspectorPane(selected);
+        }
+
+        public bool ClickHoldCrateSegment(int index)
+        {
+            if (index < 0 || index >= HoldCrateSegmentCount || index >= _cratePool.Count)
+                return false;
+            var seg = _cratePool[index];
+            if (seg == null || !seg.Root.activeSelf || string.IsNullOrEmpty(seg.GoodId))
+                return false;
+            seg.OnClick?.Invoke();
+            return true;
+        }
+
+        public bool TriggerTurnaroundFuel()
+        {
+            if (!_hasTurnaroundPlan) return false;
+            if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
+            {
+                OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.FuelBuyCommand });
+                return true;
+            }
+            if (_lastTurnaroundPlan.FuelMissingTonnes > 0)
+            {
+                SetOpen(false);
+                OnOpenExchangeRequested?.Invoke();
+                return true;
+            }
+            return false;
+        }
+
+        public bool TriggerTurnaroundStores()
+        {
+            if (!_hasTurnaroundPlan) return false;
+            if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
+            {
+                OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.StoresBuyCommand });
+                return true;
+            }
+            if (_lastTurnaroundPlan.StoresMissingDays > 0)
+            {
+                SetOpen(false);
+                OnOpenExchangeRequested?.Invoke();
+                return true;
+            }
+            return false;
+        }
+
+        public bool TriggerTurnaroundAll()
+        {
+            if (!_hasTurnaroundPlan) return false;
+            var cmds = new List<string>(2);
+            if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
+                cmds.Add(_lastTurnaroundPlan.FuelBuyCommand);
+            if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
+                cmds.Add(_lastTurnaroundPlan.StoresBuyCommand);
+            if (cmds.Count > 0)
+            {
+                OnTurnaroundCommandsRequested?.Invoke(cmds);
+                return true;
+            }
+            if (!_lastTurnaroundPlan.BothSuppliesReady)
+            {
+                SetOpen(false);
+                OnOpenExchangeRequested?.Invoke();
+                return true;
+            }
+            return false;
+        }
+
+        private void RefreshHoldBayCrateBar()
+        {
+            HoldCrateSegmentCount = 0;
+            if (_trade == null || _crateTrackRoot == null) return;
+
+            var cargoLots = _trade.CargoLots;
+            int lotCount = cargoLots != null ? cargoLots.Count : 0;
+            long maxKg = Math.Max(1000L, _trade.HoldMassLimitTonnes * 1000L);
+            long usedKg = Math.Max(0L, _trade.HoldMassTonnes * 1000L);
+            int pct = Mathf.Clamp(Mathf.RoundToInt((float)usedKg / maxKg * 100f), 0, 100);
+
+            if (_crateBarSummaryText != null)
+            {
+                _crateBarSummaryText.text = lotCount > 0
+                    ? $"<color=#66DDFF><b>HOLD BAY:</b></color> {_trade.HoldMassTonnes}/{_trade.HoldMassLimitTonnes}t ({pct}% · {lotCount} {(lotCount == 1 ? "lot" : "lots")})"
+                    : $"<color=#66DDFF><b>HOLD BAY:</b></color> 0/{_trade.HoldMassLimitTonnes}t (Empty)";
+            }
+
+            if (lotCount == 0)
+            {
+                for (int i = 0; i < _cratePool.Count; i++)
+                    _cratePool[i].Root.SetActive(false);
+                if (_crateEmptyTextGo != null) _crateEmptyTextGo.SetActive(true);
+                return;
+            }
+
+            if (_crateEmptyTextGo != null) _crateEmptyTextGo.SetActive(false);
+
+            float cursor = 0f;
+            int activeIdx = 0;
+            for (int i = 0; i < cargoLots.Count && cursor < 0.995f; i++)
+            {
+                var lot = cargoLots[i];
+                if (lot == null || lot.Quantity <= 0) continue;
+                long lotKg = lot.TotalMassKg > 0 ? lot.TotalMassKg : Math.Max(1000L, (long)lot.Quantity * 1000L);
+                float frac = Mathf.Clamp((float)lotKg / maxKg, 0.06f, 1f - cursor);
+                float x0 = cursor;
+                float x1 = Mathf.Min(1f, cursor + frac);
+                cursor = x1;
+
+                var seg = GetOrCreateCrateSegment(activeIdx++);
+                seg.GoodId = lot.GoodId;
+                seg.Root.name = $"HoldCrate_{lot.GoodId}";
+                SetRect(seg.Rect, new Vector2(x0, 0f), new Vector2(x1, 1f), new Vector2(1f, 1f), new Vector2(-1f, -1f));
+
+                TacSimUiTheme.GetCommodityIcon(lot.GoodId, out var tint);
+                bool isSel = !string.IsNullOrEmpty(_selectedGoodId) &&
+                    string.Equals(lot.GoodId, _selectedGoodId, StringComparison.OrdinalIgnoreCase);
+                seg.Background.color = isSel
+                    ? new Color(Mathf.Min(1f, tint.r * 1.05f), Mathf.Min(1f, tint.g * 1.05f), Mathf.Min(1f, tint.b * 1.05f), 0.95f)
+                    : new Color(tint.r * 0.62f, tint.g * 0.62f, tint.b * 0.62f, 0.88f);
+
+                string shortLbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
+                if (shortLbl.Length > 14) shortLbl = shortLbl.Substring(0, 12) + "…";
+                seg.Label.text = frac >= 0.14f ? $"{shortLbl} ×{lot.Quantity}" : $"×{lot.Quantity}";
+
+                string capturedId = lot.GoodId;
+                seg.OnClick = () =>
+                {
+                    if (_activeFilter != InventoryCategoryFilter.All && _activeFilter != InventoryCategoryFilter.Cargo)
+                        SelectCategoryFilter(InventoryCategoryFilter.All);
+                    SelectItemByGoodId(capturedId);
+                };
+                if (!seg.Root.activeSelf) seg.Root.SetActive(true);
+            }
+
+            HoldCrateSegmentCount = activeIdx;
+            for (int i = activeIdx; i < _cratePool.Count; i++)
+                _cratePool[i].Root.SetActive(false);
+        }
+
+        private PooledCrateSegment GetOrCreateCrateSegment(int index)
+        {
+            while (_cratePool.Count <= index)
+            {
+                var go = new GameObject($"PooledHoldCrate_{_cratePool.Count}", typeof(RectTransform), typeof(Image), typeof(Button));
+                go.transform.SetParent(_crateTrackRoot, false);
+                var img = go.GetComponent<Image>();
+                var btn = go.GetComponent<Button>();
+                btn.targetGraphic = img;
+                var seg = new PooledCrateSegment
+                {
+                    Root = go,
+                    Rect = go.GetComponent<RectTransform>(),
+                    Background = img,
+                    Button = btn
+                };
+                btn.onClick.AddListener(() => seg.OnClick?.Invoke());
+                seg.Label = CreateText(go.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+                seg.Label.raycastTarget = false;
+                seg.Label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                SetRect(seg.Label.rectTransform, Vector2.zero, Vector2.one, new Vector2(3f, 0f), new Vector2(-3f, 0f));
+                go.SetActive(false);
+                _cratePool.Add(seg);
+            }
+            return _cratePool[index];
+        }
+
+        private void RefreshTurnaroundBar()
+        {
+            if (_trade == null)
+            {
+                _hasTurnaroundPlan = false;
+                return;
+            }
+            _lastTurnaroundPlan = _trade.ComputeDockedTurnaroundPlan();
+            _hasTurnaroundPlan = true;
+            var p = _lastTurnaroundPlan;
+
+            if (_turnaroundStatusText != null)
+            {
+                if (p.BothSuppliesReady)
+                {
+                    _turnaroundStatusText.text = "<color=#55EE99><b>✓ FUEL & STORES READY</b></color>";
+                }
+                else
+                {
+                    var parts = new List<string>(2);
+                    if (p.FuelMissingTonnes > 0) parts.Add($"Fuel -{p.FuelMissingTonnes}t");
+                    if (p.StoresMissingDays > 0) parts.Add($"Stores -{p.StoresMissingDays}d");
+                    _turnaroundStatusText.text = $"<color=#FFCC66><b>TURNAROUND:</b></color> {string.Join(" · ", parts)}";
+                }
+            }
+
+            if (_turnaroundFuelBtn != null)
+            {
+                bool showFuel = p.FuelMissingTonnes > 0;
+                _turnaroundFuelBtn.gameObject.SetActive(showFuel);
+                if (showFuel && _turnaroundFuelBtnLbl != null)
+                {
+                    _turnaroundFuelBtnLbl.text = p.HasFuelBuy
+                        ? $"FUEL +{p.FuelBuy.BuyQuantity}t ({FormatCredits(p.FuelBuy.CostMinor)})"
+                        : $"FUEL (-{p.FuelMissingTonnes}t · EXCHANGE)";
+                }
+            }
+
+            if (_turnaroundStoresBtn != null)
+            {
+                bool showStores = p.StoresMissingDays > 0;
+                _turnaroundStoresBtn.gameObject.SetActive(showStores);
+                if (showStores && _turnaroundStoresBtnLbl != null)
+                {
+                    _turnaroundStoresBtnLbl.text = p.HasStoresBuy
+                        ? $"STORES +{p.StoresBuy.BuyQuantity}d ({FormatCredits(p.StoresBuy.CostMinor)})"
+                        : $"STORES (-{p.StoresMissingDays}d · EXCHANGE)";
+                }
+            }
+
+            if (_turnaroundAllBtn != null)
+            {
+                bool showAll = p.CanBuyAll;
+                _turnaroundAllBtn.gameObject.SetActive(showAll);
+                if (showAll && _turnaroundAllBtnLbl != null)
+                {
+                    _turnaroundAllBtnLbl.text = $"TURNAROUND ALL ({FormatCredits(p.TotalCostMinor)})";
+                }
+            }
         }
 
         private void RefreshInspectorPane(HoldCargoLot lot)

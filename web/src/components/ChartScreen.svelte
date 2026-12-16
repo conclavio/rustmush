@@ -38,6 +38,7 @@
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
   import {
+    computeDockedTurnaroundPlan,
     estimateDestinationCargoPayout,
     formatRealTransitDuration,
   } from "$lib/tacsim/trade";
@@ -143,6 +144,7 @@
   /** The picture's size in its own units; it scales to the pane. */
   const SIZE = 640;
   let flat = $state(false);
+  let selectedRouteKey = $state<string | null>(null);
 
   const points = $derived<ChartPoint[]>(chart ? bodyPoints(chart, SIZE) : []);
   const pointOf = $derived(new Map(points.map((p) => [p.id, p])));
@@ -195,7 +197,13 @@
         }
       }
       const cargoPayout =
-        r && liveStowage ? estimateDestinationCargoPayout(r.venue || r.to, liveStowage) : null;
+        r && liveStowage
+          ? estimateDestinationCargoPayout(
+              r.venue || r.to,
+              liveStowage,
+              app.tacsim?.trade?.marketBulletins ?? null,
+            )
+          : null;
       const destBody = r
         ? chart.bodies.find((b) => b.id.toLowerCase() === r.body.toLowerCase())
         : undefined;
@@ -253,11 +261,105 @@
 
   function prefillRoutePlan(portId: string | undefined): void {
     if (!portId) return;
+    selectedRouteKey = portId.toLowerCase();
     if (app.tacsim) {
       app.tacsim.selectedDestination = portId;
     }
     app.focusComposer?.(`+ship/plan ${portId}`);
   }
+
+  function selectMapBody(bodyId: string): void {
+    const low = bodyId.toLowerCase();
+    const matched = orderedRouteItems.find(
+      (it) =>
+        it.route &&
+        (it.route.body.toLowerCase() === low ||
+          it.route.venue.toLowerCase() === low ||
+          it.route.to.toLowerCase() === low ||
+          (chart?.bodies.some(
+            (cb) => cb.parent?.toLowerCase() === low && cb.id.toLowerCase() === it.route?.body.toLowerCase(),
+          ) ??
+            false)),
+    );
+    if (matched?.route) {
+      const portId = matched.route.venue || matched.route.to;
+      selectedRouteKey = portId.toLowerCase();
+      if (app.tacsim) {
+        app.tacsim.selectedDestination = portId;
+      }
+    }
+  }
+
+  function dispatchMapCommand(cmd: string): void {
+    if (!cmd) return;
+    if (typeof app.submit === "function") {
+      app.submit(cmd);
+      return;
+    }
+    app.focusComposer?.(cmd);
+  }
+
+  const activeDrawerItem = $derived.by(() => {
+    if (orderedRouteItems.length === 0) return null;
+    const want = (
+      selectedRouteKey ||
+      app.tacsim?.selectedDestination ||
+      questDest?.portId ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    if (want) {
+      const found = orderedRouteItems.find(
+        (it) =>
+          it.route &&
+          (it.route.venue.toLowerCase() === want ||
+            it.route.to.toLowerCase() === want ||
+            it.route.body.toLowerCase() === want),
+      );
+      if (found) return found;
+    }
+    return orderedRouteItems[0] ?? null;
+  });
+
+  const activeDrawerPreflight = $derived.by(() => {
+    const item = activeDrawerItem;
+    const r = item?.route;
+    if (!r) return null;
+    const passage = r.loaded ?? r.empty ?? null;
+    const needFuelT = passage && passage.burn_t > 0 ? Math.ceil(passage.burn_t) : 0;
+    const needStoresD = passage && passage.crew_days > 0 ? Math.ceil(passage.crew_days) : 0;
+    const haveFuelT = liveStowage ? Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000) : null;
+    const haveStoresD = liveStowage ? Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0)) : null;
+    const fuelOk = haveFuelT === null || needFuelT <= 0 || haveFuelT >= needFuelT;
+    const storesOk = haveStoresD === null || needStoresD <= 0 || haveStoresD >= needStoresD;
+    const turnaround =
+      liveStowage &&
+      !app.tacsim?.ambient?.settledPad &&
+      (!fuelOk || !storesOk) &&
+      (app.tacsim?.trade?.asks?.length ?? 0) > 0
+        ? computeDockedTurnaroundPlan({
+            asks: app.tacsim.trade.asks,
+            goodsById: app.tacsim.goodsById ?? new Map(),
+            stowage: liveStowage,
+            creditsMinor: app.tacsim.trade.creditsMinor ?? 0,
+            targetFuelTonnes: fuelOk ? null : needFuelT,
+            targetStoresDays: storesOk ? null : needStoresD,
+          })
+        : null;
+    return {
+      portId: r.venue || r.to,
+      destName: PORT_LABELS[(r.venue || r.to).toLowerCase()] ?? r.to,
+      needFuelT,
+      needStoresD,
+      haveFuelT,
+      haveStoresD,
+      fuelOk,
+      storesOk,
+      turnaround,
+      item,
+    };
+  });
 
   function prefillQuestPlan(): void {
     prefillRoutePlan(questDest?.portId);
@@ -457,21 +559,30 @@
               {@const p = pointOf.get(b.id)}
               {@const qBody = questBodyIds.has(b.id.toLowerCase())}
               {#if p && b.parent === null}
-                <circle cx={p.x} cy={p.y} r={b.here ? 6 : 4} fill={b.here ? HERE : BODY} />
-                {#if b.here}
-                  <circle cx={p.x} cy={p.y} r="11" fill="none" stroke={HERE} stroke-width="1.5" />
-                {/if}
-                {#if qBody}
-                  <circle cx={p.x} cy={p.y} r="13.5" fill="none" stroke={QUEST_GOLD} stroke-width="2" data-quest-body={b.id} />
-                  <circle cx={p.x} cy={p.y} r="16.5" fill="none" stroke="#fef08a" stroke-width="1" opacity="0.7" />
-                {/if}
-                <text x={p.x + 8} y={p.y - 6} fill={qBody ? QUEST_GOLD : b.here ? HERE : BODY} font-size="13">
-                  {qBody ? `[!] ${b.label}` : b.label}
-                </text>
+                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <g class="map-body-hit" data-map-body={b.id} onclick={() => selectMapBody(b.id)}>
+                  <circle cx={p.x} cy={p.y} r="16" fill="transparent" />
+                  <circle cx={p.x} cy={p.y} r={b.here ? 6 : 4} fill={b.here ? HERE : BODY} />
+                  {#if b.here}
+                    <circle cx={p.x} cy={p.y} r="11" fill="none" stroke={HERE} stroke-width="1.5" />
+                  {/if}
+                  {#if qBody}
+                    <circle cx={p.x} cy={p.y} r="13.5" fill="none" stroke={QUEST_GOLD} stroke-width="2" data-quest-body={b.id} />
+                    <circle cx={p.x} cy={p.y} r="16.5" fill="none" stroke="#fef08a" stroke-width="1" opacity="0.7" />
+                  {/if}
+                  <text x={p.x + 8} y={p.y - 6} fill={qBody ? QUEST_GOLD : b.here ? HERE : BODY} font-size="13">
+                    {qBody ? `[!] ${b.label}` : b.label}
+                  </text>
+                </g>
               {:else if p}
-                <text x={p.x + 8} y={p.y + 12} fill={qBody ? QUEST_GOLD : MOON} font-size="10">
-                  {qBody ? `[!] ${b.label}` : b.label}
-                </text>
+                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <g class="map-body-hit" data-map-body={b.id} onclick={() => selectMapBody(b.id)}>
+                  <text x={p.x + 8} y={p.y + 12} fill={qBody ? QUEST_GOLD : MOON} font-size="10">
+                    {qBody ? `[!] ${b.label}` : b.label}
+                  </text>
+                </g>
               {/if}
             {/each}
           </svg>
@@ -483,6 +594,88 @@
         </div>
       </div>
       <div class="tables">
+        {#if activeDrawerPreflight}
+          {@const pf = activeDrawerPreflight}
+          <section class="route-preflight-drawer" aria-label="map route preflight drawer">
+            <div class="drawer-head">
+              <div>
+                <strong>Route Preflight: {pf.destName}</strong>
+                {#if pf.item.realEta || pf.item.commsSummary || pf.item.windowSavings}
+                  <div class="drawer-sub">
+                    {#if pf.item.realEta}<span>{pf.item.realEta}</span>{/if}
+                    {#if pf.item.commsSummary}<span>· {pf.item.commsSummary}</span>{/if}
+                    {#if pf.item.windowSavings}<span>· {pf.item.windowSavings}</span>{/if}
+                  </div>
+                {/if}
+              </div>
+              <div class="drawer-actions">
+                <button
+                  type="button"
+                  class="drawer-btn plot"
+                  onclick={() => prefillRoutePlan(pf.portId)}
+                >
+                  Plot Route
+                </button>
+                <button
+                  type="button"
+                  class="drawer-btn depart"
+                  onclick={() => dispatchMapCommand(`+ship/undock ${pf.portId}`)}
+                >
+                  Undock &amp; Depart
+                </button>
+              </div>
+            </div>
+
+            <div class="drawer-checklist" aria-label="route preflight checklist">
+              <span class="pf-pill" class:ok={pf.fuelOk} class:warn={!pf.fuelOk}>
+                {#if pf.haveFuelT !== null && pf.needFuelT > 0}
+                  {pf.fuelOk ? "✓" : "✗"} Fuel {pf.haveFuelT}/{pf.needFuelT}t{#if !pf.fuelOk}{" "}(+{pf.needFuelT - pf.haveFuelT}t){/if}
+                {:else}
+                  Fuel {pf.needFuelT > 0 ? `${pf.needFuelT}t req` : "—"}
+                {/if}
+              </span>
+              <span class="pf-pill" class:ok={pf.storesOk} class:warn={!pf.storesOk}>
+                {#if pf.haveStoresD !== null && pf.needStoresD > 0}
+                  {pf.storesOk ? "✓" : "✗"} Stores {pf.haveStoresD}/{pf.needStoresD}d{#if !pf.storesOk}{" "}(+{pf.needStoresD - pf.haveStoresD}d){/if}
+                {:else}
+                  Stores {pf.needStoresD > 0 ? `${pf.needStoresD}d req` : "—"}
+                {/if}
+              </span>
+              {#if pf.item.cargoPayout}
+                <span class="pf-pill gold">
+                  ★ Est. Cargo ~{Math.floor(pf.item.cargoPayout.estGrossMinor / 100)}cr ({pf.item.cargoPayout.itemSummary})
+                </span>
+              {:else if liveStowage}
+                <span class="pf-pill info">
+                  Hold {(liveStowage.cargoKg / 1000).toFixed(0)}/{((liveStowage.cargoMaxKg ?? 100_000) / 1000).toFixed(0)}t
+                </span>
+              {/if}
+            </div>
+
+            {#if pf.turnaround && (pf.turnaround.fuel.buyCommand || pf.turnaround.stores.buyCommand)}
+              <div class="drawer-inline-fixes" aria-label="inline route turnaround">
+                {#if !pf.fuelOk && pf.turnaround.fuel.buyCommand}
+                  <button
+                    type="button"
+                    class="drawer-fix-btn fuel"
+                    onclick={() => dispatchMapCommand(pf.turnaround!.fuel.buyCommand!)}
+                  >
+                    Top Up Fuel (+{pf.turnaround.fuel.buyQty}t · {pf.turnaround.fuel.costText})
+                  </button>
+                {/if}
+                {#if !pf.storesOk && pf.turnaround.stores.buyCommand}
+                  <button
+                    type="button"
+                    class="drawer-fix-btn stores"
+                    onclick={() => dispatchMapCommand(pf.turnaround!.stores.buyCommand!)}
+                  >
+                    Top Up Stores (+{pf.turnaround.stores.buyQty}d · {pf.turnaround.stores.costText})
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </section>
+        {/if}
         <h3>the sky</h3>
         <pre>{bodies.join("\n")}</pre>
         {#if orderedRouteItems.length > 0}
@@ -772,5 +965,109 @@
     color: #c4b5fd;
     background: rgba(76, 29, 149, 0.42);
     border: 1px solid rgba(167, 139, 250, 0.5);
+  }
+  .map-body-hit {
+    cursor: pointer;
+  }
+  .map-body-hit:hover text {
+    text-decoration: underline;
+  }
+  .route-preflight-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.55rem 0.7rem;
+    margin: 0 0 0.7rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    background: rgba(9, 18, 30, 0.92);
+    font-size: 0.82rem;
+  }
+  .drawer-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .drawer-sub {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    font-size: 0.74rem;
+    color: #93c5fd;
+    margin-top: 0.1rem;
+  }
+  .drawer-actions,
+  .drawer-checklist,
+  .drawer-inline-fixes {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .drawer-btn {
+    border-radius: 4px;
+    padding: 0.22rem 0.58rem;
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    color: #f8fafc;
+  }
+  .drawer-btn.plot {
+    background: rgba(14, 116, 144, 0.82);
+    border: 1px solid rgba(56, 189, 248, 0.65);
+  }
+  .drawer-btn.depart {
+    background: rgba(16, 128, 84, 0.85);
+    border: 1px solid rgba(52, 211, 153, 0.7);
+  }
+  .pf-pill {
+    font-family: var(--mono, monospace);
+    font-size: 0.73rem;
+    font-weight: 700;
+    padding: 0.14rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    background: rgba(30, 41, 59, 0.7);
+    color: #cbd5e1;
+  }
+  .pf-pill.ok {
+    color: #6ee7b7;
+    background: rgba(16, 74, 52, 0.48);
+    border-color: rgba(52, 211, 153, 0.6);
+  }
+  .pf-pill.warn {
+    color: #fed7aa;
+    background: rgba(124, 45, 18, 0.52);
+    border-color: rgba(251, 146, 60, 0.68);
+  }
+  .pf-pill.gold {
+    color: #fde68a;
+    background: rgba(113, 63, 18, 0.48);
+    border-color: rgba(250, 204, 21, 0.6);
+  }
+  .pf-pill.info {
+    color: #bae6fd;
+    background: rgba(22, 78, 99, 0.45);
+    border-color: rgba(56, 189, 248, 0.5);
+  }
+  .drawer-fix-btn {
+    border-radius: 4px;
+    padding: 0.2rem 0.55rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    color: #f8fafc;
+  }
+  .drawer-fix-btn.fuel {
+    background: rgba(180, 83, 9, 0.85);
+    border: 1px solid rgba(251, 146, 60, 0.72);
+  }
+  .drawer-fix-btn.stores {
+    background: rgba(109, 40, 217, 0.78);
+    border: 1px solid rgba(196, 181, 253, 0.68);
   }
 </style>

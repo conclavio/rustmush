@@ -698,4 +698,139 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn2.textContent).toContain("Supplies OK (55/50t)");
     expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
   });
+
+  it("Wave C: renders Map Route & Preflight Drawer with clickable SVG body, bulletin payout, and 1-click inline turnaround", async () => {
+    const raw = skyChartFixture() as {
+      chart: {
+        routes: Array<{
+          to: string;
+          venue: string;
+          body: string;
+          loaded?: { total_s: number; burn_t: number; crew_days: number };
+        }>;
+      };
+    };
+    const stickney = raw.chart.routes.find(
+      (r) => r.venue.toLowerCase() === "stickney" || r.body.toLowerCase() === "phobos",
+    );
+    if (stickney?.loaded) {
+      stickney.loaded.total_s = 356_451;
+      stickney.loaded.burn_t = 50;
+      stickney.loaded.crew_days = 5;
+    }
+
+    const chart = new ChartStore();
+    chart.applyKeyframe(raw);
+    const quests = new QuestsStore();
+    const submit = vi.fn();
+    const focusComposer = vi.fn();
+
+    const lowStowage = {
+      cargoKg: 10_000,
+      cargoMaxKg: 100_000,
+      cargoL: 4_000,
+      cargoMaxL: 120_000,
+      propellantKg: 20_000,
+      propellantMaxKg: 80_000,
+      provisionsCrewDays: 2,
+      provisionsMaxCrewDays: 120,
+      cargoLines: [{ good: "metals", label: "Metal Concentrate", qty: 10, unit: "t", massKg: 10_000 }],
+    };
+
+    const app = {
+      chart,
+      quests,
+      tacsim: {
+        selectedDestination: "ceres",
+        goodsById: new Map(),
+        ambient: { port: "ceres", docked: true, settledPad: false, ownStowage: lowStowage },
+        trade: {
+          hullId: "#97",
+          hullPort: "ceres",
+          creditsMinor: 500_000,
+          stowage: lowStowage,
+          asks: [
+            {
+              listingId: 501,
+              side: "ask",
+              goodId: "propellant",
+              itemName: "Reaction Mass",
+              vendorName: "Occator",
+              venue: "ceres",
+              quantity: 100,
+              unit: "t",
+              unitPriceMinor: 1200,
+              unitPriceText: "12.00cr",
+              funded: true,
+            },
+            {
+              listingId: 502,
+              side: "ask",
+              goodId: "provisions",
+              itemName: "Voyage Provisions",
+              vendorName: "Co-op",
+              venue: "ceres",
+              quantity: 100,
+              unit: "d",
+              unitPriceMinor: 1500,
+              unitPriceText: "15.00cr",
+              funded: true,
+            },
+          ],
+          marketBulletins: {
+            publishedIcDay: 21,
+            publishedIcSecs: 0,
+            ageIcHours: 2,
+            cadence: "daily",
+            byGood: {
+              metals: [
+                {
+                  venue: "stickney",
+                  portId: "stickney",
+                  portName: "Stickney Yards",
+                  bestBidMinor: 31000,
+                  bestBidText: "310.00cr",
+                  bidQty: 50,
+                  bestAskMinor: null,
+                  bestAskText: null,
+                  askQty: 0,
+                  isCurrentPort: false,
+                },
+              ],
+            },
+          },
+        },
+      },
+      submit,
+      focusComposer,
+    } as unknown as GameApp;
+
+    const { container } = render(ChartScreen, { props: { app } });
+
+    // Click Mars on the SVG map -> focuses Stickney route in the Preflight Drawer
+    const marsHit = container.querySelector('[data-map-body="mars"]') as SVGElement | null;
+    expect(marsHit).not.toBeNull();
+    await fireEvent.click(marsHit!);
+
+    const drawer = screen.getByLabelText("map route preflight drawer");
+    expect(drawer.textContent).toContain("Route Preflight: Stickney Yards");
+    expect(drawer.textContent).toContain("✗ Fuel 20/50t (+30t)");
+    expect(drawer.textContent).toContain("✗ Stores 2/5d (+3d)");
+    // Uses live daily bulletin bid (310cr/t * 10t = 3100cr)
+    expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
+
+    // 1-click inline turnaround buys exact route deficit directly from the map
+    await fireEvent.click(screen.getByRole("button", { name: /Top Up Fuel \(\+30t/i }));
+    expect(submit).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+
+    await fireEvent.click(screen.getByRole("button", { name: /Top Up Stores \(\+3d/i }));
+    expect(submit).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
+
+    // Plot Route & Undock & Depart actions work cleanly
+    await fireEvent.click(screen.getByRole("button", { name: "Plot Route" }));
+    expect(focusComposer).toHaveBeenCalledWith("+ship/plan stickney");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Undock & Depart" }));
+    expect(submit).toHaveBeenCalledWith("+ship/undock stickney");
+  });
 });
