@@ -3062,3 +3062,58 @@ export function extractActiveRoomNpcChips(
   }));
   return { chips, allActorNames };
 }
+
+// ── Wave L: In-Transit Living Bridge Light-Delay Relay Lag Telemetry ──────────
+
+const CORRIDOR_ORBITAL_AU: Record<string, number> = {
+  luna: 1.0,
+  aitken: 1.0,
+  mars: 1.52,
+  phobos: 1.52,
+  stickney: 1.52,
+  deimos: 1.52,
+  voltaire: 1.52,
+  isidis: 1.52,
+  ceres: 2.77,
+  freeport: 2.77,
+  titan: 9.54,
+  ligeia: 9.54,
+};
+
+function resolvePortOrbitalAu(raw: string | null | undefined): number {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (!s) return 2.77;
+  for (const [key, au] of Object.entries(CORRIDOR_ORBITAL_AU)) {
+    if (s === key || s.includes(key)) return au;
+  }
+  return 2.77;
+}
+
+/**
+ * Wave L: Computes realistic one-way light-delay relay lag (seconds) along a corridor leg
+ * to the nearest major port hub (~499s per AU, clamped to at least 1s in transit).
+ */
+export function computeCorridorLightLagSeconds(
+  originPort: string | null | undefined,
+  destPort: string | null | undefined,
+  progress01: number,
+): number {
+  const p = Math.max(0, Math.min(1, Number.isFinite(progress01) ? progress01 : 0));
+  const r0 = resolvePortOrbitalAu(originPort);
+  const r1 = resolvePortOrbitalAu(destPort);
+  const spanAu = Math.abs(r1 - r0);
+  // Distance from nearest endpoint relay hub peaks at midpoint (0.5 * span)
+  const distToNearestHubAu = spanAu > 0.01 ? Math.min(p, 1 - p) * spanAu : 0.02 * Math.sin(p * Math.PI);
+  return Math.max(1, Math.round(distToNearestHubAu * 499));
+}
+
+/**
+ * Wave L: Formats light-delay relay lag concisely (`+42s lag` or `+5m 12s lag`).
+ */
+export function formatLightLagText(lagSeconds: number): string {
+  const sec = Math.max(1, Math.round(lagSeconds));
+  if (sec < 60) return `+${sec}s lag`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s > 0 ? `+${m}m ${s}s lag` : `+${m}m lag`;
+}

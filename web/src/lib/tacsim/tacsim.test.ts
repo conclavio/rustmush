@@ -59,6 +59,7 @@ import {
   beginOneClickBuy,
   classifyFlipBurnPhase,
   classifyInventoryCategory,
+  computeCorridorLightLagSeconds,
   computeMaxFitQuantity,
   computeProfitableCorridorLoad,
   computeRouteSupplyTopUps,
@@ -73,6 +74,7 @@ import {
   formatBulletinAgeSummary,
   formatBulletinResaleHint,
   formatCorridorPlanCommand,
+  formatLightLagText,
   formatRealTransitDuration,
   getAllStowedItems,
   getBestBulletinBid,
@@ -9523,5 +9525,105 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(matchedCollar?.progressPct).toBe(100);
     expect(matchedCollar?.primaryActionLabel).toBe("Extract Ore");
     expect(matchedCollar?.primaryActionCmd).toBe("+mine/laser A");
+  });
+
+  it("Wave L: computes light-delay relay lag and renders In-Transit Living Bridge Activity Quick-Drawer & bulletin-backed Arrival Handoff", async () => {
+    // 1. Corridor light-delay relay lag scales realistically from port hub to midpoint
+    const midLagS = computeCorridorLightLagSeconds("ceres", "stickney", 0.5);
+    expect(midLagS).toBeGreaterThan(250);
+    expect(formatLightLagText(midLagS)).toMatch(/^\+\d+m( \d+s)? lag$/);
+    expect(formatLightLagText(42)).toBe("+42s lag");
+
+    // 2. Live TacsimSceneDeck in transit shows Origin -> Dest, Relay Lag, bulletin-backed payout, and Transit Activity Quick-Drawer
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 1,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.serverShipCompartment = "bridge";
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: false, settledPad: false };
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "ceres",
+      credits_minor: 500_000,
+      credits_text: "5000.00cr",
+      market_bulletins: {
+        published_ic_day: 26,
+        age_ic_hours: 1,
+        cadence: "daily",
+        by_good: {
+          metals: [
+            {
+              venue: "stickney",
+              port_id: "stickney",
+              port_name: "Stickney Yards",
+              best_bid_minor: 35_000,
+              best_bid_text: "350.00cr",
+              bid_qty: 100,
+              is_current_port: false,
+            },
+          ],
+        },
+      },
+      ship: {
+        hull_id: "#99",
+        hull_name: "Salt Moth",
+        docked: false,
+        voyage: {
+          status: "under_way",
+          origin: "Ceres Freeport",
+          destination: "Stickney Yards",
+          leg: 1,
+          legs: 1,
+          eta_ic_days: "3.2",
+          eta_real_seconds: 5400,
+          progress_permille: 500,
+        },
+        stowage: {
+          cargo_kg: 10_000,
+          cargo_limit_kg: 100_000,
+          tank_kg: 40_000,
+          tank_limit_kg: 80_000,
+          stores_days: 30,
+          stores_limit_days: 120,
+          items: [{ good: "metals", label: "Metal Concentrate", qty: 10, unit: "t", mass_kg: 10_000 }],
+        },
+      },
+    });
+    app.tacsim.setOrbitalCruiseView(true);
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, {
+      props: { app, onCmd: (c: string) => sent.push(c) },
+    });
+    await tick();
+
+    const transitHud = screen.getByRole("status", { name: "orbital transit view" });
+    expect(transitHud.textContent).toContain("Ceres Freeport");
+    expect(transitHud.textContent).toContain("Stickney Yards");
+    expect(transitHud.textContent).toMatch(/Relay \+\d+m/);
+    // Bulletin bid 350cr * 10t = 3500cr (overrides fallback 280cr = 2800cr)
+    expect(transitHud.textContent).toContain("~3500cr");
+
+    const drawer = screen.getByLabelText("transit activity quick-drawer");
+    await fireEvent.click(drawer.querySelector("button.ta-btn.primary") as HTMLButtonElement);
+    expect(app.tacsim.activeModal).toBe("sim");
+    app.tacsim.closeModal();
+
+    // 3. Docked arrival handoff shows bulletin-backed payout + Cargo & Bids quick button
+    app.tacsim.setOrbitalCruiseView(false);
+    app.tacsim.ambient = { ...app.tacsim.ambient, docked: true, port: "stickney" };
+    app.tacsim.trade = { ...app.tacsim.trade, hullDocked: true, voyage: null };
+    app.tacsim.recentArrivalPort = "Stickney Yards";
+    await tick();
+
+    const arrival = screen.getByRole("status", { name: "voyage arrival handoff" });
+    expect(arrival.textContent).toContain("~3500cr");
+    await fireEvent.click(screen.getByRole("button", { name: "Cargo & Bids" }));
+    expect(app.tacsim.activeModal).toBe("inventory");
+    deck.unmount();
   });
 });

@@ -44,8 +44,10 @@
   } from "$lib/tacsim/space-fire";
   import {
     classifyFlipBurnPhase,
+    computeCorridorLightLagSeconds,
     computeFlipBurnCountdown,
     estimateDestinationCargoPayout,
+    formatLightLagText,
     formatRealTransitDuration,
     formatVoyageRealCountdown,
     summarizeShipSimCareer,
@@ -511,6 +513,21 @@
   const liveVoyageProgressPct = $derived(
     Math.min(100, Math.max(3, Math.round((activeVoyage?.progressPermille ?? 0) / 10))),
   );
+  const liveTransitLightLagText = $derived.by(() => {
+    if (!isUnderWay || !activeVoyage) return "";
+    const serverLagS = app.tacsim.trade.simulator?.relayDelayS ?? 0;
+    if (serverLagS > 0) return formatLightLagText(serverLagS);
+    const progress01 = Math.max(0, Math.min(1, (activeVoyage.progressPermille ?? 0) / 1000));
+    return formatLightLagText(
+      computeCorridorLightLagSeconds(activeVoyage.origin, activeVoyage.destination, progress01),
+    );
+  });
+  const transitSimSummary = $derived.by(() => {
+    if (!isUnderWay) return null;
+    const tournaments = app.tacsim.trade.simulator?.tournaments ?? [];
+    if (tournaments.length === 0) return null;
+    return summarizeShipSimCareer(tournaments);
+  });
   const primaryDestPort = $derived(
     questDest?.portId || app.tacsim.selectedDestination || "stickney",
   );
@@ -675,17 +692,17 @@
   });
   const bridgeCargoPayout = $derived(
     !isUnderWay && !recentArrivalPort && liveStowage
-      ? estimateDestinationCargoPayout(primaryDestPort, liveStowage)
+      ? estimateDestinationCargoPayout(primaryDestPort, liveStowage, app.tacsim.trade.marketBulletins)
       : null,
   );
   const arrivalCargoPayout = $derived(
     recentArrivalPort && liveStowage
-      ? estimateDestinationCargoPayout(recentArrivalPort, liveStowage)
+      ? estimateDestinationCargoPayout(recentArrivalPort, liveStowage, app.tacsim.trade.marketBulletins)
       : null,
   );
   const transitCargoPayout = $derived(
     isUnderWay && activeVoyage && liveStowage
-      ? estimateDestinationCargoPayout(activeVoyage.destination, liveStowage)
+      ? estimateDestinationCargoPayout(activeVoyage.destination, liveStowage, app.tacsim.trade.marketBulletins)
       : null,
   );
   const isBridgeHoldEmptyForCorridor = $derived(
@@ -1588,6 +1605,16 @@
               <button
                 type="button"
                 class="qbtn"
+                onclick={() => {
+                  app.tacsim.dismissRecentArrival();
+                  app.tacsim.openModal("inventory");
+                }}
+              >
+                Cargo &amp; Bids
+              </button>
+              <button
+                type="button"
+                class="qbtn"
                 onclick={() => app.tacsim.dismissRecentArrival()}
               >
                 Dismiss
@@ -1738,7 +1765,7 @@
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
               </div>
                 <span class="ot-route">
-                → <strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
+                {#if activeVoyage?.origin}<span class="ot-origin">{activeVoyage.origin}</span>{" "}→{" "}{:else}→{" "}{/if}<strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
                 {#if activeVoyage && activeVoyage.legs > 0}
                   <span class="ot-leg">Leg {activeVoyage.leg}/{activeVoyage.legs}</span>
                 {/if}
@@ -1747,6 +1774,9 @@
                 {/if}
                 {#if liveVoyageFlipCountdown}
                   <span class="ot-eta" data-flip-countdown>· {liveVoyageFlipCountdown.label}</span>
+                {/if}
+                {#if liveTransitLightLagText}
+                  <span class="ot-lag" aria-label="light-delay relay lag">· Relay {liveTransitLightLagText}</span>
                 {/if}
               </span>
               {#if transitCargoPayout || liveStowage}
@@ -1777,6 +1807,41 @@
                   aria-label="50% flip turnover midpoint"
                 ></span>
               </div>
+              <div class="transit-activity-drawer" aria-label="transit activity quick-drawer">
+                <button
+                  type="button"
+                  class="ta-btn primary"
+                  onclick={() => app.tacsim.openModal("sim")}
+                >
+                  {transitSimSummary?.recommendedActionLabel
+                    ? `Sim · ${transitSimSummary.recommendedActionLabel}`
+                    : "Onboard Sim Drills"}
+                </button>
+                <button
+                  type="button"
+                  class="ta-btn"
+                  onclick={() => app.tacsim.openModal("trade")}
+                >
+                  Dest Market Prep
+                </button>
+                <button
+                  type="button"
+                  class="ta-btn"
+                  onclick={() => app.tacsim.openModal("inventory")}
+                >
+                  Cargo Manifest
+                </button>
+                <button
+                  type="button"
+                  class="ta-btn"
+                  onclick={() => {
+                    app.tacsim.openModal("sailing");
+                    onCmd("+ship/orders");
+                  }}
+                >
+                  Ship Orders
+                </button>
+              </div>
             </div>
           </div>
         {:else if app.tacsim.isAboardShip && isUnderWay}
@@ -1790,9 +1855,34 @@
             </button>
             {#if activeVoyage}
               <span class="cabin-transit-pill" role="status" aria-label="cabin transit status">
-                {voyageFlipPhase.label} {liveVoyageProgressPct}% · → {activeVoyage.destination}{#if liveVoyageEtaText}{" "}· {liveVoyageEtaText}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
+                {voyageFlipPhase.label} {liveVoyageProgressPct}% · {#if activeVoyage.origin}{activeVoyage.origin}{" "}→{" "}{:else}→{" "}{/if}{activeVoyage.destination}{#if liveVoyageEtaText}{" "}· {liveVoyageEtaText}{/if}{#if liveTransitLightLagText}{" "}· Relay {liveTransitLightLagText}{/if}{#if transitCargoPayout}{" "}· Cargo ~{Math.floor(transitCargoPayout.estGrossMinor / 100)}cr{/if}
               </span>
             {/if}
+            <div class="transit-activity-drawer inline" aria-label="transit activity quick-drawer">
+              <button
+                type="button"
+                class="ta-btn primary"
+                onclick={() => app.tacsim.openModal("sim")}
+              >
+                {transitSimSummary?.recommendedDrillTitle
+                  ? `Sim: ${transitSimSummary.recommendedDrillTitle}`
+                  : "Onboard Sim"}
+              </button>
+              <button
+                type="button"
+                class="ta-btn"
+                onclick={() => app.tacsim.openModal("trade")}
+              >
+                Market Prep
+              </button>
+              <button
+                type="button"
+                class="ta-btn"
+                onclick={() => app.tacsim.openModal("inventory")}
+              >
+                Cargo Manifest
+              </button>
+            </div>
           </div>
         {:else if recentArrivalPort}
           <div class="arrival-handoff-strip floating" role="status" aria-label="voyage arrival handoff">
@@ -1818,6 +1908,16 @@
                 }}
               >
                 Step Ashore (+ship/leave)
+              </button>
+              <button
+                type="button"
+                class="qbtn"
+                onclick={() => {
+                  app.tacsim.dismissRecentArrival();
+                  app.tacsim.openModal("inventory");
+                }}
+              >
+                Cargo &amp; Bids
               </button>
               <button
                 type="button"
@@ -3080,5 +3180,46 @@
     border-color: rgb(52 211 153 / 85%);
     background: rgb(16 128 84 / 92%);
     color: #ecfdf5;
+  }
+
+  /* Wave L: In-Transit Living Bridge Relay Lag & Activity Quick-Drawer */
+  .ot-origin {
+    color: #93c5fd;
+    font-weight: 600;
+  }
+
+  .ot-lag {
+    color: #c4b5fd;
+    font-weight: 600;
+    font-size: 0.74rem;
+  }
+
+  .transit-activity-drawer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.32rem;
+    margin-top: 0.35rem;
+  }
+
+  .transit-activity-drawer.inline {
+    margin-top: 0;
+  }
+
+  .ta-btn {
+    border-radius: 4px;
+    padding: 0.18rem 0.52rem;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgb(56 189 248 / 50%);
+    background: rgb(12 30 52 / 90%);
+    color: #e0f2fe;
+  }
+
+  .ta-btn.primary {
+    border-color: rgb(251 191 36 / 72%);
+    background: rgb(92 58 10 / 88%);
+    color: #fef3c7;
   }
 </style>

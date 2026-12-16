@@ -1699,5 +1699,111 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveL_InTransitLivingBridgeRelayLag_ActivityButtons_AndArrivalManifestHandoff()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveLLivingBridgeTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSimHudController>();
+                hud.BuildHud();
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                var emitted = new List<string>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+
+                // 1. Light-delay relay lag calculation scales cleanly across corridor midpoint
+                int midLag = TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("ceres", "stickney", 0.5f);
+                Assert.Greater(midLag, 250);
+                StringAssert.Contains("m", TacSimTradeAndShipState.FormatLightLagText(midLag));
+                Assert.AreEqual("+42s lag", TacSimTradeAndShipState.FormatLightLagText(42));
+
+                // 2. Underway transit bar shows Origin -> Dest, Relay Lag, bulletin payout, and active Sim/Market buttons
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""ceres"",
+                    ""credits_minor"": 500000,
+                    ""market_bulletins"": {
+                        ""published_ic_day"": 26,
+                        ""age_ic_hours"": 1,
+                        ""cadence"": ""daily"",
+                        ""by_good"": {
+                            ""metals"": [
+                                { ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 35000, ""best_bid_text"": ""350.00cr"", ""bid_qty"": 100, ""is_current_port"": false }
+                            ]
+                        }
+                    },
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""hull_name"": ""Salt Moth"",
+                        ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"",
+                            ""origin"": ""Ceres Freeport"",
+                            ""destination"": ""Stickney Yards"",
+                            ""leg"": 1,
+                            ""legs"": 1,
+                            ""eta_ic_days"": ""3.2"",
+                            ""eta_real_seconds"": 5400,
+                            ""progress_permille"": 500
+                        },
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 4000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 40000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 30, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 10, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""total_volume_l"": 4000 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.RefreshContextualQuickActions("bridge", isSeatedAtHelm: true);
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 10f);
+
+                Assert.IsTrue(hud.IsHelmTransitActivityVisible);
+                StringAssert.Contains("Ceres Freeport", hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Stickney Yards", hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Relay +", hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("~3500cr", hud.HelmPrimarySummarySnapshot);
+
+                hud.TriggerHelmTransitSimForTests();
+                hud.TriggerHelmTransitMarketPrepForTests();
+                CollectionAssert.Contains(emitted, "ui:open_ship_sim");
+                CollectionAssert.Contains(emitted, "ui:open_exchange");
+
+                // 3. Arrival transition shows Cargo / Bids quick-button alongside Step Ashore
+                emitted.Clear();
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""venue"": ""stickney"",
+                    ""credits_minor"": 500000,
+                    ""ship"": {
+                        ""hull_id"": ""#99"",
+                        ""docked"": true,
+                        ""port"": ""stickney"",
+                        ""stowage"": {
+                            ""cargo_kg"": 10000, ""cargo_limit_kg"": 100000,
+                            ""cargo_l"": 4000, ""cargo_limit_l"": 120000,
+                            ""tank_kg"": 20000, ""tank_limit_kg"": 80000,
+                            ""stores_days"": 25, ""stores_limit_days"": 120,
+                            ""items"": [
+                                { ""good"": ""metals"", ""label"": ""Metal Concentrate"", ""qty"": 10, ""unit"": ""t"", ""unit_mass_kg"": 1000, ""total_mass_kg"": 10000, ""total_volume_l"": 4000 }
+                            ]
+                        }
+                    }
+                }"));
+                hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 20f);
+                Assert.IsTrue(hud.IsHelmArrivalHandoffVisible);
+                Assert.IsFalse(hud.IsHelmTransitActivityVisible);
+                hud.TriggerHelmArrivalManifestForTests();
+                CollectionAssert.Contains(emitted, "ui:open_ship_hold");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
