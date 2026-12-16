@@ -1929,4 +1929,625 @@ namespace TacSim.UI
         public string LicenseFeeText = string.Empty;
         public string LicenseDetail = string.Empty;
     }
+
+    // ── Wave K: Visual Sortie Roster & Launch Board (`+sortie`) + Pilot Medical & Condition Strip ──
+
+    public sealed class ParsedSortieDraft
+    {
+        public int DraftId;
+        public int Revision;
+        public int OrganizerId;
+        public string InspectCommand = string.Empty;
+        public string ActiveCommand = string.Empty;
+        public string DiscardCommand = string.Empty;
+        public string ActivateMiningCommand = string.Empty;
+        public string ActivateCombatCommand = string.Empty;
+        public string ActivateRecoveryCommand = string.Empty;
+    }
+
+    public sealed class ParsedSortieSlot
+    {
+        public int Slot;
+        public string UnitId = string.Empty;
+        public string ControllerKind = "unknown";
+        public string ControllerId = string.Empty;
+        public bool NeedsNpcSeat;
+        public string SeatCommand = string.Empty;
+        public string LaunchCommand = string.Empty;
+        public string RecoverCommand = string.Empty;
+        public string CancelLaunchCommand = string.Empty;
+        public bool? AboardOk;
+        public bool? DeployOk;
+        public bool? OperateOk;
+        public string UnitCondition = string.Empty;
+        public bool? UnitReady;
+        public string PersonnelStatus = string.Empty;
+        public bool? PersonnelOk;
+        public string FlightPhase = string.Empty;
+        public string HistoryRef = string.Empty;
+    }
+
+    public sealed class ParsedSortieBoard
+    {
+        public bool HasData;
+        public List<ParsedSortieDraft> Drafts { get; } = new List<ParsedSortieDraft>();
+        public string WorkPointText = string.Empty;
+        public int ActiveDraftId;
+        public int ActivationRev;
+        public int SourceDraftRev;
+        public string ActiveState = string.Empty;
+        public string DutyLabel = string.Empty;
+        public bool? ReservationsOk;
+        public string BerthSummary = string.Empty;
+        public bool? BerthReady;
+        public bool DepartureBlocked;
+        public List<ParsedSortieSlot> Slots { get; } = new List<ParsedSortieSlot>();
+        public string PreflightCommand = string.Empty;
+        public string LaunchAllCommand = string.Empty;
+        public string OperationCommand = string.Empty;
+        public string DeactivateCommand = string.Empty;
+        public string EndOperationCommand = string.Empty;
+    }
+
+    public sealed class ParsedPilotCondition
+    {
+        public bool HasStatus;
+        public string Severity = "fit";
+        public string BadgeLabel = "FIT";
+        public string LocationText = string.Empty;
+        public string TreatmentPort = string.Empty;
+        public bool InMedicalRoom;
+        public bool WaitingForBed;
+        public string TreatmentHoursText = string.Empty;
+        public bool NeedsPortForTreatment;
+        public string ExtractionPort = string.Empty;
+        public string ExtractionHoursText = string.Empty;
+        public bool CanRequestExtract;
+        public string SummaryText = string.Empty;
+    }
+
+    public static class TacSimSortieParsers
+    {
+        private static readonly Regex RxSortieDraft = new Regex(
+            @"^Draft\s+(\d+),\s*revision\s+(\d+),\s*organizer\s+#(\d+)\s+—\s+\+sortie/plan\s+(\d+):(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieWpNamed = new Regex(
+            @"^Work\s+point:\s+cell\s+(\d+),(\d+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieWpNone = new Regex(
+            @"^Work\s+point:\s+none\s+named\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieActiveHead = new Regex(
+            @"^(Prepared|Closed)\s+detachment\s+for\s+draft\s+(\d+),\s*activation\s+revision\s+(\d+)\s*\(source\s+draft\s+revision\s+(\d+),\s*duty\s+([^)]+)\)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortiePreflightHead = new Regex(
+            @"^Launch\s+preflight\s+for\s+draft\s+(\d+),\s*activation\s+revision\s+(\d+)\s*\(accepted\s+draft\s+revision\s+(\d+),\s*([^)]+)\)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieOpHead = new Regex(
+            @"^(Open|Ended)\s+operation\s+(\d+):(\d+):(\d+);\s*accepted\s+draft\s+revision\s+(\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieActiveSlot = new Regex(
+            @"^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+(player|NPC)\s+(#\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieSeatCmd = new Regex(
+            @"^Arrange\s+NPC\s+station:\s*\+sortie/seat\s+(\d+):(\d+)=(\d+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortiePreflightSlot = new Regex(
+            @"^Slot\s+(\d+):\s*unit\s+(#\d+);\s*operator\s+(#\d+)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieOpSlot = new Regex(
+            @"^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+last\s+confirmed\s+([^;]+);\s*history:\s*\+sortie/history\s+(#\d+:\d+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieOpSlotNone = new Regex(
+            @"^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+no\s+departure\s+recorded\s+for\s+this\s+operation\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieResOk = new Regex(
+            @"^Accepted\s+unit/person\s+reservations\s+intact:\s*(yes|no)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieBerthOk = new Regex(
+            @"^Carrier\s+surface\s+berth:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieBerthBad = new Regex(
+            @"^Carrier\s+surface\s+berth\s+unavailable:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieUnitAboard = new Regex(
+            @"^Unit\s+currently\s+aboard\s+selected\s+carrier:\s*(yes|no)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieDeployAuth = new Regex(
+            @"^Your\s+Deploy\s+authority:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieCrewAuth = new Regex(
+            @"^Operator\s+OperateCrew\s+authority:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieUnitCond = new Regex(
+            @"^Unit\s+condition:\s*([^;]+);\s*power\s+(yes|no);\s*control\s+(yes|no);\s*self\s+movement\s+(yes|no);\s*weapons\s+(yes|no)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortieNpcPers = new Regex(
+            @"^NPC\s+personnel:\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxSortiePlayerPers = new Regex(
+            @"^Player\s+currently\s+aboard\s+selected\s+carrier:\s*(yes|no);\s*accepted\s+physical\s+helm\s+station\s+present:\s*(yes|no)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewFitClear = new Regex(
+            @"^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewStatus = new Regex(
+            @"^Crew:\s*(fit|injured|incapacitated),\s*(.+?)\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewTreatBegun = new Regex(
+            @"^You\s+are\s+under\s+treatment\s+at\s+([^:]+):\s*(?:every\s+bed\s+in\s+its\s+medical\s+room\s+is\s+taken,\s*so\s+it\s+is\s+the\s+full\s+time,\s*)?fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewFitAgain = new Regex(
+            @"^Your\s+treatment\s+is\s+done:\s*you\s+are\s+fit\s+again\.?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewStranded = new Regex(
+            @"^#(\d+)\s+cannot\s+bring\s+you\s+home:\s*you\s+are\s+stranded\s+on\s+([^.]+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewIncap = new Regex(
+            @"^Your\s+([^\s]+)\s+is\s+gone\s+and\s+you\s+with\s+it,\s*for\s+now:\s*you\s+are\s+incapacitated\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewExtractTaken = new Regex(
+            @"^Extraction\s+requested\.\s+A\s+recovery\s+service\s+will\s+lift\s+you\s+to\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxCrewExtracted = new Regex(
+            @"^The\s+recovery\s+service\s+sets\s+you\s+down\s+at\s+([^.]+)\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxClauseExtract = new Regex(
+            @"(?:extraction\s+to|pickup\s+after\s+your\s+ejection,\s*to)\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex RxClauseTreat = new Regex(
+            @"under\s+treatment\s+at\s+([^,]+?)(?:'s\s+medical\s+room)?(?:,\s*waiting\s+for\s+a\s+bed)?,\s*fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static ParsedSortieBoard ParseSortieBoardLines(IReadOnlyList<string> rawLines)
+        {
+            var board = new ParsedSortieBoard();
+            if (rawLines == null || rawLines.Count == 0) return board;
+
+            var draftMap = new Dictionary<int, ParsedSortieDraft>();
+            var slotMap = new Dictionary<int, ParsedSortieSlot>();
+            int currentSlot = 0;
+
+            ParsedSortieSlot GetSlot(int num, string unitId)
+            {
+                if (!slotMap.TryGetValue(num, out var s))
+                {
+                    s = new ParsedSortieSlot { Slot = num, UnitId = unitId ?? string.Empty };
+                    slotMap[num] = s;
+                }
+                else if (!string.IsNullOrEmpty(unitId))
+                {
+                    s.UnitId = unitId;
+                }
+                return s;
+            }
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int k = 0; k < sublines.Length; k++)
+                {
+                    string line = sublines[k].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    var dm = RxSortieDraft.Match(line);
+                    if (dm.Success)
+                    {
+                        board.HasData = true;
+                        int.TryParse(dm.Groups[1].Value, out int dId);
+                        int.TryParse(dm.Groups[2].Value, out int rev);
+                        int.TryParse(dm.Groups[3].Value, out int orgId);
+                        draftMap[dId] = new ParsedSortieDraft
+                        {
+                            DraftId = dId,
+                            Revision = rev,
+                            OrganizerId = orgId,
+                            InspectCommand = $"+sortie/plan {orgId}:{dId}",
+                            ActiveCommand = $"+sortie/active {dId}",
+                            DiscardCommand = $"+sortie/discard {dId}:{rev}",
+                            ActivateMiningCommand = $"+sortie/activate {dId}:{rev}=mining",
+                            ActivateCombatCommand = $"+sortie/activate {dId}:{rev}=combat",
+                            ActivateRecoveryCommand = $"+sortie/activate {dId}:{rev}=recovery"
+                        };
+                        continue;
+                    }
+
+                    var wpm = RxSortieWpNamed.Match(line);
+                    if (wpm.Success)
+                    {
+                        board.HasData = true;
+                        board.WorkPointText = $"Cell {wpm.Groups[1].Value},{wpm.Groups[2].Value}";
+                        continue;
+                    }
+                    if (RxSortieWpNone.IsMatch(line))
+                    {
+                        board.HasData = true;
+                        board.WorkPointText = "Default (6 cells off ramp)";
+                        continue;
+                    }
+
+                    var ah = RxSortieActiveHead.Match(line);
+                    if (ah.Success)
+                    {
+                        board.HasData = true;
+                        board.ActiveState = ah.Groups[1].Value.Equals("Prepared", StringComparison.OrdinalIgnoreCase) ? "prepared" : "closed";
+                        int.TryParse(ah.Groups[2].Value, out board.ActiveDraftId);
+                        int.TryParse(ah.Groups[3].Value, out board.ActivationRev);
+                        int.TryParse(ah.Groups[4].Value, out board.SourceDraftRev);
+                        board.DutyLabel = ah.Groups[5].Value.Trim();
+                        currentSlot = 0;
+                        continue;
+                    }
+
+                    var ph = RxSortiePreflightHead.Match(line);
+                    if (ph.Success)
+                    {
+                        board.HasData = true;
+                        if (string.IsNullOrEmpty(board.ActiveState)) board.ActiveState = "prepared";
+                        int.TryParse(ph.Groups[1].Value, out board.ActiveDraftId);
+                        int.TryParse(ph.Groups[2].Value, out board.ActivationRev);
+                        int.TryParse(ph.Groups[3].Value, out board.SourceDraftRev);
+                        board.DutyLabel = ph.Groups[4].Value.Trim();
+                        currentSlot = 0;
+                        continue;
+                    }
+
+                    var oh = RxSortieOpHead.Match(line);
+                    if (oh.Success)
+                    {
+                        board.HasData = true;
+                        board.ActiveState = oh.Groups[1].Value.Equals("Open", StringComparison.OrdinalIgnoreCase) ? "open_op" : "ended_op";
+                        int.TryParse(oh.Groups[3].Value, out board.ActiveDraftId);
+                        int.TryParse(oh.Groups[4].Value, out board.ActivationRev);
+                        int.TryParse(oh.Groups[5].Value, out board.SourceDraftRev);
+                        currentSlot = 0;
+                        continue;
+                    }
+
+                    var resM = RxSortieResOk.Match(line);
+                    if (resM.Success)
+                    {
+                        board.HasData = true;
+                        board.ReservationsOk = resM.Groups[1].Value.Equals("yes", StringComparison.OrdinalIgnoreCase);
+                        continue;
+                    }
+
+                    var bOk = RxSortieBerthOk.Match(line);
+                    if (bOk.Success)
+                    {
+                        board.HasData = true;
+                        board.BerthReady = true;
+                        board.BerthSummary = bOk.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    var bBad = RxSortieBerthBad.Match(line);
+                    if (bBad.Success)
+                    {
+                        board.HasData = true;
+                        board.BerthReady = false;
+                        board.BerthSummary = bBad.Groups[1].Value.Trim();
+                        continue;
+                    }
+
+                    if (line.StartsWith("Carrier departure clearance is filed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        board.HasData = true;
+                        board.DepartureBlocked = true;
+                        continue;
+                    }
+
+                    var asM = RxSortieActiveSlot.Match(line);
+                    if (asM.Success)
+                    {
+                        board.HasData = true;
+                        int.TryParse(asM.Groups[1].Value, out int sNum);
+                        var s = GetSlot(sNum, asM.Groups[2].Value);
+                        s.ControllerKind = asM.Groups[3].Value.Equals("NPC", StringComparison.OrdinalIgnoreCase) ? "npc" : "player";
+                        s.ControllerId = asM.Groups[4].Value;
+                        currentSlot = sNum;
+                        continue;
+                    }
+
+                    var seatM = RxSortieSeatCmd.Match(line);
+                    if (seatM.Success)
+                    {
+                        board.HasData = true;
+                        int.TryParse(seatM.Groups[3].Value, out int sNum);
+                        var s = GetSlot(sNum, string.Empty);
+                        s.NeedsNpcSeat = true;
+                        s.SeatCommand = $"+sortie/seat {seatM.Groups[1].Value}:{seatM.Groups[2].Value}={sNum}";
+                        continue;
+                    }
+
+                    var psM = RxSortiePreflightSlot.Match(line);
+                    if (psM.Success)
+                    {
+                        board.HasData = true;
+                        int.TryParse(psM.Groups[1].Value, out int sNum);
+                        var s = GetSlot(sNum, psM.Groups[2].Value);
+                        if (string.IsNullOrEmpty(s.ControllerId)) s.ControllerId = psM.Groups[3].Value;
+                        currentSlot = sNum;
+                        continue;
+                    }
+
+                    var opSM = RxSortieOpSlot.Match(line);
+                    if (opSM.Success)
+                    {
+                        board.HasData = true;
+                        int.TryParse(opSM.Groups[1].Value, out int sNum);
+                        var s = GetSlot(sNum, opSM.Groups[2].Value);
+                        s.FlightPhase = opSM.Groups[3].Value.Trim();
+                        s.HistoryRef = opSM.Groups[4].Value.Trim();
+                        currentSlot = sNum;
+                        continue;
+                    }
+
+                    var opNone = RxSortieOpSlotNone.Match(line);
+                    if (opNone.Success)
+                    {
+                        board.HasData = true;
+                        int.TryParse(opNone.Groups[1].Value, out int sNum);
+                        var s = GetSlot(sNum, opNone.Groups[2].Value);
+                        s.FlightPhase = "unlaunched";
+                        currentSlot = sNum;
+                        continue;
+                    }
+
+                    if (currentSlot > 0 && slotMap.TryGetValue(currentSlot, out var cur))
+                    {
+                        var ua = RxSortieUnitAboard.Match(line);
+                        if (ua.Success) { cur.AboardOk = ua.Groups[1].Value.Equals("yes", StringComparison.OrdinalIgnoreCase); continue; }
+                        var da = RxSortieDeployAuth.Match(line);
+                        if (da.Success) { cur.DeployOk = da.Groups[1].Value.IndexOf("allowed", StringComparison.OrdinalIgnoreCase) >= 0; continue; }
+                        var ca = RxSortieCrewAuth.Match(line);
+                        if (ca.Success) { cur.OperateOk = ca.Groups[1].Value.IndexOf("allowed", StringComparison.OrdinalIgnoreCase) >= 0; continue; }
+                        var uc = RxSortieUnitCond.Match(line);
+                        if (uc.Success)
+                        {
+                            cur.UnitCondition = uc.Groups[1].Value.Trim();
+                            cur.UnitReady =
+                                uc.Groups[2].Value.Equals("yes", StringComparison.OrdinalIgnoreCase) &&
+                                uc.Groups[3].Value.Equals("yes", StringComparison.OrdinalIgnoreCase) &&
+                                uc.Groups[4].Value.Equals("yes", StringComparison.OrdinalIgnoreCase);
+                            continue;
+                        }
+                        var np = RxSortieNpcPers.Match(line);
+                        if (np.Success)
+                        {
+                            cur.ControllerKind = "npc";
+                            cur.PersonnelStatus = np.Groups[1].Value.Trim();
+                            cur.PersonnelOk = cur.PersonnelStatus.IndexOf("aboard now", StringComparison.OrdinalIgnoreCase) >= 0;
+                            continue;
+                        }
+                        var pp = RxSortiePlayerPers.Match(line);
+                        if (pp.Success)
+                        {
+                            cur.ControllerKind = "player";
+                            bool aboard = pp.Groups[1].Value.Equals("yes", StringComparison.OrdinalIgnoreCase);
+                            bool helm = pp.Groups[2].Value.Equals("yes", StringComparison.OrdinalIgnoreCase);
+                            cur.PersonnelOk = aboard && helm;
+                            cur.PersonnelStatus = aboard ? (helm ? "Aboard · helm ready" : "Aboard · helm missing") : "Not aboard carrier";
+                        }
+                    }
+                }
+            }
+
+            foreach (var d in draftMap.Values) board.Drafts.Add(d);
+            board.Drafts.Sort((a, b) => a.DraftId.CompareTo(b.DraftId));
+
+            if (board.ActiveDraftId > 0 && board.ActivationRev > 0)
+            {
+                string fence = $"{board.ActiveDraftId}:{board.ActivationRev}";
+                board.PreflightCommand = $"+sortie/preflight {fence}";
+                board.LaunchAllCommand = $"+sortie/launch {fence}=all";
+                board.OperationCommand = $"+sortie/operation {fence}";
+                board.DeactivateCommand = $"+sortie/deactivate {fence}";
+                board.EndOperationCommand = $"+sortie/end {fence}";
+                foreach (var s in slotMap.Values)
+                {
+                    if (s.ControllerKind == "npc" && string.IsNullOrEmpty(s.SeatCommand))
+                        s.SeatCommand = $"+sortie/seat {fence}={s.Slot}";
+                    s.LaunchCommand = $"+sortie/launch {fence}={s.Slot}";
+                    s.RecoverCommand = $"+sortie/recover {fence}={s.Slot}";
+                    s.CancelLaunchCommand = $"+sortie/cancel-launch {fence}={s.Slot}";
+                }
+            }
+            foreach (var s in slotMap.Values) board.Slots.Add(s);
+            board.Slots.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+            return board;
+        }
+
+        public static ParsedPilotCondition ParsePilotConditionLines(IReadOnlyList<string> rawLines)
+        {
+            var res = new ParsedPilotCondition();
+            if (rawLines == null || rawLines.Count == 0) return res;
+
+            for (int i = 0; i < rawLines.Count; i++)
+            {
+                string rawBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
+                if (string.IsNullOrWhiteSpace(rawBlock)) continue;
+                string[] sublines = rawBlock.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int k = 0; k < sublines.Length; k++)
+                {
+                    string line = sublines[k].Trim();
+                    if (string.IsNullOrEmpty(line)) continue;
+
+                    if (RxCrewFitClear.IsMatch(line) || RxCrewFitAgain.IsMatch(line))
+                    {
+                        res.HasStatus = true;
+                        res.Severity = "fit";
+                        res.BadgeLabel = "FIT";
+                        res.LocationText = "Cleared for duty";
+                        res.TreatmentPort = string.Empty;
+                        res.TreatmentHoursText = string.Empty;
+                        res.NeedsPortForTreatment = false;
+                        res.ExtractionPort = string.Empty;
+                        res.ExtractionHoursText = string.Empty;
+                        res.CanRequestExtract = false;
+                        res.SummaryText = line;
+                        continue;
+                    }
+
+                    var sm = RxCrewStatus.Match(line);
+                    if (sm.Success)
+                    {
+                        res.HasStatus = true;
+                        string condWord = sm.Groups[1].Value.ToLowerInvariant();
+                        string[] clauses = sm.Groups[2].Value.Split(';');
+                        string loc = clauses.Length > 0 ? clauses[0].Trim() : string.Empty;
+                        res.LocationText = loc;
+                        res.SummaryText = line;
+
+                        bool isStranded = loc.StartsWith("stranded on", StringComparison.OrdinalIgnoreCase);
+                        bool isCaptured = loc.StartsWith("held aboard", StringComparison.OrdinalIgnoreCase);
+                        bool isProcessing = loc.StartsWith("in processing", StringComparison.OrdinalIgnoreCase);
+
+                        if (isCaptured) { res.Severity = "captured"; res.BadgeLabel = "HELD CAPTIVE"; }
+                        else if (isProcessing) { res.Severity = "processing"; res.BadgeLabel = "PROCESSING"; }
+                        else if (condWord == "incapacitated") { res.Severity = "incapacitated"; res.BadgeLabel = "INCAPACITATED"; }
+                        else if (isStranded) { res.Severity = "stranded"; res.BadgeLabel = "STRANDED"; }
+                        else if (condWord == "injured") { res.Severity = "injured"; res.BadgeLabel = "INJURED"; }
+                        else { res.Severity = "fit"; res.BadgeLabel = "FIT"; }
+
+                        res.TreatmentPort = string.Empty;
+                        res.InMedicalRoom = false;
+                        res.WaitingForBed = false;
+                        res.TreatmentHoursText = string.Empty;
+                        res.NeedsPortForTreatment = false;
+                        res.ExtractionPort = string.Empty;
+                        res.ExtractionHoursText = string.Empty;
+
+                        for (int c = 1; c < clauses.Length; c++)
+                        {
+                            string cl = clauses[c].Trim();
+                            var extM = RxClauseExtract.Match(cl);
+                            if (extM.Success)
+                            {
+                                res.ExtractionPort = extM.Groups[1].Value.Trim();
+                                res.ExtractionHoursText = $"{extM.Groups[2].Value.Trim()} IC h";
+                                continue;
+                            }
+                            var trM = RxClauseTreat.Match(cl);
+                            if (trM.Success)
+                            {
+                                res.TreatmentPort = trM.Groups[1].Value.Trim();
+                                res.InMedicalRoom = cl.IndexOf("'s medical room", StringComparison.OrdinalIgnoreCase) >= 0;
+                                res.WaitingForBed = cl.IndexOf("waiting for a bed", StringComparison.OrdinalIgnoreCase) >= 0;
+                                res.TreatmentHoursText = $"{trM.Groups[2].Value.Trim()} IC h";
+                                continue;
+                            }
+                            if (cl.IndexOf("treatment begins at the next port", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                res.NeedsPortForTreatment = true;
+                            }
+                        }
+                        res.CanRequestExtract = (isStranded || condWord == "incapacitated") && !isCaptured && string.IsNullOrEmpty(res.ExtractionPort);
+                        continue;
+                    }
+
+                    var tb = RxCrewTreatBegun.Match(line);
+                    if (tb.Success)
+                    {
+                        res.HasStatus = true;
+                        res.Severity = "injured";
+                        res.BadgeLabel = "IN TREATMENT";
+                        string rawPort = tb.Groups[1].Value.Trim();
+                        res.InMedicalRoom = rawPort.IndexOf("'s medical room", StringComparison.OrdinalIgnoreCase) >= 0;
+                        res.WaitingForBed = line.IndexOf("every bed in its medical room is taken", StringComparison.OrdinalIgnoreCase) >= 0;
+                        res.TreatmentPort = rawPort.Replace("'s medical room", string.Empty).Trim();
+                        res.TreatmentHoursText = $"{tb.Groups[2].Value.Trim()} IC h";
+                        res.LocationText = $"At {res.TreatmentPort}";
+                        res.NeedsPortForTreatment = false;
+                        res.CanRequestExtract = false;
+                        res.SummaryText = line;
+                        continue;
+                    }
+
+                    var st = RxCrewStranded.Match(line);
+                    if (st.Success)
+                    {
+                        res.HasStatus = true;
+                        res.Severity = "stranded";
+                        res.BadgeLabel = "STRANDED";
+                        res.LocationText = $"Stranded on {st.Groups[2].Value.Trim()} in #{st.Groups[1].Value}";
+                        res.CanRequestExtract = true;
+                        res.SummaryText = line;
+                        continue;
+                    }
+
+                    var inc = RxCrewIncap.Match(line);
+                    if (inc.Success)
+                    {
+                        res.HasStatus = true;
+                        res.Severity = "incapacitated";
+                        res.BadgeLabel = "INCAPACITATED";
+                        res.LocationText = $"Control section ({inc.Groups[1].Value}) destroyed";
+                        res.CanRequestExtract = true;
+                        res.SummaryText = line;
+                        continue;
+                    }
+
+                    var ext = RxCrewExtractTaken.Match(line);
+                    if (ext.Success)
+                    {
+                        res.HasStatus = true;
+                        res.Severity = "stranded";
+                        res.BadgeLabel = "EXTRACTING";
+                        res.ExtractionPort = ext.Groups[1].Value.Trim();
+                        res.ExtractionHoursText = $"{ext.Groups[2].Value.Trim()} IC h";
+                        res.CanRequestExtract = false;
+                        res.SummaryText = line;
+                        continue;
+                    }
+
+                    var ed = RxCrewExtracted.Match(line);
+                    if (ed.Success)
+                    {
+                        res.HasStatus = true;
+                        res.Severity = "fit";
+                        res.BadgeLabel = "EXTRACTED";
+                        res.LocationText = $"At {ed.Groups[1].Value.Trim()}";
+                        res.ExtractionPort = string.Empty;
+                        res.ExtractionHoursText = string.Empty;
+                        res.CanRequestExtract = false;
+                        res.SummaryText = line;
+                    }
+                }
+            }
+
+            return res;
+        }
+    }
 }

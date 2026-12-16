@@ -24,7 +24,9 @@ import {
   foldJobBoardLines,
   foldMarketHistoryLine,
   foldPersonalMarketLines,
+  foldPilotConditionLines,
   foldSailingOrderLines,
+  foldSortieBoardLines,
   isValidHullDbref,
 } from "../tacsim/economy";
 import {
@@ -174,6 +176,10 @@ export class TacsimPortStore {
   coreDeskLines = $state<string[]>([]);
   /** Wave J: Latest `+credit` & `+license` lines for Account Standing badges. */
   accountStandingLines = $state<string[]>([]);
+  /** Wave K: Latest `+sortie/*` lines for Visual Sortie Roster & Launch Board. */
+  sortieBoardLines = $state<string[]>([]);
+  /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
+  pilotConditionLines = $state<string[]>([]);
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -378,6 +384,8 @@ export class TacsimPortStore {
     this.bayReportLines = [];
     this.coreDeskLines = [];
     this.accountStandingLines = [];
+    this.sortieBoardLines = [];
+    this.pilotConditionLines = [];
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -595,6 +603,10 @@ export class TacsimPortStore {
     if (coreDesk !== null) this.coreDeskLines = coreDesk;
     const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
     if (acctStanding !== null) this.accountStandingLines = acctStanding;
+    const sortieBoard = foldSortieBoardLines(this.sortieBoardLines, line);
+    if (sortieBoard !== null) this.sortieBoardLines = sortieBoard;
+    const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
+    if (pilotCond !== null) this.pilotConditionLines = pilotCond;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,

@@ -70,8 +70,10 @@ namespace TacSim.UI
         private Button _coopReleaseBtn;
         private ParsedCoopStatement _lastCoopStatement;
         private ParsedAccountStanding _lastAccountStanding;
+        private ParsedPilotCondition _lastPilotCondition;
         private Button _licenseActionBtn;
         private Text _licenseActionBtnLabel;
+        private Button _extractActionBtn;
         private Text _shipOrdersText;
 
         // Space Fit tab
@@ -119,6 +121,19 @@ namespace TacSim.UI
         public bool CoopCanBuyout => _lastCoopStatement != null && _lastCoopStatement.CanBuyout;
         public int CoopProgressPct => _lastCoopStatement != null ? _lastCoopStatement.ProgressPct : 0;
         public ParsedAccountStanding LastAccountStanding => _lastAccountStanding;
+        public ParsedPilotCondition LastPilotCondition => _lastPilotCondition;
+        public bool TriggerConditionCheckForTests()
+        {
+            OnCommandRequested?.Invoke("+sortie/condition");
+            return true;
+        }
+        public bool TriggerExtractForTests()
+        {
+            if (_lastPilotCondition == null || !_lastPilotCondition.CanRequestExtract)
+                return false;
+            OnCommandRequested?.Invoke("+sortie/extract");
+            return true;
+        }
         public bool TriggerCheckLicenseForTests()
         {
             OnCommandRequested?.Invoke("+license");
@@ -246,6 +261,9 @@ namespace TacSim.UI
             CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
             _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () => OnCommandRequested?.Invoke("+license/buy go"));
             _licenseActionBtnLabel = _licenseActionBtn.GetComponentInChildren<Text>();
+            CreateButton(actRow.transform, "CONDITION", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+sortie/condition"));
+            _extractActionBtn = CreateButton(actRow.transform, "EXTRACT", new Color(0.54f, 0.18f, 0.18f), () => OnCommandRequested?.Invoke("+sortie/extract"));
+            _extractActionBtn.interactable = false;
             CreateButton(actRow.transform, "CO-OP LEDGER", new Color(0.18f, 0.38f, 0.54f), () => OnCommandRequested?.Invoke("+coop/statement"));
             CreateButton(actRow.transform, "PORT EXCHANGE", new Color(0.20f, 0.46f, 0.52f), () =>
             {
@@ -719,6 +737,30 @@ namespace TacSim.UI
                         : "BUY LICENSE";
                 }
             }
+            var cond = _trade != null
+                ? TacSimSortieParsers.ParsePilotConditionLines(_trade.PilotConditionLines)
+                : new ParsedPilotCondition();
+            _lastPilotCondition = cond;
+            if (cond.HasStatus)
+            {
+                string condHex = cond.Severity == "fit" ? "#55EE99"
+                    : (cond.Severity == "injured" || cond.Severity == "processing") ? "#FFDD66"
+                    : "#FF7766";
+                string extra = !string.IsNullOrEmpty(cond.TreatmentPort)
+                    ? $" · Treatment at {cond.TreatmentPort}{(cond.InMedicalRoom ? "'s medical room" : string.Empty)} ({cond.TreatmentHoursText})"
+                    : (cond.NeedsPortForTreatment ? " · Stand at an IC port medical room to treat" : string.Empty);
+                string extExtra = !string.IsNullOrEmpty(cond.ExtractionPort)
+                    ? $" · Extraction to {cond.ExtractionPort} ({cond.ExtractionHoursText})"
+                    : string.Empty;
+                sb.AppendFormat("<color={0}><b>MEDICAL / CONDITION:</b></color> <b>[{1}]</b> {2}{3}{4}\n",
+                    condHex,
+                    MushProtocol.EscapeUnityRichText(cond.BadgeLabel),
+                    MushProtocol.EscapeUnityRichText(cond.LocationText),
+                    MushProtocol.EscapeUnityRichText(extra),
+                    MushProtocol.EscapeUnityRichText(extExtra));
+            }
+            if (_extractActionBtn != null)
+                _extractActionBtn.interactable = cond.CanRequestExtract;
             string vitalsCompact = LiveVitals.FormatRichSummary(compact: true);
             if (!string.IsNullOrEmpty(vitalsCompact))
                 sb.Append(vitalsCompact).Append('\n');

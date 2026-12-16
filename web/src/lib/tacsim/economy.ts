@@ -2779,3 +2779,669 @@ export function parseAccountStandingLines(lines: readonly string[]): ParsedAccou
 
   return { credit, license };
 }
+
+// ── Wave K: Visual Sortie Roster & Launch Board (`+sortie`) + Pilot Medical & Condition Strip ──
+
+export type SortieDuty = "mining" | "combat" | "recovery";
+
+export interface ParsedSortieDraft {
+  draftId: number;
+  revision: number;
+  organizerId: number;
+  inspectCommand: string;
+  activeCommand: string;
+  discardCommand: string;
+  activateMiningCommand: string;
+  activateCombatCommand: string;
+  activateRecoveryCommand: string;
+}
+
+export interface ParsedSortieSlot {
+  slot: number;
+  unitId: string;
+  controllerKind: "player" | "npc" | "unknown";
+  controllerId: string;
+  needsNpcSeat: boolean;
+  seatCommand: string | null;
+  launchCommand: string | null;
+  recoverCommand: string | null;
+  cancelLaunchCommand: string | null;
+  aboardOk: boolean | null;
+  deployOk: boolean | null;
+  operateOk: boolean | null;
+  unitCondition: string | null;
+  unitReady: boolean | null;
+  personnelStatus: string | null;
+  personnelOk: boolean | null;
+  flightPhase: string | null;
+  historyRef: string | null;
+}
+
+export interface ParsedSortieBoard {
+  hasData: boolean;
+  drafts: ParsedSortieDraft[];
+  workPointText: string | null;
+  activeDraftId: number | null;
+  activationRev: number | null;
+  sourceDraftRev: number | null;
+  activeState: "prepared" | "closed" | "open_op" | "ended_op" | null;
+  dutyLabel: string | null;
+  reservationsOk: boolean | null;
+  berthSummary: string | null;
+  berthReady: boolean | null;
+  departureBlocked: boolean;
+  slots: ParsedSortieSlot[];
+  preflightCommand: string | null;
+  launchAllCommand: string | null;
+  operationCommand: string | null;
+  deactivateCommand: string | null;
+  endOperationCommand: string | null;
+}
+
+const SORTIE_DRAFT_RE =
+  /^Draft\s+(\d+),\s*revision\s+(\d+),\s*organizer\s+#(\d+)\s+—\s+\+sortie\/plan\s+(\d+):(\d+)$/i;
+const SORTIE_WP_NAMED_RE = /^Work\s+point:\s+cell\s+(\d+),(\d+)\./i;
+const SORTIE_WP_NONE_RE = /^Work\s+point:\s+none\s+named\./i;
+const SORTIE_ACTIVE_HEAD_RE =
+  /^(Prepared|Closed)\s+detachment\s+for\s+draft\s+(\d+),\s*activation\s+revision\s+(\d+)\s*\(source\s+draft\s+revision\s+(\d+),\s*duty\s+([^)]+)\)\.?$/i;
+const SORTIE_PREFLIGHT_HEAD_RE =
+  /^Launch\s+preflight\s+for\s+draft\s+(\d+),\s*activation\s+revision\s+(\d+)\s*\(accepted\s+draft\s+revision\s+(\d+),\s*([^)]+)\)\.?$/i;
+const SORTIE_OP_HEAD_RE =
+  /^(Open|Ended)\s+operation\s+(\d+):(\d+):(\d+);\s*accepted\s+draft\s+revision\s+(\d+)\.?$/i;
+const SORTIE_ACTIVE_SLOT_RE = /^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+(player|NPC)\s+(#\d+)\.?$/i;
+const SORTIE_SEAT_CMD_RE = /^Arrange\s+NPC\s+station:\s*\+sortie\/seat\s+(\d+):(\d+)=(\d+)$/i;
+const SORTIE_PREFLIGHT_SLOT_RE = /^Slot\s+(\d+):\s*unit\s+(#\d+);\s*operator\s+(#\d+)\.?$/i;
+const SORTIE_OP_SLOT_RE =
+  /^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+last\s+confirmed\s+([^;]+);\s*history:\s*\+sortie\/history\s+(#\d+:\d+)/i;
+const SORTIE_OP_SLOT_NONE_RE =
+  /^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+no\s+departure\s+recorded\s+for\s+this\s+operation\.?$/i;
+const SORTIE_RES_OK_RE = /^Accepted\s+unit\/person\s+reservations\s+intact:\s*(yes|no)\.?$/i;
+const SORTIE_BERTH_OK_RE = /^Carrier\s+surface\s+berth:\s*(.+?)\.?$/i;
+const SORTIE_BERTH_BAD_RE = /^Carrier\s+surface\s+berth\s+unavailable:\s*(.+?)\.?$/i;
+const SORTIE_DEP_BLOCKED_RE = /^Carrier\s+departure\s+clearance\s+is\s+filed/i;
+const SORTIE_UNIT_ABOARD_RE = /^Unit\s+currently\s+aboard\s+selected\s+carrier:\s*(yes|no)\.?$/i;
+const SORTIE_DEPLOY_AUTH_RE = /^Your\s+Deploy\s+authority:\s*(.+?)\.?$/i;
+const SORTIE_CREW_AUTH_RE = /^Operator\s+OperateCrew\s+authority:\s*(.+?)\.?$/i;
+const SORTIE_UNIT_COND_RE =
+  /^Unit\s+condition:\s*([^;]+);\s*power\s+(yes|no);\s*control\s+(yes|no);\s*self\s+movement\s+(yes|no);\s*weapons\s+(yes|no)\.?$/i;
+const SORTIE_NPC_PERS_RE = /^NPC\s+personnel:\s*(.+?)\.?$/i;
+const SORTIE_PLAYER_PERS_RE =
+  /^Player\s+currently\s+aboard\s+selected\s+carrier:\s*(yes|no);\s*accepted\s+physical\s+helm\s+station\s+present:\s*(yes|no)\.?$/i;
+
+/**
+ * Wave K: Rolling accumulator for `+sortie/plans`, `+sortie/active`, `+sortie/preflight`, and `+sortie/operation`.
+ */
+export function foldSortieBoardLines(
+  current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (sublines.length === 0) return null;
+
+  const isResetHeader = sublines.some(
+    (l) =>
+      SORTIE_ACTIVE_HEAD_RE.test(l) ||
+      SORTIE_PREFLIGHT_HEAD_RE.test(l) ||
+      SORTIE_OP_HEAD_RE.test(l),
+  );
+  if (isResetHeader) {
+    // Preserve draft summary rows while refreshing the active/preflight/operation snapshot.
+    const keptDrafts = current.filter((line) =>
+      line.split(/\r?\n/).some((s) => SORTIE_DRAFT_RE.test(s.trim())),
+    );
+    return [...keptDrafts, trimmed];
+  }
+
+  const relevant = sublines.some(
+    (l) =>
+      SORTIE_DRAFT_RE.test(l) ||
+      SORTIE_WP_NAMED_RE.test(l) ||
+      SORTIE_WP_NONE_RE.test(l) ||
+      SORTIE_ACTIVE_SLOT_RE.test(l) ||
+      SORTIE_SEAT_CMD_RE.test(l) ||
+      SORTIE_PREFLIGHT_SLOT_RE.test(l) ||
+      SORTIE_OP_SLOT_RE.test(l) ||
+      SORTIE_OP_SLOT_NONE_RE.test(l) ||
+      SORTIE_RES_OK_RE.test(l) ||
+      SORTIE_BERTH_OK_RE.test(l) ||
+      SORTIE_BERTH_BAD_RE.test(l) ||
+      SORTIE_DEP_BLOCKED_RE.test(l) ||
+      SORTIE_UNIT_ABOARD_RE.test(l) ||
+      SORTIE_DEPLOY_AUTH_RE.test(l) ||
+      SORTIE_CREW_AUTH_RE.test(l) ||
+      SORTIE_UNIT_COND_RE.test(l) ||
+      SORTIE_NPC_PERS_RE.test(l) ||
+      SORTIE_PLAYER_PERS_RE.test(l) ||
+      /^No\s+accepted\s+roster\s+for\s+that\s+draft\.?$/i.test(l),
+  );
+  if (!relevant) return null;
+
+  const next = [...current, trimmed];
+  if (next.length > 96) next.splice(0, next.length - 96);
+  return next;
+}
+
+/**
+ * Wave K: Parses verbatim `+sortie/*` server lines into a visual Sortie Roster & Launch Board model.
+ */
+export function parseSortieBoardLines(lines: readonly string[]): ParsedSortieBoard {
+  const board: ParsedSortieBoard = {
+    hasData: false,
+    drafts: [],
+    workPointText: null,
+    activeDraftId: null,
+    activationRev: null,
+    sourceDraftRev: null,
+    activeState: null,
+    dutyLabel: null,
+    reservationsOk: null,
+    berthSummary: null,
+    berthReady: null,
+    departureBlocked: false,
+    slots: [],
+    preflightCommand: null,
+    launchAllCommand: null,
+    operationCommand: null,
+    deactivateCommand: null,
+    endOperationCommand: null,
+  };
+
+  const draftMap = new Map<number, ParsedSortieDraft>();
+  const slotMap = new Map<number, ParsedSortieSlot>();
+  let currentSlotNum: number | null = null;
+
+  const getOrCreateSlot = (slotNum: number, unitId: string): ParsedSortieSlot => {
+    let slot = slotMap.get(slotNum);
+    if (!slot) {
+      slot = {
+        slot: slotNum,
+        unitId,
+        controllerKind: "unknown",
+        controllerId: "",
+        needsNpcSeat: false,
+        seatCommand: null,
+        launchCommand: null,
+        recoverCommand: null,
+        cancelLaunchCommand: null,
+        aboardOk: null,
+        deployOk: null,
+        operateOk: null,
+        unitCondition: null,
+        unitReady: null,
+        personnelStatus: null,
+        personnelOk: null,
+        flightPhase: null,
+        historyRef: null,
+      };
+      slotMap.set(slotNum, slot);
+    } else if (unitId) {
+      slot.unitId = unitId;
+    }
+    return slot;
+  };
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      const dm = SORTIE_DRAFT_RE.exec(line);
+      if (dm && dm[1] && dm[2] && dm[3]) {
+        board.hasData = true;
+        const draftId = Number.parseInt(dm[1], 10) || 0;
+        const revision = Number.parseInt(dm[2], 10) || 0;
+        const organizerId = Number.parseInt(dm[3], 10) || 0;
+        draftMap.set(draftId, {
+          draftId,
+          revision,
+          organizerId,
+          inspectCommand: `+sortie/plan ${organizerId}:${draftId}`,
+          activeCommand: `+sortie/active ${draftId}`,
+          discardCommand: `+sortie/discard ${draftId}:${revision}`,
+          activateMiningCommand: `+sortie/activate ${draftId}:${revision}=mining`,
+          activateCombatCommand: `+sortie/activate ${draftId}:${revision}=combat`,
+          activateRecoveryCommand: `+sortie/activate ${draftId}:${revision}=recovery`,
+        });
+        continue;
+      }
+
+      const wpm = SORTIE_WP_NAMED_RE.exec(line);
+      if (wpm && wpm[1] && wpm[2]) {
+        board.hasData = true;
+        board.workPointText = `Cell ${wpm[1]},${wpm[2]}`;
+        continue;
+      }
+      if (SORTIE_WP_NONE_RE.test(line)) {
+        board.hasData = true;
+        board.workPointText = "Default (6 cells off ramp)";
+        continue;
+      }
+
+      const ah = SORTIE_ACTIVE_HEAD_RE.exec(line);
+      if (ah && ah[1] && ah[2] && ah[3] && ah[4] && ah[5]) {
+        board.hasData = true;
+        board.activeState = ah[1].toLowerCase() === "prepared" ? "prepared" : "closed";
+        board.activeDraftId = Number.parseInt(ah[2], 10) || null;
+        board.activationRev = Number.parseInt(ah[3], 10) || null;
+        board.sourceDraftRev = Number.parseInt(ah[4], 10) || null;
+        board.dutyLabel = ah[5].trim();
+        currentSlotNum = null;
+        continue;
+      }
+
+      const ph = SORTIE_PREFLIGHT_HEAD_RE.exec(line);
+      if (ph && ph[1] && ph[2] && ph[3] && ph[4]) {
+        board.hasData = true;
+        board.activeState = board.activeState ?? "prepared";
+        board.activeDraftId = Number.parseInt(ph[1], 10) || null;
+        board.activationRev = Number.parseInt(ph[2], 10) || null;
+        board.sourceDraftRev = Number.parseInt(ph[3], 10) || null;
+        board.dutyLabel = ph[4].trim();
+        currentSlotNum = null;
+        continue;
+      }
+
+      const oh = SORTIE_OP_HEAD_RE.exec(line);
+      if (oh && oh[1] && oh[3] && oh[4] && oh[5]) {
+        board.hasData = true;
+        board.activeState = oh[1].toLowerCase() === "open" ? "open_op" : "ended_op";
+        board.activeDraftId = Number.parseInt(oh[3], 10) || null;
+        board.activationRev = Number.parseInt(oh[4], 10) || null;
+        board.sourceDraftRev = Number.parseInt(oh[5], 10) || null;
+        currentSlotNum = null;
+        continue;
+      }
+
+      const resM = SORTIE_RES_OK_RE.exec(line);
+      if (resM && resM[1]) {
+        board.hasData = true;
+        board.reservationsOk = resM[1].toLowerCase() === "yes";
+        continue;
+      }
+
+      const bOk = SORTIE_BERTH_OK_RE.exec(line);
+      if (bOk && bOk[1]) {
+        board.hasData = true;
+        board.berthReady = true;
+        board.berthSummary = bOk[1].trim();
+        continue;
+      }
+
+      const bBad = SORTIE_BERTH_BAD_RE.exec(line);
+      if (bBad && bBad[1]) {
+        board.hasData = true;
+        board.berthReady = false;
+        board.berthSummary = bBad[1].trim();
+        continue;
+      }
+
+      if (SORTIE_DEP_BLOCKED_RE.test(line)) {
+        board.hasData = true;
+        board.departureBlocked = true;
+        continue;
+      }
+
+      const asM = SORTIE_ACTIVE_SLOT_RE.exec(line);
+      if (asM && asM[1] && asM[2] && asM[3] && asM[4]) {
+        board.hasData = true;
+        const sNum = Number.parseInt(asM[1], 10) || 1;
+        const s = getOrCreateSlot(sNum, asM[2]);
+        s.controllerKind = asM[3].toLowerCase() === "npc" ? "npc" : "player";
+        s.controllerId = asM[4];
+        currentSlotNum = sNum;
+        continue;
+      }
+
+      const seatM = SORTIE_SEAT_CMD_RE.exec(line);
+      if (seatM && seatM[1] && seatM[2] && seatM[3]) {
+        board.hasData = true;
+        const sNum = Number.parseInt(seatM[3], 10) || 1;
+        const s = getOrCreateSlot(sNum, "");
+        s.needsNpcSeat = true;
+        s.seatCommand = `+sortie/seat ${seatM[1]}:${seatM[2]}=${sNum}`;
+        continue;
+      }
+
+      const psM = SORTIE_PREFLIGHT_SLOT_RE.exec(line);
+      if (psM && psM[1] && psM[2] && psM[3]) {
+        board.hasData = true;
+        const sNum = Number.parseInt(psM[1], 10) || 1;
+        const s = getOrCreateSlot(sNum, psM[2]);
+        if (!s.controllerId) s.controllerId = psM[3];
+        currentSlotNum = sNum;
+        continue;
+      }
+
+      const opSM = SORTIE_OP_SLOT_RE.exec(line);
+      if (opSM && opSM[1] && opSM[2] && opSM[3] && opSM[4]) {
+        board.hasData = true;
+        const sNum = Number.parseInt(opSM[1], 10) || 1;
+        const s = getOrCreateSlot(sNum, opSM[2]);
+        s.flightPhase = opSM[3].trim();
+        s.historyRef = opSM[4].trim();
+        currentSlotNum = sNum;
+        continue;
+      }
+
+      const opNone = SORTIE_OP_SLOT_NONE_RE.exec(line);
+      if (opNone && opNone[1] && opNone[2]) {
+        board.hasData = true;
+        const sNum = Number.parseInt(opNone[1], 10) || 1;
+        const s = getOrCreateSlot(sNum, opNone[2]);
+        s.flightPhase = "unlaunched";
+        currentSlotNum = sNum;
+        continue;
+      }
+
+      if (currentSlotNum !== null) {
+        const slot = slotMap.get(currentSlotNum);
+        if (!slot) continue;
+        const ua = SORTIE_UNIT_ABOARD_RE.exec(line);
+        if (ua && ua[1]) {
+          slot.aboardOk = ua[1].toLowerCase() === "yes";
+          continue;
+        }
+        const da = SORTIE_DEPLOY_AUTH_RE.exec(line);
+        if (da && da[1]) {
+          slot.deployOk = da[1].toLowerCase().includes("allowed");
+          continue;
+        }
+        const ca = SORTIE_CREW_AUTH_RE.exec(line);
+        if (ca && ca[1]) {
+          slot.operateOk = ca[1].toLowerCase().includes("allowed");
+          continue;
+        }
+        const uc = SORTIE_UNIT_COND_RE.exec(line);
+        if (uc && uc[1] && uc[2] && uc[3] && uc[4] && uc[5]) {
+          slot.unitCondition = uc[1].trim();
+          slot.unitReady =
+            uc[2].toLowerCase() === "yes" &&
+            uc[3].toLowerCase() === "yes" &&
+            uc[4].toLowerCase() === "yes";
+          continue;
+        }
+        const np = SORTIE_NPC_PERS_RE.exec(line);
+        if (np && np[1]) {
+          slot.controllerKind = "npc";
+          slot.personnelStatus = np[1].trim();
+          slot.personnelOk = np[1].toLowerCase().includes("aboard now");
+          continue;
+        }
+        const pp = SORTIE_PLAYER_PERS_RE.exec(line);
+        if (pp && pp[1] && pp[2]) {
+          slot.controllerKind = "player";
+          const aboard = pp[1].toLowerCase() === "yes";
+          const helm = pp[2].toLowerCase() === "yes";
+          slot.personnelOk = aboard && helm;
+          slot.personnelStatus = aboard
+            ? helm
+              ? "Aboard · helm station ready"
+              : "Aboard · helm station missing"
+            : "Not aboard carrier";
+        }
+      }
+    }
+  }
+
+  board.drafts = [...draftMap.values()].sort((a, b) => a.draftId - b.draftId);
+  if (board.activeDraftId !== null && board.activationRev !== null) {
+    const fence = `${board.activeDraftId}:${board.activationRev}`;
+    board.preflightCommand = `+sortie/preflight ${fence}`;
+    board.launchAllCommand = `+sortie/launch ${fence}=all`;
+    board.operationCommand = `+sortie/operation ${fence}`;
+    board.deactivateCommand = `+sortie/deactivate ${fence}`;
+    board.endOperationCommand = `+sortie/end ${fence}`;
+    for (const s of slotMap.values()) {
+      if (s.controllerKind === "npc" && !s.seatCommand) {
+        s.seatCommand = `+sortie/seat ${fence}=${s.slot}`;
+      }
+      s.launchCommand = `+sortie/launch ${fence}=${s.slot}`;
+      s.recoverCommand = `+sortie/recover ${fence}=${s.slot}`;
+      s.cancelLaunchCommand = `+sortie/cancel-launch ${fence}=${s.slot}`;
+    }
+  }
+  board.slots = [...slotMap.values()].sort((a, b) => a.slot - b.slot);
+  return board;
+}
+
+export type PilotMedicalSeverity =
+  | "fit"
+  | "injured"
+  | "incapacitated"
+  | "stranded"
+  | "captured"
+  | "processing";
+
+export interface ParsedPilotCondition {
+  hasStatus: boolean;
+  severity: PilotMedicalSeverity;
+  badgeLabel: string;
+  locationText: string;
+  treatmentPort: string | null;
+  inMedicalRoom: boolean;
+  waitingForBed: boolean;
+  treatmentHoursText: string | null;
+  needsPortForTreatment: boolean;
+  extractionPort: string | null;
+  extractionHoursText: string | null;
+  canRequestExtract: boolean;
+  summaryText: string;
+}
+
+const CREW_FIT_CLEAR_RE = /^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$/i;
+const CREW_STATUS_RE = /^Crew:\s*(fit|injured|incapacitated),\s*(.+?)\.?$/i;
+const CREW_TREAT_BEGUN_RE =
+  /^You\s+are\s+under\s+treatment\s+at\s+([^:]+):\s*(?:every\s+bed\s+in\s+its\s+medical\s+room\s+is\s+taken,\s*so\s+it\s+is\s+the\s+full\s+time,\s*)?fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h/i;
+const CREW_FIT_AGAIN_RE = /^Your\s+treatment\s+is\s+done:\s*you\s+are\s+fit\s+again\.?$/i;
+const CREW_STRANDED_RE =
+  /^#(\d+)\s+cannot\s+bring\s+you\s+home:\s*you\s+are\s+stranded\s+on\s+([^.]+)\./i;
+const CREW_INCAP_RE =
+  /^Your\s+([^\s]+)\s+is\s+gone\s+and\s+you\s+with\s+it,\s*for\s+now:\s*you\s+are\s+incapacitated\./i;
+const CREW_EXTRACT_TAKEN_RE =
+  /^Extraction\s+requested\.\s+A\s+recovery\s+service\s+will\s+lift\s+you\s+to\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h/i;
+const CREW_EXTRACTED_RE = /^The\s+recovery\s+service\s+sets\s+you\s+down\s+at\s+([^.]+)\./i;
+
+/**
+ * Wave K: Rolling accumulator for `+sortie/condition`, treatment, stranding, and extraction notices.
+ */
+export function foldPilotConditionLines(
+  _current: readonly string[],
+  rawLine: string,
+): string[] | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed) return null;
+  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const matched = sublines.some(
+    (l) =>
+      CREW_FIT_CLEAR_RE.test(l) ||
+      CREW_STATUS_RE.test(l) ||
+      CREW_TREAT_BEGUN_RE.test(l) ||
+      CREW_FIT_AGAIN_RE.test(l) ||
+      CREW_STRANDED_RE.test(l) ||
+      CREW_INCAP_RE.test(l) ||
+      CREW_EXTRACT_TAKEN_RE.test(l) ||
+      CREW_EXTRACTED_RE.test(l),
+  );
+  if (!matched) return null;
+  // Each status/event line is a complete current snapshot.
+  return [trimmed];
+}
+
+/**
+ * Wave K: Parses verbatim `+sortie/condition` & medical/extraction tells from `crates/tacsim/src/field/crew.rs`.
+ */
+export function parsePilotConditionLines(lines: readonly string[]): ParsedPilotCondition {
+  const res: ParsedPilotCondition = {
+    hasStatus: false,
+    severity: "fit",
+    badgeLabel: "Fit",
+    locationText: "",
+    treatmentPort: null,
+    inMedicalRoom: false,
+    waitingForBed: false,
+    treatmentHoursText: null,
+    needsPortForTreatment: false,
+    extractionPort: null,
+    extractionHoursText: null,
+    canRequestExtract: false,
+    summaryText: "",
+  };
+
+  for (const rawBlock of lines) {
+    for (const rawLine of rawBlock.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+
+      if (CREW_FIT_CLEAR_RE.test(line) || CREW_FIT_AGAIN_RE.test(line)) {
+        res.hasStatus = true;
+        res.severity = "fit";
+        res.badgeLabel = "Fit";
+        res.locationText = "Cleared for duty";
+        res.treatmentPort = null;
+        res.treatmentHoursText = null;
+        res.needsPortForTreatment = false;
+        res.extractionPort = null;
+        res.extractionHoursText = null;
+        res.canRequestExtract = false;
+        res.summaryText = line;
+        continue;
+      }
+
+      const sm = CREW_STATUS_RE.exec(line);
+      if (sm && sm[1] && sm[2]) {
+        res.hasStatus = true;
+        const condWord = sm[1].toLowerCase();
+        const clauses = sm[2].split(";").map((c) => c.trim()).filter(Boolean);
+        const loc = clauses[0] ?? "";
+        res.locationText = loc;
+        res.summaryText = line;
+
+        const isStranded = /^stranded\s+on\b/i.test(loc);
+        const isCaptured = /^held\s+aboard\b/i.test(loc);
+        const isProcessing = /^in\s+processing\b/i.test(loc);
+
+        if (isCaptured) {
+          res.severity = "captured";
+          res.badgeLabel = "Held Captive";
+        } else if (isProcessing) {
+          res.severity = "processing";
+          res.badgeLabel = "In Processing";
+        } else if (condWord === "incapacitated") {
+          res.severity = "incapacitated";
+          res.badgeLabel = "Incapacitated";
+        } else if (isStranded) {
+          res.severity = "stranded";
+          res.badgeLabel = "Stranded";
+        } else if (condWord === "injured") {
+          res.severity = "injured";
+          res.badgeLabel = "Injured";
+        } else {
+          res.severity = "fit";
+          res.badgeLabel = "Fit";
+        }
+
+        res.treatmentPort = null;
+        res.inMedicalRoom = false;
+        res.waitingForBed = false;
+        res.treatmentHoursText = null;
+        res.needsPortForTreatment = false;
+        res.extractionPort = null;
+        res.extractionHoursText = null;
+
+        for (const cl of clauses.slice(1)) {
+          const extM = /(?:extraction\s+to|pickup\s+after\s+your\s+ejection,\s*to)\s+(.+?)\s+in\s+about\s+([^\s]+)\s+IC\s+h/i.exec(
+            cl,
+          );
+          if (extM && extM[1] && extM[2]) {
+            res.extractionPort = extM[1].trim();
+            res.extractionHoursText = `${extM[2].trim()} IC h`;
+            continue;
+          }
+          const trM =
+            /under\s+treatment\s+at\s+([^,]+?)(?:'s\s+medical\s+room)?(?:,\s*waiting\s+for\s+a\s+bed)?,\s*fit\s+again\s+in\s+about\s+([^\s]+)\s+IC\s+h/i.exec(
+              cl,
+            );
+          if (trM && trM[1] && trM[2]) {
+            res.treatmentPort = trM[1].trim();
+            res.inMedicalRoom = /'s\s+medical\s+room/i.test(cl);
+            res.waitingForBed = /waiting\s+for\s+a\s+bed/i.test(cl);
+            res.treatmentHoursText = `${trM[2].trim()} IC h`;
+            continue;
+          }
+          if (/treatment\s+begins\s+at\s+the\s+next\s+port/i.test(cl)) {
+            res.needsPortForTreatment = true;
+          }
+        }
+        res.canRequestExtract =
+          (isStranded || condWord === "incapacitated") && !isCaptured && !res.extractionPort;
+        continue;
+      }
+
+      const tb = CREW_TREAT_BEGUN_RE.exec(line);
+      if (tb && tb[1] && tb[2]) {
+        res.hasStatus = true;
+        res.severity = "injured";
+        res.badgeLabel = "In Treatment";
+        res.inMedicalRoom = /'s\s+medical\s+room/i.test(tb[1]);
+        res.waitingForBed = /every\s+bed\s+in\s+its\s+medical\s+room\s+is\s+taken/i.test(line);
+        res.treatmentPort = tb[1].replace(/'s\s+medical\s+room/i, "").trim();
+        res.treatmentHoursText = `${tb[2].trim()} IC h`;
+        res.locationText = `At ${res.treatmentPort}`;
+        res.needsPortForTreatment = false;
+        res.canRequestExtract = false;
+        res.summaryText = line;
+        continue;
+      }
+
+      const st = CREW_STRANDED_RE.exec(line);
+      if (st && st[1] && st[2]) {
+        res.hasStatus = true;
+        res.severity = "stranded";
+        res.badgeLabel = "Stranded";
+        res.locationText = `Stranded on ${st[2].trim()} in #${st[1]}`;
+        res.canRequestExtract = true;
+        res.summaryText = line;
+        continue;
+      }
+
+      const inc = CREW_INCAP_RE.exec(line);
+      if (inc && inc[1]) {
+        res.hasStatus = true;
+        res.severity = "incapacitated";
+        res.badgeLabel = "Incapacitated";
+        res.locationText = `Control section (${inc[1]}) destroyed`;
+        res.canRequestExtract = true;
+        res.summaryText = line;
+        continue;
+      }
+
+      const ext = CREW_EXTRACT_TAKEN_RE.exec(line);
+      if (ext && ext[1] && ext[2]) {
+        res.hasStatus = true;
+        res.severity = "stranded";
+        res.badgeLabel = "Extracting";
+        res.extractionPort = ext[1].trim();
+        res.extractionHoursText = `${ext[2].trim()} IC h`;
+        res.canRequestExtract = false;
+        res.summaryText = line;
+        continue;
+      }
+
+      const ed = CREW_EXTRACTED_RE.exec(line);
+      if (ed && ed[1]) {
+        res.hasStatus = true;
+        res.severity = "fit";
+        res.badgeLabel = "Extracted";
+        res.locationText = `At ${ed[1].trim()}`;
+        res.extractionPort = null;
+        res.extractionHoursText = null;
+        res.canRequestExtract = false;
+        res.summaryText = line;
+      }
+    }
+  }
+
+  return res;
+}
