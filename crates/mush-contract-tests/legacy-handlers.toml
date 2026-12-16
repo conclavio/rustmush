@@ -47,6 +47,12 @@ category = "read-only"
 note = "S1 (14-spatial-implementation-plan 3.1): the atlas views -- the viewer's neighborhood as a text map and a room list, a neighborhood by name, or the region's footprints and corridors (+atlas/region). Presentation over the atlas records, filtered for the viewer (a room the viewer may not enter is absent, not blanked); no durable mutation of any kind."
 
 [[handler]]
+name = "+avatar"
+category = "legacy-post-image"
+family = "tacsim.avatar"
+note = "Wave N character customizer (+avatar, +avatar/set <v1:...>, +avatar/reset): strictly validated bounded whole-document cosmetic avatar string (<=160 bytes, 6 playable PC archetypes, bounded part indices and hex colors) stored on the actor's own tacsim.avatar attribute and pushed to connected perceiving observers on the tacsim.avatar panel feed; zero mechanical effect, zero authority or action-legality participation."
+
+[[handler]]
 name = "+bay"
 category = "legacy-post-image"
 family = "tacsim.bay_work"

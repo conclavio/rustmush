@@ -635,11 +635,9 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mush_core::action_state::{DetachedTypedState, TypedStateLens};
     use mush_core::module::GameModule;
-    use mush_core::{Engine, GOD, LIMBO, Outbox, dispatch};
-
-    const DETACHED: TypedStateLens<'static> = TypedStateLens::Detached(DetachedTypedState::Repl);
+    use mush_core::{GOD, LIMBO};
+    use mush_testkit::TestWorld;
 
     struct AvatarTestModule;
 
@@ -654,19 +652,8 @@ mod tests {
         }
     }
 
-    fn boot_avatar_world() -> (World, mush_core::ModuleComposition) {
-        let (w, reg) = mush_testkit::boot_world();
-        let comp = Engine::compose_modules(reg, vec![Box::new(AvatarTestModule)])
-            .expect("compose avatar module");
-        (w, comp)
-    }
-
-    fn spawn_connected_player(w: &mut World, name: &str, room: ObjId) -> ObjId {
-        let id = w
-            .create(ObjKind::Player, name, GOD, Some(room))
-            .expect("create player");
-        w.set_connected(id, true);
-        id
+    fn boot_avatar_world() -> TestWorld {
+        TestWorld::with_modules(vec![Box::new(AvatarTestModule)])
     }
 
     #[test]
@@ -704,26 +691,24 @@ mod tests {
 
     #[test]
     fn avatar_set_and_reset_persist_and_broadcast_to_room_observers() {
-        let (mut w, comp) = boot_avatar_world();
-        let reg = comp.registry();
-        let other_room = w
+        let mut tw = boot_avatar_world();
+        let other_room = tw
+            .world_mut()
             .create(ObjKind::Room, "Other Bay", GOD, None)
             .expect("other room");
-        let alice = spawn_connected_player(&mut w, "Alice", LIMBO);
-        let bob = spawn_connected_player(&mut w, "Bob", LIMBO);
-        let carol = spawn_connected_player(&mut w, "Carol", other_room);
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let carol = tw.spawn_player("Carol");
+        tw.world_mut()
+            .move_to(carol, other_room)
+            .expect("move carol to other room");
 
-        let mut out = Outbox::new();
-        dispatch(
-            &reg,
-            &mut w,
+        let events = tw.run(
             alice,
             "+avatar/set v1:a=astra;f=1;h=3;b=1;hc=8;ht=10;e=8;o=2;g=25;p=2244aa;x=55eeff",
-            &mut out,
-            DETACHED,
         );
 
-        let saved = read_avatar_spec(&w, alice).expect("alice avatar persisted");
+        let saved = read_avatar_spec(tw.world(), alice).expect("alice avatar persisted");
         assert!(
             saved.starts_with("v1:a=astra;f=1;h=3;b=1;hc=8;ht=10;e=8;o=2;g=25;p=2244aa;x=55eeff")
         );
@@ -732,7 +717,7 @@ mod tests {
         let mut saw_alice = false;
         let mut saw_bob = false;
         let mut saw_carol = false;
-        for (aud, ev) in out.events() {
+        for (aud, ev) in &events {
             if let OutputEvent::Panel {
                 feed,
                 kind: PanelFrameKind::Delta,
@@ -756,7 +741,9 @@ mod tests {
 
         // Query from Bob returns Alice's saved avatar.
         let q = AvatarQuery;
-        let ev = q.query(&w, bob, &json!({})).expect("avatar query succeeds");
+        let ev = q
+            .query(tw.world(), bob, &json!({}))
+            .expect("avatar query succeeds");
         let OutputEvent::Panel { data, .. } = ev else {
             panic!("expected panel keyframe");
         };
@@ -766,17 +753,9 @@ mod tests {
         );
 
         // Reset clears attribute and notifies Bob with null update.
-        let mut reset_out = Outbox::new();
-        dispatch(
-            &reg,
-            &mut w,
-            alice,
-            "+avatar/reset",
-            &mut reset_out,
-            DETACHED,
-        );
-        assert!(read_avatar_spec(&w, alice).is_none());
-        let bob_saw_reset = reset_out.events().iter().any(|(aud, ev)| {
+        let reset_events = tw.run(alice, "+avatar/reset");
+        assert!(read_avatar_spec(tw.world(), alice).is_none());
+        let bob_saw_reset = reset_events.iter().any(|(aud, ev)| {
             *aud == Audience::Actor(bob)
                 && matches!(
                     ev,
@@ -792,22 +771,27 @@ mod tests {
 
     #[test]
     fn avatar_query_respects_dark_and_offline_players() {
-        let (mut w, _reg) = boot_avatar_world();
-        let alice = spawn_connected_player(&mut w, "Alice", LIMBO);
-        let dark_bob = spawn_connected_player(&mut w, "DarkBob", LIMBO);
-        let offline = w
+        let mut tw = boot_avatar_world();
+        let alice = tw.spawn_player("Alice");
+        let dark_bob = tw.spawn_player("DarkBob");
+        let offline = tw
+            .world_mut()
             .create(ObjKind::Player, "Offline", GOD, Some(LIMBO))
             .expect("offline");
 
-        w.set_flag(dark_bob, Flags::DARK, true).expect("set dark");
+        tw.world_mut()
+            .set_flag(dark_bob, Flags::DARK, true)
+            .expect("set dark");
         let spec = AvatarSpec::default_for(AvatarArchetype::Celeste).to_wire();
-        w.set_attr(dark_bob, AVATAR_ATTR, Attr::text(spec.as_str(), dark_bob))
+        tw.world_mut()
+            .set_attr(dark_bob, AVATAR_ATTR, Attr::text(spec.as_str(), dark_bob))
             .expect("attr");
-        w.set_attr(offline, AVATAR_ATTR, Attr::text(spec.as_str(), offline))
+        tw.world_mut()
+            .set_attr(offline, AVATAR_ATTR, Attr::text(spec.as_str(), offline))
             .expect("attr");
 
         let ev = AvatarQuery
-            .query(&w, alice, &json!({}))
+            .query(tw.world(), alice, &json!({}))
             .expect("query succeeds");
         let OutputEvent::Panel { data, .. } = ev else {
             panic!("expected panel");
