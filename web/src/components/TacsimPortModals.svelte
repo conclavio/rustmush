@@ -42,6 +42,7 @@
   } from "$lib/tacsim/economy";
   import {
     buildNpcTopics,
+    classifyInventoryCategory,
     classifyShipSimMedal,
     computeMaxFitQuantity,
     computeProfitableCorridorLoad,
@@ -52,18 +53,29 @@
     CORRIDOR_DESTINATIONS,
     estimateDestinationCargoPayout,
     filterTournamentRows,
+    formatBulletinAgeSummary,
+    formatBulletinResaleHint,
     formatCorridorPlanCommand,
+    formatMassKg,
+    formatMinorCredits,
     formatOneClickSellCommand,
     formatRealTransitDuration,
     formatShipSimRunReceipt,
     formatSimLeaderGap,
     formatSimSplitPaceDelta,
-    getCorridorMarginHint,
+    formatVolumeL,
+    getAllStowedItems,
+    getBestBulletinBid,
+    getBulletinQuotesForGood,
+    getCommodityBadge,
+    getOwnedQuantity,
     pickBestFundedVendorBid,
     pickCheapestVendorAsk,
     suggestUniqueHullName,
     summarizeShipSimCareer,
     supportsKirkwoodViaOption,
+    type CargoLine,
+    type InventoryCategory,
     type PortListingRow,
     type TournamentBoardScope,
   } from "$lib/tacsim/trade";
@@ -88,6 +100,9 @@
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
   let copiedSimReceipt = $state<boolean>(false);
+  let rowQtyOverrides = $state<Record<number, number>>({});
+  let invCategory = $state<InventoryCategory>("all");
+  let selectedInvGood = $state<string | null>(null);
 
   function copySimReceipt(receipt: string): void {
     if (!receipt) return;
@@ -118,6 +133,10 @@
       npcSayDraft = "";
     } else if (app.tacsim.activeModal === "trade") {
       tradeSubView = "book";
+      rowQtyOverrides = {};
+    } else if (app.tacsim.activeModal === "inventory") {
+      selectedInvGood = app.tacsim.selectedInventoryGood ?? selectedInvGood;
+      invCategory = "all";
     } else if (
       app.tacsim.activeModal === "sailing" &&
       questDestPort &&
@@ -695,12 +714,131 @@
     ),
   );
 
-  function resolveLotQty(row: PortListingRow): number {
+  function resolveLotQty(row: PortListingRow, isBid = false): number {
+    const custom = rowQtyOverrides[row.listingId];
+    if (typeof custom === "number" && Number.isFinite(custom) && custom >= 1) {
+      return Math.max(1, Math.min(row.quantity || custom, Math.trunc(custom)));
+    }
     const preset = app.tacsim.selectedQtyPreset;
     if (preset === "max") {
+      if (isBid) {
+        const owned = getOwnedQuantity(st, row.goodId, row.itemName);
+        return Math.max(1, Math.min(row.quantity || 1, owned > 0 ? owned : row.quantity || 1));
+      }
       return computeMaxFitQuantity(row, app.tacsim.goodsById, st, trade.creditsMinor);
     }
     return Math.max(1, Math.min(row.quantity || preset, preset));
+  }
+
+  function applyGlobalQtyPreset(preset: number | "max"): void {
+    app.tacsim.selectedQtyPreset = preset;
+    rowQtyOverrides = {};
+  }
+
+  function stepRowQty(row: PortListingRow, delta: number, isBid = false): void {
+    const current = resolveLotQty(row, isBid);
+    const maxCap = Math.max(1, row.quantity || 1);
+    const next = Math.max(1, Math.min(maxCap, current + delta));
+    rowQtyOverrides = { ...rowQtyOverrides, [row.listingId]: next };
+  }
+
+  function setRowMaxQty(row: PortListingRow, isBid = false): void {
+    let target: number;
+    if (isBid) {
+      const owned = getOwnedQuantity(st, row.goodId, row.itemName);
+      target = Math.max(1, Math.min(row.quantity || 1, owned > 0 ? owned : row.quantity || 1));
+    } else {
+      target = computeMaxFitQuantity(row, app.tacsim.goodsById, st, trade.creditsMinor);
+    }
+    rowQtyOverrides = { ...rowQtyOverrides, [row.listingId]: target };
+  }
+
+  const allStowedItems = $derived(getAllStowedItems(st, app.tacsim.goodsById));
+  const filteredInventoryItems = $derived(
+    invCategory === "all"
+      ? allStowedItems
+      : allStowedItems.filter((item) => classifyInventoryCategory(item) === invCategory),
+  );
+  const activeInventoryItem = $derived.by((): CargoLine | null => {
+    const items = filteredInventoryItems;
+    if (items.length === 0) return null;
+    const want = selectedInvGood ?? app.tacsim.selectedInventoryGood;
+    if (want) {
+      const wantNorm = normalizeGoodSlug(want);
+      const found = items.find(
+        (it) =>
+          it.good === want ||
+          normalizeGoodSlug(it.good) === wantNorm ||
+          normalizeGoodSlug(it.label) === wantNorm,
+      );
+      if (found) return found;
+    }
+    return items[0] ?? null;
+  });
+  const activeItemBulletins = $derived(
+    activeInventoryItem ? getBulletinQuotesForGood(trade, activeInventoryItem.good) : [],
+  );
+  const bulletinAgeText = $derived(formatBulletinAgeSummary(trade.marketBulletins));
+
+  function findLocalFundedBidForItem(item: CargoLine): PortListingRow | null {
+    const want = normalizeGoodSlug(item.good) || normalizeGoodSlug(item.label);
+    if (!want) return null;
+    let best: PortListingRow | null = null;
+    for (const bid of trade.bids) {
+      if (!bid.funded || bid.quantity <= 0 || bid.unitPriceMinor <= 0) continue;
+      const bSlug = normalizeGoodSlug(bid.goodId) || normalizeGoodSlug(bid.itemName);
+      if (bSlug !== want) continue;
+      if (!best || bid.unitPriceMinor > best.unitPriceMinor) {
+        best = bid;
+      }
+    }
+    return best;
+  }
+
+  function formatCostBasisSourceLabel(source: string | undefined): string {
+    switch ((source ?? "").toLowerCase()) {
+      case "purchased":
+        return "Purchased";
+      case "mixed":
+        return "Mixed";
+      case "mined":
+        return "Mined";
+      default:
+        return "Untracked";
+    }
+  }
+
+  function computeItemCapacityShare(item: CargoLine): string {
+    const stow = (item.stowage ?? "").toLowerCase();
+    const g = normalizeGoodSlug(item.good);
+    if (stow === "stow.propellant" || g === "propellant") {
+      const pct = Math.min(100, Math.round((item.massKg / Math.max(1, st.propellantMaxKg)) * 100));
+      return `${pct}% of reaction tank`;
+    }
+    if (stow === "stow.provisions" || g === "provisions") {
+      const pct = Math.min(
+        100,
+        Math.round((item.qty / Math.max(1, st.provisionsMaxCrewDays)) * 100),
+      );
+      return `${pct}% of crew stores`;
+    }
+    const massShare = Math.min(100, Math.round((item.massKg / Math.max(1, st.cargoMaxKg)) * 100));
+    const volShare = Math.min(
+      100,
+      Math.round(((item.volumeL ?? 0) / Math.max(1, st.cargoMaxL)) * 100),
+    );
+    return `${massShare}% hold mass · ${volShare}% hold vol`;
+  }
+
+  function openItemInInventory(goodId: string): void {
+    selectedInvGood = goodId;
+    invCategory = "all";
+    if (typeof app.tacsim.openInventoryModal === "function") {
+      app.tacsim.openInventoryModal(goodId);
+    } else {
+      app.tacsim.selectedInventoryGood = goodId;
+      app.tacsim.activeModal = "inventory";
+    }
   }
 
   function submitNpcSay(): void {
@@ -754,7 +892,7 @@
     <div
       bind:this={modalEl}
       class="tac-modal"
-      class:wide={modal === "trade" || modal === "sailing" || modal === "sim"}
+      class:wide={modal === "trade" || modal === "inventory" || modal === "sailing" || modal === "sim"}
       role="dialog"
       aria-label="port terminal dialog"
       tabindex="-1"
@@ -834,6 +972,13 @@
               }}
             >
               Sailing Plan & Route
+            </button>
+            <button
+              type="button"
+              class="tbtn"
+              onclick={() => openItemInInventory("")}
+            >
+              Cargo &amp; Hold [I]
             </button>
             <button type="button" class="ghost" onclick={() => app.tacsim.requestPortTrade()}>
               Refresh
@@ -976,7 +1121,7 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => (app.tacsim.selectedQtyPreset = questTradeNeed.targetQuantity)}
+                  onclick={() => applyGlobalQtyPreset(questTradeNeed.targetQuantity)}
                 >
                   Set Quest Qty ({questTradeNeed.targetQuantity})
                 </button>
@@ -1059,7 +1204,7 @@
                 <button
                   type="button"
                   class="qbtn-gold"
-                  onclick={() => (app.tacsim.selectedQtyPreset = originRestockNeed.targetQuantity)}
+                  onclick={() => applyGlobalQtyPreset(originRestockNeed.targetQuantity)}
                 >
                   Set Quest Qty ({originRestockNeed.targetQuantity})
                 </button>
@@ -1258,7 +1403,7 @@
                 type="button"
                 class="qchip"
                 class:on={app.tacsim.selectedQtyPreset === q}
-                onclick={() => (app.tacsim.selectedQtyPreset = q)}
+                onclick={() => applyGlobalQtyPreset(q)}
               >
                 {q === "max" ? "Max Fit" : `${q}`}
               </button>
@@ -1272,129 +1417,291 @@
             </div>
           </div>
 
-          <div class="tables">
-            <section class="tcol">
-              <h3>Port Asks (Buy Into Hold)</h3>
-              {#if orderedAsks.length === 0}
-                <p class="muted">No active vendor asks at this port venue.</p>
-              {:else}
-                <div class="rows">
-                  {#each orderedAsks as row (row.listingId)}
-                    {@const qty = resolveLotQty(row)}
-                    {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
-                    {@const isRestockMatch = !isTradeMatch && isRestockAsk(row)}
-                    {@const isQuestMatch = isTradeMatch || isRestockMatch}
-                    {@const marginHint = getCorridorMarginHint(
-                      currentVenueId || trade.venueId || trade.venueLabel,
-                      row.goodId,
-                      row.unitPriceMinor,
-                    )}
-                    {@const fitsNow =
-                      app.tacsim.activeHullRef || trade.hullId
-                        ? computeRemainingFitUnits(row, app.tacsim.goodsById, st)
-                        : null}
-                    <div class="lrow" class:quest-match={isQuestMatch}>
-                      <div class="lmeta">
-                        <strong>
-                          {#if isRestockMatch}<span class="qtag">[RESTOCK]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
-                        </strong>
-                        <span class="muted">
-                          #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint">Fits: {fitsNow} {row.unit}</span>{/if}
-                        </span>
-                        {#if marginHint}
-                          <span class="corridor-margin-badge">{marginHint}</span>
-                        {/if}
-                      </div>
-                      <div class="lact">
-                        <span class="price">{row.unitPriceText}</span>
-                        {#if isTradeMatch && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
-                          {@const heldNow =
-                            questTradeNeed.commoditySlug === "propellant"
-                              ? Math.floor((st.propellantKg ?? 0) / 1000)
-                              : questTradeNeed.commoditySlug === "provisions"
-                                ? (st.provisionsCrewDays ?? 0)
-                                : (st.cargoLines ?? []).reduce(
-                                    (acc, l) =>
-                                      normalizeGoodSlug(l.good) === questTradeNeed.commoditySlug
-                                        ? acc + l.qty
-                                        : acc,
-                                    0,
-                                  )}
-                          {@const questRemQty = Math.min(
-                            row.quantity,
-                            Math.max(1, questTradeNeed.targetQuantity - heldNow),
-                          )}
+          <div class="vendor-split">
+            <div class="tables">
+              <section class="tcol">
+                <h3>Port Asks (Buy Into Hold)</h3>
+                {#if orderedAsks.length === 0}
+                  <p class="muted">No active vendor asks at this port venue.</p>
+                {:else}
+                  <div class="rows">
+                    {#each orderedAsks as row (row.listingId)}
+                      {@const qty = resolveLotQty(row, false)}
+                      {@const ownedQty = getOwnedQuantity(st, row.goodId, row.itemName)}
+                      {@const badge = getCommodityBadge(row.goodId)}
+                      {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, false)}
+                      {@const isRestockMatch = !isTradeMatch && isRestockAsk(row)}
+                      {@const isQuestMatch = isTradeMatch || isRestockMatch}
+                      {@const marginHint = formatBulletinResaleHint(
+                        trade,
+                        currentVenueId || trade.venueId || trade.venueLabel,
+                        row.goodId,
+                        row.unitPriceMinor,
+                      )}
+                      {@const fitsNow =
+                        app.tacsim.activeHullRef || trade.hullId
+                          ? computeRemainingFitUnits(row, app.tacsim.goodsById, st)
+                          : null}
+                      {@const lineTotalMinor = row.unitPriceMinor > 0 ? row.unitPriceMinor * qty : 0}
+                      <div class="lrow" class:quest-match={isQuestMatch}>
+                        <div class="lrow-head">
+                          <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
+                            {badge.glyph}
+                          </span>
+                          <div class="lmeta">
+                            <strong>
+                              {#if isRestockMatch}<span class="qtag">[RESTOCK]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
+                              {#if ownedQty > 0}
+                                <span class="owned-pill" aria-label={`Owned ${ownedQty} ${row.itemName}`}>Owned: {ownedQty}</span>
+                              {/if}
+                            </strong>
+                            <span class="muted">
+                              #{row.listingId} · {row.vendorName} · {row.quantity} {row.unit} avail{#if fitsNow !== null}{" "}· <span class="fits-hint">Fits: {fitsNow} {row.unit}</span>{/if}
+                            </span>
+                            {#if marginHint}
+                              <span class="corridor-margin-badge">{marginHint}</span>
+                            {/if}
+                          </div>
+                        </div>
+                        <div class="lact">
+                          <div class="price-stack">
+                            <span class="price">{row.unitPriceText}</span>
+                            {#if lineTotalMinor > 0}
+                              <span class="line-total">={formatMinorCredits(lineTotalMinor)}</span>
+                            {/if}
+                          </div>
+                          <div class="qty-stepper" role="group" aria-label={`Quantity stepper for ${row.itemName}`}>
+                            <button
+                              type="button"
+                              class="step-btn"
+                              aria-label={`Decrease quantity for ${row.itemName}`}
+                              disabled={qty <= 1}
+                              onclick={() => stepRowQty(row, -1, false)}
+                            >
+                              -
+                            </button>
+                            <span class="step-val">{qty}</span>
+                            <button
+                              type="button"
+                              class="step-btn"
+                              aria-label={`Increase quantity for ${row.itemName}`}
+                              disabled={qty >= row.quantity}
+                              onclick={() => stepRowQty(row, 1, false)}
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              class="step-btn max"
+                              aria-label={`Max quantity for ${row.itemName}`}
+                              onclick={() => setRowMaxQty(row, false)}
+                            >
+                              Max
+                            </button>
+                          </div>
+                          {#if isTradeMatch && questTradeNeed?.wantsBuy && questTradeNeed.targetQuantity > 0}
+                            {@const heldNow =
+                              questTradeNeed.commoditySlug === "propellant"
+                                ? Math.floor((st.propellantKg ?? 0) / 1000)
+                                : questTradeNeed.commoditySlug === "provisions"
+                                  ? (st.provisionsCrewDays ?? 0)
+                                  : (st.cargoLines ?? []).reduce(
+                                      (acc, l) =>
+                                        normalizeGoodSlug(l.good) === questTradeNeed.commoditySlug
+                                          ? acc + l.qty
+                                          : acc,
+                                      0,
+                                    )}
+                            {@const questRemQty = Math.min(
+                              row.quantity,
+                              Math.max(1, questTradeNeed.targetQuantity - heldNow),
+                            )}
+                            <button
+                              type="button"
+                              class="buybtn"
+                              title="One-click atomic purchase for your active quest"
+                              onclick={() => app.tacsim.buyListingAtomic(row, questRemQty)}
+                            >
+                              Buy {questRemQty} {row.unit} (Quest)
+                            </button>
+                          {/if}
                           <button
                             type="button"
                             class="buybtn"
-                            title="One-click atomic purchase for your active quest"
-                            onclick={() => app.tacsim.buyListingAtomic(row, questRemQty)}
+                            disabled={qty <= 0 || row.quantity <= 0}
+                            title={lineTotalMinor > 0 ? `Buy ${qty} ${row.unit} for ${formatMinorCredits(lineTotalMinor)}` : "One-click atomic purchase"}
+                            onclick={() => app.tacsim.buyListingAtomic(row, qty)}
                           >
-                            Buy {questRemQty} {row.unit} (Quest)
+                            Buy {qty} {row.unit}
                           </button>
-                        {/if}
-                        <button
-                          type="button"
-                          class="buybtn"
-                          disabled={qty <= 0 || row.quantity <= 0}
-                          title="One-click atomic purchase"
-                          onclick={() => app.tacsim.buyListingAtomic(row, qty)}
-                        >
-                          Buy {qty} {row.unit}
-                        </button>
+                        </div>
                       </div>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
-            </section>
+                    {/each}
+                  </div>
+                {/if}
+              </section>
 
-            <section class="tcol">
-              <h3>Standing Bids (Sell From Hold)</h3>
-              {#if orderedBids.length === 0}
-                <p class="muted">No standing buyer bids at this port venue.</p>
-              {:else}
-                <div class="rows">
-                  {#each orderedBids as row (row.listingId)}
-                    {@const qty = resolveLotQty(row)}
-                    {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
-                    {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
-                    {@const isQuestMatch = isTradeMatch || isRefitClear}
-                    <div class="lrow" class:quest-match={isQuestMatch} class:unfunded={!row.funded}>
-                      <div class="lmeta">
-                        <strong>
-                          {#if isRefitClear}<span class="qtag">[REFIT CLEAR]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
-                        </strong>
-                        <span class="muted">
-                          #{row.listingId} · {row.vendorName} · wants {row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){/if}
-                        </span>
+              <section class="tcol">
+                <h3>Standing Bids (Sell From Hold)</h3>
+                {#if orderedBids.length === 0}
+                  <p class="muted">No standing buyer bids at this port venue.</p>
+                {:else}
+                  <div class="rows">
+                    {#each orderedBids as row (row.listingId)}
+                      {@const qty = resolveLotQty(row, true)}
+                      {@const ownedQty = getOwnedQuantity(st, row.goodId, row.itemName)}
+                      {@const badge = getCommodityBadge(row.goodId)}
+                      {@const isTradeMatch = matchesQuestTradeRow(questTradeNeed, row, true)}
+                      {@const isRefitClear = !isTradeMatch && isRefitClearBid(row)}
+                      {@const isQuestMatch = isTradeMatch || isRefitClear}
+                      <div class="lrow" class:quest-match={isQuestMatch} class:unfunded={!row.funded}>
+                        <div class="lrow-head">
+                          <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
+                            {badge.glyph}
+                          </span>
+                          <div class="lmeta">
+                            <strong>
+                              {#if isRefitClear}<span class="qtag">[REFIT CLEAR]</span>{" "}{:else if isTradeMatch}<span class="qtag">[QUEST]</span>{" "}{/if}{row.itemName}
+                              {#if ownedQty > 0}
+                                <span class="owned-pill" aria-label={`Owned ${ownedQty} ${row.itemName}`}>Owned: {ownedQty}</span>
+                              {/if}
+                            </strong>
+                            <span class="muted">
+                              #{row.listingId} · {row.vendorName} · wants {row.quantity} {row.unit}{#if !row.funded}{" "}· (unfunded){/if}
+                            </span>
+                          </div>
+                        </div>
+                        <div class="lact">
+                          <span class="price bid">{row.unitPriceText}</span>
+                          <div class="qty-stepper" role="group" aria-label={`Sell quantity stepper for ${row.itemName}`}>
+                            <button
+                              type="button"
+                              class="step-btn"
+                              aria-label={`Decrease sell quantity for ${row.itemName}`}
+                              disabled={!row.funded || qty <= 1}
+                              onclick={() => stepRowQty(row, -1, true)}
+                            >
+                              -
+                            </button>
+                            <span class="step-val">{qty}</span>
+                            <button
+                              type="button"
+                              class="step-btn"
+                              aria-label={`Increase sell quantity for ${row.itemName}`}
+                              disabled={!row.funded || qty >= row.quantity}
+                              onclick={() => stepRowQty(row, 1, true)}
+                            >
+                              +
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            class="sellbtn"
+                            disabled={!row.funded}
+                            title={row.funded ? undefined : "Buyer is not currently funded"}
+                            onclick={() => app.tacsim.sellListing(row, qty, false)}
+                          >
+                            {row.funded ? `Sell ${qty}` : "Unfunded"}
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            disabled={!row.funded}
+                            title={row.funded ? undefined : "Buyer is not currently funded"}
+                            onclick={() => app.tacsim.sellListing(row, qty, true)}
+                          >
+                            All
+                          </button>
+                        </div>
                       </div>
-                      <div class="lact">
-                        <span class="price bid">{row.unitPriceText}</span>
-                        <button
-                          type="button"
-                          class="sellbtn"
-                          disabled={!row.funded}
-                          title={row.funded ? undefined : "Buyer is not currently funded"}
-                          onclick={() => app.tacsim.sellListing(row, qty, false)}
-                        >
-                          {row.funded ? `Sell ${qty}` : "Unfunded"}
-                        </button>
+                    {/each}
+                  </div>
+                {/if}
+              </section>
+            </div>
+
+            <aside class="hold-pane" aria-label="your hold and credits">
+              <div class="hold-pane-head">
+                <div>
+                  <h3>Your Hold &amp; Credits</h3>
+                  <span class="sub">
+                    {activeCharterHullName || "Active Hold"} · <strong class="cr">{trade.creditsText}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick={() => openItemInInventory("")}
+                  title="Open full Cargo Hold & Inventory Manifest [I]"
+                >
+                  Inspect [I]
+                </button>
+              </div>
+              <div class="hold-pane-bulletin">{bulletinAgeText}</div>
+              {#if allStowedItems.length === 0}
+                <p class="muted hold-empty-msg">
+                  Hold &amp; lockers are empty. Buy items on the left and watch your inventory increment live here.
+                </p>
+              {:else}
+                <div class="hold-rows">
+                  {#each allStowedItems as item (`${item.isSupply ? "s" : "c"}-${item.good}`)}
+                    {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
+                    {@const localBid = findLocalFundedBidForItem(item)}
+                    {@const bestRemote = getBestBulletinBid(trade, item.good, true)}
+                    <div class="hold-row">
+                      <div class="hold-row-top">
+                        <span class="item-badge sm" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>
+                        <div class="hold-row-meta">
+                          <strong>{item.label}</strong>
+                          <span class="muted">
+                            {item.qty} {item.unit} · {formatMassKg(item.massKg)}{#if (item.volumeL ?? 0) > 0}{" "}· {formatVolumeL(item.volumeL ?? 0)}{/if}
+                          </span>
+                          {#if item.avgCostText}
+                            <span class="hold-cost-line">
+                              Paid {item.avgCostText}/u ({formatCostBasisSourceLabel(item.costSource)})
+                            </span>
+                          {:else if item.costSource === "mined"}
+                            <span class="hold-cost-line mined">Mined (0.00cr basis)</span>
+                          {/if}
+                          {#if bestRemote && bestRemote.bestBidText}
+                            <span class="hold-bid-hint">
+                              Best port bid: {bestRemote.portName} {bestRemote.bestBidText}
+                            </span>
+                          {/if}
+                        </div>
+                      </div>
+                      <div class="hold-row-acts">
                         <button
                           type="button"
                           class="ghost sm"
-                          disabled={!row.funded}
-                          title={row.funded ? undefined : "Buyer is not currently funded"}
-                          onclick={() => app.tacsim.sellListing(row, qty, true)}
+                          onclick={() => openItemInInventory(item.good)}
                         >
-                          All
+                          Details
                         </button>
+                        {#if localBid}
+                          <button
+                            type="button"
+                            class="sellbtn sm"
+                            onclick={() => app.tacsim.sellListing(localBid, 1, false)}
+                            title={`Sell 1 ${item.label} to ${localBid.vendorName} (${localBid.unitPriceText})`}
+                          >
+                            Sell 1
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost sm"
+                            onclick={() => app.tacsim.sellListing(localBid, Math.min(item.qty, localBid.quantity), true)}
+                            title={`Sell all ${item.label} to ${localBid.vendorName}`}
+                          >
+                            Sell All
+                          </button>
+                        {/if}
                       </div>
                     </div>
                   {/each}
                 </div>
               {/if}
-            </section>
+            </aside>
           </div>
 
           {#if trade.hasMore && trade.nextAfterId !== null}
@@ -3825,10 +4132,355 @@
           </button>
         </div>
 
+      {:else if modal === "inventory"}
+        <header class="mhead">
+          <div>
+            <h2>{(activeCharterHullName || "ACTIVE VESSEL").toUpperCase()} — CARGO HOLD &amp; INVENTORY</h2>
+            <span class="sub">
+              Liquid Balance: <strong class="cr">{trade.creditsText}</strong>
+              {#if trade.portName || trade.venueLabel}
+                {" "}· Location: {trade.portName || trade.venueLabel}
+              {/if}
+              {" "}· <span class="inv-bulletin-tag">{bulletinAgeText}</span>
+            </span>
+          </div>
+          <div class="tab-switch">
+            <button
+              type="button"
+              class="tbtn"
+              onclick={() => {
+                app.tacsim.activeModal = "trade";
+                tradeSubView = "book";
+              }}
+            >
+              Commodity Exchange
+            </button>
+            <button
+              type="button"
+              class="tbtn active"
+              aria-current="page"
+            >
+              Cargo &amp; Hold [I]
+            </button>
+            <button
+              type="button"
+              class="tbtn"
+              onclick={() => {
+                app.tacsim.activeModal = "sailing";
+                onCmd("+ship/orders");
+              }}
+            >
+              Sailing Plan
+            </button>
+            <button type="button" class="ghost" onclick={() => app.tacsim.requestPortTrade()}>
+              Refresh
+            </button>
+            <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
+          </div>
+        </header>
+
+        <div class="gauges" aria-label="inventory capacity gauges">
+          <div class="gauge">
+            <div class="gtop">
+              <span>Hold Mass</span>
+              <span>{(st.cargoKg / 1000).toFixed(1)} / {(st.cargoMaxKg / 1000).toFixed(0)} t</span>
+            </div>
+            <div class="gbar"><div class="gfill mass" style="width: {massPct}%"></div></div>
+          </div>
+          <div class="gauge">
+            <div class="gtop">
+              <span>Packed Vol</span>
+              <span>{(st.cargoL / 1000).toFixed(1)} / {(st.cargoMaxL / 1000).toFixed(0)} m³</span>
+            </div>
+            <div class="gbar"><div class="gfill vol" style="width: {volPct}%"></div></div>
+          </div>
+          <div class="gauge">
+            <div class="gtop">
+              <span>Reaction Tank</span>
+              <span>{(st.propellantKg / 1000).toFixed(1)} / {(st.propellantMaxKg / 1000).toFixed(0)} t</span>
+            </div>
+            <div class="gbar"><div class="gfill tank" style="width: {tankPct}%"></div></div>
+          </div>
+          <div class="gauge">
+            <div class="gtop">
+              <span>Crew Stores</span>
+              <span>{st.provisionsCrewDays} / {st.provisionsMaxCrewDays} d</span>
+            </div>
+            <div class="gbar"><div class="gfill stores" style="width: {storesPct}%"></div></div>
+          </div>
+        </div>
+
+        <div class="qty-row" role="tablist" aria-label="inventory categories">
+          <span class="muted">Filter:</span>
+          {#each [
+            { id: "all", label: "All" },
+            { id: "cargo", label: "Cargo" },
+            { id: "supplies", label: "Supplies" },
+            { id: "ores", label: "Ores" },
+            { id: "parts", label: "Parts & Ammo" },
+          ] as const as cat (cat.id)}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={invCategory === cat.id}
+              class="qchip"
+              class:on={invCategory === cat.id}
+              onclick={() => (invCategory = cat.id)}
+            >
+              {cat.label}
+            </button>
+          {/each}
+          <span class="muted inv-count-hint">
+            {filteredInventoryItems.length} {filteredInventoryItems.length === 1 ? "lot" : "lots"} stowed
+          </span>
+        </div>
+
+        <div class="inv-split">
+          <section class="inv-list-pane" aria-label="stowed inventory list">
+            {#if filteredInventoryItems.length === 0}
+              <div class="inv-empty">
+                <p class="muted">No stowed items in this category.</p>
+                <button
+                  type="button"
+                  class="buybtn"
+                  onclick={() => {
+                    app.tacsim.activeModal = "trade";
+                    tradeSubView = "book";
+                  }}
+                >
+                  Open Commodity Exchange
+                </button>
+              </div>
+            {:else}
+              {#each filteredInventoryItems as item (`inv-${item.isSupply ? "s" : "c"}-${item.good}`)}
+                {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
+                {@const isSelected = activeInventoryItem?.good === item.good}
+                {@const bestBid = getBestBulletinBid(trade, item.good, false)}
+                <button
+                  type="button"
+                  class="inv-card"
+                  class:selected={isSelected}
+                  onclick={() => (selectedInvGood = item.good)}
+                >
+                  <span class="item-badge" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>
+                  <div class="inv-card-body">
+                    <div class="inv-card-top">
+                      <strong>{item.label}</strong>
+                      <span class="inv-qty-pill">{item.qty} {item.unit}</span>
+                    </div>
+                    <div class="inv-card-sub">
+                      <span>{formatMassKg(item.massKg)} · {formatVolumeL(item.volumeL ?? 0)}</span>
+                      {#if item.avgCostText}
+                        <span class="inv-paid-tag">Paid {item.avgCostText}/u</span>
+                      {:else if item.costSource === "mined"}
+                        <span class="inv-paid-tag mined">Mined (0cr)</span>
+                      {/if}
+                    </div>
+                    {#if bestBid && bestBid.bestBidMinor !== null}
+                      {@const unitDelta =
+                        item.avgCostMinor !== null && item.avgCostMinor !== undefined
+                          ? bestBid.bestBidMinor - item.avgCostMinor
+                          : null}
+                      <div class="inv-card-offer">
+                        Best bid: {bestBid.portName} {bestBid.bestBidText ?? formatMinorCredits(bestBid.bestBidMinor)}
+                        {#if unitDelta !== null}
+                          <span class:pnl-pos={unitDelta >= 0} class:pnl-neg={unitDelta < 0}>
+                            ({unitDelta >= 0 ? "+" : ""}{(unitDelta / 100).toFixed(0)}cr/u)
+                          </span>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
+                </button>
+              {/each}
+            {/if}
+          </section>
+
+          <section class="inv-detail-pane" aria-label="selected item details and port offers">
+            {#if activeInventoryItem}
+              {@const item = activeInventoryItem}
+              {@const badge = getCommodityBadge(item.good, item.category, item.stowage)}
+              {@const bestAnyBid = getBestBulletinBid(trade, item.good, false)}
+              {@const bestStackRevenueMinor =
+                bestAnyBid && bestAnyBid.bestBidMinor !== null
+                  ? bestAnyBid.bestBidMinor * item.qty
+                  : null}
+              {@const bestStackPnlMinor =
+                bestStackRevenueMinor !== null &&
+                item.avgCostMinor !== null &&
+                item.avgCostMinor !== undefined
+                  ? bestStackRevenueMinor - item.avgCostMinor * item.qty
+                  : null}
+              <div class="inv-detail-head">
+                <span class="item-badge lg" data-tone={badge.tone} aria-hidden="true">{badge.glyph}</span>
+                <div>
+                  <h3>{item.label}</h3>
+                  <div class="muted">
+                    <code>{item.good}</code> · {item.qty} {item.unit} stowed
+                    {#if item.category}· {item.category}{/if}
+                    {#if item.stowage}· {item.stowage}{/if}
+                  </div>
+                  {#if item.note}
+                    <p class="inv-note">{item.note}</p>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="inv-metrics-grid">
+                <div class="inv-metric-card">
+                  <span class="inv-metric-k">Weight &amp; Space</span>
+                  <strong>{formatMassKg(item.massKg)} · {formatVolumeL(item.volumeL ?? 0)}</strong>
+                  <span class="muted">
+                    Per {item.unit}: {formatMassKg(item.unitMassKg ?? 0)} · {formatVolumeL(item.unitVolumeL ?? 0)}
+                  </span>
+                  <span class="inv-share-line">{computeItemCapacityShare(item)}</span>
+                </div>
+
+                <div class="inv-metric-card">
+                  <span class="inv-metric-k">Acquisition Cost Basis</span>
+                  {#if item.avgCostMinor !== null && item.avgCostMinor !== undefined}
+                    <strong>
+                      {item.avgCostText ?? formatMinorCredits(item.avgCostMinor)} / {item.unit}
+                    </strong>
+                    <span class="muted">
+                      Total paid: {item.totalCostText ?? formatMinorCredits(item.totalCostMinor ?? item.avgCostMinor * item.qty)}
+                      · <span class="basis-pill">{formatCostBasisSourceLabel(item.costSource)}</span>
+                    </span>
+                  {:else}
+                    <strong>Untracked basis</strong>
+                    <span class="muted">
+                      {#if item.referenceMinor && item.referenceMinor > 0}
+                        Catalog ref: {formatMinorCredits(item.referenceMinor)}/{item.unit}
+                      {:else}
+                        No purchase record on ledger
+                      {/if}
+                    </span>
+                  {/if}
+                  {#if bestStackPnlMinor !== null && bestAnyBid}
+                    <span class="inv-pnl-summary" class:pnl-pos={bestStackPnlMinor >= 0} class:pnl-neg={bestStackPnlMinor < 0}>
+                      Est. vs {bestAnyBid.portName}: {bestStackPnlMinor >= 0 ? "+" : "-"}{formatMinorCredits(Math.abs(bestStackPnlMinor))}
+                    </span>
+                  {/if}
+                </div>
+              </div>
+
+              <div class="inv-offers-block">
+                <div class="inv-offers-head">
+                  <h4>Daily Published Port Offers</h4>
+                  <span class="muted">{bulletinAgeText}</span>
+                </div>
+                {#if activeItemBulletins.length === 0}
+                  <p class="muted">
+                    No public port bids or asks published in the latest daily bulletin for {item.label}.
+                  </p>
+                {:else}
+                  <table class="inv-offers-table" aria-label="daily published port offers">
+                    <thead>
+                      <tr>
+                        <th>Port</th>
+                        <th>Port Bid (Sell)</th>
+                        <th>Port Ask (Buy)</th>
+                        <th>Est. P/L</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {#each activeItemBulletins as quote (`${quote.portId}-${quote.venue}`)}
+                        {@const unitPnl =
+                          quote.bestBidMinor !== null &&
+                          item.avgCostMinor !== null &&
+                          item.avgCostMinor !== undefined
+                            ? quote.bestBidMinor - item.avgCostMinor
+                            : null}
+                        {@const stackPnl = unitPnl !== null ? unitPnl * item.qty : null}
+                        <tr class:here-row={quote.isCurrentPort}>
+                          <td>
+                            <strong>{quote.portName}</strong>
+                            {#if quote.isCurrentPort}
+                              <span class="htag">[HERE]</span>
+                            {/if}
+                          </td>
+                          <td>
+                            {#if quote.bestBidMinor !== null && quote.bidQty > 0}
+                              <span class="price bid">{quote.bestBidText ?? formatMinorCredits(quote.bestBidMinor)}</span>
+                              <span class="muted"> ({quote.bidQty})</span>
+                            {:else}
+                              <span class="muted">—</span>
+                            {/if}
+                          </td>
+                          <td>
+                            {#if quote.bestAskMinor !== null && quote.askQty > 0}
+                              <span class="price">{quote.bestAskText ?? formatMinorCredits(quote.bestAskMinor)}</span>
+                              <span class="muted"> ({quote.askQty})</span>
+                            {:else}
+                              <span class="muted">—</span>
+                            {/if}
+                          </td>
+                          <td>
+                            {#if unitPnl !== null && stackPnl !== null}
+                              <span class:pnl-pos={unitPnl >= 0} class:pnl-neg={unitPnl < 0}>
+                                {unitPnl >= 0 ? "+" : "-"}{formatMinorCredits(Math.abs(unitPnl))}/u
+                              </span>
+                              <div class="muted small-pnl">
+                                ({stackPnl >= 0 ? "+" : "-"}{formatMinorCredits(Math.abs(stackPnl))})
+                              </div>
+                            {:else if quote.bestBidMinor !== null}
+                              <span class="muted">Gross {formatMinorCredits(quote.bestBidMinor * item.qty)}</span>
+                            {:else}
+                              <span class="muted">—</span>
+                            {/if}
+                          </td>
+                          <td>
+                            {#if quote.isCurrentPort && quote.bestBidMinor !== null && quote.bidQty > 0}
+                              <button
+                                type="button"
+                                class="sellbtn sm"
+                                onclick={() => {
+                                  app.tacsim.activeModal = "trade";
+                                  tradeSubView = "book";
+                                }}
+                              >
+                                Sell Here
+                              </button>
+                            {:else if !quote.isCurrentPort}
+                              <button
+                                type="button"
+                                class="buybtn sm"
+                                onclick={() => {
+                                  app.tacsim.selectedDestination = quote.portId || quote.venue;
+                                  app.tacsim.activeModal = "sailing";
+                                  onCmd("+ship/orders");
+                                }}
+                              >
+                                Plot Course
+                              </button>
+                            {:else}
+                              <span class="muted">Docked</span>
+                            {/if}
+                          </td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                {/if}
+              </div>
+            {:else}
+              <p class="muted">Select a stowed item on the left to inspect its weight, volume, cost basis, and daily published port offers.</p>
+            {/if}
+          </section>
+        </div>
+
       {:else if modal === "detail" && app.tacsim.detailModal}
         <header class="mhead">
           <h2>{app.tacsim.detailModal.title}</h2>
-          <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
+          <div class="tab-switch">
+            {#if app.tacsim.detailModal.title.toLowerCase().includes("cargo hold")}
+              <button type="button" class="tbtn" onclick={() => openItemInInventory("")}>
+                Open Visual Cargo Manifest [I]
+              </button>
+            {/if}
+            <button type="button" class="ghost" onclick={() => app.tacsim.closeModal()}>✕</button>
+          </div>
         </header>
         <p class="prose">{app.tacsim.detailModal.body}</p>
       {/if}
@@ -3875,7 +4527,7 @@
   }
 
   .tac-modal.wide {
-    width: min(56rem, calc(100vw - 2rem));
+    width: min(74rem, calc(100vw - 2rem));
   }
 
   .mhead {
@@ -4855,5 +5507,487 @@
     border-color: rgba(52, 211, 153, 0.6);
     color: #6ee7b7;
     background: rgba(16, 74, 52, 0.48);
+  }
+
+  .vendor-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.9fr) minmax(16rem, 1fr);
+    gap: 0.75rem;
+    align-items: start;
+  }
+
+  @media (max-width: 980px) {
+    .vendor-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .lrow-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .item-badge {
+    width: 1.8rem;
+    height: 1.8rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    border: 1px solid rgba(94, 165, 224, 0.55);
+    background: linear-gradient(180deg, rgba(20, 40, 62, 0.94), rgba(10, 22, 36, 0.96));
+    color: #93c5fd;
+    font-size: 0.9rem;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  .item-badge.sm {
+    width: 1.45rem;
+    height: 1.45rem;
+    font-size: 0.76rem;
+  }
+
+  .item-badge.lg {
+    width: 2.6rem;
+    height: 2.6rem;
+    font-size: 1.3rem;
+  }
+
+  .item-badge[data-tone="ore"] { border-color: #d97706; color: #fcd34d; background: rgba(78, 42, 12, 0.78); }
+  .item-badge[data-tone="metal"] { border-color: #38bdf8; color: #bae6fd; background: rgba(12, 54, 82, 0.78); }
+  .item-badge[data-tone="ice"] { border-color: #67e8f9; color: #cffafe; background: rgba(12, 66, 86, 0.78); }
+  .item-badge[data-tone="alloy"] { border-color: #a78bfa; color: #ddd6fe; background: rgba(46, 26, 88, 0.78); }
+  .item-badge[data-tone="part"] { border-color: #fb923c; color: #fed7aa; background: rgba(82, 38, 12, 0.78); }
+  .item-badge[data-tone="fuel"] { border-color: #34d399; color: #a7f3d0; background: rgba(10, 62, 44, 0.78); }
+  .item-badge[data-tone="stores"] { border-color: #facc15; color: #fef08a; background: rgba(72, 54, 10, 0.78); }
+  .item-badge[data-tone="ammo"] { border-color: #f87171; color: #fecaca; background: rgba(88, 20, 26, 0.78); }
+
+  .owned-pill {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0.03rem 0.36rem;
+    border-radius: 999px;
+    border: 1px solid rgba(52, 211, 153, 0.65);
+    background: rgba(12, 68, 48, 0.78);
+    color: #a7f3d0;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    vertical-align: middle;
+  }
+
+  .price-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.15;
+  }
+
+  .line-total {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    color: var(--fg-muted);
+  }
+
+  .qty-stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid rgba(78, 130, 178, 0.5);
+    border-radius: 4px;
+    background: rgba(8, 16, 28, 0.9);
+    overflow: hidden;
+  }
+
+  .step-btn {
+    background: transparent;
+    border: none;
+    color: #cbe7ff;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.16rem 0.36rem;
+    cursor: pointer;
+  }
+
+  .step-btn:hover:not(:disabled) {
+    background: rgba(56, 189, 248, 0.22);
+    color: #ffffff;
+  }
+
+  .step-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+
+  .step-btn.max {
+    border-left: 1px solid rgba(78, 130, 178, 0.35);
+    color: #7dd3fc;
+    font-size: 0.66rem;
+  }
+
+  .step-val {
+    min-width: 1.5rem;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: #f8fafc;
+    padding: 0 0.2rem;
+  }
+
+  .hold-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.6rem;
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    border-top: 2px solid rgba(52, 211, 153, 0.72);
+    border-radius: 6px;
+    background: rgba(8, 18, 30, 0.88);
+  }
+
+  .hold-pane-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .hold-pane-head h3 {
+    margin: 0;
+    font-size: 0.84rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #a7f3d0;
+  }
+
+  .hold-pane-bulletin {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: #7dd3fc;
+    padding: 0.18rem 0.42rem;
+    border-radius: 4px;
+    background: rgba(14, 42, 66, 0.6);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+  }
+
+  .hold-empty-msg {
+    font-size: 0.78rem;
+    margin: 0.25rem 0;
+  }
+
+  .hold-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+    max-height: 22rem;
+    overflow-y: auto;
+  }
+
+  .hold-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    padding: 0.42rem 0.5rem;
+    border: 1px solid rgba(71, 120, 165, 0.38);
+    border-radius: 5px;
+    background: rgba(12, 24, 38, 0.9);
+  }
+
+  .hold-row-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+  }
+
+  .hold-row-meta {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.76rem;
+    min-width: 0;
+  }
+
+  .hold-cost-line {
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    color: #bae6fd;
+  }
+
+  .hold-cost-line.mined {
+    color: #fde68a;
+  }
+
+  .hold-bid-hint {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: #6ee7b7;
+  }
+
+  .hold-row-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .inv-bulletin-tag {
+    font-family: var(--font-mono);
+    color: #7dd3fc;
+  }
+
+  .inv-count-hint {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+  }
+
+  .inv-split {
+    display: grid;
+    grid-template-columns: minmax(17rem, 1fr) minmax(0, 1.55fr);
+    gap: 0.75rem;
+    align-items: start;
+  }
+
+  @media (max-width: 860px) {
+    .inv-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .inv-list-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 26rem;
+    overflow-y: auto;
+    padding-right: 0.15rem;
+  }
+
+  .inv-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.85rem;
+    border: 1px dashed rgba(78, 130, 178, 0.45);
+    border-radius: 6px;
+  }
+
+  .inv-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    width: 100%;
+    text-align: left;
+    padding: 0.5rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid rgba(71, 120, 165, 0.42);
+    background: rgba(11, 22, 36, 0.92);
+    color: var(--fg);
+    cursor: pointer;
+    font: inherit;
+    transition: border-color 100ms ease, background 100ms ease;
+  }
+
+  .inv-card:hover {
+    border-color: rgba(56, 189, 248, 0.75);
+  }
+
+  .inv-card.selected {
+    border-color: #38bdf8;
+    background: linear-gradient(90deg, rgba(16, 52, 82, 0.92), rgba(11, 26, 44, 0.95));
+    box-shadow: inset 2px 0 0 #38bdf8;
+  }
+
+  .inv-card-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+  }
+
+  .inv-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+  }
+
+  .inv-qty-pill {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #e0f2fe;
+    padding: 0.04rem 0.36rem;
+    border-radius: 4px;
+    background: rgba(20, 56, 86, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+  }
+
+  .inv-card-sub {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.35rem;
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+  }
+
+  .inv-paid-tag {
+    color: #bae6fd;
+  }
+
+  .inv-paid-tag.mined {
+    color: #fde68a;
+  }
+
+  .inv-card-offer {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: #94a3b8;
+  }
+
+  .inv-detail-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    border-radius: 6px;
+    background: rgba(8, 17, 29, 0.9);
+  }
+
+  .inv-detail-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+  }
+
+  .inv-detail-head h3 {
+    margin: 0 0 0.15rem 0;
+    font-size: 1rem;
+  }
+
+  .inv-note {
+    margin: 0.3rem 0 0 0;
+    font-size: 0.78rem;
+    color: #cbd5e1;
+  }
+
+  .inv-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+    gap: 0.55rem;
+  }
+
+  .inv-metric-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    padding: 0.5rem 0.62rem;
+    border-radius: 6px;
+    border: 1px solid rgba(71, 120, 165, 0.38);
+    background: rgba(13, 25, 40, 0.92);
+    font-size: 0.78rem;
+  }
+
+  .inv-metric-k {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #7dd3fc;
+  }
+
+  .inv-share-line {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: #93c5fd;
+  }
+
+  .basis-pill {
+    display: inline-block;
+    padding: 0.02rem 0.34rem;
+    border-radius: 3px;
+    border: 1px solid rgba(125, 211, 252, 0.45);
+    color: #e0f2fe;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+  }
+
+  .inv-pnl-summary {
+    font-family: var(--font-mono);
+    font-size: 0.73rem;
+    font-weight: 700;
+    margin-top: 0.1rem;
+  }
+
+  .pnl-pos {
+    color: #6ee7b7;
+  }
+
+  .pnl-neg {
+    color: #fca5a5;
+  }
+
+  .inv-offers-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .inv-offers-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .inv-offers-head h4 {
+    margin: 0;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #fde68a;
+  }
+
+  .inv-offers-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.76rem;
+  }
+
+  .inv-offers-table th,
+  .inv-offers-table td {
+    text-align: left;
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    vertical-align: middle;
+  }
+
+  .inv-offers-table th {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+
+  .inv-offers-table tr.here-row {
+    background: rgba(16, 56, 86, 0.34);
+  }
+
+  .small-pnl {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+  }
+
+  .buybtn.sm, .sellbtn.sm {
+    font-size: 0.72rem;
+    padding: 0.18rem 0.48rem;
   }
 </style>

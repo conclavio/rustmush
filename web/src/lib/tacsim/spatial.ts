@@ -152,6 +152,27 @@ export interface DockedHullSummary {
   yours: boolean;
 }
 
+export interface CargoLine {
+  good: string;
+  label: string;
+  qty: number;
+  unit: string;
+  massKg: number;
+  category?: string;
+  stowage?: string;
+  unitMassKg?: number;
+  unitVolumeL?: number;
+  volumeL?: number;
+  referenceMinor?: number;
+  note?: string;
+  avgCostMinor?: number | null;
+  avgCostText?: string | null;
+  totalCostMinor?: number | null;
+  totalCostText?: string | null;
+  costSource?: string;
+  isSupply?: boolean;
+}
+
 export interface StowageSnapshot {
   cargoKg: number;
   cargoMaxKg: number;
@@ -161,7 +182,8 @@ export interface StowageSnapshot {
   propellantMaxKg: number;
   provisionsCrewDays: number;
   provisionsMaxCrewDays: number;
-  cargoLines: Array<{ good: string; label: string; qty: number; unit: string; massKg: number }>;
+  cargoLines: CargoLine[];
+  supplyLines?: CargoLine[];
 }
 
 export interface SimulatorSlotInfo {
@@ -1697,14 +1719,81 @@ export interface StowageGoodMeta {
   label: string;
   ledgerUnit: string;
   massKgPerUnit: number;
+  volumeLPerUnit?: number;
+  stowage?: string;
+  referencePriceCr?: number;
+}
+
+function parseStowageItem(
+  lnVal: unknown,
+  goodsLookup: ReadonlyMap<string, StowageGoodMeta> | undefined,
+  isSupply: boolean,
+): CargoLine | null {
+  const ln = asObj(lnVal);
+  if (!ln) return null;
+  const good = asStr(ln["good"], asStr(ln["id"]));
+  if (!good) return null;
+  const shortGood = good.replace(/^tacsim:/i, "");
+  const meta = goodsLookup?.get(good) ?? goodsLookup?.get(shortGood);
+  const qty = asNum(ln["qty"], asNum(ln["quantity"], 0));
+  const unitMassKg = asNum(ln["unit_mass_kg"], meta?.massKgPerUnit ?? 0);
+  const unitVolumeL = asNum(ln["unit_volume_l"], meta?.volumeLPerUnit ?? 0);
+  const massKg = asNum(
+    ln["total_mass_kg"],
+    asNum(ln["mass_kg"], unitMassKg > 0 ? qty * unitMassKg : 0),
+  );
+  const volumeL = asNum(
+    ln["total_volume_l"],
+    asNum(ln["volume_l"], unitVolumeL > 0 ? qty * unitVolumeL : 0),
+  );
+  const rawAvgCost = ln["avg_cost_minor"];
+  const avgCostMinor =
+    typeof rawAvgCost === "number" && Number.isFinite(rawAvgCost) ? Math.round(rawAvgCost) : null;
+  const rawTotalCost = ln["total_cost_minor"];
+  const totalCostMinor =
+    typeof rawTotalCost === "number" && Number.isFinite(rawTotalCost)
+      ? Math.round(rawTotalCost)
+      : avgCostMinor !== null
+        ? Math.round(avgCostMinor * qty)
+        : null;
+  const avgCostText = asStr(ln["avg_cost_text"]) || null;
+  const totalCostText = asStr(ln["total_cost_text"]) || null;
+  const costSource = asStr(ln["cost_source"], "");
+  const category = asStr(ln["category"], "");
+  const stowage = asStr(ln["stowage"], meta?.stowage ?? (isSupply ? "stow.supply" : "stow.bulk"));
+  const referenceMinor = Math.round(
+    asNum(ln["reference_minor"], meta?.referencePriceCr ? meta.referencePriceCr * 100 : 0),
+  );
+  const note = asStr(ln["note"], "");
+  return {
+    good,
+    label: asStr(ln["label"], meta?.label ?? good),
+    qty,
+    unit: asStr(ln["unit"], meta?.ledgerUnit ?? "t"),
+    massKg,
+    ...(category ? { category } : {}),
+    ...(stowage ? { stowage } : {}),
+    unitMassKg,
+    unitVolumeL,
+    volumeL,
+    ...(referenceMinor > 0 ? { referenceMinor } : {}),
+    ...(note ? { note } : {}),
+    avgCostMinor,
+    avgCostText,
+    totalCostMinor,
+    totalCostText,
+    ...(costSource ? { costSource } : {}),
+    isSupply,
+  };
 }
 
 /**
  * Decodes `ship.stowage` as `tacsim::port::ship::hull_stowage_json` writes it:
  * `cargo_kg` / `cargo_limit_kg`, `cargo_l` / `cargo_limit_l`, `tank_kg` /
- * `tank_limit_kg`, `stores_days` / `stores_limit_days` and `items[]` of
- * `{ good, qty }` (48e L8, clients:G2). A limit the server reports as 0 (no such
- * compartment) reads as 1 so the gauges never divide by zero.
+ * `tank_limit_kg`, `stores_days` / `stores_limit_days`, enriched `items[]`
+ * (mass, volume, cost basis, catalog note) and `supplies[]`. A limit the
+ * server reports as 0 (no such compartment) reads as 1 so gauges never divide
+ * by zero.
  */
 export function parseStowageNode(
   nodeVal: unknown,
@@ -1712,24 +1801,20 @@ export function parseStowageNode(
 ): StowageSnapshot | null {
   const node = asObj(nodeVal);
   if (!node) return null;
-  const cargoLines: StowageSnapshot["cargoLines"] = [];
+  const cargoLines: CargoLine[] = [];
   const linesArr = asArr(node["items"]) ?? asArr(node["cargo"]) ?? asArr(node["lines"]);
   if (linesArr) {
     for (const lnVal of linesArr) {
-      const ln = asObj(lnVal);
-      if (!ln) continue;
-      const good = asStr(ln["good"], asStr(ln["id"]));
-      if (!good) continue;
-      const shortGood = good.replace(/^tacsim:/i, "");
-      const meta = goodsLookup?.get(good) ?? goodsLookup?.get(shortGood);
-      const qty = asNum(ln["qty"], asNum(ln["quantity"], 0));
-      cargoLines.push({
-        good,
-        label: asStr(ln["label"], meta?.label ?? good),
-        qty,
-        unit: asStr(ln["unit"], meta?.ledgerUnit ?? "t"),
-        massKg: asNum(ln["mass_kg"], meta ? qty * meta.massKgPerUnit : 0),
-      });
+      const parsed = parseStowageItem(lnVal, goodsLookup, false);
+      if (parsed) cargoLines.push(parsed);
+    }
+  }
+  const supplyLines: CargoLine[] = [];
+  const suppliesArr = asArr(node["supplies"]);
+  if (suppliesArr) {
+    for (const lnVal of suppliesArr) {
+      const parsed = parseStowageItem(lnVal, goodsLookup, true);
+      if (parsed) supplyLines.push(parsed);
     }
   }
   return {
@@ -1760,6 +1845,7 @@ export function parseStowageNode(
       ),
     ),
     cargoLines,
+    supplyLines,
   };
 }
 

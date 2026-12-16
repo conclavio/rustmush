@@ -68,6 +68,7 @@ export const PACK_MAX_RETRIES = 4;
 export type TacsimModalKind =
   | "coop"
   | "trade"
+  | "inventory"
   | "sailing"
   | "npc"
   | "sim"
@@ -125,6 +126,8 @@ export class TacsimPortStore {
 
   /** Active diegetic modal over the Scene screen. */
   activeModal = $state<TacsimModalKind>(null);
+  /** Optional focused good id when opening the Inventory / Cargo Manifest modal. */
+  selectedInventoryGood = $state<string | null>(null);
   focusedNpc = $state<{ id: string; name: string; bio: string; isNpc: boolean } | null>(null);
   detailModal = $state<{ title: string; body: string } | null>(null);
   modalLog = $state<string[]>([]);
@@ -135,7 +138,7 @@ export class TacsimPortStore {
   #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
   selectedDestination = $state<string>(CORRIDOR_DESTINATIONS[1]?.id ?? "stickney");
-  selectedQtyPreset = $state<number | "max">(5);
+  selectedQtyPreset = $state<number | "max">(1);
 
   /** Latest decoded `RoomView` & `ambient`. */
   roomView = $state<RoomView | null>(null);
@@ -314,6 +317,7 @@ export class TacsimPortStore {
     this.departureStartedAtMs = null;
     this.#playerChoseBridgeInterior = false;
     this.activeModal = null;
+    this.selectedInventoryGood = null;
     this.focusedNpc = null;
     this.detailModal = null;
     this.modalLog = [];
@@ -860,12 +864,17 @@ export class TacsimPortStore {
     this.ensurePacksSynced();
     if (kind === "coop") {
       this.coopSuggestedHull = suggestUniqueHullName();
-    } else if (kind === "trade" || kind === "sailing" || kind === "sim") {
+    } else if (kind === "trade" || kind === "inventory" || kind === "sailing" || kind === "sim") {
       this.requestPortTrade();
       if (kind === "sailing") {
         this.#hooks.sendCommand("+ship/orders");
       }
     }
+  }
+
+  openInventoryModal(goodId?: string): void {
+    this.selectedInventoryGood = goodId ?? null;
+    this.openModal("inventory");
   }
 
   openNpcModal(actor: { id: string; name: string; bio: string; isNpc: boolean }): void {
@@ -1065,6 +1074,10 @@ export class TacsimPortStore {
       this.openModal("trade");
       return;
     }
+    if (action === "ui:open_inventory") {
+      this.openInventoryModal();
+      return;
+    }
     if (action === "ui:open_sailing") {
       this.openModal("sailing");
       return;
@@ -1131,6 +1144,7 @@ export class TacsimPortStore {
       entry === "room.simulator_lobby" || entry.includes("berth_gallery");
     const modalWantsTrade =
       this.activeModal === "trade" ||
+      this.activeModal === "inventory" ||
       this.activeModal === "sailing" ||
       this.activeModal === "sim";
     if ((inLiveRoom || modalWantsTrade) && nowMs - this.#lastAutoTradeRefreshAt >= 650) {

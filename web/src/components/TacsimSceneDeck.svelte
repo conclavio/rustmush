@@ -1249,6 +1249,14 @@
     ) {
       return;
     }
+    if ((ev.key === "i" || ev.key === "I") && !ev.repeat && app.tacsim.available) {
+      // Do not shadow a room's single-letter exit `i` if one exists
+      if (!app.screens?.exits?.has?.("i")) {
+        ev.preventDefault();
+        app.tacsim.openInventoryModal();
+        return;
+      }
+    }
     if (showBridgeHoloZoomToggle && (ev.key === "z" || ev.key === "Z") && !ev.repeat) {
       ev.preventDefault();
       bridgeHoloZoom = ((bridgeHoloZoom + 1) % 3) as 0 | 1 | 2;
@@ -1286,6 +1294,16 @@
       title="Toggle 3D station & ship interior viewport"
     >
       {app.tacsim.view3dOpen ? "3D ON" : "3D VIEW"}
+    </button>
+
+    <button
+      type="button"
+      class="btn3d"
+      class:on={app.tacsim.activeModal === "inventory"}
+      onclick={() => app.tacsim.openInventoryModal()}
+      title="Open Cargo Hold & Inventory Manifest [I]"
+    >
+      Cargo [I]{#if liveStowage && (liveStowage.cargoLines?.length ?? 0) > 0}{" "}({liveStowage.cargoLines.length}){/if}
     </button>
 
     {#if showBridgeHoloZoomToggle}
