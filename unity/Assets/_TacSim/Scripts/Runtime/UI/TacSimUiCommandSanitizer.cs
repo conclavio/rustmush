@@ -63,6 +63,7 @@ namespace TacSim.UI
                 case "+salvage/jobs":
                 case "+sortie/crew":
                 case "+sortie/contract":
+                case "+coop/statement":
                 case "+locker":
                 case "@facility/list":
                     return true;

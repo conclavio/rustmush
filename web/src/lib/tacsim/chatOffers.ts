@@ -289,6 +289,7 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+salvage/jobs",
   "+sortie/crew",
   "+sortie/contract",
+  "+coop/statement",
   "+locker",
   "@facility/list",
 ]);

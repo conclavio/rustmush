@@ -4147,7 +4147,7 @@
       {:else if modal === "inventory"}
         <header class="mhead">
           <div>
-            <h2>{(activeCharterHullName || "ACTIVE VESSEL").toUpperCase()} — CARGO HOLD &amp; INVENTORY</h2>
+            <h2>{(activeCharterHullName || "Active Vessel").toUpperCase()} — CARGO HOLD &amp; INVENTORY</h2>
             <span class="sub">
               Liquid Balance: <strong class="cr">{trade.creditsText}</strong>
               {#if trade.portName || trade.venueLabel}
