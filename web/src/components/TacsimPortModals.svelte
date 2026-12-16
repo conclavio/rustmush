@@ -26,6 +26,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import {
+    buildArbitrageLoopCommands,
     buildPriceChartGeometry,
     formatEscortPostCommand,
     formatHaulPostCommand,
@@ -33,7 +34,11 @@
     formatMarketDepthCommand,
     formatMarketHistoryCommand,
     formatPersonalPostCommand,
+    formatSailingOrderLegCommand,
     formatSurveyAcceptCommand,
+    type SailingOrderLegAction,
+    type SailingOrderQtyMode,
+    type SailingOrderShortPolicy,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
     parseActiveContractsLines,
@@ -125,6 +130,12 @@
   let postTargetDraft = $state<string>("");
   let postPriceCrDraft = $state<number>(250);
   let postDaysDraft = $state<number>(7);
+  let legActionDraft = $state<SailingOrderLegAction>("buy");
+  let legGoodDraft = $state<string>("metals");
+  let legQtyModeDraft = $state<SailingOrderQtyMode>("count");
+  let legQtyDraft = $state<number>(10);
+  let legPriceLimitDraft = $state<string>("");
+  let legShortPolicyDraft = $state<SailingOrderShortPolicy>("partial");
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -205,6 +216,22 @@
   const personalPostPreviewCmd = $derived(
     formatPersonalPostCommand(postTargetDraft, postPriceCrDraft, postDaysDraft),
   );
+  const legBuilderIsConsumable = $derived(
+    legGoodDraft === "propellant" || legGoodDraft === "provisions",
+  );
+  const legBuilderPreviewCmd = $derived.by(() => {
+    const parsedLimit = Number.parseInt(legPriceLimitDraft.trim(), 10);
+    return formatSailingOrderLegCommand({
+      action: legActionDraft,
+      goodSlug: legGoodDraft,
+      quantity: legQtyDraft,
+      qtyMode: legQtyModeDraft,
+      priceLimitMajor: Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : null,
+      shortPolicy: legShortPolicyDraft,
+      destPortId: app.tacsim.selectedDestination,
+      viaKirkwood: effectiveSailViaKirkwood,
+    });
+  });
   const escortHullRef = $derived(app.tacsim.activeHullRef);
   const escortPostLine = $derived(
     formatEscortPostCommand(
@@ -1501,6 +1528,25 @@
                     }}
                   >
                     Plot → {profitableCorridorLoad.destLabel}
+                  </button>
+                  <button
+                    type="button"
+                    class="qbtn-gold"
+                    onclick={() => {
+                      const cmds = buildArbitrageLoopCommands({
+                        goodSlug: profitableCorridorLoad.ask.goodId,
+                        quantity: profitableCorridorLoad.qty,
+                        askUnitPriceMinor: profitableCorridorLoad.ask.unitPriceMinor,
+                        destPortId: profitableCorridorLoad.destPortId,
+                        remoteUnitBidMinor: profitableCorridorLoad.remoteUnitBidMinor,
+                      });
+                      for (const cmd of cmds) onCmd(cmd);
+                      app.tacsim.selectedDestination = profitableCorridorLoad.destPortId;
+                      app.tacsim.activeModal = "sailing";
+                      runQuery("+ship/orders");
+                    }}
+                  >
+                    Queue Full Run
                   </button>
                 </div>
               </div>
@@ -3598,6 +3644,141 @@
                   No standing sailing orders filed yet. Pick a destination above and click File Sailing Plan, or click Refresh Orders to sync from the port registry.
                 </p>
               {/if}
+              <div class="leg-builder" aria-label="sailing order leg builder">
+                <div class="leg-builder-top">
+                  <strong>+ Add Standing Order Leg</strong>
+                  <div class="act-row">
+                    {#each [
+                      { id: "buy", label: "Buy" },
+                      { id: "sell", label: "Sell" },
+                      { id: "depart", label: "Depart" },
+                      { id: "stop", label: "Stop" },
+                    ] as const as act (act.id)}
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={legActionDraft === act.id}
+                        onclick={() => {
+                          legActionDraft = act.id;
+                          if (act.id === "buy" && legQtyModeDraft === "all") legQtyModeDraft = "count";
+                          if (act.id === "sell" && legQtyModeDraft === "fill") legQtyModeDraft = "all";
+                        }}
+                      >
+                        {act.label}
+                      </button>
+                    {/each}
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        onCmd("+ship/order buy propellant fill short=partial");
+                        onCmd("+ship/order buy provisions fill short=partial");
+                        runQuery("+ship/orders");
+                      }}
+                    >
+                      + Auto-Refuel &amp; Stores
+                    </button>
+                  </div>
+                </div>
+                <div class="leg-builder-controls">
+                  {#if legActionDraft === "buy" || legActionDraft === "sell"}
+                    <select
+                      class="mini-select"
+                      aria-label="order leg commodity"
+                      bind:value={legGoodDraft}
+                      onchange={() => {
+                        if (legQtyModeDraft === "fill" && !legBuilderIsConsumable) {
+                          legQtyModeDraft = "count";
+                        }
+                      }}
+                    >
+                      {#each HISTORY_GOODS as g (g.code)}
+                        <option value={g.code}>{g.label}</option>
+                      {/each}
+                      <option value="carbon_ore">Carbon Ore</option>
+                      <option value="metal_ore">Metal Ore</option>
+                      <option value="ice_ore">Ice Ore</option>
+                    </select>
+                    <div class="act-row">
+                      <button
+                        type="button"
+                        class="qchip"
+                        class:on={legQtyModeDraft === "count"}
+                        onclick={() => (legQtyModeDraft = "count")}
+                      >
+                        Qty
+                      </button>
+                      {#if legActionDraft === "buy" && legBuilderIsConsumable}
+                        <button
+                          type="button"
+                          class="qchip"
+                          class:on={legQtyModeDraft === "fill"}
+                          onclick={() => (legQtyModeDraft = "fill")}
+                        >
+                          Fill
+                        </button>
+                      {/if}
+                      {#if legActionDraft === "sell"}
+                        <button
+                          type="button"
+                          class="qchip"
+                          class:on={legQtyModeDraft === "all"}
+                          onclick={() => (legQtyModeDraft = "all")}
+                        >
+                          All
+                        </button>
+                      {/if}
+                    </div>
+                    {#if legQtyModeDraft === "count"}
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        class="mini-input num"
+                        aria-label="order leg quantity"
+                        bind:value={legQtyDraft}
+                      />
+                    {/if}
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="mini-input num"
+                      aria-label="order leg price limit credits"
+                      bind:value={legPriceLimitDraft}
+                      placeholder={legActionDraft === "buy" ? "Max cr" : "Min cr"}
+                    />
+                    <select
+                      class="mini-select"
+                      aria-label="order leg short policy"
+                      bind:value={legShortPolicyDraft}
+                    >
+                      <option value="partial">Short: Partial</option>
+                      <option value="skip">Short: Skip</option>
+                      <option value="hold">Short: Hold</option>
+                    </select>
+                  {:else if legActionDraft === "depart"}
+                    <span class="muted">
+                      Destination: <strong>{app.tacsim.selectedDestination}</strong>{#if effectiveSailViaKirkwood}{" "}(via Kirkwood){/if}
+                    </span>
+                  {:else}
+                    <span class="muted">Halt execution at this stop point in the itinerary.</span>
+                  {/if}
+                  <button
+                    type="button"
+                    class="buybtn sm"
+                    disabled={legBuilderPreviewCmd === null}
+                    onclick={() => {
+                      if (legBuilderPreviewCmd) {
+                        onCmd(legBuilderPreviewCmd);
+                        runQuery("+ship/orders");
+                      }
+                    }}
+                  >
+                    Queue Leg
+                  </button>
+                </div>
+              </div>
             </section>
           </div>
         {/if}
@@ -7855,5 +8036,25 @@
     display: flex;
     flex-direction: column;
     gap: 0.1rem;
+  }
+
+  /* Wave I: Visual Standing Order Leg Builder */
+  .leg-builder {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.35rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid rgba(56, 189, 248, 0.24);
+  }
+
+  .leg-builder-top,
+  .leg-builder-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 0.78rem;
   }
 </style>

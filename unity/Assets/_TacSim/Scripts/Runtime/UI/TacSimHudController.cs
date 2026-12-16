@@ -544,6 +544,8 @@ namespace TacSim.UI
         // Wave E: Interactive Sailing Plan Order Cards + Bulletin Arbitrage Plot button
         private Button _exchangeProfitPlotBtn;
         private Text _exchangeProfitPlotBtnLbl;
+        private Button _exchangeProfitLoopBtn;
+        private Text _exchangeProfitLoopBtnLbl;
         private GameObject _sailingOrdersCardsPanel;
         private RectTransform _sailingOrdersCardsRt;
         private Text _sailingPlanHeaderText;
@@ -568,6 +570,24 @@ namespace TacSim.UI
         public int ParsedSailingOrderCount => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.Orders.Count : 0;
         public string SailingPlanStateSnapshot => _lastParsedSailingPlan != null ? _lastParsedSailingPlan.PlanState : string.Empty;
         public bool TriggerExchangeProfitLoadPlotForTests() => TriggerExchangeProfitLoadPlot();
+        public bool TriggerExchangeProfitLoadQueueLoopForTests(bool includeConsumableFill = false) =>
+            TriggerExchangeProfitLoadQueueLoop(includeConsumableFill);
+        public bool TriggerQueueSailingOrderLegForTests(
+            string action,
+            string goodSlug = null,
+            int qty = 1,
+            string qtyMode = "count",
+            int priceLimitMajor = 0,
+            string shortPolicy = "partial",
+            string destPortId = null,
+            bool viaKirkwood = false)
+        {
+            string cmd = TacSimEconomyParsers.FormatSailingOrderLegCommand(
+                action, goodSlug, qty, qtyMode, priceLimitMajor, shortPolicy, destPortId, viaKirkwood);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandSubmitted?.Invoke(cmd);
+            return true;
+        }
         public bool TriggerStrikeSailingOrderForTests(int orderId)
         {
             if (_lastParsedSailingPlan == null) return false;
@@ -2140,7 +2160,11 @@ namespace TacSim.UI
             _exchangeProfitLoadText.resizeTextForBestFit = true;
             _exchangeProfitLoadText.resizeTextMinSize = 9;
             _exchangeProfitLoadText.resizeTextMaxSize = 12;
-            SetRect(_exchangeProfitLoadText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-366f, 0f));
+            SetRect(_exchangeProfitLoadText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 0f), new Vector2(-478f, 0f));
+            _exchangeProfitLoopBtn = CreateButton(_exchangeProfitLoadBanner.transform, "QUEUE LOOP", new Color(0.42f, 0.30f, 0.56f), () => TriggerExchangeProfitLoadQueueLoop(includeConsumableFill: false));
+            SetRect(_exchangeProfitLoopBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-472f, 3f), new Vector2(-364f, -3f));
+            _exchangeProfitLoopBtnLbl = _exchangeProfitLoopBtn.GetComponentInChildren<Text>();
+            ConfigureTopStripButtonLabel(_exchangeProfitLoopBtn);
             _exchangeProfitPlotBtn = CreateButton(_exchangeProfitLoadBanner.transform, "PLOT ROUTE", new Color(0.14f, 0.40f, 0.56f), () => TriggerExchangeProfitLoadPlot());
             SetRect(_exchangeProfitPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-358f, 3f), new Vector2(-246f, -3f));
             _exchangeProfitPlotBtnLbl = _exchangeProfitPlotBtn.GetComponentInChildren<Text>();
@@ -6483,6 +6507,32 @@ namespace TacSim.UI
             else _boundTradeState.SelectedDestinationPort = destId;
             SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
             OnCommandSubmitted?.Invoke($"+ship/plan {destId}");
+            return true;
+        }
+
+        private bool TriggerExchangeProfitLoadQueueLoop(bool includeConsumableFill)
+        {
+            if (!_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
+                return false;
+            string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
+                ? _exchangeProfitLoadPlan.DestinationPortId
+                : "stickney";
+            var cmds = TacSimEconomyParsers.BuildArbitrageLoopCommands(
+                _exchangeProfitLoadPlan.Ask.GoodCode,
+                _exchangeProfitLoadPlan.Quantity,
+                _exchangeProfitLoadPlan.Ask.UnitPriceMinor,
+                destId,
+                _exchangeProfitLoadPlan.RemoteUnitBidMinor,
+                includeConsumableFill: includeConsumableFill,
+                viaKirkwood: false);
+            if (cmds.Count == 0) return false;
+            int idx = CorridorDestinationIndex(destId);
+            if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
+            else _boundTradeState.SelectedDestinationPort = destId;
+            for (int i = 0; i < cmds.Count; i++)
+                OnCommandSubmitted?.Invoke(cmds[i]);
+            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            OnCommandSubmitted?.Invoke("+ship/orders");
             return true;
         }
 

@@ -14,12 +14,14 @@ import { GameApp } from "../game.svelte";
 import type { Envelope, OutputEvent } from "../proto";
 import type { WebSocketLike } from "../ws";
 import {
+  buildArbitrageLoopCommands,
   formatEscortPostCommand,
   formatHaulPostCommand,
   formatJobCommand,
   formatMarketDepthCommand,
   formatMarketHistoryCommand,
   formatPersonalPostCommand,
+  formatSailingOrderLegCommand,
   formatSurveyAcceptCommand,
   foldActiveContractsLines,
   foldActiveRosterLines,
@@ -458,5 +460,49 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     mLines = foldPersonalMarketLines(mLines, "Withdrew #301; its goods are yours to use again.") ?? mLines;
     expect(parsePersonalMarketLines(mLines).listings).toHaveLength(0);
     expect(formatPersonalPostCommand("#99", 250.5, 5, "Maren")).toBe("+market/post #99 price=25050 days=5 to=Maren");
+  });
+
+  it("Wave I: formats canonical +ship/order legs and multi-leg arbitrage trade loops", () => {
+    expect(
+      formatSailingOrderLegCommand({
+        action: "buy",
+        goodSlug: "propellant",
+        qtyMode: "fill",
+        shortPolicy: "partial",
+      }),
+    ).toBe("+ship/order buy propellant fill short=partial");
+    // Non-consumables cannot use `fill`
+    expect(
+      formatSailingOrderLegCommand({
+        action: "buy",
+        goodSlug: "metals",
+        qtyMode: "fill",
+      }),
+    ).toBeNull();
+    expect(
+      formatSailingOrderLegCommand({
+        action: "sell",
+        goodSlug: "metals",
+        qtyMode: "all",
+        priceLimitMajor: 260,
+        shortPolicy: "hold",
+      }),
+    ).toBe("+ship/order sell metals all min=260 short=hold");
+    expect(
+      buildArbitrageLoopCommands({
+        goodSlug: "metals",
+        quantity: 10,
+        askUnitPriceMinor: 20_000,
+        destPortId: "stickney",
+        remoteUnitBidMinor: 30_000,
+        includeConsumableFill: true,
+      }),
+    ).toEqual([
+      "+ship/order buy metals 10 max=210 short=partial",
+      "+ship/order buy propellant fill short=partial",
+      "+ship/order buy provisions fill short=partial",
+      "+ship/order depart stickney",
+      "+ship/order sell metals all min=270 short=partial",
+    ]);
   });
 });

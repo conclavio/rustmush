@@ -876,6 +876,102 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Wave I: Formats a canonical `+ship/order` leg matching `crates/tacsim/src/port/orders.rs:776`.
+        /// </summary>
+        public static string FormatSailingOrderLegCommand(
+            string action,
+            string goodSlug = null,
+            int quantity = 1,
+            string qtyMode = "count",
+            int priceLimitMajor = 0,
+            string shortPolicy = "partial",
+            string destPortId = null,
+            bool viaKirkwood = false)
+        {
+            string act = (action ?? string.Empty).Trim().ToLowerInvariant();
+            if (act == "stop") return "+ship/order stop";
+            if (act == "depart")
+            {
+                string port = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(port)) return string.Empty;
+                return viaKirkwood ? $"+ship/order depart {port} via=kirkwood" : $"+ship/order depart {port}";
+            }
+            if (act != "buy" && act != "sell") return string.Empty;
+
+            string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
+            if (good.StartsWith("tacsim:", StringComparison.Ordinal)) good = good.Substring(7);
+            if (string.IsNullOrEmpty(good)) return string.Empty;
+
+            string mode = (qtyMode ?? "count").Trim().ToLowerInvariant();
+            bool isConsumable = good == "propellant" || good == "provisions";
+            string qtyTok;
+            if (act == "buy" && mode == "fill")
+            {
+                if (!isConsumable) return string.Empty;
+                qtyTok = "fill";
+            }
+            else if (act == "sell" && mode == "all")
+            {
+                qtyTok = "all";
+            }
+            else
+            {
+                if (quantity <= 0) return string.Empty;
+                qtyTok = quantity.ToString();
+            }
+
+            var sb = new System.Text.StringBuilder(64);
+            sb.Append("+ship/order ").Append(act).Append(' ').Append(good).Append(' ').Append(qtyTok);
+            if (priceLimitMajor > 0)
+            {
+                sb.Append(act == "buy" ? " max=" : " min=").Append(priceLimitMajor);
+            }
+            string sp = (shortPolicy ?? string.Empty).Trim().ToLowerInvariant();
+            if (sp == "partial" || sp == "skip" || sp == "hold")
+            {
+                sb.Append(" short=").Append(sp);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Wave I: Builds a full multi-leg trade loop (`buy -> [refuel/stores] -> depart -> sell all`)
+        /// from a Daily Bulletin Arbitrage plan with 5% buy ceiling &amp; 10% sell floor guards.
+        /// </summary>
+        public static List<string> BuildArbitrageLoopCommands(
+            string goodSlug,
+            int quantity,
+            long askUnitPriceMinor,
+            string destPortId,
+            long remoteUnitBidMinor,
+            bool includeConsumableFill = false,
+            bool viaKirkwood = false)
+        {
+            var cmds = new List<string>(5);
+            string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
+            if (good.StartsWith("tacsim:", StringComparison.Ordinal)) good = good.Substring(7);
+            string dest = (destPortId ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(good) || quantity <= 0 || string.IsNullOrEmpty(dest))
+                return cmds;
+
+            int maxMajor = askUnitPriceMinor > 0 ? Math.Max(1, (int)Math.Ceiling((askUnitPriceMinor / 100.0) * 1.05)) : 0;
+            int minMajor = remoteUnitBidMinor > 0 ? Math.Max(1, (int)Math.Floor((remoteUnitBidMinor / 100.0) * 0.90)) : 0;
+
+            string buyCmd = FormatSailingOrderLegCommand("buy", good, quantity, "count", maxMajor, "partial");
+            if (!string.IsNullOrEmpty(buyCmd)) cmds.Add(buyCmd);
+            if (includeConsumableFill)
+            {
+                cmds.Add("+ship/order buy propellant fill short=partial");
+                cmds.Add("+ship/order buy provisions fill short=partial");
+            }
+            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest, viaKirkwood: viaKirkwood);
+            if (!string.IsNullOrEmpty(depCmd)) cmds.Add(depCmd);
+            string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "all", minMajor, "partial");
+            if (!string.IsNullOrEmpty(sellCmd)) cmds.Add(sellCmd);
+            return cmds;
+        }
+
         public static List<ParsedActiveContractCard> ParseActiveContractsLines(IReadOnlyList<string> rawLines)
         {
             var result = new List<ParsedActiveContractCard>();
