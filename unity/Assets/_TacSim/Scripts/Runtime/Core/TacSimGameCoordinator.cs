@@ -5627,6 +5627,21 @@ namespace TacSim.Core
                     bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
                     bool prevDockedFeed = _hullIsDocked;
                     TradeState?.ApplyPortTradeFeed(data, appendPage: append);
+                    if (TradeState != null && TradeState.LastTradeDeltas != null && TradeState.LastTradeDeltas.Count > 0 && !append)
+                    {
+                        bool hasCreditOrCargoDelta = false;
+                        for (int di = 0; di < TradeState.LastTradeDeltas.Count; di++)
+                        {
+                            var dk = TradeState.LastTradeDeltas[di].Kind;
+                            if (dk == TradeStateDeltaKind.Credits || dk == TradeStateDeltaKind.Cargo)
+                            {
+                                hasCreditOrCargoDelta = true;
+                                break;
+                            }
+                        }
+                        if (hasCreditOrCargoDelta)
+                            Audio?.PlayMarketChime();
+                    }
                     if (TradeState != null && TradeState.HasAuthoritativeBerthFeed && StationWorld != null)
                         StationWorld.ApplyBerthDockedHulls(TradeState.BerthDockedHulls);
                     if (TradeState != null)

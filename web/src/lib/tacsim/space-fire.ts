@@ -408,3 +408,133 @@ export function pickNextOrbitalTarget(
 export function orbitalTargetCommand(target: OrbitalCycleTarget): string {
   return target.isRock ? `+helm/approach ${target.id}` : `+tac/lock ${target.id}`;
 }
+
+export interface OrbitalMiningCollarState {
+  rockId: string;
+  rockLabel: string;
+  rangeM: number | null;
+  relSpeedMps: number | null;
+  matched: boolean;
+  laserActive: boolean;
+  activeDrones: number;
+  inEnvelope: boolean;
+  progressPct: number;
+  statusLabel: string;
+  primaryActionLabel: string;
+  primaryActionCmd: string;
+}
+
+/**
+ * Wave D (P4): Computes live Orbital Asteroid Mining Collar Reticle telemetry
+ * (`<= 2,000 m` & `< 5 m/s` envelope) from `space.cockpit` mining state and optional
+ * `space.holotank` rock range/speed coordinates.
+ */
+export function computeOrbitalMiningCollarState(
+  spaceFire: SpaceFireSnapshot,
+  holotankData?: unknown,
+): OrbitalMiningCollarState | null {
+  const mining = spaceFire.mining;
+  const activeRock =
+    mining?.matchedRock ?? mining?.laserRock ?? mining?.approachingRock ?? null;
+  if (!activeRock) return null;
+
+  const rockId = activeRock.trim().toUpperCase();
+  let rockLabel = `Rock ${rockId}`;
+  let rangeM: number | null = null;
+  let relSpeedMps: number | null = null;
+
+  const root = asObj(holotankData);
+  const clusterObj = asObj(root?.["cluster"]);
+  const rocksArr = Array.isArray(root?.["rocks"])
+    ? root["rocks"]
+    : clusterObj && Array.isArray(clusterObj["rocks"])
+      ? clusterObj["rocks"]
+      : [];
+  for (const item of rocksArr) {
+    const rk = asObj(item);
+    if (!rk) continue;
+    const rawId =
+      typeof rk["id"] === "string"
+        ? rk["id"]
+        : typeof rk["letter"] === "string"
+          ? rk["letter"]
+          : "";
+    if (rawId.trim().toUpperCase() !== rockId) continue;
+    if (typeof rk["label"] === "string" && rk["label"].trim().length > 0) {
+      rockLabel = rk["label"].trim();
+    } else if (typeof rk["spectral"] === "string" && rk["spectral"].trim().length > 0) {
+      rockLabel = `Rock ${rockId} [${rk["spectral"].trim()}]`;
+    }
+    if (typeof rk["range_m"] === "number" && Number.isFinite(rk["range_m"])) {
+      rangeM = Math.max(0, Math.round(rk["range_m"]));
+    } else if (typeof rk["range_km"] === "number" && Number.isFinite(rk["range_km"])) {
+      rangeM = Math.max(0, Math.round(rk["range_km"] * 1000));
+    } else if (
+      typeof rk["x_km"] === "number" &&
+      typeof rk["y_km"] === "number" &&
+      Number.isFinite(rk["x_km"]) &&
+      Number.isFinite(rk["y_km"])
+    ) {
+      const zKm = typeof rk["z_km"] === "number" && Number.isFinite(rk["z_km"]) ? rk["z_km"] : 0;
+      rangeM = Math.max(0, Math.round(Math.hypot(rk["x_km"], rk["y_km"], zKm) * 1000));
+    }
+    if (typeof rk["rel_speed_mps"] === "number" && Number.isFinite(rk["rel_speed_mps"])) {
+      relSpeedMps = Math.max(0, Number(rk["rel_speed_mps"].toFixed(1)));
+    }
+    break;
+  }
+
+  const matched =
+    Boolean(mining?.matchedRock) &&
+    mining!.matchedRock!.trim().toUpperCase() === rockId;
+  const laserActive =
+    Boolean(mining?.laserRock) &&
+    mining!.laserRock!.trim().toUpperCase() === rockId;
+  const activeDrones = mining?.activeDrones ?? 0;
+
+  const inRange = matched || (rangeM !== null && rangeM <= 2000);
+  const speedOk = matched || relSpeedMps === null || relSpeedMps < 5;
+  const inEnvelope = inRange && speedOk;
+
+  const progressPct = matched
+    ? 100
+    : rangeM !== null
+      ? Math.max(8, Math.min(100, Math.round((1 - Math.max(0, rangeM - 2000) / 18000) * 100)))
+      : 55;
+
+  let statusLabel: string;
+  let primaryActionLabel: string;
+  let primaryActionCmd: string;
+  if (laserActive && matched) {
+    statusLabel = activeDrones > 0 ? `Extracting · ${activeDrones} Drones Active` : "Extracting Ore";
+    primaryActionLabel = "Deploy Drones";
+    primaryActionCmd = `+mine/drones ${rockId} 1`;
+  } else if (matched) {
+    statusLabel = "Velocity Matched · Ready to Extract";
+    primaryActionLabel = "Extract Ore";
+    primaryActionCmd = `+mine/laser ${rockId}`;
+  } else if (inEnvelope) {
+    statusLabel = "In Collar (≤2,000 m) · Match Velocity";
+    primaryActionLabel = "Match Velocity";
+    primaryActionCmd = `+helm/match ${rockId}`;
+  } else {
+    statusLabel = "Closing to 2,000 m Collar";
+    primaryActionLabel = "Match Velocity";
+    primaryActionCmd = `+helm/match ${rockId}`;
+  }
+
+  return {
+    rockId,
+    rockLabel,
+    rangeM,
+    relSpeedMps,
+    matched,
+    laserActive,
+    activeDrones,
+    inEnvelope,
+    progressPct,
+    statusLabel,
+    primaryActionLabel,
+    primaryActionCmd,
+  };
+}

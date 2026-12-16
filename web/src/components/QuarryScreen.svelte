@@ -51,6 +51,79 @@
     return { label: "Recover Rig", verb: "recover go" };
   });
 
+  // Wave D (P4): Live 4-Stage Surface Prospecting Pipeline state (1. Scan -> 2. Sound -> 3. Drill -> 4. Recover)
+  function parseHopperText(raw: string | null | undefined): { loaded: number; cap: number } {
+    const s = (raw ?? "").trim().toLowerCase();
+    if (!s || s === "empty") return { loaded: 0, cap: 0 };
+    const ofM = /(\d+)\s+of\s+(\d+)\s*t\b/.exec(s);
+    if (ofM) {
+      return { loaded: Number.parseInt(ofM[1]!, 10) || 0, cap: Number.parseInt(ofM[2]!, 10) || 0 };
+    }
+    const slashM = /(\d+)\s*\/\s*(\d+)\s*t\b/.exec(s);
+    if (slashM) {
+      return { loaded: Number.parseInt(slashM[1]!, 10) || 0, cap: Number.parseInt(slashM[2]!, 10) || 0 };
+    }
+    const singleM = /(\d+)\s*t\b/.exec(s);
+    if (singleM) {
+      return { loaded: Number.parseInt(singleM[1]!, 10) || 0, cap: 0 };
+    }
+    return { loaded: 0, cap: 0 };
+  }
+
+  const surfacePipeline = $derived.by(() => {
+    if (q.mode === "ground" || !block) return null;
+    const activeRig =
+      block.rigs.find((r) => r.slot === q.selectedRig) ?? block.rigs[0] ?? null;
+    const parsedHopper = parseHopperText(activeRig?.hopper);
+    const hopperT = parsedHopper.loaded;
+    const hopperCapT = parsedHopper.cap;
+    const chargePct = activeRig?.charge_pct ?? 100;
+
+    let scanDone: boolean;
+    let soundDone: boolean;
+    let drillDone: boolean;
+    let recoverDone: boolean;
+
+    if (questMining) {
+      scanDone = questMining.scanDone;
+      soundDone = questMining.soundDone;
+      drillDone = questMining.mineDone;
+      recoverDone = questMiningHoldState === "stowed" && hopperT <= 0;
+    } else {
+      const hasReadings = block.readings.length > 0;
+      const hasSounded = block.readings.some((r) =>
+        /pocket|sound|vein|grade|rich/i.test(r.line),
+      );
+      scanDone = hasReadings || hopperT > 0;
+      soundDone = hasSounded || hopperT > 0;
+      drillDone = hopperT > 0;
+      recoverDone = false;
+    }
+
+    const nextIdx = !scanDone ? 0 : !soundDone ? 1 : !drillDone ? 2 : !recoverDone ? 3 : 4;
+    const stages = [
+      { idx: 0, label: "1. Scan", verb: "scan go", done: scanDone, active: nextIdx === 0, urgent: false },
+      { idx: 1, label: "2. Sound", verb: "sound go", done: soundDone, active: nextIdx === 1, urgent: false },
+      { idx: 2, label: "3. Drill", verb: "mine go", done: drillDone, active: nextIdx === 2, urgent: false },
+      {
+        idx: 3,
+        label: "4. Recover",
+        verb: "recover go",
+        done: recoverDone,
+        active: nextIdx === 3,
+        urgent: nextIdx === 3 && (hopperT > 0 || questMiningHoldState === "recover"),
+      },
+    ];
+    return {
+      rigSlot: activeRig?.slot ?? q.selectedRig ?? 1,
+      hopperT,
+      hopperCapT,
+      chargePct,
+      nextIdx,
+      stages,
+    };
+  });
+
   function matchesQuestOre(text: string | null | undefined): boolean {
     if (!questMining || !text) return false;
     const low = text.toLowerCase();
@@ -706,6 +779,29 @@
       <p class="muted pad">{site?.grid.title || "No map yet: r asks the server."}</p>
       {#if site}<p class="muted pad">z: the ground chart</p>{/if}
     {:else}
+      {#if surfacePipeline}
+        <div class="surface-pipeline-strip" role="region" aria-label="surface prospecting pipeline">
+          <div class="sp-stages">
+            {#each surfacePipeline.stages as stg, si (stg.idx)}
+              {#if si > 0}<span class="sp-arrow" aria-hidden="true">→</span>{/if}
+              <button
+                type="button"
+                class="sp-step"
+                class:done={stg.done}
+                class:active={stg.active && !stg.urgent}
+                class:urgent={stg.urgent}
+                title={`Prefill ${rigPrefill(surfacePipeline.rigSlot, stg.verb)}`}
+                onclick={() => prefill(rigPrefill(surfacePipeline.rigSlot, stg.verb))}
+              >
+                {#if stg.done}✓{:else if stg.active}▸{/if}{" "}{stg.label}
+              </button>
+            {/each}
+          </div>
+          <span class="sp-telemetry">
+            Rig {surfacePipeline.rigSlot} · Hopper {surfacePipeline.hopperT}{#if surfacePipeline.hopperCapT > 0}/{surfacePipeline.hopperCapT}{/if}t · Battery {surfacePipeline.chargePct}%
+          </span>
+        </div>
+      {/if}
       <h2>{site.grid.title}</h2>
       <svg
         viewBox="0 0 {site.grid.width * CELL} {site.grid.height * CELL}"
@@ -1193,5 +1289,60 @@
     border-color: rgba(251, 191, 36, 0.65);
     background: rgba(120, 53, 15, 0.65);
     color: #fef3c7;
+  }
+  /* Wave D (P4): Tactile 4-Stage Surface Prospecting Pipeline Strip */
+  .surface-pipeline-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    padding: 0.38rem 0.6rem;
+    margin: 0 0 0.45rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    background: rgba(8, 18, 30, 0.92);
+    font-size: 0.78rem;
+  }
+  .sp-stages {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .sp-arrow {
+    color: #64748b;
+    font-size: 0.75rem;
+  }
+  .sp-step {
+    border-radius: 4px;
+    padding: 0.16rem 0.5rem;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid rgba(100, 116, 139, 0.45);
+    background: rgba(15, 23, 42, 0.85);
+    color: #94a3b8;
+  }
+  .sp-step.done {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(16, 74, 52, 0.55);
+    color: #6ee7b7;
+  }
+  .sp-step.active {
+    border-color: rgba(251, 191, 36, 0.85);
+    background: rgba(146, 64, 14, 0.62);
+    color: #fef3c7;
+  }
+  .sp-step.urgent {
+    border-color: rgba(248, 113, 113, 0.85);
+    background: rgba(153, 27, 27, 0.75);
+    color: #fee2e2;
+  }
+  .sp-telemetry {
+    font-family: var(--mono, monospace);
+    font-size: 0.73rem;
+    color: #7dd3fc;
   }
 </style>
