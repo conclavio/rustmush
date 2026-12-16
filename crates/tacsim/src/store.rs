@@ -207,6 +207,10 @@ pub struct TacsimStore {
     pub(crate) relay_proposals: BTreeMap<ObjId, crate::relay_foundry::Proposal>,
     /// Wave 196: persisted Co-op Async Sim Tournament leaderboard (`tacsim:sim_tournament:v1`).
     pub(crate) sim_tournament: crate::match_::ship_sim::TournamentBoard,
+    /// System-wide daily published public port market bulletin (`tacsim:market_bulletin:v1`).
+    pub(crate) market_bulletin: crate::port::bulletin::MarketBulletinBoard,
+    /// Per-vault weighted-average acquisition cost ledger (`tacsim:cost_basis:v1`).
+    pub(crate) cost_basis: crate::port::bulletin::CostBasisLedger,
     /// Doc 35 cut SF.R8 (`D-35-12`): persisted space state (`tacsim:space:state`).
     pub(crate) space_state: Option<crate::space::SpacePersistedState>,
     /// Doc 35 cut SF.R10 (`35b` §5 #9, §8): whether a `tacsim:space:state` key was read at boot,
@@ -601,6 +605,18 @@ impl TacsimStore {
     #[must_use]
     pub fn sim_tournament(&self) -> &crate::match_::ship_sim::TournamentBoard {
         &self.sim_tournament
+    }
+
+    /// System-wide daily published public port market bulletin.
+    #[must_use]
+    pub fn market_bulletin(&self) -> &crate::port::bulletin::MarketBulletinBoard {
+        &self.market_bulletin
+    }
+
+    /// Per-vault weighted-average acquisition cost ledger.
+    #[must_use]
+    pub fn cost_basis(&self) -> &crate::port::bulletin::CostBasisLedger {
+        &self.cost_basis
     }
 
     /// **The server's one think pool** (doc 44 unit MW.11, Q-44-28; `crate::minds::pool`):
@@ -2957,6 +2973,53 @@ pub(crate) fn record_sim_tournament_entry(
     result
 }
 
+/// Persist the system-wide daily port market bulletin (`tacsim:market_bulletin:v1`).
+pub(crate) fn put_market_bulletin(
+    ctx: &mut Ctx<'_>,
+    board: crate::port::bulletin::MarketBulletinBoard,
+) {
+    if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
+        store.market_bulletin = board.clone();
+    }
+    match serde_json::to_value(&board) {
+        Ok(value) => push_op(
+            ctx.out,
+            ModuleWrite::JsonSet {
+                key: SmolStr::new_static(crate::port::bulletin::BULLETIN_KEY),
+                value,
+            },
+        ),
+        Err(error) => tracing::error!(
+            %error,
+            "tacsim: the daily market bulletin did not serialize and was not written"
+        ),
+    }
+}
+
+/// Persist the per-vault weighted-average cost basis ledger (`tacsim:cost_basis:v1`).
+pub(crate) fn put_cost_basis(ctx: &mut Ctx<'_>) {
+    let Some(snapshot) = ctx
+        .w
+        .module_state::<TacsimStore>()
+        .map(|s| s.cost_basis.clone())
+    else {
+        return;
+    };
+    match snapshot.to_json_value() {
+        Ok(value) => push_op(
+            ctx.out,
+            ModuleWrite::JsonSet {
+                key: SmolStr::new_static(crate::port::bulletin::COST_BASIS_KEY),
+                value,
+            },
+        ),
+        Err(error) => tracing::error!(
+            %error,
+            "tacsim: the cost basis ledger did not serialize and was not written"
+        ),
+    }
+}
+
 /// **Write a port's running-cost record** (doc 48 unit EX.9): RAM, then one `JsonSet`.
 pub(crate) fn put_port_upkeep(ctx: &mut Ctx<'_>, doc: &crate::port::upkeep::PortUpkeep) {
     let key = crate::port::upkeep::upkeep_key(&doc.entry);
@@ -3364,6 +3427,26 @@ pub fn load(kv: &[(SmolStr, serde_json::Value)], cfg: TacsimConfig) -> TacsimSto
                 }
                 _ => {
                     tracing::warn!(%key, "tacsim: the sim tournament leaderboard is unreadable; skipped");
+                }
+            }
+        } else if key == crate::port::bulletin::BULLETIN_KEY {
+            match serde_json::from_value::<crate::port::bulletin::MarketBulletinBoard>(
+                value.clone(),
+            ) {
+                Ok(board) if board.check().is_ok() => {
+                    store.market_bulletin = board;
+                }
+                _ => {
+                    tracing::warn!(%key, "tacsim: the daily market bulletin is unreadable; skipped");
+                }
+            }
+        } else if key == crate::port::bulletin::COST_BASIS_KEY {
+            match crate::port::bulletin::CostBasisLedger::from_json_value(value.clone()) {
+                Ok(ledger) => {
+                    store.cost_basis = ledger;
+                }
+                Err(error) => {
+                    tracing::warn!(%key, %error, "tacsim: the cost basis ledger is unreadable; skipped");
                 }
             }
         } else if let Some(rest) = key.strip_prefix(crate::design::DESIGN_PREFIX) {

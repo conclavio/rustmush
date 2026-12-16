@@ -2214,7 +2214,7 @@ fn build_port_trade_frame(
         // visitors, passengers, stowaways, or held captives).
         let stowage = ctx
             .filter(|_| may_view_stowage(w, actor, resolved.hull))
-            .and_then(|c| hull_stowage_json(c, w, store, &view));
+            .and_then(|c| hull_stowage_json(c, w, store, actor, &view));
         let voyage = crate::port::voyage::passage_summary_json(w, resolved.hull);
         Some(json!({
             "hull_id": resolved.hull.to_string(),
@@ -2235,6 +2235,10 @@ fn build_port_trade_frame(
 
     let berth_json = actor_room.and_then(|room| berth_gallery_json(w, store, actor, room));
     let simulator_json = actor_room.and_then(|room| simulator_lobby_json(w, actor, room));
+    let market_bulletins_json = crate::port::bulletin::project_bulletin_json(
+        w,
+        venue.as_ref().map(mush_market::MarketId::as_str),
+    );
 
     json!({
         "schema": { "id": PORT_TRADE_FEED, "version": SCHEMA_VERSION },
@@ -2247,6 +2251,7 @@ fn build_port_trade_frame(
         "listings": listings_json,
         "next_after": next_after,
         "open_quotes": open_quotes_json,
+        "market_bulletins": market_bulletins_json,
         "ship": ship_json,
         "berth": berth_json,
         "simulator": simulator_json,

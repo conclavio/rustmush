@@ -2238,6 +2238,8 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     if let Some(slot) = ctx.w.module_state_mut::<PortTickState>() {
         *slot = state;
     }
+    // Daily public port market bulletin publication (after stock/order clerks run for this fire).
+    crate::port::bulletin::tick(ctx);
 }
 
 /// Collect, order and walk the agents; returns the fire's stats and leaves the

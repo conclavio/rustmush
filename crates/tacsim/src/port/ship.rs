@@ -1913,6 +1913,92 @@ pub(crate) fn simulator_lobby_json(
     }))
 }
 
+struct StowageItemCtx<'a> {
+    w: &'a World,
+    store: &'a TacsimStore,
+    goods: &'a crate::definitions::goods::GoodsTable,
+    mass_id: &'a CanonicalId,
+    vol_id: &'a CanonicalId,
+    actor: ObjId,
+    vault_id: Option<u64>,
+}
+
+/// Build one enriched stowage item JSON row with unit/total mass, volume, catalog description,
+/// and per-vault acquisition cost basis (`avg_cost_minor`, `total_cost_minor`, `cost_source`).
+fn build_stowage_item_json(
+    ic: &StowageItemCtx<'_>,
+    good_id: &CanonicalId,
+    qty: u64,
+) -> serde_json::Value {
+    let def = ic.goods.good(good_id);
+    let label = def.map_or_else(|| good_id.as_str().to_owned(), |g| g.label.clone());
+    let category = def
+        .and_then(|g| g.family.as_ref().map(|f| f.as_str().to_owned()))
+        .unwrap_or_else(|| {
+            def.map_or("trade", |g| match g.class {
+                crate::definitions::goods::GoodClass::Trade => "trade",
+                crate::definitions::goods::GoodClass::ShipSupply => "ship_supply",
+                crate::definitions::goods::GoodClass::Part => "part",
+                crate::definitions::goods::GoodClass::Kit => "kit",
+            })
+            .to_owned()
+        });
+    let unit = def.map_or("t", |g| g.ledger_unit.as_str());
+    let stowage = def.map_or("stow.bulk", |g| g.stowage.as_str());
+    let unit_mass_kg = def
+        .and_then(|g| g.measures.get(ic.mass_id).copied())
+        .unwrap_or(0);
+    let unit_volume_l = def
+        .and_then(|g| g.measures.get(ic.vol_id).copied())
+        .unwrap_or(0);
+    let total_mass_kg = unit_mass_kg.saturating_mul(qty);
+    let total_volume_l = unit_volume_l.saturating_mul(qty);
+    let reference_minor = def
+        .map(|g| {
+            i64::try_from(g.reference_major)
+                .unwrap_or(i64::MAX)
+                .saturating_mul(100)
+        })
+        .unwrap_or(0);
+    let note = def.map_or("", |g| g.note.as_str());
+    let is_ore = stowage == "stow.ore";
+    let basis = crate::port::bulletin::resolve_cost_basis(
+        ic.w,
+        ic.store,
+        ic.actor,
+        ic.vault_id,
+        good_id.as_str(),
+        qty,
+        is_ore,
+    );
+    let avg_cost_text = basis
+        .avg_cost_minor
+        .map(|m| crate::port::board::money(ic.w, mush_economy::Amount::from_minor(m)));
+    let total_cost_text = basis
+        .total_cost_minor
+        .map(|m| crate::port::board::money(ic.w, mush_economy::Amount::from_minor(m)));
+
+    serde_json::json!({
+        "good": good_id.as_str(),
+        "label": label,
+        "category": category,
+        "unit": unit,
+        "stowage": stowage,
+        "qty": qty,
+        "unit_mass_kg": unit_mass_kg,
+        "unit_volume_l": unit_volume_l,
+        "total_mass_kg": total_mass_kg,
+        "total_volume_l": total_volume_l,
+        "reference_minor": reference_minor,
+        "note": note,
+        "avg_cost_minor": basis.avg_cost_minor,
+        "avg_cost_text": avg_cost_text,
+        "total_cost_minor": basis.total_cost_minor,
+        "total_cost_text": total_cost_text,
+        "cost_source": basis.cost_source,
+    })
+}
+
 /// Structured stowage gauges for `view` (cargo mass/volume, reaction mass tankage,
 /// and crew stores), read via the live typed-state snapshot. Returns `None` if
 /// the goods table or any pool cannot be read right now.
@@ -1920,15 +2006,27 @@ pub(crate) fn hull_stowage_json(
     ctx: &HookReadContext<'_>,
     w: &World,
     store: &TacsimStore,
+    actor: ObjId,
     view: &HullView<'_>,
 ) -> Option<serde_json::Value> {
     let goods = store.goods()?;
     let read = |endpoint: EndpointRef, good: &CanonicalId| {
         crate::port_tick::read_held_in(ctx, endpoint, good)
     };
-    let readings = readings_with(goods, compartments(view), hold_vault(w, view), &read).ok()?;
+    let vault = hold_vault(w, view);
+    let vault_id = vault.map(|v| v.0);
+    let readings = readings_with(goods, compartments(view), vault, &read).ok()?;
     let mass_id = CanonicalId::new(crate::definitions::logistics::MASS_KG).ok()?;
     let vol_id = CanonicalId::new(crate::definitions::logistics::VOLUME_L).ok()?;
+    let item_ctx = StowageItemCtx {
+        w,
+        store,
+        goods,
+        mass_id: &mass_id,
+        vol_id: &vol_id,
+        actor,
+        vault_id,
+    };
     let mut cargo_kg: u64 = 0;
     let mut cargo_limit_kg: u64 = 0;
     let mut cargo_l: u64 = 0;
@@ -1938,6 +2036,7 @@ pub(crate) fn hull_stowage_json(
     let mut stores_days: u64 = 0;
     let mut stores_limit_days: u64 = 0;
     let mut items = Vec::new();
+    let mut supplies = Vec::new();
     for (comp_id, comp, contents) in &readings {
         let comp_load = crate::port::capacity::load(goods, comp, contents).ok()?;
         match comp_id.as_str() {
@@ -1947,15 +2046,17 @@ pub(crate) fn hull_stowage_json(
                 cargo_l = comp_load.get(&vol_id).copied().unwrap_or(0);
                 cargo_limit_l = comp.limits.get(&vol_id).copied().unwrap_or(0);
                 for (good_id, qty) in contents {
-                    items.push(serde_json::json!({
-                        "good": good_id.as_str(),
-                        "qty": *qty,
-                    }));
+                    items.push(build_stowage_item_json(&item_ctx, good_id, *qty));
                 }
             }
             "propellant" => {
                 tank_kg = comp_load.get(&mass_id).copied().unwrap_or(0);
                 tank_limit_kg = comp.limits.get(&mass_id).copied().unwrap_or(0);
+                for (good_id, qty) in contents {
+                    if *qty > 0 {
+                        supplies.push(build_stowage_item_json(&item_ctx, good_id, *qty));
+                    }
+                }
             }
             "provisions" => {
                 if let Some((_good, qty, cap)) =
@@ -1963,6 +2064,11 @@ pub(crate) fn hull_stowage_json(
                 {
                     stores_days = qty;
                     stores_limit_days = cap;
+                }
+                for (good_id, qty) in contents {
+                    if *qty > 0 {
+                        supplies.push(build_stowage_item_json(&item_ctx, good_id, *qty));
+                    }
                 }
             }
             _ => {}
@@ -1978,6 +2084,7 @@ pub(crate) fn hull_stowage_json(
         "stores_days": stores_days,
         "stores_limit_days": stores_limit_days,
         "items": items,
+        "supplies": supplies,
     }))
 }
 

@@ -46,7 +46,8 @@ use mush_core::{CanonicalId, Ctx, ObjId, World};
 use mush_economy::Amount;
 use mush_inventory::record::EndpointRef;
 use mush_market::{
-    MarketStore, Proceeds, ProceedsCut, ProceedsPolicy, ProceedsRefusal, SaleTerms, SettledSale,
+    MarketStore, Proceeds, ProceedsCut, ProceedsPolicy, ProceedsRefusal, SaleTerms,
+    SettledPurchase, SettledSale,
 };
 use mush_org::PrincipalId;
 use smol_str::SmolStr;
@@ -480,7 +481,29 @@ impl ProceedsPolicy for CoopProceeds {
         crate::port::law_report::on_private_sale(ctx, sale);
     }
 
+    fn settled_purchase(&self, ctx: &mut Ctx<'_>, purchase: &SettledPurchase<'_>) {
+        if matches!(purchase.buyer, PrincipalId::Object(_)) {
+            crate::port::bulletin::record_purchase(
+                ctx,
+                purchase.destination.vault().0,
+                purchase.commodity.as_str(),
+                purchase.quantity,
+                purchase.price.minor(),
+            );
+        }
+    }
+
     fn settled(&self, ctx: &mut Ctx<'_>, sale: &SettledSale<'_>) {
+        // Update per-vault acquisition cost basis for every settled player sale out of a hold,
+        // including graduated or privately owned hulls outside the Co-op programme.
+        if matches!(sale.seller, PrincipalId::Object(_)) {
+            crate::port::bulletin::record_sale(
+                ctx,
+                sale.source.vault().0,
+                sale.commodity.as_str(),
+                sale.quantity,
+            );
+        }
         // Doc 50b item 8: a fill of the tank farm's bid is Occator's, counted in its month.
         crate::stockpile::on_fill(
             ctx,

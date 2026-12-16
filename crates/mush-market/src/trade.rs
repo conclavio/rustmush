@@ -3588,9 +3588,29 @@ pub(crate) fn needs_proceeds_notification(q: &Quote) -> bool {
 }
 
 /// Tell the proceeds policy one sale into a bid settled (doc 18 cut IC10), or a person's lot
-/// ask whose quote froze a share (doc 48e, exchange G5: the Co-op's chartered asks). A no-op
-/// for every other quote, and with no policy wired.
+/// ask whose quote froze a share (doc 48e, exchange G5: the Co-op's chartered asks), and
+/// notify `settled_purchase` for settled lot purchases (Draw / Hold) so rulesets can track
+/// per-hold acquisition cost basis. A no-op with no policy wired.
 pub(crate) fn settled_sale(ctx: &mut Ctx<'_>, q: &Quote, contract: ContractId) {
+    // Notify ruleset cost-basis tracking for every settled lot purchase (Draw or Hold ask).
+    if let (Some(lot), Some(policy)) = (q.lot.as_ref(), crate::module::proceeds_policy(ctx.w))
+        && matches!(lot.kind, PaidKind::Draw | PaidKind::Hold)
+    {
+        policy.settled_purchase(
+            ctx,
+            &crate::module::SettledPurchase {
+                quote: q.id,
+                contract,
+                buyer: &q.buyer,
+                seller: &q.seller,
+                market: &q.market,
+                destination: lot.destination.0,
+                commodity: &lot.commodity.0,
+                quantity: q.quantity,
+                price: q.price,
+            },
+        );
+    }
     // Doc 50 unit LW.3 (Q-50-66): a private sale of a lot is told to the policy on its own.
     if q.visibility == crate::record::MarketVisibility::Hidden
         && let (Some(lot), Some(policy)) = (q.lot.as_ref(), crate::module::proceeds_policy(ctx.w))
