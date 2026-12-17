@@ -1700,12 +1700,21 @@ namespace TacSim.Core
             Hud?.FloatingCallouts?.ShowCallout($"BRIDGE HOLO-TABLE: {shortLbl}", new Color(0.38f, 0.92f, 1f, 1f), 1.5f);
         }
 
+        public void SyncStageDirectorForTests(bool isAboardShip = false) => _stageDirector?.SyncFrame(isAboardShip, isTextInputFocused: false);
+        public void TriggerSpaceQuickFireForTests() => HandleSpaceQuickFire();
+        public void TriggerSpaceCombatHotkeyForTests(string actionKey, bool shiftHeld = false) => HandleSpaceCombatHotkey(actionKey, shiftHeld);
+
         private void HandleSpaceQuickFire()
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
             if (SpaceStage.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
             {
+                if (TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked)
+                {
+                    Hud?.FloatingCallouts?.ShowCallout("BEAMS BLOCKED", new Color(1f, 0.72f, 0.24f, 1f), 1.2f);
+                    return;
+                }
                 ExecutePlayerCommand("+tac/beam");
                 Hud?.FloatingCallouts?.ShowCallout("WEAPONS FREE — FIRING", new Color(1f, 0.44f, 0.28f, 1f));
             }
@@ -1715,6 +1724,16 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
+            if (actionKey == "torp" && TacSimSpaceCombatTactics.SummarizeTorpedoInventory(SpaceStage.FireMounts).IsDry)
+            {
+                Hud?.FloatingCallouts?.ShowCallout("TORPEDOES DRY", new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
+                return;
+            }
+            if (actionKey == "railgun" && TacSimSpaceCombatTactics.SummarizeSpinalInventory(SpaceStage.FireMounts).IsDry)
+            {
+                Hud?.FloatingCallouts?.ShowCallout("RAILGUN DRY", new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
+                return;
+            }
             int salvo = Hud?.Overlays != null ? Hud.Overlays.SpaceTorpedoSalvoCount : 1;
             string lockId = SpaceStage.ActiveLock != null ? SpaceStage.ActiveLock.ShipId : SpaceStage.LockedContactId;
             string cmd = TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand(actionKey, lockId, salvo, shiftHeld);
@@ -1811,6 +1830,7 @@ namespace TacSim.Core
             }
             else if (ActiveStage == TacSimActiveStage.SimulatorArena && ArenaStage?.State != null)
             {
+                if (ArenaStage.State.IsWreck) return;
                 if (ArenaStage.TryCycleHostileDesignator(dir, out string nextDes, out int idx, out int total) &&
                     MushProtocol.TryValidateSafeCommandToken(nextDes, out string safeDes))
                 {
