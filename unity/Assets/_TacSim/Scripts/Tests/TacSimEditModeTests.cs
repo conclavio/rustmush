@@ -29244,6 +29244,7 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
                 Assert.IsTrue(hud.TacticalBrackets.IsDockingReticleVisible);
                 StringAssert.Contains("ETA 20.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+                StringAssert.Contains("DAMP: COUPLED", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 StringAssert.Contains("CENTER LATERAL", hud.TacticalBrackets.DockingReticleStatusSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{

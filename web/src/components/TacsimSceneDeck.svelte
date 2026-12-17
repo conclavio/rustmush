@@ -2811,6 +2811,7 @@
             statusCue={minimapStatusCue}
             orbitalHolotank={app.picture?.spaceHolotankData}
             orbitalLockId={app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
+            orbitalLockFacet={app.tacsim.spaceFire.lock?.facet ?? null}
             orbitalYawDeg={app.tacsim.spaceFire.yawDeg}
             orbitalLeadFlightMs={orbitalLeadFlightMs}
             orbitalRadarActive={showBridgeVisor}

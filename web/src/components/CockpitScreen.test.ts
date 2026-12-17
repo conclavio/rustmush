@@ -1623,5 +1623,32 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("visor hold fire status").textContent).toBe("Hold Fire");
     expect(screen.getByLabelText("visor standing rules count").textContent).toBe("2 Rules");
   });
+
+  it("Wave DE: Gunner Visor renders compact 4-quad directional armor strip (F/L/R/A)", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["sections"] = [
+      {
+        id: "hull",
+        condition: "damaged",
+        internals: 80,
+        internals_max: 100,
+        facets: [
+          { id: "front", armor: 100, armor_max: 100 },
+          { id: "left", armor: 50, armor_max: 100 },
+          { id: "right", armor: 80, armor_max: 100 },
+          { id: "rear", armor: 20, armor_max: 100 },
+        ],
+      },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const quads = screen.getByLabelText("visor directional armor");
+    expect(quads.textContent).toContain("F100");
+    expect(quads.textContent).toContain("L50");
+    expect(quads.textContent).toContain("R80");
+    expect(quads.textContent).toContain("A20");
+    expect(quads.querySelector('.vv-quad[data-tone="danger"]')?.textContent).toBe("A20");
+  });
 });
 

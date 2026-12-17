@@ -12,7 +12,7 @@
     type AtlasNeighborhoodPack,
     type ShipUnitTemplate,
   } from "$lib/tacsim/spatial";
-  import { computeOrbitalRadarPlot } from "$lib/tacsim/space-fire";
+  import { computeOrbitalRadarPlot, formatSpaceStrikeBandTag } from "$lib/tacsim/space-fire";
 
   let {
     stationPack,
@@ -27,6 +27,7 @@
     statusCue = null,
     orbitalHolotank = null,
     orbitalLockId = null,
+    orbitalLockFacet = null,
     orbitalYawDeg = null,
     orbitalLeadFlightMs = null,
     orbitalRadarActive = false,
@@ -49,6 +50,7 @@
     } | null;
     orbitalHolotank?: unknown;
     orbitalLockId?: string | null;
+    orbitalLockFacet?: string | null;
     orbitalYawDeg?: number | null;
     orbitalLeadFlightMs?: number | null;
     orbitalRadarActive?: boolean;
@@ -72,6 +74,7 @@
       ? computeOrbitalRadarPlot(orbitalHolotank, orbitalLockId, orbitalYawDeg, radarZoom, orbitalLeadFlightMs)
       : null,
   );
+  const lockedStrikeBandTag = $derived(formatSpaceStrikeBandTag(orbitalLockFacet));
   const showOrbitalRadar = $derived(
     orbitalRadarPlot !== null &&
       (radarModeOverride === "radar" || (radarModeOverride === null && orbitalRadarActive)),
@@ -426,7 +429,7 @@
                     y={blip.y + 3}
                     class="mm-blip-lbl"
                     class:locked={blip.locked}
-                  >{blip.label.slice(0, 10)}</text>
+                  >{blip.label.slice(0, 10)}{#if blip.locked && lockedStrikeBandTag}{" "}[{lockedStrikeBandTag}]{/if}</text>
                 {/if}
               </g>
             {:else}
