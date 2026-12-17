@@ -1381,6 +1381,16 @@ namespace TacSim.Space
             }
             return $"<color=#FFBB55><b>BURN {gLoad:0.0}G{stopPart}</b></color>";
         }
+
+        public static string NextSpaceEmconPosture(string current)
+        {
+            string norm = (current ?? string.Empty).Trim().ToLowerInvariant();
+            if (norm == "ghost") return "passive";
+            if (norm == "passive") return "standard";
+            if (norm == "standard") return "combat";
+            if (norm == "combat") return "ghost";
+            return "combat";
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

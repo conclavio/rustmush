@@ -142,6 +142,9 @@ namespace TacSim.UI
         private Button _spacePdcToggleBtn;
         private Image _spacePdcToggleBg;
         private Text _spacePdcToggleLabel;
+        private Button _spaceEmconToggleBtn;
+        private Image _spaceEmconToggleBg;
+        private Text _spaceEmconToggleLabel;
         private RectTransform _spaceHullBarFillRect;
         private Image _spaceHullBarFill;
         private RectTransform _spaceHeatBarFillRect;
@@ -419,6 +422,17 @@ namespace TacSim.UI
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpacePdcToggleLabelSnapshot => _spacePdcToggleLabel != null ? _spacePdcToggleLabel.text : string.Empty;
         public bool ClickSpacePdcToggleForTests() => HandleSpacePdcToggleClick();
+        public string SpaceEmconToggleLabelSnapshot => _spaceEmconToggleLabel != null ? _spaceEmconToggleLabel.text : string.Empty;
+        public bool ClickSpaceEmconToggleForTests() => HandleSpaceEmconToggleClick();
+
+        private bool HandleSpaceEmconToggleClick()
+        {
+            if (_space == null || !_space.HasHullVitals || string.IsNullOrEmpty(_space.EmconPosture))
+                return false;
+            string next = TacSimSpaceCombatTactics.NextSpaceEmconPosture(_space.EmconPosture);
+            OnCommandRequested?.Invoke($"+helm/emcon {next}");
+            return true;
+        }
 
         private bool HandleSpacePdcToggleClick()
         {
@@ -2168,7 +2182,13 @@ namespace TacSim.UI
             _spaceHeatBarFillRect = heatFill.GetComponent<RectTransform>();
             _spaceVitalsText = CreateTxt(_spaceVitalsBar.transform, string.Empty, 9, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.94f, 1f));
             _spaceVitalsText.supportRichText = true;
-            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-72f, -1f));
+            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-148f, -1f));
+            _spaceEmconToggleBtn = CreateBtn(_spaceVitalsBar.transform, "EMCON: STD", new Color(0.16f, 0.28f, 0.42f), () => HandleSpaceEmconToggleClick());
+            SetRect(_spaceEmconToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-144f, 2f), new Vector2(-72f, -1f));
+            _spaceEmconToggleBg = _spaceEmconToggleBtn.GetComponent<Image>();
+            _spaceEmconToggleLabel = _spaceEmconToggleBtn.GetComponentInChildren<Text>();
+            if (_spaceEmconToggleLabel != null) _spaceEmconToggleLabel.fontSize = 8;
+            _spaceEmconToggleBtn.gameObject.SetActive(false);
             _spacePdcToggleBtn = CreateBtn(_spaceVitalsBar.transform, "PDC AUTO", new Color(0.14f, 0.36f, 0.48f), () => HandleSpacePdcToggleClick());
             SetRect(_spacePdcToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 2f), new Vector2(-3f, -1f));
             _spacePdcToggleBg = _spacePdcToggleBtn.GetComponent<Image>();
@@ -2484,6 +2504,26 @@ namespace TacSim.UI
                         _spaceVitalsText.text = activeEmconAdv.Valid && !string.IsNullOrEmpty(activeEmconAdv.RichBadge)
                             ? $"{vitalsWithBody}  ·  {activeEmconAdv.RichBadge}"
                             : vitalsWithBody;
+                    }
+                    if (_spaceEmconToggleBtn != null)
+                    {
+                        string emRaw = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
+                        bool hasEmcon = !string.IsNullOrEmpty(emRaw);
+                        _spaceEmconToggleBtn.gameObject.SetActive(hasEmcon);
+                        if (hasEmcon)
+                        {
+                            string shortTag = emRaw == "standard" ? "STD" : emRaw.ToUpperInvariant();
+                            if (_spaceEmconToggleLabel != null)
+                                _spaceEmconToggleLabel.text = $"EMCON: {shortTag}";
+                            if (_spaceEmconToggleBg != null)
+                            {
+                                _spaceEmconToggleBg.color = emRaw == "combat"
+                                    ? new Color(0.56f, 0.28f, 0.12f, 0.96f)
+                                    : (emRaw == "ghost" || emRaw == "passive"
+                                        ? new Color(0.20f, 0.34f, 0.56f, 0.96f)
+                                        : new Color(0.14f, 0.28f, 0.38f, 0.96f));
+                            }
+                        }
                     }
                     if (_spacePdcToggleBtn != null)
                     {

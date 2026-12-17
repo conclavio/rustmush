@@ -30069,6 +30069,33 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
                 Assert.IsTrue(hud.TacticalBrackets.DockingClosureDanger, "Closure > 800 mm/s must trigger DockingClosureDanger");
                 StringAssert.Contains("OVER-SPEED!", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+
+                // Wave DX: Unity Space 1-click EMCON posture cycle button & Orbital Radar header locked target tag
+                space.StopDockingSession();
+                Assert.AreEqual("passive", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("ghost"));
+                Assert.AreEqual("standard", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("passive"));
+                Assert.AreEqual("combat", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("standard"));
+                Assert.AreEqual("ghost", TacSim.Space.TacSimSpaceCombatTactics.NextSpaceEmconPosture("combat"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 92, ""heat_permille"": 210, ""delta_v_mps"": 400, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""lock_id"": ""raider_dt"", ""lock"": { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""fore"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("EMCON: COMBAT", hud.Overlays.SpaceEmconToggleLabelSnapshot);
+                string dxEmconCmd = string.Empty;
+                System.Action<string> dxHandler = c => dxEmconCmd = c;
+                hud.Overlays.OnCommandRequested += dxHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceEmconToggleForTests());
+                    Assert.AreEqual("+helm/emcon ghost", dxEmconCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= dxHandler;
+                }
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                StringAssert.Contains("LOCK CORSAIR", hud.Minimap.HeaderText);
             }
             finally
             {

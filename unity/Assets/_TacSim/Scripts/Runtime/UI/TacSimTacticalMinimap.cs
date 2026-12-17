@@ -1172,6 +1172,9 @@ namespace TacSim.UI
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             int hostileCount = 0;
             int derelictHeaderCount = 0;
+            string lockedHeaderLabel = _space != null && _space.ActiveLock != null
+                ? (!string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.Label : _space.ActiveLock.ShipId)
+                : string.Empty;
             var headerBlips = _space?.RadarBlips;
             if (headerBlips != null)
             {
@@ -1179,6 +1182,8 @@ namespace TacSim.UI
                 {
                     var hb = headerBlips[hi];
                     if (hb.IsTorpedo || hb.IsRock) continue;
+                    if (string.IsNullOrEmpty(lockedHeaderLabel) && hb.IsLocked)
+                        lockedHeaderLabel = !string.IsNullOrEmpty(hb.Label) ? hb.Label : hb.Id;
                     if (hb.IsDerelict)
                         derelictHeaderCount++;
                     else if (hb.IsHostile)
@@ -1195,6 +1200,9 @@ namespace TacSim.UI
                 string hulkPart = derelictHeaderCount > 0
                     ? $" · {derelictHeaderCount} {(derelictHeaderCount == 1 ? "HULK" : "HULKS")}"
                     : string.Empty;
+                string lockPart = !string.IsNullOrEmpty(lockedHeaderLabel)
+                    ? $" · LOCK {lockedHeaderLabel.Trim().ToUpperInvariant()}"
+                    : string.Empty;
                 string outTorpPart = _space != null && _space.OutboundTorpedoCount > 0
                     ? $" · {_space.OutboundTorpedoCount} OUT{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
@@ -1205,8 +1213,8 @@ namespace TacSim.UI
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
                 _headerText.text = pdcAlert
-                    ? $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{outTorpPart}{inTorpPart}{burnPart} [PDC ALERT]"
-                    : $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{outTorpPart}{inTorpPart}{burnPart}";
+                    ? $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart} [PDC ALERT]"
+                    : $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);

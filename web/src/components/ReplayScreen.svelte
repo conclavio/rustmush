@@ -153,11 +153,21 @@
     localReplay?.forget();
   }
 
+  function stepFocusUnit(delta: -1 | 1): void {
+    const count = doc?.roster.length ?? 0;
+    if (count <= 1) return;
+    app.replay.focus = (((app.replay.focus + delta) % count) + count) % count;
+    localReplay?.forget();
+  }
+
   function onWindowKeydown(ev: KeyboardEvent): void {
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-    if (ev.key === "v") {
+    if (ev.key === "Tab" && doc !== null && doc.roster.length > 1) {
+      ev.preventDefault();
+      stepFocusUnit(ev.shiftKey ? -1 : 1);
+    } else if (ev.key === "v") {
       ev.preventDefault();
       cycleCamera();
     } else if ((ev.key === "z" || ev.key === "+" || ev.key === "=") && camera === "iso25d") {
@@ -530,6 +540,22 @@
             class:active={camera === "first_person"}
             onclick={() => (camera = "first_person")}>cockpit</button
           >
+          {#if doc.roster.length > 1}
+            <button
+              type="button"
+              class="ctrl-btn"
+              aria-label="previous focus unit"
+              title="Follow previous unit (Shift+Tab)"
+              onclick={() => stepFocusUnit(-1)}>prev unit</button
+            >
+            <button
+              type="button"
+              class="ctrl-btn"
+              aria-label="next focus unit"
+              title="Follow next unit (Tab)"
+              onclick={() => stepFocusUnit(1)}>next unit</button
+            >
+          {/if}
           {#if camera !== "overview"}
             <button
               type="button"
@@ -682,6 +708,7 @@
             <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s</span>
             <span><kbd>r</kbd> Restart</span>
             <span><kbd>v</kbd> Camera</span>
+            <span><kbd>Tab</kbd> Next Unit</span>
             <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>
