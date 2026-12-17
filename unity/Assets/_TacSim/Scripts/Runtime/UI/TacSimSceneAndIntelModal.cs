@@ -15,7 +15,8 @@ namespace TacSim.UI
         SignalContacts = 1,
         FactionsClocks = 2,
         TerritoryChronicle = 3,
-        RecordTickets = 4
+        RecordTickets = 4,
+        NpcIntel = 5
     }
 
     public sealed class SignalContactLedgerRow
@@ -63,7 +64,7 @@ namespace TacSim.UI
         public event Action OnRefreshContactsRequested;
         public event Action<string> OnLocalPlayerTurnStarted; // scene title
 
-        private const int TabCount = 5;
+        private const int TabCount = 6;
         private const int MaxVisibleContactRows = 8;
         private const int MaxVisibleFactionRows = 8;
         private const int MaxVisibleClockRows = 6;
@@ -198,6 +199,18 @@ namespace TacSim.UI
         private Text _ticketDetailText;
         private InputField _ticketReplyInput;
 
+        // Tab 5: Wave T Informant Intel Log & Private NPC Relationship/Lore (+intel, +npc/*)
+        private readonly TacSimSceneAndNpcIntelState _sceneNpcIntel = new TacSimSceneAndNpcIntelState();
+        private InputField _intelFilterInput;
+        private Text _intelLogText;
+        private Button _clearIntelBtn;
+        private Text _clearIntelBtnLabel;
+        private bool _armedClearIntel;
+        private InputField _npcTargetInput;
+        private Text _npcRelationshipText;
+        private InputField _npcLoreTopicInput;
+        private Text _npcLoreText;
+
         private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private float _nextArenaIntelRefreshAt;
@@ -214,13 +227,36 @@ namespace TacSim.UI
             IsOpen && (
                 (_reqTitleInput != null && _reqTitleInput.isFocused) ||
                 (_reqBodyInput != null && _reqBodyInput.isFocused) ||
-                (_ticketReplyInput != null && _ticketReplyInput.isFocused));
+                (_ticketReplyInput != null && _ticketReplyInput.isFocused) ||
+                (_intelFilterInput != null && _intelFilterInput.isFocused) ||
+                (_npcTargetInput != null && _npcTargetInput.isFocused) ||
+                (_npcLoreTopicInput != null && _npcLoreTopicInput.isFocused));
         public bool IsSceneBannerVisible => _sceneBannerRoot != null && _sceneBannerRoot.activeSelf;
         public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
         public ActiveRpSceneState ActiveScene => _scene;
         public WorldAffairsSnapshot WorldAffairs => _worldAffairs.Snapshot;
         public ComplianceAndTicketsSnapshot ComplianceState => _compliance.Snapshot;
+        public SceneAndNpcIntelSnapshot SceneNpcIntelState => _sceneNpcIntel.Snapshot;
+        public string IntelLogSnapshot => _intelLogText != null ? _intelLogText.text : string.Empty;
+        public string NpcRelationshipSnapshot => _npcRelationshipText != null ? _npcRelationshipText.text : string.Empty;
+        public string NpcLoreSnapshot => _npcLoreText != null ? _npcLoreText.text : string.Empty;
+        public bool QueryNpcRelationshipForTests(string npcName)
+        {
+            string cmd = TacSimSceneAndNpcIntelState.BuildNpcRelationshipCommand(npcName);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _sceneNpcIntel.PrepareRelationshipQuery(npcName);
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool QueryNpcLoreForTests(string npcName, string topic)
+        {
+            string cmd = TacSimSceneAndNpcIntelState.BuildNpcLoreCommand(npcName, topic);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            _sceneNpcIntel.PrepareLoreQuery(npcName, topic);
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
         public string RecordSummarySnapshot => _recordSummaryText != null ? _recordSummaryText.text : string.Empty;
         public string EndUserSummarySnapshot => _endUserSummaryText != null ? _endUserSummaryText.text : string.Empty;
         public string TicketDetailSnapshot => _ticketDetailText != null ? _ticketDetailText.text : string.Empty;
@@ -450,17 +486,19 @@ namespace TacSim.UI
             tHlg.spacing = 6f; tHlg.childControlWidth = true; tHlg.childControlHeight = true; tHlg.childForceExpandWidth = true;
 
             var t0 = CreateButton(tabStrip.transform, "RP SCENE", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.RpScene));
-            var t1 = CreateButton(tabStrip.transform, "SIGNAL CONTACTS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.SignalContacts));
-            var t2 = CreateButton(tabStrip.transform, "FACTIONS & CLOCKS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.FactionsClocks));
-            var t3 = CreateButton(tabStrip.transform, "TERRITORY & CHRONICLE", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.TerritoryChronicle));
-            var t4 = CreateButton(tabStrip.transform, "RECORD & TICKETS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.RecordTickets));
+            var t1 = CreateButton(tabStrip.transform, "CONTACTS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.SignalContacts));
+            var t2 = CreateButton(tabStrip.transform, "FACTIONS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.FactionsClocks));
+            var t3 = CreateButton(tabStrip.transform, "CHRONICLE", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.TerritoryChronicle));
+            var t4 = CreateButton(tabStrip.transform, "RECORD", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.RecordTickets));
+            var t5 = CreateButton(tabStrip.transform, "INTEL & NPC", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.NpcIntel));
             _tabImages[0] = t0.GetComponent<Image>();
             _tabImages[1] = t1.GetComponent<Image>();
             _tabImages[2] = t2.GetComponent<Image>();
             _tabImages[3] = t3.GetComponent<Image>();
             _tabImages[4] = t4.GetComponent<Image>();
+            _tabImages[5] = t5.GetComponent<Image>();
 
-            string[] bodyNames = { "RpSceneTabBody", "SignalContactsTabBody", "FactionsClocksTabBody", "TerritoryChronicleTabBody", "RecordTicketsTabBody" };
+            string[] bodyNames = { "RpSceneTabBody", "SignalContactsTabBody", "FactionsClocksTabBody", "TerritoryChronicleTabBody", "RecordTicketsTabBody", "NpcIntelTabBody" };
             for (int i = 0; i < TabCount; i++)
             {
                 _tabBodies[i] = CreatePanel(_modalRoot.transform, bodyNames[i], new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 14f), new Vector2(-18f, -86f), Color.clear);
@@ -471,6 +509,7 @@ namespace TacSim.UI
             BuildFactionsClocksTab(_tabBodies[2].transform);
             BuildTerritoryChronicleTab(_tabBodies[3].transform);
             BuildRecordTicketsTab(_tabBodies[4].transform);
+            BuildNpcIntelTab(_tabBodies[5].transform);
 
             SelectTab(SceneIntelTab.RpScene);
             _modalRoot.SetActive(false);
@@ -912,6 +951,91 @@ namespace TacSim.UI
             SetRect(replyBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
         }
 
+        private void BuildNpcIntelTab(Transform body)
+        {
+            // Left: Informant Intel Log (+intel, +intel <subject>, +intel/clear)
+            var intelPane = CreatePanel(body, "InformantIntelPane", new Vector2(0f, 0f), new Vector2(0.51f, 1f), new Vector2(0f, 4f), new Vector2(-4f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var iTitle = CreateText(intelPane.transform, "INFORMANT INTEL LOG", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
+            SetRect(iTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.46f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
+            var iRefBtn = CreateButton(intelPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestNpcIntelRefresh);
+            SetRect(iRefBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 1f), new Vector2(0.70f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
+            _clearIntelBtn = CreateButton(intelPane.transform, "CLEAR MINE", new Color(0.48f, 0.18f, 0.20f), HandleClearIntelClicked);
+            _clearIntelBtnLabel = _clearIntelBtn.GetComponentInChildren<Text>();
+            SetRect(_clearIntelBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
+
+            _intelLogText = CreateText(intelPane.transform, "Click REFRESH to debrief your NPC informants and readable faction intel pools.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _intelLogText.supportRichText = true;
+            _intelLogText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_intelLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 42f), new Vector2(-10f, -30f));
+
+            _intelFilterInput = CreateInputField(intelPane.transform, "Filter by subject...", new Vector2(0f, 0f), new Vector2(0.76f, 0f), new Vector2(8f, 6f), new Vector2(-4f, 34f));
+            var filterBtn = CreateButton(intelPane.transform, "FILTER", new Color(0.16f, 0.42f, 0.54f), RequestNpcIntelRefresh);
+            SetRect(filterBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+
+            // Right: Private NPC Relationship & Authored Lore (+npc/relationship, +npc/lore)
+            var npcPane = CreatePanel(body, "NpcDossierPane", new Vector2(0.52f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var nTitle = CreateText(npcPane.transform, "PRIVATE NPC RELATIONSHIP & LORE", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(nTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-10f, -4f));
+
+            _npcTargetInput = CreateInputField(npcPane.transform, "Present NPC name...", new Vector2(0f, 1f), new Vector2(0.66f, 1f), new Vector2(8f, -60f), new Vector2(-4f, -32f));
+            var relBtn = CreateButton(npcPane.transform, "RELATIONSHIP", new Color(0.14f, 0.48f, 0.38f), SubmitNpcRelationshipQuery);
+            SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(0.68f, 1f), new Vector2(1f, 1f), new Vector2(2f, -60f), new Vector2(-8f, -32f));
+
+            _npcRelationshipText = CreateText(npcPane.transform, "Enter a present NPC name to privately inspect Familiarity, Trust, Disposition, and Faction Standing.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _npcRelationshipText.supportRichText = true;
+            _npcRelationshipText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_npcRelationshipText.rectTransform, new Vector2(0f, 0.48f), new Vector2(1f, 1f), new Vector2(10f, 6f), new Vector2(-10f, -66f));
+
+            _npcLoreTopicInput = CreateInputField(npcPane.transform, "Exact lore topic...", new Vector2(0f, 0.40f), new Vector2(0.72f, 0.40f), new Vector2(8f, -14f), new Vector2(-4f, 14f));
+            var loreBtn = CreateButton(npcPane.transform, "ASK LORE", new Color(0.32f, 0.34f, 0.56f), SubmitNpcLoreQuery);
+            SetRect(loreBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0.40f), new Vector2(1f, 0.40f), new Vector2(2f, -14f), new Vector2(-8f, 14f));
+
+            _npcLoreText = CreateText(npcPane.transform, "Enter a present NPC name and exact lore topic to query public or trust-gated facts.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
+            _npcLoreText.supportRichText = true;
+            _npcLoreText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_npcLoreText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0.36f), new Vector2(10f, 8f), new Vector2(-10f, -6f));
+        }
+
+        private void RequestNpcIntelRefresh()
+        {
+            _armedClearIntel = false;
+            if (_clearIntelBtnLabel != null) _clearIntelBtnLabel.text = "CLEAR MINE";
+            string filter = _intelFilterInput != null ? _intelFilterInput.text : string.Empty;
+            OnCommandRequested?.Invoke(TacSimSceneAndNpcIntelState.BuildIntelQueryCommand(filter));
+        }
+
+        private void HandleClearIntelClicked()
+        {
+            if (!_armedClearIntel)
+            {
+                _armedClearIntel = true;
+                if (_clearIntelBtnLabel != null) _clearIntelBtnLabel.text = "CONFIRM";
+                return;
+            }
+            _armedClearIntel = false;
+            if (_clearIntelBtnLabel != null) _clearIntelBtnLabel.text = "CLEAR MINE";
+            OnCommandRequested?.Invoke(TacSimSceneAndNpcIntelState.BuildIntelClearCommand());
+            RequestNpcIntelRefresh();
+        }
+
+        private void SubmitNpcRelationshipQuery()
+        {
+            if (_npcTargetInput == null) return;
+            string cmd = TacSimSceneAndNpcIntelState.BuildNpcRelationshipCommand(_npcTargetInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _sceneNpcIntel.PrepareRelationshipQuery(_npcTargetInput.text);
+            OnCommandRequested?.Invoke(cmd);
+        }
+
+        private void SubmitNpcLoreQuery()
+        {
+            if (_npcTargetInput == null || _npcLoreTopicInput == null) return;
+            string cmd = TacSimSceneAndNpcIntelState.BuildNpcLoreCommand(_npcTargetInput.text, _npcLoreTopicInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _sceneNpcIntel.PrepareLoreQuery(_npcTargetInput.text, _npcLoreTopicInput.text);
+            OnCommandRequested?.Invoke(cmd);
+        }
+
         private void RequestComplianceAndTicketsRefresh()
         {
             _compliance.PrepareFreshRecordQuery();
@@ -1032,9 +1156,11 @@ namespace TacSim.UI
                 else if (tab == SceneIntelTab.FactionsClocks) RequestFactionsAndClocksRefresh();
                 else if (tab == SceneIntelTab.TerritoryChronicle) RequestTerritoryAndChronicleRefresh();
                 else if (tab == SceneIntelTab.RecordTickets) RequestComplianceAndTicketsRefresh();
+                else if (tab == SceneIntelTab.NpcIntel) RequestNpcIntelRefresh();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
                 RefreshComplianceUi();
+                RefreshNpcIntelUi();
             }
         }
 
@@ -1057,10 +1183,13 @@ namespace TacSim.UI
                     RequestTerritoryAndChronicleRefresh();
                 else if (ActiveTab == SceneIntelTab.RecordTickets)
                     RequestComplianceAndTicketsRefresh();
+                else if (ActiveTab == SceneIntelTab.NpcIntel)
+                    RequestNpcIntelRefresh();
                 RefreshSceneUi();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
                 RefreshComplianceUi();
+                RefreshNpcIntelUi();
             }
         }
 
@@ -1085,12 +1214,15 @@ namespace TacSim.UI
             _firstUnpaidFineId = string.Empty;
             _worldAffairs.Reset();
             _compliance.Reset();
+            _sceneNpcIntel.Reset();
+            _armedClearIntel = false;
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_sceneBannerRoot != null) _sceneBannerRoot.SetActive(false);
             RefreshSceneUi();
             RefreshContactsUi();
             RefreshWorldAffairsUi();
             RefreshComplianceUi();
+            RefreshNpcIntelUi();
         }
 
         /// <summary>
@@ -1230,6 +1362,8 @@ namespace TacSim.UI
                 RefreshWorldAffairsUi();
             if (_compliance.IngestOutput(plainLine))
                 RefreshComplianceUi();
+            if (_sceneNpcIntel.IngestOutput(plainLine))
+                RefreshNpcIntelUi();
 
             if (!_capturingContactInspect) return;
             if (Application.isPlaying && Time.unscaledTime > _contactInspectExpiresAt)
@@ -1243,6 +1377,80 @@ namespace TacSim.UI
                 _contactInspectLines.RemoveAt(0);
             if (_contactDetailText != null)
                 _contactDetailText.text = string.Join("\n", _contactInspectLines);
+        }
+
+        private void RefreshNpcIntelUi()
+        {
+            var snap = _sceneNpcIntel.Snapshot;
+
+            if (_intelLogText != null)
+            {
+                if (snap.IntelRecords.Count == 0)
+                {
+                    _intelLogText.text = !string.IsNullOrEmpty(snap.IntelNotice)
+                        ? MushProtocol.EscapeUnityRichText(snap.IntelNotice)
+                        : "Click REFRESH to debrief your NPC informants and readable faction intel pools.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(384);
+                    if (!string.IsNullOrEmpty(snap.IntelHeader))
+                        sb.AppendLine($"<color=#66EECC><b>{MushProtocol.EscapeUnityRichText(snap.IntelHeader)}</b></color>");
+                    int lim = Math.Min(snap.IntelRecords.Count, 8);
+                    for (int i = 0; i < lim; i++)
+                    {
+                        var r = snap.IntelRecords[i];
+                        string roomPart = !string.IsNullOrEmpty(r.Room) ? $" in {MushProtocol.EscapeUnityRichText(r.Room)}" : string.Empty;
+                        string poolPart = !string.IsNullOrEmpty(r.FactionPool) ? $" <color=#66EEAA>[to {MushProtocol.EscapeUnityRichText(r.FactionPool)}]</color>" : string.Empty;
+                        sb.AppendLine($"• <color=#8EB0CA>{MushProtocol.EscapeUnityRichText(r.Ago)} ago</color> <b>{MushProtocol.EscapeUnityRichText(r.Subject)}</b> [{MushProtocol.EscapeUnityRichText(r.Kind)}]{roomPart}: {MushProtocol.EscapeUnityRichText(r.Detail)} <color=#88AABB>({MushProtocol.EscapeUnityRichText(r.Provenance)})</color>{poolPart}");
+                    }
+                    _intelLogText.text = sb.ToString().TrimEnd();
+                }
+            }
+
+            if (_npcRelationshipText != null)
+            {
+                var rel = snap.Relationship;
+                if (!rel.HasData)
+                {
+                    _npcRelationshipText.text = !string.IsNullOrEmpty(rel.Notice)
+                        ? MushProtocol.EscapeUnityRichText(rel.Notice)
+                        : "Enter a present NPC name to privately inspect Familiarity, Trust, Disposition, and Faction Standing.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(256);
+                    string who = !string.IsNullOrEmpty(rel.TargetNpc) ? rel.TargetNpc : "Present NPC";
+                    sb.AppendLine($"<b>{MushProtocol.EscapeUnityRichText(who)}</b>");
+                    sb.AppendLine($"• Familiarity: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(rel.Familiarity)}</b></color>");
+                    sb.AppendLine($"• Trust: <color=#66EEAA><b>{MushProtocol.EscapeUnityRichText(rel.Trust)}</b></color>");
+                    sb.AppendLine($"• Disposition: <color=#FFCC66><b>{MushProtocol.EscapeUnityRichText(rel.Disposition)}</b></color>");
+                    if (!string.IsNullOrEmpty(rel.FactionName))
+                        sb.AppendLine($"• Standing ({MushProtocol.EscapeUnityRichText(rel.FactionName)}): <b>{MushProtocol.EscapeUnityRichText(rel.FactionStandingBand)}</b>");
+                    if (!string.IsNullOrEmpty(rel.Notice))
+                        sb.AppendLine($"<color=#8EB0CA>{MushProtocol.EscapeUnityRichText(rel.Notice)}</color>");
+                    _npcRelationshipText.text = sb.ToString().TrimEnd();
+                }
+            }
+
+            if (_npcLoreText != null)
+            {
+                if (!string.IsNullOrEmpty(snap.LoreNotice))
+                {
+                    _npcLoreText.text = MushProtocol.EscapeUnityRichText(snap.LoreNotice);
+                }
+                else if (snap.LoreLines.Count > 0)
+                {
+                    var sb = new StringBuilder(256);
+                    for (int i = 0; i < snap.LoreLines.Count; i++)
+                        sb.AppendLine(MushProtocol.EscapeUnityRichText(snap.LoreLines[i]));
+                    _npcLoreText.text = sb.ToString().TrimEnd();
+                }
+                else
+                {
+                    _npcLoreText.text = "Enter a present NPC name and exact lore topic to query public or trust-gated facts.";
+                }
+            }
         }
 
         private void RefreshWorldAffairsUi()

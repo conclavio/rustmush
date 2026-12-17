@@ -88,6 +88,12 @@ namespace TacSim.UI
                 case "+travel/status":
                 case "+seat/list":
                 case "+crewcall/list":
+                case "+timestop/who":
+                case "+recap":
+                case "+recap/archive":
+                case "+intel":
+                case "+npc/relationship":
+                case "+npc/lore":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -102,6 +108,7 @@ namespace TacSim.UI
                 case "+travel":
                 case "+stakeout":
                 case "+orders":
+                case "+scene":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;
