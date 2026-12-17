@@ -191,6 +191,9 @@
   }
 
   function runDockOrder(cmd: string, repeat = false): void {
+    if (dockingHud?.closureDanger === true && cmd === "+helm/dock DOCK CLOSURE FORWARD") {
+      return;
+    }
     const mask = dockOrderToInputMask(cmd);
     const stepped =
       mask !== null && local !== null
@@ -982,7 +985,7 @@
     ev.preventDefault();
     switch (key.kind) {
       case "turn":
-        if (!ev.repeat) startTurn(key.dir);
+        if (!ev.repeat && !frame?.wreck) startTurn(key.dir);
         break;
       case "look":
         if (!ev.repeat) lookTurn = lookTurn === key.dir ? 0 : key.dir;
@@ -997,10 +1000,10 @@
         break;
       case "speed":
         // A held key's repeats step on, coalesced by the window.
-        stepSpeed(key.dir);
+        if (!frame?.wreck && !frame?.immobile) stepSpeed(key.dir);
         break;
       case "allStop":
-        if (!ev.repeat) allStop();
+        if (!ev.repeat && !frame?.wreck && !frame?.immobile) allStop();
         break;
       case "view":
         if (!ev.repeat) app.picture.kind = nextPictureKind(app.picture.kind);
@@ -1089,7 +1092,7 @@
   }
 
   function onCanvasClick(ev: MouseEvent): void {
-    if (!active || frame === null) return;
+    if (!active || frame === null || frame.wreck) return;
     const coords = canvasNormCoords(ev);
     if (!coords) return;
     if (viewKind === "cockpit") {
@@ -1132,7 +1135,7 @@
   }
 
   function onCanvasDblClick(ev: MouseEvent): void {
-    if ((viewKind !== "iso25d" && viewKind !== "overhead") || !active) return;
+    if ((viewKind !== "iso25d" && viewKind !== "overhead") || !active || frame?.wreck || frame?.immobile) return;
     const coords = canvasNormCoords(ev);
     if (!coords) return;
     if (frame !== null) {

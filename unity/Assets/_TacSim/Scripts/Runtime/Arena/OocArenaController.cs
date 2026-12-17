@@ -984,12 +984,29 @@ namespace TacSim.Arena
             return true;
         }
 
+        private bool AreAllArenaWeaponsDry()
+        {
+            if (State == null || State.Weapons == null || State.Weapons.Count == 0)
+                return false;
+            for (int i = 0; i < State.Weapons.Count; i++)
+            {
+                var w = State.Weapons[i];
+                if (w == null) continue;
+                if (w.RoundsMax <= 0 || w.Rounds > 0)
+                    return false;
+            }
+            return true;
+        }
+
         public bool HandleArenaCombatHotkey(KeyCode key)
         {
             if (KeyboardSuspended) return false;
+            bool wrecked = State != null && State.IsWreck;
+            bool immobile = State != null && State.Immobile;
             switch (key)
             {
                 case KeyCode.Space:
+                    if (wrecked || AreAllArenaWeaponsDry()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -999,39 +1016,51 @@ namespace TacSim.Arena
                     OnCycleOpticsZoomRequested?.Invoke();
                     return true;
                 case KeyCode.Alpha1:
+                    if (wrecked || immobile) return false;
                     ExecuteCockpitAction("throttle slow");
                     return true;
                 case KeyCode.Alpha2:
+                    if (wrecked || immobile) return false;
                     ExecuteCockpitAction("throttle half");
                     return true;
                 case KeyCode.Alpha3:
+                    if (wrecked || immobile) return false;
                     ExecuteCockpitAction("throttle cruise");
                     return true;
                 case KeyCode.Alpha4:
+                    if (wrecked || immobile) return false;
                     ExecuteCockpitAction("throttle full");
                     return true;
                 case KeyCode.Alpha0:
+                    if (wrecked || immobile) return false;
                     ExecuteCockpitAction("speed 0");
                     return true;
                 case KeyCode.F:
+                    if (wrecked) return false;
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
+                    if (wrecked || AreAllArenaWeaponsDry()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:
+                    if (wrecked) return false;
                     ExecuteCockpitAction("scan");
                     return true;
                 case KeyCode.M:
+                    if (wrecked) return false;
                     ExecuteCockpitAction("emcon");
                     return true;
                 case KeyCode.Z:
+                    if (wrecked) return false;
                     ExecuteCockpitAction("startup");
                     return true;
                 case KeyCode.L:
+                    if (wrecked) return false;
                     ToggleAutoLockRule();
                     return true;
                 case KeyCode.Y:
+                    if (wrecked) return false;
                     if (State?.Detachment != null &&
                         !State.DetachmentProjectionInvalid &&
                         State.Detachment.MyOrder != null &&
@@ -3578,7 +3607,7 @@ namespace TacSim.Arena
                 else if (Input.GetKeyDown(KeyCode.Y)) HandleArenaCombatHotkey(KeyCode.Y);
             }
 
-            if (!overUi && Input.GetMouseButtonDown(0))
+            if (!overUi && Input.GetMouseButtonDown(0) && (State == null || !State.IsWreck))
             {
                 Camera cam = Camera.main;
                 if (cam != null)
@@ -3594,6 +3623,8 @@ namespace TacSim.Arena
                                 ExecuteCockpitAction($"lock {safeDesig}");
                             return;
                         }
+                        if (State != null && State.Immobile)
+                            return;
                         if (hn.StartsWith("KeySpot_", StringComparison.OrdinalIgnoreCase))
                         {
                             string letter = hn.Substring("KeySpot_".Length);
@@ -3618,39 +3649,44 @@ namespace TacSim.Arena
         {
             long nowMs = CurrentHelmClockMs();
             int turnDir = 0;
+            bool wrecked = State != null && State.IsWreck;
+            bool immobile = State != null && State.Immobile;
 
-            if (!KeyboardSuspended)
+            if (!KeyboardSuspended && !wrecked)
             {
-                bool fwdDown = Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow);
-                bool revDown = Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow);
-                bool fwdHeld = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
-                bool revHeld = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
+                if (!immobile)
+                {
+                    bool fwdDown = Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow);
+                    bool revDown = Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow);
+                    bool fwdHeld = Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow);
+                    bool revHeld = Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow);
 
-                if (fwdDown)
-                {
-                    Throttle.Bump(+1, nowMs);
-                    _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
-                }
-                else if (revDown)
-                {
-                    Throttle.Bump(-1, nowMs);
-                    _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
-                }
-                else if (fwdHeld && !revHeld && nowMs >= _nextHeldThrottleBumpMs)
-                {
-                    Throttle.Bump(+1, nowMs);
-                    _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
-                }
-                else if (revHeld && !fwdHeld && nowMs >= _nextHeldThrottleBumpMs)
-                {
-                    Throttle.Bump(-1, nowMs);
-                    _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
-                }
+                    if (fwdDown)
+                    {
+                        Throttle.Bump(+1, nowMs);
+                        _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
+                    }
+                    else if (revDown)
+                    {
+                        Throttle.Bump(-1, nowMs);
+                        _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
+                    }
+                    else if (fwdHeld && !revHeld && nowMs >= _nextHeldThrottleBumpMs)
+                    {
+                        Throttle.Bump(+1, nowMs);
+                        _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
+                    }
+                    else if (revHeld && !fwdHeld && nowMs >= _nextHeldThrottleBumpMs)
+                    {
+                        Throttle.Bump(-1, nowMs);
+                        _nextHeldThrottleBumpMs = nowMs + ArenaCoalescedThrottle.CoalesceMs;
+                    }
 
-                if (Input.GetKeyDown(KeyCode.X))
-                {
-                    Helm.Stop(nowMs);
-                    Throttle.Stop(nowMs);
+                    if (Input.GetKeyDown(KeyCode.X))
+                    {
+                        Helm.Stop(nowMs);
+                        Throttle.Stop(nowMs);
+                    }
                 }
 
                 bool rightHeld = Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow);

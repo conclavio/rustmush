@@ -3624,6 +3624,17 @@ namespace TacSim.Space
             if (Input.GetKey(KeyCode.E)) inp.RollTrim = 1;
             else if (Input.GetKey(KeyCode.Q)) inp.RollTrim = -1;
 
+            return SanitizePilotDockingInput(inp);
+        }
+
+        public DockingControlInput SanitizePilotDockingInput(DockingControlInput inp)
+        {
+            if (inp.ClosurePulse > 0 &&
+                ActiveDockingSession != null &&
+                ActiveDockingSession.VzMmps > DockingClientSession.GateClosureMaxMmps)
+            {
+                inp.ClosurePulse = 0;
+            }
             return inp;
         }
 

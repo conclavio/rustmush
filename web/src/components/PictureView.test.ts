@@ -1058,4 +1058,57 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(dry.helm).not.toHaveBeenCalled();
     dry.unmount();
   });
+
+  it("Wave FZ: blocks wrecked/immobile helm keys and canvas clicks, and blocks over-speed docking closure key r", async () => {
+    const wrecked = mount(fixtureFrame({ wreck: true, max_speed_kph: 60, reverse_kph: 20 }));
+    await settle();
+    await frameTime();
+    await fireEvent.keyDown(wrecked.frame, { key: "w" });
+    await fireEvent.keyDown(wrecked.frame, { key: "s" });
+    await fireEvent.keyDown(wrecked.frame, { key: "a" });
+    await fireEvent.keyDown(wrecked.frame, { key: "x" });
+    const c = document.querySelector("canvas") as HTMLCanvasElement;
+    c.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 1000, height: 500 }) as DOMRect;
+    await fireEvent.click(c, { clientX: 650, clientY: 25 });
+    await fireEvent.click(c, { clientX: 500, clientY: 250 });
+    wrecked.picture.kind = "overhead";
+    await tick();
+    await fireEvent.dblClick(c, { clientX: 700, clientY: 200 });
+    expect(wrecked.helm).not.toHaveBeenCalled();
+    wrecked.unmount();
+
+    const immobile = mount(fixtureFrame({ immobile: true, max_speed_kph: 60, reverse_kph: 20 }));
+    await tick();
+    await fireEvent.keyDown(immobile.frame, { key: "w" });
+    await fireEvent.keyDown(immobile.frame, { key: "s" });
+    await fireEvent.keyDown(immobile.frame, { key: "x" });
+    expect(immobile.helm).not.toHaveBeenCalled();
+    immobile.unmount();
+
+    const dock = mount(fixtureFrame());
+    await settle();
+    dock.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.fz.1",
+      target_label: "Ceres Cradle 02",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 400,
+      vx_mmps: 0,
+      vy_mmps: 0,
+      vz_mmps: 950,
+      pitch_mdeg: 0,
+      yaw_mdeg: 0,
+      roll_mdeg: 0,
+      dampeners: true,
+    });
+    await tick();
+    dock.helm.mockClear();
+    await fireEvent.keyDown(dock.frame, { key: "r" });
+    expect(dock.helm).not.toHaveBeenCalled();
+    await fireEvent.keyDown(dock.frame, { key: "f" });
+    expect(dock.helm).toHaveBeenLastCalledWith("+helm/dock DOCK CLOSURE REVERSE");
+    dock.unmount();
+  });
 });
