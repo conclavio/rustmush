@@ -9977,6 +9977,40 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("dual-mode laser allocation").textContent).toBe("1 Def");
     expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(true);
     expect(screen.getByRole("button", { name: "Auto Point Defense" }).classList.contains("active")).toBe(false);
+
+    // Wave EG: Spinal railgun slug badge and dry disable
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "rail_spine", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 8 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("4/8");
+    const railBtn = screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement;
+    expect(railBtn.disabled).toBe(false);
+    expect(railBtn.getAttribute("data-dry")).toBe("false");
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "rail_spine", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("Dry");
+    expect(railBtn.disabled).toBe(true);
+    expect(railBtn.getAttribute("data-dry")).toBe("true");
     deck.unmount();
   });
 

@@ -30316,6 +30316,49 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TacticalBrackets.ClickDockDampenersForTests());
                 Assert.IsTrue(space.HasPendingDampenerToggle);
                 space.StopDockingSession();
+
+                // Wave EG: Space Railgun/Torpedo hotbar ammo telemetry & Ground Optics IMMOBILE + Unidentified Contact alerts
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_eg"",
+                        ""lock"": { ""id"": ""raider_eg"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_spine"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 8 },
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[4] RAILGUN (4/8)", hud.Overlays.SpaceRailgunSlotLabelSnapshot);
+                Assert.AreEqual("[5] TORPEDO (6/12)", hud.Overlays.SpaceTorpedoSlotLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_eg"",
+                        ""lock"": { ""id"": ""raider_eg"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_spine"", ""family"": ""spinal"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 8 },
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[4] RAILGUN (DRY)", hud.Overlays.SpaceRailgunSlotLabelSnapshot);
+                Assert.AreEqual("[5] TORPEDO (DRY)", hud.Overlays.SpaceTorpedoSlotLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""immobile"": true,
+                    ""contacts"": [
+                        { ""designator"": ""U1"", ""cell"": [10, 10], ""relation"": ""unknown"", ""class"": ""unknown"", ""range_m"": 240, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("IMMOBILE", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                StringAssert.Contains("UNID U1 (240m)", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

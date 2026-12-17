@@ -2458,7 +2458,9 @@ export interface GroundVisorOwnVitals {
   ewTone: "ok" | "warn" | "danger";
   holdFire: boolean;
   rulesLabel: string | null;
+  immobile?: boolean;
   blocked?: boolean;
+  unidLabel?: string;
   orderLabel?: string;
   pendingDetOrder?: boolean;
   mindLabel?: string;
@@ -2518,7 +2520,13 @@ export function evaluateGroundVisorOwnVitals(
     frame.reverse_kph ?? 20,
     frame.immobile,
   );
+  const immobile = frame.immobile === true && !frame.wreck;
   const blocked = frame.blocked === true && !frame.wreck;
+  const unidAdv = evaluateUnscannedContactAdvisory(frame.contacts);
+  const unidLabel =
+    unidAdv && unidAdv.unclassified
+      ? `Unid ${unidAdv.designator} (${Math.round(unidAdv.rangeM)}m)`
+      : undefined;
   const orderObj = frame.order?.objective?.trim() ?? "";
   const orderTgt = frame.order?.target?.trim() ?? "";
   const orderLabel =
@@ -2564,7 +2572,9 @@ export function evaluateGroundVisorOwnVitals(
     ewTone,
     holdFire,
     rulesLabel,
+    ...(immobile ? { immobile: true } : {}),
     ...(blocked ? { blocked: true } : {}),
+    ...(unidLabel ? { unidLabel } : {}),
     ...(orderLabel ? { orderLabel } : {}),
     ...(pendingDetOrder ? { pendingDetOrder: true } : {}),
     ...(mindLabel ? { mindLabel } : {}),

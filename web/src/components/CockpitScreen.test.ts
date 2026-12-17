@@ -2021,5 +2021,35 @@ describe("interactive cockpit controls", () => {
     expect(rfBar.textContent).toContain("Stale 14s");
     expect(rfBar.getAttribute("data-tone")).toBe("warn");
   });
+
+  it("Wave EG: Gunner Visor flags IMMOBILE danger state and unidentified contact badge", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["immobile"] = true;
+    raw["wreck"] = false;
+    raw["contacts"] = [
+      {
+        designator: "U1",
+        relation: "unknown",
+        class: "unknown",
+        range_m: 240,
+        bearing_deg: 45,
+        cell: [10, 10],
+        age_s: 0,
+        age_ms: 0,
+        friendly: false,
+        reads_dead: false,
+        moving: false,
+        condition: null,
+        odds: [],
+      },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor unidentified contact").textContent).toBe("Unid U1 (240m)");
+    const vitals = screen.getByLabelText("gunner visor own vitals");
+    const immEl = vitals.querySelector('[data-immobile="true"]');
+    expect(immEl).not.toBeNull();
+  });
 });
 
