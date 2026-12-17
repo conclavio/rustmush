@@ -28497,6 +28497,18 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickLockExposedRearTargetForTests());
                 CollectionAssert.AreEqual(new[] { "lock B2" }, emittedArenaVerbs);
 
+                // Wave BL: Space PDC-manual torpedo warning + 1-click Evade Burn & Ground thermal headroom
+                StringAssert.Contains("PDC MANUAL!", TacSim.Space.TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 7, "MAN"));
+                StringAssert.DoesNotContain("PDC MANUAL!", TacSim.Space.TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 7, "AUTO"));
+                var thRes = TacSim.Arena.TacSimGroundCombatTactics.EvaluateThermalTelemetry(64, 100, false, arena.State.Weapons);
+                Assert.AreEqual(36, thRes.Headroom);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heat"": { ""heat"": 64, ""max"": 100, ""overheated"": false }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("+36 MARGIN", hud.Overlays.ArenaHeatBarSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

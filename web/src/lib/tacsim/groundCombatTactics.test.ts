@@ -157,6 +157,7 @@ describe("groundCombatTactics", () => {
     ];
     const thermal = evaluateThermalTelemetry({ heat: 72, max: 100, overheated: false }, weapons);
     expect(thermal).not.toBeNull();
+    expect(thermal?.headroom).toBe(28);
     expect(thermal?.readyVolleyHeat).toBe(30);
     expect(thermal?.volleyWouldOverheat).toBe(true);
     expect(thermal?.tone).toBe("critical");

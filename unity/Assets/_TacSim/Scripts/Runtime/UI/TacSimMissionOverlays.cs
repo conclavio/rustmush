@@ -229,6 +229,12 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
         }
+        public bool ClickTorpedoEvadeForTests()
+        {
+            if (_spaceTorpedoAlertBar == null || !_spaceTorpedoAlertBar.activeSelf) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10));
+            return true;
+        }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
@@ -1719,16 +1725,20 @@ namespace TacSim.UI
 
             // Incoming Torpedo Threat Emergency Strip (visible only when torpedoes are live in the bubble)
             _spaceTorpedoAlertBar = CreatePanel(_spaceFireCard.transform, "SpaceTorpedoAlertBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -52f), new Vector2(-8f, -26f), new Color(0.54f, 0.10f, 0.12f, 0.95f));
-            _spaceTorpedoAlertText = CreateTxt(_spaceTorpedoAlertBar.transform, "INCOMING TORPEDO ALERT", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.80f));
-            SetRect(_spaceTorpedoAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.52f, 1f), new Vector2(8f, 0f), new Vector2(-2f, 0f));
-            var torpDefBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "ALL PDC DEF", new Color(0.16f, 0.44f, 0.58f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
-            SetRect(torpDefBtn.GetComponent<RectTransform>(), new Vector2(0.52f, 0f), new Vector2(0.76f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
+            _spaceTorpedoAlertText = CreateTxt(_spaceTorpedoAlertBar.transform, "INCOMING TORPEDO ALERT", 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.80f));
+            SetRect(_spaceTorpedoAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(6f, 0f), new Vector2(-2f, 0f));
+            var torpDefBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "PDC DEF", new Color(0.16f, 0.44f, 0.58f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
+            SetRect(torpDefBtn.GetComponent<RectTransform>(), new Vector2(0.46f, 0f), new Vector2(0.64f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             var torpDefLbl = torpDefBtn.GetComponentInChildren<Text>();
-            if (torpDefLbl != null) torpDefLbl.fontSize = 9;
+            if (torpDefLbl != null) torpDefLbl.fontSize = 8;
             var torpAutoBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "PDC AUTO", new Color(0.20f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
-            SetRect(torpAutoBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
+            SetRect(torpAutoBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(0.82f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             var torpAutoLbl = torpAutoBtn.GetComponentInChildren<Text>();
-            if (torpAutoLbl != null) torpAutoLbl.fontSize = 9;
+            if (torpAutoLbl != null) torpAutoLbl.fontSize = 8;
+            var torpEvadeBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "EVADE", new Color(0.46f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            SetRect(torpEvadeBtn.GetComponent<RectTransform>(), new Vector2(0.82f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
+            var torpEvadeLbl = torpEvadeBtn.GetComponentInChildren<Text>();
+            if (torpEvadeLbl != null) torpEvadeLbl.fontSize = 8;
             _spaceTorpedoAlertBar.SetActive(false);
 
             _spaceLockSummaryText = CreateTxt(_spaceFireCard.transform, "NO ACTIVE LOCK — Click 3D contact or press <b>SCAN</b>", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1.0f));
@@ -2112,7 +2122,7 @@ namespace TacSim.UI
             {
                 _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
                 if (threat.ShouldAlertTorpedoes && _spaceTorpedoAlertText != null)
-                    _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(threat.LiveTorpedoCount, _space.MinTorpedoTtiSeconds);
+                    _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(threat.LiveTorpedoCount, _space.MinTorpedoTtiSeconds, _space.PdcModeLabel);
             }
             if (_spaceCriticalAlertBar != null)
             {
@@ -4591,7 +4601,9 @@ namespace TacSim.UI
                         ? $"  <color=#FF7766>+{thermal.ReadyVolleyHeat} VOLLEY OVERHEAT!</color>"
                         : $"  <color=#FFCC77>(+{thermal.ReadyVolleyHeat} VOLLEY)</color>")
                     : string.Empty;
-                string stateTag = thermal.Overheated ? " <color=#FF5544>[OVERHEATED]</color>" : string.Empty;
+                string stateTag = thermal.Overheated
+                    ? " <color=#FF5544>[OVERHEATED]</color>"
+                    : (thermal.Max > 0 ? $" <color=#99CCEE>(+{thermal.Headroom} MARGIN)</color>" : string.Empty);
                 _arenaHeatBarLabel.text = $"HEAT {thermal.Current}/{thermal.Max} ({thermal.Percent}%){stateTag}{volleyNote}";
             }
 

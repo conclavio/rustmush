@@ -1078,6 +1078,14 @@ describe("interactive cockpit controls", () => {
     expect(rearBtn.textContent).toContain("Rear Exposed: B2");
     await fireEvent.click(rearBtn);
     expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
+
+    // Wave BL: Thermal margin readout displayed inside thermal telemetry meter
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      heat: { heat: 64, max: 100, overheated: false },
+    });
+    await tick();
+    expect(screen.getByLabelText("thermal telemetry").textContent).toContain("Margin 36");
   });
 });
 

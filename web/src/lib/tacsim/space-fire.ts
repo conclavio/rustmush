@@ -1897,6 +1897,7 @@ export interface CombinedTorpedoThreat {
   count: number;
   minTtiS: number | null;
   imminent: boolean;
+  pdcManualWarning: boolean;
   outboundCount: number;
   minOutboundTtiS: number | null;
 }
@@ -1904,7 +1905,8 @@ export interface CombinedTorpedoThreat {
 /**
  * Merges incoming hostile torpedo count/TTI and friendly outbound salvo count/TTI
  * across both `space.holotank` and `space.cockpit.contacts[]` so inbound klaxons never
- * false-trigger on the player's own outgoing salvos.
+ * false-trigger on the player's own outgoing salvos, and flags `pdcManualWarning` when
+ * incoming torpedoes arrive while point defense is in manual mode.
  */
 export function summarizeCombinedTorpedoThreat(
   holoSummary: Pick<
@@ -1912,6 +1914,7 @@ export function summarizeCombinedTorpedoThreat(
     "liveTorpedoCount" | "minTorpedoTtiS" | "outboundTorpedoCount" | "minOutboundTorpedoTtiS"
   >,
   cockpitContacts: readonly SpaceCockpitContactRow[] | null | undefined,
+  pdcMode?: "AUTO" | "MAN" | null,
 ): CombinedTorpedoThreat {
   let cockpitCount = 0;
   let cockpitMinTti: number | null = null;
@@ -1955,6 +1958,7 @@ export function summarizeCombinedTorpedoThreat(
     count,
     minTtiS,
     imminent: count > 0 && minTtiS !== null && minTtiS <= 10,
+    pdcManualWarning: count > 0 && pdcMode === "MAN",
     outboundCount,
     minOutboundTtiS,
   };

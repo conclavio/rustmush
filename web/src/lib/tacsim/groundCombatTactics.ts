@@ -46,6 +46,7 @@ export interface ThermalTelemetry {
   current: number;
   max: number;
   pct: number;
+  headroom: number;
   overheated: boolean;
   readyVolleyHeat: number;
   volleyProjectedPct: number;
@@ -588,6 +589,7 @@ export function evaluateThermalTelemetry(
     current: heat.heat,
     max: heat.max,
     pct,
+    headroom: Math.max(0, heat.max - heat.heat),
     overheated: heat.overheated,
     readyVolleyHeat,
     volleyProjectedPct,
