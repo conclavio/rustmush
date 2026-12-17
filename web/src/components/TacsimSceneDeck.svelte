@@ -1271,7 +1271,10 @@
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
     const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    return formatContactBurnBadge(match?.accelMps2);
+    const fromHolo = formatContactBurnBadge(match?.accelMps2);
+    if (fromHolo) return fromHolo;
+    const cc = (app.tacsim.spaceFire.cockpitContacts ?? []).find((c) => c.id.toLowerCase() === lid);
+    return cc?.burning ? "Burning" : null;
   });
   const lockedOrbitalAim = $derived.by((): { bearingDeg: number; pitchDeg: number } | null => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -1283,6 +1286,10 @@
       typeof match.pitchDeg === "number"
     ) {
       return { bearingDeg: match.bearingDeg, pitchDeg: match.pitchDeg };
+    }
+    const cc = (app.tacsim.spaceFire.cockpitContacts ?? []).find((c) => c.id.toLowerCase() === lid);
+    if (cc) {
+      return { bearingDeg: cc.bearingDeg, pitchDeg: cc.pitchDeg };
     }
     return null;
   });

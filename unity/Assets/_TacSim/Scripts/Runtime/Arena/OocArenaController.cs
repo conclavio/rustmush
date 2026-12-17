@@ -761,9 +761,19 @@ namespace TacSim.Arena
 
         public bool FaceLockedTarget()
         {
+            return SteerRelativeToLockedTarget(0);
+        }
+
+        public bool FlankLockedTarget(int deltaDeg)
+        {
+            return SteerRelativeToLockedTarget(deltaDeg);
+        }
+
+        private bool SteerRelativeToLockedTarget(int deltaDeg)
+        {
             if (State == null || State.IsWreck || !TryGetLockedContactBearingDeg(out float bearingDeg))
                 return false;
-            int rounded = ((Mathf.RoundToInt(bearingDeg) % 360) + 360) % 360;
+            int rounded = (((Mathf.RoundToInt(bearingDeg) + deltaDeg) % 360) + 360) % 360;
             Helm.Steer(rounded * 1000, CurrentHelmClockMs());
             var orders = Helm.TakeOrders();
             if (orders.Count > 0)

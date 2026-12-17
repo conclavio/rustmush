@@ -945,6 +945,12 @@ describe("interactive cockpit controls", () => {
 
     // Wave AZ: Live observer-safe sensor force tally pill
     expect(screen.getByLabelText("sensor force tally").textContent).toContain("Sensors:");
+
+    // Wave BA: 1-click Flank L / Flank R (+/-45 deg off locked target bearing)
+    await fireEvent.click(screen.getByRole("button", { name: "Flank L" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
+    await fireEvent.click(screen.getByRole("button", { name: "Flank R" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
   });
 });
 
