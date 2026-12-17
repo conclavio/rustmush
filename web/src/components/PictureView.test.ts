@@ -1262,4 +1262,23 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(sp.helm.mock.calls.map((c) => c[0])).toEqual(["+tac/beam", "+tac/torp", "+tac/railgun"]);
     sp.unmount();
   });
+
+  it("Wave HA: PictureView weapon quick-fire slots and g / Shift+1 hotkeys block when locked target is wrecked", async () => {
+    const raw = fixtureFrame();
+    raw.lock_designator = "BA";
+    raw.contacts = raw.contacts.map((c) => (c.designator === "BA" ? { ...c, reads_dead: true } : c));
+    const mounted = mount(raw);
+    await tick();
+
+    const slot1 = screen.getByRole("button", { name: /^1:cannon/i }) as HTMLButtonElement;
+    expect(slot1.disabled).toBe(true);
+    expect(slot1.title).toBe("Locked target is wrecked");
+
+    mounted.helm.mockClear();
+    await fireEvent.keyDown(mounted.frame, { key: "g" });
+    await fireEvent.keyDown(mounted.frame, { key: "!", shiftKey: true, code: "Digit1" });
+    expect(mounted.helm).not.toHaveBeenCalled();
+
+    mounted.unmount();
+  });
 });

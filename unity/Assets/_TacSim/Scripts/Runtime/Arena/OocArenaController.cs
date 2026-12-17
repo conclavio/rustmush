@@ -1018,10 +1018,11 @@ namespace TacSim.Arena
             if (KeyboardSuspended) return false;
             bool wrecked = State != null && State.IsWreck;
             bool immobile = State != null && State.Immobile;
+            bool lockedTargetWrecked = TryGetLockedContact(out var lockedCt) && lockedCt != null && lockedCt.IsWreck;
             switch (key)
             {
                 case KeyCode.Space:
-                    if (wrecked || AreAllArenaWeaponsDry()) return false;
+                    if (wrecked || lockedTargetWrecked || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire");
                     return true;
                 case KeyCode.V:
@@ -1055,7 +1056,7 @@ namespace TacSim.Arena
                     ExecuteCockpitAction(State != null && State.WeaponsFree ? "fire hold" : "fire free");
                     return true;
                 case KeyCode.G:
-                    if (wrecked || HasNoReadyArenaWeapon()) return false;
+                    if (wrecked || lockedTargetWrecked || HasNoReadyArenaWeapon()) return false;
                     ExecuteCockpitAction("fire all");
                     return true;
                 case KeyCode.N:

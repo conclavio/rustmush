@@ -3230,5 +3230,69 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("Wave HA: Weapons pane guards locked wreck & zero-round ready state and Combat Event pills click-to-lock live targets", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json") as Record<string, unknown>;
+    const weapons = raw["weapons"] as Array<Record<string, unknown>>;
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+
+    // 1. Live hit notice on B2 renders as clickable Lock pill, while kill notice on BA stays non-clickable
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "BA",
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: true, ready_in_ms: 0, rounds: 0, rounds_max: 20 },
+        { ...weapons[1]!, id: "machine_gun", ready: true, ready_in_ms: 0, rounds: 200, rounds_max: 500 },
+      ],
+      contacts: [
+        ...contacts,
+        {
+          ...contacts[0]!,
+          designator: "B2",
+          relation: "hostile",
+          reads_dead: false,
+          range_m: 310,
+          bearing_deg: 90,
+        },
+      ],
+      notices: [
+        { kind: "hit", designator: "B2", section: "hull", spent: false },
+        { kind: "kill", designator: "BA" },
+      ],
+    });
+    await tick();
+
+    // Zero-round weapon with stale ready:true must report data-ready="false" and disable
+    const weaponsPane = screen.getByLabelText("weapons");
+    const wpnBtns = [...weaponsPane.querySelectorAll("button.weapon-btn")] as HTMLButtonElement[];
+    expect(wpnBtns[0]?.disabled).toBe(true);
+    expect(wpnBtns[0]?.getAttribute("data-ready")).toBe("false");
+    expect(wpnBtns[1]?.disabled).toBe(false);
+
+    // Clickable Hit event pill locks B2; Kill event pill has no lock button
+    const lockFromHit = screen.getByRole("button", { name: "Lock B2 from Hit event" });
+    await fireEvent.click(lockFromHit);
+    expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
+    expect(screen.queryByRole("button", { name: /Lock BA from Kill/i })).toBeNull();
+
+    // 2. Locked target wrecked: even loaded ready weapon button disables with wreck tooltip
+    cockpit.applyFrame({
+      ...raw,
+      wreck: false,
+      lock_designator: "BA",
+      weapons: [
+        { ...weapons[0]!, id: "cannon", ready: true, ready_in_ms: 0, rounds: 10, rounds_max: 20 },
+      ],
+      contacts: contacts.map((c) => (c["designator"] === "BA" ? { ...c, reads_dead: true } : c)),
+      notices: [{ kind: "hit", designator: "BA", section: "hull", spent: false }],
+    });
+    await tick();
+    const wreckedBtns = [...weaponsPane.querySelectorAll("button.weapon-btn")] as HTMLButtonElement[];
+    expect(wreckedBtns[0]?.disabled).toBe(true);
+    expect(wreckedBtns[0]?.title).toBe("Locked target is wrecked");
+    expect(screen.queryByRole("button", { name: "Lock BA from Hit event" })).toBeNull();
+  });
 });
 
