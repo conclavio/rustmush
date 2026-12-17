@@ -24,6 +24,7 @@ import {
   evaluateSpaceBandDiagram,
   evaluateSpaceCombatAlerts,
   evaluateSpaceEngagementSolution,
+  evaluateSpaceInterceptAdvisory,
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
@@ -813,5 +814,30 @@ describe("space-fire combat tactics", () => {
     expect(mergedPdc.inPdcCount).toBe(1);
     expect(mergedPdc.nearestInboundKm).toBe(12);
     expect(mergedPdc.imminent).toBe(true);
+
+    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory
+    const lockRear = decodeSpaceFireFeed({
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 12_000, facet: "rear" },
+        mounts: [],
+      },
+    });
+    expect(evaluateSpaceInterceptAdvisory(lockRear, 210)).toEqual({
+      kind: "overshoot",
+      label: "Overshoot Risk (+210 m/s)",
+      actionLabel: "Match Velocity",
+      actionCommand: "+helm/guidance match",
+    });
+    expect(evaluateSpaceInterceptAdvisory(lockRear, -65)).toEqual({
+      kind: "opening",
+      label: "Target Opening (-65 m/s)",
+      actionLabel: "Chase Intercept",
+      actionCommand: "+helm/guidance intercept",
+    });
+    expect(evaluateSpaceInterceptAdvisory(lockRear, 10)).toEqual({
+      kind: "weak_band",
+      label: "Weak Band: Rear",
+    });
   });
 });

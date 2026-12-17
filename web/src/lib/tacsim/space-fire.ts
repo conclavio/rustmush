@@ -2382,3 +2382,61 @@ export function summarizeSpaceForces(
     summary: `Bubble: ${parts.join(" · ")}`,
   };
 }
+
+export type SpaceInterceptAdvisoryKind = "overshoot" | "opening" | "weak_band";
+
+export interface SpaceInterceptAdvisory {
+  kind: SpaceInterceptAdvisoryKind;
+  label: string;
+  actionLabel?: string;
+  actionCommand?: string;
+}
+
+/**
+ * Evaluates live range-rate and 5-band strike-aspect tactical advice against the active
+ * space target lock: warns on close-range overshoot (`>= 150 m/s` within `15 km`), warns
+ * when target is opening (`<= -25 m/s`), or highlights exposed `rear` / `top` weak hull bands.
+ */
+export function evaluateSpaceInterceptAdvisory(
+  snap: SpaceFireSnapshot,
+  lockedClosingMps?: number | null,
+): SpaceInterceptAdvisory | null {
+  const hasLock = Boolean(snap.lock || snap.lockId);
+  if (!hasLock) return null;
+
+  const rangeM = snap.lock?.rangeM ?? null;
+  if (
+    typeof lockedClosingMps === "number" &&
+    Number.isFinite(lockedClosingMps) &&
+    lockedClosingMps >= 150 &&
+    rangeM !== null &&
+    rangeM <= 15_000
+  ) {
+    return {
+      kind: "overshoot",
+      label: `Overshoot Risk (+${Math.round(lockedClosingMps)} m/s)`,
+      actionLabel: "Match Velocity",
+      actionCommand: "+helm/guidance match",
+    };
+  }
+  if (
+    typeof lockedClosingMps === "number" &&
+    Number.isFinite(lockedClosingMps) &&
+    lockedClosingMps <= -25
+  ) {
+    return {
+      kind: "opening",
+      label: `Target Opening (${Math.round(lockedClosingMps)} m/s)`,
+      actionLabel: "Chase Intercept",
+      actionCommand: "+helm/guidance intercept",
+    };
+  }
+  const facet = (snap.lock?.facet ?? "").trim().toLowerCase();
+  if (facet === "rear" || facet === "top") {
+    return {
+      kind: "weak_band",
+      label: facet === "rear" ? "Weak Band: Rear" : "Weak Band: Top",
+    };
+  }
+  return null;
+}

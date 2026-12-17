@@ -996,5 +996,20 @@ namespace TacSim.Arena
                 RichTag = $"<color=#FFAA44><b>FINISH: {safeDesig} ({rangeM}m)</b></color>"
             };
         }
+
+        public static string FormatScopeAndEcmBadgeRich(string scope, bool hasEcm, bool emconSilent)
+        {
+            string low = (scope ?? "clear").Trim().ToLowerInvariant();
+            string scopePart = low == "hostile"
+                ? "<color=#FF6655><b>SCOPE HOSTILE</b></color>"
+                : (low == "unidentified"
+                    ? "<color=#FFCC55><b>SCOPE UNID</b></color>"
+                    : "<color=#66EEAA>SCOPE CLEAR</color>");
+            if (!hasEcm) return scopePart;
+            string ecmPart = emconSilent
+                ? " · <color=#99AABB>ECM SILENT</color>"
+                : " · <color=#55EEFF><b>ECM JAM</b></color>";
+            return scopePart + ecmPart;
+        }
     }
 }

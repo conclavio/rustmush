@@ -72,6 +72,7 @@
     evaluateCrippledFinishOpportunity,
     evaluateExposedRearOpportunity,
     evaluateGroundCombatAlerts,
+    evaluateGroundScopeStatus,
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
     evaluateObjectiveTelemetry,
@@ -221,6 +222,9 @@
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
   );
   const sensorForceTally = $derived(frame ? summarizeSensorForces(frame.contacts) : null);
+  const groundScopeStatus = $derived(
+    frame ? evaluateGroundScopeStatus(frame.scope, frame.ecm) : null,
+  );
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -1300,6 +1304,13 @@
       {/if}
       {#if sensorForceTally}
         <span class="sensor-tally-pill" aria-label="sensor force tally">{sensorForceTally.summary}</span>
+      {/if}
+      {#if groundScopeStatus}
+        <span
+          class="scope-status-pill"
+          data-tone={groundScopeStatus.tone}
+          aria-label="sensor scope and ecm posture">{groundScopeStatus.label}</span
+        >
       {/if}
       {#if ownArmorAdvisory}
         <span
@@ -2562,6 +2573,28 @@
     background: rgba(12, 74, 110, 0.3);
     color: #bae6fd;
     font-weight: 600;
+  }
+
+  .scope-status-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: rgba(6, 78, 59, 0.25);
+    color: #a7f3d0;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  .scope-status-pill[data-tone="warn"] {
+    border-color: rgba(251, 191, 36, 0.65);
+    background: rgba(120, 53, 15, 0.3);
+    color: #fde68a;
+  }
+
+  .scope-status-pill[data-tone="hostile"] {
+    border-color: rgba(248, 113, 113, 0.72);
+    background: rgba(127, 29, 29, 0.34);
+    color: #fecaca;
   }
 
   .pending-order-banner {

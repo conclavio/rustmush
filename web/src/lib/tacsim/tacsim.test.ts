@@ -9751,6 +9751,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
+    // Wave BQ: Overshoot Risk intercept advisory with 1-click Match Velocity guidance
+    const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
+    expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
+    await fireEvent.click(screen.getByRole("button", { name: "Match Velocity" }));
+    expect(sent).toContain("+helm/guidance match");
+
     // Wave BM: Disabled derelict salvage opportunity bar
     const salvageBar = screen.getByLabelText("salvageable derelict opportunity");
     expect(salvageBar.textContent).toContain("Derelict Adrift: Freighter Hulk");

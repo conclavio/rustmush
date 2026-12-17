@@ -9,6 +9,7 @@ import {
   evaluateCrippledFinishOpportunity,
   evaluateExposedRearOpportunity,
   evaluateGroundCombatAlerts,
+  evaluateGroundScopeStatus,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
@@ -679,6 +680,26 @@ describe("groundCombatTactics", () => {
       criticalSections: 1,
       bestOdds: 65,
       label: "Finish Crippled: B2 (210m · 65%)",
+    });
+
+    // Wave BQ: Ground sensor scope alert & ECM jammer posture pill
+    expect(evaluateGroundScopeStatus("hostile", "on")).toEqual({
+      scope: "hostile",
+      tone: "hostile",
+      ecmActive: true,
+      label: "Scope: Hostile · ECM Jamming",
+    });
+    expect(evaluateGroundScopeStatus("unidentified", "off")).toEqual({
+      scope: "unidentified",
+      tone: "warn",
+      ecmActive: false,
+      label: "Scope: Unid · ECM Silent",
+    });
+    expect(evaluateGroundScopeStatus("clear", null)).toEqual({
+      scope: "clear",
+      tone: "clear",
+      ecmActive: false,
+      label: "Scope: Clear",
     });
   });
 });

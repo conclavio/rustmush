@@ -964,6 +964,58 @@ namespace TacSim.Space
             res.RichSummary = parts.Count > 0 ? string.Join(" · ", parts) : string.Empty;
             return res;
         }
+
+        public struct SpaceInterceptAdvisoryResult
+        {
+            public bool Valid;
+            public string Kind;
+            public string RichBadge;
+            public string ActionCommand;
+        }
+
+        public static SpaceInterceptAdvisoryResult EvaluateSpaceInterceptAdvisory(
+            bool hasLock,
+            long rangeM,
+            string facet,
+            bool hasClosingSpeed,
+            int closingMps)
+        {
+            var res = new SpaceInterceptAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty, ActionCommand = string.Empty };
+            if (!hasLock) return res;
+
+            if (hasClosingSpeed && closingMps >= 150 && rangeM > 0 && rangeM <= 15000)
+            {
+                return new SpaceInterceptAdvisoryResult
+                {
+                    Valid = true,
+                    Kind = "overshoot",
+                    RichBadge = $"<color=#FF9955><b>OVERSHOOT (+{closingMps}m/s)</b></color>",
+                    ActionCommand = "+helm/guidance match"
+                };
+            }
+            if (hasClosingSpeed && closingMps <= -25)
+            {
+                return new SpaceInterceptAdvisoryResult
+                {
+                    Valid = true,
+                    Kind = "opening",
+                    RichBadge = $"<color=#FFCC55><b>OPENING ({closingMps}m/s)</b></color>",
+                    ActionCommand = "+helm/guidance intercept"
+                };
+            }
+            string f = (facet ?? string.Empty).Trim().ToLowerInvariant();
+            if (f == "rear" || f == "top")
+            {
+                return new SpaceInterceptAdvisoryResult
+                {
+                    Valid = true,
+                    Kind = "weak_band",
+                    RichBadge = $"<color=#66FFAA><b>WEAK BAND: {f.ToUpperInvariant()}</b></color>",
+                    ActionCommand = string.Empty
+                };
+            }
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo
