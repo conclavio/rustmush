@@ -10143,6 +10143,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const zeroBtn = screen.getByRole("button", { name: "Zero" });
     expect(zeroBtn.classList.contains("active")).toBe(true);
     expect(zeroBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Wave EO: Space Align Pro and Flip Retro buttons highlight active flight vector alignment
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      yaw_deg: 270,
+      pitch_deg: 0,
+      speed_mps: 160,
+      prograde_bearing_deg: 90,
+      prograde_pitch_deg: 0,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const retroBtn = screen.getByRole("button", { name: "Flip Retro" });
+    const proBtn = screen.getByRole("button", { name: "Align Pro" });
+    expect(retroBtn.classList.contains("active")).toBe(true);
+    expect(retroBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(proBtn.classList.contains("active")).toBe(false);
     deck.unmount();
   });
 

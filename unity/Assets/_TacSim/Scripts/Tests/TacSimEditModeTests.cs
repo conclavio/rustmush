@@ -30643,6 +30643,34 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("RANGE", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EO: Space Align Pro / Flip Retro live vector alignment highlights & Ground Optics stale damage scan alert (`SCAN 18s!`)
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 140,
+                    ""prograde_bearing_deg"": 94, ""prograde_pitch_deg"": 0,
+                    ""fire"": { ""lock_id"": ""raider_eo"", ""lock"": { ""id"": ""raider_eo"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("PRO", hud.Overlays.ActiveSpaceVectorAlignmentSnapshot);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 270, ""pitch_deg"": 0, ""speed_mps"": 140,
+                    ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0,
+                    ""fire"": { ""lock_id"": ""raider_eo"", ""lock"": { ""id"": ""raider_eo"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("RETRO", hud.Overlays.ActiveSpaceVectorAlignmentSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""scan_tables"": [ [ ""hull"", ""turret"" ] ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false, ""condition"": { ""table"": 0, ""bands"": ""gy"", ""age_ms"": 18000 } }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("SCAN 18s!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

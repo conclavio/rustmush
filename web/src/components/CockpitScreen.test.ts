@@ -2209,5 +2209,21 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.queryByLabelText("visor match mode")).toBeNull();
   });
+
+  it("Wave EO: Gunner Visor rangefinder warns Scan Xs! when locked target damage scan is >= 15s old", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["lock_designator"] = desig;
+    raw["scan_tables"] = [["hull", "turret"]];
+    contacts[0]!["condition"] = { table: 0, bands: "gy", age_ms: 18_000 };
+    cockpit.applyFrame(raw);
+    await tick();
+    const rfBar = screen.getByLabelText("gunner visor rangefinder");
+    expect(rfBar.textContent).toContain("Scan 18s!");
+    expect(rfBar.getAttribute("data-tone")).toBe("warn");
+  });
 });
 

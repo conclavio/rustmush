@@ -2304,6 +2304,8 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={spaceProgradeAlignment?.kind === "prograde"}
+                    aria-pressed={spaceProgradeAlignment?.kind === "prograde"}
                     title={spaceProgradeSlewCmd}
                     onclick={() => onCmd(spaceProgradeSlewCmd)}>Align Pro</button
                   >
@@ -2312,6 +2314,8 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={spaceProgradeAlignment?.kind === "retrograde"}
+                    aria-pressed={spaceProgradeAlignment?.kind === "retrograde"}
                     title={spaceRetrogradeSlewCmd}
                     onclick={() => onCmd(spaceRetrogradeSlewCmd)}>Flip Retro</button
                   >
