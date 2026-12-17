@@ -11535,4 +11535,72 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave GX: Space Bridge displays Ordnance Dry solution pill and suppresses In PDC pill on locked derelicts", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 781,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.observeSpaceHolotank({
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "812",
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "812", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      hull_pct: 92,
+      heat_permille: 160,
+      delta_v_mps: 250,
+      emcon: "combat",
+      fire: {
+        lock_id: "812",
+        lock: { id: "812", label: "Drifter", range_m: 6000, facet: "front" },
+        mounts: [
+          { id: "tube_gx", family: "tubes", state: "cycling", ready_in_ms: 2800, rounds: 0, rounds_max: 4 },
+        ],
+      },
+    });
+    app.tacsim.spaceTowTarget = "#812";
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    const solPill = screen.getByLabelText("space weapon firing solution");
+    expect(solPill.textContent).toBe("Ordnance Dry");
+    expect(solPill.getAttribute("data-kind")).toBe("ordnance_dry");
+    expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
+    expect(screen.getByLabelText("orbital contact selector").textContent).toContain("Drifter [Derelict] [Towed]");
+
+    app.tacsim.orbitalCruiseView = true;
+    await tick();
+    expect(screen.getByLabelText("space flight center reticle").textContent).not.toContain("[In PDC]");
+    expect(screen.getByLabelText("space flight center reticle").textContent).toContain("Wpn Dry");
+
+    deck.unmount();
+  });
 });

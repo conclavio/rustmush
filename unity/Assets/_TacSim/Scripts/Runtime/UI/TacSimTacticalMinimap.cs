@@ -1198,7 +1198,8 @@ namespace TacSim.UI
             string lockedHeaderLabel = _space != null && _space.ActiveLock != null
                 ? (!string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.Label : _space.ActiveLock.ShipId)
                 : string.Empty;
-            bool lockedInPdc = _space != null && _space.ActiveLock != null && _space.PdcRangeKm > 0.05 &&
+            bool lockedNonThreat = _space != null && _space.IsLockedContactDerelictOrFriendly(out _);
+            bool lockedInPdc = !lockedNonThreat && _space != null && _space.ActiveLock != null && _space.PdcRangeKm > 0.05 &&
                 _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
             if (headerBlips != null)
@@ -1211,7 +1212,11 @@ namespace TacSim.UI
                     {
                         if (string.IsNullOrEmpty(lockedHeaderLabel))
                             lockedHeaderLabel = !string.IsNullOrEmpty(hb.Label) ? hb.Label : hb.Id;
-                        if (!lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
+                        if (hb.IsDerelict || hb.IsFriendly)
+                        {
+                            lockedInPdc = false;
+                        }
+                        else if (!lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
                         {
                             double distKm = Math.Sqrt(hb.OffsetXKm * hb.OffsetXKm + hb.OffsetYKm * hb.OffsetYKm + hb.OffsetZKm * hb.OffsetZKm);
                             if (distKm > 0.001 && distKm <= _space.PdcRangeKm)

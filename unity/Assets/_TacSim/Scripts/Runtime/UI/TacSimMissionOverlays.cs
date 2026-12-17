@@ -3068,7 +3068,8 @@ namespace TacSim.UI
                         : string.Empty;
                     string solTag = activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
                     string advTag = activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
-                    bool lockInPdc = _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
+                    bool lockInPdc = !lockedNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                     IsSpaceLockInPdcRangeSnapshot = lockInPdc;
                     string pdcTag = lockInPdc ? "  |  <color=#FF7755><b>[IN PDC]</b></color>" : string.Empty;
                     _spaceLockSummaryText.text =
@@ -3076,7 +3077,8 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    IsSpaceLockInPdcRangeSnapshot = _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
+                    IsSpaceLockInPdcRangeSnapshot = !lockedNonThreat && _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
                 }
             }
             else

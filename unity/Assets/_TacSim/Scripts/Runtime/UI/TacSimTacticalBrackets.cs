@@ -800,7 +800,8 @@ namespace TacSim.UI
                     if (lf == "rear" || lf == "aft") exposedTag = " · [AFT]";
                     else if (lf == "top" || lf == "dorsal") exposedTag = " · [TOP]";
                 }
-                string pdcInTag = (_space.ActiveLock != null && _space.PdcRangeKm > 0.0 && _space.ActiveLock.RangeM > 0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0)
+                bool lockedNonThreat = _space.IsLockedContactDerelictOrFriendly(out _);
+                string pdcInTag = (!lockedNonThreat && _space.ActiveLock != null && _space.PdcRangeKm > 0.0 && _space.ActiveLock.RangeM > 0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0)
                     ? " · [IN PDC]"
                     : string.Empty;
                 string cycleTag = string.Empty;
@@ -811,6 +812,7 @@ namespace TacSim.UI
                     bool anyReady = false;
                     bool anyHot = false;
                     bool anyFar = false;
+                    bool anyDown = false;
                     bool allDry = true;
                     int minCycleMs = int.MaxValue;
                     for (int mi = 0; mi < _space.FireMounts.Count; mi++)
@@ -827,8 +829,10 @@ namespace TacSim.UI
                         }
                         hasOffensive = true;
                         bool isEmpty = string.Equals(m.State, "empty", StringComparison.OrdinalIgnoreCase) || m.Rounds == 0;
-                        if (!isEmpty) allDry = false;
-                        if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
+                        if (isEmpty)
+                            continue;
+                        allDry = false;
+                        if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
                         {
                             anyReady = true;
                             break;
@@ -839,6 +843,8 @@ namespace TacSim.UI
                             anyHot = true;
                         else if (string.Equals(m.State, "past_reach", StringComparison.OrdinalIgnoreCase))
                             anyFar = true;
+                        else if (string.Equals(m.State, "down", StringComparison.OrdinalIgnoreCase))
+                            anyDown = true;
                     }
                     if (hasOffensive && !anyReady)
                     {
@@ -846,6 +852,7 @@ namespace TacSim.UI
                         else if (anyHot) cycleTag = " · WPN HOT";
                         else if (anyFar) cycleTag = " · PAST REACH";
                         else if (allDry) cycleTag = " · WPN DRY";
+                        else if (anyDown) cycleTag = " · WPN DOWN";
                     }
                     else if (!hasOffensive && hasDefLaser)
                     {

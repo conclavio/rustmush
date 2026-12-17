@@ -2326,7 +2326,8 @@ namespace TacSim.Core
                     {
                         var lk = SpaceStage.ActiveLock;
                         double rangeKm = lk.RangeM / 1000.0;
-                        bool inPdc = SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
+                        bool lockedNonThreat = SpaceStage.IsLockedContactDerelictOrFriendly(out bool lockedIsDerelict);
+                        bool inPdc = !lockedNonThreat && SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
                         string pdcPart = inPdc ? " · [IN PDC]" : string.Empty;
                         string closePart = SpaceStage.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
                             ? (closeMps > 0 ? $" · +{closeMps}m/s" : $" · {closeMps}m/s")
@@ -2334,31 +2335,28 @@ namespace TacSim.Core
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
                         bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
-                        bool lockedIsDerelict = false;
-                        if (SpaceStage.RadarBlips != null)
-                        {
-                            for (int bi = 0; bi < SpaceStage.RadarBlips.Count; bi++)
-                            {
-                                var rb = SpaceStage.RadarBlips[bi];
-                                if (!rb.IsRock && !rb.IsTorpedo &&
-                                    string.Equals(rb.Id, lk.ShipId, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    lockedIsDerelict = rb.IsDerelict;
-                                    break;
-                                }
-                            }
-                        }
+                        string activeTowId = Hud.Overlays != null ? Hud.Overlays.ActiveSpaceTowTargetSnapshot : string.Empty;
+                        bool lockedIsTowed = lockedIsDerelict &&
+                            !string.IsNullOrEmpty(activeTowId) &&
+                            string.Equals(
+                                activeTowId.TrimStart('#'),
+                                (lk.ShipId ?? string.Empty).TrimStart('#'),
+                                StringComparison.OrdinalIgnoreCase);
                         Hud.UnitFrames.SetTarget(
                             lockedIsDerelict ? "HULK" : "LOCK",
                             lockedIsDerelict ? new Color(0.14f, 0.56f, 0.42f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f),
                             string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label,
                             $"{rangeKm:0.0} km | {lk.Facet.ToUpperInvariant()}{pdcPart}{closePart}",
                             1.0f,
-                            lockedIsDerelict ? "SALVAGE HULK" : $"LOCKED ({lk.Facet.ToUpperInvariant()})",
-                            lockedIsDerelict ? new Color(0.22f, 0.86f, 0.62f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f),
-                            lockedIsDerelict ? "TOW" : "BEAM",
                             lockedIsDerelict
-                                ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow"))
+                                ? (lockedIsTowed ? "TOWING HULK" : "SALVAGE HULK")
+                                : $"LOCKED ({lk.Facet.ToUpperInvariant()})",
+                            lockedIsDerelict ? new Color(0.22f, 0.86f, 0.62f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f),
+                            lockedIsDerelict ? (lockedIsTowed ? "RELEASE" : "TOW") : "BEAM",
+                            lockedIsDerelict
+                                ? (lockedIsTowed
+                                    ? (Action)(() => ExecutePlayerCommand("+helm/tow release"))
+                                    : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow")))
                                 : (Action)(() => ExecutePlayerCommand("+tac/beam")),
                             "SCAN",
                             () => ExecutePlayerCommand("+tac/scan"),

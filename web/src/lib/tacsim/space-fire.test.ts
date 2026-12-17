@@ -1835,4 +1835,75 @@ describe("space-fire combat tactics", () => {
       )?.label,
     ).toContain("Def Screen");
   });
+
+  it("Wave GX: classifies ordnance_dry and mounts_offline solutions, adds Wpn Down reticle cue, and suppresses In PDC on locked derelicts", () => {
+    // Zero-round cycling mount must report ordnance_dry instead of cycling
+    expect(
+      evaluateSpaceEngagementSolution(
+        decodeSpaceFireFeed({
+          fire: {
+            lock_id: "raider_gx",
+            mounts: [
+              { id: "tube_1", family: "tubes", state: "cycling", ready_in_ms: 3200, rounds: 0, rounds_max: 4 },
+            ],
+          },
+        }),
+      ),
+    ).toEqual({ kind: "ordnance_dry", label: "Ordnance Dry" });
+
+    // Offline mount must report mounts_offline
+    expect(
+      evaluateSpaceEngagementSolution(
+        decodeSpaceFireFeed({
+          fire: {
+            lock_id: "raider_gx",
+            mounts: [
+              { id: "laser_1", family: "laser", mode: "offense", state: "down", ready_in_ms: 0 },
+            ],
+          },
+        }),
+      ),
+    ).toEqual({ kind: "mounts_offline", label: "Mounts Offline" });
+
+    // Center reticle surfaces Wpn Down and hides [In PDC] when lockedIsNonThreat is true
+    const downSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      fire: {
+        lock_id: "hulk_gx",
+        lock: { id: "hulk_gx", label: "Drifter", range_m: 6000, facet: "front" },
+        mounts: [{ id: "laser_1", family: "laser", mode: "offense", state: "down", ready_in_ms: 0 }],
+      },
+    });
+    const reticleNonThreat = evaluateSpaceCenterReticle(
+      downSnap,
+      { bearingDeg: 1, pitchDeg: 0 },
+      { inPdcCount: 0, minTtiS: null },
+      null,
+      null,
+      null,
+      null,
+      15,
+      null,
+      true,
+    );
+    expect(reticleNonThreat?.label).toContain("Wpn Down");
+    expect(reticleNonThreat?.label).not.toContain("[In PDC]");
+
+    // Orbital radar plot must not set lockedInPdc for a locked derelict inside PDC range
+    const derelictRadar = computeOrbitalRadarPlot(
+      {
+        range_km: 80,
+        pdc_range_km: 15,
+        lock: "hulk_gx",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+          { id: "hulk_gx", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
+        ],
+      },
+      "hulk_gx",
+    );
+    expect(derelictRadar?.lockedInPdc).toBe(false);
+  });
 });

@@ -2525,6 +2525,8 @@ export type SpaceEngagementSolutionKind =
   | "past_reach"
   | "thermal_hold"
   | "defense_only"
+  | "ordnance_dry"
+  | "mounts_offline"
   | "no_weapons";
 
 export interface SpaceEngagementSolution {
@@ -2569,11 +2571,21 @@ export function evaluateSpaceEngagementSolution(
   let hasPastReach = false;
   let hasTooHot = false;
   let hasDefenseLaser = false;
+  let hasEmpty = false;
+  let hasDown = false;
   let offensiveCapableCount = 0;
 
   for (const m of snap.mounts) {
     if (m.family === "point_defence") continue;
     offensiveCapableCount += 1;
+    if (m.state === "empty" || m.rounds === 0) {
+      hasEmpty = true;
+      continue;
+    }
+    if (m.state === "down") {
+      hasDown = true;
+      continue;
+    }
     if (m.family === "laser" && m.mode === "defense" && m.state === "ready") {
       hasDefenseLaser = true;
       continue;
@@ -2621,6 +2633,12 @@ export function evaluateSpaceEngagementSolution(
       actionLabel: "Close Intercept",
       actionCommand: "+helm/guidance intercept",
     };
+  }
+  if (hasEmpty) {
+    return { kind: "ordnance_dry", label: "Ordnance Dry" };
+  }
+  if (hasDown) {
+    return { kind: "mounts_offline", label: "Mounts Offline" };
   }
   return { kind: "no_weapons", label: "No Mounts Ready" };
 }
@@ -3011,7 +3029,7 @@ export function computeOrbitalRadarPlot(
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
     if (locked) {
       lockedBlip = { x, y };
-      if (!isRock && kind !== "friendly" && pdcRangeKm > 0) {
+      if (!isRock && kind !== "friendly" && kind !== "derelict" && pdcRangeKm > 0) {
         const distKm = Math.hypot(dx, dy, dz);
         if (distKm > 0.001 && distKm <= pdcRangeKm) {
           lockedInPdc = true;
@@ -3315,6 +3333,7 @@ export function evaluateSpaceCenterReticle(
   lockedBurnBadge?: string | null,
   pdcRangeKm?: number | null,
   nearestHostile?: { label: string; rangeKm: number | null } | null,
+  lockedIsNonThreat = false,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
     const pdcStr =
@@ -3391,7 +3410,12 @@ export function evaluateSpaceCenterReticle(
           ? " · [Top]"
           : "";
     const pdcInStr =
-      rngM > 0 && typeof pdcRangeKm === "number" && Number.isFinite(pdcRangeKm) && pdcRangeKm > 0 && rngM <= pdcRangeKm * 1000
+      !lockedIsNonThreat &&
+      rngM > 0 &&
+      typeof pdcRangeKm === "number" &&
+      Number.isFinite(pdcRangeKm) &&
+      pdcRangeKm > 0 &&
+      rngM <= pdcRangeKm * 1000
         ? " · [In PDC]"
         : "";
     let cycleStr = "";
@@ -3401,6 +3425,7 @@ export function evaluateSpaceCenterReticle(
       let anyReady = false;
       let anyHot = false;
       let anyFar = false;
+      let anyDown = false;
       let allDry = true;
       let minCycleMs = Number.POSITIVE_INFINITY;
       for (const m of snap.mounts) {
@@ -3411,8 +3436,9 @@ export function evaluateSpaceCenterReticle(
         }
         hasOffensive = true;
         const isEmpty = m.state === "empty" || m.rounds === 0;
-        if (!isEmpty) allDry = false;
-        if (m.state === "ready" && m.rounds !== 0) {
+        if (isEmpty) continue;
+        allDry = false;
+        if (m.state === "ready") {
           anyReady = true;
           break;
         }
@@ -3422,6 +3448,8 @@ export function evaluateSpaceCenterReticle(
           anyHot = true;
         } else if (m.state === "past_reach") {
           anyFar = true;
+        } else if (m.state === "down") {
+          anyDown = true;
         }
       }
       if (hasOffensive && !anyReady) {
@@ -3433,6 +3461,8 @@ export function evaluateSpaceCenterReticle(
           cycleStr = " · Past Reach";
         } else if (allDry) {
           cycleStr = " · Wpn Dry";
+        } else if (anyDown) {
+          cycleStr = " · Wpn Down";
         }
       } else if (!hasOffensive && hasDefLaser) {
         cycleStr = " · Def Screen";
