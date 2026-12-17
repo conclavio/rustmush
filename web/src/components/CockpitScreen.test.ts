@@ -2343,5 +2343,39 @@ describe("interactive cockpit controls", () => {
     expect(btn80.getAttribute("aria-pressed")).toBe("true");
     expect(btn60.classList.contains("active")).toBe(false);
   });
+
+  it("Wave EU: Target Dossier Flank L, Flank R, and Break buttons highlight active hull aspect relative to locked target", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const desig = String(contacts[0]!["designator"]);
+    raw["wreck"] = false;
+    raw["lock_designator"] = desig;
+    contacts[0]!["bearing_deg"] = 90;
+
+    raw["heading_deg"] = 45;
+    cockpit.applyFrame(raw);
+    await tick();
+    const flkL = screen.getByRole("button", { name: "Flank L" });
+    const flkR = screen.getByRole("button", { name: "Flank R" });
+    const brk = screen.getByRole("button", { name: "Break" });
+    expect(flkL.classList.contains("active")).toBe(true);
+    expect(flkL.getAttribute("aria-pressed")).toBe("true");
+    expect(flkR.classList.contains("active")).toBe(false);
+    expect(brk.classList.contains("active")).toBe(false);
+
+    raw["heading_deg"] = 135;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(flkR.classList.contains("active")).toBe(true);
+    expect(flkL.classList.contains("active")).toBe(false);
+
+    raw["heading_deg"] = 270;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(brk.classList.contains("active")).toBe(true);
+    expect(brk.getAttribute("aria-pressed")).toBe("true");
+    expect(flkR.classList.contains("active")).toBe(false);
+  });
 });
 

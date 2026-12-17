@@ -10263,6 +10263,22 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     sent.length = 0;
     await fireEvent.click(coolBtn);
     expect(sent).toContain("+helm/thrust 0");
+
+    // Wave EU: Space Salvage Tow active state badge + button highlight from live Sys confirmation
+    app.tacsim.observeSys(
+      "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
+    );
+    await tick();
+    expect(screen.getByLabelText("active salvage tow").textContent).toBe("Tow #42");
+    const towBtn = screen.getByRole("button", { name: "Tow #42" });
+    const relBtn = screen.getByRole("button", { name: "Release Tow" });
+    expect(towBtn.classList.contains("active")).toBe(true);
+    expect(relBtn.classList.contains("danger")).toBe(true);
+    app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+    await tick();
+    expect(screen.queryByLabelText("active salvage tow")).toBeNull();
+    expect(screen.getByRole("button", { name: "Attach Tow" }).classList.contains("active")).toBe(false);
+    expect(relBtn.classList.contains("danger")).toBe(false);
     deck.unmount();
   });
 
