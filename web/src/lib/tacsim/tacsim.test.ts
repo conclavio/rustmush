@@ -10209,6 +10209,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(battleBtn.classList.contains("active")).toBe(false);
     expect(silentBtn.classList.contains("active")).toBe(true);
     expect(silentBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Wave ER: Space Engagement Log category filter tabs (All / Weapons / PDC / Alerts)
+    app.tacsim.observeSys("Laser battery fired at `raider_1`");
+    app.tacsim.observeSys("PDC auto-intercepted incoming torpedo");
+    app.tacsim.observeSys("Target lock acquired on `raider_1`");
+    await tick();
+    const logGroup = screen.getByRole("group", { name: "filter space combat log" });
+    const feedEl = screen.getByLabelText("naval combat engagement feed");
+    expect(feedEl.textContent).toContain("Laser fired on raider_1");
+    expect(feedEl.textContent).toContain("PDC auto-intercepted");
+    const pdcFilterBtn = Array.from(logGroup.querySelectorAll("button")).find((b) =>
+      b.textContent?.startsWith("PDC"),
+    )!;
+    await fireEvent.click(pdcFilterBtn);
+    await tick();
+    expect(pdcFilterBtn.classList.contains("active")).toBe(true);
+    expect(feedEl.textContent).toContain("PDC auto-intercepted");
+    expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
     deck.unmount();
   });
 

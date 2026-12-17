@@ -213,7 +213,9 @@ namespace TacSim.UI
         private Text _spaceCombatLogText;
         private Button _spaceCopyLogBtn;
         private Text _spaceCopyLogLabel;
-        private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
+        private string _spaceLogFilter = "all";
+        private readonly Image[] _spaceLogFilterBgs = new Image[4];
+        private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(12);
         private int _spaceTallyFired;
         private int _spaceTallySalvos;
         private int _spaceTallyImpacts;
@@ -544,6 +546,35 @@ namespace TacSim.UI
         }
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
         public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
+        public string SpaceCombatLogFilterSnapshot => _spaceLogFilter;
+        public void SetSpaceCombatLogFilter(string filter)
+        {
+            string norm = (filter ?? "all").Trim().ToLowerInvariant();
+            _spaceLogFilter = (norm == "weapons" || norm == "pdc" || norm == "alerts") ? norm : "all";
+            RefreshSpaceLogFilterVisuals();
+            RefreshSpaceCombatLogDisplay();
+        }
+        private void RefreshSpaceLogFilterVisuals()
+        {
+            string[] keys = { "all", "weapons", "pdc", "alerts" };
+            for (int i = 0; i < _spaceLogFilterBgs.Length && i < keys.Length; i++)
+            {
+                if (_spaceLogFilterBgs[i] == null) continue;
+                _spaceLogFilterBgs[i].color = _spaceLogFilter == keys[i]
+                    ? new Color(0.20f, 0.56f, 0.76f)
+                    : new Color(0.11f, 0.19f, 0.28f);
+            }
+        }
+        private static bool MatchesSpaceLogFilter(SpaceCombatEventItem ev, string filter)
+        {
+            if (string.IsNullOrEmpty(filter) || filter == "all") return true;
+            string k = (ev.Kind ?? string.Empty).Trim().ToLowerInvariant();
+            if (filter == "weapons")
+                return k == "beam" || k == "railgun" || k == "torpedo" || k == "impact";
+            if (filter == "pdc")
+                return k == "pdc";
+            return k != "beam" && k != "railgun" && k != "torpedo" && k != "impact" && k != "pdc";
+        }
         public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(
             _spaceTallyFired, _spaceTallySalvos, _spaceTallyImpacts, _spaceTallyPdc);
         public string LastCopiedSpaceEngagementLog { get; private set; } = string.Empty;
@@ -572,7 +603,7 @@ namespace TacSim.UI
         {
             if (string.IsNullOrWhiteSpace(ev.Summary)) return;
             _spaceCombatLog.Add(ev);
-            while (_spaceCombatLog.Count > 3)
+            while (_spaceCombatLog.Count > 12)
                 _spaceCombatLog.RemoveAt(0);
             string kind = (ev.Kind ?? string.Empty).Trim().ToLowerInvariant();
             if (kind == "beam" || kind == "railgun") _spaceTallyFired++;
@@ -606,14 +637,22 @@ namespace TacSim.UI
             string tallyLine = SpaceCombatTallySnapshot;
             if (!string.IsNullOrEmpty(tallyLine))
                 sb.Append(tallyLine);
-            for (int i = _spaceCombatLog.Count - 1; i >= 0; i--)
+            int shown = 0;
+            for (int i = _spaceCombatLog.Count - 1; i >= 0 && shown < 3; i--)
             {
-                if (sb.Length > 0) sb.Append('\n');
                 var e = _spaceCombatLog[i];
+                if (!MatchesSpaceLogFilter(e, _spaceLogFilter)) continue;
+                if (sb.Length > 0) sb.Append('\n');
                 string safeTag = MushProtocol.EscapeUnityRichText(e.Tag ?? "TAC");
                 string safeSummary = MushProtocol.EscapeUnityRichText(e.Summary ?? string.Empty);
                 string hex = string.IsNullOrEmpty(e.ToneHex) ? "#99CCEE" : e.ToneHex;
                 sb.Append($"<color={hex}><b>[{safeTag}]</b></color> {safeSummary}");
+                shown++;
+            }
+            if (shown == 0)
+            {
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append("<color=#7799B2>No matching engagement events.</color>");
             }
             _spaceCombatLogText.text = sb.ToString();
         }
@@ -1043,6 +1082,9 @@ namespace TacSim.UI
 
         // OOC Arena Live Combat & Kill Feed Ticker (docked mid-left cleanly below TacticalMinimap)
         private GameObject _combatFeedPanel;
+        private Text _combatFeedEmptyLabel;
+        private string _arenaCombatFeedFilter = "all";
+        private readonly Image[] _combatFeedFilterBgs = new Image[4];
         private readonly List<Text> _combatFeedLines = new List<Text>(MaxCombatFeedLines);
         private const int MaxCombatFeedLines = 5;
 
@@ -1085,6 +1127,37 @@ namespace TacSim.UI
         public bool IsMindStripVisible => _mindStrip != null && _mindStrip.activeSelf;
         public string MindStripHeaderSnapshot => _mindHeaderText != null ? _mindHeaderText.text : string.Empty;
         public bool IsCombatFeedVisible => _combatFeedPanel != null && _combatFeedPanel.activeSelf;
+        public string ArenaCombatFeedFilterSnapshot => _arenaCombatFeedFilter;
+        public void SetArenaCombatFeedFilter(string filter)
+        {
+            string norm = (filter ?? "all").Trim().ToLowerInvariant();
+            _arenaCombatFeedFilter = (norm == "hits" || norm == "incoming" || norm == "alerts") ? norm : "all";
+            RefreshArenaCombatFeedFilterVisuals();
+            UpdateCombatFeed(_arena?.State);
+        }
+        private void RefreshArenaCombatFeedFilterVisuals()
+        {
+            string[] keys = { "all", "hits", "incoming", "alerts" };
+            for (int i = 0; i < _combatFeedFilterBgs.Length && i < keys.Length; i++)
+            {
+                if (_combatFeedFilterBgs[i] == null) continue;
+                _combatFeedFilterBgs[i].color = _arenaCombatFeedFilter == keys[i]
+                    ? new Color(0.20f, 0.56f, 0.76f)
+                    : new Color(0.11f, 0.19f, 0.28f);
+            }
+        }
+        private static bool MatchesArenaCombatFeedFilter(ArenaCombatNotice n, string filter)
+        {
+            if (n == null) return false;
+            if (string.IsNullOrEmpty(filter) || filter == "all") return true;
+            string k = (n.Kind ?? string.Empty).Trim().ToLowerInvariant();
+            if (filter == "hits")
+                return k == "kill" || k == "target_section_lost" || k == "hit";
+            if (filter == "incoming")
+                return k == "struck" || k == "struck_spent" || k == "section_lost" || k == "destroyed" || k == "disabled";
+            return k != "kill" && k != "target_section_lost" && k != "hit" &&
+                   k != "struck" && k != "struck_spent" && k != "section_lost" && k != "destroyed" && k != "disabled";
+        }
         public bool IsDebriefCardVisible => _arenaDebriefCard != null && _arenaDebriefCard.activeSelf;
         public string DebriefSummarySnapshot => _arenaDebriefText != null ? _arenaDebriefText.text : string.Empty;
         public string LastCopiedDebriefSummary { get; private set; } = string.Empty;
@@ -1324,6 +1397,10 @@ namespace TacSim.UI
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
+            _spaceLogFilter = "all";
+            RefreshSpaceLogFilterVisuals();
+            _arenaCombatFeedFilter = "all";
+            RefreshArenaCombatFeedFilterVisuals();
             _spaceTallyFired = 0;
             _spaceTallySalvos = 0;
             _spaceTallyImpacts = 0;
@@ -2388,7 +2465,21 @@ namespace TacSim.UI
             var logPanel = CreatePanel(_spaceFireCard.transform, "SpaceCombatLogPanel", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 50f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
             _spaceCombatLogText = CreateTxt(logPanel.transform, "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>", 9, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _spaceCombatLogText.supportRichText = true;
-            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-54f, -2f));
+            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-196f, -2f));
+            var logFilterRow = CreatePanel(logPanel.transform, "SpaceLogFilterRow", new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-192f, -10f), new Vector2(-54f, 10f), Color.clear);
+            var lfHlg = logFilterRow.AddComponent<HorizontalLayoutGroup>();
+            lfHlg.spacing = 2f; lfHlg.childControlWidth = true; lfHlg.childControlHeight = true; lfHlg.childForceExpandWidth = true;
+            string[] spaceFilterKeys = { "all", "weapons", "pdc", "alerts" };
+            string[] spaceFilterLabels = { "ALL", "WPN", "PDC", "ALRT" };
+            for (int f = 0; f < 4; f++)
+            {
+                string capturedKey = spaceFilterKeys[f];
+                var fb = CreateBtn(logFilterRow.transform, spaceFilterLabels[f], new Color(0.11f, 0.19f, 0.28f), () => SetSpaceCombatLogFilter(capturedKey));
+                var fl = fb.GetComponentInChildren<Text>();
+                if (fl != null) fl.fontSize = 7;
+                _spaceLogFilterBgs[f] = fb.GetComponent<Image>();
+            }
+            RefreshSpaceLogFilterVisuals();
             _spaceCopyLogBtn = CreateBtn(logPanel.transform, "COPY", new Color(0.18f, 0.30f, 0.44f), () => HandleCopySpaceLogClick());
             SetRect(_spaceCopyLogBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-50f, -10f), new Vector2(-4f, 10f));
             _spaceCopyLogLabel = _spaceCopyLogBtn.GetComponentInChildren<Text>();
@@ -5117,7 +5208,21 @@ namespace TacSim.UI
             _combatFeedPanel = CreatePanel(_arenaBattleHudRoot.transform, "ArenaCombatFeedPanel", new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -542f), new Vector2(346f, -424f), new Color(0.03f, 0.06f, 0.10f, 0.86f));
             _combatFeedPanel.GetComponent<Image>().raycastTarget = false;
             var cfHdr = CreateTxt(_combatFeedPanel.transform, "COMBAT FEED", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.54f, 0.88f, 1f));
-            SetRect(cfHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -18f), new Vector2(-8f, -2f));
+            SetRect(cfHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.42f, 1f), new Vector2(8f, -18f), new Vector2(-2f, -2f));
+            var cfFilterRow = CreatePanel(_combatFeedPanel.transform, "CombatFeedFilterRow", new Vector2(0.42f, 1f), new Vector2(1f, 1f), new Vector2(0f, -18f), new Vector2(-6f, -2f), Color.clear);
+            var cfHlg = cfFilterRow.AddComponent<HorizontalLayoutGroup>();
+            cfHlg.spacing = 2f; cfHlg.childControlWidth = true; cfHlg.childControlHeight = true; cfHlg.childForceExpandWidth = true;
+            string[] arenaFilterKeys = { "all", "hits", "incoming", "alerts" };
+            string[] arenaFilterLabels = { "ALL", "HITS", "INC", "WARN" };
+            for (int f = 0; f < 4; f++)
+            {
+                string capturedKey = arenaFilterKeys[f];
+                var fb = CreateBtn(cfFilterRow.transform, arenaFilterLabels[f], new Color(0.11f, 0.19f, 0.28f), () => SetArenaCombatFeedFilter(capturedKey));
+                var fl = fb.GetComponentInChildren<Text>();
+                if (fl != null) fl.fontSize = 7;
+                _combatFeedFilterBgs[f] = fb.GetComponent<Image>();
+            }
+            RefreshArenaCombatFeedFilterVisuals();
             var cfList = CreatePanel(_combatFeedPanel.transform, "CombatFeedList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 4f), new Vector2(-8f, -20f), Color.clear);
             var cfVlg = cfList.AddComponent<VerticalLayoutGroup>();
             cfVlg.spacing = 2f; cfVlg.childControlWidth = true; cfVlg.childControlHeight = true; cfVlg.childForceExpandWidth = true; cfVlg.childForceExpandHeight = true;
@@ -5128,6 +5233,9 @@ namespace TacSim.UI
                 line.gameObject.SetActive(false);
                 _combatFeedLines.Add(line);
             }
+            _combatFeedEmptyLabel = CreateTxt(_combatFeedPanel.transform, "No matching combat events.", 9, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.55f, 0.70f, 0.82f));
+            SetRect(_combatFeedEmptyLabel.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 4f), new Vector2(-8f, -20f));
+            _combatFeedEmptyLabel.gameObject.SetActive(false);
             _combatFeedPanel.SetActive(false);
 
             // Wrecked / Post-Match Debrief Card (appears cleanly center-screen when hull wrecked)
@@ -5688,14 +5796,20 @@ namespace TacSim.UI
             }
 
             if (!_combatFeedPanel.activeSelf) _combatFeedPanel.SetActive(true);
-            int total = list.Count;
+            var matched = new List<ArenaCombatNotice>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (MatchesArenaCombatFeedFilter(list[i], _arenaCombatFeedFilter))
+                    matched.Add(list[i]);
+            }
+            int total = matched.Count;
             int shown = Mathf.Min(total, _combatFeedLines.Count);
             int startIdx = total - shown;
             for (int i = 0; i < shown; i++)
             {
                 var line = _combatFeedLines[i];
                 if (line == null) continue;
-                line.text = FormatCombatFeedBadge(list[startIdx + i]);
+                line.text = FormatCombatFeedBadge(matched[startIdx + i]);
                 if (!line.gameObject.activeSelf) line.gameObject.SetActive(true);
             }
             for (int i = shown; i < _combatFeedLines.Count; i++)
@@ -5703,6 +5817,8 @@ namespace TacSim.UI
                 if (_combatFeedLines[i] != null && _combatFeedLines[i].gameObject.activeSelf)
                     _combatFeedLines[i].gameObject.SetActive(false);
             }
+            if (_combatFeedEmptyLabel != null)
+                _combatFeedEmptyLabel.gameObject.SetActive(shown == 0);
         }
 
         private static string FormatCombatFeedBadge(ArenaCombatNotice n)

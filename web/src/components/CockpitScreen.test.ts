@@ -2285,5 +2285,42 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(withdrawBtn.classList.contains("active")).toBe(false);
   });
+
+  it("Wave ER: Ground combat event flash supports All / Hits / Incoming / Alerts category filter tabs", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["notices"] = [
+      { kind: "hit", designator: "B1", section: "hull", spent: false },
+      { kind: "struck", section: "turret" },
+      { kind: "refused", order: "fire", refusal: "no line of sight" },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const filterGroup = screen.getByRole("group", { name: "filter combat events" });
+    const flash = screen.getByLabelText("combat event flash");
+    expect(flash.textContent).toContain("B1 (hull)");
+    expect(flash.textContent).toContain("Struck (turret)");
+    expect(flash.textContent).toContain("no line of sight");
+
+    const incomingBtn = Array.from(filterGroup.querySelectorAll("button")).find((b) =>
+      b.textContent?.startsWith("Incoming"),
+    )!;
+    await fireEvent.click(incomingBtn);
+    await tick();
+    expect(incomingBtn.classList.contains("active")).toBe(true);
+    expect(flash.textContent).toContain("Struck (turret)");
+    expect(flash.textContent).not.toContain("B1 (hull)");
+    expect(flash.textContent).not.toContain("no line of sight");
+
+    const hitsBtn = Array.from(filterGroup.querySelectorAll("button")).find((b) =>
+      b.textContent?.startsWith("Hits"),
+    )!;
+    await fireEvent.click(hitsBtn);
+    await tick();
+    expect(hitsBtn.classList.contains("active")).toBe(true);
+    expect(flash.textContent).toContain("B1 (hull)");
+    expect(flash.textContent).not.toContain("Struck (turret)");
+  });
 });
 

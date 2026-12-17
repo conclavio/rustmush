@@ -30777,6 +30777,41 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual(string.Empty, hud.Overlays.ActiveArenaSquadOrderSnapshot);
                 arena.ResetSessionState();
+
+                // Wave ER: Space Engagement Log category filters (all/weapons/pdc/alerts) & Ground Combat Feed category filters (all/hits/incoming/alerts)
+                hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Tag = "BEAM", Summary = "Laser fired on raider_er", ToneHex = "#FF6655" });
+                hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "pdc", Tag = "PDC", Summary = "Point defense intercepted torpedo", ToneHex = "#66CCFF" });
+                hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "warning", Tag = "WARN", Summary = "No railgun slug left", ToneHex = "#FFAA44" });
+                hud.Overlays.SetSpaceCombatLogFilter("pdc");
+                Assert.AreEqual("pdc", hud.Overlays.SpaceCombatLogFilterSnapshot);
+                StringAssert.Contains("Point defense intercepted torpedo", hud.Overlays.SpaceCombatLogSnapshot);
+                StringAssert.DoesNotContain("Laser fired on raider_er", hud.Overlays.SpaceCombatLogSnapshot);
+                hud.Overlays.SetSpaceCombatLogFilter("weapons");
+                StringAssert.Contains("Laser fired on raider_er", hud.Overlays.SpaceCombatLogSnapshot);
+                StringAssert.DoesNotContain("Point defense intercepted torpedo", hud.Overlays.SpaceCombatLogSnapshot);
+                hud.Overlays.SetSpaceCombatLogFilter("all");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""notices"": [
+                        { ""kind"": ""hit"", ""designator"": ""B1"", ""section"": ""hull"" },
+                        { ""kind"": ""struck"", ""section"": ""turret"" },
+                        { ""kind"": ""refused"", ""order"": ""fire"", ""refusal"": ""blocked"" }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual(3, hud.Overlays.VisibleCombatFeedEntryCount);
+                hud.Overlays.SetArenaCombatFeedFilter("incoming");
+                Assert.AreEqual("incoming", hud.Overlays.ArenaCombatFeedFilterSnapshot);
+                Assert.AreEqual(1, hud.Overlays.VisibleCombatFeedEntryCount);
+                StringAssert.Contains("TURRET", hud.Overlays.CombatFeedSnapshot);
+                StringAssert.DoesNotContain("B1", hud.Overlays.CombatFeedSnapshot);
+                hud.Overlays.SetArenaCombatFeedFilter("hits");
+                Assert.AreEqual(1, hud.Overlays.VisibleCombatFeedEntryCount);
+                StringAssert.Contains("B1", hud.Overlays.CombatFeedSnapshot);
+                hud.Overlays.SetArenaCombatFeedFilter("all");
+                Assert.AreEqual(3, hud.Overlays.VisibleCombatFeedEntryCount);
+                arena.ResetSessionState();
             }
             finally
             {

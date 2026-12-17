@@ -961,6 +961,12 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(dockHud.textContent).toContain("Z 400mm");
     expect(dockHud.textContent).toContain("Clos 950mm/s");
     expect(dockHud.textContent).toContain("Over-speed! Brake (F)");
+    // Wave ER: 6-DOF Docking toolbar highlights active Dampeners and over-speed Closure Brake
+    const dampToolbarBtn = screen.getByRole("button", { name: "Dampeners (X)" });
+    const brakeToolbarBtn = screen.getByRole("button", { name: "Closure − (F)" });
+    expect(dampToolbarBtn.classList.contains("active")).toBe(true);
+    expect(dampToolbarBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(brakeToolbarBtn.classList.contains("danger")).toBe(true);
     unmount();
   });
 });
