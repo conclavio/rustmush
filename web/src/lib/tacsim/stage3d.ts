@@ -3752,16 +3752,26 @@ export class TacsimStage3D {
         z *= s;
       }
       y = Math.max(-0.45, Math.min(0.45, y));
-      addBlip(x, y, z, 0.036, 0xff6622, "torpedo");
-      if (
+      const hasTorpTarget =
         typeof rec["target_x_km"] === "number" &&
         typeof rec["target_y_km"] === "number" &&
         Number.isFinite(rec["target_x_km"]) &&
-        Number.isFinite(rec["target_y_km"])
-      ) {
-        const ttz = typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"]) ? rec["target_z_km"] : obsZ;
-        let gx = ((rec["target_x_km"] - obsX) / rangeKm) * 0.65;
-        let gz = ((rec["target_y_km"] - obsY) / rangeKm) * 0.65;
+        Number.isFinite(rec["target_y_km"]);
+      const ttz =
+        typeof rec["target_z_km"] === "number" && Number.isFinite(rec["target_z_km"])
+          ? rec["target_z_km"]
+          : obsZ;
+      const isOutboundTorp =
+        hasTorpTarget &&
+        Math.hypot(
+          (rec["target_x_km"] as number) - obsX,
+          (rec["target_y_km"] as number) - obsY,
+          ttz - obsZ,
+        ) > 1.0;
+      addBlip(x, y, z, 0.036, isOutboundTorp ? 0x38bdf8 : 0xff6622, "torpedo");
+      if (hasTorpTarget) {
+        let gx = (((rec["target_x_km"] as number) - obsX) / rangeKm) * 0.65;
+        let gz = (((rec["target_y_km"] as number) - obsY) / rangeKm) * 0.65;
         let gy = Math.max(-0.45, Math.min(0.45, ((ttz - obsZ) / rangeKm) * 0.45));
         const gHoriz = Math.hypot(gx, gz);
         if (gHoriz > 0.72) {
@@ -3774,14 +3784,17 @@ export class TacsimStage3D {
         const dz = gz - z;
         const segLen = Math.hypot(dx, dy, dz);
         if (segLen > 0.015) {
-          const vecMesh = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0xff9933));
+          const vecMesh = new THREE.Mesh(
+            this.holoTetherGeo,
+            this.getOrCreateHoloMat(isOutboundTorp ? 0x38bdf8 : 0xff9933),
+          );
           vecMesh.scale.set(0.75, segLen, 0.75);
           vecMesh.position.set(x + dx * 0.5, y + dy * 0.5, z + dz * 0.5);
           vecMesh.quaternion.setFromUnitVectors(
             new THREE.Vector3(0, 1, 0),
             new THREE.Vector3(dx / segLen, dy / segLen, dz / segLen),
           );
-          vecMesh.userData["holoKind"] = "torpedo_vector";
+          vecMesh.userData["holoKind"] = isOutboundTorp ? "outbound_torpedo_vector" : "torpedo_vector";
           this.holotankContactsGroup!.add(vecMesh);
         }
       }

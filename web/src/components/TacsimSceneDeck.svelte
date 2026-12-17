@@ -1902,6 +1902,15 @@
               </div>
             {/if}
 
+            {#if combinedTorpedoThreat.outboundCount > 0}
+              <div class="outbound-salvo-bar" aria-label="outbound torpedo salvo tracking">
+                <span
+                  >Outbound Salvo ({combinedTorpedoThreat.outboundCount}){#if combinedTorpedoThreat.minOutboundTtiS !== null}
+                    {" "}· Impact T-{combinedTorpedoThreat.minOutboundTtiS}s{/if}</span
+                >
+              </div>
+            {/if}
+
             {#if spaceVitals || orbitalHolotankSummary.pdcRangeKm !== null || spaceAttitudeBadge !== null}
               <div class="space-vitals-bar" aria-label="ship combat vitals">
                 {#if spaceVitals && spaceVitals.hullPct !== null}
@@ -3347,6 +3356,20 @@
     border-color: #ef4444;
     background: rgba(185, 28, 28, 0.56);
     color: #ffffff;
+  }
+
+  .outbound-salvo-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.18rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(12, 74, 110, 0.34);
+    color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
   }
 
   .picket-alert-bar {

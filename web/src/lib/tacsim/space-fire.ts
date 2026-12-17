@@ -877,6 +877,8 @@ export interface OrbitalHolotankTacticalSummary {
   contacts: OrbitalContactDetail[];
   liveTorpedoCount: number;
   minTorpedoTtiS: number | null;
+  outboundTorpedoCount?: number;
+  minOutboundTorpedoTtiS?: number | null;
   pdcRangeKm: number | null;
   derelictCount: number;
   hostileCount: number;
@@ -1030,6 +1032,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       contacts: [],
       liveTorpedoCount: 0,
       minTorpedoTtiS: null,
+      outboundTorpedoCount: 0,
+      minOutboundTorpedoTtiS: null,
       pdcRangeKm: null,
       derelictCount: 0,
       hostileCount: 0,
@@ -1040,6 +1044,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
   const seen = new Set<string>();
   let liveTorpedoCount = 0;
   let minTorpedoTtiS: number | null = null;
+  let outboundTorpedoCount = 0;
+  let minOutboundTorpedoTtiS: number | null = null;
   let derelictCount = 0;
   let hostileCount = 0;
 
@@ -1050,7 +1056,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       ? Number(root["pdc_range_km"].toFixed(1))
       : null;
 
-  const recordTti = (raw: unknown): void => {
+  const recordIncomingTti = (raw: unknown): void => {
     if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
       const secs = Math.round(raw);
       if (minTorpedoTtiS === null || secs < minTorpedoTtiS) {
@@ -1058,17 +1064,14 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       }
     }
   };
-
-  if (Array.isArray(root["torpedoes"])) {
-    liveTorpedoCount = root["torpedoes"].length;
-    for (const item of root["torpedoes"]) {
-      const tp = asObj(item);
-      if (tp) recordTti(tp["tti_s"]);
+  const recordOutboundTti = (raw: unknown): void => {
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+      const secs = Math.round(raw);
+      if (minOutboundTorpedoTtiS === null || secs < minOutboundTorpedoTtiS) {
+        minOutboundTorpedoTtiS = secs;
+      }
     }
-  }
-  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
-    liveTorpedoCount = Math.max(liveTorpedoCount, Math.max(0, Math.trunc(root["live_torpedoes"])));
-  }
+  };
 
   const contactsArr = Array.isArray(root["contacts"])
     ? root["contacts"]
@@ -1092,6 +1095,39 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     if (typeof c["vy_kms"] === "number" && Number.isFinite(c["vy_kms"])) obsVyKms = c["vy_kms"];
     if (typeof c["vz_kms"] === "number" && Number.isFinite(c["vz_kms"])) obsVzKms = c["vz_kms"];
     break;
+  }
+
+  if (Array.isArray(root["torpedoes"])) {
+    for (const item of root["torpedoes"]) {
+      const tp = asObj(item);
+      if (!tp) continue;
+      const hasTarget =
+        typeof tp["target_x_km"] === "number" &&
+        typeof tp["target_y_km"] === "number" &&
+        Number.isFinite(tp["target_x_km"]) &&
+        Number.isFinite(tp["target_y_km"]);
+      const targetZ =
+        typeof tp["target_z_km"] === "number" && Number.isFinite(tp["target_z_km"])
+          ? tp["target_z_km"]
+          : obsZKm;
+      const isOutbound =
+        hasTarget &&
+        Math.hypot(
+          (tp["target_x_km"] as number) - obsXKm,
+          (tp["target_y_km"] as number) - obsYKm,
+          targetZ - obsZKm,
+        ) > 1.0;
+      if (isOutbound) {
+        outboundTorpedoCount += 1;
+        recordOutboundTti(tp["tti_s"]);
+      } else {
+        liveTorpedoCount += 1;
+        recordIncomingTti(tp["tti_s"]);
+      }
+    }
+  }
+  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
+    liveTorpedoCount = Math.max(liveTorpedoCount, Math.max(0, Math.trunc(root["live_torpedoes"])));
   }
 
   const readRangeKm = (obj: Record<string, unknown>): number | null => {
@@ -1168,13 +1204,20 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
   };
 
   let torpContacts = 0;
+  let outboundContacts = 0;
   for (const item of contactsArr) {
     const c = asObj(item);
     if (!c || c["you"] === true) continue;
     const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
     if (c["torpedo"] === true || kind === "torpedo" || kind === "missile") {
-      torpContacts += 1;
-      recordTti(c["tti_s"]);
+      const torpRel = typeof c["relation"] === "string" ? c["relation"].trim().toLowerCase() : "";
+      if (c["friendly"] === true || torpRel === "friend" || torpRel === "own") {
+        outboundContacts += 1;
+        recordOutboundTti(c["tti_s"]);
+      } else {
+        torpContacts += 1;
+        recordIncomingTti(c["tti_s"]);
+      }
       continue;
     }
     const rawId =
@@ -1260,6 +1303,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     contacts,
     liveTorpedoCount: Math.max(liveTorpedoCount, torpContacts),
     minTorpedoTtiS,
+    outboundTorpedoCount: Math.max(outboundTorpedoCount, outboundContacts),
+    minOutboundTorpedoTtiS,
     pdcRangeKm,
     derelictCount,
     hostileCount,
@@ -1784,26 +1829,43 @@ export interface CombinedTorpedoThreat {
   count: number;
   minTtiS: number | null;
   imminent: boolean;
+  outboundCount: number;
+  minOutboundTtiS: number | null;
 }
 
 /**
- * Merges incoming live torpedo count and shortest TTI across both `space.holotank`
- * and `space.cockpit.contacts[]` so torpedo alerts and klaxons fire reliably even
- * when only one telemetry feed has published the inbound salvo.
+ * Merges incoming hostile torpedo count/TTI and friendly outbound salvo count/TTI
+ * across both `space.holotank` and `space.cockpit.contacts[]` so inbound klaxons never
+ * false-trigger on the player's own outgoing salvos.
  */
 export function summarizeCombinedTorpedoThreat(
-  holoSummary: Pick<OrbitalHolotankTacticalSummary, "liveTorpedoCount" | "minTorpedoTtiS">,
+  holoSummary: Pick<
+    OrbitalHolotankTacticalSummary,
+    "liveTorpedoCount" | "minTorpedoTtiS" | "outboundTorpedoCount" | "minOutboundTorpedoTtiS"
+  >,
   cockpitContacts: readonly SpaceCockpitContactRow[] | null | undefined,
 ): CombinedTorpedoThreat {
   let cockpitCount = 0;
   let cockpitMinTti: number | null = null;
+  let cockpitOutboundCount = 0;
+  let cockpitOutboundMinTti: number | null = null;
   if (Array.isArray(cockpitContacts)) {
     for (const c of cockpitContacts) {
       if (c.kind !== "torpedo") continue;
-      cockpitCount += 1;
-      if (typeof c.ttiS === "number" && Number.isFinite(c.ttiS) && c.ttiS >= 0) {
-        if (cockpitMinTti === null || c.ttiS < cockpitMinTti) {
-          cockpitMinTti = c.ttiS;
+      const isFriendly = c.relation === "friend" || c.relation === "own" || c.relation === "ally";
+      if (isFriendly) {
+        cockpitOutboundCount += 1;
+        if (typeof c.ttiS === "number" && Number.isFinite(c.ttiS) && c.ttiS >= 0) {
+          if (cockpitOutboundMinTti === null || c.ttiS < cockpitOutboundMinTti) {
+            cockpitOutboundMinTti = c.ttiS;
+          }
+        }
+      } else {
+        cockpitCount += 1;
+        if (typeof c.ttiS === "number" && Number.isFinite(c.ttiS) && c.ttiS >= 0) {
+          if (cockpitMinTti === null || c.ttiS < cockpitMinTti) {
+            cockpitMinTti = c.ttiS;
+          }
         }
       }
     }
@@ -1813,10 +1875,20 @@ export function summarizeCombinedTorpedoThreat(
   if (cockpitMinTti !== null && (minTtiS === null || cockpitMinTti < minTtiS)) {
     minTtiS = cockpitMinTti;
   }
+  const outboundCount = Math.max(holoSummary.outboundTorpedoCount ?? 0, cockpitOutboundCount);
+  let minOutboundTtiS: number | null = holoSummary.minOutboundTorpedoTtiS ?? null;
+  if (
+    cockpitOutboundMinTti !== null &&
+    (minOutboundTtiS === null || cockpitOutboundMinTti < minOutboundTtiS)
+  ) {
+    minOutboundTtiS = cockpitOutboundMinTti;
+  }
   return {
     count,
     minTtiS,
     imminent: count > 0 && minTtiS !== null && minTtiS <= 10,
+    outboundCount,
+    minOutboundTtiS,
   };
 }
 

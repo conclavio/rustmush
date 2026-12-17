@@ -2310,8 +2310,10 @@ namespace TacSim.Arena
             if (catchupNode != null && catchupNode.IsObject)
             {
                 long awayS = Math.Max(0L, catchupNode.Long("away_s", 0));
-                int newC = Math.Max(0, catchupNode.Int("contacts_new", 0));
-                int lostC = Math.Max(0, catchupNode.Int("contacts_lost", 0));
+                var newArr = catchupNode["contacts_new"].AsArray();
+                int newC = newArr != null ? newArr.Count : Math.Max(0, catchupNode.Int("contacts_new", 0));
+                var lostArr = catchupNode["contacts_lost"].AsArray();
+                int lostC = lostArr != null ? lostArr.Count : Math.Max(0, catchupNode.Int("contacts_lost", 0));
                 var secsChanged = catchupNode["sections"].AsArray();
                 int secCount = secsChanged != null ? secsChanged.Count : 0;
                 State.HasReceivedCatchup = true;

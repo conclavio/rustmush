@@ -846,6 +846,15 @@ export function evaluateGroundCombatAlerts(
       label: "Immobilized",
       detail: "Drive disabled",
     });
+  } else if (frame.blocked) {
+    alerts.push({
+      id: "movement_blocked",
+      severity: "warn",
+      label: "Path Blocked",
+      detail: "Obstacle ahead",
+      actionLabel: "Full Stop",
+      actionCommands: ["SPEED 0 QUIET"],
+    });
   }
 
   if (frame.receiver && frame.receiver.reach_percent < 100) {

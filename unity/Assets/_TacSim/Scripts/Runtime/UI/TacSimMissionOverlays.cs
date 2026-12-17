@@ -1972,7 +1972,10 @@ namespace TacSim.UI
                         _space.ShipYawDeg, _space.ShipPitchDeg, _space.ProgradeBearingDeg, _space.ProgradePitchDeg, _space.ShipSpeedMps)
                     : string.Empty;
                 string alignPart = !string.IsNullOrEmpty(alignTag) ? $"  ·  {alignTag}" : string.Empty;
-                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}";
+                string outTorpPart = _space.OutboundTorpedoCount > 0
+                    ? $"  ·  <color=#38BDF8><b>OUTBOUND ({_space.OutboundTorpedoCount}){(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
+                    : string.Empty;
+                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -1998,7 +2001,7 @@ namespace TacSim.UI
                             : (_space.HeatPermille >= 650 ? new Color(0.96f, 0.66f, 0.18f, 0.95f) : new Color(0.24f, 0.78f, 0.96f, 0.95f));
                 }
             }
-            var threat = TacSimSpaceCombatTactics.EvaluateThreatSummary(_space.RadarBlips, _space.LiveTorpedoCount, mounts);
+            var threat = TacSimSpaceCombatTactics.EvaluateThreatSummary(_space.RadarBlips, _space.IncomingTorpedoCount, mounts);
             if (_spaceTorpedoAlertBar != null)
             {
                 _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
