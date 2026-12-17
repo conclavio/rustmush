@@ -71,8 +71,12 @@
     evaluateTerrainTactics,
     evaluateThermalTelemetry,
     evaluateWeaponFit,
+    filterAndSortContactRows,
     formatSquadOrderCommand,
+    pickBestHostileContact,
     summarizeCombatEvents,
+    type ContactFilterMode,
+    type ContactSortMode,
   } from "$lib/tacsim/groundCombatTactics";
 
   let { app }: { app: GameApp } = $props();
@@ -122,6 +126,17 @@
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
   const combatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 4));
+  let contactFilter = $state<ContactFilterMode>("all");
+  let contactSort = $state<ContactSortMode>("default");
+  const bestHostile = $derived(frame === null ? null : pickBestHostileContact(frame.contacts));
+  const visibleContactRows = $derived(
+    frame === null || view === null
+      ? []
+      : filterAndSortContactRows(view.contacts, frame.contacts, contactFilter, contactSort),
+  );
+  function cycleContactSort(): void {
+    contactSort = contactSort === "default" ? "odds" : contactSort === "odds" ? "range" : "default";
+  }
   let lastGroundAudioNoticeSig = "";
 
   $effect(() => {
@@ -795,7 +810,45 @@
 
         <section class="pane contacts-pane" aria-label="contacts">
           <h4 class="pt">contacts</h4>
-          {#each view.contacts as row, i (i)}
+          {#if view.contacts.length > 0}
+            <div class="contact-controls" role="group" aria-label="contact filter and priority lock">
+              <button
+                type="button"
+                class="inline-btn"
+                class:active={contactFilter === "all"}
+                onclick={() => (contactFilter = "all")}>All</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                class:active={contactFilter === "hostile"}
+                onclick={() => (contactFilter = "hostile")}>Hostiles</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                class:active={contactFilter === "friendly"}
+                onclick={() => (contactFilter = "friendly")}>Allies</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                class:active={contactSort !== "default"}
+                onclick={cycleContactSort}
+                >{contactSort === "odds" ? "Sort: Odds" : contactSort === "range" ? "Sort: Range" : "Sort: Default"}</button
+              >
+              {#if bestHostile}
+                <button
+                  type="button"
+                  class="inline-btn best-lock-btn"
+                  title={`LOCK ${bestHostile.designator}`}
+                  onclick={() => app.helm(`LOCK ${bestHostile.designator}`)}
+                  >Lock Best ({bestHostile.designator}{bestHostile.bestOdds > 0 ? ` ${bestHostile.bestOdds}%` : ""})</button
+                >
+              {/if}
+            </div>
+          {/if}
+          {#each visibleContactRows as row (row.designator)}
             <div
               class="contact"
               class:locked={row.designator === frame.lock_designator}
@@ -1666,6 +1719,19 @@
     gap: 0.4rem;
     padding: 0.05rem 0.2rem;
     border-radius: 3px;
+  }
+
+  .contact-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    margin-bottom: 0.2rem;
+  }
+
+  .best-lock-btn {
+    border-color: rgba(248, 113, 113, 0.55);
+    color: #fca5a5;
   }
 
   .contact.locked {

@@ -407,5 +407,30 @@ namespace TacSim.Space
                 return "+mine/status";
             return $"+mine/contest {safeRock.ToUpperInvariant()}";
         }
+
+        public static string PickBestSpaceTarget(IReadOnlyList<OrbitalRadarBlip> blips)
+        {
+            if (blips == null || blips.Count == 0) return string.Empty;
+            string bestHostileId = string.Empty;
+            double bestHostileKm = double.MaxValue;
+            string bestShipId = string.Empty;
+            double bestShipKm = double.MaxValue;
+            for (int i = 0; i < blips.Count; i++)
+            {
+                var b = blips[i];
+                if (b.IsTorpedo || b.IsRock || string.IsNullOrEmpty(b.Id)) continue;
+                if (b.IsHostile && b.RangeKm < bestHostileKm)
+                {
+                    bestHostileKm = b.RangeKm;
+                    bestHostileId = b.Id;
+                }
+                if (!b.IsFriendly && b.RangeKm < bestShipKm)
+                {
+                    bestShipKm = b.RangeKm;
+                    bestShipId = b.Id;
+                }
+            }
+            return !string.IsNullOrEmpty(bestHostileId) ? bestHostileId : bestShipId;
+        }
     }
 }

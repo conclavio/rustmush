@@ -205,6 +205,90 @@ export function buildSimQuickPresetCommands(
   return [`sim ai ${clamped}`, `sim mode ${mode}`];
 }
 
+export type ContactFilterMode = "all" | "hostile" | "friendly";
+export type ContactSortMode = "default" | "range" | "odds";
+
+export interface BestHostileTarget {
+  designator: string;
+  bestOdds: number;
+  rangeM: number;
+}
+
+function peakContactOdds(contact: CockpitContact): number {
+  let best = -1;
+  for (const o of contact.odds) {
+    if (o.percent > best) best = o.percent;
+  }
+  return best;
+}
+
+/**
+ * Selects the highest-priority live hostile contact (highest peak weapon hit odds,
+ * tie-breaking on closest range), mirroring Unity's `LockBestArenaTarget`.
+ */
+export function pickBestHostileContact(
+  contacts: readonly CockpitContact[],
+): BestHostileTarget | null {
+  let best: BestHostileTarget | null = null;
+  for (const c of contacts) {
+    if (!c.designator || c.reads_dead === true) continue;
+    if (c.friendly || c.relation === "friend") continue;
+    const odds = peakContactOdds(c);
+    if (
+      best === null ||
+      odds > best.bestOdds ||
+      (odds === best.bestOdds && c.range_m < best.rangeM)
+    ) {
+      best = {
+        designator: c.designator,
+        bestOdds: odds,
+        rangeM: c.range_m,
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Filters and sorts contact rows purely from `arena.cockpit` contacts.
+ * Returns original frame order untouched when `filter === "all"` and `sortMode === "default"`.
+ */
+export function filterAndSortContactRows<T extends { designator: string }>(
+  rows: readonly T[],
+  contacts: readonly CockpitContact[],
+  filter: ContactFilterMode,
+  sortMode: ContactSortMode,
+): T[] {
+  if (filter === "all" && sortMode === "default") {
+    return [...rows];
+  }
+  const byDesig = new Map<string, CockpitContact>();
+  for (const c of contacts) {
+    byDesig.set(c.designator, c);
+  }
+  const filtered = rows.filter((r) => {
+    const c = byDesig.get(r.designator);
+    if (!c) return filter === "all";
+    const isAlly = c.friendly || c.relation === "friend";
+    if (filter === "hostile") return !isAlly;
+    if (filter === "friendly") return isAlly;
+    return true;
+  });
+  if (sortMode === "default") return filtered;
+  return [...filtered].sort((a, b) => {
+    const ca = byDesig.get(a.designator);
+    const cb = byDesig.get(b.designator);
+    if (!ca || !cb) return 0;
+    if (sortMode === "range") {
+      return ca.range_m - cb.range_m;
+    }
+    const oa = peakContactOdds(ca);
+    const ob = peakContactOdds(cb);
+    if (oa !== ob) return ob - oa;
+    return ca.range_m - cb.range_m;
+  });
+}
+
 /**
  * Computes tactical speed presets from the frame's forward & reverse ceilings.
  */

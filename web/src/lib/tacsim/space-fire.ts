@@ -1097,3 +1097,39 @@ export function buildMineContestCommand(rockId: string | null | undefined): stri
   const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
   return clean ? `+mine/contest ${clean}` : "+mine/status";
 }
+
+export type OrbitalContactFilter = "all" | "hostile" | "ships" | "rocks";
+
+/** Filters orbital holotank contacts by category for the bridge quick-lock strip. */
+export function filterOrbitalContacts(
+  contacts: readonly OrbitalContactDetail[],
+  filter: OrbitalContactFilter,
+): OrbitalContactDetail[] {
+  switch (filter) {
+    case "hostile":
+      return contacts.filter((c) => !c.isRock && c.isHostile);
+    case "ships":
+      return contacts.filter((c) => !c.isRock);
+    case "rocks":
+      return contacts.filter((c) => c.isRock);
+    default:
+      return [...contacts];
+  }
+}
+
+/** Picks the nearest hostile ship contact (falling back to nearest ship if none flagged hostile). */
+export function pickNearestHostileOrbitalContact(
+  contacts: readonly OrbitalContactDetail[],
+): OrbitalContactDetail | null {
+  let bestHostile: OrbitalContactDetail | null = null;
+  for (const c of contacts) {
+    if (c.isRock || !c.isHostile) continue;
+    if (
+      bestHostile === null ||
+      (c.rangeKm ?? Number.POSITIVE_INFINITY) < (bestHostile.rangeKm ?? Number.POSITIVE_INFINITY)
+    ) {
+      bestHostile = c;
+    }
+  }
+  return bestHostile;
+}

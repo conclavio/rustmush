@@ -46,13 +46,16 @@
     computeOrbitalMiningCollarState,
     evaluateSpaceBandDiagram,
     extractOrbitalHolotankSummary,
+    filterOrbitalContacts,
     formatHeldLockSummary,
     formatMountAtLockEffect,
     formatMountMeta,
     formatMountStateLabel,
     orbitalTargetCommand,
+    pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
     summarizeSpaceCombatReadiness,
+    type OrbitalContactFilter,
   } from "$lib/tacsim/space-fire";
   import {
     classifyFlipBurnPhase,
@@ -1225,9 +1228,16 @@
   let selectedAutopilotDest = $state("ceres");
   let spaceSlewYawDeg = $state(0);
   let spaceSlewPitchDeg = $state(0);
+  let orbitalContactFilter = $state<OrbitalContactFilter>("all");
 
   const orbitalHolotankSummary = $derived(
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
+  );
+  const filteredOrbitalContacts = $derived(
+    filterOrbitalContacts(orbitalHolotankSummary.contacts, orbitalContactFilter),
+  );
+  const nearestHostileOrbital = $derived(
+    pickNearestHostileOrbitalContact(orbitalHolotankSummary.contacts),
   );
   const spaceStrikeBands = $derived(
     evaluateSpaceBandDiagram(app.tacsim.spaceFire.lock?.facet ?? null),
@@ -1988,7 +1998,24 @@
             {#if orbitalHolotankSummary.contacts.length > 0}
               <div class="visor-contacts-row" aria-label="orbital contact selector">
                 <span class="bridge-lbl">Contacts</span>
-                {#each orbitalHolotankSummary.contacts.slice(0, 8) as ct (ct.id)}
+                {#each ["all", "hostile", "ships", "rocks"] as cf (cf)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={orbitalContactFilter === cf}
+                    onclick={() => (orbitalContactFilter = cf as OrbitalContactFilter)}
+                    >{cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)}</button
+                  >
+                {/each}
+                {#if nearestHostileOrbital}
+                  <button
+                    type="button"
+                    class="qbtn danger"
+                    onclick={() => sendTacCmd(`+tac/lock ${nearestHostileOrbital.id}`)}
+                    >Lock Hostile ({nearestHostileOrbital.label})</button
+                  >
+                {/if}
+                {#each filteredOrbitalContacts.slice(0, 8) as ct (ct.id)}
                   {@const isLocked =
                     (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
                     ct.id.toLowerCase()}
