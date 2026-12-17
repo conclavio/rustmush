@@ -160,5 +160,35 @@ namespace TacSim.Tests
             Assert.AreEqual(1, mid.BlueHits);
             Assert.AreEqual(100, mid.BlueAccuracyPct);
         }
+
+        [Test]
+        public void EvaluateGroundCombatAlerts_DetectsCriticalStatesAndSuppressesWhenWrecked()
+        {
+            var s = new ArenaCockpitState
+            {
+                Power = "off",
+                Immobile = true,
+                Heat = 920,
+                HeatMax = 1000,
+                Overheated = true
+            };
+            var turret = new ArenaSectionState { Id = "turret", Condition = "crippled", Internals = 4, InternalsMax = 10 };
+            turret.Facets.Add(new ArenaFacetState { Id = "front", Armor = 10, ArmorMax = 100 });
+            s.Sections.Add(turret);
+            s.Weapons.Add(new ArenaWeaponSlotState { Id = "cannon", Rounds = 0, RoundsMax = 20 });
+
+            var alerts = TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(s);
+            Assert.AreEqual(5, alerts.Count);
+            Assert.AreEqual("power_off", alerts[0].Id);
+            Assert.IsTrue(alerts[0].CanStartup);
+            Assert.AreEqual("overheat", alerts[1].Id);
+            Assert.IsTrue(alerts[1].CanVent);
+            Assert.AreEqual("immobile", alerts[2].Id);
+            Assert.AreEqual("hull_critical", alerts[3].Id);
+            Assert.AreEqual("ammo_empty", alerts[4].Id);
+
+            s.IsWreck = true;
+            Assert.AreEqual(0, TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(s).Count);
+        }
     }
 }

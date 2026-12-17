@@ -47,6 +47,16 @@ namespace TacSim.Arena
         public string RangeShortBadge;
     }
 
+    public struct GroundCombatAlertItem
+    {
+        public string Id;
+        public bool IsDanger;
+        public string Label;
+        public string Detail;
+        public bool CanVent;
+        public bool CanStartup;
+    }
+
     /// <summary>
     /// Pure ground-combat ballistic, thermal, and target-matchup calculations mirroring
     /// `web/src/lib/tacsim/groundCombatTactics.ts`. Reads strictly from the active cockpit frame
@@ -298,6 +308,143 @@ namespace TacSim.Arena
                     return $"{prefix} Standard profile {SimDoctrineProfiles[i]}";
             }
             return $"{prefix} Standard profile Line";
+        }
+
+        public static List<GroundCombatAlertItem> EvaluateGroundCombatAlerts(ArenaCockpitState s)
+        {
+            var alerts = new List<GroundCombatAlertItem>(5);
+            if (s == null || s.IsWreck) return alerts;
+
+            if (string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "power_off",
+                    IsDanger = false,
+                    Label = "REACTOR COLD",
+                    Detail = "POWER OFFLINE",
+                    CanStartup = true
+                });
+            }
+
+            if (s.HeatMax > 0)
+            {
+                int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round((s.Heat * 100.0) / s.HeatMax)));
+                if (s.Overheated)
+                {
+                    alerts.Add(new GroundCombatAlertItem
+                    {
+                        Id = "overheat",
+                        IsDanger = true,
+                        Label = "OVERHEATED",
+                        Detail = $"{s.Heat}/{s.HeatMax} ({heatPct}%)",
+                        CanVent = true
+                    });
+                }
+                else if (heatPct >= 85)
+                {
+                    alerts.Add(new GroundCombatAlertItem
+                    {
+                        Id = "heat_critical",
+                        IsDanger = false,
+                        Label = "HEAT CRITICAL",
+                        Detail = $"{s.Heat}/{s.HeatMax} ({heatPct}%)",
+                        CanVent = true
+                    });
+                }
+            }
+
+            if (s.Immobile)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "immobile",
+                    IsDanger = true,
+                    Label = "IMMOBILIZED",
+                    Detail = "DRIVE DISABLED"
+                });
+            }
+
+            var critSections = new List<string>(2);
+            if (s.Sections != null)
+            {
+                for (int i = 0; i < s.Sections.Count; i++)
+                {
+                    var sec = s.Sections[i];
+                    if (sec == null) continue;
+                    string cond = (sec.Condition ?? string.Empty).ToLowerInvariant();
+                    bool internalDamaged = sec.InternalsMax > 0 && sec.Internals < sec.InternalsMax;
+                    bool facetLow = false;
+                    if (sec.Facets != null)
+                    {
+                        for (int f = 0; f < sec.Facets.Count; f++)
+                        {
+                            var fac = sec.Facets[f];
+                            if (fac != null && fac.ArmorMax > 0 && (double)fac.Armor / fac.ArmorMax <= 0.25)
+                            {
+                                facetLow = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (cond == "destroyed" || cond == "crippled" || internalDamaged || facetLow)
+                    {
+                        if (critSections.Count < 2)
+                            critSections.Add((sec.Id ?? "SEC").Replace("_", " ").ToUpperInvariant());
+                    }
+                }
+            }
+            if (critSections.Count > 0)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "hull_critical",
+                    IsDanger = true,
+                    Label = "HULL CRITICAL",
+                    Detail = string.Join(", ", critSections)
+                });
+            }
+
+            var dryWeapons = new List<string>(2);
+            var lowWeapons = new List<string>(2);
+            if (s.Weapons != null)
+            {
+                for (int i = 0; i < s.Weapons.Count; i++)
+                {
+                    var w = s.Weapons[i];
+                    if (w == null || w.RoundsMax <= 0) continue;
+                    if (w.Rounds <= 0)
+                    {
+                        if (dryWeapons.Count < 2) dryWeapons.Add((w.Id ?? "WPN").ToUpperInvariant());
+                    }
+                    else if ((double)w.Rounds / w.RoundsMax <= 0.20)
+                    {
+                        if (lowWeapons.Count < 2) lowWeapons.Add((w.Id ?? "WPN").ToUpperInvariant());
+                    }
+                }
+            }
+            if (dryWeapons.Count > 0)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "ammo_empty",
+                    IsDanger = true,
+                    Label = "AMMO DRY",
+                    Detail = string.Join(", ", dryWeapons)
+                });
+            }
+            else if (lowWeapons.Count > 0)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "ammo_low",
+                    IsDanger = false,
+                    Label = "LOW AMMO",
+                    Detail = string.Join(", ", lowWeapons)
+                });
+            }
+
+            return alerts;
         }
     }
 }

@@ -161,9 +161,13 @@ namespace TacSim.UI
             public GameObject MagBarTrack;
             public Image MagBarFill;
             public RectTransform MagBarFillRect;
+            public GameObject CooldownTrack;
+            public Image CooldownFill;
+            public RectTransform CooldownFillRect;
             public string BoundPrimaryCmd = string.Empty;
             public string BoundModeCmd = string.Empty;
         }
+        private readonly Dictionary<string, int> _spaceMountMaxCooldownMs = new Dictionary<string, int>(8, StringComparer.OrdinalIgnoreCase);
 
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
@@ -368,6 +372,11 @@ namespace TacSim.UI
         private Text _arenaScoreboardText;
         private GameObject _arenaShipSimBannerPanel;
         private Text _arenaShipSimBannerText;
+        private GameObject _arenaCriticalAlertBar;
+        private RectTransform _arenaCriticalAlertRect;
+        private Text _arenaCriticalAlertText;
+        private Button _arenaVentBtn;
+        private Button _arenaAlertStartupBtn;
         private Text _arenaBannerText;
         private Text _arenaOwnArmorText;
         private Text _arenaWeaponText;
@@ -1694,6 +1703,13 @@ namespace TacSim.UI
                 row.MagBarFill = magFill.GetComponent<Image>();
                 row.MagBarFillRect = magFill.GetComponent<RectTransform>();
 
+                var cdTrack = CreatePanel(rowGo.transform, "CooldownTrack", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -2f), Vector2.zero, new Color(0.03f, 0.06f, 0.10f, 0.85f));
+                var cdFill = CreatePanel(cdTrack.transform, "CooldownFill", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.98f, 0.75f, 0.16f, 0.95f));
+                cdTrack.SetActive(false);
+                row.CooldownTrack = cdTrack;
+                row.CooldownFill = cdFill.GetComponent<Image>();
+                row.CooldownFillRect = cdFill.GetComponent<RectTransform>();
+
                 rowGo.SetActive(false);
                 _spaceMountRowPool.Add(row);
             }
@@ -1863,6 +1879,30 @@ namespace TacSim.UI
                                 ? new Color(0.96f, 0.64f, 0.14f, 0.95f)
                                 : new Color(0.22f, 0.76f, 0.96f, 0.95f));
                     }
+                }
+                if (slot.CooldownTrack != null)
+                {
+                    int refMs = 0;
+                    if (!string.IsNullOrEmpty(m.Id))
+                    {
+                        if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0)
+                        {
+                            if (!_spaceMountMaxCooldownMs.TryGetValue(m.Id, out refMs) || m.ReadyInMs > refMs)
+                            {
+                                refMs = m.ReadyInMs;
+                                _spaceMountMaxCooldownMs[m.Id] = refMs;
+                            }
+                        }
+                        else
+                        {
+                            _spaceMountMaxCooldownMs.Remove(m.Id);
+                        }
+                    }
+                    float cdFrac = TacSimSpaceCombatTactics.ComputeMountCooldownFraction(m, refMs);
+                    bool showCd = cdFrac >= 0f;
+                    slot.CooldownTrack.SetActive(showCd);
+                    if (showCd && slot.CooldownFillRect != null)
+                        slot.CooldownFillRect.anchorMax = new Vector2(Mathf.Clamp01(cdFrac), 1f);
                 }
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);
             }
@@ -3561,6 +3601,26 @@ namespace TacSim.UI
             SetRect(_arenaShipSimBannerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
             _arenaShipSimBannerPanel.SetActive(false);
 
+            // Critical Combat Alert Strip & Emergency Vent Macro (docks cleanly below Scoreboard / ShipSim banner)
+            _arenaCriticalAlertBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaCriticalAlertBar", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-340f, -154f), new Vector2(340f, -124f), new Color(0.36f, 0.08f, 0.09f, 0.94f));
+            _arenaCriticalAlertRect = _arenaCriticalAlertBar.GetComponent<RectTransform>();
+            _arenaCriticalAlertText = CreateTxt(_arenaCriticalAlertBar.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.84f));
+            _arenaCriticalAlertText.supportRichText = true;
+            SetRect(_arenaCriticalAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.66f, 1f), new Vector2(10f, 0f), new Vector2(-4f, 0f));
+
+            _arenaVentBtn = CreateBtn(_arenaCriticalAlertBar.transform, "VENT (HOLD+STOP)", new Color(0.16f, 0.44f, 0.56f), HandleArenaEmergencyVentClick);
+            SetRect(_arenaVentBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 0f), new Vector2(0.86f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -3f));
+            var ventLbl = _arenaVentBtn.GetComponentInChildren<Text>();
+            if (ventLbl != null) ventLbl.fontSize = 9;
+            _arenaVentBtn.gameObject.SetActive(false);
+
+            _arenaAlertStartupBtn = CreateBtn(_arenaCriticalAlertBar.transform, "STARTUP", new Color(0.16f, 0.48f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
+            SetRect(_arenaAlertStartupBtn.GetComponent<RectTransform>(), new Vector2(0.86f, 0f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-6f, -3f));
+            var stLbl = _arenaAlertStartupBtn.GetComponentInChildren<Text>();
+            if (stLbl != null) stLbl.fontSize = 9;
+            _arenaAlertStartupBtn.gameObject.SetActive(false);
+            _arenaCriticalAlertBar.SetActive(false);
+
             _arenaBannerText = CreateTxt(_arenaBattleHudRoot.transform, "", 24, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.35f));
             _arenaBannerText.supportRichText = false;
             SetRect(_arenaBannerText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-420f, -206f), new Vector2(420f, -166f));
@@ -4214,9 +4274,59 @@ namespace TacSim.UI
             UpdateStandingRulesAndWeaponDeck(s);
             UpdateArmorPaperDoll(s);
             UpdateTargetInspectionCard(s);
+            UpdateCriticalAlertBar(s);
             UpdateCombatFeed(s);
             UpdateDebriefCard(s);
             UpdatePooledContactRows(s);
+        }
+
+        public bool IsArenaCriticalAlertVisible => _arenaCriticalAlertBar != null && _arenaCriticalAlertBar.activeSelf;
+        public string ArenaCriticalAlertSnapshot => _arenaCriticalAlertText != null ? _arenaCriticalAlertText.text : string.Empty;
+        public void ClickArenaVentForTests() => HandleArenaEmergencyVentClick();
+
+        private void HandleArenaEmergencyVentClick()
+        {
+            OnArenaCockpitVerbRequested?.Invoke("fire hold");
+            OnArenaCockpitVerbRequested?.Invoke("speed 0");
+        }
+
+        private void UpdateCriticalAlertBar(ArenaCockpitState s)
+        {
+            if (_arenaCriticalAlertBar == null) return;
+            var alerts = TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(s);
+            if (alerts.Count == 0)
+            {
+                if (_arenaCriticalAlertBar.activeSelf) _arenaCriticalAlertBar.SetActive(false);
+                return;
+            }
+
+            if (_arenaCriticalAlertRect != null)
+            {
+                bool simBannerVisible = _arenaShipSimBannerPanel != null && _arenaShipSimBannerPanel.activeSelf;
+                float yTop = simBannerVisible ? -158f : -124f;
+                SetRect(_arenaCriticalAlertRect, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-340f, yTop - 30f), new Vector2(340f, yTop));
+            }
+
+            bool anyVent = false;
+            bool anyStartup = false;
+            var sb = new StringBuilder(160);
+            for (int i = 0; i < alerts.Count; i++)
+            {
+                var a = alerts[i];
+                if (a.CanVent) anyVent = true;
+                if (a.CanStartup) anyStartup = true;
+                if (i > 0) sb.Append("  ·  ");
+                string col = a.IsDanger ? "#FF6655" : "#FFCC55";
+                sb.Append($"<color={col}><b>[{MushProtocol.EscapeUnityRichText(a.Label)}]</b></color> {MushProtocol.EscapeUnityRichText(a.Detail)}");
+            }
+            if (_arenaCriticalAlertText != null)
+                _arenaCriticalAlertText.text = sb.ToString();
+            if (_arenaVentBtn != null)
+                _arenaVentBtn.gameObject.SetActive(anyVent);
+            if (_arenaAlertStartupBtn != null)
+                _arenaAlertStartupBtn.gameObject.SetActive(anyStartup);
+            if (!_arenaCriticalAlertBar.activeSelf)
+                _arenaCriticalAlertBar.SetActive(true);
         }
 
         public void ClickDebriefExitForTests() => HandleDebriefExitClick();

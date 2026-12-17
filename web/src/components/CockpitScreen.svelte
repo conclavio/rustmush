@@ -67,6 +67,7 @@
   import { detachmentLines } from "$lib/detachment";
   import {
     computeSpeedPresets,
+    evaluateGroundCombatAlerts,
     evaluateLockedTargetDossier,
     evaluateTerrainTactics,
     evaluateThermalTelemetry,
@@ -155,6 +156,14 @@
     }
   });
   const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
+  const groundAlerts = $derived(evaluateGroundCombatAlerts(frame));
+
+  function runAlertCommands(commands?: string[]): void {
+    if (!commands) return;
+    for (const cmd of commands) {
+      app.helm(cmd);
+    }
+  }
 
   function steerHeading(deg: number): void {
     const norm = ((Math.round(deg) % 360) + 360) % 360;
@@ -1020,6 +1029,25 @@
         </div>
       {/if}
     </div>
+
+    {#if groundAlerts.length > 0}
+      <div class="ground-alerts-bar" role="status" aria-label="critical cockpit alerts">
+        {#each groundAlerts as alert (alert.id)}
+          <div class="ground-alert-pill" data-severity={alert.severity}>
+            <strong class="alert-tag">{alert.label}</strong>
+            <span class="alert-detail">{alert.detail}</span>
+            {#if alert.actionLabel && alert.actionCommands}
+              <button
+                type="button"
+                class="inline-btn alert-action-btn"
+                title={alert.actionCommands.join(" + ")}
+                onclick={() => runAlertCommands(alert.actionCommands)}>{alert.actionLabel}</button
+              >
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
 
     <div class="panes">
       {#if frame?.detachment}
@@ -2246,5 +2274,50 @@
   .sec-bar-fill[data-tone="destroyed"],
   .facet-bar-fill[data-tone="destroyed"] {
     background: var(--error);
+  }
+
+  .ground-alerts-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.32rem 0.5rem;
+    padding: 0.28rem 0.45rem;
+    border-radius: 5px;
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    background: rgba(127, 29, 29, 0.16);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .ground-alert-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.34rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid var(--warn);
+    background: rgba(245, 158, 11, 0.12);
+    color: var(--fg);
+  }
+
+  .ground-alert-pill[data-severity="danger"] {
+    border-color: var(--error);
+    background: rgba(239, 68, 68, 0.18);
+  }
+
+  .alert-tag {
+    font-weight: 700;
+  }
+
+  .ground-alert-pill[data-severity="danger"] .alert-tag {
+    color: var(--error);
+  }
+
+  .ground-alert-pill[data-severity="warn"] .alert-tag {
+    color: var(--warn);
+  }
+
+  .alert-detail {
+    color: var(--fg-muted);
   }
 </style>

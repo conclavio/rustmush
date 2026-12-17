@@ -9,6 +9,7 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
+  computeMountCooldownPct,
   computeMountMagazinePct,
   evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
@@ -261,6 +262,49 @@ describe("space-fire combat tactics", () => {
         rounds: null,
         roundsMax: null,
         damage: 40,
+        flightMs: null,
+      }),
+    ).toBeNull();
+
+    expect(
+      computeMountCooldownPct({
+        id: "l1",
+        family: "laser",
+        state: "cycling",
+        readyInMs: 2000,
+        mode: "offense",
+        rounds: null,
+        roundsMax: null,
+        damage: 40,
+        flightMs: null,
+      }),
+    ).toBe(50);
+    expect(
+      computeMountCooldownPct(
+        {
+          id: "t1",
+          family: "tubes",
+          state: "cycling",
+          readyInMs: 4000,
+          mode: null,
+          rounds: 6,
+          roundsMax: 8,
+          damage: null,
+          flightMs: null,
+        },
+        16000,
+      ),
+    ).toBe(25);
+    expect(
+      computeMountCooldownPct({
+        id: "r1",
+        family: "spinal",
+        state: "ready",
+        readyInMs: 0,
+        mode: null,
+        rounds: 12,
+        roundsMax: 12,
+        damage: null,
         flightMs: null,
       }),
     ).toBeNull();

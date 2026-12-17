@@ -726,3 +726,115 @@ export function summarizeCombatEvents(
   }
   return out;
 }
+
+export type GroundAlertSeverity = "danger" | "warn";
+
+export interface GroundCombatAlert {
+  id: string;
+  severity: GroundAlertSeverity;
+  label: string;
+  detail: string;
+  actionLabel?: string;
+  actionCommands?: string[];
+}
+
+/**
+ * Evaluates urgent cockpit status alerts (reactor cold, overheat/thermal critical,
+ * mobility loss, breached/critical armor sections, and dry/low weapon magazines)
+ * strictly from the active `CockpitFrame`.
+ */
+export function evaluateGroundCombatAlerts(
+  frame: CockpitFrame | null | undefined,
+): GroundCombatAlert[] {
+  if (!frame || frame.wreck) return [];
+  const alerts: GroundCombatAlert[] = [];
+
+  if (frame.power === "off") {
+    alerts.push({
+      id: "power_off",
+      severity: "warn",
+      label: "Reactor Cold",
+      detail: "Power offline",
+      actionLabel: "Power Up",
+      actionCommands: ["STARTUP"],
+    });
+  }
+
+  if (frame.heat && frame.heat.max > 0) {
+    const heatPct = Math.max(0, Math.min(100, Math.round((frame.heat.heat * 100) / frame.heat.max)));
+    if (frame.heat.overheated) {
+      alerts.push({
+        id: "overheat",
+        severity: "danger",
+        label: "Overheated",
+        detail: `${frame.heat.heat}/${frame.heat.max} (${heatPct}%)`,
+        actionLabel: "Vent (Hold + Stop)",
+        actionCommands: ["FIRE HOLD", "SPEED 0 QUIET"],
+      });
+    } else if (heatPct >= 85) {
+      alerts.push({
+        id: "heat_critical",
+        severity: "warn",
+        label: "Heat Critical",
+        detail: `${frame.heat.heat}/${frame.heat.max} (${heatPct}%)`,
+        actionLabel: "Vent (Hold + Stop)",
+        actionCommands: ["FIRE HOLD", "SPEED 0 QUIET"],
+      });
+    }
+  }
+
+  if (frame.immobile) {
+    alerts.push({
+      id: "immobile",
+      severity: "danger",
+      label: "Immobilized",
+      detail: "Drive disabled",
+    });
+  }
+
+  const critSections: string[] = [];
+  for (const sec of frame.sections) {
+    const cond = sec.condition.toLowerCase();
+    const internalDamaged = sec.internals_max > 0 && sec.internals < sec.internals_max;
+    const facetLow = sec.facets.some((f) => f.armor_max > 0 && f.armor / f.armor_max <= 0.25);
+    if (cond === "destroyed" || cond === "crippled" || internalDamaged || facetLow) {
+      critSections.push(sec.id.replace(/_/g, " "));
+    }
+  }
+  if (critSections.length > 0) {
+    alerts.push({
+      id: "hull_critical",
+      severity: "danger",
+      label: "Hull Critical",
+      detail: critSections.slice(0, 2).join(", "),
+    });
+  }
+
+  const dryWeapons: string[] = [];
+  const lowWeapons: string[] = [];
+  for (const w of frame.weapons) {
+    if (w.rounds_max === null || w.rounds_max <= 0) continue;
+    if (w.rounds <= 0) {
+      dryWeapons.push(w.id);
+    } else if (w.rounds / w.rounds_max <= 0.2) {
+      lowWeapons.push(w.id);
+    }
+  }
+  if (dryWeapons.length > 0) {
+    alerts.push({
+      id: "ammo_empty",
+      severity: "danger",
+      label: "Ammo Dry",
+      detail: dryWeapons.slice(0, 2).join(", "),
+    });
+  } else if (lowWeapons.length > 0) {
+    alerts.push({
+      id: "ammo_low",
+      severity: "warn",
+      label: "Low Ammo",
+      detail: lowWeapons.slice(0, 2).join(", "),
+    });
+  }
+
+  return alerts;
+}
