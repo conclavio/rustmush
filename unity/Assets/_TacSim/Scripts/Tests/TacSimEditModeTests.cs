@@ -10295,6 +10295,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(2500f, arena.ReplayCursorMs, 1f, "Clicking event row must jump ReplayCursorMs directly to event timestamp");
                 Assert.IsFalse(arena.ReplayPlaying, "Direct click-to-seek on event feed should pause for inspection");
                 Assert.AreEqual(1, hud.ReplayHud.VisibleClickableEventRowCount, "At 2500ms only the first shot is in the visible feed");
+                // Wave CR: Replay clock readout includes live completion percentage
+                StringAssert.Contains("%)", hud.ReplayHud.ClockText, "Replay clock readout must include completion percentage");
             }
             finally
             {
@@ -29391,6 +29393,24 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("CANNON 74%", hud.Overlays.TargetInspectSummarySnapshot);
                 StringAssert.Contains("MG 42%", hud.Overlays.TargetInspectSummarySnapshot);
+
+                // Wave CR: Space 3D ecliptic altitude delta (▲/▼) on Tactical Overview rows & 3D HUD brackets
+                Assert.AreEqual("▲8.0k", TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(8.0));
+                Assert.AreEqual("▼4.5k", TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(-4.5));
+                Assert.AreEqual(string.Empty, TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(0.4));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""high_cr"", ""label"": ""Highliner"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 8 }
+                    ]
+                }"));
+                hud.TacticalOverview.BindControllers(space, null, arena);
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("▲8.0k", hud.TacticalOverview.FirstRowDistanceText);
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("▲8.0k", hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
             }
             finally
             {

@@ -607,8 +607,11 @@ namespace TacSim.UI
                     $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>";
                 _provenanceLabelText.text = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
-                _clockReadoutText.text = $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)}";
                 float frac = doc.EndMs > 0 ? Mathf.Clamp01(_arena.ReplayCursorMs / doc.EndMs) : 0f;
+                int pct = Mathf.RoundToInt(frac * 100f);
+                _clockReadoutText.text = doc.EndMs > 0
+                    ? $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)} ({pct}%)"
+                    : $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)}";
                 if (_scrubberFill != null)
                     _scrubberFill.rectTransform.anchorMax = new Vector2(frac, 1f);
             }

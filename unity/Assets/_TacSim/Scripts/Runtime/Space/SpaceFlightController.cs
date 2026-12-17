@@ -71,6 +71,7 @@ namespace TacSim.Space
         public readonly double TargetOffsetXKm;
         public readonly double TargetOffsetYKm;
         public readonly int TorpedoTtiSeconds;
+        public readonly double OffsetZKm;
 
         public OrbitalRadarBlip(
             string id,
@@ -95,7 +96,8 @@ namespace TacSim.Space
             bool hasTargetOffset = false,
             double targetOffsetXKm = 0.0,
             double targetOffsetYKm = 0.0,
-            int torpedoTtiSeconds = -1)
+            int torpedoTtiSeconds = -1,
+            double offsetZKm = 0.0)
         {
             Id = id;
             Label = label;
@@ -120,6 +122,7 @@ namespace TacSim.Space
             TargetOffsetXKm = targetOffsetXKm;
             TargetOffsetYKm = targetOffsetYKm;
             TorpedoTtiSeconds = torpedoTtiSeconds;
+            OffsetZKm = offsetZKm;
         }
     }
 
@@ -1882,7 +1885,7 @@ namespace TacSim.Space
                         : 0;
                     bool hasBp = TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(ndx, ndy, ndz, out int ctBrg, out int ctPit);
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict, relVelXKmS: hasVel ? dvxKms : 0.0, relVelYKmS: hasVel ? dvyKms : 0.0));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict, relVelXKmS: hasVel ? dvxKms : 0.0, relVelYKmS: hasVel ? dvyKms : 0.0, offsetZKm: ndz));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)
@@ -1973,7 +1976,8 @@ namespace TacSim.Space
                             hasTargetOffset: hasTorpTargetKm || !isOutbound,
                             targetOffsetXKm: hasTorpTargetKm ? torpTgtOffXKm : 0.0,
                             targetOffsetYKm: hasTorpTargetKm ? torpTgtOffYKm : 0.0,
-                            torpedoTtiSeconds: ttiS));
+                            torpedoTtiSeconds: ttiS,
+                            offsetZKm: bdz));
                     }
                     seenTorpedoes.Add(tid);
                 }

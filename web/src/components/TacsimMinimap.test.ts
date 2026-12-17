@@ -81,7 +81,7 @@ describe("TacsimMinimap Orbital Radar", () => {
               relation: "hostile",
               x_km: 10,
               y_km: 20,
-              z_km: 0,
+              z_km: 8,
               vx_kms: -0.12,
               vy_kms: -0.04,
               locked: true,
@@ -122,6 +122,9 @@ describe("TacsimMinimap Orbital Radar", () => {
     const spinalCone = document.querySelector(".mm-spinal-cone");
     expect(spinalCone).not.toBeNull();
     expect(spinalCone?.getAttribute("data-on-bore")).toBe("false");
+    // Wave CR: Non-coplanar contact (z_km: 8) renders above-ecliptic ▲ indicator on orbital radar
+    const altTag = document.querySelector('.mm-blip-alt[data-alt="above"]');
+    expect(altTag?.textContent).toBe("▲");
 
     // Zoom in (+ -> 50 km) and back out (− -> 100 km)
     await fireEvent.click(screen.getByRole("button", { name: "Zoom radar in" }));

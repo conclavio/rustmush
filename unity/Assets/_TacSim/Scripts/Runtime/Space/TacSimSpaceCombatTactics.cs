@@ -1316,6 +1316,14 @@ namespace TacSim.Space
             }
             return evParts.Count > 0 ? $"{head} | {string.Join("; ", evParts)}" : head;
         }
+
+        public static string FormatAltitudeDeltaCompact(double offsetZKm)
+        {
+            if (double.IsNaN(offsetZKm) || double.IsInfinity(offsetZKm) || Math.Abs(offsetZKm) < 1.0)
+                return string.Empty;
+            string arrow = offsetZKm > 0 ? "▲" : "▼";
+            return $"{arrow}{Math.Abs(offsetZKm):0.0}k";
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

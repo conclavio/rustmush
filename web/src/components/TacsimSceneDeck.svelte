@@ -61,6 +61,7 @@
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
     formatClosingSpeedBadge,
+    formatAltitudeDeltaBadge,
     formatClosureEtaBadge,
     formatSpaceEngagementReport,
     formatContactBurnBadge,
@@ -2574,6 +2575,7 @@
                     !ct.isRock && ct.rangeKm !== null
                       ? formatClosureEtaBadge(ct.rangeKm * 1000, ct.closingMps)
                       : null}
+                  {@const ctAlt = !ct.isRock ? formatAltitudeDeltaBadge(ct.deltaZKm) : null}
                   <button
                     type="button"
                     class="contact-pill"
@@ -2595,6 +2597,9 @@
                     {/if}
                     {#if ctEta}
                       <span class="ct-eta">{ctEta}</span>
+                    {/if}
+                    {#if ctAlt}
+                      <span class="ct-alt" data-dir={(ct.deltaZKm ?? 0) > 0 ? "above" : "below"}>{ctAlt}</span>
                     {/if}
                     {#if formatContactBurnBadge(ct.accelMps2)}
                       <span class="ct-burn">{formatContactBurnBadge(ct.accelMps2)}</span>
@@ -4072,6 +4077,16 @@
     color: #fde047;
     font-size: 0.64rem;
     font-weight: 700;
+  }
+
+  .ct-alt {
+    color: #7dd3fc;
+    font-size: 0.64rem;
+    font-weight: 700;
+  }
+
+  .ct-alt[data-dir="below"] {
+    color: #c4b5fd;
   }
 
   .space-tally-pill {

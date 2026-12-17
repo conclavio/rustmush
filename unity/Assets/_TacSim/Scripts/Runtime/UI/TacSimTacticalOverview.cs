@@ -400,6 +400,12 @@ namespace TacSim.UI
                         }
                         if (!b.IsRock && b.AccelMps2 >= 0.5f)
                             distStr = $"{distStr} {TacSimSpaceCombatTactics.FormatContactBurnCompact(b.AccelMps2)}";
+                        if (!b.IsRock)
+                        {
+                            string altTag = TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(b.OffsetZKm);
+                            if (!string.IsNullOrEmpty(altTag))
+                                distStr = $"{distStr} {altTag}";
+                        }
                         Color col = b.IsLocked
                             ? new Color(1.0f, 0.34f, 0.24f)
                             : (b.IsRock

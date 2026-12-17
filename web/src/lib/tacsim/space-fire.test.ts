@@ -31,6 +31,7 @@ import {
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
+  formatAltitudeDeltaBadge,
   formatClosingSpeedBadge,
   formatClosureEtaBadge,
   formatSpaceEngagementReport,
@@ -1171,5 +1172,25 @@ describe("space-fire combat tactics", () => {
         ],
       ),
     ).toBe("Naval Engagement (Ceres Orbit) · 2 Fired · 1 Salvo · 1 Hit · 1 PDC | [Rail] Slug hit Corsair; [PDC] Intercepted torp");
+
+    // Wave CR: Space 3D ecliptic vertical altitude delta (`▲8.0k` / `▼4.5k`) on holotank & radar plot
+    expect(formatAltitudeDeltaBadge(8)).toBe("▲8.0k");
+    expect(formatAltitudeDeltaBadge(-4.5)).toBe("▼4.5k");
+    expect(formatAltitudeDeltaBadge(0.4)).toBeNull();
+    expect(formatAltitudeDeltaBadge(null)).toBeNull();
+    const crHolo = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 2 },
+        { id: "high_cr", label: "Highliner", relation: "hostile", x_km: 20, y_km: 0, z_km: 10 },
+        { id: "low_cr", label: "Skimmer", relation: "hostile", x_km: -20, y_km: 0, z_km: -2.5 },
+      ],
+    };
+    const crSummary = extractOrbitalHolotankSummary(crHolo);
+    expect(crSummary.contacts.find((c) => c.id === "high_cr")?.deltaZKm).toBe(8);
+    expect(crSummary.contacts.find((c) => c.id === "low_cr")?.deltaZKm).toBe(-4.5);
+    const crPlot = computeOrbitalRadarPlot(crHolo, null, 0, 1);
+    expect(crPlot?.blips.find((b) => b.id === "high_cr")?.deltaZKm).toBe(8);
+    expect(crPlot?.blips.find((b) => b.id === "low_cr")?.deltaZKm).toBe(-4.5);
   });
 });
