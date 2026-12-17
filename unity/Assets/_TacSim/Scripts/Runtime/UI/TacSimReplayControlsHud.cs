@@ -15,6 +15,13 @@ namespace TacSim.UI
         Blue = 2
     }
 
+    public enum ReplayEventFilter
+    {
+        All = 0,
+        HitsOnly = 1,
+        FocusUnit = 2
+    }
+
     /// <summary>
     /// Dedicated 3D Arena Match Replay Theater &amp; Live Staff Observer HUD.
     /// Renders cleanly without overlapping CommsDrawer (`x = 14..436`) or TopStrip (`y = -64..-10`):
@@ -94,6 +101,9 @@ namespace TacSim.UI
         private Text _closeBtnLabel;
         private readonly Image[] _teamFilterBtnImages = new Image[3];
         private ReplayRosterTeamFilter _teamFilter = ReplayRosterTeamFilter.All;
+        private ReplayEventFilter _eventFilter = ReplayEventFilter.All;
+        private Button _eventFilterBtn;
+        private Text _eventFilterBtnLabel;
         private readonly List<PooledUnitRow> _rosterPool = new List<PooledUnitRow>(MaxRosterRows);
         private readonly List<PooledEventRow> _eventRowPool = new List<PooledEventRow>(MaxClickableEventRows);
         private readonly List<ReplayFeedEntry> _feedScratch = new List<ReplayFeedEntry>(24);
@@ -106,6 +116,13 @@ namespace TacSim.UI
 
         public bool IsVisible => _root != null && _root.activeSelf;
         public ReplayRosterTeamFilter ActiveRosterTeamFilter => _teamFilter;
+        public ReplayEventFilter ActiveEventFilter => _eventFilter;
+        public void CycleEventFilter()
+        {
+            _eventFilter = (ReplayEventFilter)(((int)_eventFilter + 1) % 3);
+            UpdateEventFilterLabel();
+            RefreshView();
+        }
         public string HeaderBannerText => _headerBannerText != null ? _headerBannerText.text : string.Empty;
         public string ProvenanceText => _provenanceLabelText != null ? _provenanceLabelText.text : string.Empty;
         public string ClockText => _clockReadoutText != null ? _clockReadoutText.text : string.Empty;
@@ -268,7 +285,12 @@ namespace TacSim.UI
             }
 
             _feedTitleText = CreateTxt(sideCard.transform, "SHOTS & WRECKS TIMELINE", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.78f, 0.38f));
-            SetRect(_feedTitleText.rectTransform, new Vector2(0f, 0.31f), new Vector2(1f, 0.36f), new Vector2(10f, 0f), new Vector2(-10f, 0f));
+            SetRect(_feedTitleText.rectTransform, new Vector2(0f, 0.31f), new Vector2(0.76f, 0.36f), new Vector2(10f, 0f), new Vector2(-4f, 0f));
+
+            _eventFilterBtn = CreateBtn(sideCard.transform, "EV: ALL", new Color(0.16f, 0.26f, 0.38f), CycleEventFilter);
+            SetRect(_eventFilterBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 0.31f), new Vector2(1f, 0.36f), new Vector2(2f, 2f), new Vector2(-8f, -2f));
+            _eventFilterBtnLabel = _eventFilterBtn.GetComponentInChildren<Text>();
+            if (_eventFilterBtnLabel != null) _eventFilterBtnLabel.fontSize = 9;
 
             var feedBg = CreatePanel(sideCard.transform, "ReplayEventFeedBox", new Vector2(0f, 0f), new Vector2(1f, 0.31f), new Vector2(8f, 8f), new Vector2(-8f, -2f), new Color(0.02f, 0.04f, 0.08f, 0.90f));
             _eventFeedText = CreateTxt(feedBg.transform, "No shots yet.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.90f, 0.96f));
@@ -439,8 +461,18 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             _teamFilter = ReplayRosterTeamFilter.All;
+            _eventFilter = ReplayEventFilter.All;
             UpdateTeamFilterPillVisuals();
+            UpdateEventFilterLabel();
             if (_root != null) _root.SetActive(false);
+        }
+
+        private void UpdateEventFilterLabel()
+        {
+            if (_eventFilterBtnLabel == null) return;
+            _eventFilterBtnLabel.text = _eventFilter == ReplayEventFilter.HitsOnly
+                ? "EV: HITS"
+                : (_eventFilter == ReplayEventFilter.FocusUnit ? "EV: FOCUS" : "EV: ALL");
         }
 
         private void UpdateTeamFilterPillVisuals()
@@ -824,10 +856,12 @@ namespace TacSim.UI
             }
 
             _feedScratch.Clear();
+            int focusIdx = _arena.ReplayFocusUnitIndex;
             for (int i = 0; i < doc.Destroyed.Count; i++)
             {
                 var w = doc.Destroyed[i];
                 if (w.TimeMs > curMs) continue;
+                if (_eventFilter == ReplayEventFilter.FocusUnit && w.RosterIndex != focusIdx) continue;
                 string cs = w.RosterIndex >= 0 && w.RosterIndex < doc.Roster.Count ? doc.Roster[w.RosterIndex].Callsign : "?";
                 string lbl = $"<color=#FF7766>{TacSimArenaReplayModel.FormatClockText(w.TimeMs)}  <b>{MushProtocol.EscapeUnityRichText(cs)}</b> WRECKED</color>";
                 _feedScratch.Add(new ReplayFeedEntry(w.TimeMs, isWreck: true, isHit: false, lbl));
@@ -836,9 +870,11 @@ namespace TacSim.UI
             {
                 var s = doc.Shots[i];
                 if (s.TimeMs > curMs) continue;
+                bool isHit = string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase);
+                if (_eventFilter == ReplayEventFilter.HitsOnly && !isHit) continue;
+                if (_eventFilter == ReplayEventFilter.FocusUnit && s.ShooterIndex != focusIdx && s.TargetIndex != focusIdx) continue;
                 string sh = s.ShooterIndex >= 0 && s.ShooterIndex < doc.Roster.Count ? doc.Roster[s.ShooterIndex].Callsign : "?";
                 string tg = s.TargetIndex >= 0 && s.TargetIndex < doc.Roster.Count ? doc.Roster[s.TargetIndex].Callsign : "?";
-                bool isHit = string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase);
                 string col = isHit ? "#FFCC55" : (s.Outcome == "flying" ? "#88DDFF" : "#99AABB");
                 string lbl = $"<color={col}>{TacSimArenaReplayModel.FormatClockText(s.TimeMs)}  {MushProtocol.EscapeUnityRichText(sh)} -> {MushProtocol.EscapeUnityRichText(tg)}: {s.Outcome}</color>";
                 _feedScratch.Add(new ReplayFeedEntry(s.TimeMs, isWreck: false, isHit: isHit, lbl));

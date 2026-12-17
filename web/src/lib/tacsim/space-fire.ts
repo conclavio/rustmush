@@ -47,6 +47,20 @@ export interface SpaceFireSnapshot {
   thrustPermille: number;
   siteId: string | null;
   mining: SpaceMiningState | null;
+  hullPct: number | null;
+  heatPermille: number | null;
+  deltaVMps: number | null;
+  pdcMode: "AUTO" | "MAN" | null;
+}
+
+export interface SpaceShipVitals {
+  hullPct: number | null;
+  hullTone: "nominal" | "warn" | "critical";
+  heatPct: number | null;
+  heatTone: "nominal" | "warm" | "critical";
+  deltaVMps: number | null;
+  lowDeltaV: boolean;
+  pdcMode: "AUTO" | "MAN" | null;
 }
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -64,6 +78,10 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     thrustPermille: 0,
     siteId: null,
     mining: null,
+    hullPct: null,
+    heatPermille: null,
+    deltaVMps: null,
+    pdcMode: null,
   };
 }
 
@@ -119,6 +137,23 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       ? root["site_id"].trim()
       : null;
 
+  const hullPct =
+    typeof root["hull_pct"] === "number" && Number.isFinite(root["hull_pct"])
+      ? Math.max(0, Math.min(100, Math.round(root["hull_pct"])))
+      : null;
+  const heatPermille =
+    typeof root["heat_permille"] === "number" && Number.isFinite(root["heat_permille"])
+      ? Math.max(0, Math.min(1000, Math.round(root["heat_permille"])))
+      : null;
+  const deltaVMps =
+    typeof root["delta_v_mps"] === "number" && Number.isFinite(root["delta_v_mps"])
+      ? Math.max(0, Math.round(root["delta_v_mps"]))
+      : null;
+  const rawPdc =
+    typeof root["pdc_mode"] === "string" ? root["pdc_mode"].trim().toUpperCase() : "";
+  const pdcMode: "AUTO" | "MAN" | null =
+    rawPdc === "AUTO" ? "AUTO" : rawPdc === "MAN" || rawPdc === "MANUAL" ? "MAN" : null;
+
   let mining: SpaceMiningState | null = null;
   const miningObj = asObj(root["mining"]);
   if (miningObj) {
@@ -154,6 +189,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       thrustPermille,
       siteId,
       mining,
+      hullPct,
+      heatPermille,
+      deltaVMps,
+      pdcMode,
     };
   }
 
@@ -218,6 +257,40 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     thrustPermille,
     siteId,
     mining,
+    hullPct,
+    heatPermille,
+    deltaVMps,
+    pdcMode,
+  };
+}
+
+export function evaluateSpaceShipVitals(snap: SpaceFireSnapshot): SpaceShipVitals | null {
+  if (
+    snap.hullPct === null &&
+    snap.heatPermille === null &&
+    snap.deltaVMps === null &&
+    snap.pdcMode === null
+  ) {
+    return null;
+  }
+  const hullTone: SpaceShipVitals["hullTone"] =
+    snap.hullPct === null || snap.hullPct >= 60
+      ? "nominal"
+      : snap.hullPct >= 30
+        ? "warn"
+        : "critical";
+  const heatPct =
+    snap.heatPermille !== null ? Math.max(0, Math.min(100, Math.round(snap.heatPermille / 10))) : null;
+  const heatTone: SpaceShipVitals["heatTone"] =
+    heatPct === null || heatPct < 65 ? "nominal" : heatPct < 85 ? "warm" : "critical";
+  return {
+    hullPct: snap.hullPct,
+    hullTone,
+    heatPct,
+    heatTone,
+    deltaVMps: snap.deltaVMps,
+    lowDeltaV: snap.deltaVMps !== null && snap.deltaVMps < 100,
+    pdcMode: snap.pdcMode,
   };
 }
 

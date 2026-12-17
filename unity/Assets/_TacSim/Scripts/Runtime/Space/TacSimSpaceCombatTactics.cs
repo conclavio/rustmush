@@ -460,5 +460,20 @@ namespace TacSim.Space
             if (frac > 1f) return 1f;
             return frac;
         }
+
+        public static string FormatSpaceVitalsRich(int hullPct, int heatPermille, int deltaVMps, string pdcMode)
+        {
+            int safeHull = Math.Max(0, Math.Min(100, hullPct));
+            int safeHeatPct = Math.Max(0, Math.Min(100, (int)Math.Round(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
+            int safeDv = Math.Max(0, deltaVMps);
+            string hullCol = safeHull < 30 ? "#FF5555" : (safeHull < 60 ? "#FFCC55" : "#66FFAA");
+            string heatCol = safeHeatPct >= 85 ? "#FF5555" : (safeHeatPct >= 65 ? "#FFBB44" : "#66DDFF");
+            string dvCol = safeDv < 100 ? "#FFCC55" : "#BAE6FD";
+            string pdcClean = (pdcMode ?? string.Empty).Trim().ToUpperInvariant();
+            string pdcPart = !string.IsNullOrEmpty(pdcClean)
+                ? $"  ·  PDC <color={(pdcClean == "AUTO" ? "#66FFAA" : "#FFCC55")}><b>{MushProtocol.EscapeUnityRichText(pdcClean)}</b></color>"
+                : string.Empty;
+            return $"HULL <color={hullCol}><b>{safeHull}%</b></color>  ·  HEAT <color={heatCol}><b>{safeHeatPct}%</b></color>  ·  dV <color={dvCol}><b>{safeDv} m/s</b></color>{pdcPart}";
+        }
     }
 }

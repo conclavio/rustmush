@@ -238,6 +238,21 @@ describe("ReplayScreen mounted", () => {
       await fireEvent.click(pinBtn);
       expect(replay.cursorMs).toBe(6000);
 
+      // Wave AM: shot outcome filter & clickable shot/wreck seek buttons
+      replay.seek(9000);
+      await tick();
+      await fireEvent.click(screen.getByRole("button", { name: "Filter hits shots" }));
+      await tick();
+      const shotsPane = screen.getByLabelText("shots");
+      expect(shotsPane.textContent).toContain("0:06  RA at BA: hit");
+      expect(shotsPane.textContent).not.toContain("0:08  BA at RA: miss");
+      await fireEvent.click(screen.getByRole("button", { name: /0:06\s+RA at BA: hit/ }));
+      expect(replay.cursorMs).toBe(6000);
+      replay.seek(9000);
+      await tick();
+      await fireEvent.click(screen.getByRole("button", { name: /0:07\s+BB wrecked/ }));
+      expect(replay.cursorMs).toBe(7000);
+
       // Team filter narrows displayed unit roster cleanly
       await fireEvent.click(screen.getByRole("button", { name: "Filter red units" }));
       await tick();

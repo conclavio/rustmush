@@ -135,6 +135,13 @@ namespace TacSim.Tests
                 new SpaceMountTelemetry { Family = "tubes", State = "cycling", ReadyInMs = 4000 }, 16000), 0.001f);
             Assert.AreEqual(-1f, TacSimSpaceCombatTactics.ComputeMountCooldownFraction(
                 new SpaceMountTelemetry { Family = "spinal", State = "ready", ReadyInMs = 0 }), 0.001f);
+
+            string critVitals = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(25, 890, 60, "AUTO");
+            StringAssert.Contains("#FF5555", critVitals);
+            StringAssert.Contains("25%", critVitals);
+            StringAssert.Contains("89%", critVitals);
+            StringAssert.Contains("60 m/s", critVitals);
+            StringAssert.Contains("AUTO", critVitals);
         }
     }
 }
