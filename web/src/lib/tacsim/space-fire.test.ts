@@ -861,5 +861,23 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceEmconAdvisory(decodeSpaceFireFeed({ emcon: "combat" }), 1, 0),
     ).toBeNull();
+
+    // Wave BT: Mount offline (`down`) & low ordnance (`<= 25%`) combat alerts
+    const mountAlerts = evaluateSpaceCombatAlerts(
+      decodeSpaceFireFeed({
+        hull_pct: 90,
+        heat_permille: 200,
+        delta_v_mps: 500,
+        fire: {
+          mounts: [
+            { id: "laser_port", family: "laser", state: "down", ready_in_ms: 0 },
+            { id: "tubes_fwd", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 1, rounds_max: 8 },
+          ],
+        },
+      }),
+    );
+    expect(mountAlerts.map((a) => a.id)).toEqual(["mounts_down", "mounts_low"]);
+    expect(mountAlerts[0]?.label).toBe("Mount Offline");
+    expect(mountAlerts[1]?.detail).toBe("tubes_fwd (1/8)");
   });
 });

@@ -12,6 +12,7 @@ import {
   type CockpitContact,
   type CockpitFrame,
   type CockpitHeat,
+  type CockpitMind,
   type CockpitNotice,
   type CockpitOrder,
   type CockpitWeapon,
@@ -1653,5 +1654,42 @@ export function classifyContactRowMeta(
     isRearExposed,
     isCrippled,
     isMoving: contact.moving === true,
+  };
+}
+
+export interface GroundMindStatus {
+  romFallback: boolean;
+  activeProfile: string | null;
+  classWord: string;
+  label: string;
+}
+
+/**
+ * Summarizes the hull's sealed mind profile and class (strictly ignoring `next_switch_ms`
+ * per cockpit contract), highlighting when the hull has dropped to ROM fallback (`off` or class `0`).
+ */
+export function evaluateGroundMindStatus(
+  mind: CockpitMind | null | undefined,
+): GroundMindStatus | null {
+  if (!mind) return null;
+  const cls = (mind.class || "0").trim();
+  const romFallback = mind.off === true || cls === "0";
+  const activeProfile =
+    mind.active >= 0 && mind.active < mind.profiles.length
+      ? (mind.profiles[mind.active] ?? null)
+      : null;
+  if (romFallback) {
+    return {
+      romFallback: true,
+      activeProfile,
+      classWord: cls,
+      label: "Mind: ROM Fallback",
+    };
+  }
+  return {
+    romFallback: false,
+    activeProfile,
+    classWord: cls,
+    label: activeProfile ? `Mind: ${activeProfile} (${cls})` : `Mind: Class ${cls}`,
   };
 }

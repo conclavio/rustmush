@@ -703,17 +703,33 @@ namespace TacSim.Space
 
             if (mounts != null)
             {
+                var down = new List<string>(2);
                 var hot = new List<string>(2);
                 var dry = new List<string>(2);
+                var low = new List<string>(2);
                 for (int i = 0; i < mounts.Count; i++)
                 {
                     var m = mounts[i];
                     if (m == null) continue;
                     string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
-                    if (st == "too_hot" && hot.Count < 2)
+                    if (st == "down" && down.Count < 2)
+                        down.Add((m.Id ?? "MNT").ToUpperInvariant());
+                    else if (st == "too_hot" && hot.Count < 2)
                         hot.Add((m.Id ?? "MNT").ToUpperInvariant());
                     else if (st == "empty" && dry.Count < 2)
                         dry.Add((m.Id ?? "MNT").ToUpperInvariant());
+                    else if (m.RoundsMax > 0 && m.Rounds > 0 && m.Rounds * 4 <= m.RoundsMax && low.Count < 2)
+                        low.Add($"{(m.Id ?? "MNT").ToUpperInvariant()} ({m.Rounds}/{m.RoundsMax})");
+                }
+                if (down.Count > 0)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "mounts_down",
+                        IsDanger = true,
+                        Label = "MOUNT DOWN",
+                        Detail = string.Join(", ", down)
+                    });
                 }
                 if (hot.Count > 0)
                 {
@@ -734,6 +750,16 @@ namespace TacSim.Space
                         IsDanger = false,
                         Label = "ORDNANCE DRY",
                         Detail = string.Join(", ", dry)
+                    });
+                }
+                else if (low.Count > 0)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "mounts_low",
+                        IsDanger = false,
+                        Label = "LOW ORDNANCE",
+                        Detail = string.Join(", ", low)
                     });
                 }
             }

@@ -100,7 +100,7 @@ export interface SpaceShipVitals {
 }
 
 export interface SpaceCombatAlertItem {
-  id: "hull_critical" | "heat_critical" | "mounts_hot" | "mounts_dry" | "low_dv";
+  id: "hull_critical" | "heat_critical" | "mounts_down" | "mounts_hot" | "mounts_dry" | "mounts_low" | "low_dv";
   severity: "danger" | "warn";
   label: string;
   detail: string;
@@ -133,6 +133,15 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       actionCommand: "+helm/thrust 0",
     });
   }
+  const downMounts = snap.mounts.filter((m) => m.state === "down").map((m) => m.id);
+  if (downMounts.length > 0) {
+    alerts.push({
+      id: "mounts_down",
+      severity: "danger",
+      label: "Mount Offline",
+      detail: downMounts.slice(0, 2).join(", "),
+    });
+  }
   const hotMounts = snap.mounts.filter((m) => m.state === "too_hot").map((m) => m.id);
   if (hotMounts.length > 0) {
     alerts.push({
@@ -152,6 +161,26 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       label: "Ordnance Dry",
       detail: dryMounts.slice(0, 2).join(", "),
     });
+  } else {
+    const lowMounts = snap.mounts
+      .filter(
+        (m) =>
+          m.state !== "down" &&
+          m.rounds !== null &&
+          m.roundsMax !== null &&
+          m.roundsMax > 0 &&
+          m.rounds > 0 &&
+          m.rounds * 4 <= m.roundsMax,
+      )
+      .map((m) => `${m.id} (${m.rounds}/${m.roundsMax})`);
+    if (lowMounts.length > 0) {
+      alerts.push({
+        id: "mounts_low",
+        severity: "warn",
+        label: "Low Ordnance",
+        detail: lowMounts.slice(0, 2).join(", "),
+      });
+    }
   }
   if (snap.deltaVMps !== null && snap.deltaVMps < 100) {
     alerts.push({

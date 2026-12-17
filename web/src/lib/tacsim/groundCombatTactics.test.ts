@@ -10,6 +10,7 @@ import {
   evaluateCrippledFinishOpportunity,
   evaluateExposedRearOpportunity,
   evaluateGroundCombatAlerts,
+  evaluateGroundMindStatus,
   evaluateGroundScopeStatus,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
@@ -752,6 +753,46 @@ describe("groundCombatTactics", () => {
       isRearExposed: false,
       isCrippled: false,
       isMoving: false,
+    });
+
+    // Wave BT: Sealed mind active profile & ROM fallback status pill
+    expect(
+      evaluateGroundMindStatus({
+        name: "Standard Doctrine",
+        card: null,
+        sealedRules: [],
+        profiles: ["hold", "aggressive"],
+        active: 1,
+        class: "II",
+        core: "II",
+        channels: ["helm", "sensors", "fire"],
+        next_switch_ms: 99_000,
+        off: false,
+      }),
+    ).toEqual({
+      romFallback: false,
+      activeProfile: "aggressive",
+      classWord: "II",
+      label: "Mind: aggressive (II)",
+    });
+    expect(
+      evaluateGroundMindStatus({
+        name: null,
+        card: null,
+        sealedRules: [],
+        profiles: ["hold"],
+        active: 0,
+        class: "II",
+        core: "II",
+        channels: ["helm"],
+        next_switch_ms: null,
+        off: true,
+      }),
+    ).toEqual({
+      romFallback: true,
+      activeProfile: "hold",
+      classWord: "II",
+      label: "Mind: ROM Fallback",
     });
   });
 });

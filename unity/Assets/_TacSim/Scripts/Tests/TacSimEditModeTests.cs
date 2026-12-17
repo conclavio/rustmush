@@ -28735,6 +28735,32 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, forceImmediate: true);
                 Assert.AreEqual("UNID", hud.TacticalOverview.FirstRowBadge);
 
+                // Wave BT: Space mount offline & low ordnance alerts + Ground sealed mind profile / ROM fallback badge
+                var btAlerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
+                    hasHullVitals: true, hullPct: 90, heatPermille: 200, deltaVMps: 500,
+                    mounts: new[]
+                    {
+                        new TacSim.Space.SpaceMountTelemetry { Id = "laser_port", Family = "laser", State = "down" },
+                        new TacSim.Space.SpaceMountTelemetry { Id = "tubes_fwd", Family = "tubes", State = "ready", Rounds = 1, RoundsMax = 8 }
+                    });
+                Assert.AreEqual(2, btAlerts.Count);
+                Assert.AreEqual("mounts_down", btAlerts[0].Id);
+                Assert.AreEqual("mounts_low", btAlerts[1].Id);
+                StringAssert.Contains("1/8", btAlerts[1].Detail);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""mind"": { ""name"": ""Standard Doctrine"", ""profiles"": [""hold"", ""aggressive""], ""active"": 1, ""class"": ""II"", ""core"": ""II"", ""channels"": [""helm"", ""fire""], ""off"": false }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("MIND: AGGRESSIVE (II)", hud.Overlays.ArenaOwnArmorSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""mind"": { ""profiles"": [""hold""], ""active"": 0, ""class"": ""II"", ""core"": ""II"", ""channels"": [""helm""], ""off"": true }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("MIND: ROM FALLBACK", hud.Overlays.ArenaOwnArmorSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

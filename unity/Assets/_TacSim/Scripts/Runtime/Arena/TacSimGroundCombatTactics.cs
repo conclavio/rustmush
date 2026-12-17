@@ -1021,5 +1021,21 @@ namespace TacSim.Arena
             if (abs >= 165) return "ASTERN";
             return rel > 0 ? $"STBD {abs}°" : $"PORT {abs}°";
         }
+
+        public static string FormatMindStatusBadgeRich(ArenaMindState mind)
+        {
+            if (mind == null) return string.Empty;
+            string cls = (mind.ClassWord ?? "0").Trim();
+            if (mind.IsOff || cls == "0")
+                return "<color=#FFAA44><b>MIND: ROM FALLBACK</b></color>";
+            string prof = mind.ActiveProfileName;
+            string safeCls = TacSim.Net.MushProtocol.EscapeUnityRichText(cls.ToUpperInvariant());
+            if (!string.IsNullOrEmpty(prof))
+            {
+                string safeProf = TacSim.Net.MushProtocol.EscapeUnityRichText(prof.ToUpperInvariant());
+                return $"<color=#88CCFF>MIND: {safeProf} ({safeCls})</color>";
+            }
+            return $"<color=#88CCFF>MIND: CLASS {safeCls}</color>";
+        }
     }
 }
