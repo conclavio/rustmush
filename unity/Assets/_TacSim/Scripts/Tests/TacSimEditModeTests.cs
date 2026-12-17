@@ -30014,6 +30014,41 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("ORD: ENGAGE B1", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DV: Space omitted delta_v_mps no false alert, live AIM 090° +11° button label & Ground Optics live force balance (1v2 / 2v1)
+                arena.ResetSessionState();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 200, ""delta_v_mps"": 20, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 100,
+                    ""fire"": { ""lock_id"": ""raider_dt"", ""lock"": { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""fore"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceCriticalAlertVisible, "Low delta_v_mps must trigger a critical alert");
+                Assert.AreEqual("AIM 090° +11°", hud.Overlays.SpaceAimNoseButtonLabelSnapshot);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 200, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 100,
+                    ""fire"": { ""lock_id"": ""raider_dt"", ""lock"": { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""fore"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible, "Omitted delta_v_mps must not trigger a false Low Delta-V alert");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0 },
+                        { ""designator"": ""B2"", ""cell"": [22, 20], ""relation"": ""hostile"", ""range_m"": 210, ""bearing_deg"": 20 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("1v2", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""contacts"": [
+                        { ""designator"": ""R2"", ""cell"": [18, 20], ""relation"": ""friend"", ""friendly"": true, ""range_m"": 90, ""bearing_deg"": 270 },
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("2v1", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

@@ -1798,5 +1798,32 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor standing order").textContent).toBe("Order: engage BA");
   });
+
+  it("Wave DV: Gunner Visor renders live team force balance pill (1v2 danger / 2v1 ok)", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    raw["wreck"] = false;
+    raw["contacts"] = [
+      { ...contacts[0]!, designator: "B1", friendly: false, relation: "hostile", reads_dead: false },
+      { ...contacts[0]!, designator: "B2", friendly: false, relation: "hostile", reads_dead: false },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const balOut = screen.getByLabelText("visor force balance");
+    expect(balOut.textContent).toBe("1v2");
+    expect(balOut.getAttribute("data-tone")).toBe("danger");
+
+    raw["contacts"] = [
+      { ...contacts[0]!, designator: "R2", friendly: true, relation: "friend", reads_dead: false },
+      { ...contacts[0]!, designator: "B1", friendly: false, relation: "hostile", reads_dead: false },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const balAdv = screen.getByLabelText("visor force balance");
+    expect(balAdv.textContent).toBe("2v1");
+    expect(balAdv.getAttribute("data-tone")).toBe("ok");
+  });
 });
 

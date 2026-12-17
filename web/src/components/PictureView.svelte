@@ -116,6 +116,7 @@
     waitingNote = "",
     combatTally = null,
     terrainCover = null,
+    forceBalance = null,
   }: {
     app: GameApp;
     headingDeg: number;
@@ -134,6 +135,8 @@
     combatTally?: string | null;
     /** Optional own terrain cover label (`Woods`, `Rubble`, etc.) passed from CockpitScreen. */
     terrainCover?: string | null;
+    /** Optional live team force balance ratio (`1v2`, `2v1`) passed from CockpitScreen. */
+    forceBalance?: { text: string; tone: "ok" | "even" | "danger" } | null;
   } = $props();
 
   let userWanted = $state<boolean | null>(null);
@@ -294,6 +297,7 @@
   );
   const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
   const visorTerrainCover = $derived(spaceMode === null && frame !== null ? (terrainCover ?? null) : null);
+  const visorForceBalance = $derived(spaceMode === null && frame !== null ? (forceBalance ?? null) : null);
   const visorObjective = $derived(
     spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
   );
@@ -1787,6 +1791,13 @@
           {#if visorTerrainCover}
             <span class="vv-item vv-cover" aria-label="visor terrain cover">{visorTerrainCover}</span>
           {/if}
+          {#if visorForceBalance}
+            <span
+              class="vv-item vv-bal"
+              data-tone={visorForceBalance.tone}
+              aria-label="visor force balance">{visorForceBalance.text}</span
+            >
+          {/if}
           {#if visorVitals.blocked}
             <span class="vv-item vv-blocked" data-tone="warn" aria-label="visor path blocked">Blocked</span>
           {/if}
@@ -2237,6 +2248,11 @@
 
   .vv-item[data-tone="danger"] {
     color: #fca5a5;
+    font-weight: 700;
+  }
+
+  .vv-bal[data-tone="even"] {
+    color: #a5f3fc;
     font-weight: 700;
   }
 
