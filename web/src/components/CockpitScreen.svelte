@@ -86,6 +86,7 @@
     evaluateThermalTelemetry,
     evaluateUnscannedContactAdvisory,
     evaluateWeaponFit,
+    extractIncomingHullImpact,
     filterAndSortContactRows,
     formatMatchModeBadge,
     formatOddsFloorBadge,
@@ -240,6 +241,7 @@
   );
   const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
   const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
+  const incomingHullImpact = $derived(extractIncomingHullImpact(frame?.notices));
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -1678,8 +1680,20 @@
         {/each}
       </section>
 
-      <section class="pane damage-pane" aria-label="damage">
+      <section
+        class="pane damage-pane"
+        data-impact={incomingHullImpact?.kind ?? undefined}
+        aria-label="damage"
+      >
         <h4 class="pt">damage</h4>
+        {#if incomingHullImpact}
+          <div
+            class="impact-banner"
+            data-kind={incomingHullImpact.kind}
+            role="status"
+            aria-label="incoming hull impact">{incomingHullImpact.label}</div
+          >
+        {/if}
         {#if sectionHealthSummary}
           <div
             class="damage-summary"
@@ -2803,6 +2817,33 @@
     color: #94a3b8;
     margin-bottom: 0.25rem;
     font-weight: 600;
+  }
+
+  .damage-pane[data-impact="hit"] {
+    box-shadow: inset 0 0 0 1px rgba(251, 146, 60, 0.75);
+  }
+
+  .damage-pane[data-impact="breach"],
+  .damage-pane[data-impact="disabled"] {
+    box-shadow: inset 0 0 0 2px rgba(248, 113, 113, 0.9);
+  }
+
+  .impact-banner {
+    margin-bottom: 0.25rem;
+    padding: 0.12rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid rgba(251, 146, 60, 0.72);
+    background: rgba(154, 52, 18, 0.35);
+    color: #fed7aa;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  .impact-banner[data-kind="breach"],
+  .impact-banner[data-kind="disabled"] {
+    border-color: rgba(248, 113, 113, 0.85);
+    background: rgba(153, 27, 27, 0.45);
+    color: #fecaca;
   }
 
   .damage-summary.crit {

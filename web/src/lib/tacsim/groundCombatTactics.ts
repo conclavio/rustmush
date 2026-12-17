@@ -1878,3 +1878,59 @@ export function buildGroundEvadeBreakCommands(
       : 60;
   return [`HEADING ${opp} QUIET`, `SPEED ${spd} QUIET`];
 }
+
+export interface IncomingHullImpact {
+  kind: "breach" | "disabled" | "hit";
+  section: string | null;
+  label: string;
+}
+
+/**
+ * Extracts the highest-severity incoming own-hull impact notice from the latest
+ * `arena.cockpit` frame (`section_lost` > `disabled` > `struck` / `struck_spent`)
+ * so the Damage pane can flash immediate tactile hit/breach feedback.
+ */
+export function extractIncomingHullImpact(
+  notices: readonly CockpitNotice[] | null | undefined,
+): IncomingHullImpact | null {
+  if (!notices || notices.length === 0) return null;
+  let best: IncomingHullImpact | null = null;
+  let bestRank = 0;
+
+  const fmtSection = (raw: string | null | undefined): string | null => {
+    const clean = (raw ?? "").trim().replace(/_/g, " ");
+    if (!clean) return null;
+    return clean
+      .split(/\s+/)
+      .map((w) => (w.length > 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : ""))
+      .join(" ");
+  };
+
+  for (const n of notices) {
+    if (n.kind === "section_lost") {
+      const sec = fmtSection(n.section);
+      best = {
+        kind: "breach",
+        section: sec,
+        label: sec ? `Breach: ${sec} Lost!` : "Section Breached!",
+      };
+      bestRank = 3;
+    } else if (n.kind === "disabled" && bestRank < 2) {
+      best = {
+        kind: "disabled",
+        section: null,
+        label: "Drive Disabled!",
+      };
+      bestRank = 2;
+    } else if ((n.kind === "struck" || n.kind === "struck_spent") && bestRank < 1) {
+      const sec = fmtSection(n.section);
+      best = {
+        kind: "hit",
+        section: sec,
+        label: sec ? `Impact: ${sec} Struck` : "Hull Impact!",
+      };
+      bestRank = 1;
+    }
+  }
+  return best;
+}

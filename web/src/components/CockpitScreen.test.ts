@@ -1302,6 +1302,15 @@ describe("interactive cockpit controls", () => {
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Break" }));
     expect(app.helm).toHaveBeenLastCalledWith("SPEED 72 QUIET");
+
+    // Wave CA: Incoming hull impact / breach flash banner inside Damage pane
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      notices: [{ kind: "section_lost", section: "turret" }],
+    });
+    await tick();
+    expect(screen.getByLabelText("incoming hull impact").textContent).toBe("Breach: Turret Lost!");
+    expect(document.querySelector(".damage-pane")?.getAttribute("data-impact")).toBe("breach");
   });
 });
 
