@@ -78,6 +78,7 @@
     pickBestHostileContact,
     summarizeCombatEvents,
     summarizeGroundWeaponsReadiness,
+    summarizeSensorForces,
     type ContactFilterMode,
     type ContactSortMode,
   } from "$lib/tacsim/groundCombatTactics";
@@ -165,6 +166,7 @@
   const objectiveTelemetry = $derived(
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
   );
+  const sensorForceTally = $derived(frame ? summarizeSensorForces(frame.contacts) : null);
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -1126,6 +1128,9 @@
           >
         {/if}
       {/if}
+      {#if sensorForceTally}
+        <span class="sensor-tally-pill" aria-label="sensor force tally">{sensorForceTally.summary}</span>
+      {/if}
       {#if matchKills > 0 || matchShots > 0}
         <span class="combat-score-pill" aria-label="match combat tally">
           {matchKills}K · {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}
@@ -1794,6 +1799,16 @@
     background: #0a241a;
     color: #86efac;
     font-weight: 600;
+  }
+
+  .sensor-tally-pill {
+    padding: 0.05rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.55);
+    color: #cbd5e1;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
   }
 
   .rule-pills {

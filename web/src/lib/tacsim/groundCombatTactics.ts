@@ -952,3 +952,46 @@ export function evaluateObjectiveTelemetry(
     summary,
   };
 }
+
+export interface SensorForceTally {
+  allies: number;
+  hostiles: number;
+  unknown: number;
+  total: number;
+  summary: string;
+}
+
+/**
+ * Counts live (non-wreck) contacts currently held on this platform's own sensors,
+ * strictly observing the observer rule (aggregates `frame.contacts` alone).
+ */
+export function summarizeSensorForces(
+  contacts: readonly CockpitContact[],
+): SensorForceTally | null {
+  let allies = 0;
+  let hostiles = 0;
+  let unknown = 0;
+  for (const c of contacts) {
+    if (c.reads_dead === true) continue;
+    if (c.friendly || c.relation === "friend") {
+      allies += 1;
+    } else if (c.relation === "hostile") {
+      hostiles += 1;
+    } else {
+      unknown += 1;
+    }
+  }
+  const total = allies + hostiles + unknown;
+  if (total === 0) return null;
+  const parts: string[] = [];
+  if (allies > 0) parts.push(`${allies} Ally`);
+  if (hostiles > 0) parts.push(`${hostiles} Foe`);
+  if (unknown > 0) parts.push(`${unknown} Unid`);
+  return {
+    allies,
+    hostiles,
+    unknown,
+    total,
+    summary: `Sensors: ${parts.join(" · ")}`,
+  };
+}

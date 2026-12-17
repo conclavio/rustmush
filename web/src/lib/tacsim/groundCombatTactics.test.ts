@@ -17,6 +17,7 @@ import {
   sampleArenaTerrainAt,
   summarizeCombatEvents,
   summarizeGroundWeaponsReadiness,
+  summarizeSensorForces,
 } from "./groundCombatTactics";
 import type { ArenaMap, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
 
@@ -374,5 +375,20 @@ describe("groundCombatTactics", () => {
     );
     expect(objOn?.onObjective).toBe(true);
     expect(objOn?.summary).toBe("Obj A: On Point");
+
+    const tally = summarizeSensorForces([
+      { ...base, designator: "R2", friendly: true, relation: "friend", reads_dead: false },
+      { ...base, designator: "B1", friendly: false, relation: "hostile", reads_dead: false },
+      { ...base, designator: "B2", friendly: false, relation: "hostile", reads_dead: true },
+      { ...base, designator: "X1", friendly: false, relation: "unknown", reads_dead: false },
+    ]);
+    expect(tally).toEqual({
+      allies: 1,
+      hostiles: 1,
+      unknown: 1,
+      total: 3,
+      summary: "Sensors: 1 Ally · 1 Foe · 1 Unid",
+    });
+    expect(summarizeSensorForces([])).toBeNull();
   });
 });

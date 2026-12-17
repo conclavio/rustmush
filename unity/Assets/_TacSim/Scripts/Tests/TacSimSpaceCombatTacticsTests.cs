@@ -197,6 +197,14 @@ namespace TacSim.Tests
             Assert.AreEqual(90, b90);
             Assert.AreEqual(45, p45);
             Assert.IsFalse(TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(0, 0, 0, out _, out _));
+
+            StringAssert.Contains("SPINAL ALIGNED", TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(44f, 1f, 45, 0));
+            StringAssert.Contains("SLEW 14°", TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(44f, 1f, 58, 0));
+            StringAssert.Contains("OFF-TGT 90°", TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(90f, 0f, 0, 0));
+
+            Assert.AreEqual("T-45s", TacSimSpaceCombatTactics.FormatClosureEtaCompact(4500.0, 100));
+            Assert.AreEqual("T-1m 33s", TacSimSpaceCombatTactics.FormatClosureEtaCompact(14000.0, 150));
+            Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatClosureEtaCompact(14000.0, -50));
         }
     }
 }

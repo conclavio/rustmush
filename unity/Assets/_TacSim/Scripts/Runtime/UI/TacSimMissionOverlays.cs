@@ -1920,14 +1920,21 @@ namespace TacSim.UI
                     string safeLbl = MushProtocol.EscapeUnityRichText((lbl ?? string.Empty).ToUpperInvariant());
                     string safeShipId = MushProtocol.EscapeUnityRichText(lk.ShipId ?? string.Empty);
                     string safeFacet = MushProtocol.EscapeUnityRichText((lk.Facet ?? string.Empty).ToUpperInvariant());
-                    string closeTag = _space.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
-                        ? $"  |  {TacSimSpaceCombatTactics.FormatClosingSpeedRich(closeMps)}"
-                        : string.Empty;
+                    string closeTag = string.Empty;
+                    if (_space.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0)
+                    {
+                        string eta = TacSimSpaceCombatTactics.FormatClosureEtaCompact(lk.RangeM, closeMps);
+                        string etaPart = !string.IsNullOrEmpty(eta) ? $" ({eta})" : string.Empty;
+                        closeTag = $"  |  {TacSimSpaceCombatTactics.FormatClosingSpeedRich(closeMps)}{etaPart}";
+                    }
                     string burnTag = _space.TryGetLockedContactBurnAccelMps2(out float burnAccel)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatContactBurnRich(burnAccel)}"
                         : string.Empty;
+                    string spinalTag = _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
+                        ? $"  |  {TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(_space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit)}"
+                        : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}";
                 }
                 else if (!string.IsNullOrEmpty(_space.LockedContactId))
                 {
