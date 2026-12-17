@@ -2294,6 +2294,21 @@ export function evaluateGroundVisorRangefinder(
     }
     if (bestOdds !== null) parts.push(`Hit ${bestOdds}%`);
     if (locked?.aspect) parts.push(locked.aspect);
+    if (locked?.condition) {
+      const chips = scanChips(locked, frame.scan_tables);
+      const fatalSet = new Set((locked.fatal ?? []).map((f) => f.trim().toLowerCase()));
+      const hasCriticalVital = chips.some(
+        (c) => (c.band === "red" || c.band === "destroyed") && fatalSet.has((c.word ?? "").trim().toLowerCase()),
+      );
+      const bands = (locked.condition.bands ?? "").toLowerCase();
+      if (hasCriticalVital) {
+        parts.push("Vital!");
+      } else if (bands.includes("r") || bands.includes("d")) {
+        parts.push("Crippled");
+      } else if (bands.includes("y")) {
+        parts.push("Scarred");
+      }
+    }
     if (locked && Number.isFinite(locked.age_s) && locked.age_s >= 10) {
       parts.push(`Stale ${Math.round(locked.age_s)}s`);
       if (tone === "ready") tone = "warn";

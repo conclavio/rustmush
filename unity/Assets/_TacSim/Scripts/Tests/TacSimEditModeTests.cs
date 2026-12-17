@@ -29779,6 +29779,46 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("NEAREST B2 140m (9 O'CLOCK)", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                // Wave DL: Space reticle offensive cycle countdown + thermal warning + incoming torpedo PDC readiness & Ground Optics target damage/vital cue
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120,
+                    ""heat_permille"": 910, ""pdc_mode"": ""off"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_cx"",
+                        ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""spinal_1"", ""family"": ""spinal"", ""state"": ""cycling"", ""ready_in_ms"": 2400 },
+                            { ""id"": ""pdc_1"", ""family"": ""point_defence"", ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("CYCLE 2.4s", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                StringAssert.Contains("HEAT 91%!", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_dl"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 4 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("INCOMING TORP (T-4s)! · PDC OFF!", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""heading_deg"": 0,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
+                    ""scan_tables"": [ [ ""hull"", ""reactor"" ] ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0, ""health"": ""crippled"", ""condition"": { ""table"": 0, ""bands"": ""gr"", ""age_ms"": 500 }, ""fatal"": [ ""reactor"" ] }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("VITAL!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {

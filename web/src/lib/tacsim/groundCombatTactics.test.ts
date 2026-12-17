@@ -1298,5 +1298,43 @@ describe("groundCombatTactics", () => {
       onObjective: true,
       label: "Obj B · On Point",
     });
+
+    // Wave DL: Gunner Visor rangefinder shows locked target Vital! / Crippled / Scarred damage status
+    expect(
+      evaluateGroundVisorRangefinder(
+        makeFrame({
+          weapons_free: true,
+          lock_designator: "B1",
+          lock_range_m: 180,
+          scan_tables: [["hull", "reactor"]],
+          contacts: [
+            {
+              ...mkContact("B1", false, "hostile"),
+              range_m: 180,
+              condition: { table: 0, bands: "gr", age_ms: 500 },
+              fatal: ["reactor"],
+            },
+          ],
+        }),
+      )?.rangefinderLabel,
+    ).toContain("Vital!");
+    expect(
+      evaluateGroundVisorRangefinder(
+        makeFrame({
+          weapons_free: true,
+          lock_designator: "B1",
+          lock_range_m: 180,
+          scan_tables: [["hull", "turret"]],
+          contacts: [
+            {
+              ...mkContact("B1", false, "hostile"),
+              range_m: 180,
+              condition: { table: 0, bands: "gr", age_ms: 500 },
+              fatal: null,
+            },
+          ],
+        }),
+      )?.rangefinderLabel,
+    ).toContain("Crippled");
   });
 });
