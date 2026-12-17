@@ -2665,8 +2665,16 @@ namespace TacSim.UI
                 _spaceLaserOffSlotLabel.text = laserPosture.TotalLasers > 0 ? $"[6] LASER OFF ({laserPosture.OffenseCount})" : "[6] LASER OFFENSE";
             if (_spaceLaserDefSlotLabel != null)
                 _spaceLaserDefSlotLabel.text = laserPosture.TotalLasers > 0 ? $"[7] LASER DEF ({laserPosture.DefenseCount})" : "[7] LASER DEFENSE";
+            var pdcInv = TacSimSpaceCombatTactics.SummarizePointDefenseInventory(mounts);
             if (_spacePdcAutoSlotLabel != null)
-                _spacePdcAutoSlotLabel.text = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase) ? "[8] PDC AUTO [ON]" : "[8] PDC AUTO";
+            {
+                string pdcBase = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase)
+                    ? "[8] PDC AUTO [ON]"
+                    : "[8] PDC AUTO";
+                _spacePdcAutoSlotLabel.text = pdcInv.HasPointDefense && !string.IsNullOrEmpty(pdcInv.BadgeLabel)
+                    ? $"{pdcBase} ({pdcInv.BadgeLabel})"
+                    : pdcBase;
+            }
 
             var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
             var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(mounts);
@@ -5800,9 +5808,18 @@ namespace TacSim.UI
 
             string arcBadge = TacSimGroundCombatTactics.FormatRelativeArcBadge(ct.BearingDeg, s.HeadingDeg);
             string clockBadge = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, s.HeadingDeg);
+            var ti = _arena.CurrentTerrainIntel;
+            string coverAndLosTag = string.Empty;
+            if (ti.HasTargetSample)
+            {
+                if (ti.TargetHasCover && !string.IsNullOrEmpty(ti.TargetCoverLabel))
+                    coverAndLosTag += $"  |  COVER: <color=#FBBF24><b>{MushProtocol.EscapeUnityRichText(ti.TargetCoverLabel)}</b></color>";
+                if (ti.IsLineOfSightObstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus))
+                    coverAndLosTag += $"  |  LOS: <color=#FF7755><b>{MushProtocol.EscapeUnityRichText(ti.LineOfSightStatus)}</b></color>";
+            }
             var sb = new StringBuilder(240);
             sb.Append($"<color=#FFEE66><b>LOCK {safeDesig}</b></color> [{safeClass}] {moveTag}\n");
-            sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge} ({clockBadge})</b></color>  |  ASPECT: {aspectBadge}  <color=#88A0B8>({ageTag})</color>\n");
+            sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge} ({clockBadge})</b></color>  |  ASPECT: {aspectBadge}{coverAndLosTag}  <color=#88A0B8>({ageTag})</color>\n");
 
             var scanSections = _arena.TryGetContactScanSections(ct);
             bool hasScan = scanSections != null && scanSections.Count > 0 && !string.IsNullOrEmpty(ct.ConditionBands);

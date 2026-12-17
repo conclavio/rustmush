@@ -10011,6 +10011,37 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("Dry");
     expect(railBtn.disabled).toBe(true);
     expect(railBtn.getAttribute("data-dry")).toBe("true");
+
+    // Wave EH: Point-defense rotary drum ammo badge
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "pdc_dorsal", family: "point_defence", state: "ready", ready_in_ms: 0, rounds: 400, rounds_max: 800 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("point defense ammo").textContent).toBe("400/800");
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "pdc_dorsal", family: "point_defence", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 800 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("point defense ammo").textContent).toBe("Dry");
     deck.unmount();
   });
 
