@@ -2377,5 +2377,41 @@ describe("interactive cockpit controls", () => {
     expect(brk.getAttribute("aria-pressed")).toBe("true");
     expect(flkR.classList.contains("active")).toBe(false);
   });
+
+  it("Wave EV: Target Dossier Angle Armor button highlights when hull is angled to shield weak front armor", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const desig = String(contacts[0]!["designator"]);
+    raw["wreck"] = false;
+    raw["lock_designator"] = desig;
+    contacts[0]!["bearing_deg"] = 90;
+    raw["sections"] = [
+      {
+        id: "hull",
+        condition: "damaged",
+        internals: 100,
+        internals_max: 100,
+        facets: [
+          { id: "front", armor: 20, armor_max: 100 },
+          { id: "left", armor: 90, armor_max: 100 },
+          { id: "right", armor: 60, armor_max: 100 },
+        ],
+      },
+    ];
+    raw["heading_deg"] = 148;
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const angleBtn = screen.getByRole("button", { name: "Angle Left" });
+    expect(angleBtn.classList.contains("active")).toBe(true);
+    expect(angleBtn.getAttribute("aria-pressed")).toBe("true");
+
+    raw["heading_deg"] = 90;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(angleBtn.classList.contains("active")).toBe(false);
+    expect(angleBtn.getAttribute("aria-pressed")).toBe("false");
+  });
 });
 

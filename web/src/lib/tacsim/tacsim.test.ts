@@ -10279,6 +10279,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByLabelText("active salvage tow")).toBeNull();
     expect(screen.getByRole("button", { name: "Attach Tow" }).classList.contains("active")).toBe(false);
     expect(relBtn.classList.contains("danger")).toBe(false);
+
+    // Wave EV: Space Free-Flight Autopilot active destination highlight from live Sys confirmation
+    app.tacsim.observeSys(
+      "Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).",
+    );
+    await tick();
+    const apBtn = screen.getByRole("button", { name: "Autopilot: ceres" });
+    expect(apBtn.classList.contains("active")).toBe(true);
+    expect(apBtn.getAttribute("aria-pressed")).toBe("true");
+    app.tacsim.observeSys("Phoenix docked at Ceres Freeport.");
+    await tick();
+    expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
     deck.unmount();
   });
 

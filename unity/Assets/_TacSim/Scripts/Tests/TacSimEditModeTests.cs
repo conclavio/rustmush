@@ -30907,6 +30907,39 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("BREAK", hud.Overlays.ActiveArenaManeuverAspectSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EV: Space Free-Flight Autopilot destination telemetry (`AP: CERES`) & Ground Armor-Angling live alignment highlight
+                hud.Overlays.ObserveSpaceSysLine("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
+                Assert.AreEqual("CERES", hud.Overlays.ActiveSpaceAutopilotDestSnapshot);
+                StringAssert.Contains("AP: CERES", hud.Overlays.SpaceFireHeaderSnapshot);
+                hud.Overlays.ObserveSpaceSysLine("Phoenix docked at Ceres Freeport.");
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceAutopilotDestSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 148, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""sections"": [
+                        { ""id"": ""front_glacis"", ""armor"": 20, ""armor_max"": 100, ""internal"": 100, ""internal_max"": 100 },
+                        { ""id"": ""left_side"", ""armor"": 90, ""armor_max"": 100, ""internal"": 100, ""internal_max"": 100 },
+                        { ""id"": ""right_side"", ""armor"": 60, ""armor_max"": 100, ""internal"": 100, ""internal_max"": 100 }
+                    ],
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false } ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsArenaArmorAngledSnapshot, "Heading 148° with bearing 90° and +60° left-angle offset must flag armor angled");
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 90, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""sections"": [
+                        { ""id"": ""front_glacis"", ""armor"": 20, ""armor_max"": 100, ""internal"": 100, ""internal_max"": 100 },
+                        { ""id"": ""left_side"", ""armor"": 90, ""armor_max"": 100, ""internal"": 100, ""internal_max"": 100 },
+                        { ""id"": ""right_side"", ""armor"": 60, ""armor_max"": 100, ""internal"": 100, ""internal_max"": 100 }
+                    ],
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false } ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaArmorAngledSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {
