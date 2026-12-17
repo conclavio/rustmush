@@ -66,9 +66,11 @@
   } from "$lib/tacsim/economy";
   import {
     buildSimAiClassCommand,
+    buildSimMindProfileCommand,
     buildSimQuickPresetCommands,
     resolveSimChassisDossier,
     SIM_AI_CLASS_TIERS,
+    SIM_DOCTRINE_PROFILES,
     SIM_QUICK_PRESETS,
   } from "$lib/tacsim/groundCombatTactics";
   import {
@@ -159,6 +161,8 @@
   let selectedSimUnit = $state<string>("line_tank");
   let selectedSimAiClass = $state<string | null>(null);
   let selectedSimMode = $state<"skirmish" | "hold">("skirmish");
+  let simMindTargetAiFill = $state<boolean>(true);
+  let selectedSimMindProfile = $state<string | null>(null);
   let rowQtyOverrides = $state<Record<number, number>>({});
   let invCategory = $state<InventoryCategory>("all");
   let invSubView = $state<"hold" | "locker">("hold");
@@ -5622,6 +5626,40 @@
               }}>{tier.label}</button
             >
           {/each}
+        </div>
+        <div class="act-row" role="group" aria-label="simulator doctrine mind profile">
+          <span class="muted">Doctrine Mind:</span>
+          <button
+            type="button"
+            class="qchip"
+            class:active-sim-chip={simMindTargetAiFill}
+            onclick={() => (simMindTargetAiFill = true)}>AI Fill</button
+          >
+          <button
+            type="button"
+            class="qchip"
+            class:active-sim-chip={!simMindTargetAiFill}
+            onclick={() => (simMindTargetAiFill = false)}>My Slot</button
+          >
+          {#each SIM_DOCTRINE_PROFILES as prof (prof)}
+            <button
+              type="button"
+              class="qchip"
+              class:active-sim-chip={selectedSimMindProfile === prof}
+              onclick={() => {
+                selectedSimMindProfile = prof;
+                onCmd(buildSimMindProfileCommand(prof, simMindTargetAiFill));
+              }}>{prof}</button
+            >
+          {/each}
+          <button
+            type="button"
+            class="qchip"
+            onclick={() => {
+              selectedSimMindProfile = null;
+              onCmd(buildSimMindProfileCommand("none", simMindTargetAiFill));
+            }}>Reset Mind</button
+          >
         </div>
         <div class="act-row" role="group" aria-label="simulator quick presets and lifecycle">
           <span class="muted">Quick Presets:</span>

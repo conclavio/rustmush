@@ -133,6 +133,9 @@ namespace TacSim.Tests
             Assert.AreEqual("sim ai class II", TacSimGroundCombatTactics.BuildSimAiClassCommand("ii"));
             Assert.AreEqual("sim ai class III", TacSimGroundCombatTactics.BuildSimAiClassCommand("III"));
             Assert.AreEqual("sim ai class I", TacSimGroundCombatTactics.BuildSimAiClassCommand("invalid"));
+            Assert.AreEqual("sim mind Standard profile Sniper", TacSimGroundCombatTactics.BuildSimMindProfileCommand("sniper", false));
+            Assert.AreEqual("sim ai mind Standard profile Hunter", TacSimGroundCombatTactics.BuildSimMindProfileCommand("hunter", true));
+            Assert.AreEqual("sim ai mind none", TacSimGroundCombatTactics.BuildSimMindProfileCommand("none", true));
         }
 
         [Test]

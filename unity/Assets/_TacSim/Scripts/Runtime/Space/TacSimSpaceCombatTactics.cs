@@ -432,5 +432,15 @@ namespace TacSim.Space
             }
             return !string.IsNullOrEmpty(bestHostileId) ? bestHostileId : bestShipId;
         }
+
+        public static float ComputeMountMagazineFraction(SpaceMountTelemetry m)
+        {
+            if (m == null || m.Rounds < 0 || m.RoundsMax <= 0)
+                return -1f;
+            float frac = (float)m.Rounds / m.RoundsMax;
+            if (frac < 0f) return 0f;
+            if (frac > 1f) return 1f;
+            return frac;
+        }
     }
 }
