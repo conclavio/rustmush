@@ -1374,10 +1374,12 @@ pub enum ToGateway {
         op: DiscordControlOp,
     },
     /// Close a whole session: every live connection of `char` is dropped
-    /// (`@boot`). The gateway drops the transports and reports each resulting
-    /// connection back to the server as a
-    /// [`ToServer::Inbound`]`(`[`ConnDown`](WireInbound::ConnDown)`)` so the
-    /// world can run the per-connection announce + last-connection disconnect.
+    /// (`@boot`). The gateway drops the transports and reports each connection
+    /// it closed back to the server as a
+    /// [`ToServer::Inbound`]`(`[`ConnDown`](WireInbound::ConnDown)`)`, or a
+    /// [`SessionGone`](WireInbound::SessionGone) for a session that held none.
+    /// The server ends a boot in the world from its own record when it sends
+    /// this, so the reports settle each side's books and announce nothing.
     CloseSession {
         /// The character whose session to close (widened `ObjId`).
         char: u64,

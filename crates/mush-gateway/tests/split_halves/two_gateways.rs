@@ -27,6 +27,12 @@
 //! - **A server-side close crosses links.** God on `b` `@boot`s Alice on `a`:
 //!   the server's `CloseSession` reaches gateway `a`, Alice's channel closes,
 //!   and she logs back in there.
+//! - **A boot is the world's to end, whatever the gateway reports back**
+//!   (docs/flaky-tests.md row 24). A hand-driven link plays the gateway whose
+//!   booted transport detached as `Lost` before it read the `CloseSession`:
+//!   `ConnDown(Lost)` is all it reports, and Alice is still disconnected, not
+//!   link-dead. And through a real gateway, a boot of a player who is already
+//!   link-dead ends the link-dead state and leaves no session to resume.
 //! - **A duplicate connection id across links is refused loudly.** Two
 //!   gateways started WITHOUT `--generation` hand the server the same id; the
 //!   second announcement is refused (`IPC-DUPLICATE-CONN-ID` in the server
@@ -45,10 +51,10 @@ use std::time::Duration;
 use mush_config::accounts::hash_password;
 use mush_config::config::Config;
 use mush_config::generation::Generation;
-use mush_core::GOD;
+use mush_core::{DisconnectKind, GOD};
 use mush_ipc::{
     AttachRec, DetachCause, FrameReader, GatewayInput, GatewayRequest, IPC_MIN_PROTO, IPC_VERSION,
-    SendTarget, ServiceReq, ServiceResp, ToGateway, ToServer, write_frame,
+    SendTarget, ServiceReq, ServiceResp, ToGateway, ToServer, WireInbound, write_frame,
 };
 use mush_proto::SmolStr;
 use mush_server::IPC_DUPLICATE_CONN_ID_MARKER;
@@ -270,7 +276,8 @@ async fn a_boot_from_one_gateway_closes_the_connection_on_the_other() {
 
     let mark = god.mark();
     god.send_line("@boot Alice").await;
-    god.expect_after(mark, "@boot: Alice booted.").await;
+    god.expect_after(mark, "@boot: Alice booted (1 connection).")
+        .await;
     alice.expect_close().await;
     drop(alice);
 
@@ -668,4 +675,204 @@ async fn a_duplicate_connection_id_across_links_is_refused_loudly() {
         "every link stays attached: {boundary}"
     );
     drop(c);
+}
+
+// ---------------------------------------------------------------------------
+// A boot is the world's to end (docs/flaky-tests.md row 24)
+// ---------------------------------------------------------------------------
+
+/// `@boot` when the booted transport moved first, on the split rig.
+///
+/// A real gateway's SSH pump ends on the boot's Disconnect on its own task
+/// and detaches as `Lost`. When that lands before the gateway reads the
+/// server's `CloseSession`, the session it closes holds no connection, so it
+/// has no `ConnDown(Boot)` to report: the transport's `ConnDown(Lost)` and the
+/// dropped session's `SessionGone` are all the server hears (mush-gateway's
+/// `a_boot_of_a_session_whose_transport_detached_first_reports_session_gone`
+/// pins those frames). Which side moves first is a scheduling matter in a real
+/// gateway, so here a hand-driven link plays that gateway and sends exactly
+/// those frames, in the worse of their two orders, with no timing in it.
+///
+/// The boot must still be the boot: Alice is disconnected and never
+/// link-dead. Before the fix the server changed nothing in the world on a
+/// split `@boot` and left it to the gateway's report, so the `Lost` announced
+/// `Alice has gone link-dead.` and she stayed connected with no session left
+/// anywhere to expire.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_boot_ends_a_connection_whose_transport_detached_first() {
+    let unit = booted_unit().await;
+    let store = seeded_gw_store().await;
+    let gw_a = gateway(&unit, &store, None).await;
+    let (_g, mut god) = god_on(gw_a.ssh_addr()).await;
+
+    // --- Link b is Alice's gateway: it makes her, and she plays on one
+    // connection of its. ---
+    let mut b = Link::connect(&unit.endpoint()).await;
+    b.send(&ToServer::Request {
+        id: 1,
+        req: ServiceReq::CreatePlayer {
+            name: "Alice".to_owned(),
+            account: None,
+        },
+    })
+    .await;
+    let made = b
+        .read_until("Alice's creation on link b", |f| {
+            matches!(f, ToGateway::Reply { id: 1, .. })
+        })
+        .await;
+    let alice = match made.last() {
+        Some(ToGateway::Reply {
+            resp: ServiceResp::CreatePlayer(Ok(id)),
+            ..
+        }) => *id,
+        other => panic!("Alice was not made: {other:?}"),
+    };
+    let mark = god.mark();
+    b.send(&ToServer::Inbound(WireInbound::ConnUp {
+        conn: B_CONN,
+        actor: alice,
+        caps_structured: false,
+        from_linkdead: false,
+    }))
+    .await;
+    god.expect_after(mark, "Alice has connected.").await;
+
+    // --- God boots her. Link b is delivered her Disconnect and then told to
+    // close her session, in that order. ---
+    let mark = god.mark();
+    god.send_line("@boot Alice=behave").await;
+    let up_to_close = b
+        .read_until("the CloseSession for Alice on link b", |f| {
+            matches!(
+                f,
+                ToGateway::CloseSession {
+                    char,
+                    cause: DetachCause::Booted,
+                } if *char == u64::from(alice.0)
+            )
+        })
+        .await;
+    assert!(
+        up_to_close
+            .iter()
+            .any(|f| mentions(f, "You have been booted by God: behave")),
+        "the message is delivered ahead of the close; seen: {up_to_close:?}"
+    );
+
+    // --- The raced gateway's whole report: its transport had already
+    // detached as Lost, so the session it closed held no connection. The two
+    // frames come from two tasks (the reader that closed the session, the
+    // pump that detached), so either may be queued first. This is the order
+    // hardest on a world that waits for them, the `SessionGone` ahead of the
+    // `ConnDown(Lost)`: an engine still counting the connection ignores the
+    // first as stale and goes link-dead on the second. The barrier is
+    // answered once the world has stepped both. ---
+    b.send(&ToServer::Inbound(WireInbound::SessionGone {
+        actor: alice,
+    }))
+    .await;
+    b.send(&ToServer::Inbound(WireInbound::ConnDown {
+        conn: B_CONN,
+        actor: alice,
+        reason: DisconnectKind::Lost,
+    }))
+    .await;
+    b.send(&ToServer::Request {
+        id: 2,
+        req: ServiceReq::Barrier,
+    })
+    .await;
+    b.read_until("the barrier behind the gateway's report", |f| {
+        matches!(
+            f,
+            ToGateway::Reply {
+                id: 2,
+                resp: ServiceResp::Barrier
+            }
+        )
+    })
+    .await;
+
+    // God's own echo bounds what the room was told (one FIFO per link).
+    say_and_hear(&mut god, "after the boot").await;
+    let heard = god.since(mark);
+    assert!(
+        !heard.contains("Alice has gone link-dead."),
+        "the transport's late Lost names a connection the boot already ended: {heard}"
+    );
+    assert!(
+        heard.contains("Alice has disconnected."),
+        "a boot is a clean disconnect whichever side moved first: {heard}"
+    );
+    assert!(
+        heard.contains("@boot: Alice booted (1 connection)."),
+        "the server names the connection it ended, from its own record: {heard}"
+    );
+
+    // --- She is out of the world and can come back: a new connection is a
+    // new arrival, and she plays. ---
+    let mark = god.mark();
+    b.send(&ToServer::Inbound(WireInbound::ConnUp {
+        conn: B_CONN + 1,
+        actor: alice,
+        caps_structured: false,
+        from_linkdead: false,
+    }))
+    .await;
+    god.expect_after(mark, "Alice has connected.").await;
+    drop(b);
+}
+
+/// `@boot` of a player who is already link-dead, through a real gateway: the
+/// state the race leaves behind, reached with no race at all (a dropped link,
+/// then a boot inside the grace).
+///
+/// The gateway closes the link-dead session, which holds no connection, so it
+/// reports no `ConnDown`. Before the fix nothing ended the link-dead state:
+/// the server left the world to that report, and the session the gateway's
+/// grace (300 s here, the default) would have expired was gone. God was told
+/// `@boot: Alice booted.` and Alice stayed in the room, connected, until the
+/// gateway's link ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_boot_of_a_link_dead_player_ends_the_link_dead_state() {
+    let unit = booted_unit().await;
+    let store = seeded_gw_store().await;
+    let gw = gateway(&unit, &store, None).await;
+    let (_g, mut god) = god_on(gw.ssh_addr()).await;
+    let (a_handle, alice) = alice_creates_on(gw.ssh_addr()).await;
+    god.expect("Alice has connected.").await;
+
+    // --- Alice's link drops with no QUIT. ---
+    let mark = god.mark();
+    drop(alice);
+    drop(a_handle);
+    god.expect_after(mark, "Alice has gone link-dead.").await;
+
+    // --- The boot ends it, and says what it found. ---
+    let mark = god.mark();
+    god.send_line("@boot Alice").await;
+    god.expect_after(
+        mark,
+        "@boot: Alice had no live connections; session cleared.",
+    )
+    .await;
+    god.expect_after(mark, "Alice has disconnected.").await;
+
+    // --- The gateway closed the link-dead session too (its `CloseSession`
+    // was read ahead of God's answer, one FIFO per link): Alice's next login
+    // is a new session and a new arrival, not a resume. ---
+    let mark = god.mark();
+    let (_a2, mut alice) = alice_returns_on(gw.ssh_addr()).await;
+    god.expect_after(mark, "Alice has connected.").await;
+    alice
+        .send_line("say booted while link-dead, and back")
+        .await;
+    god.expect_after(mark, "Alice says, \"booted while link-dead, and back\"")
+        .await;
+    assert!(
+        !god.since(mark).contains("Alice has reconnected."),
+        "nothing was left to resume: {}",
+        god.since(mark)
+    );
 }
