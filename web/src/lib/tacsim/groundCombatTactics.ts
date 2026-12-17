@@ -2299,3 +2299,40 @@ export function evaluateGroundVisorRangefinder(
 
   return { tone, weaponLabel, rangefinderLabel };
 }
+
+export interface GroundVisorCombatFeedback {
+  hitmarker: "none" | "hit" | "crit" | "kill" | "miss";
+  incomingFlash: "none" | "struck" | "breach";
+}
+
+/**
+ * Classifies the current frame's combat notices into screen-center hitmarker & perimeter
+ * incoming-damage flash states for the Web first-person cockpit picture.
+ */
+export function extractGroundVisorCombatFeedback(
+  notices: readonly Pick<CockpitNotice, "kind">[] | null | undefined,
+): GroundVisorCombatFeedback {
+  let hitmarker: GroundVisorCombatFeedback["hitmarker"] = "none";
+  let incomingFlash: GroundVisorCombatFeedback["incomingFlash"] = "none";
+  if (!notices || notices.length === 0) return { hitmarker, incomingFlash };
+
+  for (const n of notices) {
+    if (n.kind === "kill") {
+      hitmarker = "kill";
+    } else if (n.kind === "target_section_lost" && hitmarker !== "kill") {
+      hitmarker = "crit";
+    } else if (n.kind === "hit" && hitmarker !== "kill" && hitmarker !== "crit") {
+      hitmarker = "hit";
+    } else if (n.kind === "miss" && hitmarker === "none") {
+      hitmarker = "miss";
+    }
+
+    if (n.kind === "destroyed" || n.kind === "section_lost") {
+      incomingFlash = "breach";
+    } else if (n.kind === "struck" && incomingFlash === "none") {
+      incomingFlash = "struck";
+    }
+  }
+
+  return { hitmarker, incomingFlash };
+}

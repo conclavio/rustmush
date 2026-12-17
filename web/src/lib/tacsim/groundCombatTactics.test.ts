@@ -19,6 +19,7 @@ import {
   evaluateGroundScopeStatus,
   evaluateGroundThrottleGauge,
   evaluateGroundVisorRangefinder,
+  extractGroundVisorCombatFeedback,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
@@ -1129,5 +1130,21 @@ describe("groundCombatTactics", () => {
       weaponLabel: "Hold Fire",
       rangefinderLabel: "No Lock · 2 Hostiles · Tab",
     });
+
+    // Wave CO: Web Gunner Visor kinetic hitmarker & perimeter incoming-damage flash classification
+    expect(
+      extractGroundVisorCombatFeedback([
+        { kind: "hit" },
+        { kind: "kill" },
+        { kind: "section_lost" },
+      ]),
+    ).toEqual({ hitmarker: "kill", incomingFlash: "breach" });
+    expect(
+      extractGroundVisorCombatFeedback([
+        { kind: "target_section_lost" },
+        { kind: "struck" },
+      ]),
+    ).toEqual({ hitmarker: "crit", incomingFlash: "struck" });
+    expect(extractGroundVisorCombatFeedback([])).toEqual({ hitmarker: "none", incomingFlash: "none" });
   });
 });

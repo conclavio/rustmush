@@ -168,6 +168,8 @@ namespace TacSim.UI
         private Button _spaceSlewLockBtn;
         private string _boundSpaceSlewLockCmd = string.Empty;
         private Text _spaceCombatLogText;
+        private Button _spaceCopyLogBtn;
+        private Text _spaceCopyLogLabel;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
         private int _spaceTallyFired;
         private int _spaceTallySalvos;
@@ -325,6 +327,27 @@ namespace TacSim.UI
         public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
         public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(
             _spaceTallyFired, _spaceTallySalvos, _spaceTallyImpacts, _spaceTallyPdc);
+        public string LastCopiedSpaceEngagementLog { get; private set; } = string.Empty;
+        public bool ClickCopySpaceLogForTests() => HandleCopySpaceLogClick();
+
+        private bool HandleCopySpaceLogClick()
+        {
+            if (_spaceCombatLog.Count == 0 && _spaceTallyFired == 0 && _spaceTallySalvos == 0 && _spaceTallyImpacts == 0 && _spaceTallyPdc == 0)
+                return false;
+            string report = TacSimSpaceCombatTactics.FormatSpaceEngagementReport(
+                _space != null ? _space.BubbleTitle : string.Empty,
+                _spaceTallyFired,
+                _spaceTallySalvos,
+                _spaceTallyImpacts,
+                _spaceTallyPdc,
+                _spaceCombatLog);
+            if (string.IsNullOrEmpty(report)) return false;
+            LastCopiedSpaceEngagementLog = report;
+            try { GUIUtility.systemCopyBuffer = report; } catch { }
+            if (_spaceCopyLogLabel != null)
+                _spaceCopyLogLabel.text = "COPIED";
+            return true;
+        }
 
         public void AppendSpaceCombatEvent(SpaceCombatEventItem ev)
         {
@@ -351,6 +374,10 @@ namespace TacSim.UI
         private void RefreshSpaceCombatLogDisplay()
         {
             if (_spaceCombatLogText == null) return;
+            if (_spaceCopyLogBtn != null)
+                _spaceCopyLogBtn.gameObject.SetActive(_spaceCombatLog.Count > 0);
+            if (_spaceCopyLogLabel != null && _spaceCombatLog.Count > 0)
+                _spaceCopyLogLabel.text = "COPY";
             if (_spaceCombatLog.Count == 0)
             {
                 _spaceCombatLogText.text = "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>";
@@ -1060,6 +1087,7 @@ namespace TacSim.UI
             _spaceTallySalvos = 0;
             _spaceTallyImpacts = 0;
             _spaceTallyPdc = 0;
+            LastCopiedSpaceEngagementLog = string.Empty;
             RefreshSpaceCombatLogDisplay();
             if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);
             if (_spaceCriticalAlertBar != null) _spaceCriticalAlertBar.SetActive(false);
@@ -2090,7 +2118,12 @@ namespace TacSim.UI
             var logPanel = CreatePanel(_spaceFireCard.transform, "SpaceCombatLogPanel", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 50f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
             _spaceCombatLogText = CreateTxt(logPanel.transform, "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>", 9, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _spaceCombatLogText.supportRichText = true;
-            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-54f, -2f));
+            _spaceCopyLogBtn = CreateBtn(logPanel.transform, "COPY", new Color(0.18f, 0.30f, 0.44f), () => HandleCopySpaceLogClick());
+            SetRect(_spaceCopyLogBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-50f, -10f), new Vector2(-4f, 10f));
+            _spaceCopyLogLabel = _spaceCopyLogBtn.GetComponentInChildren<Text>();
+            if (_spaceCopyLogLabel != null) _spaceCopyLogLabel.fontSize = 8;
+            _spaceCopyLogBtn.gameObject.SetActive(false);
 
             // Wave AO: Customs Picket / Interdiction Response Strip (docks cleanly below SpaceFireControlCard)
             _spacePicketAlertBar = CreatePanel(_spaceFireCard.transform, "SpacePicketAlertBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, -32f), new Vector2(0f, -4f), new Color(0.42f, 0.22f, 0.06f, 0.96f));

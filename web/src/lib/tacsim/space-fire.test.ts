@@ -33,6 +33,7 @@ import {
   filterOrbitalContacts,
   formatClosingSpeedBadge,
   formatClosureEtaBadge,
+  formatSpaceEngagementReport,
   formatContactBurnBadge,
   formatMountAtLockEffect,
   formatNearestCanopyBodyBadge,
@@ -1158,5 +1159,17 @@ describe("space-fire combat tactics", () => {
       { id: "s1", rangeKm: 18, ttiS: 9, inPdc: false },
       { id: "s2", rangeKm: 30, ttiS: 16, inPdc: false },
     ]);
+
+    // Wave CO: Naval Engagement after-action log plain-text formatter
+    expect(
+      formatSpaceEngagementReport(
+        "Ceres Orbit",
+        { fired: 2, salvos: 1, impacts: 1, pdcIntercepts: 1, summary: "2 Fired · 1 Salvo · 1 Hit · 1 PDC" },
+        [
+          { tag: "Rail", summary: "Slug hit Corsair" },
+          { tag: "PDC", summary: "Intercepted torp" },
+        ],
+      ),
+    ).toBe("Naval Engagement (Ceres Orbit) · 2 Fired · 1 Salvo · 1 Hit · 1 PDC | [Rail] Slug hit Corsair; [PDC] Intercepted torp");
   });
 });

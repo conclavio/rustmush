@@ -1511,6 +1511,18 @@ describe("interactive cockpit controls", () => {
     const rfBar = screen.getByLabelText("gunner visor rangefinder");
     expect(rfBar.textContent).toContain("Ready ·");
     expect(rfBar.textContent).toContain("Lock BA · 220m");
+
+    // Wave CO: Kinetic screen-center hitmarker & perimeter incoming damage flash on PictureView
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      notices: [
+        { kind: "kill", designator: "BA" },
+        { kind: "section_lost", section: "turret" },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("visor combat hitmarker").getAttribute("data-kind")).toBe("kill");
+    expect(screen.getByLabelText("visor incoming damage flash").getAttribute("data-kind")).toBe("breach");
   });
 });
 

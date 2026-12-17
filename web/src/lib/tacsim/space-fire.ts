@@ -3114,3 +3114,20 @@ export function evaluateSpaceCenterReticle(
   }
   return null;
 }
+
+/** Formats a shareable plain-text naval engagement after-action log for 1-click clipboard copy. */
+export function formatSpaceEngagementReport(
+  bubbleTitle: string | null | undefined,
+  tally: SpaceCombatTally | null,
+  events: readonly { tag: string; summary: string }[],
+): string {
+  const sector = bubbleTitle && bubbleTitle.trim().length > 0 ? ` (${bubbleTitle.trim()})` : "";
+  const head = tally?.summary
+    ? `Naval Engagement${sector} · ${tally.summary}`
+    : `Naval Engagement${sector}`;
+  const evParts = events
+    .slice(0, 6)
+    .filter((e) => e.summary.trim().length > 0)
+    .map((e) => `[${e.tag || "TAC"}] ${e.summary.trim()}`);
+  return evParts.length > 0 ? `${head} | ${evParts.join("; ")}` : head;
+}

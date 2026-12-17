@@ -1282,6 +1282,40 @@ namespace TacSim.Space
                 : ((curIdx + dir) % pool.Count + pool.Count) % pool.Count;
             return pool[nextIdx].Id ?? string.Empty;
         }
+
+        public static string FormatSpaceEngagementReport(
+            string bubbleTitle,
+            int fired,
+            int salvos,
+            int impacts,
+            int pdcIntercepts,
+            IReadOnlyList<SpaceCombatEventItem> recentEvents)
+        {
+            var stats = new List<string>(4);
+            if (fired > 0) stats.Add($"{fired} Fired");
+            if (salvos > 0) stats.Add(salvos == 1 ? "1 Salvo" : $"{salvos} Salvos");
+            if (impacts > 0) stats.Add(impacts == 1 ? "1 Hit" : $"{impacts} Hits");
+            if (pdcIntercepts > 0) stats.Add($"{pdcIntercepts} PDC");
+
+            string sector = !string.IsNullOrWhiteSpace(bubbleTitle) ? $" ({bubbleTitle.Trim()})" : string.Empty;
+            string head = stats.Count > 0
+                ? $"Naval Engagement{sector} · {string.Join(" · ", stats)}"
+                : $"Naval Engagement{sector}";
+
+            if (recentEvents == null || recentEvents.Count == 0)
+                return head;
+
+            var evParts = new List<string>(Math.Min(4, recentEvents.Count));
+            int start = Math.Max(0, recentEvents.Count - 4);
+            for (int i = recentEvents.Count - 1; i >= start; i--)
+            {
+                var ev = recentEvents[i];
+                if (string.IsNullOrWhiteSpace(ev.Summary)) continue;
+                string tag = string.IsNullOrWhiteSpace(ev.Tag) ? "TAC" : ev.Tag.Trim();
+                evParts.Add($"[{tag}] {ev.Summary.Trim()}");
+            }
+            return evParts.Count > 0 ? $"{head} | {string.Join("; ", evParts)}" : head;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

@@ -29302,6 +29302,18 @@ namespace TacSim.Tests
                 {
                     hud.Overlays.OnCommandRequested -= cnHandler;
                 }
+
+                // Wave CO: Unity Space 1-click Copy Naval Engagement Log export
+                hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "railgun",
+                    Tag = "RAIL",
+                    Summary = "Slug fired at Corsair",
+                    ToneHex = "#55EEFF"
+                });
+                Assert.IsTrue(hud.Overlays.ClickCopySpaceLogForTests());
+                StringAssert.Contains("Naval Engagement", hud.Overlays.LastCopiedSpaceEngagementLog);
+                StringAssert.Contains("[RAIL] Slug fired at Corsair", hud.Overlays.LastCopiedSpaceEngagementLog);
             }
             finally
             {
