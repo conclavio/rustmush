@@ -31369,6 +31369,44 @@ namespace TacSim.Tests
                 Assert.AreEqual("ALLY (1)", hud.Overlays.ArenaContactFilterLabelSnapshot);
                 hud.Overlays.CycleArenaContactFilter();
                 arena.ResetSessionState();
+
+                // Wave FH: Space center reticle [IN PDC] envelope tag & Replay transport boundary disable guards
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_fh"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fh"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 90, ""pitch_deg"": 0,
+                    ""fire"": { ""lock_id"": ""raider_fh"", ""lock"": { ""id"": ""raider_fh"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null, hideForOverlay: false);
+                StringAssert.Contains("· [IN PDC]", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                hud.ReplayHud.BindArena(arena);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 78, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 60000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [60000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                arena.SeekReplayMs(0f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayRestartInteractable, "At 0:00 restart must disable");
+                Assert.IsFalse(hud.ReplayHud.IsReplayBack10Interactable, "At 0:00 -10s must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayFwd10Interactable);
+                Assert.IsTrue(hud.ReplayHud.IsReplayJumpEndInteractable);
+                arena.SeekReplayMs(60000f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsTrue(hud.ReplayHud.IsReplayRestartInteractable);
+                Assert.IsTrue(hud.ReplayHud.IsReplayBack10Interactable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayFwd10Interactable, "At end +10s must disable");
+                Assert.IsFalse(hud.ReplayHud.IsReplayJumpEndInteractable, "At end Jump End must disable");
+                arena.ResetSessionState();
             }
             finally
             {

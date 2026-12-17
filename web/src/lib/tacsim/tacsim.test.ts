@@ -10452,6 +10452,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(laserOffBtn.disabled).toBe(false);
     expect(laserOffBtn.getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "Auto Point Defense" }).getAttribute("aria-pressed")).toBe("true");
+
+    // Wave FH: Space center reticle appends [In PDC] when locked target lies within PDC range
+    app.tacsim.orbitalCruiseView = true;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      yaw_deg: 90,
+      pitch_deg: 0,
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 12_000, facet: "rear" },
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("space flight center reticle").textContent).toContain("[In PDC]");
     deck.unmount();
   });
 

@@ -635,6 +635,7 @@
             type="button"
             class="ctrl-btn"
             aria-label="rewind ten seconds"
+            disabled={app.replay.cursorMs <= 0}
             onclick={() => jumpDeltaMs(-10_000)}>-10s</button
           >
           <button type="button" class="play" aria-label={app.replay.playing ? "pause" : "play"} onclick={togglePlay}
@@ -653,6 +654,7 @@
             type="button"
             class="ctrl-btn"
             aria-label="forward ten seconds"
+            disabled={app.replay.cursorMs >= doc.end_ms}
             onclick={() => jumpDeltaMs(10_000)}>+10s</button
           >
           <button
