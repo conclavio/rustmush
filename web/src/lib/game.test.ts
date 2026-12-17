@@ -3904,4 +3904,99 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       "Ready to Turn In [?] [Step 6/7]: Scan, Sound, and Mine a Landing Site → Rosalind Qureshi-Mbeki (Exchange Hall)",
     );
   });
+
+  it("Wave GC: command palette surfaces live Space & Ground combat actions with dry/blocked/wreck/immobile guards", () => {
+    const { app } = boot();
+
+    // 1. Space Bridge seated in space: 0 dV + blocked lasers + dry railgun/torpedoes omit unavailable actions
+    app.tacsim.ambient = {
+      docked: false,
+      settledPad: false,
+      port: "",
+      ownStowage: null,
+      stowage: null,
+    } as unknown as typeof app.tacsim.ambient;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 0,
+      emcon: "combat",
+      thrust_permille: 400,
+      fire: {
+        lock_id: "raider_gc",
+        lock: { id: "raider_gc", label: "Corsair", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 },
+          { id: "rail_1", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 6 },
+          { id: "tube_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
+        ],
+      },
+    });
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_gc", label: "Corsair", kind: "ship", relation: "hostile", x_km: 14, y_km: 0, z_km: 0 },
+      ],
+      rocks: [{ id: "ore_gc", label: "Silicate", x_km: -10, y_km: 0, z_km: 0 }],
+    });
+    app.paletteQuery("/");
+    const dryCmds = app.paletteEntries.map((e) => e.insert);
+    expect(dryCmds).toContain("+tac/lock raider_gc");
+    expect(dryCmds).toContain("+helm/thrust 0");
+    expect(dryCmds).not.toContain("+helm/approach ORE_GC");
+    expect(dryCmds).not.toContain("+tac/beam raider_gc");
+    expect(dryCmds).not.toContain("+tac/railgun raider_gc");
+    expect(dryCmds).not.toContain("+tac/torp raider_gc");
+    expect(dryCmds).not.toContain("+helm/match raider_gc");
+
+    // Ready mounts + positive dV restore Space weapon & maneuver entries
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      delta_v_mps: 250,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gc",
+        lock: { id: "raider_gc", label: "Corsair", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 6 },
+          { id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    app.paletteQuery("/");
+    const readyCmds = app.paletteEntries.map((e) => e.insert);
+    expect(readyCmds).toContain("+tac/beam raider_gc");
+    expect(readyCmds).toContain("+tac/railgun raider_gc");
+    expect(readyCmds).toContain("+tac/torp raider_gc");
+    expect(readyCmds).toContain("+helm/match raider_gc");
+    expect(readyCmds).toContain("+helm/approach ORE_GC");
+
+    // 2. Ground Combat Arena: immobile + dry weapons omits Volley & All Stop while keeping Lock/Scan/Exit; wrecked keeps only Exit
+    app.cockpit.frame = {
+      wreck: false,
+      immobile: true,
+      weapons_free: true,
+      weapons: [{ id: "cannon", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 10 }],
+      contacts: [{ designator: "B1", class: "line_tank", friendly: false, reads_dead: false, range_m: 180 }],
+    } as unknown as typeof app.cockpit.frame;
+    app.paletteQuery("/");
+    const arenaImmCmds = app.paletteEntries.map((e) => e.insert);
+    expect(arenaImmCmds).toContain("lock B1");
+    expect(arenaImmCmds).toContain("scan B1");
+    expect(arenaImmCmds).toContain("exit");
+    expect(arenaImmCmds).not.toContain("fire all");
+    expect(arenaImmCmds).not.toContain("speed 0");
+
+    app.cockpit.frame = {
+      ...app.cockpit.frame!,
+      wreck: true,
+    };
+    app.paletteQuery("/");
+    const arenaWrkCmds = app.paletteEntries.map((e) => e.insert);
+    expect(arenaWrkCmds).toContain("exit");
+    expect(arenaWrkCmds).not.toContain("lock B1");
+    expect(arenaWrkCmds).not.toContain("scan");
+  });
 });

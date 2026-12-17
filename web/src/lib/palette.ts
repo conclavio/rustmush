@@ -29,6 +29,14 @@ export interface PaletteQuestAction {
   tone?: PaletteQuestTone;
 }
 
+/** One live Space or Ground combat shortcut in the command palette. */
+export interface PaletteCombatAction {
+  command: string;
+  label: string;
+  detail: string;
+  keywords?: string;
+}
+
 /** What the palette merges. */
 export interface PaletteSources {
   commands: readonly PaletteCommand[];
@@ -38,6 +46,8 @@ export interface PaletteSources {
   exits: readonly string[];
   /** Optional live active / room-available quest dialog shortcuts. */
   quests?: readonly PaletteQuestAction[];
+  /** Optional live Space Bridge or Ground Combat tactical shortcuts. */
+  combat?: readonly PaletteCombatAction[];
 }
 
 /** One palette row. */
@@ -150,6 +160,23 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
             command: qa.command,
             modal: qa.modal,
           },
+        },
+        searchKey,
+      );
+    }
+  }
+  if (sources.combat) {
+    for (const ca of sources.combat) {
+      if (ca.command.trim().length === 0) continue;
+      const searchKey = ca.keywords
+        ? `${ca.label} ${ca.command} ${ca.detail} ${ca.keywords}`
+        : `${ca.label} ${ca.command} ${ca.detail}`;
+      consider(
+        {
+          insert: ca.command,
+          label: ca.label,
+          detail: ca.detail,
+          local: false,
         },
         searchKey,
       );

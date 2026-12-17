@@ -59,7 +59,19 @@ import {
   sanitizeChatOfferProse,
   shouldAlwaysShowSysInScrollback,
 } from "./tacsim/chatOffers";
-import { paletteEntries, type PaletteEntry, type PaletteQuestAction } from "./palette";
+import {
+  paletteEntries,
+  type PaletteCombatAction,
+  type PaletteEntry,
+  type PaletteQuestAction,
+} from "./palette";
+import {
+  extractOrbitalHolotankSummary,
+  nextSpaceEmconPosture,
+  summarizeBeamReadiness,
+  summarizeSpinalInventory,
+  summarizeTorpedoInventory,
+} from "./tacsim/space-fire";
 import {
   CORRIDOR_DESTINATIONS,
   estimateDestinationCargoPayout,
@@ -2872,11 +2884,184 @@ export class GameApp {
       }
     }
 
+    const combatItems: PaletteCombatAction[] = [];
+    const groundFrame = this.cockpit.frame;
+    if (groundFrame !== null) {
+      const wrecked = Boolean(groundFrame.wreck);
+      const immobile = Boolean(groundFrame.immobile);
+      const allWeaponsDry =
+        groundFrame.weapons.length > 0 &&
+        groundFrame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
+      if (!wrecked) {
+        for (const ct of groundFrame.contacts) {
+          if (ct.friendly || ct.reads_dead || !ct.designator) continue;
+          combatItems.push({
+            command: `lock ${ct.designator}`,
+            label: `Lock ${ct.designator}`,
+            detail: `${ct.class} · ${Math.round(ct.range_m)}m`,
+            keywords: `arena combat target lock ${ct.designator} ${ct.class}`,
+          });
+          combatItems.push({
+            command: `scan ${ct.designator}`,
+            label: `Scan ${ct.designator}`,
+            detail: `Inspect ${ct.class} hull damage`,
+            keywords: `arena combat scan inspect ${ct.designator} ${ct.class}`,
+          });
+        }
+        if (!allWeaponsDry) {
+          combatItems.push({
+            command: "fire all",
+            label: "Volley All Weapons",
+            detail: "fire all",
+            keywords: "arena combat volley salvo shoot",
+          });
+        }
+        combatItems.push({
+          command: groundFrame.weapons_free ? "fire hold" : "fire free",
+          label: groundFrame.weapons_free ? "Set Weapons Hold" : "Set Weapons Free",
+          detail: groundFrame.weapons_free ? "fire hold" : "fire free",
+          keywords: "arena combat weapons hold free gate",
+        });
+        combatItems.push({
+          command: "scan",
+          label: "Active Sensor Sweep",
+          detail: "scan",
+          keywords: "arena combat radar ping scan",
+        });
+        if (!immobile) {
+          combatItems.push({
+            command: "speed 0",
+            label: "All Stop",
+            detail: "speed 0",
+            keywords: "arena helm halt brake stop",
+          });
+        }
+      }
+      combatItems.push({
+        command: "exit",
+        label: "Exit Simulator Pod",
+        detail: "exit",
+        keywords: "arena leave exit pod",
+      });
+    } else if (
+      this.tacsim.seatedAtBridgeHelm &&
+      !this.tacsim.ambient.docked &&
+      !this.tacsim.ambient.settledPad
+    ) {
+      const sf = this.tacsim.spaceFire;
+      const dryDv = sf.deltaVMps !== null && sf.deltaVMps <= 0;
+      const beamsBlocked = summarizeBeamReadiness(sf.mounts).isBlocked;
+      const torpsDry = summarizeTorpedoInventory(sf.mounts).isDry;
+      const spinalDry = summarizeSpinalInventory(sf.mounts).isDry;
+      const holo = extractOrbitalHolotankSummary(this.picture.spaceHolotankData);
+      for (const ct of holo.contacts.slice(0, 10)) {
+        if (ct.isRock) {
+          if (dryDv) continue;
+          combatItems.push({
+            command: `+helm/approach ${ct.id}`,
+            label: `Approach ${ct.label}`,
+            detail: ct.rangeKm !== null ? `${ct.rangeKm} km · asteroid` : "asteroid",
+            keywords: `space rock mining approach ${ct.id} ${ct.label}`,
+          });
+        } else {
+          const tag = ct.isHostile
+            ? "hostile"
+            : ct.isDerelict
+              ? "derelict"
+              : ct.isFriendly
+                ? "ally"
+                : "ship";
+          combatItems.push({
+            command: `+tac/lock ${ct.id}`,
+            label: `Lock ${ct.label}`,
+            detail: ct.rangeKm !== null ? `${ct.rangeKm} km · ${tag}` : tag,
+            keywords: `space combat target lock ${tag} ${ct.id} ${ct.label}`,
+          });
+        }
+      }
+      const lockId = sf.lock?.id ?? sf.lockId ?? null;
+      const lockLabel = sf.lock?.label ?? lockId ?? "";
+      if (lockId) {
+        if (!beamsBlocked) {
+          combatItems.push({
+            command: `+tac/beam ${lockId}`,
+            label: `Fire Lasers (${lockLabel})`,
+            detail: `+tac/beam ${lockId}`,
+            keywords: `space weapons beam laser fire ${lockLabel}`,
+          });
+        }
+        if (!spinalDry) {
+          combatItems.push({
+            command: `+tac/railgun ${lockId}`,
+            label: `Fire Spinal Railgun (${lockLabel})`,
+            detail: `+tac/railgun ${lockId}`,
+            keywords: `space weapons railgun spinal slug ${lockLabel}`,
+          });
+        }
+        if (!torpsDry) {
+          combatItems.push({
+            command: `+tac/torp ${lockId}`,
+            label: `Launch Torpedo Salvo (${lockLabel})`,
+            detail: `+tac/torp ${lockId}`,
+            keywords: `space weapons torpedo salvo launch ${lockLabel}`,
+          });
+        }
+        if (!dryDv) {
+          combatItems.push({
+            command: `+helm/match ${lockId}`,
+            label: `Match Velocity (${lockLabel})`,
+            detail: `+helm/match ${lockId}`,
+            keywords: `space helm match velocity ${lockLabel}`,
+          });
+          combatItems.push({
+            command: `+helm/approach ${lockId}`,
+            label: `Approach Lock (${lockLabel})`,
+            detail: `+helm/approach ${lockId}`,
+            keywords: `space helm approach ${lockLabel}`,
+          });
+        }
+      }
+      combatItems.push({
+        command: "+tac/scan",
+        label: "Tactical Sensor Scan",
+        detail: "+tac/scan",
+        keywords: "space scan radar contacts",
+      });
+      combatItems.push({
+        command: "+tac/pdc auto",
+        label: "Point Defense Auto",
+        detail: "+tac/pdc auto",
+        keywords: "space pdc auto defense",
+      });
+      combatItems.push({
+        command: "+tac/pdc point",
+        label: "Point Defense Screen",
+        detail: "+tac/pdc point",
+        keywords: "space pdc point defense intercept",
+      });
+      const nextEmcon = nextSpaceEmconPosture(sf.emcon);
+      combatItems.push({
+        command: `+helm/emcon ${nextEmcon}`,
+        label: `Cycle Emcon (${nextEmcon})`,
+        detail: `+helm/emcon ${nextEmcon}`,
+        keywords: `space emcon stealth radar ${nextEmcon}`,
+      });
+      if (sf.thrustPermille !== null && sf.thrustPermille > 0) {
+        combatItems.push({
+          command: "+helm/thrust 0",
+          label: "Cut Torch Thrust (0%)",
+          detail: "+helm/thrust 0",
+          keywords: "space helm cut thrust stop brake",
+        });
+      }
+    }
+
     this.paletteEntries = paletteEntries(q, {
       commands: this.commands.entries,
       aliases: this.channels.list.map((c) => c.alias).filter((a) => a.length > 0),
       exits: this.roomView?.exits.map((e) => e.name) ?? [],
       quests: questItems,
+      combat: combatItems,
     });
     this.paletteSelected = 0;
   }

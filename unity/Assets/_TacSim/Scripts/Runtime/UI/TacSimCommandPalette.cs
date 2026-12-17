@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TacSim.Arena;
 using TacSim.Core;
 using TacSim.Net;
+using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
 using UnityEngine.UI;
@@ -88,6 +89,7 @@ namespace TacSim.UI
         private StationWorldController _station;
         private ShipInteriorController _ship;
         private OocArenaController _arena;
+        private SpaceFlightController _space;
         private TacSimQuestJournal _quests;
         private TacSimTradeAndShipState _trade;
         private TacSimSolarSystemMap _solarMap;
@@ -336,11 +338,16 @@ namespace TacSim.UI
             _modalRoot.SetActive(false);
         }
 
-        public void BindWorldSources(StationWorldController station, ShipInteriorController ship, OocArenaController arena = null)
+        public void BindWorldSources(
+            StationWorldController station,
+            ShipInteriorController ship,
+            OocArenaController arena = null,
+            SpaceFlightController space = null)
         {
             _station = station;
             _ship = ship;
             _arena = arena;
+            _space = space;
         }
 
         public void BindQuestJournal(TacSimQuestJournal quests)
@@ -603,6 +610,130 @@ namespace TacSim.UI
                         _allEntries.Add(new PaletteEntry("REPLAY", "Toggle Replay Play / Pause [Space]", "Pause or resume match tape", () => _arena.ToggleReplayPlaying(), "play pause"));
                     }
                     _allEntries.Add(new PaletteEntry("REPLAY", "Cycle Spectator Optics Zoom [Q]", "Zoom 1x / 2.5x / 4x camera", () => OnUiActionRequested?.Invoke("ui:cycle_optics"), "optics zoom camera"));
+                }
+            }
+            else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null && !_space.IsDockingActive)
+            {
+                bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+                bool beamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
+                bool torpsDry = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts).IsDry;
+                bool spinalDry = TacSimSpaceCombatTactics.SummarizeSpinalInventory(_space.FireMounts).IsDry;
+
+                var blips = _space.RadarBlips;
+                int addedContacts = 0;
+                for (int i = 0; blips != null && i < blips.Count && addedContacts < 10; i++)
+                {
+                    var b = blips[i];
+                    if (b.IsTorpedo || !MushProtocol.TryValidateSafeCommandToken(b.Id, out string safeId, maxLen: 48))
+                        continue;
+                    string lbl = string.IsNullOrEmpty(b.Label) ? safeId : b.Label;
+                    if (b.IsRock)
+                    {
+                        if (dryDv) continue;
+                        string rockCmd = $"+helm/approach {safeId}";
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE ROCK",
+                            $"Approach {lbl} [{b.RangeKm:0.0} km]",
+                            rockCmd,
+                            () => OnCommandRequested?.Invoke(rockCmd),
+                            $"asteroid rock mining approach {safeId} {lbl}"));
+                        addedContacts++;
+                    }
+                    else
+                    {
+                        string tag = b.IsHostile ? "HOSTILE" : (b.IsDerelict ? "DERELICT" : (b.IsFriendly ? "ALLY" : "SHIP"));
+                        string lockCmd = $"+tac/lock {safeId}";
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE LOCK",
+                            $"Lock {lbl} [{b.RangeKm:0.0} km · {tag}]",
+                            lockCmd,
+                            () => OnCommandRequested?.Invoke(lockCmd),
+                            $"contact target ship orbital {tag.ToLowerInvariant()} {safeId} {lbl}"));
+                        addedContacts++;
+                    }
+                }
+
+                string rawLockId = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
+                    ? _space.ActiveLock.ShipId
+                    : _space.LockedContactId;
+                string safeLockId = string.Empty;
+                bool hasSafeLock = !string.IsNullOrEmpty(rawLockId) &&
+                                   MushProtocol.TryValidateSafeCommandToken(rawLockId, out safeLockId, maxLen: 48);
+                if (hasSafeLock)
+                {
+                    string lockLabel = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Label)
+                        ? _space.ActiveLock.Label
+                        : safeLockId;
+                    if (!beamsBlocked)
+                    {
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE WEAPONS",
+                            $"Fire Lasers at {lockLabel} [Space]",
+                            "+tac/beam",
+                            () => OnCommandRequested?.Invoke("+tac/beam"),
+                            $"beam laser fire shoot {lockLabel}"));
+                    }
+                    if (!spinalDry)
+                    {
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE WEAPONS",
+                            $"Fire Spinal Railgun at {lockLabel} [F3]",
+                            "+tac/railgun",
+                            () => OnCommandRequested?.Invoke("+tac/railgun"),
+                            $"railgun spinal slug fire {lockLabel}"));
+                    }
+                    if (!torpsDry)
+                    {
+                        string torpCmd = $"+tac/torp {safeLockId}";
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE WEAPONS",
+                            $"Launch Torpedo Salvo at {lockLabel} [F2]",
+                            torpCmd,
+                            () => OnCommandRequested?.Invoke(torpCmd),
+                            $"torpedo missile salvo launch {lockLabel}"));
+                    }
+                    if (!dryDv)
+                    {
+                        string matchCmd = $"+helm/match {safeLockId}";
+                        string appCmd = $"+helm/approach {safeLockId}";
+                        string dockCmd = $"+helm/dock {safeLockId}";
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE HELM",
+                            $"Match Velocity: {lockLabel}",
+                            matchCmd,
+                            () => OnCommandRequested?.Invoke(matchCmd),
+                            $"match velocity intercept {lockLabel}"));
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE HELM",
+                            $"Approach Locked: {lockLabel}",
+                            appCmd,
+                            () => OnCommandRequested?.Invoke(appCmd),
+                            $"approach close range {lockLabel}"));
+                        _allEntries.Add(new PaletteEntry(
+                            "SPACE HELM",
+                            $"Dock with {lockLabel}",
+                            dockCmd,
+                            () => OnCommandRequested?.Invoke(dockCmd),
+                            $"dock capture grapple {lockLabel}"));
+                    }
+                    string towCmd = TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeLockId, release: false);
+                    _allEntries.Add(new PaletteEntry(
+                        "SPACE SALVAGE",
+                        $"Attach Salvage Tow: {lockLabel}",
+                        towCmd,
+                        () => OnCommandRequested?.Invoke(towCmd),
+                        $"tow salvage derelict grapple {lockLabel}"));
+                }
+
+                _allEntries.Add(new PaletteEntry("SPACE", "Tactical Sensor Scan [R]", "+tac/scan", () => OnCommandRequested?.Invoke("+tac/scan"), "scan ping radar contacts"));
+                _allEntries.Add(new PaletteEntry("SPACE", "PDC Point Defense [P]", "+tac/pdc point", () => OnCommandRequested?.Invoke("+tac/pdc point"), "pdc point defense intercept torpedoes"));
+                _allEntries.Add(new PaletteEntry("SPACE", "PDC Auto Mode [Shift+P]", "+tac/pdc auto", () => OnCommandRequested?.Invoke("+tac/pdc auto"), "pdc auto defense"));
+                string nextEmcon = TacSimSpaceCombatTactics.NextSpaceEmconPosture(_space.EmconPosture);
+                string emconCmd = $"+helm/emcon {nextEmcon}";
+                _allEntries.Add(new PaletteEntry("SPACE", $"Cycle EMCON to {nextEmcon.ToUpperInvariant()}", emconCmd, () => OnCommandRequested?.Invoke(emconCmd), $"emcon stealth radar {nextEmcon}"));
+                if (_space.ThrottlePermille > 0)
+                {
+                    _allEntries.Add(new PaletteEntry("SPACE HELM", "Cut Torch Thrust (0%)", "+helm/thrust 0", () => OnCommandRequested?.Invoke("+helm/thrust 0"), "cut stop thrust brake zero"));
                 }
             }
 

@@ -280,7 +280,7 @@ namespace TacSim.Core
                 Hud.OpsDirectory.BindSources(StationWorld, ShipInterior, Wayfinder, TradeState, SpaceStage, SurfaceStage, ArenaStage);
             if (Hud.CommandPalette != null)
             {
-                Hud.CommandPalette.BindWorldSources(StationWorld, ShipInterior, ArenaStage);
+                Hud.CommandPalette.BindWorldSources(StationWorld, ShipInterior, ArenaStage, SpaceStage);
                 Hud.CommandPalette.BindQuestJournal(Hud.QuestJournal);
                 Hud.CommandPalette.BindTradeState(TradeState);
             }
