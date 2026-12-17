@@ -2737,7 +2737,12 @@
                 <button
                   type="button"
                   class="qbtn"
-                  onclick={() => onCmd(buildAutopilotCommand(selectedAutopilotDest))}>Autopilot</button
+                  class:active={Boolean(app.tacsim.spaceAutopilotDest)}
+                  aria-pressed={Boolean(app.tacsim.spaceAutopilotDest)}
+                  onclick={() => onCmd(buildAutopilotCommand(selectedAutopilotDest))}
+                  >{app.tacsim.spaceAutopilotDest
+                    ? `Autopilot: ${app.tacsim.spaceAutopilotDest}`
+                    : "Autopilot"}</button
                 >
               </div>
               <div class="bridge-group">

@@ -318,6 +318,19 @@
     return null;
   });
   const isFacingLockedTarget = $derived(activeTargetManeuverAspect === "face");
+  const isArmorAngledToTarget = $derived.by(() => {
+    if (
+      frame === null ||
+      frame.wreck ||
+      lockedDossier === null ||
+      ownArmorAdvisory?.angleOffsetDeg == null
+    ) {
+      return false;
+    }
+    const targetDeg = lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg;
+    const delta = ((((targetDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
+    return Math.abs(delta) <= 12;
+  });
   const activeSquadOrderObjective = $derived(
     frame !== null && !frame.wreck && frame.order?.objective
       ? frame.order.objective.trim().toLowerCase()
@@ -1484,6 +1497,8 @@
                 <button
                   type="button"
                   class="inline-btn"
+                  class:active={isArmorAngledToTarget}
+                  aria-pressed={isArmorAngledToTarget}
                   title={`HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
                   disabled={frame.wreck}
                   onclick={() =>
