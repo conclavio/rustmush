@@ -34532,5 +34532,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveHE_GroundTargetWreckNextHostileStaleContactRowAndActionSlotParity()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveHE_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var emitted = new List<string>();
+                overlays.OnArenaCockpitVerbRequested += v => emitted.Add(v);
+
+                // Locked wreck B1 (stale age_ms=15000 + destroyed fatal section) with ONLY 1 remaining live hostile B2 + friendly R2
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 115, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""weapons_free"": true, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 68,
+                    ""scan_tables"": [[""front"", ""left"", ""right"", ""engine""]],
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 240, ""bearing_deg"": 45, ""age_ms"": 15000, ""fatal"": [""engine""], ""condition"": { ""table"": 0, ""bands"": ""gggd"", ""age_ms"": 2000 } },
+                        { ""designator"": ""B2"", ""cell"": [30, 30], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 310, ""bearing_deg"": 90, ""age_ms"": 14000 },
+                        { ""designator"": ""R2"", ""cell"": [20, 20], ""class"": ""line_tank"", ""party"": ""R"", ""relation"": ""friend"", ""friendly"": true, ""range_m"": 180, ""bearing_deg"": 180 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+
+                // 1. Target Inspection Card: enables NEXT B2 even with only 1 live hostile, labels Fire Best as WRECK, suppresses stale/kill-shot
+                Assert.IsTrue(overlays.IsTargetNextHostileInteractable,
+                    "Target card NEXT button must enable when locked onto a wreck and 1 live hostile remains");
+                Assert.AreEqual("NEXT B2", overlays.TargetNextHostileButtonLabelSnapshot);
+                Assert.AreEqual("WRECK", overlays.TargetFireBestButtonLabelSnapshot);
+                StringAssert.DoesNotContain("STALE PLOT", overlays.ArenaTargetInspectSnapshot);
+                StringAssert.DoesNotContain("KILL SHOT", overlays.ArenaTargetInspectSnapshot);
+
+                // 2. Tactical EVADE disables on wrecked lock; Action Bar slot [1] prints Wreck
+                Assert.IsFalse(overlays.IsMobEvadeInteractable, "EVADE must disable when locked target is a wreck");
+                Assert.AreEqual("Wreck", overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
+
+                // 3. Contact row button interactable matches CanLock (B2 live hostile = true; R2 friendly & B1 wreck = false)
+                // Sorted order: live hostiles (0: B2), friendlies (1: R2), wrecks (2: B1)
+                Assert.IsTrue(overlays.IsArenaContactRowInteractableForTests(0), "Live hostile row must be interactable");
+                Assert.IsFalse(overlays.IsArenaContactRowInteractableForTests(1), "Friendly contact row button must disable");
+                Assert.IsFalse(overlays.IsArenaContactRowInteractableForTests(2), "Wrecked contact row button must disable");
+
+                emitted.Clear();
+                Assert.IsTrue(overlays.ClickTargetNextHostileForTests());
+                Assert.AreEqual("lock B2", emitted[0]);
+
+                // 4. Live lock with all-dry weapons sets Action Bar slot [1] badge to Dry
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 115, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""weapons_free"": true, ""lock_designator"": ""B2"", ""lock_range_m"": 310, ""lock_percent"": 72,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B2"", ""cell"": [30, 30], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 310, ""bearing_deg"": 90 }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                Assert.AreEqual("Dry", overlays.GetOverlaySlotStatusBadge("Ground Combat", 0));
+                Assert.IsTrue(overlays.IsMobEvadeInteractable, "EVADE must re-enable on live locked hostile");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
