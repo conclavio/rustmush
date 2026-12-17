@@ -57,6 +57,8 @@ namespace TacSim.UI
         public int LastSpaceMinimapVelocityVectorCount { get; private set; }
         public bool LastSpaceMinimapHasOwnVelocityVector { get; private set; }
         public int LastSpaceMinimapTorpedoTrajectoryCount { get; private set; }
+        public bool LastSpaceMinimapHasSpinalCone { get; private set; }
+        public bool LastSpaceMinimapSpinalOnBore { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1138,6 +1140,8 @@ namespace TacSim.UI
             LastSpaceMinimapVelocityVectorCount = 0;
             LastSpaceMinimapHasOwnVelocityVector = false;
             LastSpaceMinimapTorpedoTrajectoryCount = 0;
+            LastSpaceMinimapHasSpinalCone = false;
+            LastSpaceMinimapSpinalOnBore = false;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
@@ -1192,10 +1196,39 @@ namespace TacSim.UI
                 }
             }
 
+            // Spinal boresight ±6° nose aim cone (turns emerald when locked target sits on bore)
+            var blips = _space?.RadarBlips;
+            bool spinalOnBore = false;
+            if (blips != null)
+            {
+                for (int i = 0; i < blips.Count; i++)
+                {
+                    var lb = blips[i];
+                    if (!lb.IsLocked || lb.IsTorpedo) continue;
+                    if (Math.Abs(lb.OffsetXKm) > 1e-4 || Math.Abs(lb.OffsetYKm) > 1e-4)
+                    {
+                        float brg = (float)((Math.Atan2(lb.OffsetYKm, lb.OffsetXKm) * (180.0 / Math.PI) + 360.0) % 360.0);
+                        float delta = Mathf.Abs(Mathf.DeltaAngle(shipYawDeg, brg));
+                        if (delta <= 6f) spinalOnBore = true;
+                    }
+                    break;
+                }
+            }
+            float coneLen = MapTexSize * 0.46f;
+            float leftRad = (90f - (shipYawDeg - 6f)) * Mathf.Deg2Rad;
+            float rightRad = (90f - (shipYawDeg + 6f)) * Mathf.Deg2Rad;
+            Vector2 coneL = center + new Vector2(Mathf.Cos(leftRad) * coneLen, Mathf.Sin(leftRad) * coneLen);
+            Vector2 coneR = center + new Vector2(Mathf.Cos(rightRad) * coneLen, Mathf.Sin(rightRad) * coneLen);
+            Color32 coneCol = spinalOnBore ? new Color32(72, 242, 168, 255) : new Color32(48, 126, 164, 255);
+            DrawLine(center, coneL, coneCol);
+            DrawLine(center, coneR, coneCol);
+            DrawLine(coneL, coneR, coneCol);
+            LastSpaceMinimapHasSpinalCone = true;
+            LastSpaceMinimapSpinalOnBore = spinalOnBore;
+
             // Own-ship chevron at center
             DrawHeadingArrowUv(new Vector2(0.5f, 0.5f), shipYawDeg, new Color32(82, 255, 178, 255));
 
-            var blips = _space?.RadarBlips;
             if (blips == null) return;
             for (int i = 0; i < blips.Count; i++)
             {

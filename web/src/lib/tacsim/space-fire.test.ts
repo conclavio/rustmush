@@ -1131,5 +1131,19 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(cjSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 1, minTtiS: 4 }),
     ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)!" });
+
+    // Wave CL: Orbital Radar ±6° spinal boresight aim cone & on-bore detection
+    const clHolo = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_cl", label: "Corsair", relation: "hostile", x_km: 25, y_km: 0, z_km: 0, locked: true },
+      ],
+    };
+    const onBorePlot = computeOrbitalRadarPlot(clHolo, "raider_cl", 2, 1);
+    expect(onBorePlot?.spinalConePoints).toMatch(/^90,90 /);
+    expect(onBorePlot?.spinalOnBore).toBe(true);
+    const offBorePlot = computeOrbitalRadarPlot(clHolo, "raider_cl", 45, 1);
+    expect(offBorePlot?.spinalOnBore).toBe(false);
   });
 });

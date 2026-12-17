@@ -2674,6 +2674,8 @@ export interface OrbitalRadarPlot {
   shipYawDeg: number;
   ownVelTip: { x: number; y: number } | null;
   lockedBlip: { x: number; y: number } | null;
+  spinalConePoints: string;
+  spinalOnBore: boolean;
   blips: OrbitalRadarBlipPlot[];
 }
 
@@ -2940,6 +2942,28 @@ export function computeOrbitalRadarPlot(
         })()
       : null;
 
+  const normYawDeg =
+    typeof shipYawDeg === "number" && Number.isFinite(shipYawDeg)
+      ? ((Math.round(shipYawDeg) % 360) + 360) % 360
+      : 0;
+  const leftConeRad = ((normYawDeg - 6) * Math.PI) / 180;
+  const rightConeRad = ((normYawDeg + 6) * Math.PI) / 180;
+  const coneX1 = (90 + Math.sin(leftConeRad) * MAX_R).toFixed(1);
+  const coneY1 = (90 - Math.cos(leftConeRad) * MAX_R).toFixed(1);
+  const coneX2 = (90 + Math.sin(rightConeRad) * MAX_R).toFixed(1);
+  const coneY2 = (90 - Math.cos(rightConeRad) * MAX_R).toFixed(1);
+  const spinalConePoints = `90,90 ${coneX1},${coneY1} ${coneX2},${coneY2}`;
+  let spinalOnBore = false;
+  if (lockedBlip !== null) {
+    const ldx = lockedBlip.x - 90;
+    const ldy = -(lockedBlip.y - 90);
+    if (Math.hypot(ldx, ldy) > 0.5) {
+      const lockBrg = ((Math.atan2(ldx, ldy) * 180) / Math.PI + 360) % 360;
+      const diff = Math.abs((((lockBrg - normYawDeg + 540) % 360) + 360) % 360 - 180);
+      spinalOnBore = diff <= 6;
+    }
+  }
+
   return {
     rangeKm,
     pdcRangeKm,
@@ -2947,12 +2971,11 @@ export function computeOrbitalRadarPlot(
     pdcAlert,
     incomingTorpedoCount,
     minIncomingTorpedoTtiS,
-    shipYawDeg:
-      typeof shipYawDeg === "number" && Number.isFinite(shipYawDeg)
-        ? ((Math.round(shipYawDeg) % 360) + 360) % 360
-        : 0,
+    shipYawDeg: normYawDeg,
     ownVelTip,
     lockedBlip,
+    spinalConePoints,
+    spinalOnBore,
     blips,
   };
 }

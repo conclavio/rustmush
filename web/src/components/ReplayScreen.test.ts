@@ -299,6 +299,12 @@ describe("ReplayScreen mounted", () => {
       expect(copiedText).toContain("Blue");
       expect(copiedText).toContain("Top Gun:");
       expect(copyBtn.textContent).toBe("Copied AAR");
+
+      // Wave CL: Live event filter counts & per-side team lead badge
+      expect(screen.getByRole("button", { name: "Filter all shots" }).textContent).toMatch(/^all \(\d+\)$/);
+      expect(screen.getByRole("button", { name: "Filter hits shots" }).textContent).toMatch(/^hits \(\d+\)$/);
+      expect(screen.getByRole("button", { name: "Filter focus shots" }).textContent).toMatch(/^focus \(\d+\)$/);
+      expect(screen.getByLabelText("replay team lead").textContent).toMatch(/^(Red \+\d+|Blue \+\d+|Tied)$/);
     } finally {
       vi.useRealTimers();
     }
