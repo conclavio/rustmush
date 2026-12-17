@@ -319,6 +319,8 @@ export class TacsimPortStore {
   spaceTowTarget = $state<string | null>(null);
   /** Wave EV: Active free-flight autopilot destination tracked from `Autopilot engaged for ...` Sys lines. */
   spaceAutopilotDest = $state<string | null>(null);
+  /** Wave EW: Active bridge station seat tracked from `now holds \`<seat>\` on` / `vacate your bridge station` Sys lines. */
+  spaceBridgeSeat = $state<string | null>(null);
   lastSpaceCombatPulse = $state<{ seq: number; kind: "beam" | "railgun" | "torpedo" | "pdc" } | null>(null);
   #spaceCombatSeq = 0;
 
@@ -528,6 +530,7 @@ export class TacsimPortStore {
     this.spaceDecoupled = false;
     this.spaceTowTarget = null;
     this.spaceAutopilotDest = null;
+    this.spaceBridgeSeat = null;
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
     this.actorSpeech = {};
@@ -858,6 +861,7 @@ export class TacsimPortStore {
     const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
     const towLockMatch = /tow line locked to disabled derelict\s+(#\d+)/i.exec(trimmed);
     const apMatch = /^autopilot engaged for [^`]*`([^`]+)`/i.exec(trimmed);
+    const seatMatch = /\bnow holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
     if (guidMatch?.[1]) {
       this.spaceGuidanceMode = guidMatch[1].toLowerCase();
     } else if (/^decoupled from corridor leg\b|already decoupled in free flight/i.test(trimmed)) {
@@ -865,6 +869,10 @@ export class TacsimPortStore {
       this.spaceAutopilotDest = null;
     } else if (apMatch?.[1]) {
       this.spaceAutopilotDest = apMatch[1].trim();
+    } else if (seatMatch?.[1]) {
+      this.spaceBridgeSeat = seatMatch[1].toLowerCase();
+    } else if (/vacate your bridge station/i.test(trimmed)) {
+      this.spaceBridgeSeat = null;
     } else if (towLockMatch?.[1]) {
       this.spaceTowTarget = towLockMatch[1];
     } else if (/tow line and collar clamp released|no active tow line/i.test(trimmed)) {

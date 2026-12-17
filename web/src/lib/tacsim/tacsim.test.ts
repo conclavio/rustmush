@@ -10291,6 +10291,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeSys("Phoenix docked at Ceres Freeport.");
     await tick();
     expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
+
+    // Wave EW: Space Bridge Station active seat badge & 1-click Vacate (+helm/station off)
+    app.tacsim.observeSys("Nick now holds `tactical` on Phoenix.");
+    await tick();
+    expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Tactical");
+    const vacateBtn = screen.getByRole("button", { name: "Vacate" });
+    sent.length = 0;
+    await fireEvent.click(vacateBtn);
+    expect(sent).toContain("+helm/station off");
+    app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
+    await tick();
+    expect(screen.queryByLabelText("active bridge station")).toBeNull();
     deck.unmount();
   });
 

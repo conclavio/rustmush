@@ -2761,8 +2761,26 @@
                 <button
                   type="button"
                   class="qbtn"
+                  class:active={app.tacsim.spaceBridgeSeat === selectedBridgeSeat}
+                  aria-pressed={app.tacsim.spaceBridgeSeat === selectedBridgeSeat}
                   onclick={() => onCmd(`+helm/station ${selectedBridgeSeat}`)}>Claim Seat</button
                 >
+                {#if app.tacsim.spaceBridgeSeat}
+                  <span class="sv-pill" aria-label="active bridge station"
+                    >Seat: {app.tacsim.spaceBridgeSeat === "ew"
+                      ? "EW"
+                      : app.tacsim.spaceBridgeSeat === "flight_ops"
+                        ? "Flight Ops"
+                        : app.tacsim.spaceBridgeSeat.charAt(0).toUpperCase() +
+                          app.tacsim.spaceBridgeSeat.slice(1)}</span
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    title="+helm/station off"
+                    onclick={() => onCmd("+helm/station off")}>Vacate</button
+                  >
+                {/if}
               </div>
               {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
                 <div class="bridge-group">

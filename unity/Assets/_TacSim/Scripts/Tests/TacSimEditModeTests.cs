@@ -30940,6 +30940,30 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(hud.Overlays.IsArenaArmorAngledSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EW: Space Bridge Station seat telemetry (`SEAT: TACTICAL`) & Ground Detachment WILCO/NEGATIVE acknowledgement state parity
+                hud.Overlays.ObserveSpaceSysLine("Nick now holds `tactical` on Phoenix.");
+                Assert.AreEqual("TACTICAL", hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+                StringAssert.Contains("SEAT: TACTICAL", hud.Overlays.SpaceFireHeaderSnapshot);
+                hud.Overlays.ObserveSpaceSysLine("You vacate your bridge station aboard Phoenix.");
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceBridgeSeatSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""detachment"": {
+                        ""id"": ""7"", ""revision"": ""1"", ""term"": ""1"", ""leader_slot"": 2,
+                        ""slots"": [
+                            { ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Nick"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:1 1 "" },
+                            { ""slot"": 2, ""callsign"": ""R2"", ""pilot"": ""Aster"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:1 2 "" }
+                        ],
+                        ""all_order_prefill"": ""ORDER DT:7:1:1 ALL "",
+                        ""my_order"": { ""sequence"": ""4"", ""from"": ""Aster"", ""objective"": ""hold"", ""response"": ""wilco"" },
+                        ""wilco_command"": ""WILCO DT:7:1 4"", ""negative_command"": ""NEGATIVE DT:7:1 4""
+                    }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("WILCO", hud.Overlays.DetachmentAckStateSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {
