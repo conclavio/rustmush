@@ -247,6 +247,7 @@
             class="mm-btn"
             title="Zoom radar in"
             aria-label="Zoom radar in"
+            disabled={radarZoomIdx >= RADAR_ZOOMS.length - 1}
             onclick={() => stepRadarZoom(+1)}
           >+</button>
           <button
@@ -254,6 +255,7 @@
             class="mm-btn"
             title="Zoom radar out"
             aria-label="Zoom radar out"
+            disabled={radarZoomIdx <= 0}
             onclick={() => stepRadarZoom(-1)}
           >−</button>
         {/if}

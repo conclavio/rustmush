@@ -6597,7 +6597,7 @@ namespace TacSim.UI
                 if (slot.Background != null)
                     slot.Background.color = isActive ? new Color(0.14f, 0.52f, 0.34f) : (switchCooling ? new Color(0.16f, 0.20f, 0.28f) : new Color(0.14f, 0.28f, 0.42f));
                 if (slot.Button != null)
-                    slot.Button.interactable = !isActive && !switchCooling;
+                    slot.Button.interactable = !s.IsWreck && !isActive && !switchCooling;
                 if (slot.Root != null && !slot.Root.activeSelf)
                     slot.Root.SetActive(true);
             }
@@ -6615,7 +6615,7 @@ namespace TacSim.UI
                 if (kv.Value.bg != null)
                     kv.Value.bg.color = isCur ? new Color(0.48f, 0.36f, 0.14f) : new Color(0.14f, 0.22f, 0.32f);
                 if (kv.Value.btn != null)
-                    kv.Value.btn.interactable = !isCur;
+                    kv.Value.btn.interactable = !s.IsWreck && !isCur;
             }
 
             if (_rulesToggleBtnLabel != null)
@@ -7032,6 +7032,12 @@ namespace TacSim.UI
             if (index < 0 || index >= _mindProfilePool.Count || _mindProfilePool[index].Button == null || !_mindProfilePool[index].Root.activeSelf)
                 return false;
             return _mindProfilePool[index].Button.interactable;
+        }
+
+        public bool IsArenaPostureButtonInteractableForTests(string postureWord)
+        {
+            string key = (postureWord ?? string.Empty).Trim().ToLowerInvariant();
+            return _postureButtons.TryGetValue(key, out var entry) && entry.btn != null && entry.btn.interactable;
         }
 
         private void UpdateStandingRulesAndWeaponDeck(ArenaCockpitState s)

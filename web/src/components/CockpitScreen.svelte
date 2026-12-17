@@ -1209,8 +1209,20 @@
             <!-- 16b cut B.1 (`B-60`): only the glyphs moved. The labels and the
                  handlers were always true — fewer cells IS zooming in — but the
                  button that zooms in wore a minus sign. -->
-            <button type="button" class="zoom" aria-label="zoom in" onclick={() => zoom(-1)}>+</button>
-            <button type="button" class="zoom" aria-label="zoom out" onclick={() => zoom(1)}>−</button>
+            <button
+              type="button"
+              class="zoom"
+              aria-label="zoom in"
+              disabled={COCKPIT_ZOOM_CELLS.indexOf(cells) <= 0}
+              onclick={() => zoom(-1)}>+</button
+            >
+            <button
+              type="button"
+              class="zoom"
+              aria-label="zoom out"
+              disabled={COCKPIT_ZOOM_CELLS.indexOf(cells) >= COCKPIT_ZOOM_CELLS.length - 1}
+              onclick={() => zoom(1)}>−</button
+            >
           </header>
           {#if win === null}
             <p class="muted">{WAITING_FOR_THE_MAP}</p>

@@ -2782,5 +2782,27 @@ describe("interactive cockpit controls", () => {
     expect(copyDebriefBtn.getAttribute("aria-pressed")).toBe("true");
     expect(copyDebriefBtn.classList.contains("active")).toBe(true);
   });
+
+  it("Wave FN: disables ground tactical map zoom buttons at min and max zoom bounds", async () => {
+    await seated();
+    const zin = zoomButton("zoom in") as HTMLButtonElement;
+    const zout = zoomButton("zoom out") as HTMLButtonElement;
+    expect(zin.disabled).toBe(false);
+    expect(zout.disabled).toBe(false);
+    // Step all the way in to min cells
+    for (let i = 0; i < 6 && !zin.disabled; i++) {
+      await fireEvent.click(zin);
+      await tick();
+    }
+    expect(zin.disabled).toBe(true);
+    expect(zout.disabled).toBe(false);
+    // Step all the way out to max cells
+    for (let i = 0; i < 8 && !zout.disabled; i++) {
+      await fireEvent.click(zout);
+      await tick();
+    }
+    expect(zout.disabled).toBe(true);
+    expect(zin.disabled).toBe(false);
+  });
 });
 

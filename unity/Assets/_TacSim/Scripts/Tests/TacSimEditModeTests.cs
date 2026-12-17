@@ -31593,6 +31593,37 @@ namespace TacSim.Tests
                 Assert.AreEqual("INC (1)", hud.Overlays.GetArenaCombatFeedFilterLabelForTests(2));
                 Assert.AreEqual("WARN", hud.Overlays.GetArenaCombatFeedFilterLabelForTests(3));
                 arena.ResetSessionState();
+
+                // Wave FN: Minimap/Radar zoom boundary disable guards & Ground Mind Profile / Posture wreck guards
+                hud.Minimap.ResetSessionState();
+                Assert.IsTrue(hud.Minimap.IsZoomInInteractable);
+                Assert.IsTrue(hud.Minimap.IsZoomOutInteractable);
+                hud.Minimap.AdjustZoom(-2.0f);
+                Assert.IsFalse(hud.Minimap.IsZoomOutInteractable, "Minimap zoom-out must disable at min zoom");
+                Assert.IsTrue(hud.Minimap.IsZoomInInteractable);
+                hud.Minimap.AdjustZoom(+5.0f);
+                Assert.IsFalse(hud.Minimap.IsZoomInInteractable, "Minimap zoom-in must disable at max zoom");
+                Assert.IsTrue(hud.Minimap.IsZoomOutInteractable);
+                hud.Minimap.ResetSessionState();
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 84, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""posture"": ""return"",
+                    ""mind"": { ""name"": ""Aegis"", ""class"": ""II"", ""active"": 0, ""profiles"": [""Assault"", ""Defend""] }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsMindProfileButtonInteractableForTests(1));
+                Assert.IsTrue(hud.Overlays.IsArenaPostureButtonInteractableForTests("guard"));
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 84, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""posture"": ""return"",
+                    ""mind"": { ""name"": ""Aegis"", ""class"": ""II"", ""active"": 0, ""profiles"": [""Assault"", ""Defend""] }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsMindProfileButtonInteractableForTests(1), "Mind profile switch must disable when wrecked");
+                Assert.IsFalse(hud.Overlays.IsArenaPostureButtonInteractableForTests("guard"), "Hull posture switch must disable when wrecked");
+                arena.ResetSessionState();
             }
             finally
             {
