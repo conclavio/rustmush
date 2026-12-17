@@ -1342,6 +1342,13 @@
   const spacePdcInventory = $derived(
     summarizePointDefenseInventory(app.tacsim.spaceFire.mounts),
   );
+  const activeSpaceThrustPreset = $derived.by(() => {
+    const tp = app.tacsim.spaceFire.thrustPermille;
+    for (const preset of [0, 250, 500, 750, 1000] as const) {
+      if (Math.abs(tp - preset) <= 50) return preset;
+    }
+    return null;
+  });
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2378,11 +2385,15 @@
                 </div>
               {/if}
               <div class="visor-btns">
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}>0%</button>
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 250")}>25%</button>
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 500")}>50%</button>
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 750")}>75%</button>
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 1000")}>100%</button>
+                {#each [0, 250, 500, 750, 1000] as tp (tp)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={activeSpaceThrustPreset === tp}
+                    aria-pressed={activeSpaceThrustPreset === tp}
+                    onclick={() => onCmd(`+helm/thrust ${tp}`)}>{tp / 10}%</button
+                  >
+                {/each}
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
                 {#if (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
                   <button

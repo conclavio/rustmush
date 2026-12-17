@@ -158,6 +158,10 @@ namespace TacSim.UI
         private RectTransform _spaceCriticalAlertRect;
         private Text _spaceCriticalAlertText;
         private Button _spaceCutThrustBtn;
+        private Text _spaceManeuverCutThrustLabel;
+        private Image _mobRevBg;
+        private Image _mobHalfBg;
+        private Image _mobMaxBg;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -308,6 +312,21 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
         }
+        public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
+        public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
+        public bool ClickSpaceEvadeUpForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 0, 5, 10));
+            return true;
+        }
+        public bool ClickSpaceEvadeDownForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 0, -5, 10));
+            return true;
+        }
+
         public bool ClickSpaceCutThrustForTests()
         {
             if (_space == null) return false;
@@ -2150,11 +2169,12 @@ namespace TacSim.UI
             var mvHlg = maneuverRow.AddComponent<HorizontalLayoutGroup>();
             mvHlg.spacing = 3f; mvHlg.childControlWidth = true; mvHlg.childControlHeight = true; mvHlg.childForceExpandWidth = true;
 
-            void AddSpaceManeuverBtn(string label, Color col, Action onClick)
+            Button AddSpaceManeuverBtn(string label, Color col, Action onClick)
             {
                 var b = CreateBtn(maneuverRow.transform, label, col, onClick);
                 var lbl = b.GetComponentInChildren<Text>();
                 if (lbl != null) lbl.fontSize = 8;
+                return b;
             }
 
             AddSpaceManeuverBtn("ROLL -90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90)));
@@ -2173,8 +2193,10 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
             });
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
-            AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests());
+            _spaceManeuverCutThrustLabel = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests()).GetComponentInChildren<Text>();
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests());
+            AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests());
             AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
             AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests());
             AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests());
@@ -2671,6 +2693,12 @@ namespace TacSim.UI
                     _spaceBandDiagramText.text = "<color=#667B90>F L R A T</color>  NO LOCK";
                 }
             }
+            if (_spaceManeuverCutThrustLabel != null)
+            {
+                int pct = Mathf.RoundToInt(Mathf.Clamp(_space.ThrottlePermille, 0f, 1000f) / 10f);
+                _spaceManeuverCutThrustLabel.text = pct >= 5 ? $"CUT {pct}%" : "CUT 0%";
+            }
+
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotLabel != null)
             {
@@ -4797,24 +4825,24 @@ namespace TacSim.UI
                 return b;
             }
 
-            AddMobBtn("REV", new Color(0.32f, 0.22f, 0.18f), () =>
+            _mobRevBg = AddMobBtn("REV", new Color(0.32f, 0.22f, 0.18f), () =>
             {
                 if (_arena?.State == null) return;
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out int revKph, out _, out _);
                 _arena.SetPresetSpeedKph(revKph);
-            });
-            AddMobBtn("50% SPD", new Color(0.16f, 0.30f, 0.42f), () =>
+            }).GetComponent<Image>();
+            _mobHalfBg = AddMobBtn("50% SPD", new Color(0.16f, 0.30f, 0.42f), () =>
             {
                 if (_arena?.State == null) return;
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out int halfKph, out _);
                 _arena.SetPresetSpeedKph(halfKph);
-            });
-            AddMobBtn("MAX SPD", new Color(0.16f, 0.42f, 0.36f), () =>
+            }).GetComponent<Image>();
+            _mobMaxBg = AddMobBtn("MAX SPD", new Color(0.16f, 0.42f, 0.36f), () =>
             {
                 if (_arena?.State == null) return;
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out _, out int maxKph);
                 _arena.SetPresetSpeedKph(maxKph);
-            });
+            }).GetComponent<Image>();
             AddMobBtn("HDG N", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(0));
             AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90));
             AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180));
@@ -5274,6 +5302,15 @@ namespace TacSim.UI
 
             if (_emconBtnLabel != null)
                 _emconBtnLabel.text = s.EmconSilent ? "EMCON: OFF" : "EMCON: ON";
+
+            TacSimGroundCombatTactics.ComputeSpeedPresets(s.MaxSpeedKph, s.ReverseSpeedKph, out int revP, out int halfP, out int maxP);
+            bool revActive = !s.Immobile && !s.IsWreck && Mathf.Abs(s.SpeedKph - revP) <= 2f;
+            bool halfActive = !s.Immobile && !s.IsWreck && !revActive && Mathf.Abs(s.SpeedKph - halfP) <= 2f;
+            bool maxActive = !s.Immobile && !s.IsWreck && !revActive && !halfActive && Mathf.Abs(s.SpeedKph - maxP) <= 2f;
+            ActiveArenaSpeedPresetSnapshot = revActive ? "REV" : (halfActive ? "HALF" : (maxActive ? "MAX" : string.Empty));
+            if (_mobRevBg != null) _mobRevBg.color = revActive ? new Color(0.62f, 0.38f, 0.20f) : new Color(0.32f, 0.22f, 0.18f);
+            if (_mobHalfBg != null) _mobHalfBg.color = halfActive ? new Color(0.18f, 0.50f, 0.68f) : new Color(0.16f, 0.30f, 0.42f);
+            if (_mobMaxBg != null) _mobMaxBg.color = maxActive ? new Color(0.18f, 0.64f, 0.48f) : new Color(0.16f, 0.42f, 0.36f);
 
             // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;

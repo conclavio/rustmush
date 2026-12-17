@@ -30483,6 +30483,42 @@ namespace TacSim.Tests
                     hud.Overlays.OnArenaCockpitVerbRequested -= eiHandler;
                 }
                 arena.ResetSessionState();
+
+                // Wave EJ: Space live CUT XX% throttle label + 3D vertical EVADE UP/DN burns & Ground Mobility Bar active speed preset highlight
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""thrust_permille"": 750,
+                    ""fire"": { ""lock_id"": ""raider_ej"", ""lock"": { ""id"": ""raider_ej"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("CUT 75%", hud.Overlays.SpaceCutThrustButtonLabelSnapshot);
+                var ejCmds = new System.Collections.Generic.List<string>();
+                System.Action<string> ejHandler = c => ejCmds.Add(c);
+                hud.Overlays.OnCommandRequested += ejHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
+                    Assert.IsTrue(hud.Overlays.ClickSpaceEvadeDownForTests());
+                    CollectionAssert.Contains(ejCmds, "+helm/burn 0,0,5 10");
+                    CollectionAssert.Contains(ejCmds, "+helm/burn 0,0,-5 10");
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= ejHandler;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""speed_kph"": 27, ""max_speed_kph"": 54, ""reverse_kph"": 20
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("HALF", hud.Overlays.ActiveArenaSpeedPresetSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""speed_kph"": 54, ""max_speed_kph"": 54, ""reverse_kph"": 20
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("MAX", hud.Overlays.ActiveArenaSpeedPresetSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {
