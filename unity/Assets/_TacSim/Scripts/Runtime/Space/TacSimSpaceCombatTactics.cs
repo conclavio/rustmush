@@ -21,6 +21,15 @@ namespace TacSim.Space
         public bool ShouldAlertTorpedoes;
     }
 
+    public struct SpaceCombatEventItem
+    {
+        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "lock" | "warning" | "helm"
+        public string ToneHex;  // Unity rich text hex color
+        public string Tag;      // Short badge text
+        public string Summary;  // Concise engagement line
+        public string TargetId; // Optional target id extracted from backticks
+    }
+
     /// <summary>
     /// Pure naval fire-control, salvo command formatting, per-laser mode toggling,
     /// 5-band strike aspect descriptions, and torpedo threat assessment mirroring
@@ -166,6 +175,129 @@ namespace TacSim.Space
                 DefenseLaserCount = defLasers,
                 ShouldAlertTorpedoes = torps > 0
             };
+        }
+
+        private static string ExtractBacktickToken(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            int first = text.IndexOf('`');
+            if (first < 0) return string.Empty;
+            int second = text.IndexOf('`', first + 1);
+            if (second <= first + 1) return string.Empty;
+            return text.Substring(first + 1, second - first - 1).Trim();
+        }
+
+        private static string Truncate(string text, int maxLen)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length <= maxLen) return text ?? string.Empty;
+            return text.Substring(0, maxLen - 1).TrimEnd() + "…";
+        }
+
+        public static bool TryParseSpaceCombatEvent(string plainLine, out SpaceCombatEventItem ev)
+        {
+            ev = default;
+            if (string.IsNullOrWhiteSpace(plainLine)) return false;
+            string line = plainLine.Trim();
+            string low = line.ToLowerInvariant();
+            string target = ExtractBacktickToken(line);
+
+            if (low.Contains("laser battery fired"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "beam",
+                    ToneHex = "#FF6677",
+                    Tag = "BEAM",
+                    Summary = !string.IsNullOrEmpty(target) ? $"Laser fired on {target}" : Truncate(line, 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("railgun salvo fired"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "railgun",
+                    ToneHex = "#66DDFF",
+                    Tag = "RAIL",
+                    Summary = !string.IsNullOrEmpty(target) ? $"Railgun fired at {target}" : Truncate(line, 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("launched torpedo salvo") || low.Contains("torpedo launched"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "torpedo",
+                    ToneHex = "#FF9944",
+                    Tag = "TORP",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("pdc auto-intercept") || low.Contains("intercepted torpedo") || low.Contains("point defense") || low.Contains("point-defense"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "pdc",
+                    ToneHex = "#55EEFF",
+                    Tag = "PDC",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("no torpedo left") || low.Contains("no round left"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "warning",
+                    ToneHex = "#FFCC55",
+                    Tag = "HOLD",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("target lock acquired") || low.Contains("target lock cleared"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "lock",
+                    ToneHex = "#FFEE66",
+                    Tag = "LOCK",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("disabled derelict") || low.Contains("hull disabled") || low.Contains("torpedo impact") || low.Contains("slug impact"))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "impact",
+                    ToneHex = "#FF5544",
+                    Tag = "HIT",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = target
+                };
+                return true;
+            }
+            if (low.StartsWith("emcon posture set:", StringComparison.Ordinal) || low.StartsWith("helm guidance mode set:", StringComparison.Ordinal))
+            {
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "helm",
+                    ToneHex = "#88CCEE",
+                    Tag = "HELM",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = string.Empty
+                };
+                return true;
+            }
+            return false;
         }
     }
 }

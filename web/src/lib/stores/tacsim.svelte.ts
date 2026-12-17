@@ -87,6 +87,8 @@ import {
 import {
   decodeSpaceFireFeed,
   emptySpaceFireSnapshot,
+  parseSpaceCombatEvent,
+  type SpaceCombatEvent,
   type SpaceFireSnapshot,
 } from "../tacsim/space-fire";
 import {
@@ -308,6 +310,10 @@ export class TacsimPortStore {
   tradeDeltas = $state<TradeStateDelta[]>([]);
   /** Authoritative Doc 49 (`CC.9`) `space.cockpit` mounts, magazines & 5-band lock snapshot. */
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
+  /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
+  spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
+  lastSpaceCombatPulse = $state<{ seq: number; kind: "beam" | "railgun" | "torpedo" | "pdc" } | null>(null);
+  #spaceCombatSeq = 0;
 
   /** Active speech bubbles & composing flags keyed by actor id or lowercase name. */
   actorSpeech = $state<Record<string, { text: string; expiresAt: number }>>({});
@@ -510,6 +516,9 @@ export class TacsimPortStore {
     this.physicalLocationKey = null;
     this.trade = emptyPortTradeSnapshot();
     this.spaceFire = emptySpaceFireSnapshot();
+    this.spaceCombatEvents = [];
+    this.lastSpaceCombatPulse = null;
+    this.#spaceCombatSeq = 0;
     this.actorSpeech = {};
     this.actorComposing = {};
     this.focusedPrompt = null;
@@ -829,6 +838,18 @@ export class TacsimPortStore {
     } else if (/(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)/i.test(trimmed) && this.trade.voyage !== null) {
       this.trade = { ...this.trade, hullDocked: true, voyage: null };
       this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
+    }
+    const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
+    if (spaceEv !== null) {
+      this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-6);
+      if (
+        spaceEv.kind === "beam" ||
+        spaceEv.kind === "railgun" ||
+        spaceEv.kind === "torpedo" ||
+        spaceEv.kind === "pdc"
+      ) {
+        this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind };
+      }
     }
     if (this.activeModal !== null && trimmed.length > 0) {
       this.#pushModalLine(trimmed);

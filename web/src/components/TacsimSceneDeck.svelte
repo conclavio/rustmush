@@ -1222,6 +1222,15 @@
   const spaceStrikeBands = $derived(
     evaluateSpaceBandDiagram(app.tacsim.spaceFire.lock?.facet ?? null),
   );
+  const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
+  let lastTriggeredSpacePulseSeq = 0;
+
+  $effect(() => {
+    const pulse = app.tacsim.lastSpaceCombatPulse;
+    if (!pulse || pulse.seq === lastTriggeredSpacePulseSeq) return;
+    lastTriggeredSpacePulseSeq = pulse.seq;
+    stage?.triggerOrbitalWeaponPulse(pulse.kind);
+  });
 
   function submitSpaceHail(): void {
     const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
@@ -1918,6 +1927,17 @@
                       >
                     {/if}
                   </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if recentSpaceCombatEvents.length > 0}
+              <div class="space-combat-feed" aria-label="naval combat engagement feed">
+                <span class="bridge-lbl">Engagement</span>
+                {#each recentSpaceCombatEvents as ev (ev.seq)}
+                  <span class="space-ev-pill" data-tone={ev.tone}
+                    ><strong>{ev.tag}</strong> {ev.summary}</span
+                  >
                 {/each}
               </div>
             {/if}
@@ -2962,6 +2982,43 @@
   .mount-mode-btn:hover {
     border-color: #60a5fa;
     color: #ffffff;
+  }
+
+  .space-combat-feed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.28rem 0.45rem;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+  }
+
+  .space-ev-pill {
+    padding: 0.08rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid #264260;
+    background: #0a1726;
+    color: #cde6fa;
+  }
+
+  .space-ev-pill[data-tone="fire"] {
+    border-color: #ef4444;
+    color: #fecaca;
+  }
+
+  .space-ev-pill[data-tone="hit"] {
+    border-color: #f59e0b;
+    color: #fde68a;
+  }
+
+  .space-ev-pill[data-tone="defense"] {
+    border-color: #38bdf8;
+    color: #bae6fd;
+  }
+
+  .space-ev-pill[data-tone="warn"] {
+    border-color: #d97706;
+    color: #fcd34d;
   }
 
   .mount-chip.down .m-state {
