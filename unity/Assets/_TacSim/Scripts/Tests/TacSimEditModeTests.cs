@@ -30140,6 +30140,31 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("ACK ORDER [Y/N]", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave EB: Space center reticle surfaces locked target burn G-load & Ground Optics surfaces sealed Mind profile / ROM fallback
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""mind"": { ""name"": ""Aegis"", ""class"": ""II"", ""active"": 0, ""profiles"": [""assault"", ""defend""], ""off"": false }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("MIND: ASSAULT", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""mind"": { ""name"": ""Aegis"", ""class"": ""0"", ""active"": 0, ""profiles"": [""assault""], ""off"": true }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("MIND: ROM", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                arena.ResetSessionState();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 0, ""y_km"": 20, ""z_km"": 4, ""ax_mps2"": 11.77, ""ay_mps2"": 0, ""az_mps2"": 0 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("1.2G", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
             }
             finally
             {

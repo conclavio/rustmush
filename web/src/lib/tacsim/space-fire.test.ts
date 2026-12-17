@@ -1457,5 +1457,10 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(eaSnap, { bearingDeg: 14, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }, null, null, -4.5),
     ).toEqual({ tone: "caution", label: "Slew 14° · 14.0 km · ▼4.5k" });
+
+    // Wave EB: Space center reticle surfaces locked target active burn badge
+    expect(
+      evaluateSpaceCenterReticle(eaSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }, null, 120, 8, "Burn 1.0G"),
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s · ▲8.0k · Burn 1.0G" });
   });
 });
