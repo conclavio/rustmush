@@ -1311,6 +1311,18 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("incoming hull impact").textContent).toBe("Breach: Turret Lost!");
     expect(document.querySelector(".damage-pane")?.getAttribute("data-impact")).toBe("breach");
+
+    // Wave CC: Live visible force-balance momentum pill (`Outnumbered 1v2`)
+    const ccBase = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...ccBase,
+      contacts: [
+        { ...ccBase.contacts[0], designator: "B1", friendly: false, relation: "hostile", reads_dead: false },
+        { ...ccBase.contacts[0], designator: "B2", friendly: false, relation: "hostile", reads_dead: false },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("ground force balance").textContent).toBe("Outnumbered 1v2");
   });
 });
 

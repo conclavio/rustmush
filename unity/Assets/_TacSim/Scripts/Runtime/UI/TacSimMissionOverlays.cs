@@ -4727,13 +4727,15 @@ namespace TacSim.UI
             string modeTag = !string.IsNullOrEmpty(s.Mode) ? $"   <color=#AABBCC>[{MushProtocol.EscapeUnityRichText(s.Mode.ToUpperInvariant())}]</color>" : string.Empty;
             string mindBadge = TacSimGroundCombatTactics.FormatMindStatusBadgeRich(s.Mind);
             string mindTag = !string.IsNullOrEmpty(mindBadge) ? $"   {mindBadge}" : string.Empty;
+            string balanceBadge = TacSimGroundCombatTactics.FormatGroundForceBalanceRich(s.Contacts, s.IsWreck);
+            string balanceTag = !string.IsNullOrEmpty(balanceBadge) ? $"   {balanceBadge}" : string.Empty;
             string motorBadge = TacSimGroundCombatTactics.FormatGroundMotorStatusRich(s.MotorGoal, s.MotorOutcome, s.Posture);
             string motorTag = !string.IsNullOrEmpty(motorBadge) ? $"   {motorBadge}" : string.Empty;
             string impactBadge = TacSimGroundCombatTactics.FormatIncomingHullImpactRich(s.RecentNotices);
             string impactTag = !string.IsNullOrEmpty(impactBadge) ? $"   {impactBadge}" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
-                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}{modeTag}{mindTag}\n" +
+                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}{modeTag}{mindTag}{balanceTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>{motorTag}\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{impactTag}{wpnPart}{sectionsLine}";

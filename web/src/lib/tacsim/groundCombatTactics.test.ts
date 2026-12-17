@@ -11,6 +11,7 @@ import {
   evaluateCrippledFinishOpportunity,
   evaluateExposedRearOpportunity,
   evaluateGroundCombatAlerts,
+  evaluateGroundForceBalance,
   evaluateGroundMindStatus,
   evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
@@ -42,7 +43,7 @@ import {
   summarizeSensorForces,
   summarizeStandingOrder,
 } from "./groundCombatTactics";
-import type { ArenaMap, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
+import type { ArenaMap, CockpitContact, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
 
 function makeWeapon(overrides: Partial<CockpitWeapon> = {}): CockpitWeapon {
   return {
@@ -939,5 +940,48 @@ describe("groundCombatTactics", () => {
       label: "Drive Disabled!",
     });
     expect(extractIncomingHullImpact([mkNotice("hit")])).toBeNull();
+
+    // Wave CC: Live visible Ground Combat force balance (advantage / outnumbered / even)
+    const mkContact = (
+      designator: string,
+      friendly: boolean,
+      relation: "hostile" | "friend",
+      dead = false,
+    ): CockpitContact => ({
+      designator,
+      alias: null,
+      class: "line_tank",
+      party: friendly ? "R" : "B",
+      relation,
+      cell: [10, 10] as [number, number],
+      range_m: 150,
+      bearing_deg: 0,
+      relative_deg: 0,
+      band: "medium",
+      aspect: "front",
+      friendly,
+      moving: false,
+      reads_dead: dead,
+      age_ms: 0,
+      age_s: 0,
+      condition: null,
+      odds: [],
+      fatal: [],
+    });
+    expect(
+      evaluateGroundForceBalance(
+        [mkContact("B1", false, "hostile"), mkContact("B2", false, "hostile")],
+        false,
+      ),
+    ).toEqual({ ownSide: 1, hostileSide: 2, tone: "danger", label: "Outnumbered 1v2" });
+    expect(
+      evaluateGroundForceBalance(
+        [mkContact("R2", true, "friend"), mkContact("B1", false, "hostile")],
+        false,
+      ),
+    ).toEqual({ ownSide: 2, hostileSide: 1, tone: "advantage", label: "Odds 2v1 (Adv)" });
+    expect(
+      evaluateGroundForceBalance([mkContact("B1", false, "hostile")], false),
+    ).toEqual({ ownSide: 1, hostileSide: 1, tone: "even", label: "Odds 1v1" });
   });
 });

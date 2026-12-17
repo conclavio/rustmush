@@ -74,6 +74,7 @@
     evaluateCrippledFinishOpportunity,
     evaluateExposedRearOpportunity,
     evaluateGroundCombatAlerts,
+    evaluateGroundForceBalance,
     evaluateGroundMindStatus,
     evaluateGroundMotorStatus,
     evaluateGroundScopeStatus,
@@ -231,6 +232,9 @@
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
   );
   const sensorForceTally = $derived(frame ? summarizeSensorForces(frame.contacts) : null);
+  const groundForceBalance = $derived(
+    frame ? evaluateGroundForceBalance(frame.contacts, frame.wreck) : null,
+  );
   const groundScopeStatus = $derived(
     frame ? evaluateGroundScopeStatus(frame.scope, frame.ecm) : null,
   );
@@ -1358,6 +1362,13 @@
       {/if}
       {#if sensorForceTally}
         <span class="sensor-tally-pill" aria-label="sensor force tally">{sensorForceTally.summary}</span>
+      {/if}
+      {#if groundForceBalance}
+        <span
+          class="force-balance-pill"
+          data-tone={groundForceBalance.tone}
+          aria-label="ground force balance">{groundForceBalance.label}</span
+        >
       {/if}
       {#if groundScopeStatus}
         <span
@@ -2810,6 +2821,28 @@
     color: #bae6fd;
     font-size: 0.7rem;
     font-weight: 600;
+  }
+
+  .force-balance-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.5);
+    background: rgba(30, 41, 59, 0.48);
+    color: #e2e8f0;
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  .force-balance-pill[data-tone="advantage"] {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(6, 78, 59, 0.42);
+    color: #6ee7b7;
+  }
+
+  .force-balance-pill[data-tone="danger"] {
+    border-color: rgba(248, 113, 113, 0.75);
+    background: rgba(153, 27, 27, 0.44);
+    color: #fecaca;
   }
 
   .damage-summary {
