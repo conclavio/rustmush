@@ -1558,20 +1558,26 @@ export interface SpaceCombatReadiness {
   defenseLasers: number;
   torpedoRounds: number;
   spinalRounds: number;
+  nextReadyMs?: number;
   summary: string;
 }
 
-/** Summarizes ready offensive mounts, defense lasers, and remaining torpedo/spinal ordnance. */
+/** Summarizes ready offensive mounts, defense lasers, shortest reload countdown when all offensive mounts are cycling, and remaining torpedo/spinal ordnance. */
 export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]): SpaceCombatReadiness {
   let readyOffense = 0;
   let defenseLasers = 0;
   let torpedoRounds = 0;
   let spinalRounds = 0;
+  let minCycleMs: number | null = null;
   for (const m of mounts) {
     if (m.family === "laser" && m.mode === "defense") {
       defenseLasers += 1;
     } else if (m.state === "ready") {
       readyOffense += 1;
+    } else if (m.state === "cycling" && m.readyInMs > 0) {
+      if (minCycleMs === null || m.readyInMs < minCycleMs) {
+        minCycleMs = m.readyInMs;
+      }
     }
     if (m.family === "tubes" && m.rounds !== null && m.rounds > 0) {
       torpedoRounds += m.rounds;
@@ -1581,6 +1587,9 @@ export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]):
   }
   const parts: string[] =
     mounts.length > 0 ? [`${readyOffense}/${mounts.length} ready`] : ["Unarmed"];
+  if (readyOffense === 0 && minCycleMs !== null) {
+    parts.push(`next ${(minCycleMs / 1000).toFixed(1)}s`);
+  }
   if (defenseLasers > 0) parts.push(`${defenseLasers} def`);
   if (torpedoRounds > 0) parts.push(`${torpedoRounds} torps`);
   if (spinalRounds > 0) parts.push(`${spinalRounds} slugs`);
@@ -1590,6 +1599,7 @@ export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]):
     defenseLasers,
     torpedoRounds,
     spinalRounds,
+    ...(readyOffense === 0 && minCycleMs !== null ? { nextReadyMs: minCycleMs } : {}),
     summary: parts.join(" · "),
   };
 }

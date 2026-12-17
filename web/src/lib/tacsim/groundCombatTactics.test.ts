@@ -889,5 +889,21 @@ describe("groundCombatTactics", () => {
     // Wave BX: Evade Break escape macro turns opposite bearing + kicks full forward throttle
     expect(buildGroundEvadeBreakCommands(45, 72)).toEqual(["HEADING 225 QUIET", "SPEED 72 QUIET"]);
     expect(buildGroundEvadeBreakCommands(200, null)).toEqual(["HEADING 20 QUIET", "SPEED 60 QUIET"]);
+
+    // Wave BZ: Shortest reload countdown when all ground weapons are cycling
+    const allCycling = summarizeGroundWeaponsReadiness([
+      makeWeapon({ id: "cannon", ready: false, ready_in_ms: 3400, rounds: 10, rounds_max: 20 }),
+      makeWeapon({ id: "coax", ready: false, ready_in_ms: 1800, rounds: 8, rounds_max: 20 }),
+    ]);
+    expect(allCycling).toEqual({
+      total: 2,
+      ready: 0,
+      cooling: 2,
+      dry: 0,
+      totalRounds: 18,
+      lowAmmo: false,
+      nextReadyMs: 1800,
+      summary: "0/2 ready · 2 cycling · next 1.8s · 18 rds",
+    });
   });
 });

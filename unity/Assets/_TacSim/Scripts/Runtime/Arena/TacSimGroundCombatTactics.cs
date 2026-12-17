@@ -494,6 +494,7 @@ namespace TacSim.Arena
             public int Ready;
             public int Cycling;
             public int Dry;
+            public int NextReadyMs;
             public bool HasAmmoTracked;
             public int TotalRounds;
             public bool LowAmmo;
@@ -507,6 +508,7 @@ namespace TacSim.Arena
                 return res;
 
             res.Total = weapons.Count;
+            int minCycleMs = int.MaxValue;
             for (int i = 0; i < weapons.Count; i++)
             {
                 var w = weapons[i];
@@ -524,11 +526,18 @@ namespace TacSim.Arena
                 if (w.Ready && (!isAmmo || w.Rounds > 0))
                     res.Ready++;
                 else if (w.ReadyInMs > 0)
+                {
                     res.Cycling++;
+                    if ((!isAmmo || w.Rounds > 0) && w.ReadyInMs < minCycleMs)
+                        minCycleMs = w.ReadyInMs;
+                }
             }
+            if (res.Ready == 0 && minCycleMs < int.MaxValue)
+                res.NextReadyMs = minCycleMs;
 
-            var parts = new List<string>(4) { $"{res.Ready}/{res.Total} RDY" };
+            var parts = new List<string>(5) { $"{res.Ready}/{res.Total} RDY" };
             if (res.Cycling > 0) parts.Add($"{res.Cycling} CYC");
+            if (res.NextReadyMs > 0) parts.Add($"NEXT {res.NextReadyMs / 1000f:0.0}s");
             if (res.Dry > 0) parts.Add($"{res.Dry} DRY");
             if (res.HasAmmoTracked) parts.Add($"{res.TotalRounds} RDS");
             res.Summary = string.Join(" · ", parts);

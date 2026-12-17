@@ -161,6 +161,9 @@ namespace TacSim.UI
         private Button _spaceAimNoseBtn;
         private Button _spaceAlphaStrikeBtn;
         private Text _spaceAlphaStrikeLabel;
+        private Button _spaceAdvisoryBtn;
+        private Text _spaceAdvisoryLabel;
+        private string _boundSpaceAdvisoryCmd = string.Empty;
         private Text _spaceCombatLogText;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
         private int _spaceTorpedoSalvoCount = 1;
@@ -190,6 +193,15 @@ namespace TacSim.UI
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
         public string SpaceCriticalAlertSnapshot => _spaceCriticalAlertText != null ? _spaceCriticalAlertText.text : string.Empty;
+        public string SpaceAdvisoryButtonLabelSnapshot => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceAdvisoryBtn != null && _spaceAdvisoryBtn.gameObject.activeSelf && _spaceAdvisoryLabel != null ? _spaceAdvisoryLabel.text : string.Empty;
+        public bool ClickSpaceAdvisoryActionForTests()
+        {
+            if (_spaceFireCard == null || !_spaceFireCard.activeSelf || _spaceAdvisoryBtn == null || !_spaceAdvisoryBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundSpaceAdvisoryCmd))
+                return false;
+            OnCommandRequested?.Invoke(_boundSpaceAdvisoryCmd);
+            return true;
+        }
+        public string ArenaFireButtonLabelSnapshot => _fireBtnLabel != null ? _fireBtnLabel.text : string.Empty;
         public bool ClickAimNoseLockedForTests()
         {
             if (_spaceAimNoseBtn == null || !_spaceAimNoseBtn.interactable || _space == null) return false;
@@ -1856,6 +1868,15 @@ namespace TacSim.UI
             var clrLbl = _spaceClearLockBtn.GetComponentInChildren<Text>();
             if (clrLbl != null) clrLbl.fontSize = 9;
 
+            _spaceAdvisoryBtn = CreateBtn(lockBtnsArea.transform, string.Empty, new Color(0.46f, 0.30f, 0.10f), () =>
+            {
+                if (!string.IsNullOrEmpty(_boundSpaceAdvisoryCmd))
+                    OnCommandRequested?.Invoke(_boundSpaceAdvisoryCmd);
+            });
+            _spaceAdvisoryLabel = _spaceAdvisoryBtn.GetComponentInChildren<Text>();
+            if (_spaceAdvisoryLabel != null) _spaceAdvisoryLabel.fontSize = 8;
+            _spaceAdvisoryBtn.gameObject.SetActive(false);
+
             // Wave AC: 5-Band Armor Roll, Tactical Combat Micro-Burns & Post-Combat Salvage Tow Strip
             var maneuverRow = CreatePanel(_spaceFireCard.transform, "SpaceManeuverAndSalvageRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -134f), new Vector2(-8f, -108f), Color.clear);
             var mvHlg = maneuverRow.AddComponent<HorizontalLayoutGroup>();
@@ -2096,18 +2117,22 @@ namespace TacSim.UI
             _spaceFireCard.SetActive(show);
             if (!show) return;
 
-            if (_spaceLockSummaryText != null)
+            TacSimSpaceCombatTactics.SpaceEngagementSolutionResult activeSol = default;
+            TacSimSpaceCombatTactics.SpaceInterceptAdvisoryResult activeInterceptAdv = default;
+            if (_space.ActiveLock != null)
             {
-                if (_space.ActiveLock != null)
+                var lk = _space.ActiveLock;
+                bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
+                activeSol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId);
+                activeInterceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps);
+                if (_spaceLockSummaryText != null)
                 {
-                    var lk = _space.ActiveLock;
                     string rangeTxt = lk.RangeM >= 1000 ? $"{lk.RangeM / 1000f:0.0} km" : $"{lk.RangeM} m";
                     string lbl = string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label;
                     string safeLbl = MushProtocol.EscapeUnityRichText((lbl ?? string.Empty).ToUpperInvariant());
                     string safeShipId = MushProtocol.EscapeUnityRichText(lk.ShipId ?? string.Empty);
                     string safeFacet = MushProtocol.EscapeUnityRichText((lk.Facet ?? string.Empty).ToUpperInvariant());
                     string closeTag = string.Empty;
-                    bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
                     if (hasClose && closeMps != 0)
                     {
                         string eta = TacSimSpaceCombatTactics.FormatClosureEtaCompact(lk.RangeM, closeMps);
@@ -2120,14 +2145,15 @@ namespace TacSim.UI
                     string spinalTag = _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(_space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit)}"
                         : string.Empty;
-                    var sol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId);
-                    string solTag = sol.Valid && !string.IsNullOrEmpty(sol.RichBadge) ? $"  |  {sol.RichBadge}" : string.Empty;
-                    var interceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps);
-                    string advTag = interceptAdv.Valid && !string.IsNullOrEmpty(interceptAdv.RichBadge) ? $"  |  {interceptAdv.RichBadge}" : string.Empty;
+                    string solTag = activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
+                    string advTag = activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
                     _spaceLockSummaryText.text =
                         $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}{solTag}{advTag}";
                 }
-                else if (!string.IsNullOrEmpty(_space.LockedContactId))
+            }
+            else if (_spaceLockSummaryText != null)
+            {
+                if (!string.IsNullOrEmpty(_space.LockedContactId))
                 {
                     _spaceLockSummaryText.text = $"LOCK DESIGNATED: <b>{MushProtocol.EscapeUnityRichText(_space.LockedContactId)}</b> (awaiting sensor solution)";
                 }
@@ -2139,6 +2165,17 @@ namespace TacSim.UI
 
             var mounts = _space.FireMounts;
             var forceTally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
+            bool hasLockForEmcon = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
+            var activeEmconAdv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
+                _space.EmconPosture, forceTally.Hostiles, _space.IncomingTorpedoCount, hasLockForEmcon);
+            if (_spaceAdvisoryBtn != null)
+            {
+                var advAct = TacSimSpaceCombatTactics.ResolveSpaceTacticalAdvisoryAction(activeEmconAdv, activeSol, activeInterceptAdv);
+                _boundSpaceAdvisoryCmd = advAct.Valid ? advAct.Command : string.Empty;
+                _spaceAdvisoryBtn.gameObject.SetActive(advAct.Valid);
+                if (advAct.Valid && _spaceAdvisoryLabel != null)
+                    _spaceAdvisoryLabel.text = advAct.ButtonLabel;
+            }
             if (_spaceFireHeaderText != null)
             {
                 string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
@@ -2173,11 +2210,8 @@ namespace TacSim.UI
                         string vitalsWithBody = !string.IsNullOrEmpty(bodyRef)
                             ? $"{vitalsBase}  ·  <color=#A5D8FF>{bodyRef}</color>"
                             : vitalsBase;
-                        bool hasLockForEmcon = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
-                        var emconAdv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
-                            _space.EmconPosture, forceTally.Hostiles, _space.IncomingTorpedoCount, hasLockForEmcon);
-                        _spaceVitalsText.text = emconAdv.Valid && !string.IsNullOrEmpty(emconAdv.RichBadge)
-                            ? $"{vitalsWithBody}  ·  {emconAdv.RichBadge}"
+                        _spaceVitalsText.text = activeEmconAdv.Valid && !string.IsNullOrEmpty(activeEmconAdv.RichBadge)
+                            ? $"{vitalsWithBody}  ·  {activeEmconAdv.RichBadge}"
                             : vitalsWithBody;
                     }
                     float hullF = Mathf.Clamp01(_space.HullIntegrityPct / 100f);
@@ -4775,9 +4809,18 @@ namespace TacSim.UI
 
             if (_fireBtnLabel != null)
             {
-                string lockTxt = !string.IsNullOrEmpty(s.LockedDesignator)
-                    ? $"FIRE AT {s.LockedDesignator} ({s.LockHitPercent}% HIT) [SPACE]"
-                    : "FIRE MAIN WEAPON [SPACE]";
+                var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
+                string lockTxt;
+                if (wpnRdy.Total > 0 && wpnRdy.Ready == 0 && wpnRdy.NextReadyMs > 0)
+                {
+                    lockTxt = $"RELOADING {wpnRdy.NextReadyMs / 1000f:0.0}s [SPACE]";
+                }
+                else
+                {
+                    lockTxt = !string.IsNullOrEmpty(s.LockedDesignator)
+                        ? $"FIRE AT {s.LockedDesignator} ({s.LockHitPercent}% HIT) [SPACE]"
+                        : "FIRE MAIN WEAPON [SPACE]";
+                }
                 _fireBtnLabel.text = lockTxt;
             }
 

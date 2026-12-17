@@ -28677,6 +28677,7 @@ namespace TacSim.Tests
 
                 // Wave BR: Space EMCON posture advisory & Ground locked target relative arc + match mode badge
                 arena.ExitArena();
+                arena.ExitArena();
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""emcon"": ""ghost"", ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
                     ""fire"": { ""lock_id"": ""raider_run"", ""mounts"": [] }
@@ -28875,6 +28876,50 @@ namespace TacSim.Tests
                     new[] { new TacSim.Space.SpaceMountTelemetry { Id = "laser_1", Family = "laser", State = "past_reach", Mode = "offense" } },
                     hasLock: true, lockId: "raider_bx");
                 Assert.IsTrue(pastReachSol.NeedsCloseIntercept);
+
+                // Wave BZ: Shortest reload countdowns (Ground + Space) & Unity 1-click Space tactical advisory action button
+                string bzSpaceBadge = TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(new[]
+                {
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_1", Family = "laser", State = "cycling", ReadyInMs = 4200, Mode = "offense" },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "spinal_1", Family = "spinal", State = "cycling", ReadyInMs = 2400, Rounds = 10, RoundsMax = 20 }
+                });
+                StringAssert.Contains("NEXT 2.4s", bzSpaceBadge);
+
+                arena.ExitArena();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""emcon"": ""ghost"",
+                    ""fire"": {
+                        ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("EMCON COMBAT", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+                CollectionAssert.Contains(emittedSpaceCmds, "+helm/emcon combat");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("INTERCEPT", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+                CollectionAssert.Contains(emittedSpaceCmds, "+helm/guidance intercept");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 3400, ""rounds"": 10, ""rounds_max"": 20 },
+                        { ""id"": ""coax"", ""ready"": false, ""ready_in_ms"": 1800, ""rounds"": 8, ""rounds_max"": 20 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("NEXT 1.8s", hud.Overlays.ArenaOwnArmorSnapshot);
+                StringAssert.Contains("RELOADING 1.8s", hud.Overlays.ArenaFireButtonLabelSnapshot);
 
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);

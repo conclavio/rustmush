@@ -995,5 +995,13 @@ describe("space-fire combat tactics", () => {
       actionLabel: "Cut Thrust",
       actionCommand: "+helm/thrust 0",
     });
+
+    // Wave BZ: Shortest space mount reload countdown when 0 offensive mounts are ready
+    const spaceCycling = summarizeSpaceCombatReadiness([
+      { id: "laser_1", family: "laser", state: "cycling", readyInMs: 4200, mode: "offense", rounds: null, roundsMax: null, damage: null, flightMs: null },
+      { id: "spinal_1", family: "spinal", state: "cycling", readyInMs: 2400, mode: null, rounds: 10, roundsMax: 20, damage: null, flightMs: null },
+    ]);
+    expect(spaceCycling.nextReadyMs).toBe(2400);
+    expect(spaceCycling.summary).toBe("0/2 ready · next 2.4s · 10 slugs");
   });
 });
