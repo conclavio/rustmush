@@ -211,7 +211,10 @@ namespace TacSim.Space
             {
                 for (int i = 0; i < blips.Count; i++)
                 {
-                    if (blips[i].IsTorpedo) torpBlips++;
+                    if (blips[i].IsTorpedo)
+                    {
+                        if (!blips[i].IsFriendly) torpBlips++;
+                    }
                     else if (blips[i].IsHostile) hostiles++;
                 }
             }

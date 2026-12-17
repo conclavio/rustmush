@@ -2617,6 +2617,10 @@
             questIsTurnIn={Boolean(trackedQuest?.canFinishNow || trackedQuest?.readyToFinish)}
             questRecoverRig={questRecoverRigFirst}
             statusCue={minimapStatusCue}
+            orbitalHolotank={app.picture?.spaceHolotankData}
+            orbitalLockId={app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
+            orbitalYawDeg={app.tacsim.spaceFire.yawDeg}
+            orbitalRadarActive={showBridgeVisor}
             onCmd={handleAction}
           />
         {/if}

@@ -52,6 +52,8 @@ namespace TacSim.UI
         public bool LastSpaceMinimapPdcAlert { get; private set; }
         public bool LastSpaceMinimapHasLockLine { get; private set; }
         public int LastSpaceMinimapDerelictCount { get; private set; }
+        public int LastSpaceMinimapInboundTorpedoCount { get; private set; }
+        public int LastSpaceMinimapOutboundTorpedoCount { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1128,6 +1130,8 @@ namespace TacSim.UI
             LastSpaceMinimapPdcAlert = false;
             LastSpaceMinimapHasLockLine = false;
             LastSpaceMinimapDerelictCount = 0;
+            LastSpaceMinimapInboundTorpedoCount = 0;
+            LastSpaceMinimapOutboundTorpedoCount = 0;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
@@ -1171,9 +1175,14 @@ namespace TacSim.UI
 
                 if (b.IsDerelict)
                     LastSpaceMinimapDerelictCount++;
+                if (b.IsTorpedo)
+                {
+                    if (b.IsFriendly) LastSpaceMinimapOutboundTorpedoCount++;
+                    else LastSpaceMinimapInboundTorpedoCount++;
+                }
 
                 Color32 col = b.IsTorpedo
-                    ? new Color32(255, 140, 42, 255)
+                    ? (b.IsFriendly ? new Color32(56, 189, 248, 255) : new Color32(255, 96, 36, 255))
                     : (b.IsDerelict
                         ? new Color32(52, 211, 153, 255)
                         : (b.IsRock

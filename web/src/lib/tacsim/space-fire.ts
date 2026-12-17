@@ -2602,3 +2602,238 @@ export function evaluateSpaceEmconAdvisory(
   }
   return null;
 }
+
+export type OrbitalRadarBlipKind =
+  | "hostile"
+  | "friendly"
+  | "derelict"
+  | "rock"
+  | "neutral"
+  | "torpedo_in"
+  | "torpedo_out";
+
+export interface OrbitalRadarBlipPlot {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  kind: OrbitalRadarBlipKind;
+  locked: boolean;
+  command: string | null;
+}
+
+export interface OrbitalRadarPlot {
+  rangeKm: number;
+  pdcRangeKm: number;
+  pdcRadiusPx: number | null;
+  pdcAlert: boolean;
+  shipYawDeg: number;
+  lockedBlip: { x: number; y: number } | null;
+  blips: OrbitalRadarBlipPlot[];
+}
+
+/**
+ * Projects live `space.holotank` contacts, asteroids, PDC envelope, and inbound/outbound
+ * torpedoes into a 180x180 SVG orbital tactical radar plot centered on the player's hull.
+ */
+export function computeOrbitalRadarPlot(
+  holotankData: unknown,
+  lockId?: string | null,
+  shipYawDeg?: number | null,
+): OrbitalRadarPlot | null {
+  const root = asObj(holotankData);
+  if (!root || root["refused"] === true || root["closed"] === true) return null;
+  const contactsArr = Array.isArray(root["contacts"]) ? root["contacts"] : [];
+  const torpsArr = Array.isArray(root["torpedoes"]) ? root["torpedoes"] : [];
+  const clusterObj = asObj(root["cluster"]);
+  const rocksArr = Array.isArray(root["rocks"])
+    ? root["rocks"]
+    : clusterObj && Array.isArray(clusterObj["rocks"])
+      ? clusterObj["rocks"]
+      : [];
+  if (contactsArr.length === 0 && torpsArr.length === 0 && rocksArr.length === 0) return null;
+
+  const rangeKm = Math.max(
+    1,
+    typeof root["range_km"] === "number" && Number.isFinite(root["range_km"])
+      ? Math.round(root["range_km"])
+      : 250,
+  );
+  const pdcRangeKm =
+    typeof root["pdc_range_km"] === "number" && Number.isFinite(root["pdc_range_km"]) && root["pdc_range_km"] > 0.05
+      ? root["pdc_range_km"]
+      : 0;
+
+  let obsX = 0;
+  let obsY = 0;
+  let obsZ = 0;
+  for (const raw of contactsArr) {
+    const rec = asObj(raw);
+    if (rec?.["you"] === true) {
+      obsX = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
+      obsY = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
+      obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
+      break;
+    }
+  }
+
+  const lockNorm = (
+    lockId ??
+    (typeof root["lock"] === "string" ? root["lock"] : typeof root["locked_id"] === "string" ? root["locked_id"] : "")
+  )
+    .trim()
+    .toLowerCase();
+
+  const MAX_R = 78;
+  const project = (dxKm: number, dyKm: number): [number, number] => {
+    // Bubble +x = bearing 0° (up, -SVG y), +y = bearing 90° (right, +SVG x)
+    let nx = dyKm / rangeKm;
+    let ny = -dxKm / rangeKm;
+    const mag = Math.hypot(nx, ny);
+    if (mag > 0.96) {
+      nx = (nx / mag) * 0.96;
+      ny = (ny / mag) * 0.96;
+    }
+    return [Number((90 + nx * MAX_R).toFixed(1)), Number((90 + ny * MAX_R).toFixed(1))];
+  };
+
+  const blips: OrbitalRadarBlipPlot[] = [];
+  let lockedBlip: { x: number; y: number } | null = null;
+  let pdcAlert = false;
+  const seenIds = new Set<string>();
+
+  for (const raw of contactsArr) {
+    const rec = asObj(raw);
+    if (!rec || rec["you"] === true) continue;
+    const id =
+      typeof rec["id"] === "string"
+        ? rec["id"].trim()
+        : typeof rec["designator"] === "string"
+          ? rec["designator"].trim()
+          : "";
+    if (!id) continue;
+    const dx = (typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0) - obsX;
+    const dy = (typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0) - obsY;
+    const dz = (typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0) - obsZ;
+    const [x, y] = project(dx, dy);
+    const rawKind = typeof rec["kind"] === "string" ? rec["kind"].trim().toLowerCase() : "ship";
+    const rel = typeof rec["relation"] === "string" ? rec["relation"].trim().toLowerCase() : "neutral";
+    const label =
+      typeof rec["label"] === "string" && rec["label"].trim().length > 0
+        ? rec["label"].trim()
+        : typeof rec["name"] === "string" && rec["name"].trim().length > 0
+          ? rec["name"].trim()
+          : id;
+    const isTorp = rec["torpedo"] === true || rawKind === "torpedo" || rawKind === "missile";
+    const isFriendly = rel === "friend" || rel === "friendly" || rel === "ally" || rel === "own";
+    const isHostile = rel === "hostile" || rel === "enemy";
+    const isRock = rawKind === "rock" || rawKind === "asteroid";
+    const isDerelict = rawKind === "derelict";
+    const kind: OrbitalRadarBlipKind = isTorp
+      ? isFriendly
+        ? "torpedo_out"
+        : "torpedo_in"
+      : isDerelict
+        ? "derelict"
+        : isRock
+          ? "rock"
+          : isHostile
+            ? "hostile"
+            : isFriendly
+              ? "friendly"
+              : "neutral";
+    if (kind === "torpedo_in" && pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
+      pdcAlert = true;
+    }
+    const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
+    if (locked) lockedBlip = { x, y };
+    seenIds.add(id.toLowerCase());
+    blips.push({
+      id,
+      label,
+      x,
+      y,
+      kind,
+      locked,
+      command: isTorp ? null : isRock ? `+helm/approach ${id}` : `+tac/lock ${id}`,
+    });
+  }
+
+  for (const raw of rocksArr) {
+    const rk = asObj(raw);
+    if (!rk) continue;
+    const id =
+      typeof rk["id"] === "string"
+        ? rk["id"].trim()
+        : typeof rk["letter"] === "string"
+          ? rk["letter"].trim()
+          : "";
+    if (!id || seenIds.has(id.toLowerCase())) continue;
+    const dx = (typeof rk["x_km"] === "number" && Number.isFinite(rk["x_km"]) ? rk["x_km"] : 0) - obsX;
+    const dy = (typeof rk["y_km"] === "number" && Number.isFinite(rk["y_km"]) ? rk["y_km"] : 0) - obsY;
+    const [x, y] = project(dx, dy);
+    const label = typeof rk["label"] === "string" && rk["label"].trim().length > 0 ? rk["label"].trim() : `Rock ${id}`;
+    seenIds.add(id.toLowerCase());
+    blips.push({
+      id,
+      label,
+      x,
+      y,
+      kind: "rock",
+      locked: false,
+      command: `+helm/approach ${id}`,
+    });
+  }
+
+  for (let i = 0; i < torpsArr.length; i += 1) {
+    const tp = asObj(torpsArr[i]);
+    if (!tp) continue;
+    const tid = typeof tp["id"] === "string" || typeof tp["id"] === "number" ? String(tp["id"]) : String(i);
+    const tx = typeof tp["x_km"] === "number" && Number.isFinite(tp["x_km"]) ? tp["x_km"] : 0;
+    const ty = typeof tp["y_km"] === "number" && Number.isFinite(tp["y_km"]) ? tp["y_km"] : 0;
+    const tz = typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZ;
+    const hasTgt =
+      typeof tp["target_x_km"] === "number" &&
+      typeof tp["target_y_km"] === "number" &&
+      Number.isFinite(tp["target_x_km"]) &&
+      Number.isFinite(tp["target_y_km"]);
+    const ttz = typeof tp["target_z_km"] === "number" && Number.isFinite(tp["target_z_km"]) ? tp["target_z_km"] : obsZ;
+    const isOutbound =
+      hasTgt &&
+      Math.hypot((tp["target_x_km"] as number) - obsX, (tp["target_y_km"] as number) - obsY, ttz - obsZ) > 1.0;
+    const dx = tx - obsX;
+    const dy = ty - obsY;
+    const dz = tz - obsZ;
+    if (!isOutbound && pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
+      pdcAlert = true;
+    }
+    const [x, y] = project(dx, dy);
+    blips.push({
+      id: `torp.${tid}`,
+      label: `Torp ${tid}`,
+      x,
+      y,
+      kind: isOutbound ? "torpedo_out" : "torpedo_in",
+      locked: false,
+      command: null,
+    });
+  }
+
+  const pdcRadiusPx =
+    pdcRangeKm > 0
+      ? Number(Math.max(10, Math.min(MAX_R, (pdcRangeKm / rangeKm) * MAX_R)).toFixed(1))
+      : null;
+
+  return {
+    rangeKm,
+    pdcRangeKm,
+    pdcRadiusPx,
+    pdcAlert,
+    shipYawDeg:
+      typeof shipYawDeg === "number" && Number.isFinite(shipYawDeg)
+        ? ((Math.round(shipYawDeg) % 360) + 360) % 360
+        : 0,
+    lockedBlip,
+    blips,
+  };
+}

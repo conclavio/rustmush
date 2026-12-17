@@ -17,6 +17,7 @@ import {
   computeClosingSpeedMps,
   computeMountCooldownPct,
   computeMountMagazinePct,
+  computeOrbitalRadarPlot,
   computeProgradeAngleDeg,
   decodeSpaceFireFeed,
   evaluateDockingTelemetry,
@@ -1003,5 +1004,36 @@ describe("space-fire combat tactics", () => {
     ]);
     expect(spaceCycling.nextReadyMs).toBe(2400);
     expect(spaceCycling.summary).toBe("0/2 ready · next 2.4s · 10 slugs");
+
+    // Wave CB: Web Orbital Radar Minimap projection (PDC intrusion, derelict, lock sightline, inbound/outbound torpedoes)
+    const radarPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        pdc_range_km: 15,
+        lock: "raider_1",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, kind: "ship" },
+          { id: "raider_1", label: "Corsair", x_km: 50, y_km: 0, z_km: 0, kind: "ship", relation: "hostile", locked: true },
+          { id: "hulk_1", label: "Hulk", x_km: 0, y_km: 25, z_km: 0, kind: "derelict", relation: "neutral" },
+        ],
+        rocks: [{ id: "A", label: "Rock A", x_km: -20, y_km: 0, z_km: 0 }],
+        torpedoes: [
+          { id: 1, x_km: 8, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 5 },
+          { id: 2, x_km: 20, y_km: 0, z_km: 0, target_x_km: 50, target_y_km: 0, target_z_km: 0, tti_s: 12 },
+        ],
+      },
+      "raider_1",
+      45,
+    );
+    expect(radarPlot).not.toBeNull();
+    expect(radarPlot?.pdcAlert).toBe(true);
+    expect(radarPlot?.pdcRadiusPx).toBeGreaterThan(0);
+    expect(radarPlot?.lockedBlip).not.toBeNull();
+    expect(radarPlot?.shipYawDeg).toBe(45);
+    expect(radarPlot?.blips.find((b) => b.id === "raider_1")?.command).toBe("+tac/lock raider_1");
+    expect(radarPlot?.blips.find((b) => b.id === "hulk_1")?.kind).toBe("derelict");
+    expect(radarPlot?.blips.find((b) => b.id === "A")?.command).toBe("+helm/approach A");
+    expect(radarPlot?.blips.find((b) => b.id === "torp.1")?.kind).toBe("torpedo_in");
+    expect(radarPlot?.blips.find((b) => b.id === "torp.2")?.kind).toBe("torpedo_out");
   });
 });

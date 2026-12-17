@@ -28948,6 +28948,31 @@ namespace TacSim.Tests
                 });
                 StringAssert.Contains("BREACH: TURRET LOST!", caImpact);
 
+                // Wave CB: Unity Orbital Radar inbound vs outbound torpedo separation + hull card live incoming impact banner
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_cb"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_cb"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 50, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_in"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 },
+                        { ""id"": ""t_out"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 50, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 12 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapInboundTorpedoCount);
+                Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapOutboundTorpedoCount);
+                var cbThreat = TacSim.Space.TacSimSpaceCombatTactics.EvaluateThreatSummary(space.RadarBlips, space.IncomingTorpedoCount, space.FireMounts);
+                Assert.AreEqual(1, cbThreat.LiveTorpedoCount);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""notices"": [{ ""kind"": ""section_lost"", ""section"": ""turret"" }]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("BREACH: TURRET LOST!", hud.Overlays.ArenaOwnArmorSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }
