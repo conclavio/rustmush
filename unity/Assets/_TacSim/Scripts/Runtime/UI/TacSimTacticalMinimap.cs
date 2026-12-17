@@ -121,6 +121,10 @@ namespace TacSim.UI
         private OocArenaController _arena;
 
         private float _zoom = 1.0f;
+        private Button _zoomOutBtn;
+        private Button _zoomInBtn;
+        public bool IsZoomOutInteractable => _zoomOutBtn != null && _zoomOutBtn.interactable;
+        public bool IsZoomInInteractable => _zoomInBtn != null && _zoomInBtn.interactable;
         private int _lastStationFloor = int.MinValue;
         private float _nextRedrawAt;
         private bool _questObjectiveIsTurnIn;
@@ -229,10 +233,11 @@ namespace TacSim.UI
 
             CreateSmallButton(footer.transform, "▲", new Color(0.13f, 0.24f, 0.34f), () => StepInspectedFloor(+1), out _);
             CreateSmallButton(footer.transform, "▼", new Color(0.13f, 0.24f, 0.34f), () => StepInspectedFloor(-1), out _);
-            CreateSmallButton(footer.transform, "-", new Color(0.13f, 0.24f, 0.34f), () => AdjustZoom(-0.25f), out _);
-            CreateSmallButton(footer.transform, "+", new Color(0.13f, 0.24f, 0.34f), () => AdjustZoom(+0.25f), out _);
+            _zoomOutBtn = CreateSmallButton(footer.transform, "-", new Color(0.13f, 0.24f, 0.34f), () => AdjustZoom(-0.25f), out _);
+            _zoomInBtn = CreateSmallButton(footer.transform, "+", new Color(0.13f, 0.24f, 0.34f), () => AdjustZoom(+0.25f), out _);
             CreateSmallButton(footer.transform, "MAP", new Color(0.18f, 0.38f, 0.52f), () => OnOpenSolarChartRequested?.Invoke(), out _);
 
+            RefreshZoomButtonStates();
             ApplyDockPlacement();
         }
 
@@ -255,6 +260,7 @@ namespace TacSim.UI
             _lastStationFloor = int.MinValue;
             InspectedStationFloor = 0;
             _zoom = 1.0f;
+            RefreshZoomButtonStates();
             IsCollapsed = false;
             QuestObjectiveRoomEntry = string.Empty;
             _questObjectiveIsTurnIn = false;
@@ -350,7 +356,14 @@ namespace TacSim.UI
         public void AdjustZoom(float delta)
         {
             _zoom = Mathf.Clamp(_zoom + delta, 0.65f, 2.5f);
+            RefreshZoomButtonStates();
             _nextRedrawAt = 0f;
+        }
+
+        private void RefreshZoomButtonStates()
+        {
+            if (_zoomOutBtn != null) _zoomOutBtn.interactable = _zoom > 0.66f;
+            if (_zoomInBtn != null) _zoomInBtn.interactable = _zoom < 2.49f;
         }
 
         /// <summary>

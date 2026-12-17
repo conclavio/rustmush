@@ -178,6 +178,24 @@ describe("TacsimMinimap Orbital Radar", () => {
     await tick();
     expect(document.querySelector(".mm-title")?.textContent).toContain("Orbital Radar (100 km)");
 
+    // Wave FN: Zoom radar buttons disable at min (0.5x) and max (4x) bounds
+    const zoomInBtn = screen.getByRole("button", { name: "Zoom radar in" }) as HTMLButtonElement;
+    const zoomOutBtn = screen.getByRole("button", { name: "Zoom radar out" }) as HTMLButtonElement;
+    expect(zoomInBtn.disabled).toBe(false);
+    expect(zoomOutBtn.disabled).toBe(false);
+    await fireEvent.click(zoomOutBtn);
+    await tick();
+    expect(zoomOutBtn.disabled).toBe(true);
+    await fireEvent.click(zoomInBtn);
+    await fireEvent.click(zoomInBtn);
+    await fireEvent.click(zoomInBtn);
+    await tick();
+    expect(zoomInBtn.disabled).toBe(true);
+    expect(zoomOutBtn.disabled).toBe(false);
+    await fireEvent.click(zoomOutBtn);
+    await fireEvent.click(zoomOutBtn);
+    await tick();
+
     // Clicking hostile contact emits +tac/lock; clicking rock emits +helm/approach
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenLastCalledWith("+tac/lock raider_1");
