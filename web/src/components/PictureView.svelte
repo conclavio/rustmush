@@ -1745,6 +1745,13 @@
           {#if visorVitals.heatLabel}
             <span class="vv-item" data-tone={visorVitals.heatTone}>{visorVitals.heatLabel}</span>
           {/if}
+          {#if visorVitals.ewLabel}
+            <span
+              class="vv-item vv-ew"
+              data-tone={visorVitals.ewTone}
+              aria-label="visor ew jamming status">{visorVitals.ewLabel}</span
+            >
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}

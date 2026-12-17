@@ -1600,5 +1600,14 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor incoming impact callout").textContent).toContain("Breach: Turret Lost!");
   });
+
+  it("Wave DB: Gunner Visor displays live receiver jamming & ECM status badge", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["receiver"] = { budget: 12, budget_max: 40, reach_percent: 42 };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor ew jamming status").textContent).toBe("Jammed 42%");
+  });
 });
 

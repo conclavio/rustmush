@@ -29598,6 +29598,22 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("BREACH: TURRET LOST!", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
+
+                // Wave DB: Space locked 3D HUD bracket strike-band badge & Ground Optics EW/jamming status
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": { ""lock_id"": ""raider_cx"", ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("[AFT]", hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""receiver"": { ""budget"": 12, ""budget_max"": 40, ""reach_percent"": 42 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("JAM 42%", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

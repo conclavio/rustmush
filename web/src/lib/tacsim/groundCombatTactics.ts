@@ -2390,13 +2390,15 @@ export interface GroundVisorOwnVitals {
   weakFacetLabel: string | null;
   heatLabel: string | null;
   heatTone: "ok" | "warn" | "danger";
+  ewLabel: string | null;
+  ewTone: "ok" | "warn" | "danger";
   throttleLabel: string;
 }
 
 /**
  * Evaluates compact own-hull vitals (integrity %, weakest damaged armor facing, thermal load,
- * throttle gear) for the Web first-person Gunner Visor corner strip so pilots stay heads-up
- * during target tracking.
+ * electronic warfare / receiver jamming state, and throttle gear) for the Web first-person
+ * Gunner Visor corner strip so pilots stay heads-up during target tracking.
  */
 export function evaluateGroundVisorOwnVitals(
   frame: CockpitFrame | null,
@@ -2421,6 +2423,15 @@ export function evaluateGroundVisorOwnVitals(
     const frac = frame.heat.heat / frame.heat.max;
     heatTone = frame.heat.overheated || frac >= 0.85 ? "danger" : frac >= 0.6 ? "warn" : "ok";
   }
+  let ewLabel: string | null = null;
+  let ewTone: GroundVisorOwnVitals["ewTone"] = "ok";
+  if (frame.receiver && frame.receiver.reach_percent < 100) {
+    ewLabel = `Jammed ${frame.receiver.reach_percent}%`;
+    ewTone = frame.receiver.reach_percent < 50 ? "danger" : "warn";
+  } else if (frame.ecm === "on") {
+    ewLabel = "ECM On";
+    ewTone = "ok";
+  }
   const throttle = evaluateGroundThrottleGauge(
     frame.speed_kph,
     frame.max_speed_kph ?? 60,
@@ -2433,6 +2444,8 @@ export function evaluateGroundVisorOwnVitals(
     weakFacetLabel,
     heatLabel,
     heatTone,
+    ewLabel,
+    ewTone,
     throttleLabel: throttle.label,
   };
 }
