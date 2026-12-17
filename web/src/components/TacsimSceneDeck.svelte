@@ -2119,6 +2119,12 @@
               type="button"
               class="oc-cta"
               class:ready={orbitalCollar.inEnvelope || orbitalCollar.matched}
+              aria-pressed={orbitalCollar.matched}
+              data-collar-state={orbitalCollar.matched
+                ? "matched"
+                : orbitalCollar.inEnvelope
+                  ? "collar"
+                  : "approach"}
               onclick={() => sendTacCmd(orbitalCollar.primaryActionCmd)}
             >
               {orbitalCollar.primaryActionLabel}

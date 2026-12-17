@@ -31691,6 +31691,59 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.IsTrue(hud.Overlays.IsSpaceAlertCutThrustInteractable, "Alert CUT THRUST must enable while thrusting");
                 arena.ResetSessionState();
+
+                // Wave FQ: Top-left Space & Ground UnitFrames live combat telemetry ([IN PDC], closing speed, MATCH pill, JAM %, STALE, wreck action guard)
+                var fqCoordGo = new UnityEngine.GameObject("WaveFQCoord");
+                fqCoordGo.transform.SetParent(rootGo.transform, false);
+                var fqCoord = fqCoordGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                fqCoord.EnsureSubsystems();
+                fqCoord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_fq"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_fq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.15, ""vy_kms"": 0, ""vz_kms"": 0 }
+                    ]
+                }"));
+                fqCoord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 82, ""heat_permille"": 300, ""delta_v_mps"": 420, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fq"",
+                        ""lock"": { ""id"": ""raider_fq"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                fqCoord.SyncMmorpgHudFramesForTests(TacSim.Core.TacSimActiveStage.ShipHelmSeated);
+                StringAssert.Contains("HULL 82%", fqCoord.Hud.UnitFrames.PlayerSubtitleText);
+                StringAssert.Contains("dV 420", fqCoord.Hud.UnitFrames.PlayerSubtitleText);
+                StringAssert.Contains("[IN PDC]", fqCoord.Hud.UnitFrames.TargetSubtitleText);
+                StringAssert.Contains("+150m/s", fqCoord.Hud.UnitFrames.TargetSubtitleText);
+                Assert.AreEqual("MATCH", fqCoord.Hud.UnitFrames.TargetAction3Label);
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 86, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 64,
+                    ""receiver"": { ""budget"": 40, ""budget_max"": 100, ""reach_percent"": 40 },
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45, ""age_ms"": 14000 }
+                    ]
+                }"));
+                fqCoord.SyncMmorpgHudFramesForTests(TacSim.Core.TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("JAM 40%", fqCoord.Hud.UnitFrames.PlayerFooterText);
+                StringAssert.Contains("STALE 14s", fqCoord.Hud.UnitFrames.TargetSubtitleText);
+                Assert.AreEqual("FIRE", fqCoord.Hud.UnitFrames.TargetAction1Label);
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 86, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                fqCoord.SyncMmorpgHudFramesForTests(TacSim.Core.TacSimActiveStage.SimulatorArena);
+                StringAssert.Contains("[WRECK]", fqCoord.Hud.UnitFrames.PlayerTitleText);
+                Assert.AreEqual(string.Empty, fqCoord.Hud.UnitFrames.TargetAction1Label, "Wrecked player must not show FIRE pill on Target UnitFrame");
+                Assert.AreEqual(string.Empty, fqCoord.Hud.UnitFrames.TargetAction2Label, "Wrecked player must not show SCAN pill on Target UnitFrame");
+                Assert.AreEqual(string.Empty, fqCoord.Hud.UnitFrames.TargetAction3Label, "Wrecked player must not show VOLLEY pill on Target UnitFrame");
             }
             finally
             {

@@ -978,6 +978,7 @@
   function onCockpitKeyDown(ev: KeyboardEvent): void {
     if (
       frame === null ||
+      frame.wreck ||
       ev.defaultPrevented ||
       ev.isComposing ||
       ev.key !== "Tab" ||

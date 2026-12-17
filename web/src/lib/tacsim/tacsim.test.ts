@@ -10620,6 +10620,26 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const emconGhostBtn = screen.getByRole("button", { name: "Ghost" });
     expect(emconCombatBtn.getAttribute("aria-pressed")).toBe("true");
     expect(emconGhostBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Wave FQ: Orbital mining collar CTA exposes aria-pressed and data-collar-state
+    app.picture.observeSpaceHolotank({
+      range_km: 50,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "ROCK_FQ", label: "Silicate Vein", kind: "rock", x_km: 1.2, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "standard",
+      mining: { matched_rock: "ROCK_FQ", approaching_rock: null, active_drones: 1, laser_rock: null },
+      fire: { mounts: [] },
+    });
+    await tick();
+    const collarHud = screen.getByLabelText("orbital mining collar reticle");
+    const collarCta = collarHud.querySelector("button.oc-cta") as HTMLButtonElement;
+    expect(collarCta.getAttribute("aria-pressed")).toBe("true");
+    expect(collarCta.getAttribute("data-collar-state")).toBe("matched");
     deck.unmount();
   });
 

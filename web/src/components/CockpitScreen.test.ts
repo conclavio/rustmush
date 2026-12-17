@@ -2804,5 +2804,17 @@ describe("interactive cockpit controls", () => {
     expect(zout.disabled).toBe(true);
     expect(zin.disabled).toBe(false);
   });
+
+  it("Wave FQ: ignores Tab hostile target cycling when own hull is wrecked", async () => {
+    const { app, cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+
+    vi.mocked(app.focusComposer).mockClear();
+    await fireEvent.keyDown(window, { key: "Tab" });
+    expect(app.focusComposer).not.toHaveBeenCalled();
+  });
 });
 
