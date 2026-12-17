@@ -32833,7 +32833,7 @@ namespace TacSim.Tests
                     ""heading_deg"": 90, ""speed_kph"": 20, ""max_speed_kph"": 60, ""heat"": 20, ""heat_max"": 100,
                     ""lock_designator"": ""B1"",
                     ""contacts"": [
-                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""side"": ""blue"", ""hostile"": true, ""range_m"": 450, ""bearing_deg"": 90, ""wreck"": false }
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""cell"": [16, 16], ""side"": ""blue"", ""hostile"": true, ""range_m"": 450, ""bearing_deg"": 90, ""wreck"": false }
                     ],
                     ""detachment"": {
                         ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
@@ -32857,7 +32857,7 @@ namespace TacSim.Tests
                     ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60, ""heat"": 0, ""heat_max"": 100,
                     ""lock_designator"": ""B1"",
                     ""contacts"": [
-                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""side"": ""blue"", ""hostile"": true, ""range_m"": 450, ""bearing_deg"": 90, ""wreck"": false }
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""cell"": [16, 16], ""side"": ""blue"", ""hostile"": true, ""range_m"": 450, ""bearing_deg"": 90, ""wreck"": false }
                     ],
                     ""detachment"": {
                         ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
@@ -32882,12 +32882,14 @@ namespace TacSim.Tests
                 // 2. Replay Theater & Live Observer KEYS ? legend toggle and live unit-focus interactability
                 coord.ArenaStage.ExitArena();
                 coord.ArenaStage.HandleReplayPanelFrame(JsonNode.Parse(@"{
-                    ""available"": true, ""match"": 81, ""arena"": ""proving_ground"", ""end_ms"": 10000, ""outcome"": ""red_won"", ""reason"": ""eliminated"",
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 81, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 10000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
                     ""roster"": [
-                        { ""callsign"": ""R1"", ""team"": ""R"", ""chassis"": ""dray"" },
-                        { ""callsign"": ""B1"", ""team"": ""B"", ""chassis"": ""dray"" }
+                        { ""callsign"": ""R1"", ""team"": ""red"" },
+                        { ""callsign"": ""B1"", ""team"": ""blue"" }
                     ],
-                    ""keyframes"": [ { ""t_ms"": 0, ""units"": [[10, 10, 90, 0], [20, 20, 270, 0]] } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [20, 20, 270]]] ],
                     ""shots"": [], ""destroyed"": []
                 }"));
                 coord.Hud.ReplayHud.RefreshView();
