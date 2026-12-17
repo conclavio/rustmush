@@ -135,6 +135,7 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(header?.textContent).toContain("Orbital Radar (100 km)");
     expect(header?.textContent).toContain("1 Foe");
     expect(header?.textContent).toContain("1 Hulk");
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Corsair");
     expect(header?.textContent).toContain("1 Out T-12s");
     expect(header?.textContent).toContain("1 In T-5s");
     expect(header?.textContent).toContain("1.6G");

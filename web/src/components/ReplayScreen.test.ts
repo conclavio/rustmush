@@ -340,6 +340,22 @@ describe("ReplayScreen mounted", () => {
       expect(replay.cursorMs).toBe(7000);
       // Wave DM: Replay transport bar renders live keyframe index counter (`KF X/N`)
       expect(screen.getByLabelText("replay keyframe index").textContent).toMatch(/^KF \d+\/\d+$/);
+
+      // Wave DX: 1-click prev/next focus unit buttons and Tab / Shift+Tab cycling
+      replay.focus = 0;
+      await tick();
+      await fireEvent.click(screen.getByRole("button", { name: "next focus unit" }));
+      await tick();
+      expect(replay.focus).toBe(1);
+      await fireEvent.click(screen.getByRole("button", { name: "previous focus unit" }));
+      await tick();
+      expect(replay.focus).toBe(0);
+      await fireEvent.keyDown(window, { key: "Tab" });
+      await tick();
+      expect(replay.focus).toBe(1);
+      await fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+      await tick();
+      expect(replay.focus).toBe(0);
     } finally {
       vi.useRealTimers();
     }
