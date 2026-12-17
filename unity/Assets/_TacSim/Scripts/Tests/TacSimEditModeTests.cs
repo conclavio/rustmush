@@ -29743,6 +29743,16 @@ namespace TacSim.Tests
                         sawStaleBracket = true;
                 }
                 Assert.IsTrue(sawStaleBracket, "On-screen 3D arena bracket for stale contact must show STALE 14s");
+
+                // Wave DJ: Unity [F1] Keybind Help documents U/O/B/J/H/Y space hotkeys & Gunner Optics shows live combat tally
+                StringAssert.Contains("[U]</b> Decouple", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                StringAssert.Contains("[J]</b> Aim/Lead", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""notices"": [ { ""kind"": ""hit"", ""designator"": ""B1"" }, { ""kind"": ""kill"", ""designator"": ""B1"" } ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("1K 1/1H", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

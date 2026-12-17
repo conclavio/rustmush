@@ -3698,6 +3698,7 @@ export class TacsimStage3D {
           ? obj["locked_id"].trim().toLowerCase()
           : "";
     let plottedContacts = 0;
+    let plottedHostiles = 0;
     let plottedTorpedoes = 0;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
@@ -3878,6 +3879,9 @@ export class TacsimStage3D {
             this.holotankContactsGroup!.add(tether);
           }
         }
+        if (rel === "hostile" && kind !== "asteroid" && kind !== "rock" && kind !== "derelict") {
+          plottedHostiles += 1;
+        }
         plottedContacts += 1;
       }
     }
@@ -3966,11 +3970,13 @@ export class TacsimStage3D {
       return;
     }
 
+    const foeTag = plottedHostiles > 0 ? ` (${plottedHostiles} ${plottedHostiles === 1 ? "Foe" : "Foes"})` : "";
     const torpTag = plottedTorpedoes > 0 ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}` : "";
+    const pdcTag = pdcIntrusion ? " [PDC Alert]" : "";
     this.setHolotankStatus(
       plottedContacts === 0 && plottedTorpedoes === 0
         ? "HOLOTANK CLEAR — 0 CONTACTS"
-        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${torpTag}`,
+        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${torpTag}${pdcTag}`,
     );
   }
 

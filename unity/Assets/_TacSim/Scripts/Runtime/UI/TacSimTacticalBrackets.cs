@@ -1796,6 +1796,11 @@ namespace TacSim.UI
                     string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
                 }
+                int opticsShots = st.MatchHits + st.MatchMisses;
+                if (opticsShots > 0 || st.MatchKills > 0)
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
+                }
             }
 
             if (_opticsWeaponStatusLabel != null)

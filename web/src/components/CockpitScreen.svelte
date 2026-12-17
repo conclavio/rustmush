@@ -1060,7 +1060,13 @@
     {/if}
     <!-- Doc 21 cut G.3c: the first-person picture top-left, the arena map and contacts stacked beside it. -->
     <div class="top-deck">
-      <PictureView {app} headingDeg={frame.heading_deg} {frame} {prefill} />
+      <PictureView
+        {app}
+        headingDeg={frame.heading_deg}
+        {frame}
+        {prefill}
+        combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
+      />
       <div class="side-column">
         <section class="mapbox" aria-label="arena map">
           <header>
