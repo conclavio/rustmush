@@ -572,6 +572,7 @@ namespace TacSim.Space
         private float _dockingAccumulatorS;
         private bool _pendingDampenerToggle;
         private bool _pendingAbort;
+        private int _pendingBrakePulseFrames;
         private bool _tapeSubmittedAwaitingServer;
         private float _tapeSubmittedAtUnscaledTime;
         private const float DockingSubmitTimeoutSec = 10.0f;
@@ -1793,6 +1794,7 @@ namespace TacSim.Space
             TransitDestinationLabel = string.Empty;
             _pendingDampenerToggle = false;
             _pendingAbort = false;
+            _pendingBrakePulseFrames = 0;
             GuidanceAssistEnabled = false;
             KeyboardSuspended = false;
             ShipYawDeg = 0f;
@@ -3401,6 +3403,11 @@ namespace TacSim.Space
                     ? ActiveDockingSession.ComputeGuidanceAssistInput()
                     : SamplePilotDockingInput();
 
+                if (_pendingBrakePulseFrames > 0)
+                {
+                    input.ClosurePulse = -1;
+                    _pendingBrakePulseFrames--;
+                }
                 if (_pendingDampenerToggle)
                 {
                     input.ToggleDampeners = true;
@@ -3559,6 +3566,15 @@ namespace TacSim.Space
                     }
                 }
             }
+        }
+
+        public bool TriggerDockingBrakePulse()
+        {
+            if (ActiveDockingSession == null) return false;
+            _pendingBrakePulseFrames = 12;
+            if (!Application.isPlaying)
+                ActiveDockingSession.Step60Fps(new DockingControlInput { ClosurePulse = -1 });
+            return true;
         }
 
         public bool ProcessDockingHotkeys(bool keyXDown, bool keyGDown, bool keyBackspaceDown)

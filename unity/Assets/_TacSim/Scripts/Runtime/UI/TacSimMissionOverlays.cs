@@ -2781,6 +2781,11 @@ namespace TacSim.UI
                         string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps);
                         if (!string.IsNullOrEmpty(burnEndurance))
                             vitalsBase = $"{vitalsBase}  ·  {burnEndurance}";
+                        if (_space.HeatPermille >= 750)
+                        {
+                            int thermalMargin = Mathf.Max(0, 100 - Mathf.RoundToInt(_space.HeatPermille / 10f));
+                            vitalsBase = $"{vitalsBase}  ·  <color=#FFAA44><b>THERMAL {thermalMargin}% LEFT</b></color>";
+                        }
                         string bodyRef = TacSimSpaceCombatTactics.FormatNearestCanopyBodyBadge(_space.CanopyBodies);
                         string vitalsWithBody = !string.IsNullOrEmpty(bodyRef)
                             ? $"{vitalsBase}  ·  <color=#A5D8FF>{bodyRef}</color>"

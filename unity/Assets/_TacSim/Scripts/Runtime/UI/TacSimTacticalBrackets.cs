@@ -36,6 +36,7 @@ namespace TacSim.UI
         public event Action OnDockAbortClicked;
         public event Action OnDockDampenersToggleClicked;
         public event Action OnDockAssistToggleClicked;
+        public event Action OnDockBrakeClicked;
         public Func<Vector3, Vector3> ScreenProjectionOverrideForTests;
 
         private Vector3 ProjectToScreen(Camera cam, Vector3 worldPos) =>
@@ -154,6 +155,7 @@ namespace TacSim.UI
         private Text _dockDampText;
         private Image _dockAssistImg;
         private Text _dockAssistText;
+        private GameObject _dockBrakeGo;
 
         private SpaceFlightController _space;
         private SurfaceMiningController _surface;
@@ -231,6 +233,14 @@ namespace TacSim.UI
         public float DockingRollBarAngleDeg { get; private set; }
         public bool DockingReticleAllGreen { get; private set; }
         public bool DockingClosureDanger { get; private set; }
+        public bool IsDockingBrakeButtonVisible => _dockBrakeGo != null && _dockBrakeGo.activeSelf;
+        public bool ClickDockingBrakeForTests()
+        {
+            if (_space == null || _space.ActiveDockingSession == null) return false;
+            _space.TriggerDockingBrakePulse();
+            OnDockBrakeClicked?.Invoke();
+            return true;
+        }
         public string SurfaceCompassSnapshot => _surfaceCompassText != null ? _surfaceCompassText.text : string.Empty;
         public string ArenaArmorSummarySnapshot => _arenaDriveStrip != null ? _arenaDriveStrip.text : string.Empty;
         public string ArenaGunnerySnapshot => _arenaGunneryStrip != null ? _arenaGunneryStrip.text : string.Empty;
@@ -1490,6 +1500,18 @@ namespace TacSim.UI
             var abortTxt = CreateText(abortGo.transform, "ABORT DOCK [BKSP]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.90f));
             SetRect(abortTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
+            _dockBrakeGo = CreatePanel(_dockingReticleWidget.transform, "DockBrakeButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-92f, -90f), new Vector2(92f, -68f), new Color(0.78f, 0.14f, 0.14f, 0.96f));
+            var brakeBtn = _dockBrakeGo.AddComponent<Button>();
+            brakeBtn.targetGraphic = _dockBrakeGo.GetComponent<Image>();
+            brakeBtn.onClick.AddListener(() =>
+            {
+                _space?.TriggerDockingBrakePulse();
+                OnDockBrakeClicked?.Invoke();
+            });
+            var brakeTxt = CreateText(_dockBrakeGo.transform, "BRAKE RETRO [F]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.96f, 0.94f));
+            SetRect(brakeTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _dockBrakeGo.SetActive(false);
+
             _dockingReticleWidget.SetActive(false);
         }
 
@@ -1528,6 +1550,8 @@ namespace TacSim.UI
 
             bool closureDanger = session.VzMmps > DockingClientSession.GateClosureMaxMmps;
             DockingClosureDanger = closureDanger;
+            if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != closureDanger)
+                _dockBrakeGo.SetActive(closureDanger);
             if (_dockClosureFill != null)
             {
                 _dockClosureFill.rectTransform.anchorMax = new Vector2(1f, Mathf.Max(0.03f, closureNorm));

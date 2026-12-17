@@ -30833,6 +30833,48 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.IsAutoFireOddsArmedHighlight);
                 Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
                 arena.ResetSessionState();
+
+                // Wave ET: Space Docking Over-Speed BRAKE RETRO [F] button & Thermal Margin % readout + Replay Theater Team Lead & Remaining Clock
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.et.1"", ""target_label"": ""Ceres Cradle 02"",
+                    ""dx_mm"": 40, ""dy_mm"": -20, ""dz_mm"": 1200, ""vx_mmps"": 0, ""vy_mmps"": 0, ""vz_mmps"": 980,
+                    ""pitch_mdeg"": 100, ""yaw_mdeg"": -100, ""roll_mdeg"": 200, ""dampeners"": true
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null, hideForOverlay: false);
+                Assert.IsTrue(hud.TacticalBrackets.IsDockingBrakeButtonVisible, "Over-speed docking must reveal BRAKE RETRO [F]");
+                long vzBefore = space.ActiveDockingSession.VzMmps;
+                Assert.IsTrue(hud.TacticalBrackets.ClickDockingBrakeForTests());
+                Assert.Less(space.ActiveDockingSession.VzMmps, vzBefore, "Clicking BRAKE RETRO [F] must reduce closure velocity");
+                space.ResetSessionState();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 88, ""heat_permille"": 840, ""delta_v_mps"": 1200, ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""lock_id"": ""raider_et"", ""lock"": { ""id"": ""raider_et"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("THERMAL 16% LEFT", hud.Overlays.SpaceVitalsSnapshot);
+
+                hud.ReplayHud.BindArena(arena);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 77, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 90000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [
+                        { ""callsign"": ""R1"", ""team"": ""red"" },
+                        { ""callsign"": ""R2"", ""team"": ""red"" },
+                        { ""callsign"": ""B1"", ""team"": ""blue"" }
+                    ],
+                    ""keyframes"": [
+                        [0, [[10, 10, 90], [10, 14, 90], [42, 10, 270]]],
+                        [90000, [[18, 10, 90], [18, 14, 90], [36, 10, 270]]]
+                    ],
+                    ""shots"": [], ""destroyed"": []
+                }"));
+                arena.SeekReplayMs(30000f);
+                hud.ReplayHud.RefreshView();
+                StringAssert.Contains("RED +1", hud.ReplayHud.HeaderBannerText);
+                StringAssert.Contains("-1:00", hud.ReplayHud.ClockText);
+                arena.ResetSessionState();
             }
             finally
             {
