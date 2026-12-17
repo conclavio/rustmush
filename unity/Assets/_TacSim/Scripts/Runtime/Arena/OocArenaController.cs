@@ -790,6 +790,16 @@ namespace TacSim.Arena
             return true;
         }
 
+        public bool InterceptLockedTarget()
+        {
+            if (State == null || State.IsWreck || State.Immobile || !TryGetLockedContact(out var ct) || ct == null || ct.IsWreck)
+                return false;
+            if (ct.CellX < 0 || ct.CellY < 0)
+                return false;
+            OnLiveCockpitVerbRequested?.Invoke($"drive {ct.CellX},{ct.CellY}");
+            return true;
+        }
+
         public bool SetPresetSpeedKph(int targetKph)
         {
             if (State == null || State.IsWreck) return false;

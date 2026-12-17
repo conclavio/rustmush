@@ -122,6 +122,7 @@ namespace TacSim.UI
         public int QuestEntryCount { get; private set; }
         public string FirstRowId => _entries.Count > 0 ? _entries[0].Id : string.Empty;
         public string FirstRowBadge => _entries.Count > 0 ? _entries[0].Badge : string.Empty;
+        public string FirstRowDistanceText => _entries.Count > 0 ? _entries[0].DistanceText : string.Empty;
 
         public void BuildDrawer(Transform hudRoot, Font sharedFont)
         {
@@ -378,6 +379,8 @@ namespace TacSim.UI
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !b.IsRock) continue;
 
                         string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.1}km" : $"{b.RangeKm * 1000.0:0}m";
+                        if (!b.IsRock && b.HasClosingSpeed && b.ClosingMps != 0)
+                            distStr = b.ClosingMps > 0 ? $"{distStr} +{b.ClosingMps}m/s" : $"{distStr} {b.ClosingMps}m/s";
                         Color col = b.IsLocked
                             ? new Color(1.0f, 0.34f, 0.24f)
                             : (b.IsRock ? new Color(1.0f, 0.80f, 0.30f) : (b.IsHostile ? new Color(1.0f, 0.44f, 0.36f) : new Color(0.36f, 0.90f, 1.0f)));
