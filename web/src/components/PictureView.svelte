@@ -1787,6 +1787,9 @@
           {#if visorTerrainCover}
             <span class="vv-item vv-cover" aria-label="visor terrain cover">{visorTerrainCover}</span>
           {/if}
+          {#if visorVitals.blocked}
+            <span class="vv-item vv-blocked" data-tone="warn" aria-label="visor path blocked">Blocked</span>
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}

@@ -161,6 +161,7 @@ namespace TacSim.Space
         public bool HasHullVitals { get; private set; }
         public int HullIntegrityPct { get; private set; } = 100;
         public int HeatPermille { get; private set; }
+        public bool HasDeltaV { get; private set; }
         public int DeltaVMps { get; private set; }
         public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
@@ -1781,6 +1782,7 @@ namespace TacSim.Space
             HasHullVitals = false;
             HullIntegrityPct = 100;
             HeatPermille = 0;
+            HasDeltaV = false;
             DeltaVMps = 0;
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
@@ -2997,6 +2999,7 @@ namespace TacSim.Space
             {
                 HullIntegrityPct = Mathf.Clamp(cockpit.Int("hull_pct", HullIntegrityPct), 0, 100);
                 HeatPermille = Mathf.Clamp(cockpit.Int("heat_permille", HeatPermille), 0, 1000);
+                HasDeltaV = cockpit.ContainsKey("delta_v_mps");
                 DeltaVMps = Math.Max(0, cockpit.Int("delta_v_mps", DeltaVMps));
                 string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
                 if (!string.IsNullOrEmpty(pdcRaw))

@@ -3282,6 +3282,8 @@ export function evaluateSpaceCenterReticle(
       ? Math.max(0, Math.min(100, Math.round(snap.heatPermille / 10)))
       : 0;
   const heatStr = heatPct >= 85 ? ` · Heat ${heatPct}%!` : "";
+  const lowDv = snap.deltaVMps !== null && Number.isFinite(snap.deltaVMps) && snap.deltaVMps < 100;
+  const dvStr = lowDv ? " · Low dV!" : "";
   const emconLow = (snap.emcon ?? "").trim().toLowerCase();
   const emconStr = emconLow === "silent" || emconLow === "quiet" ? " · Silent" : "";
   const salvoStr =
@@ -3333,14 +3335,18 @@ export function evaluateSpaceCenterReticle(
     const baseTone: SpaceCenterReticleState["tone"] =
       offDeg <= 5 ? "aligned" : offDeg <= 20 ? "caution" : "nominal";
     const tone: SpaceCenterReticleState["tone"] =
-      heatPct >= 95 ? "danger" : heatPct >= 85 && baseTone === "nominal" ? "caution" : baseTone;
+      heatPct >= 95
+        ? "danger"
+        : (heatPct >= 85 || lowDv) && baseTone === "nominal"
+          ? "caution"
+          : baseTone;
     if (offDeg <= 5) {
-      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${emconStr}` };
+      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }
     if (offDeg <= 20) {
-      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${emconStr}` };
+      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
     }
-    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${emconStr}` };
+    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${dvStr}${emconStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
@@ -3350,8 +3356,8 @@ export function evaluateSpaceCenterReticle(
         ? ` · ${ownBurnG.toFixed(1)}G`
         : "";
     const tone: SpaceCenterReticleState["tone"] =
-      heatPct >= 95 ? "danger" : heatPct >= 85 ? "caution" : "nominal";
-    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${heatStr}${emconStr}` };
+      heatPct >= 95 ? "danger" : heatPct >= 85 || lowDv ? "caution" : "nominal";
+    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${heatStr}${dvStr}${emconStr}` };
   }
   return null;
 }

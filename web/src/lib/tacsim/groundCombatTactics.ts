@@ -2441,6 +2441,7 @@ export interface GroundVisorOwnVitals {
   ewTone: "ok" | "warn" | "danger";
   holdFire: boolean;
   rulesLabel: string | null;
+  blocked?: boolean;
   throttleLabel: string;
 }
 
@@ -2490,6 +2491,7 @@ export function evaluateGroundVisorOwnVitals(
     frame.reverse_kph ?? 20,
     frame.immobile,
   );
+  const blocked = frame.blocked === true && !frame.wreck;
   return {
     hullPct,
     hullTone,
@@ -2500,6 +2502,7 @@ export function evaluateGroundVisorOwnVitals(
     ewTone,
     holdFire,
     rulesLabel,
+    ...(blocked ? { blocked: true } : {}),
     throttleLabel: throttle.label,
   };
 }

@@ -1400,5 +1400,17 @@ describe("space-fire combat tactics", () => {
         { inPdcCount: 0, minTtiS: null, outboundCount: 1, minOutboundTtiS: 11 },
       ),
     ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · 1 Salvo T-11s · Silent" });
+
+    // Wave DP: Space reticle Low dV! warning elevates nominal free-flight reticle tone to caution
+    const dpLowDvSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 45,
+      pitch_deg: 0,
+      speed_mps: 120,
+      delta_v_mps: 42,
+    });
+    expect(
+      evaluateSpaceCenterReticle(dpLowDvSnap, null, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "caution", label: "Hdg 045° · 120 m/s · Low dV!" });
   });
 });
