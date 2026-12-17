@@ -251,6 +251,8 @@ namespace TacSim.UI
         private Text _spaceCopyLogLabel;
         private string _spaceLogFilter = "all";
         private readonly Image[] _spaceLogFilterBgs = new Image[4];
+        private readonly Text[] _spaceLogFilterLabels = new Text[4];
+        private Button _spacePicketStopBtn;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(12);
         private int _spaceTallyFired;
         private int _spaceTallySalvos;
@@ -740,6 +742,15 @@ namespace TacSim.UI
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
         public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
         public string SpaceCombatLogFilterSnapshot => _spaceLogFilter;
+        public string GetSpaceLogFilterLabelForTests(int index) =>
+            index >= 0 && index < _spaceLogFilterLabels.Length && _spaceLogFilterLabels[index] != null
+                ? (_spaceLogFilterLabels[index].text ?? string.Empty)
+                : string.Empty;
+        public bool IsSpacePicketStopInteractable => _spacePicketStopBtn != null && _spacePicketStopBtn.interactable;
+        public bool IsArenaAutoRulesInteractableForTests =>
+            _autoLockRuleBtn != null && _autoLockRuleBtn.interactable &&
+            _autoFireRuleBtn != null && _autoFireRuleBtn.interactable &&
+            _autoFireOddsBtn != null && _autoFireOddsBtn.interactable;
         public void SetSpaceCombatLogFilter(string filter)
         {
             string norm = (filter ?? "all").Trim().ToLowerInvariant();
@@ -772,6 +783,11 @@ namespace TacSim.UI
             _spaceTallyFired, _spaceTallySalvos, _spaceTallyImpacts, _spaceTallyPdc);
         public string LastCopiedSpaceEngagementLog { get; private set; } = string.Empty;
         public bool ClickCopySpaceLogForTests() => HandleCopySpaceLogClick();
+        public void ClearSpaceCombatLogForTests()
+        {
+            _spaceCombatLog.Clear();
+            RefreshSpaceCombatLogDisplay();
+        }
 
         private bool HandleCopySpaceLogClick()
         {
@@ -817,6 +833,22 @@ namespace TacSim.UI
         private void RefreshSpaceCombatLogDisplay()
         {
             if (_spaceCombatLogText == null) return;
+            int cAll = _spaceCombatLog.Count;
+            int cWpn = 0, cPdc = 0, cAlrt = 0;
+            for (int ci = 0; ci < _spaceCombatLog.Count; ci++)
+            {
+                var ev = _spaceCombatLog[ci];
+                if (MatchesSpaceLogFilter(ev, "weapons")) cWpn++;
+                else if (MatchesSpaceLogFilter(ev, "pdc")) cPdc++;
+                else cAlrt++;
+            }
+            string[] baseLbls = { "ALL", "WPN", "PDC", "ALRT" };
+            int[] cnts = { cAll, cWpn, cPdc, cAlrt };
+            for (int fi = 0; fi < 4; fi++)
+            {
+                if (_spaceLogFilterLabels[fi] != null)
+                    _spaceLogFilterLabels[fi].text = cnts[fi] > 0 ? $"{baseLbls[fi]} ({cnts[fi]})" : baseLbls[fi];
+            }
             if (_spaceCopyLogBtn != null)
                 _spaceCopyLogBtn.gameObject.SetActive(_spaceCombatLog.Count > 0);
             if (_spaceCopyLogLabel != null && _spaceCombatLog.Count > 0)
@@ -1668,6 +1700,7 @@ namespace TacSim.UI
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = false;
             _spaceLogFilter = "all";
             RefreshSpaceLogFilterVisuals();
+            RefreshSpaceCombatLogDisplay();
             _arenaCombatFeedFilter = "all";
             RefreshArenaCombatFeedFilterVisuals();
             _spaceTallyFired = 0;
@@ -2767,6 +2800,7 @@ namespace TacSim.UI
                 var fl = fb.GetComponentInChildren<Text>();
                 if (fl != null) fl.fontSize = 7;
                 _spaceLogFilterBgs[f] = fb.GetComponent<Image>();
+                _spaceLogFilterLabels[f] = fl;
             }
             RefreshSpaceLogFilterVisuals();
             _spaceCopyLogBtn = CreateBtn(logPanel.transform, "COPY", new Color(0.18f, 0.30f, 0.44f), () => HandleCopySpaceLogClick());
@@ -2780,6 +2814,7 @@ namespace TacSim.UI
             _spacePicketAlertText = CreateTxt(_spacePicketAlertBar.transform, "CUSTOMS PICKET HAIL", 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.72f));
             SetRect(_spacePicketAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.50f, 1f), new Vector2(8f, 0f), new Vector2(-2f, 0f));
             var pktStopBtn = CreateBtn(_spacePicketAlertBar.transform, "0% STOP", new Color(0.18f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+helm/thrust 0"));
+            _spacePicketStopBtn = pktStopBtn;
             SetRect(pktStopBtn.GetComponent<RectTransform>(), new Vector2(0.50f, 0f), new Vector2(0.66f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             if (pktStopBtn.GetComponentInChildren<Text>() != null) pktStopBtn.GetComponentInChildren<Text>().fontSize = 8;
             var pktSubBtn = CreateBtn(_spacePicketAlertBar.transform, "SUBMIT", new Color(0.16f, 0.46f, 0.36f), () =>
@@ -3203,6 +3238,8 @@ namespace TacSim.UI
                     _spaceManeuverCutThrustLabel.text = pct >= 5 ? $"CUT {pct}%" : "CUT 0%";
                 if (_spaceManeuverCutThrustBtn != null)
                     _spaceManeuverCutThrustBtn.interactable = _space.ThrottlePermille > 0;
+                if (_spacePicketStopBtn != null)
+                    _spacePicketStopBtn.interactable = _space.ThrottlePermille > 0;
                 if (_spaceManeuverCutThrustBg != null)
                     _spaceManeuverCutThrustBg.color = pct >= 5 ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.28f, 0.20f, 0.22f);
             }
@@ -6894,16 +6931,19 @@ namespace TacSim.UI
 
         private void HandleAutoLockRuleClick()
         {
+            if (_arena?.State?.IsWreck == true) return;
             _arena?.ToggleAutoLockRule();
         }
 
         private void HandleAutoFireRuleClick()
         {
+            if (_arena?.State?.IsWreck == true) return;
             _arena?.ToggleAutoFireRule(_autoFireOddsPct, "ALL");
         }
 
         private void CycleAutoFireOddsPreset()
         {
+            if (_arena?.State?.IsWreck == true) return;
             int idx = Array.IndexOf(AutoFireOddsPresets, _autoFireOddsPct);
             _autoFireOddsPct = AutoFireOddsPresets[(idx + 1) % AutoFireOddsPresets.Length];
             if (_autoFireOddsLabel != null)
@@ -6960,12 +7000,16 @@ namespace TacSim.UI
             }
 
             bool autoLockOn = _arena != null && _arena.HasAutoLockRule;
+            if (_autoLockRuleBtn != null)
+                _autoLockRuleBtn.interactable = !s.IsWreck;
             if (_autoLockRuleLabel != null)
                 _autoLockRuleLabel.text = autoLockOn ? "AUTO-LOCK: ON [L]" : "AUTO-LOCK: OFF [L]";
             if (_autoLockRuleBg != null)
                 _autoLockRuleBg.color = autoLockOn ? new Color(0.14f, 0.52f, 0.36f) : new Color(0.14f, 0.24f, 0.34f);
 
             bool autoFireOn = _arena != null && _arena.HasAutoFireRule;
+            if (_autoFireRuleBtn != null)
+                _autoFireRuleBtn.interactable = !s.IsWreck;
             if (_autoFireRuleLabel != null)
                 _autoFireRuleLabel.text = autoFireOn ? "AUTO-FIRE: ON" : "AUTO-FIRE: OFF";
             if (_autoFireRuleBg != null)
@@ -6984,6 +7028,8 @@ namespace TacSim.UI
                 }
             }
             IsAutoFireOddsArmedHighlight = autoFireOn;
+            if (_autoFireOddsBtn != null)
+                _autoFireOddsBtn.interactable = !s.IsWreck;
             if (_autoFireOddsBg != null)
                 _autoFireOddsBg.color = autoFireOn ? new Color(0.64f, 0.34f, 0.14f) : new Color(0.20f, 0.28f, 0.38f);
             if (_autoFireOddsLabel != null)

@@ -2140,8 +2140,13 @@
               <div class="picket-alert-bar" role="status" aria-label="customs picket hail alert">
                 <span class="picket-alert-label">Customs Picket · {activePicketAlert.summary}</span>
                 <div class="visor-btns">
-                  <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}
-                    >Heave To (0%)</button
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={app.tacsim.spaceFire.thrustPermille === 0}
+                    disabled={app.tacsim.spaceFire.thrustPermille !== null &&
+                      app.tacsim.spaceFire.thrustPermille <= 0}
+                    onclick={() => onCmd("+helm/thrust 0")}>Heave To (0%)</button
                   >
                   <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}
                     >Submit Inspection</button
@@ -3258,6 +3263,8 @@
                 <button
                   type="button"
                   class="qbtn"
+                  class:active={copiedSpaceLog}
+                  aria-pressed={copiedSpaceLog}
                   aria-label="copy naval combat engagement log"
                   onclick={copySpaceEngagementLog}>{copiedSpaceLog ? "Copied Log" : "Copy Log"}</button
                 >

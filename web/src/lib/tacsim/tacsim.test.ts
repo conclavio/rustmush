@@ -10518,6 +10518,36 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(defModeBtn.getAttribute("aria-pressed")).toBe("true");
     const downModeBtn = screen.getByLabelText("Switch laser_down laser mode") as HTMLButtonElement;
     expect(downModeBtn.disabled).toBe(true);
+
+    // Wave FL: Customs Picket Heave To (0%) disables when throttle is already 0% and Copy Log exposes aria-pressed
+    app.tacsim.observeSys("Customs picket corvette hails: heave to for inspection.");
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "standard",
+      thrust_permille: 0,
+      fire: {
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    const heaveToBtn = screen.getByRole("button", { name: "Heave To (0%)" }) as HTMLButtonElement;
+    expect(heaveToBtn.disabled).toBe(true);
+    expect(heaveToBtn.classList.contains("active")).toBe(true);
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "standard",
+      thrust_permille: 500,
+      fire: {
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    expect(heaveToBtn.disabled).toBe(false);
+    const copyLogBtn = screen.getByLabelText("copy naval combat engagement log") as HTMLButtonElement;
+    expect(copyLogBtn.getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(copyLogBtn);
+    await tick();
+    expect(copyLogBtn.getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   });
 
