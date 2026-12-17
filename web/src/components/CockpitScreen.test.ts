@@ -1492,5 +1492,25 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("ground throttle gauge").getAttribute("data-gear")).toBe("rev");
     expect(screen.getByLabelText("ground throttle gauge").textContent).toContain("Reverse 50%");
   });
+
+  it("Wave CN: shows gunner visor rangefinder & weapon readiness bar inside PictureView when active", async () => {
+    const { cockpit } = await seated();
+    // Show the picture frame so PictureView mounts the visor rangefinder bar
+    const toggleBtn = screen.queryByRole("button", { name: "Show the picture" });
+    if (toggleBtn) {
+      await fireEvent.click(toggleBtn);
+      await tick();
+    }
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      weapons_free: true,
+      lock_designator: "BA",
+      lock_range_m: 220,
+    });
+    await tick();
+    const rfBar = screen.getByLabelText("gunner visor rangefinder");
+    expect(rfBar.textContent).toContain("Ready ·");
+    expect(rfBar.textContent).toContain("Lock BA · 220m");
+  });
 });
 
