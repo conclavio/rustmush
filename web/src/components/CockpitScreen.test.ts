@@ -1437,5 +1437,34 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Rescan Target" }));
     expect(app.helm).toHaveBeenLastCalledWith("SCAN BA");
   });
+
+  it("Wave CK: post-combat wreck debrief 1-click Copy Debrief copies summary and updates label", async () => {
+    const { cockpit } = await seated();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      match: 88,
+      mode: "skirmish",
+      wreck: true,
+      t_ms: 95_000,
+      heat: { heat: 74, max: 100, overheated: false },
+    });
+    await tick();
+
+    const copyBtn = screen.getByLabelText("copy ground combat debrief");
+    expect(copyBtn.textContent).toBe("Copy Debrief");
+    await fireEvent.click(copyBtn);
+    await tick();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0]?.[0]).toContain("Match 88 Debrief (skirmish)");
+    expect(writeText.mock.calls[0]?.[0]).toContain("Time 01:35");
+    expect(writeText.mock.calls[0]?.[0]).toContain("Heat 74/100");
+    expect(screen.getByLabelText("copy ground combat debrief").textContent).toBe("Copied Debrief");
+  });
 });
 

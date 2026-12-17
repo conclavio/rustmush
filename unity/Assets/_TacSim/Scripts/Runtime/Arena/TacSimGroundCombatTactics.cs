@@ -1279,5 +1279,20 @@ namespace TacSim.Arena
             if (crits.Count == 0) return string.Empty;
             return $"<color=#FF5544><b>KILL SHOT: {string.Join(", ", crits)} CRITICAL!</b></color>";
         }
+
+        public static string FormatGroundWreckDebriefSummary(ArenaCockpitState s)
+        {
+            if (s == null) return string.Empty;
+            int shots = s.MatchHits + s.MatchMisses;
+            int accPct = shots > 0 ? (int)Math.Round((s.MatchHits * 100.0) / shots) : 0;
+            string accStr = shots > 0 ? $"{s.MatchHits}/{shots} ({accPct}%)" : "0/0";
+            string modeWord = string.IsNullOrWhiteSpace(s.Mode) ? "SKIRMISH" : s.Mode.Trim().ToUpperInvariant();
+            string matchLabel = s.MatchId > 0 ? $"Match #{s.MatchId}" : "Arena";
+            string timePart = s.ArenaClockMs > 0
+                ? $" · Time {TacSimArenaReplayModel.FormatClockText(s.ArenaClockMs)}"
+                : string.Empty;
+            string heatPart = s.HeatMax > 0 ? $" · Heat {s.Heat}/{s.HeatMax}" : string.Empty;
+            return $"{matchLabel} Debrief ({modeWord}) · Kills {s.MatchKills} · Hits {accStr}{timePart} · Red {s.RedAliveCount} vs Blue {s.BlueAliveCount}{heatPart}";
+        }
     }
 }

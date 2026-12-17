@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
+import TacsimMinimap from "./TacsimMinimap.svelte";
+import type { AtlasNeighborhoodPack, ShipUnitTemplate } from "$lib/tacsim/spatial";
+
+function makePack(): AtlasNeighborhoodPack {
+  return {
+    packId: "test_port",
+    name: "Test Port",
+    floors: new Map([[0, { index: 0, name: "Main", zOffsetM: 0, heightM: 3.5 }]]),
+    rooms: new Map([
+      [
+        "concourse",
+        {
+          entryId: "concourse",
+          name: "Concourse",
+          shortDesc: "Hub",
+          desc: "Hub",
+          floorIndex: 0,
+          minX: 0,
+          minY: 0,
+          maxX: 10,
+          maxY: 10,
+          lighting: "day",
+          details: {},
+        },
+      ],
+    ]),
+    exits: [],
+    features: [],
+    seedNpcs: [],
+    seedItems: [],
+  };
+}
+
+function makeShip(): ShipUnitTemplate {
+  return {
+    unitId: "dray",
+    label: "Phoenix",
+    compartments: new Map([
+      [
+        "bridge",
+        {
+          id: "bridge",
+          name: "Bridge",
+          shortDesc: "Helm",
+          desc: "Helm",
+          localCenter: { x: 0, y: 0, z: 0 },
+          localSize: { x: 4, y: 3, z: 4 },
+          details: {},
+        },
+      ],
+    ]),
+    exits: [],
+  };
+}
+
+describe("TacsimMinimap Orbital Radar", () => {
+  it("renders orbital radar telemetry, zoom controls, vectors, mode toggle, and blip click commands", async () => {
+    const onCmd = vi.fn();
+    render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalLockId: "raider_1",
+        orbitalYawDeg: 45,
+        orbitalHolotank: {
+          range_km: 100,
+          pdc_range_km: 15,
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.3, vz_kms: 0 },
+            {
+              id: "raider_1",
+              label: "Corsair",
+              relation: "hostile",
+              x_km: 10,
+              y_km: 20,
+              z_km: 0,
+              vx_kms: -0.12,
+              vy_kms: -0.04,
+              locked: true,
+            },
+            { id: "ore_9", label: "Silicate", kind: "rock", x_km: -30, y_km: 15, z_km: 0 },
+          ],
+          torpedoes: [
+            {
+              id: "torp_in",
+              x_km: 9,
+              y_km: 0,
+              z_km: 0,
+              target_x_km: 0,
+              target_y_km: 0,
+              target_z_km: 0,
+              tti_s: 5,
+            },
+          ],
+        },
+        onCmd,
+      },
+    });
+
+    // Header shows scale, incoming salvo count + TTI, and PDC alert badge
+    const header = document.querySelector(".mm-title");
+    expect(header?.textContent).toContain("Orbital Radar (100 km)");
+    expect(header?.textContent).toContain("1 In T-5s");
+    expect(header?.textContent).toContain("[PDC Alert]");
+
+    // SVG renders N/E/S/W compass bezel, own prograde vector, torpedo trajectory vector, and PDC alert ring
+    const cardinals = [...document.querySelectorAll(".mm-cardinal")].map((el) => el.textContent);
+    expect(cardinals).toEqual(["N", "E", "S", "W"]);
+    expect(document.querySelector(".mm-own-vel")).not.toBeNull();
+    expect(document.querySelector(".mm-torp-vec")).not.toBeNull();
+    expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("true");
+    expect(document.querySelector(".mm-blip-vel")).not.toBeNull();
+
+    // Zoom in (+ -> 50 km) and back out (− -> 100 km)
+    await fireEvent.click(screen.getByRole("button", { name: "Zoom radar in" }));
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("Orbital Radar (50 km)");
+    await fireEvent.click(screen.getByRole("button", { name: "Zoom radar out" }));
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("Orbital Radar (100 km)");
+
+    // Clicking hostile contact emits +tac/lock; clicking rock emits +helm/approach
+    await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
+    expect(onCmd).toHaveBeenLastCalledWith("+tac/lock raider_1");
+    await fireEvent.click(screen.getByRole("button", { name: "Approach Silicate" }));
+    expect(onCmd).toHaveBeenLastCalledWith("+helm/approach ore_9");
+
+    // Mode toggle switches cleanly between Orbital Radar and Ship Deckplan
+    await fireEvent.click(screen.getByRole("button", { name: "Toggle orbital radar and deckplan" }));
+    await tick();
+    expect(document.querySelector(".mm-title")?.textContent).toContain("Phoenix · Deckplan");
+    expect(screen.getByRole("img", { name: "ship interior deckplan" })).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Toggle orbital radar and deckplan" }));
+    await tick();
+    expect(screen.getByRole("img", { name: "orbital tactical radar" })).toBeTruthy();
+  });
+});
