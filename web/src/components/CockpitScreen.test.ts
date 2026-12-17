@@ -1736,5 +1736,22 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor ew jamming status").textContent).toBe("ECM Off");
   });
+
+  it("Wave DR: Arena Map header displays Unid count and Lock designator pills", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["lock_designator"] = desig;
+    raw["contacts"] = [
+      { ...contacts[0]!, friendly: false, relation: "hostile", reads_dead: false },
+      { ...contacts[0]!, designator: "U9", friendly: false, relation: "unknown", reads_dead: false },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("map unidentified contacts").textContent).toBe("1 Unid");
+    expect(screen.getByLabelText("map locked target").textContent).toBe(`Lock ${desig}`);
+  });
 });
 

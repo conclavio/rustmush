@@ -1073,6 +1073,16 @@
           <header>
             <strong>{view.heading}</strong>
             <span class="grow"></span>
+            {#if sensorForceTally && sensorForceTally.unknown > 0}
+              <span class="map-hdr-pill unid" aria-label="map unidentified contacts"
+                >{sensorForceTally.unknown} Unid</span
+              >
+            {/if}
+            {#if frame.lock_designator}
+              <span class="map-hdr-pill lock" aria-label="map locked target"
+                >Lock {frame.lock_designator}</span
+              >
+            {/if}
             <span class="dim">{cells} cells</span>
             <!-- 16b cut B.1 (`B-60`): only the glyphs moved. The labels and the
                  handlers were always true — fewer cells IS zooming in — but the
@@ -2171,6 +2181,24 @@
 
   .grow {
     flex: 1;
+  }
+
+  .map-hdr-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.08rem 0.32rem;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+  }
+
+  .map-hdr-pill.lock {
+    color: var(--error);
+    border-color: var(--error);
+  }
+
+  .map-hdr-pill.unid {
+    color: var(--warn);
+    border-color: var(--warn);
   }
 
   .zoom {

@@ -1513,6 +1513,7 @@ namespace TacSim.UI
                 else if (st != null)
                 {
                     int liveFoes = 0;
+                    int unidCount = 0;
                     if (st.Contacts != null)
                     {
                         for (int ci = 0; ci < st.Contacts.Count; ci++)
@@ -1521,13 +1522,17 @@ namespace TacSim.UI
                             if (ct == null || ct.IsWreck || ct.Friendly) continue;
                             string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
                             if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                            if (rel == "unknown")
+                                unidCount++;
                             liveFoes++;
                         }
                     }
                     string foeTag = liveFoes > 0
                         ? $" · {liveFoes} {(liveFoes == 1 ? "FOE" : "FOES")}"
                         : " · CLEAR";
-                    _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}";
+                    string unidTag = unidCount > 0 ? $" · {unidCount} UNID" : string.Empty;
+                    string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" · LOCK {st.LockedDesignator}" : string.Empty;
+                    _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}";
                 }
                 else
                     _headerText.text = "ARENA RADAR";

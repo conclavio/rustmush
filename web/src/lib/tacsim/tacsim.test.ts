@@ -9845,6 +9845,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(salvageBar.textContent).toContain("Derelict Adrift: Freighter Hulk");
     await fireEvent.click(screen.getByRole("button", { name: "Lock Derelict" }));
     expect(sent).toContain("+tac/lock hulk_7");
+    await fireEvent.click(screen.getByRole("button", { name: "Approach Derelict" }));
+    expect(sent).toContain("+helm/approach hulk_7");
     await fireEvent.click(screen.getByRole("button", { name: "Tow Salvage" }));
     expect(sent).toContain("+helm/tow hulk_7");
 
