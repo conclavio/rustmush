@@ -1730,15 +1730,39 @@ namespace TacSim.Core
         {
             if (ActiveStage != TacSimActiveStage.ShipHelmSeated || SpaceStage == null || SpaceStage.IsDockingActive)
                 return;
-            if (actionKey == "torp" && TacSimSpaceCombatTactics.SummarizeTorpedoInventory(SpaceStage.FireMounts).IsDry)
+            if (actionKey == "beam")
             {
-                Hud?.FloatingCallouts?.ShowCallout("TORPEDOES DRY", new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
-                return;
+                var beamInv = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts);
+                if (beamInv.IsBlocked)
+                {
+                    string reason = !string.IsNullOrEmpty(beamInv.BadgeLabel) ? $"BEAMS {beamInv.BadgeLabel}" : "BEAMS BLOCKED";
+                    Hud?.FloatingCallouts?.ShowCallout(reason, new Color(1f, 0.72f, 0.24f, 1f), 1.2f);
+                    return;
+                }
             }
-            if (actionKey == "railgun" && TacSimSpaceCombatTactics.SummarizeSpinalInventory(SpaceStage.FireMounts).IsDry)
+            if (actionKey == "torp")
             {
-                Hud?.FloatingCallouts?.ShowCallout("RAILGUN DRY", new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
-                return;
+                var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(SpaceStage.FireMounts);
+                if (torpInv.IsBlocked)
+                {
+                    string reason = torpInv.IsDry
+                        ? "TORPEDOES DRY"
+                        : (!string.IsNullOrEmpty(torpInv.StatusSuffix) ? $"TORPEDOES {torpInv.StatusSuffix}" : "TORPEDOES BLOCKED");
+                    Hud?.FloatingCallouts?.ShowCallout(reason, new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
+                    return;
+                }
+            }
+            if (actionKey == "railgun")
+            {
+                var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(SpaceStage.FireMounts);
+                if (spinalInv.IsBlocked)
+                {
+                    string reason = spinalInv.IsDry
+                        ? "RAILGUN DRY"
+                        : (!string.IsNullOrEmpty(spinalInv.StatusSuffix) ? $"RAILGUN {spinalInv.StatusSuffix}" : "RAILGUN BLOCKED");
+                    Hud?.FloatingCallouts?.ShowCallout(reason, new Color(1f, 0.48f, 0.28f, 1f), 1.2f);
+                    return;
+                }
             }
             int salvo = Hud?.Overlays != null ? Hud.Overlays.SpaceTorpedoSalvoCount : 1;
             string lockId = SpaceStage.ActiveLock != null ? SpaceStage.ActiveLock.ShipId : SpaceStage.LockedContactId;

@@ -966,10 +966,10 @@
               if (skey.cmd === "+tac/beam" && summarizeBeamReadiness(spaceFireSnap.mounts).isBlocked) {
                 break;
               }
-              if (skey.cmd === "+tac/railgun" && summarizeSpinalInventory(spaceFireSnap.mounts).isDry) {
+              if (skey.cmd === "+tac/railgun" && summarizeSpinalInventory(spaceFireSnap.mounts).isBlocked) {
                 break;
               }
-              if (skey.cmd === "+tac/torp" && summarizeTorpedoInventory(spaceFireSnap.mounts).isDry) {
+              if (skey.cmd === "+tac/torp" && summarizeTorpedoInventory(spaceFireSnap.mounts).isBlocked) {
                 break;
               }
             }

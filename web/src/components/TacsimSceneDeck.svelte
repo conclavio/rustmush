@@ -972,7 +972,9 @@
         onTrigger: () => handleAction("ui:dock_destination"),
       });
       const totalMounts = app.tacsim.spaceFire.mounts.length;
-      const readyMounts = app.tacsim.spaceFire.mounts.filter((m) => m.state === "ready").length;
+      const readyMounts = app.tacsim.spaceFire.mounts.filter(
+        (m) => m.state === "ready" && m.rounds !== 0,
+      ).length;
       slots.push({
         id: "helm.tactical",
         label: `Tactical ${showTacticalStrip ? "▾" : "▸"}`,
@@ -2696,7 +2698,11 @@
                   title={spaceBeamReadiness.isBlocked
                     ? spaceBeamReadiness.offenseLasers === 0
                       ? "All lasers on Defense mode (+tac/pdc offense)"
-                      : "Offensive beam lasers currently blocked"
+                      : spaceBeamReadiness.badgeLabel === "Far"
+                        ? "Target past beam reach"
+                        : spaceBeamReadiness.badgeLabel === "Hot"
+                          ? "Offensive beam lasers too hot"
+                          : "Offensive beam lasers offline"
                     : "Fire beam laser"}
                   onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button
                 >
@@ -2710,11 +2716,18 @@
                 <button
                   type="button"
                   class="qbtn"
-                  disabled={spaceSpinalInventory.isDry}
+                  disabled={spaceSpinalInventory.isBlocked}
                   data-dry={spaceSpinalInventory.isDry ? "true" : "false"}
+                  data-blocked={spaceSpinalInventory.isBlocked ? "true" : "false"}
                   title={spaceSpinalInventory.isDry
                     ? "Spinal railgun magazine is dry"
-                    : "Fire spinal railgun"}
+                    : spaceSpinalInventory.isBlocked
+                      ? spaceSpinalInventory.statusSuffix === "Hot"
+                        ? "Spinal railgun too hot"
+                        : spaceSpinalInventory.statusSuffix === "Far"
+                          ? "Target past railgun reach"
+                          : "Spinal railgun offline"
+                      : "Fire spinal railgun"}
                   onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button
                 >
                 {#if spaceSpinalInventory.badgeLabel}
@@ -2748,11 +2761,18 @@
                   <button
                     type="button"
                     class="qbtn danger"
-                    disabled={spaceTorpedoInventory.isDry}
+                    disabled={spaceTorpedoInventory.isBlocked}
                     data-dry={spaceTorpedoInventory.isDry ? "true" : "false"}
+                    data-blocked={spaceTorpedoInventory.isBlocked ? "true" : "false"}
                     title={spaceTorpedoInventory.isDry
                       ? "Torpedo magazines are dry"
-                      : `Launch x${torpedoSalvoCount} torpedo salvo`}
+                      : spaceTorpedoInventory.isBlocked
+                        ? spaceTorpedoInventory.statusSuffix === "Hot"
+                          ? "Torpedo tubes too hot"
+                          : spaceTorpedoInventory.statusSuffix === "Far"
+                            ? "Target past torpedo reach"
+                            : "Torpedo tubes offline"
+                        : `Launch x${torpedoSalvoCount} torpedo salvo`}
                     onclick={() =>
                       sendTacCmd(
                         buildTorpedoSalvoCommand(

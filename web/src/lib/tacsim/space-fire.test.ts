@@ -1742,4 +1742,37 @@ describe("space-fire combat tactics", () => {
     const alerts = evaluateSpaceCombatAlerts(snap);
     expect(alerts.some((a) => a.id === "mounts_dry" && a.detail.includes("rail_dry"))).toBe(true);
   });
+
+  it("Wave GT: beam past_reach maps to Far and spinal/torpedo inventory tracks isBlocked across hot/far/down/zero-round states", () => {
+    expect(
+      summarizeBeamReadiness([
+        { id: "laser_p", family: "laser", state: "past_reach", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+      ]),
+    ).toMatchObject({ isBlocked: true, tone: "warn", badgeLabel: "Far" });
+
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_1", family: "spinal", state: "too_hot", readyInMs: 0, mode: null, rounds: 4, roundsMax: 8, damage: 120, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Hot", badgeLabel: "4/8 · Hot" });
+
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_dry", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 0, roundsMax: 8, damage: 120, flightMs: null },
+        { id: "rail_cyc", family: "spinal", state: "cycling", readyInMs: 2200, mode: null, rounds: 4, roundsMax: 8, damage: 120, flightMs: null },
+      ]),
+    ).toMatchObject({ readyMountCount: 0, isDry: false, isBlocked: false, statusSuffix: "2.2s" });
+
+    expect(
+      summarizeTorpedoInventory([
+        { id: "tube_1", family: "tubes", state: "past_reach", readyInMs: 0, mode: null, rounds: 4, roundsMax: 6, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Far", badgeLabel: "4/6 · Far" });
+
+    expect(
+      summarizeTorpedoInventory([
+        { id: "tube_1", family: "tubes", state: "down", readyInMs: 0, mode: null, rounds: 4, roundsMax: 6, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Down", badgeLabel: "4/6 · Down" });
+  });
 });

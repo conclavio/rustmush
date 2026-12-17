@@ -33593,5 +33593,104 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGT_SpaceFireControlBlocksHotFarDownMountsAndZeroRoundReadiness()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGT_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var space = coord.SpaceStage;
+                var overlays = coord.Hud.Overlays;
+                var emitted = new List<string>();
+                coord.OnCommandDispatched += emitted.Add;
+
+                // 1. FormatCombatReadinessBadge excludes zero-round ready mounts, and SummarizeBeamReadiness maps past_reach -> FAR
+                var testMounts = new List<TacSim.Space.SpaceMountTelemetry>
+                {
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_p", Family = "laser", Mode = "offense", State = "past_reach", Rounds = -1 },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "rail_1", Family = "spinal", State = "ready", Rounds = 0, RoundsMax = 8 },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "tube_1", Family = "tubes", State = "too_hot", Rounds = 4, RoundsMax = 6 },
+                };
+                StringAssert.StartsWith("0/3 RDY", TacSim.Space.TacSimSpaceCombatTactics.FormatCombatReadinessBadge(testMounts),
+                    "Zero-round ready mount must not inflate N/M RDY count");
+
+                var beamFar = TacSim.Space.TacSimSpaceCombatTactics.SummarizeBeamReadiness(testMounts);
+                Assert.IsTrue(beamFar.IsBlocked);
+                Assert.AreEqual("FAR", beamFar.BadgeLabel, "past_reach lasers must show FAR instead of DOWN");
+
+                var railDry = TacSim.Space.TacSimSpaceCombatTactics.SummarizeSpinalInventory(testMounts);
+                Assert.IsTrue(railDry.IsDry);
+                Assert.IsTrue(railDry.IsBlocked);
+                Assert.AreEqual(0, railDry.ReadyMountCount);
+
+                var torpHot = TacSim.Space.TacSimSpaceCombatTactics.SummarizeTorpedoInventory(testMounts);
+                Assert.IsFalse(torpHot.IsDry);
+                Assert.IsTrue(torpHot.IsBlocked, "too_hot torpedo tubes must block launching");
+                Assert.AreEqual("HOT", torpHot.StatusSuffix);
+
+                // 2. Live seated helm: overlays + coordinator hotkeys block past_reach/too_hot/down mounts
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.AreEqual(TacSimActiveStage.ShipHelmSeated, coord.ActiveStage);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gt"",
+                        ""lock"": { ""id"": ""raider_gt"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""past_reach"" },
+                            { ""id"": ""rail_spine"", ""family"": ""spinal"", ""state"": ""past_reach"", ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""too_hot"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(overlays.IsSpaceBeamSlotInteractable, "past_reach laser must disable [3] BEAM");
+                Assert.IsFalse(overlays.IsSpaceRailgunSlotInteractable, "past_reach railgun must disable [4] RAILGUN");
+                Assert.IsFalse(overlays.IsSpaceTorpedoSlotInteractable, "too_hot tubes must disable [5] TORPEDO");
+
+                emitted.Clear();
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
+                Assert.AreEqual("BEAMS FAR", coord.Hud.FloatingCallouts.LastShownText);
+                coord.TriggerSpaceCombatHotkeyForTests("railgun");
+                Assert.AreEqual("RAILGUN FAR", coord.Hud.FloatingCallouts.LastShownText);
+                coord.TriggerSpaceCombatHotkeyForTests("torp");
+                Assert.AreEqual("TORPEDOES HOT", coord.Hud.FloatingCallouts.LastShownText);
+                Assert.AreEqual(0, emitted.Count, "Blocked space mounts must suppress beam/railgun/torp hotkeys");
+
+                // 3. Cycling mounts stay non-blocked; ready mounts emit commands cleanly
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gt"",
+                        ""lock"": { ""id"": ""raider_gt"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_spine"", ""family"": ""spinal"", ""state"": ""cycling"", ""ready_in_ms"": 1800, ""rounds"": 6, ""rounds_max"": 8 },
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 6 }
+                        ]
+                    }
+                }"));
+                overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(overlays.IsSpaceBeamSlotInteractable);
+                Assert.IsTrue(overlays.IsSpaceRailgunSlotInteractable, "Cycling railgun with rounds must remain non-blocked");
+                Assert.IsTrue(overlays.IsSpaceTorpedoSlotInteractable);
+
+                emitted.Clear();
+                coord.TriggerSpaceCombatHotkeyForTests("beam");
+                coord.TriggerSpaceCombatHotkeyForTests("torp");
+                CollectionAssert.AreEqual(new[] { "+tac/beam", "+tac/torp raider_gt" }, emitted);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
