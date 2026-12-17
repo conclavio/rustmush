@@ -11,6 +11,11 @@
     type EndUserRegistryStatus,
   } from "$lib/tacsim/complianceAndTickets";
   import {
+    buildIntelClearCommand,
+    buildTimestopCommand,
+    type TimestopAction,
+  } from "$lib/tacsim/sceneAndNpcIntel";
+  import {
     buildOperationAcceptCommand,
     normalizeStandingPercent,
     standingTone,
@@ -27,11 +32,20 @@
     onClose: () => void;
   } = $props();
 
-  type WorldTab = "factions" | "clocks" | "territory" | "chronicle" | "compliance";
+  type WorldTab =
+    | "factions"
+    | "clocks"
+    | "territory"
+    | "chronicle"
+    | "compliance"
+    | "scene"
+    | "intel";
   let activeTab = $state<WorldTab>("factions");
 
   const world = $derived(app.tacsim.worldAffairs);
   const comp = $derived(app.tacsim.complianceAndTickets);
+  const si = $derived(app.tacsim.sceneAndNpcIntel);
+  const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
   const selectedFaction = $derived(
     world.factions.find(
       (f) => f.name.toLowerCase() === world.selectedFactionName.toLowerCase(),
@@ -47,10 +61,19 @@
   let reqTitle = $state("");
   let reqBody = $state("");
   let replyBody = $state("");
+  let intelFilter = $state("");
+  let armedClearIntel = $state(false);
+  let npcTarget = $state("");
+  let npcLoreTopic = $state("");
 
   function refreshCurrentTab(): void {
+    armedClearIntel = false;
     if (activeTab === "compliance") {
       app.tacsim.refreshComplianceAndTickets();
+    } else if (activeTab === "scene") {
+      app.tacsim.refreshSceneAndRecap();
+    } else if (activeTab === "intel") {
+      app.tacsim.refreshIntelLog(intelFilter);
     } else {
       app.tacsim.refreshWorldAffairs(activeTab);
     }
@@ -58,11 +81,41 @@
 
   function selectTab(tab: WorldTab): void {
     activeTab = tab;
+    armedClearIntel = false;
     if (tab === "compliance") {
       app.tacsim.refreshComplianceAndTickets();
+    } else if (tab === "scene") {
+      app.tacsim.refreshSceneAndRecap();
+    } else if (tab === "intel") {
+      app.tacsim.refreshIntelLog(intelFilter);
     } else {
       app.tacsim.refreshWorldAffairs(tab);
     }
+  }
+
+  function runTimestop(action: TimestopAction): void {
+    onCmd(buildTimestopCommand(action));
+    setTimeout(() => app.tacsim.refreshSceneAndRecap(), 300);
+  }
+
+  function handleClearIntel(): void {
+    if (!armedClearIntel) {
+      armedClearIntel = true;
+      return;
+    }
+    armedClearIntel = false;
+    onCmd(buildIntelClearCommand());
+    setTimeout(() => app.tacsim.refreshIntelLog(intelFilter), 300);
+  }
+
+  function pickPresentNpc(name: string): void {
+    npcTarget = name;
+    app.tacsim.queryNpcRelationship(name);
+  }
+
+  function submitNpcLore(): void {
+    if (!npcTarget.trim() || !npcLoreTopic.trim()) return;
+    app.tacsim.queryNpcLore(npcTarget, npcLoreTopic);
   }
 
   function payFine(fineId: string): void {
@@ -238,6 +291,28 @@
         <span class="wm-pill alert">{complianceAlertCount}</span>
       {:else if comp.tickets.length > 0}
         <span class="wm-pill">{comp.tickets.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "scene"}
+      onclick={() => selectTab("scene")}
+    >
+      Scene &amp; Recap
+      {#if si.inScene}
+        <span class="wm-pill alert">Live</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "intel"}
+      onclick={() => selectTab("intel")}
+    >
+      Intel &amp; NPCs
+      {#if si.intelRecords.length > 0}
+        <span class="wm-pill">{si.intelRecords.length}</span>
       {/if}
     </button>
   </nav>
@@ -776,6 +851,322 @@
                 Reply
               </button>
             </form>
+          {/if}
+        </section>
+      </div>
+    {:else if activeTab === "scene"}
+      <div class="wm-split">
+        <section class="wm-pane">
+          <div class="wm-pane-title">Turn-Based Roleplay Scene</div>
+
+          {#if !si.inScene}
+            <div class="wm-empty compact">
+              No active timestop scene in this room. Freeze the room into structured turn order to coordinate a scene.
+            </div>
+            <div class="wm-fine-actions">
+              <button
+                type="button"
+                class="wm-btn-accent"
+                onclick={() => runTimestop("start")}
+              >
+                Start Timestop
+              </button>
+            </div>
+          {:else}
+            {@const isPaused = si.sceneStatus.toLowerCase() === "paused"}
+            <div class="wm-op-card live">
+              <div class="wm-card-top">
+                <span class="wm-card-name">
+                  {si.sceneTitle || "Active Scene"} {si.sceneId ? `(#${si.sceneId})` : ""}
+                </span>
+                <span class="wm-badge" class:warn={isPaused} class:member={!isPaused}>
+                  {si.sceneStatus || "Active"}
+                </span>
+              </div>
+              {#if si.turnLine}
+                <p class="wm-prose accent">{si.turnLine}</p>
+              {/if}
+              {#if si.nudgeLine}
+                <p class="wm-prose">{si.nudgeLine}</p>
+              {/if}
+
+              {#if si.participants.length > 0}
+                <div class="wm-subhead">Turn Order</div>
+                <div class="wm-receipts">
+                  {#each si.participants as p, idx (`${p.name}-${idx}`)}
+                    <div class="wm-receipt">
+                      <span class="wm-delta" class:pos={p.isCurrentTurn}>#{idx + 1}</span>
+                      <span class="wm-receipt-reason">{p.name}</span>
+                      {#if p.isCurrentTurn}
+                        <span class="wm-badge member">Current Turn</span>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+
+              {#if si.consentLines.length > 0}
+                <div class="wm-subhead">Consent Record</div>
+                <div class="wm-dossier-block">
+                  {#each si.consentLines as cLine, ci (ci)}
+                    <div class="wm-dossier-line">{cLine}</div>
+                  {/each}
+                </div>
+              {/if}
+
+              <div class="wm-fine-actions">
+                <button type="button" class="wm-btn-accent" onclick={() => runTimestop("next")}>
+                  Next Turn
+                </button>
+                <button
+                  type="button"
+                  class="wm-btn-ghost"
+                  onclick={() => runTimestop(isPaused ? "resume" : "pause")}
+                >
+                  {isPaused ? "Resume" : "Pause"}
+                </button>
+                <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
+                  Rewind
+                </button>
+                <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
+                  Leave
+                </button>
+                <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
+                  End Scene
+                </button>
+              </div>
+            </div>
+          {/if}
+        </section>
+
+        <section class="wm-pane detail">
+          <div class="wm-chron-bar">
+            <div class="wm-pane-title">
+              {si.recapArchivePage === null
+                ? "Witnessed Scene Recap"
+                : `Recap Archive — Page ${si.recapArchivePage}`}
+            </div>
+            <div class="wm-chron-nav">
+              <button
+                type="button"
+                class="wm-btn-ghost"
+                class:active={si.recapArchivePage === null}
+                onclick={() => app.tacsim.refreshSceneAndRecap()}
+              >
+                Current
+              </button>
+              {#if si.recapArchivePage !== null && si.recapArchivePage > 0}
+                <button
+                  type="button"
+                  class="wm-btn-ghost"
+                  onclick={() => app.tacsim.requestRecapArchivePage((si.recapArchivePage ?? 1) - 1)}
+                >
+                  Newer
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="wm-btn-ghost"
+                onclick={() =>
+                  app.tacsim.requestRecapArchivePage(
+                    si.recapArchivePage === null ? 0 : si.recapArchivePage + 1,
+                  )}
+              >
+                Older Archive
+              </button>
+            </div>
+          </div>
+
+          {#if si.recapNotice}
+            <div class="wm-notice">{si.recapNotice}</div>
+          {/if}
+
+          {#if si.recapLines.length === 0}
+            <div class="wm-empty compact">
+              No witnessed recap lines loaded for the current scene yet.
+            </div>
+          {:else}
+            <div class="wm-dossier-block">
+              {#each si.recapLines as rLine, ri (ri)}
+                <div class="wm-dossier-line">{rLine}</div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      </div>
+    {:else if activeTab === "intel"}
+      <div class="wm-split">
+        <section class="wm-pane">
+          <div class="wm-chron-bar">
+            <div class="wm-pane-title">Informant Intel Log</div>
+            <button
+              type="button"
+              class="wm-btn-close"
+              onclick={handleClearIntel}
+            >
+              {armedClearIntel ? "Confirm Clear Personal" : "Clear Personal"}
+            </button>
+          </div>
+
+          <form
+            class="wm-reply-bar"
+            onsubmit={(e) => {
+              e.preventDefault();
+              app.tacsim.refreshIntelLog(intelFilter);
+            }}
+          >
+            <input
+              type="text"
+              class="wm-input"
+              maxlength="64"
+              placeholder="Filter intel by subject name or dbref..."
+              aria-label="Filter informant intel subject"
+              bind:value={intelFilter}
+            />
+            <button type="submit" class="wm-btn-ghost">Filter</button>
+          </form>
+
+          {#if si.intelNotice}
+            <div class="wm-notice">{si.intelNotice}</div>
+          {/if}
+
+          {#if si.intelRecords.length === 0}
+            <div class="wm-empty compact">
+              No informant intel records on file yet.
+            </div>
+          {:else}
+            <div class="wm-card-list">
+              {#each si.intelRecords as rec, ii (`${rec.subject}-${rec.ago}-${ii}`)}
+                <div class="wm-territory-card">
+                  <div class="wm-card-top">
+                    <span class="wm-card-name">{rec.subject}</span>
+                    <div class="wm-badges">
+                      <span class="wm-badge">{rec.kind}</span>
+                      <span class="wm-badge muted">{rec.ago} ago</span>
+                      {#if rec.factionPool}
+                        <span class="wm-badge member">To {rec.factionPool}</span>
+                      {/if}
+                    </div>
+                  </div>
+                  <p class="wm-prose">{rec.detail}</p>
+                  <div class="wm-card-sub">
+                    {rec.room ? `In ${rec.room} · ` : ""}Source: {rec.provenance}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
+        <section class="wm-pane detail">
+          <div class="wm-pane-title">Private NPC Trust &amp; Authored Lore</div>
+
+          {#if presentNpcs.length > 0}
+            <div class="wm-subhead">Present in Room</div>
+            <div class="wm-fine-actions">
+              {#each presentNpcs as actor (actor.id)}
+                <button
+                  type="button"
+                  class="wm-btn-ghost"
+                  class:active={npcTarget.toLowerCase() === actor.name.toLowerCase()}
+                  onclick={() => pickPresentNpc(actor.name)}
+                >
+                  {actor.name}
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          <form
+            class="wm-reply-bar"
+            onsubmit={(e) => {
+              e.preventDefault();
+              if (npcTarget.trim()) app.tacsim.queryNpcRelationship(npcTarget);
+            }}
+          >
+            <input
+              type="text"
+              class="wm-input"
+              maxlength="64"
+              placeholder="Present NPC name..."
+              aria-label="Present NPC name for private query"
+              bind:value={npcTarget}
+            />
+            <button
+              type="submit"
+              class="wm-btn-accent"
+              disabled={!npcTarget.trim()}
+            >
+              Read Relationship
+            </button>
+          </form>
+
+          {#if si.relationship.hasData}
+            <div class="wm-op-card live">
+              <div class="wm-card-top">
+                <span class="wm-card-name">
+                  {si.relationship.targetNpc || "Present NPC"}
+                </span>
+                <span class="wm-badge member">{si.relationship.familiarity || "Known"}</span>
+              </div>
+              <div class="wm-badges">
+                {#if si.relationship.trust}
+                  <span class="wm-badge">Trust: {si.relationship.trust}</span>
+                {/if}
+                {#if si.relationship.disposition}
+                  <span class="wm-badge warn">Disposition: {si.relationship.disposition}</span>
+                {/if}
+                {#if si.relationship.factionName}
+                  <span class="wm-badge muted">
+                    {si.relationship.factionName}: {si.relationship.factionStandingBand}
+                  </span>
+                {/if}
+              </div>
+              {#if si.relationship.notice}
+                <div class="wm-card-sub">{si.relationship.notice}</div>
+              {/if}
+            </div>
+          {:else if si.relationship.notice}
+            <div class="wm-notice">{si.relationship.notice}</div>
+          {/if}
+
+          <div class="wm-subhead">Ask Private Authored Lore</div>
+          <form
+            class="wm-reply-bar"
+            onsubmit={(e) => {
+              e.preventDefault();
+              submitNpcLore();
+            }}
+          >
+            <input
+              type="text"
+              class="wm-input"
+              maxlength="128"
+              placeholder="Exact lore topic (e.g. ceres charter)..."
+              aria-label="Private NPC lore topic"
+              bind:value={npcLoreTopic}
+            />
+            <button
+              type="submit"
+              class="wm-btn-accent"
+              disabled={!npcTarget.trim() || !npcLoreTopic.trim()}
+            >
+              Ask Lore
+            </button>
+          </form>
+
+          {#if si.loreNotice}
+            <div class="wm-notice">{si.loreNotice}</div>
+          {:else if si.loreLines.length > 0}
+            <div class="wm-dossier-block">
+              {#each si.loreLines as lLine, li (li)}
+                <div class="wm-dossier-line">{lLine}</div>
+              {/each}
+            </div>
+          {:else}
+            <div class="wm-empty compact">
+              Select a present NPC and enter a lore topic to privately query public or trust-gated facts.
+            </div>
           {/if}
         </section>
       </div>

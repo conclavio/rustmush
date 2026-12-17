@@ -314,6 +314,12 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+travel/status",
   "+seat/list",
   "+crewcall/list",
+  "+timestop/who",
+  "+recap",
+  "+recap/archive",
+  "+intel",
+  "+npc/relationship",
+  "+npc/lore",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
@@ -330,6 +336,7 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+travel",
   "+stakeout",
   "+orders",
+  "+scene",
 ]);
 
 /**

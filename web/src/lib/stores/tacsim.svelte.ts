@@ -124,6 +124,18 @@ import {
   prepareFreshOrdersQuery,
   type TravelSeatsOrdersState,
 } from "../tacsim/travelSeatsOrders";
+import {
+  buildIntelQueryCommand,
+  buildNpcLoreCommand,
+  buildNpcRelationshipCommand,
+  buildRecapCommand,
+  emptySceneAndNpcIntelState,
+  foldSceneAndNpcIntelOutput,
+  prepareLoreQuery,
+  prepareRecapQuery,
+  prepareRelationshipQuery,
+  type SceneAndNpcIntelState,
+} from "../tacsim/sceneAndNpcIntel";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -241,6 +253,8 @@ export class TacsimPortStore {
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
   /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept), Proxy Seats (+seat/*), and Standing Orders (+orders/+order). */
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
+  /** Wave T: Structured RP Scenes (+scene/+timestop/+recap), Informant Intel Log (+intel), and Private NPC Relationship/Lore (+npc/*). */
+  sceneAndNpcIntel = $state<SceneAndNpcIntelState>(emptySceneAndNpcIntelState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -458,6 +472,7 @@ export class TacsimPortStore {
     this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
+    this.sceneAndNpcIntel = emptySceneAndNpcIntelState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -691,6 +706,8 @@ export class TacsimPortStore {
     if (nextComp !== null) this.complianceAndTickets = nextComp;
     const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
     if (nextTso.changed) this.travelSeatsOrders = nextTso.next;
+    const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
+    if (nextSceneIntel.changed) this.sceneAndNpcIntel = nextSceneIntel.next;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1072,6 +1089,8 @@ export class TacsimPortStore {
     } else if (kind === "world") {
       this.refreshWorldAffairs("all");
       this.refreshComplianceAndTickets();
+      this.refreshSceneAndRecap();
+      this.refreshIntelLog();
     } else if (kind === "squad") {
       this.refreshSquadAndLog("all");
       this.refreshQuartersAndRelay("all");
@@ -1168,6 +1187,41 @@ export class TacsimPortStore {
     query("+record");
     query("+enduser");
     query("+jobs");
+  }
+
+  refreshSceneAndRecap(): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query("+scene");
+    this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, null);
+    query("+recap");
+  }
+
+  requestRecapArchivePage(page: number): void {
+    const safePage = Math.max(0, Math.floor(page));
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, safePage);
+    query(buildRecapCommand(safePage));
+  }
+
+  refreshIntelLog(subjectFilter?: string): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query(buildIntelQueryCommand(subjectFilter));
+  }
+
+  queryNpcRelationship(npcName: string): void {
+    const cmd = buildNpcRelationshipCommand(npcName);
+    if (!cmd) return;
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    this.sceneAndNpcIntel = prepareRelationshipQuery(this.sceneAndNpcIntel, npcName);
+    query(cmd);
+  }
+
+  queryNpcLore(npcName: string, topic: string): void {
+    const cmd = buildNpcLoreCommand(npcName, topic);
+    if (!cmd) return;
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    this.sceneAndNpcIntel = prepareLoreQuery(this.sceneAndNpcIntel, npcName, topic);
+    query(cmd);
   }
 
   inspectSupportTicket(jobId: string): void {
