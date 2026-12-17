@@ -1194,6 +1194,10 @@ describe("interactive cockpit controls", () => {
     expect(baRow?.getAttribute("data-relation")).toBe("hostile");
     expect(baRow?.textContent).toContain("Rear");
     expect(baRow?.textContent).toContain("Crit");
+  });
+
+  it("Waves BT–CJ: mind posture, sections, motor/hold, impact flash, compass tape, hull integrity & stale rescan", async () => {
+    const { cockpit, app } = await seated();
 
     // Wave BT: Sealed mind profile & ROM fallback pill in cockpit bar
     cockpit.applyFrame({
