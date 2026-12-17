@@ -741,5 +741,65 @@ namespace TacSim.Space
             }
             return new[] { "+helm/emcon combat", "+tac/pdc auto", "+tac/scan" };
         }
+
+        public struct SpaceAlphaStrikeSummary
+        {
+            public int ReadyOffensiveCount;
+            public int TotalDamage;
+            public int MinFlightMs;
+            public string[] Commands;
+            public string ButtonLabel;
+        }
+
+        public static SpaceAlphaStrikeSummary EvaluateSpaceAlphaStrike(
+            IReadOnlyList<SpaceMountTelemetry> mounts,
+            string lockId,
+            int salvoCount = 1)
+        {
+            var cmds = new List<string>(4);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int readyCount = 0;
+            int totalDmg = 0;
+            int minFlight = -1;
+
+            if (mounts != null)
+            {
+                for (int i = 0; i < mounts.Count; i++)
+                {
+                    var m = mounts[i];
+                    if (m == null) continue;
+                    string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                    if (st != "ready") continue;
+                    string fam = (m.Family ?? string.Empty).Trim().ToLowerInvariant();
+                    if (fam == "point_defence") continue;
+                    string mode = (m.Mode ?? string.Empty).Trim().ToLowerInvariant();
+                    if (fam == "laser" && (mode == "defense" || mode == "defence")) continue;
+                    if (m.RoundsMax > 0 && m.Rounds <= 0) continue;
+
+                    readyCount++;
+                    if (m.DamageAtLock > 0)
+                        totalDmg += m.DamageAtLock;
+                    if (m.FlightMsAtLock > 0 && (minFlight < 0 || m.FlightMsAtLock < minFlight))
+                        minFlight = m.FlightMsAtLock;
+
+                    string cmd = BuildMountPrimaryCommand(m, lockId, salvoCount);
+                    if (!string.IsNullOrEmpty(cmd) && seen.Add(cmd))
+                        cmds.Add(cmd);
+                }
+            }
+
+            string label = readyCount <= 0
+                ? "ALPHA"
+                : (totalDmg > 0 ? $"ALPHA {totalDmg}" : $"ALPHA x{readyCount}");
+
+            return new SpaceAlphaStrikeSummary
+            {
+                ReadyOffensiveCount = readyCount,
+                TotalDamage = totalDmg,
+                MinFlightMs = minFlight,
+                Commands = cmds.ToArray(),
+                ButtonLabel = label
+            };
+        }
     }
 }

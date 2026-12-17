@@ -49,6 +49,7 @@
     computeMountCooldownPct,
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
+    evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
     evaluateSpaceCombatAlerts,
     evaluateSpaceShipVitals,
@@ -1262,6 +1263,13 @@
   const spaceCombatReadiness = $derived(
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
+  const spaceAlphaStrike = $derived(
+    evaluateSpaceAlphaStrike(
+      app.tacsim.spaceFire.mounts,
+      app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId,
+      torpedoSalvoCount,
+    ),
+  );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
   const spaceCombatAlerts = $derived(evaluateSpaceCombatAlerts(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
@@ -2014,6 +2022,19 @@
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 750")}>75%</button>
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 1000")}>100%</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
+                {#if (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
+                  <button
+                    type="button"
+                    class="qbtn danger"
+                    aria-label="fire alpha strike volley"
+                    title={spaceAlphaStrike.commands.join(" ; ")}
+                    onclick={() => {
+                      for (const cmd of spaceAlphaStrike.commands) {
+                        sendTacCmd(cmd);
+                      }
+                    }}>{spaceAlphaStrike.label}</button
+                  >
+                {/if}
                 <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button>
                 <div class="salvo-group" role="group" aria-label="torpedo salvo size">

@@ -28351,6 +28351,34 @@ namespace TacSim.Tests
                 Assert.IsTrue(blkAlerts.Exists(a => a.Id == "movement_blocked"));
                 Assert.IsTrue(catchupLogs.Exists(l => l.Contains("+2/-1 contacts")));
 
+                // Wave BE: Space Alpha Strike coordinated volley & Ground stale plot warning
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_1"",
+                        ""lock"": { ""id"": ""raider_1"", ""label"": ""Raider"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_port"", ""family"": ""laser"", ""mode"": ""offence"", ""state"": ""ready"", ""ready_in_ms"": 0, ""damage"": 18 },
+                            { ""id"": ""laser_stbd"", ""family"": ""laser"", ""mode"": ""defence"", ""state"": ""ready"", ""ready_in_ms"": 0, ""damage"": 18 },
+                            { ""id"": ""railgun"", ""family"": ""spinal"", ""state"": ""ready"", ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""damage"": 24 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.ClickSpaceAlphaStrikeForTests());
+                CollectionAssert.AreEqual(new[] { "+tac/beam raider_1", "+tac/railgun raider_1" }, emittedSpaceCmds);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 82,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 240, ""bearing_deg"": 45, ""age_ms"": 14000 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("STALE PLOT 14s", hud.Overlays.ArenaTargetInspectSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

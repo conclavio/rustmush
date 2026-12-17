@@ -2570,7 +2570,7 @@ namespace TacSim.Arena
                         Aspect = c.Str("aspect", "front"),
                         Band = c.Str("band", string.Empty),
                         Moving = c.Bool("moving", false),
-                        AgeMs = Mathf.Max(0, c.Int("age_ms", 0)),
+                        AgeMs = Mathf.Max(0, c.ContainsKey("age_ms") ? c.Int("age_ms", 0) : c.Int("age_s", 0) * 1000),
                         HealthWord = c.Str("health", "intact"),
                         IsWreck = c.Bool("reads_dead", false) || c.Str("health") == "wreck",
                         HitOddsPct = ParseContactHitOddsPct(c["odds"])

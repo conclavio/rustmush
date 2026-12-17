@@ -1904,3 +1904,63 @@ export function buildSpaceDoctrinePresetCommands(preset: SpaceDoctrinePreset): s
   }
   return ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"];
 }
+
+export interface SpaceAlphaStrikeSummary {
+  readyOffensiveCount: number;
+  totalDamage: number;
+  minFlightMs: number | null;
+  commands: string[];
+  label: string;
+}
+
+/**
+ * Evaluates all currently ready offensive ship mounts (excluding defense-mode lasers
+ * and automatic point-defense mounts) to build a 1-click coordinated Alpha Strike volley
+ * against `lockId` and compute total instant damage / shortest flight time.
+ */
+export function evaluateSpaceAlphaStrike(
+  mounts: readonly SpaceMountRow[],
+  lockId: string | null,
+  salvoCount = 1,
+): SpaceAlphaStrikeSummary {
+  let readyOffensiveCount = 0;
+  let totalDamage = 0;
+  let minFlightMs: number | null = null;
+  const commands: string[] = [];
+  const seen = new Set<string>();
+
+  for (const m of mounts) {
+    if (m.state !== "ready") continue;
+    if (m.family === "point_defence") continue;
+    if (m.family === "laser" && m.mode === "defense") continue;
+    if (m.rounds !== null && m.rounds <= 0) continue;
+
+    readyOffensiveCount += 1;
+    if (typeof m.damage === "number" && m.damage > 0) {
+      totalDamage += m.damage;
+    }
+    if (typeof m.flightMs === "number" && m.flightMs > 0) {
+      if (minFlightMs === null || m.flightMs < minFlightMs) {
+        minFlightMs = m.flightMs;
+      }
+    }
+    const cmd = buildMountPrimaryCommand(m, lockId, salvoCount);
+    if (cmd && !seen.has(cmd)) {
+      seen.add(cmd);
+      commands.push(cmd);
+    }
+  }
+
+  const label =
+    totalDamage > 0
+      ? `Alpha (${readyOffensiveCount} · ${totalDamage} dmg)`
+      : `Alpha (${readyOffensiveCount})`;
+
+  return {
+    readyOffensiveCount,
+    totalDamage,
+    minFlightMs,
+    commands,
+    label,
+  };
+}

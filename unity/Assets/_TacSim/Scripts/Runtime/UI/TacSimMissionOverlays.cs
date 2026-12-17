@@ -159,6 +159,8 @@ namespace TacSim.UI
         private Button _spaceClearLockBtn;
         private Button _spaceHailLockBtn;
         private Button _spaceAimNoseBtn;
+        private Button _spaceAlphaStrikeBtn;
+        private Text _spaceAlphaStrikeLabel;
         private Text _spaceCombatLogText;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
         private int _spaceTorpedoSalvoCount = 1;
@@ -193,6 +195,16 @@ namespace TacSim.UI
             if (_spaceAimNoseBtn == null || !_spaceAimNoseBtn.interactable || _space == null) return false;
             if (!_space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit)) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
+            return true;
+        }
+        public bool ClickSpaceAlphaStrikeForTests()
+        {
+            if (_spaceAlphaStrikeBtn == null || !_spaceAlphaStrikeBtn.interactable || _space == null) return false;
+            string lockId = _space.ActiveLock != null ? _space.ActiveLock.ShipId : _space.LockedContactId;
+            var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, lockId, _spaceTorpedoSalvoCount);
+            if (alpha.Commands == null || alpha.Commands.Length == 0) return false;
+            for (int i = 0; i < alpha.Commands.Length; i++)
+                OnCommandRequested?.Invoke(alpha.Commands[i]);
             return true;
         }
         public bool TriggerSpaceDoctrinePreset(string preset)
@@ -1689,6 +1701,19 @@ namespace TacSim.UI
             if (aimLbl != null) aimLbl.fontSize = 9;
             _spaceAimNoseBtn.interactable = false;
 
+            _spaceAlphaStrikeBtn = CreateBtn(lockBtnsArea.transform, "ALPHA", new Color(0.58f, 0.16f, 0.18f), () =>
+            {
+                if (_space == null) return;
+                string lockId = _space.ActiveLock != null ? _space.ActiveLock.ShipId : _space.LockedContactId;
+                var alpha = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(_space.FireMounts, lockId, _spaceTorpedoSalvoCount);
+                if (alpha.Commands == null) return;
+                for (int i = 0; i < alpha.Commands.Length; i++)
+                    OnCommandRequested?.Invoke(alpha.Commands[i]);
+            });
+            _spaceAlphaStrikeLabel = _spaceAlphaStrikeBtn.GetComponentInChildren<Text>();
+            if (_spaceAlphaStrikeLabel != null) _spaceAlphaStrikeLabel.fontSize = 9;
+            _spaceAlphaStrikeBtn.interactable = false;
+
             _spaceHailLockBtn = CreateBtn(lockBtnsArea.transform, "HAIL", new Color(0.16f, 0.38f, 0.48f), () =>
             {
                 string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
@@ -2067,6 +2092,11 @@ namespace TacSim.UI
                 _spaceSalvoToggleLabel.text = $"SALVO x{_spaceTorpedoSalvoCount}";
             if (_spaceAimNoseBtn != null)
                 _spaceAimNoseBtn.interactable = _space.TryGetLockedContactBearingPitchDeg(out _, out _);
+            var alphaSummary = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, activeLockId, _spaceTorpedoSalvoCount);
+            if (_spaceAlphaStrikeBtn != null)
+                _spaceAlphaStrikeBtn.interactable = hasLock && alphaSummary.ReadyOffensiveCount > 0;
+            if (_spaceAlphaStrikeLabel != null)
+                _spaceAlphaStrikeLabel.text = alphaSummary.ButtonLabel;
             if (_spaceHailLockBtn != null)
                 _spaceHailLockBtn.interactable = hasLock;
             if (_spaceClearLockBtn != null)
@@ -5070,6 +5100,11 @@ namespace TacSim.UI
             else if (!string.IsNullOrEmpty(rangeAdviceRich))
             {
                 sb.Append($"\n<color=#FFCC55>RANGE:</color> {rangeAdviceRich}");
+            }
+            int plotAgeSec = ct.AgeMs / 1000;
+            if (plotAgeSec >= 8)
+            {
+                sb.Append($"\n<color=#FFAA44><b>[STALE PLOT {plotAgeSec}s — RESCAN]</b></color>");
             }
 
             if (_targetInspectText != null)
