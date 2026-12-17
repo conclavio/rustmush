@@ -1507,7 +1507,38 @@
     }
     onCmd(buildAttitudeSlewCommand(spaceSlewYawDeg, spaceSlewPitchDeg));
   }
-  const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
+  type SpaceCombatLogFilter = "all" | "weapons" | "pdc" | "alerts";
+  let spaceLogFilter = $state<SpaceCombatLogFilter>("all");
+  function matchesSpaceLogFilter(
+    ev: { kind: string },
+    filter: SpaceCombatLogFilter,
+  ): boolean {
+    if (filter === "all") return true;
+    const k = ev.kind;
+    if (filter === "weapons") {
+      return k === "beam" || k === "railgun" || k === "torpedo" || k === "impact";
+    }
+    if (filter === "pdc") return k === "pdc";
+    return k !== "beam" && k !== "railgun" && k !== "torpedo" && k !== "impact" && k !== "pdc";
+  }
+  const spaceCombatLogCounts = $derived.by(() => {
+    const evs = app.tacsim.spaceCombatEvents;
+    let weapons = 0;
+    let pdc = 0;
+    let alerts = 0;
+    for (const ev of evs) {
+      if (matchesSpaceLogFilter(ev, "weapons")) weapons += 1;
+      else if (matchesSpaceLogFilter(ev, "pdc")) pdc += 1;
+      else alerts += 1;
+    }
+    return { all: evs.length, weapons, pdc, alerts };
+  });
+  const recentSpaceCombatEvents = $derived(
+    app.tacsim.spaceCombatEvents
+      .filter((ev) => matchesSpaceLogFilter(ev, spaceLogFilter))
+      .slice(-4)
+      .reverse(),
+  );
   const spaceCombatTally = $derived(summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents));
   let copiedSpaceLog = $state(false);
 
@@ -2965,7 +2996,7 @@
               </div>
             {/if}
 
-            {#if recentSpaceCombatEvents.length > 0}
+            {#if app.tacsim.spaceCombatEvents.length > 0}
               <div class="space-combat-feed" aria-label="naval combat engagement feed">
                 <span class="bridge-lbl">Engagement</span>
                 {#if spaceCombatTally}
@@ -2973,11 +3004,32 @@
                     >{spaceCombatTally.summary}</span
                   >
                 {/if}
-                {#each recentSpaceCombatEvents as ev (ev.seq)}
-                  <span class="space-ev-pill" data-tone={ev.tone}
-                    ><strong>{ev.tag}</strong> {ev.summary}</span
-                  >
-                {/each}
+                <div class="space-log-filters" role="group" aria-label="filter space combat log">
+                  {#each [
+                    { id: "all", label: "All" },
+                    { id: "weapons", label: "Weapons" },
+                    { id: "pdc", label: "PDC" },
+                    { id: "alerts", label: "Alerts" },
+                  ] as const as lf (lf.id)}
+                    <button
+                      type="button"
+                      class="qbtn"
+                      class:active={spaceLogFilter === lf.id}
+                      aria-pressed={spaceLogFilter === lf.id}
+                      onclick={() => (spaceLogFilter = lf.id)}
+                      >{lf.label}{spaceCombatLogCounts[lf.id] > 0 ? ` (${spaceCombatLogCounts[lf.id]})` : ""}</button
+                    >
+                  {/each}
+                </div>
+                {#if recentSpaceCombatEvents.length > 0}
+                  {#each recentSpaceCombatEvents as ev (ev.seq)}
+                    <span class="space-ev-pill" data-tone={ev.tone}
+                      ><strong>{ev.tag}</strong> {ev.summary}</span
+                    >
+                  {/each}
+                {:else}
+                  <span class="space-ev-pill" data-tone="info">No matching events</span>
+                {/if}
                 <button
                   type="button"
                   class="qbtn"
@@ -4613,6 +4665,12 @@
     gap: 0.28rem 0.45rem;
     font-family: var(--font-mono);
     font-size: 0.69rem;
+  }
+
+  .space-log-filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
   }
 
   .space-ev-pill {

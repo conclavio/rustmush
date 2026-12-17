@@ -202,7 +202,32 @@
     }
     wasOverheated = isHot;
   });
-  const combatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 4));
+  type GroundCombatEventFilter = "all" | "hits" | "incoming" | "alerts";
+  let groundEventFilter = $state<GroundCombatEventFilter>("all");
+  function matchesGroundEventFilter(
+    ev: { tone: string },
+    filter: GroundCombatEventFilter,
+  ): boolean {
+    if (filter === "all") return true;
+    if (filter === "hits") return ev.tone === "kill" || ev.tone === "crit" || ev.tone === "hit";
+    if (filter === "incoming") return ev.tone === "incoming";
+    return ev.tone === "warn" || ev.tone === "info";
+  }
+  const allCombatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 16));
+  const groundEventCounts = $derived.by(() => {
+    let hits = 0;
+    let incoming = 0;
+    let alerts = 0;
+    for (const ev of allCombatEvents) {
+      if (matchesGroundEventFilter(ev, "hits")) hits += 1;
+      else if (matchesGroundEventFilter(ev, "incoming")) incoming += 1;
+      else alerts += 1;
+    }
+    return { all: allCombatEvents.length, hits, incoming, alerts };
+  });
+  const combatEvents = $derived(
+    allCombatEvents.filter((ev) => matchesGroundEventFilter(ev, groundEventFilter)).slice(0, 4),
+  );
   let contactFilter = $state<ContactFilterMode>("all");
   let contactSort = $state<ContactSortMode>("default");
   const bestHostile = $derived(frame === null ? null : pickBestHostileContact(frame.contacts));
@@ -2229,13 +2254,34 @@
 
       <section class="pane wide" aria-label="notices">
         <h4 class="pt">notices</h4>
-        {#if combatEvents.length > 0}
+        {#if allCombatEvents.length > 0}
           <div class="combat-events" aria-label="combat event flash">
-            {#each combatEvents as ev, idx (idx)}
-              <span class="event-pill" data-tone={ev.tone}
-                ><strong>{ev.tag}</strong> {ev.summary}</span
-              >
-            {/each}
+            <div class="combat-event-filters" role="group" aria-label="filter combat events">
+              {#each [
+                { id: "all", label: "All" },
+                { id: "hits", label: "Hits" },
+                { id: "incoming", label: "Incoming" },
+                { id: "alerts", label: "Alerts" },
+              ] as const as gf (gf.id)}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  class:active={groundEventFilter === gf.id}
+                  aria-pressed={groundEventFilter === gf.id}
+                  onclick={() => (groundEventFilter = gf.id)}
+                  >{gf.label}{groundEventCounts[gf.id] > 0 ? ` (${groundEventCounts[gf.id]})` : ""}</button
+                >
+              {/each}
+            </div>
+            {#if combatEvents.length > 0}
+              {#each combatEvents as ev, idx (idx)}
+                <span class="event-pill" data-tone={ev.tone}
+                  ><strong>{ev.tag}</strong> {ev.summary}</span
+                >
+              {/each}
+            {:else}
+              <span class="event-pill" data-tone="info">No matching events</span>
+            {/if}
           </div>
         {/if}
         {#each view.notices.slice(-12) as line, i (i)}
@@ -3697,9 +3743,16 @@
   .combat-events {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.25rem;
     margin-bottom: 0.25rem;
     font-family: var(--font-mono);
+  }
+
+  .combat-event-filters {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
   }
 
   .event-pill[data-tone="kill"],

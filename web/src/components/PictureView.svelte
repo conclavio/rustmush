@@ -1429,10 +1429,19 @@
       <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK CLOSURE FORWARD")}
         >Closure + (R)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK CLOSURE REVERSE")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        class:danger={dockingHud?.closureDanger === true}
+        onclick={() => runDockOrder("+helm/dock DOCK CLOSURE REVERSE")}
         >Closure − (F)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK DAMPENERS TOGGLE")}
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        class:active={dockingHud?.dampenersOn === true}
+        aria-pressed={dockingHud?.dampenersOn === true}
+        onclick={() => runDockOrder("+helm/dock DOCK DAMPENERS TOGGLE")}
         >Dampeners (X)</button
       >
       <button
@@ -2010,6 +2019,18 @@
   .zoom-btn {
     padding: 0.05rem 0.35rem;
     font-size: 0.75rem;
+  }
+
+  .zoom-btn.active {
+    border-color: rgba(56, 189, 248, 0.72);
+    color: #e0f2fe;
+    background: rgba(14, 116, 144, 0.38);
+  }
+
+  .zoom-btn.danger {
+    border-color: rgba(248, 113, 113, 0.85);
+    color: #fee2e2;
+    background: rgba(185, 28, 28, 0.48);
   }
 
   .camera-pills {
