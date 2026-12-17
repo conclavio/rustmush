@@ -28815,6 +28815,26 @@ namespace TacSim.Tests
                 StringAssert.Contains("24 DMG", bestSummary);
                 StringAssert.Contains("1.4s FLIGHT", bestSummary);
 
+                // Wave BW: 3D PDC defense ring intrusion alert, 0-def-laser torpedo warning & Ground Hold Fire conflict alert
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 250, ""pdc_range_km"": 15,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
+                    ""torpedoes"": [{ ""id"": ""t_bw"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 6 }]
+                }"));
+                Assert.IsTrue(space.IsPdcDefenseRingActive);
+                Assert.IsTrue(space.IsPdcDefenseRingAlert);
+                string bwHeadline = TacSim.Space.TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 6, "AUTO", 1, 8.0, offenseLasersIdleCount: 2);
+                StringAssert.Contains("0 DEF LASERS (2 OFF)", bwHeadline);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": false, ""lock_designator"": ""B2"",
+                    ""heat"": { ""heat"": 10, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [{ ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20 }]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("HOLD FIRE", hud.Overlays.ArenaCriticalAlertSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

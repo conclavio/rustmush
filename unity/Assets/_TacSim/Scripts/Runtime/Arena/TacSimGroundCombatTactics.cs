@@ -56,6 +56,7 @@ namespace TacSim.Arena
         public string Detail;
         public bool CanVent;
         public bool CanStartup;
+        public bool CanWeaponsFree;
     }
 
     /// <summary>
@@ -385,6 +386,23 @@ namespace TacSim.Arena
                     IsDanger = s.ReceiverReachPercent < 50,
                     Label = "SENSORS JAMMED",
                     Detail = $"{s.ReceiverReachPercent}% REACH"
+                });
+            }
+
+            if (!string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase) &&
+                !s.WeaponsFree &&
+                !string.IsNullOrEmpty(s.LockedDesignator) &&
+                !s.Overheated &&
+                ((s.Weapons != null && s.Weapons.Count > 0) || (s.Rules != null && s.Rules.Count > 0)))
+            {
+                int rCount = s.Rules != null ? s.Rules.Count : 0;
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "weapons_hold_lock",
+                    IsDanger = false,
+                    Label = "HOLD FIRE",
+                    Detail = rCount > 0 ? $"{rCount} RULES GATED" : "AUTO-FIRE GATED",
+                    CanWeaponsFree = true
                 });
             }
 

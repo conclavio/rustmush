@@ -2062,6 +2062,7 @@ export interface CombinedTorpedoThreat {
   nearestInboundKm: number | null;
   imminent: boolean;
   pdcManualWarning: boolean;
+  offenseLasersIdleCount: number;
   outboundCount: number;
   minOutboundTtiS: number | null;
 }
@@ -2069,8 +2070,9 @@ export interface CombinedTorpedoThreat {
 /**
  * Merges incoming hostile torpedo count/TTI and friendly outbound salvo count/TTI
  * across both `space.holotank` and `space.cockpit.contacts[]` so inbound klaxons never
- * false-trigger on the player's own outgoing salvos, and flags `pdcManualWarning` when
- * incoming torpedoes arrive while point defense is in manual mode.
+ * false-trigger on the player's own outgoing salvos, flags `pdcManualWarning` when
+ * incoming torpedoes arrive while point defense is in manual mode, and flags
+ * `offenseLasersIdleCount` when incoming torpedoes arrive with zero lasers assigned to defense.
  */
 export function summarizeCombinedTorpedoThreat(
   holoSummary: Pick<
@@ -2084,6 +2086,7 @@ export function summarizeCombinedTorpedoThreat(
   >,
   cockpitContacts: readonly SpaceCockpitContactRow[] | null | undefined,
   pdcMode?: "AUTO" | "MAN" | null,
+  mounts?: readonly SpaceMountRow[] | null,
 ): CombinedTorpedoThreat {
   let cockpitCount = 0;
   let cockpitMinTti: number | null = null;
@@ -2125,6 +2128,19 @@ export function summarizeCombinedTorpedoThreat(
   }
   const inPdcCount = holoSummary.inPdcEnvelopeCount ?? 0;
   const nearestInboundKm = holoSummary.minIncomingTorpedoKm ?? null;
+  let offenseLasersIdleCount = 0;
+  if (count > 0 && Array.isArray(mounts) && mounts.length > 0) {
+    let defLasers = 0;
+    let offLasers = 0;
+    for (const m of mounts) {
+      if (m.family !== "laser" || m.state === "down") continue;
+      if (m.mode === "defense") defLasers += 1;
+      else if (m.mode === "offense") offLasers += 1;
+    }
+    if (defLasers === 0 && offLasers > 0) {
+      offenseLasersIdleCount = offLasers;
+    }
+  }
   return {
     count,
     minTtiS,
@@ -2132,6 +2148,7 @@ export function summarizeCombinedTorpedoThreat(
     nearestInboundKm,
     imminent: count > 0 && ((minTtiS !== null && minTtiS <= 10) || inPdcCount > 0),
     pdcManualWarning: count > 0 && pdcMode === "MAN",
+    offenseLasersIdleCount,
     outboundCount,
     minOutboundTtiS,
   };

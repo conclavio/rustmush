@@ -1265,6 +1265,7 @@
       orbitalHolotankSummary,
       app.tacsim.spaceFire.cockpitContacts,
       app.tacsim.spaceFire.pdcMode,
+      app.tacsim.spaceFire.mounts,
     ),
   );
   const filteredOrbitalContacts = $derived(
@@ -1973,7 +1974,8 @@
                     {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}{#if combinedTorpedoThreat.nearestInboundKm !== null}
                     {" "}· {combinedTorpedoThreat.nearestInboundKm.toFixed(1)} km{/if}{#if combinedTorpedoThreat.inPdcCount > 0}
                     {" "}· In PDC Range ({combinedTorpedoThreat.inPdcCount}){/if}{#if combinedTorpedoThreat.pdcManualWarning}
-                    {" "}· PDC Manual!{/if}</span
+                    {" "}· PDC Manual!{/if}{#if combinedTorpedoThreat.offenseLasersIdleCount > 0}
+                    {" "}· 0 Def Lasers ({combinedTorpedoThreat.offenseLasersIdleCount} Off){/if}</span
                 >
                 <div class="visor-btns">
                   <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}
