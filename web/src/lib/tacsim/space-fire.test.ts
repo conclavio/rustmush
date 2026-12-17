@@ -30,6 +30,7 @@ import {
   getActivePicketAlert,
   parseSpaceCombatEvent,
   pickNearestHostileOrbitalContact,
+  summarizeCombinedTorpedoThreat,
   summarizeSpaceCombatReadiness,
   type SpaceMountRow,
 } from "./space-fire";
@@ -530,5 +531,30 @@ describe("space-fire combat tactics", () => {
       ttiS: null,
     });
     expect(ccSnap.cockpitContacts?.[1]?.ttiS).toBe(11);
+
+    expect(
+      summarizeCombinedTorpedoThreat(
+        { liveTorpedoCount: 0, minTorpedoTtiS: null },
+        ccSnap.cockpitContacts,
+      ),
+    ).toEqual({ count: 1, minTtiS: 11, imminent: false });
+    expect(
+      summarizeCombinedTorpedoThreat(
+        { liveTorpedoCount: 2, minTorpedoTtiS: 14 },
+        [
+          {
+            id: "torp.9",
+            label: "TORP-9",
+            kind: "torpedo",
+            relation: "hostile",
+            locked: false,
+            burning: true,
+            bearingDeg: 180,
+            pitchDeg: 0,
+            ttiS: 7,
+          },
+        ],
+      ),
+    ).toEqual({ count: 2, minTtiS: 7, imminent: true });
   });
 });

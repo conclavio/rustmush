@@ -985,6 +985,11 @@
                   {lockedDossier.bestWeaponRangeLabel ? `(${lockedDossier.bestWeaponRangeLabel})` : ""}</span
                 >
               {/if}
+              {#if lockedDossier.rangeAdvice}
+                <span class="dossier-range-advice" data-tone={lockedDossier.rangeAdviceTone ?? "optimal"}
+                  >{lockedDossier.rangeAdvice}</span
+                >
+              {/if}
             </div>
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
@@ -1035,6 +1040,14 @@
                 disabled={frame.wreck}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
                 >Flank R</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                title={`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
+                disabled={frame.wreck}
+                onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
+                >Break</button
               >
               {#if lockedDossier.cell !== null}
                 <button
@@ -2206,6 +2219,22 @@
 
   .dossier-best {
     color: #93c5fd;
+  }
+
+  .dossier-range-advice {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    border: 1px solid rgba(110, 231, 183, 0.45);
+    color: #6ee7b7;
+    background: rgba(16, 185, 129, 0.14);
+  }
+
+  .dossier-range-advice[data-tone="close"] {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.16);
   }
 
   .dossier-fatal {

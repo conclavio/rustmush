@@ -65,6 +65,7 @@
     orbitalTargetCommand,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
+    summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatReadiness,
     type OrbitalContactFilter,
   } from "$lib/tacsim/space-fire";
@@ -1245,6 +1246,9 @@
   const orbitalHolotankSummary = $derived(
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
   );
+  const combinedTorpedoThreat = $derived(
+    summarizeCombinedTorpedoThreat(orbitalHolotankSummary, app.tacsim.spaceFire.cockpitContacts),
+  );
   const filteredOrbitalContacts = $derived(
     filterOrbitalContacts(orbitalHolotankSummary.contacts, orbitalContactFilter),
   );
@@ -1338,7 +1342,7 @@
   });
 
   $effect(() => {
-    const torps = orbitalHolotankSummary.liveTorpedoCount;
+    const torps = combinedTorpedoThreat.count;
     if (torps > lastLiveTorpedoCount && torps > 0) {
       tacsimAudio.playRedAlertKlaxon();
     }
@@ -1876,16 +1880,15 @@
               </div>
             {/if}
 
-            {#if orbitalHolotankSummary.liveTorpedoCount > 0}
+            {#if combinedTorpedoThreat.count > 0}
               <div
                 class="torpedo-alert-bar"
-                class:imminent={orbitalHolotankSummary.minTorpedoTtiS !== null &&
-                  orbitalHolotankSummary.minTorpedoTtiS <= 10}
+                class:imminent={combinedTorpedoThreat.imminent}
                 aria-label="incoming torpedo alert"
               >
                 <span class="torp-alert-label"
-                  >Incoming Torpedoes ({orbitalHolotankSummary.liveTorpedoCount}){#if orbitalHolotankSummary.minTorpedoTtiS !== null}
-                    {" "}· TTI {orbitalHolotankSummary.minTorpedoTtiS}s{/if}</span
+                  >Incoming Torpedoes ({combinedTorpedoThreat.count}){#if combinedTorpedoThreat.minTtiS !== null}
+                    {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}</span
                 >
                 <div class="visor-btns">
                   <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}

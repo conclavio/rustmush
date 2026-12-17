@@ -1779,3 +1779,43 @@ export function computeMountCooldownPct(
   const denom = Math.max(baseMs, mount.readyInMs);
   return Math.max(1, Math.min(100, Math.round((mount.readyInMs * 100) / denom)));
 }
+
+export interface CombinedTorpedoThreat {
+  count: number;
+  minTtiS: number | null;
+  imminent: boolean;
+}
+
+/**
+ * Merges incoming live torpedo count and shortest TTI across both `space.holotank`
+ * and `space.cockpit.contacts[]` so torpedo alerts and klaxons fire reliably even
+ * when only one telemetry feed has published the inbound salvo.
+ */
+export function summarizeCombinedTorpedoThreat(
+  holoSummary: Pick<OrbitalHolotankTacticalSummary, "liveTorpedoCount" | "minTorpedoTtiS">,
+  cockpitContacts: readonly SpaceCockpitContactRow[] | null | undefined,
+): CombinedTorpedoThreat {
+  let cockpitCount = 0;
+  let cockpitMinTti: number | null = null;
+  if (Array.isArray(cockpitContacts)) {
+    for (const c of cockpitContacts) {
+      if (c.kind !== "torpedo") continue;
+      cockpitCount += 1;
+      if (typeof c.ttiS === "number" && Number.isFinite(c.ttiS) && c.ttiS >= 0) {
+        if (cockpitMinTti === null || c.ttiS < cockpitMinTti) {
+          cockpitMinTti = c.ttiS;
+        }
+      }
+    }
+  }
+  const count = Math.max(holoSummary.liveTorpedoCount, cockpitCount);
+  let minTtiS: number | null = holoSummary.minTorpedoTtiS;
+  if (cockpitMinTti !== null && (minTtiS === null || cockpitMinTti < minTtiS)) {
+    minTtiS = cockpitMinTti;
+  }
+  return {
+    count,
+    minTtiS,
+    imminent: count > 0 && minTtiS !== null && minTtiS <= 10,
+  };
+}

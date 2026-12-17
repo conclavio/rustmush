@@ -512,5 +512,84 @@ namespace TacSim.Arena
             string col = r.Dry > 0 ? "#FF6655" : (r.LowAmmo || r.Ready == 0 ? "#FFCC55" : "#77EEAA");
             return $"<color={col}><b>WPN {r.Summary}</b></color>";
         }
+
+        public struct RangeAdviceResult
+        {
+            public bool HasAdvice;
+            public bool Optimal;
+            public int CloseMeters;
+            public string Label;
+        }
+
+        public static RangeAdviceResult EvaluateRangeAdvice(
+            IReadOnlyList<ArenaWeaponSlotState> weapons,
+            float? lockRangeM)
+        {
+            var res = new RangeAdviceResult { Label = string.Empty };
+            if (weapons == null || !lockRangeM.HasValue || lockRangeM.Value < 0f)
+                return res;
+
+            double rangeCm = lockRangeM.Value * 100.0;
+            int bestOptimalEdgeCm = 0;
+
+            for (int i = 0; i < weapons.Count; i++)
+            {
+                var w = weapons[i];
+                if (w == null) continue;
+                bool outOfAmmo = w.RoundsMax > 0 && w.Rounds <= 0;
+                if (outOfAmmo) continue;
+
+                var positive = new List<int>(4);
+                if (w.BandsCm != null)
+                {
+                    for (int b = 0; b < w.BandsCm.Count; b++)
+                    {
+                        if (w.BandsCm[b] > 0) positive.Add(w.BandsCm[b]);
+                    }
+                }
+                if (positive.Count == 0 && w.MaxRangeM > 0.5f)
+                    positive.Add((int)Math.Round(w.MaxRangeM * 100.0));
+                if (positive.Count == 0) continue;
+
+                int optimalEdgeCm = positive.Count <= 2
+                    ? positive[0]
+                    : positive[(positive.Count - 1) / 2];
+
+                if (rangeCm <= optimalEdgeCm)
+                {
+                    return new RangeAdviceResult
+                    {
+                        HasAdvice = true,
+                        Optimal = true,
+                        CloseMeters = 0,
+                        Label = "OPTIMAL"
+                    };
+                }
+                if (optimalEdgeCm > bestOptimalEdgeCm)
+                    bestOptimalEdgeCm = optimalEdgeCm;
+            }
+
+            if (bestOptimalEdgeCm <= 0)
+                return res;
+
+            int closeM = Math.Max(1, (int)Math.Ceiling((rangeCm - bestOptimalEdgeCm) / 100.0));
+            return new RangeAdviceResult
+            {
+                HasAdvice = true,
+                Optimal = false,
+                CloseMeters = closeM,
+                Label = $"CLOSE {closeM}m"
+            };
+        }
+
+        public static string FormatRangeAdviceRich(
+            IReadOnlyList<ArenaWeaponSlotState> weapons,
+            float? lockRangeM)
+        {
+            var adv = EvaluateRangeAdvice(weapons, lockRangeM);
+            if (!adv.HasAdvice) return string.Empty;
+            string col = adv.Optimal ? "#77EEAA" : "#FFCC55";
+            return $"<color={col}>[{adv.Label}]</color>";
+        }
     }
 }
