@@ -455,6 +455,8 @@ namespace TacSim.Space
         public int ActiveTorpedoDropLineCount { get; private set; }
         public bool HasActiveLockTether => _lockTetherLine != null && _lockTetherLine.enabled;
         public Vector3 OwnVelocityUnityMps { get; private set; }
+        public Vector3 OwnAccelUnityMps2 { get; private set; }
+        public float OwnBurnGLoad { get; private set; }
         public bool IsVelocityVectorVisible => _velocityVectorLine != null && _velocityVectorLine.enabled;
         public bool IsRockScannerRingVisible => _rockScannerRing != null && _rockScannerRing.gameObject.activeSelf;
 
@@ -1642,6 +1644,8 @@ namespace TacSim.Space
             _hasLastCockpitSpeed = false;
             _lastCockpitSpeedMps = 0f;
             OwnVelocityUnityMps = Vector3.zero;
+            OwnAccelUnityMps2 = Vector3.zero;
+            OwnBurnGLoad = 0f;
             _torpProgress = -1f;
             if (_activeTorpedoVisual != null)
                 _activeTorpedoVisual.gameObject.SetActive(false);
@@ -1771,9 +1775,13 @@ namespace TacSim.Space
                                 (float)(obsVzKms * 1000.0),
                                 (float)(obsVxKms * 1000.0));
                         }
-                        double burnMag = Math.Abs(c.Double("ax_mps2", 0.0)) +
-                                         Math.Abs(c.Double("ay_mps2", 0.0)) +
-                                         Math.Abs(c.Double("az_mps2", 0.0));
+                        double obsAx = c.Double("ax_mps2", 0.0);
+                        double obsAy = c.Double("ay_mps2", 0.0);
+                        double obsAz = c.Double("az_mps2", 0.0);
+                        OwnAccelUnityMps2 = new Vector3((float)obsAy, (float)obsAz, (float)obsAx);
+                        float ownAccMag = OwnAccelUnityMps2.magnitude;
+                        OwnBurnGLoad = ownAccMag >= 0.5f ? ownAccMag / 9.80665f : 0f;
+                        double burnMag = Math.Abs(obsAx) + Math.Abs(obsAy) + Math.Abs(obsAz);
                         _lastHolotankBurnPermille = burnMag > 0.01
                             ? Mathf.Clamp((float)(burnMag * 100.0), 150f, 1000f)
                             : 0f;

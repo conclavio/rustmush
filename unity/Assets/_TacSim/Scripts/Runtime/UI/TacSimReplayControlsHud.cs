@@ -101,6 +101,10 @@ namespace TacSim.UI
         private Text _closeBtnLabel;
         private Button _copyAarBtn;
         private Text _copyAarLabel;
+        private Button _topGunBtn;
+        private Image _topGunBg;
+        private Text _topGunLabel;
+        private int _lastTopGunIdx = -1;
         private float _copiedAarUntil;
         private readonly Image[] _teamFilterBtnImages = new Image[3];
         private ReplayRosterTeamFilter _teamFilter = ReplayRosterTeamFilter.All;
@@ -135,6 +139,8 @@ namespace TacSim.UI
         public string FocusUnitSummarySnapshot { get; private set; } = string.Empty;
         public string LastCopiedAarSummary { get; private set; } = string.Empty;
         public bool ClickCopyAarForTests() => CopyAfterActionReport();
+        public string TopGunButtonSnapshot => _topGunLabel != null ? _topGunLabel.text : string.Empty;
+        public bool ClickFocusTopGunForTests() => FocusTopGunUnit();
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -435,6 +441,9 @@ namespace TacSim.UI
                 OnFocusUnitChanged?.Invoke();
                 RefreshView();
             });
+            _topGunBtn = CreateBtn(ctrlRow.transform, "TOP GUN", new Color(0.42f, 0.34f, 0.12f), () => FocusTopGunUnit());
+            _topGunBg = _topGunBtn.GetComponent<Image>();
+            _topGunLabel = _topGunBtn.GetComponentInChildren<Text>();
             CreateBtn(ctrlRow.transform, "CAM [V]", new Color(0.24f, 0.28f, 0.46f), () => OnToggleCameraModeRequested?.Invoke());
             var optBtn = CreateBtn(ctrlRow.transform, "OPTICS 1x [Q]", new Color(0.20f, 0.30f, 0.44f), () => OnCycleOpticsRequested?.Invoke());
             _opticsBtnBg = optBtn.GetComponent<Image>();
@@ -473,6 +482,7 @@ namespace TacSim.UI
             _teamFilter = ReplayRosterTeamFilter.All;
             _eventFilter = ReplayEventFilter.All;
             LastCopiedAarSummary = string.Empty;
+            _lastTopGunIdx = -1;
             _copiedAarUntil = 0f;
             UpdateTeamFilterPillVisuals();
             UpdateEventFilterLabel();
@@ -646,8 +656,34 @@ namespace TacSim.UI
 
             RefreshTimelineMarkers(doc, isLive);
             ComputeCumulativeUnitStats(doc, isLive, out int[] unitShots, out int[] unitHits, out int[] unitKills, out int topGunIdx);
+            _lastTopGunIdx = topGunIdx;
+            if (_topGunBtn != null)
+            {
+                bool hasTopGun = !isLive && doc != null && topGunIdx >= 0 && topGunIdx < doc.Roster.Count;
+                _topGunBtn.interactable = hasTopGun;
+                if (_topGunLabel != null)
+                    _topGunLabel.text = hasTopGun ? $"MVP: {doc.Roster[topGunIdx].Callsign}" : "TOP GUN";
+                if (_topGunBg != null)
+                {
+                    bool following = hasTopGun && _arena != null && _arena.ReplayFocusUnitIndex == topGunIdx;
+                    _topGunBg.color = following
+                        ? new Color(0.68f, 0.52f, 0.14f, 1f)
+                        : new Color(0.38f, 0.30f, 0.12f, 0.94f);
+                }
+            }
             RefreshRosterRows(doc, frame, obs, isLive, unitShots, unitHits, unitKills);
             RefreshEventFeed(doc, obs, isLive, unitShots, unitHits, unitKills, topGunIdx);
+        }
+
+        private bool FocusTopGunUnit()
+        {
+            if (_arena == null || !_arena.IsReplayModeActive || _arena.ActiveReplayDoc == null) return false;
+            var doc = _arena.ActiveReplayDoc;
+            if (_lastTopGunIdx < 0 || _lastTopGunIdx >= doc.Roster.Count) return false;
+            _arena.SelectReplayFocusUnit(_lastTopGunIdx);
+            OnFocusUnitChanged?.Invoke();
+            RefreshView();
+            return true;
         }
 
         private void ComputeCumulativeUnitStats(

@@ -1192,5 +1192,25 @@ describe("space-fire combat tactics", () => {
     const crPlot = computeOrbitalRadarPlot(crHolo, null, 0, 1);
     expect(crPlot?.blips.find((b) => b.id === "high_cr")?.deltaZKm).toBe(8);
     expect(crPlot?.blips.find((b) => b.id === "low_cr")?.deltaZKm).toBe(-4.5);
+
+    // Wave CS: Own-ship live thrust/burn vector & G-load telemetry on Orbital Radar plot
+    const csBurnPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, ax_mps2: 14.7, ay_mps2: 4.9, az_mps2: 0 },
+          { id: "raider_cs", label: "Corsair", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
+        ],
+      },
+      null,
+      0,
+      1,
+    );
+    expect(csBurnPlot?.ownBurnG).toBe(1.6);
+    expect(csBurnPlot?.ownAccelTip).not.toBeNull();
+    expect(csBurnPlot!.ownAccelTip!.x).toBeGreaterThan(90);
+    expect(csBurnPlot!.ownAccelTip!.y).toBeLessThan(90);
+    expect(crPlot?.ownBurnG).toBeNull();
+    expect(crPlot?.ownAccelTip).toBeNull();
   });
 });

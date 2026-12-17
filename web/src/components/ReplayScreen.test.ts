@@ -308,6 +308,14 @@ describe("ReplayScreen mounted", () => {
 
       // Wave CR: Live playback completion percentage & remaining duration readout beside clock
       expect(screen.getByLabelText("replay playback progress").textContent).toMatch(/^\d+% · -\d+:\d{2}$/);
+
+      // Wave CS: 1-click Follow Top Gun button focuses the match MVP unit and marks itself following
+      const topGunBtn = screen.getByRole("button", { name: "focus top gun unit" });
+      replay.focus = 1;
+      await tick();
+      await fireEvent.click(topGunBtn);
+      await tick();
+      expect(topGunBtn.classList.contains("following")).toBe(true);
     } finally {
       vi.useRealTimers();
     }

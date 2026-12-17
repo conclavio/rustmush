@@ -56,6 +56,7 @@ namespace TacSim.UI
         public int LastSpaceMinimapOutboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapVelocityVectorCount { get; private set; }
         public bool LastSpaceMinimapHasOwnVelocityVector { get; private set; }
+        public bool LastSpaceMinimapHasOwnBurnVector { get; private set; }
         public int LastSpaceMinimapTorpedoTrajectoryCount { get; private set; }
         public bool LastSpaceMinimapHasSpinalCone { get; private set; }
         public bool LastSpaceMinimapSpinalOnBore { get; private set; }
@@ -1139,6 +1140,7 @@ namespace TacSim.UI
             LastSpaceMinimapOutboundTorpedoCount = 0;
             LastSpaceMinimapVelocityVectorCount = 0;
             LastSpaceMinimapHasOwnVelocityVector = false;
+            LastSpaceMinimapHasOwnBurnVector = false;
             LastSpaceMinimapTorpedoTrajectoryCount = 0;
             LastSpaceMinimapHasSpinalCone = false;
             LastSpaceMinimapSpinalOnBore = false;
@@ -1151,9 +1153,12 @@ namespace TacSim.UI
                 string inTorpPart = _space != null && _space.IncomingTorpedoCount > 0
                     ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
+                string burnPart = _space != null && _space.OwnBurnGLoad >= 0.05f
+                    ? $" · {_space.OwnBurnGLoad:0.0}G"
+                    : string.Empty;
                 _headerText.text = pdcAlert
-                    ? $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart} [PDC ALERT]"
-                    : $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart}";
+                    ? $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart}{burnPart} [PDC ALERT]"
+                    : $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart}{burnPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
@@ -1193,6 +1198,19 @@ namespace TacSim.UI
                     DrawLine(center, tip, new Color32(56, 189, 248, 255));
                     DrawFilledCircle(tip, 2.0f, new Color32(125, 211, 252, 255));
                     LastSpaceMinimapHasOwnVelocityVector = true;
+                }
+
+                // Own-ship live thrust/burn vector (amber-orange) when accelerating
+                float axRight = _space.OwnAccelUnityMps2.x;
+                float ayUp = _space.OwnAccelUnityMps2.z;
+                float accPlanar = Mathf.Sqrt(axRight * axRight + ayUp * ayUp);
+                if (accPlanar >= 0.5f)
+                {
+                    float aLenPx = Mathf.Clamp((float)(Math.Log10(1.0 + accPlanar) * 16.0), 12f, 28f);
+                    Vector2 aTip = center + new Vector2((axRight / accPlanar) * aLenPx, (ayUp / accPlanar) * aLenPx);
+                    DrawLine(center, aTip, new Color32(251, 146, 60, 255));
+                    DrawFilledCircle(aTip, 2.2f, new Color32(253, 186, 116, 255));
+                    LastSpaceMinimapHasOwnBurnVector = true;
                 }
             }
 

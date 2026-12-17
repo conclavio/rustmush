@@ -264,6 +264,11 @@
       ? formatReplayFocusUnitBadge(doc, scorecard, app.replay.focus)
       : null,
   );
+  const topGunFocusIdx = $derived.by(() => {
+    if (live || doc === null || !scorecard?.topGun) return null;
+    const idx = doc.roster.findIndex((r) => r.callsign === scorecard.topGun!.callsign);
+    return idx >= 0 ? idx : null;
+  });
   const focusCallsign = $derived(doc?.roster[app.replay.focus]?.callsign ?? null);
   const prevHighlightMs = $derived(
     !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, -1) : null,
@@ -648,8 +653,15 @@
               >{scorecard.totalShots} shots · {scorecard.totalHits} hits ({scorecard.overallAccuracyPct}%) · {scorecard.totalWrecks} wrecks</span
             >
             {#if scorecard.topGun}
-              <span class="sc-topgun"
-                >Top Gun: {scorecard.topGun.callsign} ({scorecard.topGun.hits}H / {scorecard.topGun.kills}K)</span
+              <button
+                type="button"
+                class="sc-topgun"
+                class:following={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus}
+                aria-label="focus top gun unit"
+                title="Follow Top Gun unit"
+                onclick={() => {
+                  if (topGunFocusIdx !== null) app.replay.focus = topGunFocusIdx;
+                }}>Top Gun: {scorecard.topGun.callsign} ({scorecard.topGun.hits}H / {scorecard.topGun.kills}K)</button
               >
             {/if}
             {#if focusUnitBadge}
@@ -906,8 +918,20 @@
   }
 
   .sc-topgun {
+    background: rgba(250, 204, 21, 0.1);
+    border: 1px solid rgba(250, 204, 21, 0.35);
+    border-radius: 4px;
+    padding: 0.04rem 0.4rem;
     color: #fde047;
+    font: inherit;
     font-weight: 600;
+    cursor: pointer;
+  }
+
+  .sc-topgun.following {
+    background: rgba(250, 204, 21, 0.24);
+    border-color: rgba(250, 204, 21, 0.78);
+    color: #fef9c3;
   }
 
   .sc-focus {
