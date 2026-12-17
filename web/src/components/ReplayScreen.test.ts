@@ -258,6 +258,26 @@ describe("ReplayScreen mounted", () => {
       await tick();
       const redUnits = [...document.querySelectorAll("button.unit")].map((b) => b.textContent);
       expect(redUnits).toEqual(["RA", "RB"]);
+
+      // Wave AX: keyboard playback shortcuts (Space, ArrowRight, r) & collapsible Keys ? strip
+      await fireEvent.keyDown(window, { key: " " });
+      await tick();
+      expect(replay.playing).toBe(true);
+      await fireEvent.keyDown(window, { key: " " });
+      await tick();
+      expect(replay.playing).toBe(false);
+
+      await fireEvent.keyDown(window, { key: "r" });
+      await tick();
+      expect(replay.cursorMs).toBe(0);
+      await fireEvent.keyDown(window, { key: "ArrowRight" });
+      await tick();
+      expect(replay.cursorMs).toBe(5000);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+      await tick();
+      const keysStrip = screen.getByLabelText("replay keyboard shortcuts");
+      expect(keysStrip.textContent).toContain("Play/Pause");
     } finally {
       vi.useRealTimers();
     }

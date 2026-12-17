@@ -181,6 +181,18 @@
     } else if (ev.key === "]" && !live) {
       ev.preventDefault();
       app.replay.stepHighlight(1);
+    } else if (ev.key === " " && !live) {
+      ev.preventDefault();
+      togglePlay();
+    } else if ((ev.key === "r" || ev.key === "R") && !live) {
+      ev.preventDefault();
+      app.replay.seek(0);
+    } else if (ev.key === "ArrowLeft" && !live) {
+      ev.preventDefault();
+      jumpDeltaMs(-5_000);
+    } else if (ev.key === "ArrowRight" && !live) {
+      ev.preventDefault();
+      jumpDeltaMs(5_000);
     }
   }
 
@@ -207,6 +219,7 @@
   let playbackSpeed = $state<number>(1);
   let teamFilter = $state<"all" | "red" | "blue">("all");
   let shotFilter = $state<ReplayShotFilter>("all");
+  let showReplayKeys = $state(false);
 
   const doc = $derived(app.replay.doc);
   const ground = $derived(app.replay.holdsTheGround ? app.replay.map : null);
@@ -535,8 +548,26 @@
             disabled={nextHighlightMs === null}
             onclick={() => app.replay.stepHighlight(1)}>next hit</button
           >
+          <button
+            type="button"
+            class="ctrl-btn"
+            class:active={showReplayKeys}
+            aria-expanded={showReplayKeys}
+            onclick={() => (showReplayKeys = !showReplayKeys)}>Keys ?</button
+          >
           <span class="clock">{view.clock}</span>
         </div>
+        {#if showReplayKeys}
+          <div class="replay-keys-strip" aria-label="replay keyboard shortcuts">
+            <span><kbd>Space</kbd> Play/Pause</span>
+            <span><kbd>[</kbd>/<kbd>]</kbd> Prev/Next Hit</span>
+            <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s</span>
+            <span><kbd>r</kbd> Restart</span>
+            <span><kbd>v</kbd> Camera</span>
+            <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
+            <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
+          </div>
+        {/if}
         {#if scorecard && scorecard.pins.length > 0}
           <div class="pin-track" aria-label="combat timeline markers">
             {#each scorecard.pins as pin, pIdx (pIdx)}
@@ -725,6 +756,30 @@
     border-color: var(--accent);
     color: var(--accent);
     font-weight: 600;
+  }
+
+  .replay-keys-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.7rem;
+    margin: 0.15rem 0 0.25rem;
+    padding: 0.28rem 0.5rem;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.45);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+  }
+
+  .replay-keys-strip kbd {
+    display: inline-block;
+    padding: 0.02rem 0.26rem;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
   }
 
   .canvas-wrap {

@@ -28190,5 +28190,95 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveAX_SpaceAndGroundCombatOverlays_AlertsProgradeBurnInterceptAndFireBest()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveAXCombatOverlayIntegrationTest");
+            try
+            {
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+
+                var spaceGo = new UnityEngine.GameObject("SpaceAX");
+                spaceGo.transform.SetParent(rootGo.transform, false);
+                var space = spaceGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+
+                var arenaGo = new UnityEngine.GameObject("ArenaAX");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.BuildArenaTerrain(null, null);
+
+                hud.Overlays.BindControllers(null, arena, space);
+                hud.TacticalOverview.BindControllers(space, null, arena);
+
+                // 1. Space Combat: prograde alignment, closing speed + burn G-load in [T] Overview, and critical alerts
+                hud.Overlays.SetHelmSeatedVisible(true);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""pdc_range_km"": 18,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.1, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_1"", ""label"": ""Raider"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.05, ""vy_kms"": 0, ""vz_kms"": 0, ""ax_mps2"": 11.77, ""ay_mps2"": 0, ""az_mps2"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""hull_pct"": 24,
+                    ""heat_permille"": 910,
+                    ""delta_v_mps"": 55,
+                    ""pdc_mode"": ""AUTO"",
+                    ""yaw_deg"": 90,
+                    ""pitch_deg"": 0,
+                    ""roll_deg"": 0,
+                    ""speed_mps"": 180,
+                    ""prograde_bearing_deg"": 90,
+                    ""prograde_pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_1"",
+                        ""lock"": { ""id"": ""raider_1"", ""label"": ""Raider"", ""range_m"": 12000, ""facet"": ""rear"" },
+                        ""mounts"": [ { ""id"": ""laser_port"", ""family"": ""laser"", ""state"": ""ready"", ""ready_in_ms"": 0 } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+
+                StringAssert.Contains("+150m/s", hud.TacticalOverview.FirstRowDistanceText);
+                StringAssert.Contains("1.2G", hud.TacticalOverview.FirstRowDistanceText);
+                Assert.IsTrue(hud.Overlays.IsSpaceCriticalAlertVisible);
+                StringAssert.Contains("HULL CRITICAL", hud.Overlays.SpaceCriticalAlertSnapshot);
+                StringAssert.Contains("THERMAL OVERLOAD", hud.Overlays.SpaceCriticalAlertSnapshot);
+
+                // 2. Ground Combat: FIRE BEST, DRIVE intercept, weapon readiness summary, and ECM jamming alert
+                var emittedArenaVerbs = new List<string>();
+                arena.OnLiveCockpitVerbRequested += v => emittedArenaVerbs.Add(v);
+                hud.Overlays.OnArenaCockpitVerbRequested += v => emittedArenaVerbs.Add(v);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 82,
+                    ""receiver"": { ""budget"": 40, ""budget_max"": 100, ""reach_percent"": 40 },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 12, ""rounds_max"": 20, ""percent"": 82, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""rear"", ""band"": ""effective"", ""odds"": [{ ""weapon"": ""cannon"", ""percent"": 82 }] }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+
+                StringAssert.Contains("WPN 1/1 RDY · 12 RDS", hud.Overlays.ArenaOwnArmorSnapshot);
+                Assert.IsTrue(hud.Overlays.ClickInterceptLockedTargetForTests());
+                Assert.Contains("drive 22,24", emittedArenaVerbs);
+                Assert.IsTrue(hud.Overlays.ClickFireBestLockedTargetForTests());
+                Assert.Contains("fire cannon", emittedArenaVerbs);
+
+                hud.Overlays.ResetSessionState();
+                Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
