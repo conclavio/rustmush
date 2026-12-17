@@ -89,6 +89,16 @@ namespace TacSim.Tests
             Assert.AreEqual("+helm/burn -100,0,100 1", TacSimSpaceCombatTactics.BuildCombatBurnCommand(-150, 0, 150, 0));
             Assert.AreEqual("+helm/tow derelict_7", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", false));
             Assert.AreEqual("+helm/tow release", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", true));
+            Assert.AreEqual("+helm/heading 345,-10", TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(-15, -10));
+            Assert.AreEqual("+helm/heading 15,90", TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(375, 120));
+
+            var mounts = new List<SpaceMountTelemetry>
+            {
+                new SpaceMountTelemetry { Id = "l1", Family = "laser", Mode = "defense", State = "ready" },
+                new SpaceMountTelemetry { Id = "t1", Family = "tubes", State = "ready", Rounds = 6 },
+                new SpaceMountTelemetry { Id = "r1", Family = "spinal", State = "cycling", Rounds = 12 }
+            };
+            Assert.AreEqual("1/3 RDY · 1 DEF · 6 TORP · 12 RAIL", TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts));
         }
     }
 }

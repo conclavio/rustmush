@@ -121,6 +121,41 @@ namespace TacSim.Space
             return "+helm/tow";
         }
 
+        public static string BuildAttitudeSlewCommand(int yawDeg, int pitchDeg)
+        {
+            int yaw = ((yawDeg % 360) + 360) % 360;
+            int pitch = Math.Max(-90, Math.Min(90, pitchDeg));
+            return $"+helm/heading {yaw},{pitch}";
+        }
+
+        public static string FormatCombatReadinessBadge(IReadOnlyList<SpaceMountTelemetry> mounts)
+        {
+            if (mounts == null || mounts.Count == 0) return "UNARMED";
+            int ready = 0;
+            int defLasers = 0;
+            int torps = 0;
+            int slugs = 0;
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null) continue;
+                bool isDef = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                if (string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase) && isDef)
+                    defLasers++;
+                else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
+                    ready++;
+                if (string.Equals(m.Family, "tubes", StringComparison.OrdinalIgnoreCase) && m.Rounds > 0)
+                    torps += m.Rounds;
+                else if (string.Equals(m.Family, "spinal", StringComparison.OrdinalIgnoreCase) && m.Rounds > 0)
+                    slugs += m.Rounds;
+            }
+            var parts = new List<string>(4) { $"{ready}/{mounts.Count} RDY" };
+            if (defLasers > 0) parts.Add($"{defLasers} DEF");
+            if (torps > 0) parts.Add($"{torps} TORP");
+            if (slugs > 0) parts.Add($"{slugs} RAIL");
+            return string.Join(" · ", parts);
+        }
+
         public static SpaceBandDescriptor DescribeStrikeBand(string facet)
         {
             string key = (facet ?? "front").Trim().ToLowerInvariant();

@@ -136,6 +136,7 @@ namespace TacSim.UI
         private Text _orbitalCollarPrimaryBtnLbl;
         private string _orbitalCollarPrimaryCmd = string.Empty;
         private GameObject _spaceFireCard;
+        private Text _spaceFireHeaderText;
         private GameObject _spaceTorpedoAlertBar;
         private Text _spaceTorpedoAlertText;
         private Text _spaceLockSummaryText;
@@ -1542,8 +1543,9 @@ namespace TacSim.UI
         {
             _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -488f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.92f));
 
-            var hdr = CreateTxt(_spaceFireCard.transform, "FIRE CONTROL — MOUNTS, SALVO & 5-BAND LOCK", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.58f, 0.90f, 1.0f));
-            SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-10f, -4f));
+            _spaceFireHeaderText = CreateTxt(_spaceFireCard.transform, "FIRE CONTROL — MOUNTS, SALVO & 5-BAND LOCK", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.58f, 0.90f, 1.0f));
+            _spaceFireHeaderText.supportRichText = true;
+            SetRect(_spaceFireHeaderText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-10f, -4f));
 
             // Incoming Torpedo Threat Emergency Strip (visible only when torpedoes are live in the bubble)
             _spaceTorpedoAlertBar = CreatePanel(_spaceFireCard.transform, "SpaceTorpedoAlertBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -52f), new Vector2(-8f, -26f), new Color(0.54f, 0.10f, 0.12f, 0.95f));
@@ -1605,7 +1607,18 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("ROLL -90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90)));
             AddSpaceManeuverBtn("LVL 0", new Color(0.16f, 0.26f, 0.36f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(0)));
             AddSpaceManeuverBtn("ROLL +90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(90)));
-            AddSpaceManeuverBtn("INV 180", new Color(0.22f, 0.26f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(180)));
+            AddSpaceManeuverBtn("YAW -15", new Color(0.16f, 0.32f, 0.46f), () =>
+            {
+                int yaw = _space != null ? Mathf.RoundToInt(_space.ShipYawDeg) - 15 : -15;
+                int pitch = _space != null ? Mathf.RoundToInt(_space.ShipPitchDeg) : 0;
+                OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
+            });
+            AddSpaceManeuverBtn("YAW +15", new Color(0.16f, 0.32f, 0.46f), () =>
+            {
+                int yaw = _space != null ? Mathf.RoundToInt(_space.ShipYawDeg) + 15 : 15;
+                int pitch = _space != null ? Mathf.RoundToInt(_space.ShipPitchDeg) : 0;
+                OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
+            });
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
@@ -1761,6 +1774,11 @@ namespace TacSim.UI
             }
 
             var mounts = _space.FireMounts;
+            if (_spaceFireHeaderText != null)
+            {
+                string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
+                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>";
+            }
             var threat = TacSimSpaceCombatTactics.EvaluateThreatSummary(_space.RadarBlips, _space.LiveTorpedoCount, mounts);
             if (_spaceTorpedoAlertBar != null)
             {
@@ -3736,6 +3754,7 @@ namespace TacSim.UI
             });
             AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
             AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
+            AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
 
             // Detachment Command Deck (stacked cleanly above ArenaMobilityBar, visible only when server projects `detachment`)
             _detachmentBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaDetachmentBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 146f), new Vector2(-446f, 216f), new Color(0.03f, 0.07f, 0.13f, 0.94f));

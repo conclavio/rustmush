@@ -1052,6 +1052,21 @@
                 disabled={frame.wreck}
                 onclick={() => steerHeading(270)}>W</button
               >
+              <span class="preset-sep" aria-hidden="true">|</span>
+              <button
+                type="button"
+                class="inline-btn"
+                title="DRIVE HOLD"
+                disabled={frame.wreck}
+                onclick={() => app.helm("DRIVE HOLD")}>Drive Hold</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                title="DRIVE OFF"
+                disabled={frame.wreck}
+                onclick={() => app.helm("DRIVE OFF")}>Drive Off</button
+              >
             </div>
             {#if terrainTactics.selfTerrain || terrainTactics.targetTerrain}
               <div class="terrain-intel" aria-label="terrain cover telemetry">
@@ -1100,16 +1115,32 @@
         {/if}
         <div class="damage-grid">
           {#each view.damage as row, i (i)}
-            <div class="damage-section">
+            {@const secTone =
+              row.pct <= 0 || row.condition === "destroyed"
+                ? "destroyed"
+                : row.pct < 45 || row.condition === "crippled"
+                  ? "critical"
+                  : row.pct < 80 || row.condition === "scarred"
+                    ? "warn"
+                    : "ok"}
+            <div class="damage-section" data-tone={secTone}>
               <p class="line damage-head" title={damageText(row)}>
                 <span class="rowid">{row.id}</span>
                 <span class="cond">{row.condition}</span>
                 <span class="frac">{row.internals}</span>
               </p>
+              <div class="sec-bar" aria-hidden="true">
+                <div class="sec-bar-fill" data-tone={secTone} style="width: {row.pct}%"></div>
+              </div>
               <div class="facets">
                 {#each row.facets as facet, f (f)}
+                  {@const fTone =
+                    facet.pct <= 0 ? "destroyed" : facet.pct < 45 ? "critical" : facet.pct < 80 ? "warn" : "ok"}
                   <div class="facet">
                     <span class="barlabel">{facet.id} {facet.armor}</span>
+                    <div class="facet-bar" aria-hidden="true">
+                      <div class="facet-bar-fill" data-tone={fTone} style="width: {facet.pct}%"></div>
+                    </div>
                   </div>
                 {/each}
               </div>
@@ -2078,5 +2109,39 @@
   .terrain-pill[data-tone="hazard"] {
     color: var(--error);
     border-color: var(--error);
+  }
+
+  .sec-bar,
+  .facet-bar {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.18);
+    overflow: hidden;
+    margin: 0.08rem 0 0.14rem;
+  }
+
+  .facet-bar {
+    height: 3px;
+    margin: 0.04rem 0 0.08rem;
+  }
+
+  .sec-bar-fill,
+  .facet-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--success);
+  }
+
+  .sec-bar-fill[data-tone="warn"],
+  .facet-bar-fill[data-tone="warn"] {
+    background: var(--warn);
+  }
+
+  .sec-bar-fill[data-tone="critical"],
+  .facet-bar-fill[data-tone="critical"],
+  .sec-bar-fill[data-tone="destroyed"],
+  .facet-bar-fill[data-tone="destroyed"] {
+    background: var(--error);
   }
 </style>
