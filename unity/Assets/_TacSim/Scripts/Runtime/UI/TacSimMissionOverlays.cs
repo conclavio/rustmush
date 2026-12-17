@@ -6258,7 +6258,13 @@ namespace TacSim.UI
 
                 string odds = (!c.Friendly && !c.IsWreck) ? $" | <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
                 int brgDeg = ((Mathf.RoundToInt(c.BearingDeg) % 360) + 360) % 360;
-                string label = $"{(isLocked ? "<color=#FFEE55>>> </color>" : "")}<b>{safeDesig}</b>{moveMark} [{safeClass}] {(int)c.RangeM}m {brgDeg:000}°{bandBadge}{aspectBadge} {safeHealth}{odds}";
+                string clockTag = !c.IsWreck
+                    ? $" ({TacSimGroundCombatTactics.FormatClockPosition(c.BearingDeg, s.HeadingDeg)})"
+                    : string.Empty;
+                string staleBadge = (!c.IsWreck && c.AgeMs >= 10000)
+                    ? $" <color=#FFAA44><b>[STALE {c.AgeMs / 1000}s]</b></color>"
+                    : string.Empty;
+                string label = $"{(isLocked ? "<color=#FFEE55>>> </color>" : "")}<b>{safeDesig}</b>{moveMark} [{safeClass}] {(int)c.RangeM}m {brgDeg:000}°{clockTag}{bandBadge}{aspectBadge} {safeHealth}{staleBadge}{odds}";
 
                 var slot = _contactRowPool[i];
                 slot.BoundDesignator = c.Designator;

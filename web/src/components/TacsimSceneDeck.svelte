@@ -2665,6 +2665,12 @@
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}
+                    {#if !ct.isRock && typeof ct.bearingDeg === "number"}
+                      <span class="ct-brg" aria-label={`bearing for ${ct.id}`}
+                        >{String(ct.bearingDeg).padStart(3, "0")}°{#if typeof ct.pitchDeg === "number" && ct.pitchDeg !== 0}
+                          {" "}{ct.pitchDeg > 0 ? `+${ct.pitchDeg}` : ct.pitchDeg}°{/if}</span
+                      >
+                    {/if}
                     {#if formatClosingSpeedBadge(ct.closingMps)}
                       <span class="ct-closing" class:closing={(ct.closingMps ?? 0) > 0}
                         >{formatClosingSpeedBadge(ct.closingMps)}</span
@@ -4141,6 +4147,12 @@
   .ct-range {
     color: #88acc9;
     font-size: 0.66rem;
+  }
+
+  .ct-brg {
+    color: #93c5fd;
+    font-size: 0.65rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .ct-closing {

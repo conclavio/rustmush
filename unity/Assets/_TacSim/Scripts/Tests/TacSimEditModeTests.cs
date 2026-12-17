@@ -29959,6 +29959,35 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("SCAN (18s):", hud.Overlays.ArenaTargetInspectSnapshot);
+
+                // Wave DT: Space 3D bracket displays bearing/pitch & Unity Ground contact row displays clock bearing + [STALE Xs]
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 0, ""y_km"": 20, ""z_km"": 4 }
+                    ]
+                }"));
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                bool sawSpaceBrg = false;
+                for (int bi = 0; bi < hud.TacticalBrackets.ActiveBracketCount; bi++)
+                {
+                    if (hud.TacticalBrackets.GetActiveBracketSubSnapshot(bi).Contains("090°"))
+                        sawSpaceBrg = true;
+                }
+                Assert.IsTrue(sawSpaceBrg, "Space 3D contact bracket must display contact bearing");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""heading_deg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 270, ""age_ms"": 14000 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                string dtRow = hud.Overlays.GetArenaContactRowLabelForTests(0);
+                StringAssert.Contains("9 O'CLOCK", dtRow);
+                StringAssert.Contains("[STALE 14s]", dtRow);
             }
             finally
             {

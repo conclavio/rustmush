@@ -9849,6 +9849,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+helm/approach hulk_7");
     await fireEvent.click(screen.getByRole("button", { name: "Match Derelict" }));
     expect(sent).toContain("+helm/match hulk_7");
+    // Wave DT: Orbital contact pills display 3D bearing readout
+    expect(screen.getByLabelText("bearing for raider_1").textContent).toContain("000°");
     await fireEvent.click(screen.getByRole("button", { name: "Tow Salvage" }));
     expect(sent).toContain("+helm/tow hulk_7");
 

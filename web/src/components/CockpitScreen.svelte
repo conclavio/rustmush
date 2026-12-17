@@ -1176,6 +1176,11 @@
               {#if ctArc && ctArc !== "Ahead"}
                 <span class="ct-tag arc" aria-label={`relative arc for ${row.designator}`}>{ctArc}</span>
               {/if}
+              {#if ctObj && ctObj.reads_dead !== true}
+                <span class="ct-tag clock" aria-label={`clock bearing for ${row.designator}`}
+                  >{formatClockPosition(ctObj.bearing_deg, frame.heading_deg)}</span
+                >
+              {/if}
               {#if ctMeta.isRearExposed}
                 <span class="ct-tag rear">Rear</span>
               {/if}
@@ -2711,6 +2716,12 @@
     border: 1px solid rgba(125, 211, 252, 0.45);
     background: rgba(14, 116, 144, 0.2);
     color: #bae6fd;
+  }
+
+  .ct-tag.clock {
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(30, 41, 59, 0.35);
+    color: #cbd5e1;
   }
 
   .contact-controls {

@@ -664,6 +664,11 @@ namespace TacSim.UI
                 }
                 else if (!b.IsTorpedo && !b.IsRock)
                 {
+                    if (b.HasBearingPitch)
+                    {
+                        string pitPart = b.PitchDeg != 0 ? (b.PitchDeg > 0 ? $" +{b.PitchDeg}°" : $" {b.PitchDeg}°") : string.Empty;
+                        sub = $"{sub} · {b.BearingDeg:000}°{pitPart}";
+                    }
                     if (b.HasClosingSpeed && b.ClosingMps != 0)
                     {
                         string closePart = b.ClosingMps > 0 ? $"+{b.ClosingMps}m/s" : $"{b.ClosingMps}m/s";
