@@ -29457,6 +29457,32 @@ namespace TacSim.Tests
                 StringAssert.Contains("3 O'CLOCK", hud.Overlays.TargetInspectSummarySnapshot);
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("3 O'CLOCK", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                // Wave CU: Space Ballistic Railgun Lead Pip on Orbital Radar & Ground 1-Click Face Closest Threat
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_cu"",
+                        ""mounts"": [
+                            { ""id"": ""rail_1"", ""family"": ""railgun"", ""state"": ""ready"", ""rounds"": 8, ""rounds_max"": 10, ""flight_ms"": 5000 }
+                        ]
+                    }
+                }"));
+                Assert.AreEqual(5000, space.BestBallisticFlightMs);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_cu"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0 },
+                        { ""id"": ""raider_cu"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasLeadPip, "Orbital radar must plot ballistic lead pip for moving locked target with railgun flight_ms");
+
+                Assert.AreEqual("FACE B1", hud.Overlays.FaceThreatButtonLabelSnapshot);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickFaceClosestThreatForTests());
+                CollectionAssert.AreEqual(new[] { "HEADING 180 QUIET" }, emittedArenaVerbs);
             }
             finally
             {

@@ -41,6 +41,7 @@ import {
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
+  pickBestBallisticFlightMs,
   pickBestReadySpaceMountId,
   pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
@@ -1212,5 +1213,33 @@ describe("space-fire combat tactics", () => {
     expect(csBurnPlot!.ownAccelTip!.y).toBeLessThan(90);
     expect(crPlot?.ownBurnG).toBeNull();
     expect(crPlot?.ownAccelTip).toBeNull();
+
+    // Wave CU: Space Ballistic Railgun Lead Pip calculation & mount flight_ms selection
+    expect(
+      pickBestBallisticFlightMs([
+        { id: "laser_1", family: "laser", state: "ready", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 20, flightMs: null },
+        { id: "rail_1", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 8, roundsMax: 10, damage: 45, flightMs: 5000 },
+        { id: "torp_1", family: "tubes", state: "cycling", readyInMs: 3000, mode: null, rounds: 4, roundsMax: 4, damage: 90, flightMs: 4000 },
+      ]),
+    ).toBe(5000);
+    const cuLeadPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        lock: "raider_cu",
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+          { id: "raider_cu", label: "Corsair", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.4, vz_kms: 0 },
+        ],
+      },
+      "raider_cu",
+      0,
+      1,
+      5000,
+    );
+    expect(cuLeadPlot?.leadPip).not.toBeNull();
+    expect(cuLeadPlot!.leadPip!.flightSec).toBe(5);
+    expect(cuLeadPlot!.leadPip!.bearingDeg).toBe(6);
+    expect(cuLeadPlot!.leadPip!.command).toBe("+helm/heading 6,0");
+    expect(cuLeadPlot!.leadPip!.x).toBeGreaterThan(cuLeadPlot!.lockedBlip!.x);
   });
 });

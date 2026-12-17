@@ -70,6 +70,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         orbitalRadarActive: true,
         orbitalLockId: "raider_1",
         orbitalYawDeg: 45,
+        orbitalLeadFlightMs: 6000,
         orbitalHolotank: {
           range_km: 100,
           pdc_range_km: 15,
@@ -151,6 +152,10 @@ describe("TacsimMinimap Orbital Radar", () => {
     // Clicking hostile contact emits +tac/lock; clicking rock emits +helm/approach
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenLastCalledWith("+tac/lock raider_1");
+    // Wave CU: Ballistic lead pip renders on moving locked contact and slews nose on click
+    expect(document.querySelector(".mm-lead-line")).not.toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
+    expect(onCmd.mock.calls.at(-1)?.[0]).toMatch(/^\+helm\/heading \d+,-?\d+$/);
     await fireEvent.click(screen.getByRole("button", { name: "Approach Silicate" }));
     expect(onCmd).toHaveBeenLastCalledWith("+helm/approach ore_9");
 

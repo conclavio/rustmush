@@ -1324,6 +1324,44 @@ namespace TacSim.Space
             string arrow = offsetZKm > 0 ? "▲" : "▼";
             return $"{arrow}{Math.Abs(offsetZKm):0.0}k";
         }
+
+        public static bool ComputeBallisticLeadOffsetKm(
+            double dxKm,
+            double dyKm,
+            double dzKm,
+            double rvxKms,
+            double rvyKms,
+            double rvzKms,
+            int flightMs,
+            out double leadXKm,
+            out double leadYKm,
+            out double leadZKm,
+            out int leadBrgDeg,
+            out int leadPitchDeg)
+        {
+            leadXKm = dxKm;
+            leadYKm = dyKm;
+            leadZKm = dzKm;
+            leadBrgDeg = 0;
+            leadPitchDeg = 0;
+            if (flightMs <= 0) return false;
+            double tSec = Math.Max(0.1, Math.Min(60.0, flightMs / 1000.0));
+            double shiftX = rvxKms * tSec;
+            double shiftY = rvyKms * tSec;
+            double shiftZ = rvzKms * tSec;
+            double shiftMag = Math.Sqrt(shiftX * shiftX + shiftY * shiftY + shiftZ * shiftZ);
+            if (double.IsNaN(shiftMag) || double.IsInfinity(shiftMag) || shiftMag < 0.3)
+                return false;
+            leadXKm = dxKm + shiftX;
+            leadYKm = dyKm + shiftY;
+            leadZKm = dzKm + shiftZ;
+            double horiz = Math.Sqrt(leadXKm * leadXKm + leadYKm * leadYKm);
+            if (horiz < 1e-6 && Math.Abs(leadZKm) < 1e-6) return false;
+            double brg = Math.Atan2(leadYKm, leadXKm) * (180.0 / Math.PI);
+            leadBrgDeg = (((int)Math.Round(brg) % 360) + 360) % 360;
+            leadPitchDeg = Math.Max(-90, Math.Min(90, (int)Math.Round(Math.Atan2(leadZKm, horiz) * (180.0 / Math.PI))));
+            return true;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

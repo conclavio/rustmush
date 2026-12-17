@@ -50,6 +50,7 @@
     computeMountCooldownPct,
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
+    computeOrbitalRadarPlot,
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
     evaluateSpaceCenterReticle,
@@ -73,6 +74,7 @@
     formatSpaceAttitudeBadge,
     getActivePicketAlert,
     orbitalTargetCommand,
+    pickBestBallisticFlightMs,
     pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
     pickNearestHostileOrbitalContact,
@@ -1265,6 +1267,18 @@
   const orbitalHolotankSummary = $derived(
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
   );
+  const orbitalLeadFlightMs = $derived(pickBestBallisticFlightMs(app.tacsim.spaceFire.mounts));
+  const orbitalLeadPip = $derived.by(() => {
+    if (!orbitalLeadFlightMs) return null;
+    const plot = computeOrbitalRadarPlot(
+      app.picture?.spaceHolotankData,
+      app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId,
+      app.tacsim.spaceFire.yawDeg,
+      1,
+      orbitalLeadFlightMs,
+    );
+    return plot?.leadPip ?? null;
+  });
   const combinedTorpedoThreat = $derived(
     summarizeCombinedTorpedoThreat(
       orbitalHolotankSummary,
@@ -2331,6 +2345,16 @@
                     >Aim Nose ({String(lockedOrbitalAim.bearingDeg).padStart(3, "0")}° {lockedOrbitalAim.pitchDeg >= 0 ? `+${lockedOrbitalAim.pitchDeg}` : lockedOrbitalAim.pitchDeg}°)</button
                   >
                 {/if}
+                {#if orbitalLeadPip}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    aria-label="slew nose to ballistic lead solution"
+                    title={`Ballistic lead (${orbitalLeadPip.flightSec}s): ${orbitalLeadPip.command}`}
+                    onclick={() => onCmd(orbitalLeadPip.command)}
+                    >Lead Nose ({String(orbitalLeadPip.bearingDeg).padStart(3, "0")}° {orbitalLeadPip.pitchDeg >= 0 ? `+${orbitalLeadPip.pitchDeg}` : orbitalLeadPip.pitchDeg}° · {orbitalLeadPip.flightSec}s)</button
+                  >
+                {/if}
                 {#if orbitalHolotankSummary.contacts.some((c) => !c.isRock)}
                   <button
                     type="button"
@@ -2753,6 +2777,7 @@
             orbitalHolotank={app.picture?.spaceHolotankData}
             orbitalLockId={app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
             orbitalYawDeg={app.tacsim.spaceFire.yawDeg}
+            orbitalLeadFlightMs={orbitalLeadFlightMs}
             orbitalRadarActive={showBridgeVisor}
             onCmd={handleAction}
           />

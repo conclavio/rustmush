@@ -28,6 +28,7 @@
     orbitalHolotank = null,
     orbitalLockId = null,
     orbitalYawDeg = null,
+    orbitalLeadFlightMs = null,
     orbitalRadarActive = false,
     onCmd,
   }: {
@@ -49,6 +50,7 @@
     orbitalHolotank?: unknown;
     orbitalLockId?: string | null;
     orbitalYawDeg?: number | null;
+    orbitalLeadFlightMs?: number | null;
     orbitalRadarActive?: boolean;
     onCmd: (cmd: string) => void;
   } = $props();
@@ -67,7 +69,7 @@
 
   const orbitalRadarPlot = $derived(
     isAboardShip
-      ? computeOrbitalRadarPlot(orbitalHolotank, orbitalLockId, orbitalYawDeg, radarZoom)
+      ? computeOrbitalRadarPlot(orbitalHolotank, orbitalLockId, orbitalYawDeg, radarZoom, orbitalLeadFlightMs)
       : null,
   );
   const showOrbitalRadar = $derived(
@@ -305,6 +307,34 @@
               y2={orbitalRadarPlot.lockedBlip.y}
               class="mm-lock-line"
             />
+          {/if}
+          {#if orbitalRadarPlot.lockedBlip && orbitalRadarPlot.leadPip}
+            <line
+              x1={orbitalRadarPlot.lockedBlip.x}
+              y1={orbitalRadarPlot.lockedBlip.y}
+              x2={orbitalRadarPlot.leadPip.x}
+              y2={orbitalRadarPlot.leadPip.y}
+              class="mm-lead-line"
+            />
+            <g
+              class="mm-lead-pip"
+              role="button"
+              tabindex="0"
+              aria-label="Slew nose to ballistic lead intercept"
+              onclick={() => onCmd(orbitalRadarPlot.leadPip!.command)}
+              onkeydown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onCmd(orbitalRadarPlot.leadPip!.command);
+                }
+              }}
+            >
+              <title>{`Lead intercept (${orbitalRadarPlot.leadPip.flightSec}s): ${orbitalRadarPlot.leadPip.command}`}</title>
+              <polygon
+                points={`${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y - 4.5} ${orbitalRadarPlot.leadPip.x + 4.5},${orbitalRadarPlot.leadPip.y} ${orbitalRadarPlot.leadPip.x},${orbitalRadarPlot.leadPip.y + 4.5} ${orbitalRadarPlot.leadPip.x - 4.5},${orbitalRadarPlot.leadPip.y}`}
+                class="mm-lead-diamond"
+              />
+            </g>
           {/if}
           {#if orbitalRadarPlot.ownVelTip}
             <line
@@ -993,6 +1023,23 @@
 
   .mm-torp-vec[data-kind="torpedo_out"] {
     stroke: #38bdf8;
+  }
+
+  .mm-lead-line {
+    stroke: #6ee7b7;
+    stroke-width: 1.2;
+    stroke-dasharray: 2 2;
+    pointer-events: none;
+  }
+
+  .mm-lead-pip {
+    cursor: pointer;
+  }
+
+  .mm-lead-diamond {
+    fill: rgb(250 204 21 / 25%);
+    stroke: #fde047;
+    stroke-width: 1.3;
   }
 
   .mm-blip-lbl {

@@ -60,6 +60,7 @@ namespace TacSim.UI
         public int LastSpaceMinimapTorpedoTrajectoryCount { get; private set; }
         public bool LastSpaceMinimapHasSpinalCone { get; private set; }
         public bool LastSpaceMinimapSpinalOnBore { get; private set; }
+        public bool LastSpaceMinimapHasLeadPip { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1144,6 +1145,7 @@ namespace TacSim.UI
             LastSpaceMinimapTorpedoTrajectoryCount = 0;
             LastSpaceMinimapHasSpinalCone = false;
             LastSpaceMinimapSpinalOnBore = false;
+            LastSpaceMinimapHasLeadPip = false;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
@@ -1278,6 +1280,25 @@ namespace TacSim.UI
                 {
                     DrawLine(center, px, new Color32(255, 224, 96, 255));
                     LastSpaceMinimapHasLockLine = true;
+                    int flightMs = _space != null ? _space.BestBallisticFlightMs : 0;
+                    if (!b.IsTorpedo && !b.IsRock && flightMs > 0 &&
+                        TacSim.Space.TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
+                            b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
+                            b.RelVelXKmS, b.RelVelYKmS, 0.0,
+                            flightMs,
+                            out double leadXKm, out double leadYKm, out _, out _, out _))
+                    {
+                        float lnx = Mathf.Clamp((float)(leadYKm / rangeKm), -0.95f, 0.95f);
+                        float lny = Mathf.Clamp((float)(leadXKm / rangeKm), -0.95f, 0.95f);
+                        Vector2 leadPx = UvToPx(new Vector2(0.5f + lnx * 0.46f, 0.5f + lny * 0.46f));
+                        DrawLine(px, leadPx, new Color32(110, 231, 183, 255));
+                        Color32 pipCol = new Color32(250, 204, 21, 255);
+                        DrawLine(leadPx + new Vector2(0f, 4f), leadPx + new Vector2(4f, 0f), pipCol);
+                        DrawLine(leadPx + new Vector2(4f, 0f), leadPx + new Vector2(0f, -4f), pipCol);
+                        DrawLine(leadPx + new Vector2(0f, -4f), leadPx + new Vector2(-4f, 0f), pipCol);
+                        DrawLine(leadPx + new Vector2(-4f, 0f), leadPx + new Vector2(0f, 4f), pipCol);
+                        LastSpaceMinimapHasLeadPip = true;
+                    }
                 }
                 if (!b.IsTorpedo && !b.IsRock)
                 {
