@@ -2259,7 +2259,39 @@ namespace TacSim.Core
                         new Color(0.24f, 0.72f, 0.94f, 0.95f),
                         orbFooter);
 
-                    if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
+                    if (SpaceStage != null && SpaceStage.IsDockingActive && SpaceStage.ActiveDockingSession != null)
+                    {
+                        var dock = SpaceStage.ActiveDockingSession;
+                        var gates = dock.EvaluateGates();
+                        bool closureDanger = dock.VzMmps > DockingClientSession.GateClosureMaxMmps;
+                        string dockTitle = !string.IsNullOrEmpty(dock.TargetLabel) ? dock.TargetLabel : "DOCKING PORT";
+                        string dockSub = $"Z {dock.DzMm}mm · Clos {dock.VzMmps}mm/s{(closureDanger ? " · OVER-SPEED!" : string.Empty)}";
+                        string dockBar = gates.AllGreen ? "5/5 CAPTURE READY" : $"{gates.GreenCount}/5 GATES";
+                        Color dockBadgeCol = closureDanger
+                            ? new Color(0.76f, 0.20f, 0.18f, 0.96f)
+                            : (gates.AllGreen ? new Color(0.14f, 0.56f, 0.36f, 0.96f) : new Color(0.16f, 0.44f, 0.64f, 0.96f));
+                        Color dockBarCol = closureDanger
+                            ? new Color(0.92f, 0.28f, 0.24f, 0.95f)
+                            : (gates.AllGreen ? new Color(0.22f, 0.88f, 0.52f, 0.95f) : new Color(0.28f, 0.78f, 0.96f, 0.95f));
+                        Hud.UnitFrames.SetTarget(
+                            "DOCK",
+                            dockBadgeCol,
+                            dockTitle,
+                            dockSub,
+                            gates.GreenCount / 5f,
+                            dockBar,
+                            dockBarCol,
+                            "BRAKE",
+                            () => SpaceStage.TriggerDockingBrakePulse(),
+                            dock.DampenersOn ? "DAMP ON" : "DAMP OFF",
+                            () => SpaceStage.ProcessDockingHotkeys(true, false, false),
+                            "ABORT",
+                            () => SpaceStage.ProcessDockingHotkeys(false, false, true),
+                            action1Interactable: true,
+                            action2Interactable: true,
+                            action3Interactable: true);
+                    }
+                    else if (SpaceStage?.ActiveLock != null && !string.IsNullOrEmpty(SpaceStage.ActiveLock.ShipId))
                     {
                         var lk = SpaceStage.ActiveLock;
                         double rangeKm = lk.RangeM / 1000.0;
@@ -2271,21 +2303,37 @@ namespace TacSim.Core
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
                         bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
+                        bool lockedIsDerelict = false;
+                        if (SpaceStage.RadarBlips != null)
+                        {
+                            for (int bi = 0; bi < SpaceStage.RadarBlips.Count; bi++)
+                            {
+                                var rb = SpaceStage.RadarBlips[bi];
+                                if (!rb.IsRock && !rb.IsTorpedo &&
+                                    string.Equals(rb.Id, lk.ShipId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    lockedIsDerelict = rb.IsDerelict;
+                                    break;
+                                }
+                            }
+                        }
                         Hud.UnitFrames.SetTarget(
-                            "LOCK",
-                            new Color(0.72f, 0.22f, 0.18f, 0.96f),
+                            lockedIsDerelict ? "HULK" : "LOCK",
+                            lockedIsDerelict ? new Color(0.14f, 0.56f, 0.42f, 0.96f) : new Color(0.72f, 0.22f, 0.18f, 0.96f),
                             string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label,
                             $"{rangeKm:0.0} km | {lk.Facet.ToUpperInvariant()}{pdcPart}{closePart}",
                             1.0f,
-                            $"LOCKED ({lk.Facet.ToUpperInvariant()})",
-                            new Color(0.88f, 0.32f, 0.24f, 0.95f),
-                            "BEAM",
-                            () => ExecutePlayerCommand("+tac/beam"),
+                            lockedIsDerelict ? "SALVAGE HULK" : $"LOCKED ({lk.Facet.ToUpperInvariant()})",
+                            lockedIsDerelict ? new Color(0.22f, 0.86f, 0.62f, 0.95f) : new Color(0.88f, 0.32f, 0.24f, 0.95f),
+                            lockedIsDerelict ? "TOW" : "BEAM",
+                            lockedIsDerelict
+                                ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+helm/tow {safeMatchId}" : "+helm/tow"))
+                                : (Action)(() => ExecutePlayerCommand("+tac/beam")),
                             "SCAN",
                             () => ExecutePlayerCommand("+tac/scan"),
                             "MATCH",
                             () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"),
-                            action1Interactable: !spaceBeamsBlocked,
+                            action1Interactable: lockedIsDerelict || !spaceBeamsBlocked,
                             action2Interactable: true,
                             action3Interactable: !spaceDryDv);
                     }
