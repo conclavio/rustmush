@@ -1,0 +1,55 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using TacSim.Space;
+
+namespace TacSim.Tests
+{
+    [TestFixture]
+    public sealed class TacSimSpaceCombatTacticsTests
+    {
+        [Test]
+        public void BuildCommands_FormatSalvosPerLaserModesAndHailsSafely()
+        {
+            Assert.AreEqual("+tac/torp pirate_1=4", TacSimSpaceCombatTactics.BuildTorpedoSalvoCommand("pirate_1", 4));
+            Assert.AreEqual("+tac/torp =2", TacSimSpaceCombatTactics.BuildTorpedoSalvoCommand(string.Empty, 2));
+            Assert.AreEqual("+tac/torp", TacSimSpaceCombatTactics.BuildTorpedoSalvoCommand(null, 1));
+
+            var offLaser = new SpaceMountTelemetry { Id = "laser_port", Family = "laser", Mode = "offense", State = "ready" };
+            var defLaser = new SpaceMountTelemetry { Id = "laser_stbd", Family = "laser", Mode = "defense", State = "ready" };
+            var spinal = new SpaceMountTelemetry { Id = "rail_1", Family = "spinal", State = "ready" };
+
+            Assert.AreEqual("+tac/pdc laser_port=point", TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(offLaser));
+            Assert.AreEqual("+tac/pdc laser_stbd=offense", TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(defLaser));
+            Assert.AreEqual("+tac/beam pirate_1", TacSimSpaceCombatTactics.BuildMountPrimaryCommand(offLaser, "pirate_1", 1));
+            Assert.AreEqual("+tac/pdc laser_stbd=offense", TacSimSpaceCombatTactics.BuildMountPrimaryCommand(defLaser, "pirate_1", 1));
+            Assert.AreEqual("+tac/railgun pirate_1", TacSimSpaceCombatTactics.BuildMountPrimaryCommand(spinal, "pirate_1", 1));
+            Assert.AreEqual("+tac/hail pirate_1=Stand down", TacSimSpaceCombatTactics.BuildHailCommand("pirate_1", "Stand down"));
+        }
+
+        [Test]
+        public void StrikeBandAndThreatSummary_HighlightRearExposureAndIncomingTorpedoes()
+        {
+            var rear = TacSimSpaceCombatTactics.DescribeStrikeBand("rear");
+            Assert.IsTrue(rear.IsExposed);
+            Assert.AreEqual("AFT", rear.ShortCode);
+            StringAssert.Contains("[A]", TacSimSpaceCombatTactics.FormatFiveBandStripRich("rear"));
+
+            var blips = new List<OrbitalRadarBlip>
+            {
+                new OrbitalRadarBlip("pirate_1", "Raider", 10, 5, 11.2, false, true, false, false, true),
+                new OrbitalRadarBlip("torp_1", "Torp", 2, 1, 2.2, false, true, false, true, false)
+            };
+            var mounts = new List<SpaceMountTelemetry>
+            {
+                new SpaceMountTelemetry { Id = "l1", Family = "laser", Mode = "defense", State = "ready" },
+                new SpaceMountTelemetry { Id = "r1", Family = "spinal", State = "ready" }
+            };
+            var summary = TacSimSpaceCombatTactics.EvaluateThreatSummary(blips, 2, mounts);
+            Assert.IsTrue(summary.ShouldAlertTorpedoes);
+            Assert.AreEqual(2, summary.LiveTorpedoCount);
+            Assert.AreEqual(1, summary.HostileShipCount);
+            Assert.AreEqual(1, summary.DefenseLaserCount);
+            Assert.AreEqual(1, summary.ReadyOffenseMounts);
+        }
+    }
+}

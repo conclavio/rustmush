@@ -136,13 +136,48 @@ namespace TacSim.UI
         private Text _orbitalCollarPrimaryBtnLbl;
         private string _orbitalCollarPrimaryCmd = string.Empty;
         private GameObject _spaceFireCard;
+        private GameObject _spaceTorpedoAlertBar;
+        private Text _spaceTorpedoAlertText;
         private Text _spaceLockSummaryText;
+        private Text _spaceBandDiagramText;
+        private Button _spaceSalvoToggleBtn;
+        private Text _spaceSalvoToggleLabel;
+        private Button _spaceClearLockBtn;
+        private Button _spaceHailLockBtn;
+        private int _spaceTorpedoSalvoCount = 1;
+        private static readonly int[] SpaceTorpedoSalvoPresets = { 1, 2, 4 };
 
         private sealed class PooledSpaceMountRow
         {
             public GameObject Root;
             public Image Background;
+            public Button PrimaryButton;
             public Text Label;
+            public Button ModeToggleButton;
+            public Text ModeToggleLabel;
+            public string BoundPrimaryCmd = string.Empty;
+            public string BoundModeCmd = string.Empty;
+        }
+
+        public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
+        public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
+        public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
+        public void CycleSpaceSalvoForTests() => CycleSpaceTorpedoSalvo();
+        public bool ClickSpaceMountRowForTests(int index)
+        {
+            if (index < 0 || index >= _spaceMountRowPool.Count) return false;
+            var slot = _spaceMountRowPool[index];
+            if (slot.Root == null || !slot.Root.activeSelf || string.IsNullOrEmpty(slot.BoundPrimaryCmd)) return false;
+            OnCommandRequested?.Invoke(slot.BoundPrimaryCmd);
+            return true;
+        }
+        public bool ClickSpaceMountModeToggleForTests(int index)
+        {
+            if (index < 0 || index >= _spaceMountRowPool.Count) return false;
+            var slot = _spaceMountRowPool[index];
+            if (slot.Root == null || !slot.Root.activeSelf || string.IsNullOrEmpty(slot.BoundModeCmd)) return false;
+            OnCommandRequested?.Invoke(slot.BoundModeCmd);
+            return true;
         }
 
         private const int MaxPooledSpaceMountRows = 8;
@@ -1463,18 +1498,66 @@ namespace TacSim.UI
             return false;
         }
 
+        private void CycleSpaceTorpedoSalvo()
+        {
+            int idx = Array.IndexOf(SpaceTorpedoSalvoPresets, _spaceTorpedoSalvoCount);
+            _spaceTorpedoSalvoCount = SpaceTorpedoSalvoPresets[(idx + 1) % SpaceTorpedoSalvoPresets.Length];
+            RefreshSpaceFireCard();
+        }
+
         private void BuildSpaceFireControlCard(Transform parent)
         {
-            _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -346f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.91f));
+            _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -408f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.92f));
 
-            var hdr = CreateTxt(_spaceFireCard.transform, "FIRE CONTROL — MOUNTS, MAGAZINES & 5-BAND LOCK", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.58f, 0.90f, 1.0f));
-            SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -26f), new Vector2(-10f, -4f));
+            var hdr = CreateTxt(_spaceFireCard.transform, "FIRE CONTROL — MOUNTS, SALVO & 5-BAND LOCK", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.58f, 0.90f, 1.0f));
+            SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-10f, -4f));
+
+            // Incoming Torpedo Threat Emergency Strip (visible only when torpedoes are live in the bubble)
+            _spaceTorpedoAlertBar = CreatePanel(_spaceFireCard.transform, "SpaceTorpedoAlertBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -52f), new Vector2(-8f, -26f), new Color(0.54f, 0.10f, 0.12f, 0.95f));
+            _spaceTorpedoAlertText = CreateTxt(_spaceTorpedoAlertBar.transform, "INCOMING TORPEDO ALERT", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.80f));
+            SetRect(_spaceTorpedoAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.52f, 1f), new Vector2(8f, 0f), new Vector2(-2f, 0f));
+            var torpDefBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "ALL PDC DEF", new Color(0.16f, 0.44f, 0.58f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
+            SetRect(torpDefBtn.GetComponent<RectTransform>(), new Vector2(0.52f, 0f), new Vector2(0.76f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
+            var torpDefLbl = torpDefBtn.GetComponentInChildren<Text>();
+            if (torpDefLbl != null) torpDefLbl.fontSize = 9;
+            var torpAutoBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "PDC AUTO", new Color(0.20f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
+            SetRect(torpAutoBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
+            var torpAutoLbl = torpAutoBtn.GetComponentInChildren<Text>();
+            if (torpAutoLbl != null) torpAutoLbl.fontSize = 9;
+            _spaceTorpedoAlertBar.SetActive(false);
 
             _spaceLockSummaryText = CreateTxt(_spaceFireCard.transform, "NO ACTIVE LOCK — Click 3D contact or press <b>SCAN</b>", 11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.92f, 0.96f, 1.0f));
             _spaceLockSummaryText.supportRichText = true;
-            SetRect(_spaceLockSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -52f), new Vector2(-10f, -28f));
+            SetRect(_spaceLockSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -76f), new Vector2(-10f, -54f));
 
-            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 8f), new Vector2(-8f, -56f), Color.clear);
+            // 5-Band Aspect Strip + Salvo Selector + Lock/Hail Quick Actions
+            var lockCtrlRow = CreatePanel(_spaceFireCard.transform, "SpaceLockControlsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -104f), new Vector2(-8f, -78f), Color.clear);
+            _spaceBandDiagramText = CreateTxt(lockCtrlRow.transform, "F L R A T", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.74f, 0.88f, 1f));
+            _spaceBandDiagramText.supportRichText = true;
+            SetRect(_spaceBandDiagramText.rectTransform, new Vector2(0f, 0f), new Vector2(0.38f, 1f), new Vector2(2f, 0f), new Vector2(-2f, 0f));
+
+            var lockBtnsArea = CreatePanel(lockCtrlRow.transform, "LockBtnsArea", new Vector2(0.38f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, Color.clear);
+            var lbHlg = lockBtnsArea.AddComponent<HorizontalLayoutGroup>();
+            lbHlg.spacing = 4f; lbHlg.childControlWidth = true; lbHlg.childControlHeight = true; lbHlg.childForceExpandWidth = true;
+
+            _spaceSalvoToggleBtn = CreateBtn(lockBtnsArea.transform, "SALVO x1", new Color(0.48f, 0.28f, 0.14f), CycleSpaceTorpedoSalvo);
+            _spaceSalvoToggleLabel = _spaceSalvoToggleBtn.GetComponentInChildren<Text>();
+            if (_spaceSalvoToggleLabel != null) _spaceSalvoToggleLabel.fontSize = 9;
+
+            _spaceHailLockBtn = CreateBtn(lockBtnsArea.transform, "HAIL", new Color(0.16f, 0.38f, 0.48f), () =>
+            {
+                string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
+                string cmd = TacSimSpaceCombatTactics.BuildHailCommand(lockId);
+                if (!string.IsNullOrEmpty(cmd)) OnCommandRequested?.Invoke(cmd);
+            });
+            var hailLbl = _spaceHailLockBtn.GetComponentInChildren<Text>();
+            if (hailLbl != null) hailLbl.fontSize = 9;
+
+            _spaceClearLockBtn = CreateBtn(lockBtnsArea.transform, "CLR LOCK", new Color(0.36f, 0.20f, 0.22f), () => OnCommandRequested?.Invoke("+tac/lock off"));
+            var clrLbl = _spaceClearLockBtn.GetComponentInChildren<Text>();
+            if (clrLbl != null) clrLbl.fontSize = 9;
+
+            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 8f), new Vector2(-8f, -108f), Color.clear);
             var vlg = mountsArea.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.childControlWidth = true;
@@ -1484,18 +1567,48 @@ namespace TacSim.UI
 
             for (int i = 0; i < MaxPooledSpaceMountRows; i++)
             {
+                int capturedIdx = i;
                 var rowGo = CreatePanel(mountsArea.transform, $"MountRow_{i}", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.15f, 0.22f, 0.90f));
-                rowGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 24f);
-                var lbl = CreateTxt(rowGo.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 1f), new Vector2(-8f, -1f));
-                rowGo.SetActive(false);
-                _spaceMountRowPool.Add(new PooledSpaceMountRow
+                rowGo.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 25f);
+
+                var row = new PooledSpaceMountRow
                 {
                     Root = rowGo,
-                    Background = rowGo.GetComponent<Image>(),
-                    Label = lbl,
+                    Background = rowGo.GetComponent<Image>()
+                };
+
+                var primaryBtn = CreateBtn(rowGo.transform, string.Empty, Color.clear, () =>
+                {
+                    if (!string.IsNullOrEmpty(row.BoundPrimaryCmd))
+                        OnCommandRequested?.Invoke(row.BoundPrimaryCmd);
                 });
+                SetRect(primaryBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.76f, 1f), Vector2.zero, Vector2.zero);
+                var lbl = primaryBtn.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.fontSize = 10;
+                    lbl.fontStyle = FontStyle.Normal;
+                    lbl.alignment = TextAnchor.MiddleLeft;
+                    lbl.supportRichText = true;
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 1f), new Vector2(-4f, -1f));
+                }
+                row.PrimaryButton = primaryBtn;
+                row.Label = lbl;
+
+                var modeBtn = CreateBtn(rowGo.transform, "TO DEF", new Color(0.14f, 0.34f, 0.48f), () =>
+                {
+                    if (!string.IsNullOrEmpty(row.BoundModeCmd))
+                        OnCommandRequested?.Invoke(row.BoundModeCmd);
+                });
+                SetRect(modeBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
+                var modeLbl = modeBtn.GetComponentInChildren<Text>();
+                if (modeLbl != null) modeLbl.fontSize = 9;
+                modeBtn.gameObject.SetActive(false);
+                row.ModeToggleButton = modeBtn;
+                row.ModeToggleLabel = modeLbl;
+
+                rowGo.SetActive(false);
+                _spaceMountRowPool.Add(row);
             }
 
             _spaceFireCard.SetActive(false);
@@ -1585,12 +1698,55 @@ namespace TacSim.UI
             }
 
             var mounts = _space.FireMounts;
+            var threat = TacSimSpaceCombatTactics.EvaluateThreatSummary(_space.RadarBlips, _space.LiveTorpedoCount, mounts);
+            if (_spaceTorpedoAlertBar != null)
+            {
+                _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
+                if (threat.ShouldAlertTorpedoes && _spaceTorpedoAlertText != null)
+                    _spaceTorpedoAlertText.text = $"INCOMING TORPEDOES ({threat.LiveTorpedoCount})";
+            }
+
+            string activeLockId = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
+                ? _space.ActiveLock.ShipId
+                : _space.LockedContactId;
+            bool hasLock = !string.IsNullOrEmpty(activeLockId);
+
+            if (_spaceBandDiagramText != null)
+            {
+                if (_space.ActiveLock != null)
+                {
+                    var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
+                    _spaceBandDiagramText.text = $"{TacSimSpaceCombatTactics.FormatFiveBandStripRich(_space.ActiveLock.Facet)}  {band.ShortCode}";
+                }
+                else
+                {
+                    _spaceBandDiagramText.text = "<color=#667B90>F L R A T</color>  NO LOCK";
+                }
+            }
+            if (_spaceSalvoToggleLabel != null)
+                _spaceSalvoToggleLabel.text = $"SALVO x{_spaceTorpedoSalvoCount}";
+            if (_spaceHailLockBtn != null)
+                _spaceHailLockBtn.interactable = hasLock;
+            if (_spaceClearLockBtn != null)
+                _spaceClearLockBtn.interactable = hasLock;
+
             int shown = Mathf.Min(mounts.Count, _spaceMountRowPool.Count);
             for (int i = 0; i < shown; i++)
             {
                 var m = mounts[i];
                 var slot = _spaceMountRowPool[i];
                 slot.Label.text = FormatSpaceMountRowSummary(m);
+                slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
+                slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
+                if (slot.PrimaryButton != null)
+                    slot.PrimaryButton.interactable = m.State != "down" && m.State != "empty";
+                if (slot.ModeToggleButton != null)
+                {
+                    bool showToggle = !string.IsNullOrEmpty(slot.BoundModeCmd);
+                    slot.ModeToggleButton.gameObject.SetActive(showToggle);
+                    if (showToggle && slot.ModeToggleLabel != null)
+                        slot.ModeToggleLabel.text = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase) ? "TO OFF" : "TO DEF";
+                }
                 slot.Background.color = m.State == "down" || m.State == "empty"
                     ? new Color(0.26f, 0.12f, 0.14f, 0.90f)
                     : (m.State == "ready" && m.Mode != "defense"
@@ -1600,6 +1756,8 @@ namespace TacSim.UI
             }
             for (int i = shown; i < _spaceMountRowPool.Count; i++)
             {
+                _spaceMountRowPool[i].BoundPrimaryCmd = string.Empty;
+                _spaceMountRowPool[i].BoundModeCmd = string.Empty;
                 if (_spaceMountRowPool[i].Root.activeSelf)
                     _spaceMountRowPool[i].Root.SetActive(false);
             }

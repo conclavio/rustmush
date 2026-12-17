@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildLaserModeToggleCommand,
+  buildMountPrimaryCommand,
+  buildTorpedoSalvoCommand,
+  evaluateSpaceBandDiagram,
+  extractOrbitalHolotankSummary,
+  type SpaceMountRow,
+} from "./space-fire";
+
+describe("space-fire combat tactics", () => {
+  it("builds torpedo salvo, per-mount fire, and per-laser mode switch commands", () => {
+    expect(buildTorpedoSalvoCommand("raider_1", 4)).toBe("+tac/torp raider_1=4");
+    expect(buildTorpedoSalvoCommand("raider_1", 1)).toBe("+tac/torp raider_1");
+    expect(buildTorpedoSalvoCommand(null, 2)).toBe("+tac/torp =2");
+    expect(buildTorpedoSalvoCommand(null, 1)).toBe("+tac/torp");
+
+    const laserOff: SpaceMountRow = {
+      id: "laser_port",
+      family: "laser",
+      state: "ready",
+      readyInMs: 0,
+      mode: "offense",
+      rounds: null,
+      roundsMax: null,
+      damage: 48,
+      flightMs: null,
+    };
+    const laserDef: SpaceMountRow = {
+      ...laserOff,
+      id: "laser_stbd",
+      mode: "defense",
+    };
+    const tubes: SpaceMountRow = {
+      id: "tubes_fwd",
+      family: "tubes",
+      state: "ready",
+      readyInMs: 0,
+      mode: null,
+      rounds: 6,
+      roundsMax: 8,
+      damage: null,
+      flightMs: null,
+    };
+    const spinal: SpaceMountRow = {
+      id: "rail_1",
+      family: "spinal",
+      state: "ready",
+      readyInMs: 0,
+      mode: null,
+      rounds: 12,
+      roundsMax: 20,
+      damage: null,
+      flightMs: 3200,
+    };
+
+    expect(buildLaserModeToggleCommand(laserOff)).toBe("+tac/pdc laser_port=point");
+    expect(buildLaserModeToggleCommand(laserDef)).toBe("+tac/pdc laser_stbd=offense");
+    expect(buildLaserModeToggleCommand(spinal)).toBeNull();
+
+    expect(buildMountPrimaryCommand(laserOff, "raider_1", 2)).toBe("+tac/beam raider_1");
+    expect(buildMountPrimaryCommand(laserDef, "raider_1", 2)).toBe("+tac/pdc laser_stbd=offense");
+    expect(buildMountPrimaryCommand(tubes, "raider_1", 4)).toBe("+tac/torp raider_1=4");
+    expect(buildMountPrimaryCommand(spinal, "raider_1", 2)).toBe("+tac/railgun raider_1");
+  });
+
+  it("extracts orbital contacts, hostiles, rocks, and live torpedo count from holotank frames", () => {
+    const summary = extractOrbitalHolotankSummary({
+      contacts: [
+        { id: "self", you: true, name: "Phoenix" },
+        { id: "raider_1", name: "Corsair", relation: "hostile", range_m: 14500 },
+        { id: "torp_a", kind: "torpedo", range_m: 3200 },
+        { id: "torp_b", torpedo: true, range_m: 2900 },
+        { id: "patrol_2", name: "Ceres Cutter", relation: "friend", range_km: 8.4 },
+      ],
+      rocks: [{ id: "A", spectral: "C-type", range_m: 1800 }],
+    });
+
+    expect(summary.liveTorpedoCount).toBe(2);
+    expect(summary.hostileCount).toBe(1);
+    expect(summary.contacts).toHaveLength(3);
+    expect(summary.contacts[0]).toMatchObject({
+      id: "raider_1",
+      label: "Corsair",
+      isHostile: true,
+      rangeKm: 14.5,
+    });
+    expect(summary.contacts[2]).toMatchObject({
+      id: "A",
+      isRock: true,
+      rangeKm: 1.8,
+    });
+  });
+
+  it("evaluates 5-band strike diagram highlighting rear drive exposure", () => {
+    const bands = evaluateSpaceBandDiagram("rear");
+    expect(bands).toHaveLength(5);
+    const active = bands.find((b) => b.active);
+    expect(active).toEqual({ key: "rear", label: "Aft", active: true, exposed: true });
+  });
+});

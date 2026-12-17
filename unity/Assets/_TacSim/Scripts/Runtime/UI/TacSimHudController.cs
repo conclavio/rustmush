@@ -1732,13 +1732,18 @@ namespace TacSim.UI
             AddOpsCtrlBtn("35%", new Color(0.14f, 0.36f, 0.48f), () => OnCommandSubmitted?.Invoke("helm:thrust:350"), 0.72f);
             AddOpsCtrlBtn("70%", new Color(0.16f, 0.46f, 0.56f), () => OnCommandSubmitted?.Invoke("helm:thrust:700"), 0.72f);
             AddOpsCtrlBtn("100%", new Color(0.58f, 0.34f, 0.12f), () => OnCommandSubmitted?.Invoke("helm:thrust:1000"), 0.80f);
-            AddOpsCtrlBtn("GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.95f);
-            AddOpsCtrlBtn("STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.72f);
-            AddOpsCtrlBtn("SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.85f);
-            var holoBtn = AddOpsCtrlBtn("HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.25f);
+            AddOpsCtrlBtn("GHOST", new Color(0.18f, 0.28f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/emcon ghost"), 0.85f);
+            AddOpsCtrlBtn("PASSIVE", new Color(0.16f, 0.30f, 0.40f), () => OnCommandSubmitted?.Invoke("+helm/emcon passive"), 0.90f);
+            AddOpsCtrlBtn("STD", new Color(0.16f, 0.34f, 0.38f), () => OnCommandSubmitted?.Invoke("+helm/emcon standard"), 0.68f);
+            AddOpsCtrlBtn("COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.92f);
+            AddOpsCtrlBtn("PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 1.05f);
+            AddOpsCtrlBtn("INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 1.05f);
+            AddOpsCtrlBtn("SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.78f);
+            var holoBtn = AddOpsCtrlBtn("HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.15f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();
-            AddOpsCtrlBtn("DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.20f);
-            AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(ResolveDockCommand()), 1.25f);
+            AddOpsCtrlBtn("DECOUPLE", new Color(0.24f, 0.30f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/decouple"), 1.05f);
+            AddOpsCtrlBtn("RUN PICKET", new Color(0.52f, 0.20f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/run"), 1.10f);
+            AddOpsCtrlBtn("6-DOF Dock", new Color(0.16f, 0.42f, 0.52f), () => OnCommandSubmitted?.Invoke(ResolveDockCommand()), 1.12f);
             AddOpsCtrlBtn("◀ HIDE OPS", new Color(0.62f, 0.22f, 0.20f), () =>
             {
                 Overlays?.SetOpsDrawerExpanded(false);

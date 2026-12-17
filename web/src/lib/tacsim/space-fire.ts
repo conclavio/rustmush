@@ -538,3 +538,219 @@ export function computeOrbitalMiningCollarState(
     primaryActionCmd,
   };
 }
+
+export interface OrbitalContactDetail {
+  id: string;
+  label: string;
+  isRock: boolean;
+  isHostile: boolean;
+  isFriendly: boolean;
+  rangeKm: number | null;
+}
+
+export interface OrbitalHolotankTacticalSummary {
+  contacts: OrbitalContactDetail[];
+  liveTorpedoCount: number;
+  hostileCount: number;
+}
+
+export const SPACE_STRIKE_BANDS = ["front", "left", "right", "rear", "top"] as const;
+export type SpaceStrikeBand = (typeof SPACE_STRIKE_BANDS)[number];
+
+export interface SpaceBandDiagramItem {
+  key: SpaceStrikeBand;
+  label: string;
+  active: boolean;
+  exposed: boolean;
+}
+
+/**
+ * Extracts clickable orbital ship & rock contacts together with live torpedo count
+ * from a `space.holotank` keyframe for the Space Combat Fire Control deck.
+ */
+export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHolotankTacticalSummary {
+  const root = asObj(holotankData);
+  if (!root || root["refused"] === true || root["closed"] === true) {
+    return { contacts: [], liveTorpedoCount: 0, hostileCount: 0 };
+  }
+
+  const contacts: OrbitalContactDetail[] = [];
+  const seen = new Set<string>();
+  let liveTorpedoCount = 0;
+  let hostileCount = 0;
+
+  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
+    liveTorpedoCount = Math.max(0, Math.trunc(root["live_torpedoes"]));
+  } else if (Array.isArray(root["torpedoes"])) {
+    liveTorpedoCount = root["torpedoes"].length;
+  }
+
+  const readRangeKm = (obj: Record<string, unknown>): number | null => {
+    if (typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"])) {
+      return Math.max(0, Number(obj["range_km"].toFixed(1)));
+    }
+    if (typeof obj["range_m"] === "number" && Number.isFinite(obj["range_m"])) {
+      return Math.max(0, Number((obj["range_m"] / 1000).toFixed(1)));
+    }
+    if (
+      typeof obj["x_km"] === "number" &&
+      typeof obj["y_km"] === "number" &&
+      Number.isFinite(obj["x_km"]) &&
+      Number.isFinite(obj["y_km"])
+    ) {
+      const z = typeof obj["z_km"] === "number" && Number.isFinite(obj["z_km"]) ? obj["z_km"] : 0;
+      return Math.max(0, Number(Math.hypot(obj["x_km"], obj["y_km"], z).toFixed(1)));
+    }
+    return null;
+  };
+
+  const contactsArr = Array.isArray(root["contacts"])
+    ? root["contacts"]
+    : Array.isArray(root["blips"])
+      ? root["blips"]
+      : [];
+
+  let torpContacts = 0;
+  for (const item of contactsArr) {
+    const c = asObj(item);
+    if (!c || c["you"] === true) continue;
+    const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
+    if (c["torpedo"] === true || kind === "torpedo" || kind === "missile") {
+      torpContacts += 1;
+      continue;
+    }
+    const rawId =
+      typeof c["designator"] === "string" && c["designator"].trim().length > 0
+        ? c["designator"].trim()
+        : typeof c["id"] === "string"
+          ? c["id"].trim()
+          : "";
+    if (!rawId) continue;
+    const isRock = kind === "rock" || kind === "asteroid";
+    const id = isRock ? rawId.toUpperCase() : rawId;
+    const key = id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const relation = typeof c["relation"] === "string" ? c["relation"].trim().toLowerCase() : "";
+    const isHostile = c["hostile"] === true || relation === "hostile";
+    const isFriendly = c["friendly"] === true || relation === "friend" || relation === "own";
+    if (isHostile) hostileCount += 1;
+
+    const label =
+      typeof c["name"] === "string" && c["name"].trim().length > 0
+        ? c["name"].trim()
+        : typeof c["label"] === "string" && c["label"].trim().length > 0
+          ? c["label"].trim()
+          : id;
+
+    contacts.push({
+      id,
+      label,
+      isRock,
+      isHostile,
+      isFriendly,
+      rangeKm: readRangeKm(c),
+    });
+  }
+
+  const clusterObj = asObj(root["cluster"]);
+  const rocksArr = Array.isArray(root["rocks"])
+    ? root["rocks"]
+    : clusterObj && Array.isArray(clusterObj["rocks"])
+      ? clusterObj["rocks"]
+      : [];
+  for (const item of rocksArr) {
+    const rk = asObj(item);
+    if (!rk) continue;
+    const rawId =
+      typeof rk["id"] === "string"
+        ? rk["id"].trim()
+        : typeof rk["letter"] === "string"
+          ? rk["letter"].trim()
+          : "";
+    if (!rawId) continue;
+    const id = rawId.toUpperCase();
+    const key = id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const label =
+      typeof rk["label"] === "string" && rk["label"].trim().length > 0
+        ? rk["label"].trim()
+        : typeof rk["spectral"] === "string" && rk["spectral"].trim().length > 0
+          ? `Rock ${id} [${rk["spectral"].trim()}]`
+          : `Rock ${id}`;
+    contacts.push({
+      id,
+      label,
+      isRock: true,
+      isHostile: false,
+      isFriendly: false,
+      rangeKm: readRangeKm(rk),
+    });
+  }
+
+  return {
+    contacts,
+    liveTorpedoCount: Math.max(liveTorpedoCount, torpContacts),
+    hostileCount,
+  };
+}
+
+/** Builds a `+tac/torp` launch command respecting target lock and salvo count (`1..=8`). */
+export function buildTorpedoSalvoCommand(lockId: string | null, salvoCount: number): string {
+  const count = Math.max(1, Math.min(8, Math.trunc(salvoCount) || 1));
+  const cleanLock = lockId?.trim() ?? "";
+  if (cleanLock.length > 0) {
+    return count === 1 ? `+tac/torp ${cleanLock}` : `+tac/torp ${cleanLock}=${count}`;
+  }
+  return count === 1 ? "+tac/torp" : `+tac/torp =${count}`;
+}
+
+/** Builds the primary fire or activation command when clicking a space mount chip. */
+export function buildMountPrimaryCommand(
+  mount: SpaceMountRow,
+  lockId: string | null,
+  salvoCount: number,
+): string {
+  const cleanLock = lockId?.trim() ?? "";
+  const lockSuffix = cleanLock.length > 0 ? ` ${cleanLock}` : "";
+  if (mount.family === "tubes") {
+    return buildTorpedoSalvoCommand(lockId, salvoCount);
+  }
+  if (mount.family === "spinal") {
+    return `+tac/railgun${lockSuffix}`;
+  }
+  if (mount.family === "point_defence") {
+    return "+tac/pdc auto";
+  }
+  if (mount.mode === "defense") {
+    return buildLaserModeToggleCommand(mount) ?? "+tac/pdc offense";
+  }
+  return `+tac/beam${lockSuffix}`;
+}
+
+/** Builds a per-laser mode switch command (`+tac/pdc <id>=point|offense`), or `null` for non-lasers. */
+export function buildLaserModeToggleCommand(mount: SpaceMountRow): string | null {
+  if (mount.family !== "laser" || !mount.id.trim()) return null;
+  const nextMode = mount.mode === "defense" ? "offense" : "point";
+  return `+tac/pdc ${mount.id.trim()}=${nextMode}`;
+}
+
+/** Builds the 5-band ship hull aspect strike diagram descriptor for a held lock facet. */
+export function evaluateSpaceBandDiagram(activeFacet: string | null): SpaceBandDiagramItem[] {
+  const norm = (activeFacet ?? "front").trim().toLowerCase();
+  const labels: Record<SpaceStrikeBand, string> = {
+    front: "Bow",
+    left: "Port",
+    right: "Stbd",
+    rear: "Aft",
+    top: "Dorsal",
+  };
+  return SPACE_STRIKE_BANDS.map((key) => ({
+    key,
+    label: labels[key],
+    active: key === norm,
+    exposed: key === "rear",
+  }));
+}
