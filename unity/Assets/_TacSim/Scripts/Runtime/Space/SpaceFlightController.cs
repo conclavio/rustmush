@@ -217,6 +217,24 @@ namespace TacSim.Space
             return false;
         }
 
+        public bool TryGetNearestHostileContactId(out string contactId)
+        {
+            contactId = string.Empty;
+            double bestDist = double.PositiveInfinity;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (b.IsRock || b.IsTorpedo || !b.IsHostile || string.IsNullOrEmpty(b.Id))
+                    continue;
+                if (b.RangeKm < bestDist)
+                {
+                    bestDist = b.RangeKm;
+                    contactId = b.Id;
+                }
+            }
+            return !string.IsNullOrEmpty(contactId);
+        }
+
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
 

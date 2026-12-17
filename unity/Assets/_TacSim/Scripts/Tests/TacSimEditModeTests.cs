@@ -28410,6 +28410,21 @@ namespace TacSim.Tests
                 StringAssert.Contains("[G]", hud.KeybindHelp.SpaceKeybindCardSnapshot);
                 StringAssert.Contains("[X]", hud.KeybindHelp.SpaceKeybindCardSnapshot);
 
+                // Wave BH: Space Align Prograde + Nearest Hostile Quick-Lock & Ground Catchup summary
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_far"", ""label"": ""Far Raider"", ""relation"": ""hostile"", ""x_km"": 40, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_near"", ""label"": ""Near Raider"", ""relation"": ""hostile"", ""x_km"": 9, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.ClickAlignProgradeForTests());
+                Assert.IsTrue(hud.Overlays.ClickLockNearestHostileForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/heading 45,15", "+tac/lock raider_near" }, emittedSpaceCmds);
+                StringAssert.Contains("RECLAIMED AFTER 42s AWAY", arena.State.LastCatchupSummary);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

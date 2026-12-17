@@ -1276,6 +1276,7 @@
   const spaceCombatAlerts = $derived(evaluateSpaceCombatAlerts(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
   const spaceProgradeAlignment = $derived(classifyProgradeAlignment(app.tacsim.spaceFire));
+  const spaceProgradeSlewCmd = $derived(buildProgradeSlewCommand(app.tacsim.spaceFire, false));
   const spaceRetrogradeSlewCmd = $derived(buildProgradeSlewCommand(app.tacsim.spaceFire, true));
   const lockedOrbitalClosingBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
@@ -1987,6 +1988,14 @@
                     class="sv-pill sv-align-pill"
                     data-align={spaceProgradeAlignment.kind}
                     aria-label="ship prograde alignment">{spaceProgradeAlignment.label}</span
+                  >
+                {/if}
+                {#if spaceProgradeSlewCmd}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    title={spaceProgradeSlewCmd}
+                    onclick={() => onCmd(spaceProgradeSlewCmd)}>Align Pro</button
                   >
                 {/if}
                 {#if spaceRetrogradeSlewCmd}

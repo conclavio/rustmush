@@ -79,11 +79,13 @@
     formatSquadOrderCommand,
     pickBestHostileContact,
     summarizeCombatEvents,
+    summarizeCatchupReport,
     summarizeGroundWeaponsReadiness,
     summarizeSensorForces,
     summarizeStandingOrder,
     type ContactFilterMode,
     type ContactSortMode,
+    type GroundCatchupSummary,
   } from "$lib/tacsim/groundCombatTactics";
 
   let { app }: { app: GameApp } = $props();
@@ -131,6 +133,22 @@
   const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
+  let activeCatchup = $state<{ match: number | null; report: GroundCatchupSummary } | null>(null);
+  $effect(() => {
+    const f = frame;
+    if (!f) {
+      activeCatchup = null;
+      return;
+    }
+    if (f.catchup) {
+      const report = summarizeCatchupReport(f.catchup);
+      if (report) {
+        activeCatchup = { match: f.match, report };
+      }
+    } else if (activeCatchup && activeCatchup.match !== f.match) {
+      activeCatchup = null;
+    }
+  });
   const thermalTelemetry = $derived(
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
@@ -805,6 +823,16 @@
             onclick={() => (dismissedDebriefMatch = frame.match)}>Dismiss</button
           >
         </div>
+      </div>
+    {/if}
+    {#if activeCatchup}
+      <div class="catchup-banner" role="status" aria-label="hull reclaim catch-up summary">
+        <span class="catchup-text">{activeCatchup.report.summary}</span>
+        <button
+          type="button"
+          class="inline-btn"
+          onclick={() => (activeCatchup = null)}>Dismiss</button
+        >
       </div>
     {/if}
     {#if frame.ship_sim}
@@ -2317,6 +2345,25 @@
   .standing-order-pill.hold-fire {
     border-color: rgba(251, 146, 60, 0.7);
     color: #fed7aa;
+  }
+
+  .catchup-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.25rem 0.55rem;
+    margin-bottom: 0.35rem;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.5);
+    background: rgba(12, 74, 110, 0.35);
+    color: #e0f2fe;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+  }
+
+  .catchup-text {
+    font-weight: 600;
   }
 
   .inline-btn.stale-rescan {

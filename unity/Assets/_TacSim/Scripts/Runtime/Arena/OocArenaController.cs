@@ -361,6 +361,7 @@ namespace TacSim.Arena
         public ArenaStandingOrderState StandingOrder;
         public bool HasReceivedCatchup;
         public long LastCatchupAwaySec;
+        public string LastCatchupSummary = string.Empty;
         public string MotorGoal = string.Empty;
         public string MotorOutcome = string.Empty;
         public bool HasDriveWaypoint;
@@ -2316,10 +2317,23 @@ namespace TacSim.Arena
                 int lostC = lostArr != null ? lostArr.Count : Math.Max(0, catchupNode.Int("contacts_lost", 0));
                 var secsChanged = catchupNode["sections"].AsArray();
                 int secCount = secsChanged != null ? secsChanged.Count : 0;
+                int rdsSpent = 0;
+                var rdsArr = catchupNode["rounds_spent"].AsArray();
+                if (rdsArr != null)
+                {
+                    for (int ri = 0; ri < rdsArr.Count; ri++)
+                    {
+                        var rItem = rdsArr[ri];
+                        if (rItem != null && rItem.IsObject)
+                            rdsSpent += Math.Max(0, rItem.Int("rounds", 0));
+                    }
+                }
                 State.HasReceivedCatchup = true;
                 State.LastCatchupAwaySec = awayS;
+                string rdsPart = rdsSpent > 0 ? $", {rdsSpent} rds spent" : string.Empty;
+                State.LastCatchupSummary = $"RECLAIMED AFTER {awayS}s AWAY (+{newC}/-{lostC} CONTACTS, {secCount} SEC{rdsPart})";
                 OnArenaCombatLog?.Invoke(
-                    $"<color=#66DDFF>[CATCH-UP]</color> Reclaimed hull after {awayS}s away (+{newC}/-{lostC} contacts, {secCount} section updates).");
+                    $"<color=#66DDFF>[CATCH-UP]</color> Reclaimed hull after {awayS}s away (+{newC}/-{lostC} contacts, {secCount} section updates{rdsPart}).");
             }
 
             State.Rules.Clear();
@@ -3159,6 +3173,7 @@ namespace TacSim.Arena
             IsArenaActive = false;
             _desiredLiveSpeedKph = 0f;
             _hasPrevArmorSnapshot = false;
+            if (State != null) State.LastCatchupSummary = string.Empty;
             _prevArmorMatchId = 0;
             _playerMuzzleFlashUntil = -1f;
             if (_playerMuzzleFlash != null)
