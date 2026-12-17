@@ -2491,5 +2491,29 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(stopBtn.disabled).toBe(true);
   });
+
+  it("Wave FA: decodes wire [x, y] motor goal and highlights Intercept button while driving to locked target cell", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const firstContact = contacts[0]!;
+    const targetCell = firstContact["cell"] as [number, number];
+    raw["wreck"] = false;
+    raw["immobile"] = false;
+    raw["lock"] = firstContact["designator"];
+    raw["motor"] = { goal: [targetCell[0], targetCell[1]], outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const interceptBtn = screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement;
+    expect(interceptBtn.classList.contains("active")).toBe(true);
+    expect(interceptBtn.getAttribute("aria-pressed")).toBe("true");
+
+    raw["motor"] = { goal: [targetCell[0] + 5, targetCell[1] + 5], outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(interceptBtn.classList.contains("active")).toBe(false);
+    expect(interceptBtn.getAttribute("aria-pressed")).toBe("false");
+  });
 });
 

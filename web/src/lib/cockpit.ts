@@ -521,6 +521,7 @@ export interface CockpitFrame {
 
 export interface CockpitMotor {
   goal: string;
+  goalCell?: [number, number] | null;
   outcome: string | null;
 }
 
@@ -1185,10 +1186,24 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
 
 function decodeMotor(raw: unknown): CockpitMotor | null {
   if (!isObj(raw)) return null;
+  const pair = cellPair(raw.goal);
+  if (pair !== null) {
+    return {
+      goal: `${pair[0]},${pair[1]}`,
+      goalCell: pair,
+      outcome: optStr(raw.outcome, 32),
+    };
+  }
   const goal = optStr(raw.goal, 48);
   if (goal === null) return null;
+  const match = /^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(goal);
+  const goalCell: [number, number] | null =
+    match && match[1] !== undefined && match[2] !== undefined
+      ? [Number.parseInt(match[1], 10), Number.parseInt(match[2], 10)]
+      : null;
   return {
     goal,
+    goalCell,
     outcome: optStr(raw.outcome, 32),
   };
 }

@@ -215,6 +215,7 @@ namespace TacSim.UI
         private Text _spacePdcAutoSlotLabel;
         private Button _spaceClearLockBtn;
         private Button _spaceNextHostileBtn;
+        private Text _spaceNextHostileLabel;
         private Button _spaceHailLockBtn;
         private Button _spaceAimNoseBtn;
         private Text _spaceAimNoseLabel;
@@ -475,8 +476,12 @@ namespace TacSim.UI
             }
         }
         public bool IsSpaceLockInPdcRangeSnapshot { get; private set; }
+        public bool IsSpaceNextHostileInteractable => _spaceNextHostileBtn != null && _spaceNextHostileBtn.interactable;
+        public string SpaceNextHostileLabelSnapshot => _spaceNextHostileLabel != null ? _spaceNextHostileLabel.text : string.Empty;
         public bool IsSpaceAimNoseAligned { get; private set; }
         public bool IsSpaceLeadNoseAligned { get; private set; }
+        public bool IsArenaInterceptingLockedTarget { get; private set; }
+        public string TargetInterceptButtonLabelSnapshot => _targetInterceptLabel != null ? _targetInterceptLabel.text : string.Empty;
         public bool IsArenaStartupInteractable => _arenaStartupBtn != null && _arenaStartupBtn.interactable;
         public bool IsArenaAllStopActiveSnapshot { get; private set; }
         public bool IsArenaAllStopInteractable => _arenaAllStopBtn != null && _arenaAllStopBtn.interactable;
@@ -1120,6 +1125,8 @@ namespace TacSim.UI
         private Button _targetFaceBtn;
         private Image _targetFaceBg;
         private Button _targetInterceptBtn;
+        private Image _targetInterceptBg;
+        private Text _targetInterceptLabel;
         private Button _targetEngageBtn;
         private Button _targetNextHostileBtn;
         private Text _targetNextHostileLabel;
@@ -1555,6 +1562,7 @@ namespace TacSim.UI
             _spacePicketAlertActive = false;
             IsSpaceLockInPdcRangeSnapshot = false;
             IsArenaAllStopActiveSnapshot = false;
+            IsArenaInterceptingLockedTarget = false;
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
@@ -2463,8 +2471,9 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(nextId) && MushProtocol.TryValidateSafeCommandToken(nextId, out string safeId))
                     OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             });
-            var nextFoeLbl = _spaceNextHostileBtn.GetComponentInChildren<Text>();
-            if (nextFoeLbl != null) nextFoeLbl.fontSize = 8;
+            _spaceNextHostileLabel = _spaceNextHostileBtn.GetComponentInChildren<Text>();
+            if (_spaceNextHostileLabel != null) _spaceNextHostileLabel.fontSize = 8;
+            _spaceNextHostileBtn.interactable = false;
 
             _spaceAdvisoryBtn = CreateBtn(lockBtnsArea.transform, string.Empty, new Color(0.46f, 0.30f, 0.10f), () =>
             {
@@ -3215,6 +3224,18 @@ namespace TacSim.UI
                 _spaceHailLockBtn.interactable = hasLock;
             if (_spaceClearLockBtn != null)
                 _spaceClearLockBtn.interactable = hasLock;
+            if (_spaceNextHostileBtn != null)
+            {
+                string nextFoeId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, activeLockId, +1);
+                bool hasNextFoe = !string.IsNullOrEmpty(nextFoeId)
+                                  && !string.Equals(nextFoeId, activeLockId, StringComparison.OrdinalIgnoreCase);
+                _spaceNextHostileBtn.interactable = hasNextFoe;
+                if (_spaceNextHostileLabel != null)
+                {
+                    string shortNext = hasNextFoe && nextFoeId.Length > 8 ? nextFoeId.Substring(0, 8) : nextFoeId;
+                    _spaceNextHostileLabel.text = hasNextFoe ? $"NEXT {shortNext.ToUpperInvariant()}" : "NEXT FOE";
+                }
+            }
 
             string bestMountId = TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock);
             int shown = Mathf.Min(mounts.Count, _spaceMountRowPool.Count);
@@ -5111,8 +5132,9 @@ namespace TacSim.UI
             if (faceBtnLbl != null) faceBtnLbl.fontSize = 10;
 
             _targetInterceptBtn = CreateBtn(tgtActionsRow.transform, "DRIVE", new Color(0.16f, 0.44f, 0.36f), HandleInterceptLockedTargetClick);
-            var interceptBtnLbl = _targetInterceptBtn.GetComponentInChildren<Text>();
-            if (interceptBtnLbl != null) interceptBtnLbl.fontSize = 10;
+            _targetInterceptBg = _targetInterceptBtn.GetComponent<Image>();
+            _targetInterceptLabel = _targetInterceptBtn.GetComponentInChildren<Text>();
+            if (_targetInterceptLabel != null) _targetInterceptLabel.fontSize = 10;
 
             _targetEngageBtn = CreateBtn(tgtActionsRow.transform, "ENGAGE", new Color(0.54f, 0.24f, 0.16f), HandleSquadEngageLockedTargetClick);
             var engageBtnLbl = _targetEngageBtn.GetComponentInChildren<Text>();
@@ -6428,6 +6450,9 @@ namespace TacSim.UI
                 if (_mobFlkRBg != null) _mobFlkRBg.color = new Color(0.18f, 0.34f, 0.48f);
                 if (_mobBreakBg != null) _mobBreakBg.color = new Color(0.42f, 0.24f, 0.24f);
                 if (_mobAngleBg != null) _mobAngleBg.color = new Color(0.28f, 0.34f, 0.44f);
+                IsArenaInterceptingLockedTarget = false;
+                if (_targetInterceptBg != null) _targetInterceptBg.color = new Color(0.16f, 0.44f, 0.36f);
+                if (_targetInterceptLabel != null) _targetInterceptLabel.text = "DRIVE";
                 if (_targetInspectCard.activeSelf) _targetInspectCard.SetActive(false);
                 return;
             }
@@ -6572,8 +6597,17 @@ namespace TacSim.UI
             IsArenaArmorAngledSnapshot = armorAngled;
             if (_mobAngleBg != null)
                 _mobAngleBg.color = armorAngled ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.28f, 0.34f, 0.44f);
+            bool interceptingTarget = !s.IsWreck && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome)
+                && ct.CellX >= 0 && ct.CellY >= 0
+                && ((s.HasMotorGoalCell && s.MotorGoalCellX == ct.CellX && s.MotorGoalCellY == ct.CellY)
+                    || string.Equals(s.MotorGoal.Trim(), $"{ct.CellX},{ct.CellY}", StringComparison.Ordinal));
+            IsArenaInterceptingLockedTarget = interceptingTarget;
             if (_targetInterceptBtn != null)
                 _targetInterceptBtn.interactable = !s.IsWreck && !s.Immobile && !ct.IsWreck;
+            if (_targetInterceptBg != null)
+                _targetInterceptBg.color = interceptingTarget ? new Color(0.14f, 0.58f, 0.42f) : new Color(0.16f, 0.44f, 0.36f);
+            if (_targetInterceptLabel != null)
+                _targetInterceptLabel.text = interceptingTarget ? "INTERCEPTING" : "DRIVE";
             if (_targetEngageBtn != null)
                 _targetEngageBtn.interactable = !ct.IsWreck;
             if (_targetNextHostileBtn != null)

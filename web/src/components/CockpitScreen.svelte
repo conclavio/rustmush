@@ -305,6 +305,14 @@
   const isDriveHoldLive = $derived(
     isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
   );
+  const isInterceptingLockedTarget = $derived.by(() => {
+    if (!isMotorDriveLive || !lockedDossier?.cell || !frame?.motor) return false;
+    const [tx, ty] = lockedDossier.cell;
+    if (frame.motor.goalCell && frame.motor.goalCell[0] === tx && frame.motor.goalCell[1] === ty) {
+      return true;
+    }
+    return frame.motor.goal.trim() === `${tx},${ty}`;
+  });
   const activeTargetManeuverAspect = $derived.by<
     "face" | "flank_l" | "flank_r" | "break" | null
   >(() => {
@@ -1511,6 +1519,8 @@
                 <button
                   type="button"
                   class="inline-btn"
+                  class:active={isInterceptingLockedTarget}
+                  aria-pressed={isInterceptingLockedTarget}
                   title={`DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
                   disabled={frame.wreck || frame.immobile}
                   onclick={() => app.helm(`DRIVE ${lockedDossier.cell![0]},${lockedDossier.cell![1]}`)}

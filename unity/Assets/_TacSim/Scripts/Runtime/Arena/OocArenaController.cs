@@ -366,6 +366,9 @@ namespace TacSim.Arena
         public long LastCatchupAwaySec;
         public string LastCatchupSummary = string.Empty;
         public string MotorGoal = string.Empty;
+        public bool HasMotorGoalCell;
+        public int MotorGoalCellX;
+        public int MotorGoalCellY;
         public string MotorOutcome = string.Empty;
         public bool HasDriveWaypoint;
         public int DriveWaypointCellX;
@@ -2591,7 +2594,43 @@ namespace TacSim.Arena
             var motorNode = d["motor"];
             if (motorNode != null && motorNode.IsObject)
             {
-                State.MotorGoal = motorNode.Str("goal", string.Empty);
+                var goalNode = motorNode["goal"];
+                State.HasMotorGoalCell = false;
+                State.MotorGoalCellX = 0;
+                State.MotorGoalCellY = 0;
+                if (goalNode != null && goalNode.IsArray && goalNode.Count >= 2)
+                {
+                    int gx = goalNode[0].AsInt(-1);
+                    int gy = goalNode[1].AsInt(-1);
+                    if (gx >= 0 && gy >= 0)
+                    {
+                        State.MotorGoal = $"{gx},{gy}";
+                        State.HasMotorGoalCell = true;
+                        State.MotorGoalCellX = gx;
+                        State.MotorGoalCellY = gy;
+                    }
+                    else
+                    {
+                        State.MotorGoal = string.Empty;
+                    }
+                }
+                else
+                {
+                    State.MotorGoal = motorNode.Str("goal", string.Empty);
+                    if (!string.IsNullOrEmpty(State.MotorGoal))
+                    {
+                        var parts = State.MotorGoal.Split(',');
+                        if (parts.Length == 2
+                            && int.TryParse(parts[0].Trim(), out int sx)
+                            && int.TryParse(parts[1].Trim(), out int sy)
+                            && sx >= 0 && sy >= 0)
+                        {
+                            State.HasMotorGoalCell = true;
+                            State.MotorGoalCellX = sx;
+                            State.MotorGoalCellY = sy;
+                        }
+                    }
+                }
                 State.MotorOutcome = motorNode["outcome"].IsNull ? string.Empty : motorNode.Str("outcome", string.Empty);
                 if (!string.IsNullOrEmpty(State.MotorOutcome))
                     State.HasDriveWaypoint = false;
@@ -2601,6 +2640,9 @@ namespace TacSim.Arena
                 if (!string.IsNullOrEmpty(State.MotorGoal))
                     State.HasDriveWaypoint = false;
                 State.MotorGoal = string.Empty;
+                State.HasMotorGoalCell = false;
+                State.MotorGoalCellX = 0;
+                State.MotorGoalCellY = 0;
                 State.MotorOutcome = string.Empty;
             }
 

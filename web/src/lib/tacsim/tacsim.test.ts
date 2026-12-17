@@ -10349,6 +10349,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
+
+    // Wave FA: Next Target button disables when sole contact is already locked and enables with target metadata when another contact exists
+    const nextBtn = screen.getByLabelText("cycle next orbital target") as HTMLButtonElement;
+    expect(nextBtn.disabled).toBe(true);
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+        { id: "raider_2", label: "Viper", kind: "ship", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
+      ],
+    });
+    await tick();
+    expect(nextBtn.disabled).toBe(false);
+    expect(nextBtn.getAttribute("data-next-target")).toBe("raider_2");
+    expect(nextBtn.title).toContain("Viper");
     deck.unmount();
   });
 
