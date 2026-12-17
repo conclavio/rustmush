@@ -2466,5 +2466,30 @@ describe("interactive cockpit controls", () => {
     expect(volleyBtn.getAttribute("data-ready-count")).toBe("0");
     expect(volleyBtn.disabled).toBe(true);
   });
+
+  it("Wave EZ: Stop button reflects halted active state and disables when immobile or wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["immobile"] = false;
+    raw["speed_kph"] = 0;
+    cockpit.applyFrame(raw);
+    await tick();
+    const stopBtn = screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement;
+    expect(stopBtn.classList.contains("active")).toBe(true);
+    expect(stopBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(stopBtn.disabled).toBe(false);
+
+    raw["speed_kph"] = 24;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(stopBtn.classList.contains("active")).toBe(false);
+    expect(stopBtn.getAttribute("aria-pressed")).toBe("false");
+
+    raw["immobile"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(stopBtn.disabled).toBe(true);
+  });
 });
 

@@ -2488,6 +2488,9 @@
                 >
               {/if}
               {#if app.tacsim.spaceFire.lock}
+                {#if orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
+                  <span class="sv-pill warn" aria-label="locked target in pdc range">In PDC</span>
+                {/if}
                 <div class="band-diagram" aria-label="five band strike diagram">
                   {#each spaceStrikeBands as b (b.key)}
                     <span class="band-chip" class:active={b.active} class:exposed={b.active && b.exposed}

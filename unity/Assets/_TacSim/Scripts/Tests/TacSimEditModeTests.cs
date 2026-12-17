@@ -31045,6 +31045,53 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsTrue(hud.Overlays.IsArenaFireMainInteractable);
                 arena.ResetSessionState();
+
+                // Wave EZ: Space locked target inside PDC envelope ([IN PDC]) & Ground helm bar live STARTUP / ALL STOP / HOLD-FREE states
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""pdc_range_km"": 15, ""contacts"": [] }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ez"",
+                        ""lock"": { ""id"": ""raider_ez"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceLockInPdcRangeSnapshot, "12 km lock inside 15 km PDC ring must flag IsSpaceLockInPdcRangeSnapshot");
+                StringAssert.Contains("[IN PDC]", hud.Overlays.SpaceLockSummaryText);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ez"",
+                        ""lock"": { ""id"": ""raider_ez"", ""label"": ""Corsair"", ""range_m"": 24000, ""facet"": ""front"" },
+                        ""mounts"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceLockInPdcRangeSnapshot, "24 km lock outside 15 km PDC ring must clear IsSpaceLockInPdcRangeSnapshot");
+                StringAssert.DoesNotContain("[IN PDC]", hud.Overlays.SpaceLockSummaryText);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""off"",
+                    ""speed_kph"": 0, ""weapons_free"": false, ""ecm"": ""off""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsArenaStartupInteractable, "Offline power must enable STARTUP button");
+                Assert.IsTrue(hud.Overlays.IsArenaAllStopActiveSnapshot, "0 kph must highlight ALL STOP");
+                Assert.IsTrue(hud.Overlays.IsArenaAllStopInteractable);
+                Assert.AreEqual("HOLD FIRE", hud.Overlays.ArenaWeaponsFreeLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""speed_kph"": 28, ""weapons_free"": true, ""ecm"": ""on"", ""immobile"": true
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaStartupInteractable, "Online power must disable STARTUP button");
+                Assert.IsFalse(hud.Overlays.IsArenaAllStopActiveSnapshot, "Moving chassis must clear ALL STOP active highlight");
+                Assert.IsFalse(hud.Overlays.IsArenaAllStopInteractable, "Immobile chassis must disable ALL STOP button");
+                Assert.AreEqual("FIRE FREE", hud.Overlays.ArenaWeaponsFreeLabelSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

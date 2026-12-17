@@ -474,8 +474,13 @@ namespace TacSim.UI
                 RefreshSpaceFireCard();
             }
         }
+        public bool IsSpaceLockInPdcRangeSnapshot { get; private set; }
         public bool IsSpaceAimNoseAligned { get; private set; }
         public bool IsSpaceLeadNoseAligned { get; private set; }
+        public bool IsArenaStartupInteractable => _arenaStartupBtn != null && _arenaStartupBtn.interactable;
+        public bool IsArenaAllStopActiveSnapshot { get; private set; }
+        public bool IsArenaAllStopInteractable => _arenaAllStopBtn != null && _arenaAllStopBtn.interactable;
+        public string ArenaWeaponsFreeLabelSnapshot => _arenaWeaponsFreeLabel != null ? _arenaWeaponsFreeLabel.text : string.Empty;
         public bool IsArenaFacingLockedTarget { get; private set; }
         public bool IsArenaArmorAngledSnapshot { get; private set; }
         public string ActiveArenaManeuverAspectSnapshot { get; private set; } = string.Empty;
@@ -986,8 +991,16 @@ namespace TacSim.UI
         private Button _hullVolleyBtn;
         private Image _hullVolleyBg;
         private Text _hullVolleyLabel;
+        private Button _arenaStartupBtn;
+        private Image _arenaStartupBg;
+        private Text _arenaStartupLabel;
+        private Button _arenaAllStopBtn;
+        private Image _arenaAllStopBg;
         private Button _emconBtn;
+        private Image _emconBtnBg;
         private Text _emconBtnLabel;
+        private Image _arenaWeaponsFreeBg;
+        private Text _arenaWeaponsFreeLabel;
         private Image _opticsBtnBg;
         private Text _opticsBtnLabel;
         private Button _advanceBtn;
@@ -1540,6 +1553,8 @@ namespace TacSim.UI
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
             _spacePicketAlertActive = false;
+            IsSpaceLockInPdcRangeSnapshot = false;
+            IsArenaAllStopActiveSnapshot = false;
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
@@ -2790,19 +2805,30 @@ namespace TacSim.UI
                         : string.Empty;
                     string solTag = activeSol.Valid && !string.IsNullOrEmpty(activeSol.RichBadge) ? $"  |  {activeSol.RichBadge}" : string.Empty;
                     string advTag = activeInterceptAdv.Valid && !string.IsNullOrEmpty(activeInterceptAdv.RichBadge) ? $"  |  {activeInterceptAdv.RichBadge}" : string.Empty;
+                    bool lockInPdc = _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    IsSpaceLockInPdcRangeSnapshot = lockInPdc;
+                    string pdcTag = lockInPdc ? "  |  <color=#FF7755><b>[IN PDC]</b></color>" : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{altTag}{burnTag}{spinalTag}{solTag}{advTag}";
-                }
-            }
-            else if (_spaceLockSummaryText != null)
-            {
-                if (!string.IsNullOrEmpty(_space.LockedContactId))
-                {
-                    _spaceLockSummaryText.text = $"LOCK DESIGNATED: <b>{MushProtocol.EscapeUnityRichText(_space.LockedContactId)}</b> (awaiting sensor solution)";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{pdcTag}{closeTag}{altTag}{burnTag}{spinalTag}{solTag}{advTag}";
                 }
                 else
                 {
-                    _spaceLockSummaryText.text = "NO ACTIVE LOCK — Click 3D contact or press <b>SCAN</b>";
+                    IsSpaceLockInPdcRangeSnapshot = _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                }
+            }
+            else
+            {
+                IsSpaceLockInPdcRangeSnapshot = false;
+                if (_spaceLockSummaryText != null)
+                {
+                    if (!string.IsNullOrEmpty(_space.LockedContactId))
+                    {
+                        _spaceLockSummaryText.text = $"LOCK DESIGNATED: <b>{MushProtocol.EscapeUnityRichText(_space.LockedContactId)}</b> (awaiting sensor solution)";
+                    }
+                    else
+                    {
+                        _spaceLockSummaryText.text = "NO ACTIVE LOCK — Click 3D contact or press <b>SCAN</b>";
+                    }
                 }
             }
 
@@ -5196,20 +5222,26 @@ namespace TacSim.UI
             hHlg.spacing = 5f; hHlg.childControlWidth = true; hHlg.childControlHeight = true; hHlg.childForceExpandWidth = true;
 
             CreateStancePill(helmRow.transform, "Ground Combat", new Color(0.68f, 0.18f, 0.20f, 0.96f), new Color(1f, 0.94f, 0.94f));
-            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 1, "STARTUP", new Color(0.16f, 0.42f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
-            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 2, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
+            _arenaStartupBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 1, "STARTUP", new Color(0.16f, 0.42f, 0.34f), () => OnArenaCockpitVerbRequested?.Invoke("startup"));
+            _arenaStartupBg = _arenaStartupBtn.GetComponent<Image>();
+            _arenaStartupLabel = _arenaStartupBtn.GetComponentInChildren<Text>();
+            _arenaAllStopBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 2, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
+            _arenaAllStopBg = _arenaAllStopBtn.GetComponent<Image>();
             RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 3, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
             _emconBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 4, "EMCON: ON", new Color(0.22f, 0.28f, 0.44f), () =>
             {
                 bool silent = _arena != null && _arena.State.EmconSilent;
                 OnArenaCockpitVerbRequested?.Invoke(silent ? "emcon on" : "emcon off");
             });
+            _emconBtnBg = _emconBtn.GetComponent<Image>();
             _emconBtnLabel = _emconBtn.GetComponentInChildren<Text>();
-            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 5, "HOLD/FREE", new Color(0.32f, 0.26f, 0.42f), () =>
+            var weaponsFreeBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 5, "HOLD/FREE", new Color(0.32f, 0.26f, 0.42f), () =>
             {
                 bool free = _arena != null && _arena.State.WeaponsFree;
                 OnArenaCockpitVerbRequested?.Invoke(free ? "fire hold" : "fire free");
             });
+            _arenaWeaponsFreeBg = weaponsFreeBtn.GetComponent<Image>();
+            _arenaWeaponsFreeLabel = weaponsFreeBtn.GetComponentInChildren<Text>();
 
             var squadRow = CreatePanel(squadBar.transform, "ArenaSquadRow", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(8f, 6f), new Vector2(-8f, -2f), Color.clear);
             var sHlg = squadRow.AddComponent<HorizontalLayoutGroup>();
@@ -5743,8 +5775,32 @@ namespace TacSim.UI
                 _fireBtnLabel.text = lockTxt;
             }
 
+            bool powerOff = string.Equals(s.Power, "off", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(s.Power, "offline", StringComparison.OrdinalIgnoreCase);
+            bool powerStarting = string.Equals(s.Power, "starting", StringComparison.OrdinalIgnoreCase);
+            if (_arenaStartupBtn != null)
+                _arenaStartupBtn.interactable = !s.IsWreck && powerOff;
+            if (_arenaStartupBg != null)
+                _arenaStartupBg.color = (!s.IsWreck && powerOff) ? new Color(0.18f, 0.56f, 0.40f) : new Color(0.12f, 0.22f, 0.20f);
+            if (_arenaStartupLabel != null)
+                _arenaStartupLabel.text = powerOff ? "STARTUP" : (powerStarting ? "STARTING..." : "POWER: ON");
+
+            bool allStopActive = !s.IsWreck && Mathf.Abs(s.SpeedKph) < 1f;
+            IsArenaAllStopActiveSnapshot = allStopActive;
+            if (_arenaAllStopBtn != null)
+                _arenaAllStopBtn.interactable = !s.IsWreck && !s.Immobile;
+            if (_arenaAllStopBg != null)
+                _arenaAllStopBg.color = allStopActive ? new Color(0.62f, 0.42f, 0.16f) : new Color(0.36f, 0.26f, 0.16f);
+
             if (_emconBtnLabel != null)
                 _emconBtnLabel.text = s.EmconSilent ? "EMCON: OFF" : "EMCON: ON";
+            if (_emconBtnBg != null)
+                _emconBtnBg.color = s.EmconSilent ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.36f, 0.24f, 0.52f);
+
+            if (_arenaWeaponsFreeLabel != null)
+                _arenaWeaponsFreeLabel.text = s.WeaponsFree ? "FIRE FREE" : "HOLD FIRE";
+            if (_arenaWeaponsFreeBg != null)
+                _arenaWeaponsFreeBg.color = s.WeaponsFree ? new Color(0.64f, 0.20f, 0.18f) : new Color(0.24f, 0.30f, 0.44f);
 
             TacSimGroundCombatTactics.ComputeSpeedPresets(s.MaxSpeedKph, s.ReverseSpeedKph, out int revP, out int halfP, out int maxP);
             bool revActive = !s.Immobile && !s.IsWreck && Mathf.Abs(s.SpeedKph - revP) <= 2f;
