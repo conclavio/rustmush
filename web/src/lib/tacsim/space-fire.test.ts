@@ -538,7 +538,13 @@ describe("space-fire combat tactics", () => {
         { liveTorpedoCount: 0, minTorpedoTtiS: null },
         ccSnap.cockpitContacts,
       ),
-    ).toEqual({ count: 1, minTtiS: 11, imminent: false });
+    ).toEqual({
+      count: 1,
+      minTtiS: 11,
+      imminent: false,
+      outboundCount: 0,
+      minOutboundTtiS: null,
+    });
     expect(
       summarizeCombinedTorpedoThreat(
         { liveTorpedoCount: 2, minTorpedoTtiS: 14 },
@@ -554,9 +560,42 @@ describe("space-fire combat tactics", () => {
             pitchDeg: 0,
             ttiS: 7,
           },
+          {
+            id: "torp.10",
+            label: "TORP-10",
+            kind: "torpedo",
+            relation: "friend",
+            locked: false,
+            burning: true,
+            bearingDeg: 10,
+            pitchDeg: 0,
+            ttiS: 15,
+          },
         ],
       ),
-    ).toEqual({ count: 2, minTtiS: 7, imminent: true });
+    ).toEqual({
+      count: 2,
+      minTtiS: 7,
+      imminent: true,
+      outboundCount: 1,
+      minOutboundTtiS: 15,
+    });
+
+    // Wave BD: Holotank outbound vs inbound torpedo separation by target position
+    const splitHolo = extractOrbitalHolotankSummary({
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Raider", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
+      ],
+      torpedoes: [
+        { id: 1, x_km: 12, y_km: 0, z_km: 0, target_x_km: 30, target_y_km: 0, target_z_km: 0, tti_s: 19 },
+        { id: 2, x_km: 10, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 8 },
+      ],
+    });
+    expect(splitHolo.liveTorpedoCount).toBe(1);
+    expect(splitHolo.minTorpedoTtiS).toBe(8);
+    expect(splitHolo.outboundTorpedoCount).toBe(1);
+    expect(splitHolo.minOutboundTorpedoTtiS).toBe(19);
 
     expect(buildSpaceDoctrinePresetCommands("combat_ready")).toEqual([
       "+helm/emcon combat",

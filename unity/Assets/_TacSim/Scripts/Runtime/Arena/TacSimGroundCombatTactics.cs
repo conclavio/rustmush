@@ -364,6 +364,16 @@ namespace TacSim.Arena
                     Detail = "DRIVE DISABLED"
                 });
             }
+            else if (s.MovementBlocked)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "movement_blocked",
+                    IsDanger = false,
+                    Label = "PATH BLOCKED",
+                    Detail = "OBSTACLE AHEAD"
+                });
+            }
 
             if (s.HasReceiver && s.ReceiverReachPercent < 100)
             {

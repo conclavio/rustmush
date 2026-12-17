@@ -28323,6 +28323,34 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.TriggerGroundStancePreset("assault"));
                 CollectionAssert.AreEqual(new[] { "emcon on", "fire free" }, emittedArenaVerbs);
 
+                // Wave BD: Space outbound vs inbound torpedo separation & Ground movement-blocked alert + catchup array fix
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_1"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""11"", ""x_km"": 14, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 30, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 16 }
+                    ]
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(0, space.IncomingTorpedoCount);
+                Assert.AreEqual(1, space.OutboundTorpedoCount);
+                Assert.AreEqual(16, space.MinOutboundTorpedoTtiSeconds);
+                Assert.IsFalse(hud.Overlays.IsSpaceTorpedoAlertVisible, "Outbound player torpedo salvo must not trigger incoming red alert");
+
+                var catchupLogs = new List<string>();
+                arena.OnArenaCombatLog += catchupLogs.Add;
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""blocked"": true, ""immobile"": false,
+                    ""catchup"": { ""away_s"": 42, ""contacts_new"": [""B1"", ""B2""], ""contacts_lost"": [""B3""], ""sections"": [] }
+                }"));
+                var blkAlerts = TacSim.Arena.TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(arena.State);
+                Assert.IsTrue(blkAlerts.Exists(a => a.Id == "movement_blocked"));
+                Assert.IsTrue(catchupLogs.Exists(l => l.Contains("+2/-1 contacts")));
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

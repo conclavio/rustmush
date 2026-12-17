@@ -425,5 +425,20 @@ describe("groundCombatTactics", () => {
       "SPEED 0 QUIET",
     ]);
     expect(buildGroundStancePresetCommands("assault")).toEqual(["EMCON on", "FIRE FREE"]);
+
+    // Wave BD: Path Blocked alert when movement is held by terrain/obstacle
+    const blockedAlerts = evaluateGroundCombatAlerts(
+      makeFrame({ weapons: [], blocked: true, immobile: false }),
+    );
+    expect(blockedAlerts).toEqual([
+      {
+        id: "movement_blocked",
+        severity: "warn",
+        label: "Path Blocked",
+        detail: "Obstacle ahead",
+        actionLabel: "Full Stop",
+        actionCommands: ["SPEED 0 QUIET"],
+      },
+    ]);
   });
 });

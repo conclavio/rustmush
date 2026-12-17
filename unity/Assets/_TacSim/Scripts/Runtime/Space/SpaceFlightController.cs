@@ -149,6 +149,9 @@ namespace TacSim.Space
         public double RadarRangeKm { get; private set; } = 1000.0;
         public double PdcRangeKm { get; private set; }
         public int MinTorpedoTtiSeconds { get; private set; } = -1;
+        public int IncomingTorpedoCount { get; private set; }
+        public int OutboundTorpedoCount { get; private set; }
+        public int MinOutboundTorpedoTtiSeconds { get; private set; } = -1;
 
         public bool TryGetLockedContactClosingSpeedMps(out int closingMps)
         {
@@ -1391,6 +1394,9 @@ namespace TacSim.Space
             PdcModeLabel = string.Empty;
             PdcRangeKm = 0.0;
             MinTorpedoTtiSeconds = -1;
+            IncomingTorpedoCount = 0;
+            OutboundTorpedoCount = 0;
+            MinOutboundTorpedoTtiSeconds = -1;
             EmconPosture = "standard";
             ActiveSiteId = string.Empty;
             SelectedRockId = string.Empty;
@@ -1494,6 +1500,9 @@ namespace TacSim.Space
             RadarRangeKm = Math.Max(1.0, holotank.Double("range_km", 1000.0));
             PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
             MinTorpedoTtiSeconds = -1;
+            IncomingTorpedoCount = 0;
+            OutboundTorpedoCount = 0;
+            MinOutboundTorpedoTtiSeconds = -1;
 
             Material rockMat = UrpMaterialFactory.GetOpaque("AsteroidOre", new Color(0.32f, 0.28f, 0.24f), 0.15f, 0.2f);
             Material veinMat = UrpMaterialFactory.GetEmissive("OreVein", new Color(0.22f, 0.72f, 0.85f), new Color(0.25f, 0.95f, 1.0f) * 1.4f);
@@ -1660,19 +1669,35 @@ namespace TacSim.Space
 
                     Vector3 torpPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tp, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
                     Vector3 aimTargetPos = OrbitalStageOrigin;
+                    bool isOutbound = false;
                     if (tp.ContainsKey("target_x_km") || tp.ContainsKey("target_y_km") || tp.ContainsKey("target_z_km"))
                     {
+                        double tx = tp.Double("target_x_km", obsXKm);
+                        double ty = tp.Double("target_y_km", obsYKm);
+                        double tz = tp.Double("target_z_km", obsZKm);
+                        double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
+                        isOutbound = distToObsKm > 1.0;
                         var tgtNode = JsonNode.NewObject();
-                        tgtNode["x_km"] = JsonNode.FromDouble(tp.Double("target_x_km", obsXKm));
-                        tgtNode["y_km"] = JsonNode.FromDouble(tp.Double("target_y_km", obsYKm));
-                        tgtNode["z_km"] = JsonNode.FromDouble(tp.Double("target_z_km", obsZKm));
+                        tgtNode["x_km"] = JsonNode.FromDouble(tx);
+                        tgtNode["y_km"] = JsonNode.FromDouble(ty);
+                        tgtNode["z_km"] = JsonNode.FromDouble(tz);
                         aimTargetPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tgtNode, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
                     }
                     int ttiS = tp.Int("tti_s", -1);
-                    if (ttiS >= 0 && (MinTorpedoTtiSeconds < 0 || ttiS < MinTorpedoTtiSeconds))
-                        MinTorpedoTtiSeconds = ttiS;
+                    if (isOutbound)
+                    {
+                        OutboundTorpedoCount++;
+                        if (ttiS >= 0 && (MinOutboundTorpedoTtiSeconds < 0 || ttiS < MinOutboundTorpedoTtiSeconds))
+                            MinOutboundTorpedoTtiSeconds = ttiS;
+                    }
+                    else
+                    {
+                        IncomingTorpedoCount++;
+                        if (ttiS >= 0 && (MinTorpedoTtiSeconds < 0 || ttiS < MinTorpedoTtiSeconds))
+                            MinTorpedoTtiSeconds = ttiS;
+                    }
                     string tLabel = ttiS >= 0 ? $"TORP-{tid} ({ttiS}s)" : $"TORP-{tid}";
-                    UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos);
+                    UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos, isOutbound);
                     seenTorpedoes.Add(tid);
                 }
             }
@@ -1948,7 +1973,7 @@ namespace TacSim.Space
             lr.enabled = true;
         }
 
-        private void UpsertLiveTorpedoMarker(string torpId, string label, Vector3 pos, Vector3 aimTargetPos)
+        private void UpsertLiveTorpedoMarker(string torpId, string label, Vector3 pos, Vector3 aimTargetPos, bool isOutbound = false)
         {
             Vector3 dir = aimTargetPos - pos;
             Quaternion rot = dir.sqrMagnitude > 1e-4f
@@ -1961,7 +1986,7 @@ namespace TacSim.Space
                 existing.rotation = rot;
                 if (_torpedoLabelTexts.TryGetValue(torpId, out var existingTmp) && existingTmp != null)
                     existingTmp.text = MushProtocolLiteEscape(label);
-                UpdateTorpedoTrajectoryLine(torpId, existing, pos, aimTargetPos);
+                UpdateTorpedoTrajectoryLine(torpId, existing, pos, aimTargetPos, isOutbound);
                 return;
             }
 
@@ -1976,16 +2001,17 @@ namespace TacSim.Space
             meshGo.transform.localScale = new Vector3(0.85f, 2.2f, 0.85f);
             var col = meshGo.GetComponent<Collider>();
             if (col != null) { if (Application.isPlaying) Destroy(col); else DestroyImmediate(col); }
-            meshGo.GetComponent<MeshRenderer>().sharedMaterial =
-                UrpMaterialFactory.GetEmissive("LiveTorpFlare", new Color(1.0f, 0.38f, 0.14f), new Color(1.0f, 0.50f, 0.18f) * 2.8f);
+            meshGo.GetComponent<MeshRenderer>().sharedMaterial = isOutbound
+                ? UrpMaterialFactory.GetEmissive("OutboundTorpFlare", new Color(0.22f, 0.74f, 0.97f), new Color(0.28f, 0.82f, 1.0f) * 2.4f)
+                : UrpMaterialFactory.GetEmissive("LiveTorpFlare", new Color(1.0f, 0.38f, 0.14f), new Color(1.0f, 0.50f, 0.18f) * 2.8f);
 
-            var tmp = AddOrbitalTag(torpRoot.transform, label, new Vector3(0f, 4.0f, 0f), new Color(1.0f, 0.55f, 0.25f));
+            var tmp = AddOrbitalTag(torpRoot.transform, label, new Vector3(0f, 4.0f, 0f), isOutbound ? new Color(0.45f, 0.86f, 1.0f) : new Color(1.0f, 0.55f, 0.25f));
             _liveTorpedoMarkers[torpId] = torpRoot.transform;
             _torpedoLabelTexts[torpId] = tmp;
-            UpdateTorpedoTrajectoryLine(torpId, torpRoot.transform, pos, aimTargetPos);
+            UpdateTorpedoTrajectoryLine(torpId, torpRoot.transform, pos, aimTargetPos, isOutbound);
         }
 
-        private void UpdateTorpedoTrajectoryLine(string torpId, Transform torpRoot, Vector3 pos, Vector3 aimTargetPos)
+        private void UpdateTorpedoTrajectoryLine(string torpId, Transform torpRoot, Vector3 pos, Vector3 aimTargetPos, bool isOutbound = false)
         {
             if (torpRoot == null) return;
             if ((aimTargetPos - pos).sqrMagnitude <= 4f)
@@ -2005,11 +2031,11 @@ namespace TacSim.Space
                 lr.endWidth = 0.18f;
                 lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 lr.receiveShadows = false;
-                lr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
-                    "LiveTorpTrajectory",
-                    new Color(1.0f, 0.42f, 0.14f, 0.88f));
                 _torpedoTrajectoryLines[torpId] = lr;
             }
+            lr.sharedMaterial = isOutbound
+                ? UrpMaterialFactory.GetHologramUnlit("OutboundTorpTrajectory", new Color(0.22f, 0.74f, 0.97f, 0.82f))
+                : UrpMaterialFactory.GetHologramUnlit("LiveTorpTrajectory", new Color(1.0f, 0.42f, 0.14f, 0.88f));
             lr.SetPosition(0, pos);
             lr.SetPosition(1, aimTargetPos);
             lr.enabled = true;
@@ -2496,11 +2522,25 @@ namespace TacSim.Space
                         if (string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase))
                         {
                             if (!allowFallbackTorps) continue;
+                            string torpRel = c.Str("relation", "hostile");
+                            bool isFriendlyTorp = torpRel.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                  torpRel.IndexOf("own", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                  torpRel.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0;
                             int tti = c.Int("tti_s", -1);
-                            if (tti >= 0 && (MinTorpedoTtiSeconds < 0 || tti < MinTorpedoTtiSeconds))
-                                MinTorpedoTtiSeconds = tti;
+                            if (isFriendlyTorp)
+                            {
+                                OutboundTorpedoCount++;
+                                if (tti >= 0 && (MinOutboundTorpedoTtiSeconds < 0 || tti < MinOutboundTorpedoTtiSeconds))
+                                    MinOutboundTorpedoTtiSeconds = tti;
+                            }
+                            else
+                            {
+                                IncomingTorpedoCount++;
+                                if (tti >= 0 && (MinTorpedoTtiSeconds < 0 || tti < MinTorpedoTtiSeconds))
+                                    MinTorpedoTtiSeconds = tti;
+                            }
                             Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, 0.0, 0.0, 0.0, defaultRadius: 85f, index: i);
-                            UpsertLiveTorpedoMarker(cid, tti >= 0 ? $"{label} ({tti}s)" : label, pos, OrbitalStageOrigin);
+                            UpsertLiveTorpedoMarker(cid, tti >= 0 ? $"{label} ({tti}s)" : label, pos, OrbitalStageOrigin, isFriendlyTorp);
                         }
                         else if (allowFallbackShips)
                         {
