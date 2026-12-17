@@ -33429,5 +33429,58 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGR_ZeroRoundSpaceMountsExcludedFromBestMountReadinessAlertsAndBallisticLead()
+        {
+            var mounts = new List<TacSim.Space.SpaceMountTelemetry>
+            {
+                new TacSim.Space.SpaceMountTelemetry
+                {
+                    Id = "rail_dry",
+                    Family = "spinal",
+                    State = "ready",
+                    Rounds = 0,
+                    RoundsMax = -1,
+                    DamageAtLock = 250,
+                    FlightMsAtLock = 4000,
+                },
+                new TacSim.Space.SpaceMountTelemetry
+                {
+                    Id = "laser_ok",
+                    Family = "laser",
+                    State = "ready",
+                    Mode = "offense",
+                    Rounds = -1,
+                    DamageAtLock = 40,
+                },
+                new TacSim.Space.SpaceMountTelemetry
+                {
+                    Id = "tube_ok",
+                    Family = "tubes",
+                    State = "ready",
+                    Rounds = 2,
+                    RoundsMax = 4,
+                    FlightMsAtLock = 9000,
+                },
+            };
+
+            Assert.AreEqual("laser_ok", TacSim.Space.TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock: true),
+                "Dry zero-round railgun must not be selected as [BEST] even when state is ready");
+
+            var alpha = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, "raider_gr", 1);
+            Assert.AreEqual(2, alpha.ReadyOffensiveCount, "Zero-round mount with omitted RoundsMax must be excluded from Alpha Strike");
+
+            var threat = TacSim.Space.TacSimSpaceCombatTactics.EvaluateThreatSummary(null, 0, mounts);
+            Assert.AreEqual(2, threat.ReadyOffenseMounts, "Zero-round mount must not count toward ready offense mounts");
+
+            var alerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(true, 90, 200, 300, mounts);
+            Assert.IsTrue(alerts.Exists(a => a.Id == "mounts_dry" && a.Detail.Contains("RAIL_DRY")),
+                "Zero-round mount reporting state=ready must still trigger ORDNANCE DRY alert");
+
+            string rowSummary = TacSim.UI.TacSimMissionOverlays.FormatSpaceMountRowSummary(mounts[0], isBestMount: false);
+            StringAssert.Contains("EMPTY", rowSummary);
+            StringAssert.DoesNotContain("READY", rowSummary);
+        }
     }
 }

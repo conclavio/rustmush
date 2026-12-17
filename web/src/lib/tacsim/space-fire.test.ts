@@ -40,6 +40,7 @@ import {
   formatContactBurnBadge,
   formatMountAtLockEffect,
   formatMountMeta,
+  formatMountStateLabel,
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
@@ -1717,5 +1718,28 @@ describe("space-fire combat tactics", () => {
 
     const shipsOnly2 = pickNextOrbitalTarget(holo, "raider_1", 1, true);
     expect(shipsOnly2?.target.id).toBe("raider_1");
+  });
+
+  it("Wave GR: zero-round ready mounts are treated as dry across best-mount, readiness, alerts, labels, and ballistic lead", () => {
+    const snap = decodeSpaceFireFeed({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      fire: {
+        lock_id: "raider_gr",
+        mounts: [
+          { id: "rail_dry", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 0, damage: 250, flight_ms: 4000 },
+          { id: "laser_ok", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense", damage: 40 },
+          { id: "tube_ok", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 4, flight_ms: 9000 },
+        ],
+      },
+    });
+    expect(pickBestReadySpaceMountId(snap.mounts, true)).toBe("laser_ok");
+    expect(formatMountStateLabel(snap.mounts[0]!)).toBe("Empty");
+    expect(summarizeSpaceCombatReadiness(snap.mounts).readyOffense).toBe(2);
+    expect(pickBestBallisticFlightMs(snap.mounts)).toBe(9000);
+    const alerts = evaluateSpaceCombatAlerts(snap);
+    expect(alerts.some((a) => a.id === "mounts_dry" && a.detail.includes("rail_dry"))).toBe(true);
   });
 });

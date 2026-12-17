@@ -231,7 +231,7 @@ namespace TacSim.Space
                     bool isDef = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
                     if (string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase) && isDef)
                         defLasers++;
-                    else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
+                    else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) && m.Rounds != 0)
                         readyOffense++;
                 }
             }
@@ -763,7 +763,7 @@ namespace TacSim.Space
                         down.Add((m.Id ?? "MNT").ToUpperInvariant());
                     else if (st == "too_hot" && hot.Count < 2)
                         hot.Add((m.Id ?? "MNT").ToUpperInvariant());
-                    else if (st == "empty" && dry.Count < 2)
+                    else if ((st == "empty" || m.Rounds == 0) && dry.Count < 2)
                         dry.Add((m.Id ?? "MNT").ToUpperInvariant());
                     else if (m.RoundsMax > 0 && m.Rounds > 0 && m.Rounds * 4 <= m.RoundsMax && low.Count < 2)
                         low.Add($"{(m.Id ?? "MNT").ToUpperInvariant()} ({m.Rounds}/{m.RoundsMax})");
@@ -856,7 +856,7 @@ namespace TacSim.Space
                     if (fam == "point_defence") continue;
                     string mode = (m.Mode ?? string.Empty).Trim().ToLowerInvariant();
                     if (fam == "laser" && (mode == "defense" || mode == "defence")) continue;
-                    if (m.RoundsMax > 0 && m.Rounds <= 0) continue;
+                    if (m.Rounds == 0) continue;
 
                     readyCount++;
                     if (m.DamageAtLock > 0)
@@ -1144,6 +1144,7 @@ namespace TacSim.Space
                 if (!string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase)) continue;
+                if (m.Rounds == 0) continue;
 
                 int dmg = m.DamageAtLock > 0 ? m.DamageAtLock : 0;
                 int speedBonus = m.FlightMsAtLock <= 0
