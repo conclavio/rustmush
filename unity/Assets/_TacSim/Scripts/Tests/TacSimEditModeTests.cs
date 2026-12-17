@@ -32829,7 +32829,7 @@ namespace TacSim.Tests
                 // 1. Ground Combat Squad Order buttons, Target Squad Engage, and Detachment Order slots disable when hull is wrecked
                 coord.ArenaStage.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 81, ""wreck"": false, ""immobile"": false,
+                    ""seated"": true, ""match"": 81, ""callsign"": ""R1"", ""party"": ""red"", ""wreck"": false, ""immobile"": false,
                     ""heading_deg"": 90, ""speed_kph"": 20, ""max_speed_kph"": 60, ""heat"": 20, ""heat_max"": 100,
                     ""lock_designator"": ""B1"",
                     ""contacts"": [
@@ -32853,7 +32853,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.Overlays.IsDetachmentAllOrderInteractable);
 
                 coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
-                    ""seated"": true, ""match"": 81, ""wreck"": true, ""immobile"": true,
+                    ""seated"": true, ""match"": 81, ""callsign"": ""R1"", ""party"": ""red"", ""wreck"": true, ""immobile"": true,
                     ""heading_deg"": 90, ""speed_kph"": 0, ""max_speed_kph"": 60, ""heat"": 0, ""heat_max"": 100,
                     ""lock_designator"": ""B1"",
                     ""contacts"": [
