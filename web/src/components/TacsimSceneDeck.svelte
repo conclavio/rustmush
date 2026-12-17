@@ -54,6 +54,7 @@
     evaluateSpaceBandDiagram,
     evaluateSpaceCombatAlerts,
     evaluateSpaceEngagementSolution,
+    evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
@@ -1300,12 +1301,16 @@
     formatNearestCanopyBodyBadge(app.tacsim.spaceFire.canopyBodies),
   );
   const spaceForceTally = $derived(summarizeSpaceForces(orbitalHolotankSummary.contacts));
-  const lockedOrbitalClosingBadge = $derived.by(() => {
+  const lockedOrbitalClosingMps = $derived.by((): number | null => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
     const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    return formatClosingSpeedBadge(match?.closingMps);
+    return typeof match?.closingMps === "number" ? match.closingMps : null;
   });
+  const lockedOrbitalClosingBadge = $derived(formatClosingSpeedBadge(lockedOrbitalClosingMps));
+  const spaceInterceptAdvisory = $derived(
+    evaluateSpaceInterceptAdvisory(app.tacsim.spaceFire, lockedOrbitalClosingMps),
+  );
   const lockedOrbitalBurnBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -2115,6 +2120,21 @@
                     class="qbtn"
                     onclick={() => sendTacCmd(spaceFireSolution.actionCommand!)}
                     >{spaceFireSolution.actionLabel}</button
+                  >
+                {/if}
+              {/if}
+              {#if spaceInterceptAdvisory}
+                <span
+                  class="intercept-pill"
+                  data-kind={spaceInterceptAdvisory.kind}
+                  aria-label="space intercept maneuver advisory">{spaceInterceptAdvisory.label}</span
+                >
+                {#if spaceInterceptAdvisory.actionLabel && spaceInterceptAdvisory.actionCommand}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => onCmd(spaceInterceptAdvisory.actionCommand!)}
+                    >{spaceInterceptAdvisory.actionLabel}</button
                   >
                 {/if}
               {/if}
@@ -3552,6 +3572,24 @@
     border-color: rgba(251, 191, 36, 0.6);
     background: rgba(146, 64, 14, 0.3);
     color: #fde68a;
+  }
+
+  .intercept-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.12rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    background: rgba(6, 78, 59, 0.3);
+    color: #a7f3d0;
+  }
+
+  .intercept-pill[data-kind="overshoot"],
+  .intercept-pill[data-kind="opening"] {
+    border-color: rgba(251, 146, 60, 0.65);
+    background: rgba(154, 52, 18, 0.32);
+    color: #fed7aa;
   }
 
   .solution-pill[data-kind="cycling"] {

@@ -1557,3 +1557,40 @@ export function evaluateCrippledFinishOpportunity(
   }
   return best;
 }
+
+export interface GroundScopeStatus {
+  scope: "clear" | "unidentified" | "hostile";
+  tone: "clear" | "warn" | "hostile";
+  ecmActive: boolean;
+  label: string;
+}
+
+/**
+ * Classifies the platform's own sensor alert scope (`clear` | `unidentified` | `hostile`)
+ * together with active ECM jammer state (`on` | `off` | `null`) into a compact status pill.
+ */
+export function evaluateGroundScopeStatus(
+  scope: string | null | undefined,
+  ecm: "on" | "off" | null | undefined,
+): GroundScopeStatus {
+  const low = (scope ?? "clear").trim().toLowerCase();
+  const normScope: GroundScopeStatus["scope"] =
+    low === "hostile" ? "hostile" : low === "unidentified" ? "unidentified" : "clear";
+  const tone: GroundScopeStatus["tone"] =
+    normScope === "hostile" ? "hostile" : normScope === "unidentified" ? "warn" : "clear";
+  const scopeLabel =
+    normScope === "hostile"
+      ? "Scope: Hostile"
+      : normScope === "unidentified"
+        ? "Scope: Unid"
+        : "Scope: Clear";
+  const ecmActive = ecm === "on";
+  const ecmSuffix =
+    ecm === "on" ? " · ECM Jamming" : ecm === "off" ? " · ECM Silent" : "";
+  return {
+    scope: normScope,
+    tone,
+    ecmActive,
+    label: `${scopeLabel}${ecmSuffix}`,
+  };
+}

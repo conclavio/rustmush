@@ -241,6 +241,18 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(dId, release: false));
             return true;
         }
+        public bool ClickSpaceInterceptActionForTests()
+        {
+            if (_space == null) return false;
+            bool hasLock = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
+            long rangeM = _space.ActiveLock != null ? _space.ActiveLock.RangeM : 0L;
+            string facet = _space.ActiveLock != null ? _space.ActiveLock.Facet : string.Empty;
+            bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
+            var adv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock, rangeM, facet, hasClose, closeMps);
+            if (!adv.Valid || string.IsNullOrEmpty(adv.ActionCommand)) return false;
+            OnCommandRequested?.Invoke(adv.ActionCommand);
+            return true;
+        }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
@@ -2080,7 +2092,8 @@ namespace TacSim.UI
                     string safeShipId = MushProtocol.EscapeUnityRichText(lk.ShipId ?? string.Empty);
                     string safeFacet = MushProtocol.EscapeUnityRichText((lk.Facet ?? string.Empty).ToUpperInvariant());
                     string closeTag = string.Empty;
-                    if (_space.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0)
+                    bool hasClose = _space.TryGetLockedContactClosingSpeedMps(out int closeMps);
+                    if (hasClose && closeMps != 0)
                     {
                         string eta = TacSimSpaceCombatTactics.FormatClosureEtaCompact(lk.RangeM, closeMps);
                         string etaPart = !string.IsNullOrEmpty(eta) ? $" ({eta})" : string.Empty;
@@ -2094,8 +2107,10 @@ namespace TacSim.UI
                         : string.Empty;
                     var sol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId);
                     string solTag = sol.Valid && !string.IsNullOrEmpty(sol.RichBadge) ? $"  |  {sol.RichBadge}" : string.Empty;
+                    var interceptAdv = TacSimSpaceCombatTactics.EvaluateSpaceInterceptAdvisory(hasLock: true, lk.RangeM, lk.Facet, hasClose, closeMps);
+                    string advTag = interceptAdv.Valid && !string.IsNullOrEmpty(interceptAdv.RichBadge) ? $"  |  {interceptAdv.RichBadge}" : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}{solTag}";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}{solTag}{advTag}";
                 }
                 else if (!string.IsNullOrEmpty(_space.LockedContactId))
                 {
@@ -4613,9 +4628,10 @@ namespace TacSim.UI
             var armorAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
             string advPart = armorAdv.Valid && !string.IsNullOrEmpty(armorAdv.SummaryRich) ? $"   {armorAdv.SummaryRich}" : string.Empty;
             string floorTag = s.OddsFloorPercent > 0 ? $"   <color=#FFCC55><b>FLOOR {s.OddsFloorPercent}%</b></color>" : string.Empty;
+            string scopeEcmTag = $"   {TacSimGroundCombatTactics.FormatScopeAndEcmBadgeRich(s.Scope, s.HasEcm, s.EmconSilent)}";
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
-                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}\n" +
+                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{wpnPart}{sectionsLine}";

@@ -28642,6 +28642,37 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickLockCrippledTargetForTests());
                 CollectionAssert.AreEqual(new[] { "lock B2" }, emittedArenaVerbs);
 
+                // Wave BQ: Space range-rate intercept maneuver advisory & Ground scope + ECM posture badge
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_run"", ""label"": ""Runner"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.08, ""vy_kms"": 0, ""vz_kms"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_run"",
+                        ""lock"": { ""id"": ""raider_run"", ""label"": ""Runner"", ""range_m"": 20000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("OPENING (-80m/s)", hud.Overlays.SpaceLockSummaryText);
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.ClickSpaceInterceptActionForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/guidance intercept" }, emittedSpaceCmds);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""scope"": ""hostile"", ""ecm"": ""on""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("SCOPE HOSTILE", hud.Overlays.ArenaOwnArmorSnapshot);
+                StringAssert.Contains("ECM JAM", hud.Overlays.ArenaOwnArmorSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

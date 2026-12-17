@@ -1151,6 +1151,17 @@ describe("interactive cockpit controls", () => {
     expect(finishBtn.textContent).toContain("Finish Crippled: B2 (195m");
     await fireEvent.click(finishBtn);
     expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
+
+    // Wave BQ: Live sensor scope & ECM jammer posture pill
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      scope: "hostile",
+      ecm: "on",
+    });
+    await tick();
+    expect(screen.getByLabelText("sensor scope and ecm posture").textContent).toBe(
+      "Scope: Hostile · ECM Jamming",
+    );
   });
 });
 
