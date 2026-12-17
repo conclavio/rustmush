@@ -1412,5 +1412,27 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(dpLowDvSnap, null, { inPdcCount: 0, minTtiS: null }),
     ).toEqual({ tone: "caution", label: "Hdg 045° · 120 m/s · Low dV!" });
+
+    // Wave DQ: Space reticle recognizes canonical ghost / passive EMCON postures
+    const dqGhostSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 45,
+      pitch_deg: 0,
+      speed_mps: 120,
+      emcon: "ghost",
+    });
+    expect(
+      evaluateSpaceCenterReticle(dqGhostSnap, null, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "nominal", label: "Hdg 045° · 120 m/s · Ghost" });
+    const dqPassiveSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 45,
+      pitch_deg: 0,
+      speed_mps: 120,
+      emcon: "passive",
+    });
+    expect(
+      evaluateSpaceCenterReticle(dqPassiveSnap, null, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "nominal", label: "Hdg 045° · 120 m/s · Passive" });
   });
 });

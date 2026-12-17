@@ -3285,7 +3285,14 @@ export function evaluateSpaceCenterReticle(
   const lowDv = snap.deltaVMps !== null && Number.isFinite(snap.deltaVMps) && snap.deltaVMps < 100;
   const dvStr = lowDv ? " · Low dV!" : "";
   const emconLow = (snap.emcon ?? "").trim().toLowerCase();
-  const emconStr = emconLow === "silent" || emconLow === "quiet" ? " · Silent" : "";
+  const emconStr =
+    emconLow === "ghost"
+      ? " · Ghost"
+      : emconLow === "passive"
+        ? " · Passive"
+        : emconLow === "silent" || emconLow === "quiet"
+          ? " · Silent"
+          : "";
   const salvoStr =
     typeof torpThreat.outboundCount === "number" && torpThreat.outboundCount > 0
       ? ` · ${torpThreat.outboundCount} ${torpThreat.outboundCount === 1 ? "Salvo" : "Salvos"}${typeof torpThreat.minOutboundTtiS === "number" && Number.isFinite(torpThreat.minOutboundTtiS) ? ` T-${torpThreat.minOutboundTtiS}s` : ""}`

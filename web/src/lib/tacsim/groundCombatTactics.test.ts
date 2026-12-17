@@ -1227,8 +1227,8 @@ describe("groundCombatTactics", () => {
       weakFacetLabel: "Weak front 20%",
       heatLabel: "Heat 90/100",
       heatTone: "danger",
-      ewLabel: null,
-      ewTone: "ok",
+      ewLabel: "ECM Off",
+      ewTone: "warn",
       holdFire: false,
       rulesLabel: null,
       throttleLabel: "Flank 90%",
@@ -1370,5 +1370,11 @@ describe("groundCombatTactics", () => {
     // Wave DP: Gunner Visor own vitals sets blocked flag when path is obstructed
     expect(evaluateGroundVisorOwnVitals(makeFrame({ blocked: true }))?.blocked).toBe(true);
     expect(evaluateGroundVisorOwnVitals(makeFrame({ blocked: false }))?.blocked).toBeUndefined();
+    // Wave DQ: Gunner Visor own vitals surfaces ECM Off when jamming pod is silenced, and null when no ECM pod
+    expect(evaluateGroundVisorOwnVitals(makeFrame({ ecm: "off" }))).toMatchObject({
+      ewLabel: "ECM Off",
+      ewTone: "warn",
+    });
+    expect(evaluateGroundVisorOwnVitals(makeFrame({ ecm: null }))?.ewLabel).toBeNull();
   });
 });

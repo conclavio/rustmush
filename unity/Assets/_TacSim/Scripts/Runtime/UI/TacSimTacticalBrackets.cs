@@ -761,7 +761,11 @@ namespace TacSim.UI
                         cycleTag = $" · CYCLE {minCycleMs / 1000f:0.0}s";
                 }
                 string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
-                string emconTag = (emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty;
+                string emconTag = emconUp == "GHOST"
+                    ? " · GHOST"
+                    : (emconUp == "PASSIVE"
+                        ? " · PASSIVE"
+                        : ((emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty));
                 string salvoTag = _space.OutboundTorpedoCount > 0
                     ? $" · {_space.OutboundTorpedoCount} {(_space.OutboundTorpedoCount == 1 ? "SALVO" : "SALVOS")}{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
@@ -805,7 +809,11 @@ namespace TacSim.UI
                 bool lowDv = _space.HasDeltaV && _space.DeltaVMps < 100;
                 string dvTag = lowDv ? " · LOW dV!" : string.Empty;
                 string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
-                string emconTag = (emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty;
+                string emconTag = emconUp == "GHOST"
+                    ? " · GHOST"
+                    : (emconUp == "PASSIVE"
+                        ? " · PASSIVE"
+                        : ((emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty));
                 if (heatPct >= 95)
                 {
                     pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
@@ -1863,6 +1871,10 @@ namespace TacSim.UI
                 else if (st.HasEcm && !st.EmconSilent)
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
+                }
+                else if (st.HasEcm && st.EmconSilent)
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#94A3B8><b>ECM OFF</b></color>";
                 }
                 if (st.Rules != null && st.Rules.Count > 0)
                 {
