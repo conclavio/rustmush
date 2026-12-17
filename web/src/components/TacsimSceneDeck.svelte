@@ -2137,6 +2137,11 @@
               class="oc-cta"
               class:ready={orbitalCollar.inEnvelope || orbitalCollar.matched}
               aria-pressed={orbitalCollar.matched}
+              disabled={spaceBurnDry && !orbitalCollar.matched}
+              data-dry-dv={spaceBurnDry && !orbitalCollar.matched ? "true" : undefined}
+              title={spaceBurnDry && !orbitalCollar.matched
+                ? "Out of propellant (0 m/s dV)"
+                : orbitalCollar.primaryActionCmd}
               data-collar-state={orbitalCollar.matched
                 ? "matched"
                 : orbitalCollar.inEnvelope
@@ -2174,7 +2179,13 @@
                   <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}
                     >Submit Inspection</button
                   >
-                  <button type="button" class="qbtn danger" onclick={() => onCmd("+helm/run")}
+                  <button
+                    type="button"
+                    class="qbtn danger"
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : "+helm/run"}
+                    onclick={() => onCmd("+helm/run")}
                     >Run Picket</button
                   >
                 </div>
@@ -2802,7 +2813,14 @@
                   >
                 {/if}
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}>Customs Submit</button>
-                <button type="button" class="qbtn danger" onclick={() => onCmd("+helm/run")}>Run Picket</button>
+                <button
+                  type="button"
+                  class="qbtn danger"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : "+helm/run"}
+                  onclick={() => onCmd("+helm/run")}>Run Picket</button
+                >
                 <button
                   type="button"
                   class="qbtn"

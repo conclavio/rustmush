@@ -61,6 +61,7 @@ namespace TacSim.UI
         public bool OrbitalCollarInEnvelope { get; private set; }
         public string OrbitalCollarSnapshot => _orbitalCollarText != null ? _orbitalCollarText.text : string.Empty;
         public string OrbitalCollarPrimaryLabel => _orbitalCollarPrimaryBtnLbl != null ? _orbitalCollarPrimaryBtnLbl.text : string.Empty;
+        public bool IsOrbitalCollarPrimaryInteractable => _orbitalCollarPrimaryBtn != null && _orbitalCollarPrimaryBtn.interactable;
         public Color OrbitalQuestAccentColorSnapshot => _orbitalQuestAccentImg != null ? _orbitalQuestAccentImg.color : Color.clear;
         public Color OrbitalQuestButtonColorSnapshot =>
             _orbitalQuestBtn != null && _orbitalQuestBtn.GetComponent<Image>() != null
@@ -261,6 +262,7 @@ namespace TacSim.UI
         private readonly Image[] _spaceLogFilterBgs = new Image[4];
         private readonly Text[] _spaceLogFilterLabels = new Text[4];
         private Button _spacePicketStopBtn;
+        private Button _spacePicketRunBtn;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(12);
         private int _spaceTallyFired;
         private int _spaceTallySalvos;
@@ -761,6 +763,7 @@ namespace TacSim.UI
                 ? (_spaceLogFilterLabels[index].text ?? string.Empty)
                 : string.Empty;
         public bool IsSpacePicketStopInteractable => _spacePicketStopBtn != null && _spacePicketStopBtn.interactable;
+        public bool IsSpacePicketRunInteractable => _spacePicketRunBtn != null && _spacePicketRunBtn.interactable;
         public bool IsArenaAutoRulesInteractableForTests =>
             _autoLockRuleBtn != null && _autoLockRuleBtn.interactable &&
             _autoFireRuleBtn != null && _autoFireRuleBtn.interactable &&
@@ -840,6 +843,13 @@ namespace TacSim.UI
                     _spacePicketAlertText.text = $"PICKET: {MushProtocol.EscapeUnityRichText(ev.Summary)}";
                 if (_spacePicketAlertBar != null)
                     _spacePicketAlertBar.SetActive(_spacePicketAlertActive);
+                if (_space != null)
+                {
+                    if (_spacePicketStopBtn != null)
+                        _spacePicketStopBtn.interactable = _space.ThrottlePermille > 0;
+                    if (_spacePicketRunBtn != null)
+                        _spacePicketRunBtn.interactable = !_space.HasDeltaV || _space.DeltaVMps > 0;
+                }
             }
             RefreshSpaceCombatLogDisplay();
         }
@@ -2067,6 +2077,15 @@ namespace TacSim.UI
                 _orbitalCollarPrimaryCmd = "space:helm_match";
             }
 
+            bool collarNeedsDv = string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal);
+            bool hasCollarDv = _space == null || !_space.HasDeltaV || _space.DeltaVMps > 0;
+            bool collarInteractable = !collarNeedsDv || hasCollarDv;
+            if (!collarInteractable)
+            {
+                btnLabel = "0 dV — MATCH";
+                btnCol = new Color(0.22f, 0.24f, 0.28f, 0.85f);
+            }
+
             if (_orbitalCollarText != null)
                 _orbitalCollarText.text = $"COLLAR: ROCK {activeRock} · {rangeTxt}{speedTxt} · {statusTag}";
             if (_orbitalCollarAccentImg != null)
@@ -2076,6 +2095,8 @@ namespace TacSim.UI
                 _orbitalCollarFillImg.color = accentCol;
                 _orbitalCollarFillImg.rectTransform.anchorMax = new Vector2(fillFrac, 1f);
             }
+            if (_orbitalCollarPrimaryBtn != null)
+                _orbitalCollarPrimaryBtn.interactable = collarInteractable;
             if (_orbitalCollarPrimaryBtnLbl != null)
                 _orbitalCollarPrimaryBtnLbl.text = btnLabel;
             if (_orbitalCollarPrimaryBtnImg != null)
@@ -2880,6 +2901,7 @@ namespace TacSim.UI
                 _spacePicketAlertBar.SetActive(false);
                 OnCommandRequested?.Invoke("+helm/run");
             });
+            _spacePicketRunBtn = pktRunBtn;
             SetRect(pktRunBtn.GetComponent<RectTransform>(), new Vector2(0.83f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
             if (pktRunBtn.GetComponentInChildren<Text>() != null) pktRunBtn.GetComponentInChildren<Text>().fontSize = 8;
             _spacePicketAlertBar.SetActive(false);
@@ -3323,6 +3345,15 @@ namespace TacSim.UI
             {
                 if (_spaceCombatBurnBtns[bi] != null)
                     _spaceCombatBurnBtns[bi].interactable = hasBurnDv;
+            }
+            if (_spacePicketRunBtn != null)
+                _spacePicketRunBtn.interactable = hasBurnDv;
+            if (_orbitalCollarPrimaryBtn != null && _orbitalCollarBar != null && _orbitalCollarBar.activeSelf &&
+                string.Equals(_orbitalCollarPrimaryCmd, "space:helm_match", StringComparison.Ordinal))
+            {
+                _orbitalCollarPrimaryBtn.interactable = hasBurnDv;
+                if (_orbitalCollarPrimaryBtnLbl != null)
+                    _orbitalCollarPrimaryBtnLbl.text = hasBurnDv ? "MATCH VELOCITY" : "0 dV — MATCH";
             }
 
             string emconNorm = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
