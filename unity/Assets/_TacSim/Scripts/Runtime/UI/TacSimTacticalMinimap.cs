@@ -55,6 +55,7 @@ namespace TacSim.UI
         public int LastSpaceMinimapInboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapOutboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapVelocityVectorCount { get; private set; }
+        public bool LastSpaceMinimapHasOwnVelocityVector { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1134,6 +1135,7 @@ namespace TacSim.UI
             LastSpaceMinimapInboundTorpedoCount = 0;
             LastSpaceMinimapOutboundTorpedoCount = 0;
             LastSpaceMinimapVelocityVectorCount = 0;
+            LastSpaceMinimapHasOwnVelocityVector = false;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
@@ -1160,6 +1162,29 @@ namespace TacSim.UI
                 DrawCircleOutline(center, pdcRadiusPx, pdcCol);
                 LastSpaceMinimapHasPdcRing = true;
                 LastSpaceMinimapPdcAlert = pdcAlert;
+            }
+
+            // Own-ship velocity / prograde vector tick (cyan) from center when moving
+            if (_space != null)
+            {
+                float vxRight = _space.OwnVelocityUnityMps.x;
+                float vyUp = _space.OwnVelocityUnityMps.z;
+                float spdMps = Mathf.Sqrt(vxRight * vxRight + vyUp * vyUp);
+                if (spdMps <= 5f && _space.HasProgradeVector && _space.ShipSpeedMps > 5f)
+                {
+                    float rad = _space.ProgradeBearingDeg * Mathf.Deg2Rad;
+                    vxRight = Mathf.Sin(rad) * _space.ShipSpeedMps;
+                    vyUp = Mathf.Cos(rad) * _space.ShipSpeedMps;
+                    spdMps = _space.ShipSpeedMps;
+                }
+                if (spdMps > 5f)
+                {
+                    float lenPx = Mathf.Clamp((float)(Math.Log10(1.0 + (spdMps / 1000.0) * 20.0) * 18.0), 12f, 26f);
+                    Vector2 tip = center + new Vector2((vxRight / spdMps) * lenPx, (vyUp / spdMps) * lenPx);
+                    DrawLine(center, tip, new Color32(56, 189, 248, 255));
+                    DrawFilledCircle(tip, 2.0f, new Color32(125, 211, 252, 255));
+                    LastSpaceMinimapHasOwnVelocityVector = true;
+                }
             }
 
             // Own-ship chevron at center

@@ -125,6 +125,7 @@ namespace TacSim.UI
         public int TotalEntryCount => _entries.Count;
         public int QuestEntryCount { get; private set; }
         public string FirstRowId => _entries.Count > 0 ? _entries[0].Id : string.Empty;
+        public string FirstRowDisplayName => _entries.Count > 0 ? _entries[0].DisplayName : string.Empty;
         public string FirstRowBadge => _entries.Count > 0 ? _entries[0].Badge : string.Empty;
         public string FirstRowDistanceText => _entries.Count > 0 ? _entries[0].DistanceText : string.Empty;
         public string FirstRowActionLabelForTests => VisibleRowCount > 0 && _rowPool.Count > 0 && _rowPool[0].ActLabel != null ? (_rowPool[0].ActLabel.text ?? string.Empty) : string.Empty;
@@ -491,12 +492,16 @@ namespace TacSim.UI
                             ? " CRIT"
                             : (string.Equals(ct.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase) ? " SCAR" : string.Empty);
                         string moveDot = ct.Moving ? " •" : string.Empty;
+                        string arcWord = TacSimGroundCombatTactics.FormatRelativeArcBadge(ct.BearingDeg, st.HeadingDeg);
+                        string arcTag = !string.IsNullOrEmpty(arcWord) && !string.Equals(arcWord, "AHEAD", StringComparison.Ordinal)
+                            ? $" [{arcWord}]"
+                            : string.Empty;
                         float sortKey = _sortArenaByOdds
                             ? (ct.Friendly ? 10000f + ct.RangeM : (1000f - ct.HitOddsPct * 10f) + ct.RangeM * 0.001f)
                             : ct.RangeM;
                         _entries.Add(new OverviewRowEntry(
                             ct.Designator,
-                            $"{ct.Designator} {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}{aspectTag}{dmgTag}{moveDot}",
+                            $"{ct.Designator} {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}{arcTag}{aspectTag}{dmgTag}{moveDot}",
                             $"{ct.RangeM:0}m",
                             sortKey,
                             isLocked ? "LOCK" : oddsTag,

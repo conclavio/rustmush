@@ -1350,6 +1350,17 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText(`armed trigger for ${firstWpnId}`).textContent).toBe(
       "Auto #1 >=65% · rear · keep 2 · <=350m",
     );
+
+    // Wave CE: Per-contact relative bearing arc tag (`Port 60°`) on flanking contacts
+    const ceBase = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...ceBase,
+      contacts: [
+        { ...ceBase.contacts[0], designator: "B9", friendly: false, relation: "hostile", relative_deg: -60, reads_dead: false },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("relative arc for B9").textContent).toBe("Port 60°");
   });
 });
 

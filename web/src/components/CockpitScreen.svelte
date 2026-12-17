@@ -1036,7 +1036,9 @@
             </div>
           {/if}
           {#each visibleContactRows as row (row.designator)}
-            {@const ctMeta = classifyContactRowMeta(frame.contacts.find((c) => c.designator === row.designator))}
+            {@const ctObj = frame.contacts.find((c) => c.designator === row.designator)}
+            {@const ctMeta = classifyContactRowMeta(ctObj)}
+            {@const ctArc = ctObj && ctObj.reads_dead !== true ? formatRelativeArcBadge(ctObj.relative_deg) : null}
             <div
               class="contact"
               class:locked={row.designator === frame.lock_designator}
@@ -1050,6 +1052,9 @@
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
               >
               <span class="detail">{row.detail}</span>
+              {#if ctArc && ctArc !== "Ahead"}
+                <span class="ct-tag arc" aria-label={`relative arc for ${row.designator}`}>{ctArc}</span>
+              {/if}
               {#if ctMeta.isRearExposed}
                 <span class="ct-tag rear">Rear</span>
               {/if}
@@ -2405,6 +2410,12 @@
   .ct-tag.move {
     color: #7dd3fc;
     padding: 0;
+  }
+
+  .ct-tag.arc {
+    border: 1px solid rgba(125, 211, 252, 0.45);
+    background: rgba(14, 116, 144, 0.2);
+    color: #bae6fd;
   }
 
   .contact-controls {
