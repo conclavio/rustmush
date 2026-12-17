@@ -30189,6 +30189,35 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("NO ROUTE: B", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave ED: Space [K] EMCON cycle hotkey + keybind card & Ground Optics non-default hull combat posture (`POSTURE: HOLD`)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""posture"": ""hold""
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("POSTURE: HOLD", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""posture"": ""return""
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.DoesNotContain("POSTURE:", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                arena.ResetSessionState();
+                string edKeyCmd = string.Empty;
+                System.Action<string> edHandler = c => edKeyCmd = c;
+                hud.Overlays.OnCommandRequested += edHandler;
+                try
+                {
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.K));
+                    Assert.AreEqual("+helm/emcon ghost", edKeyCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= edHandler;
+                }
+                StringAssert.Contains("[K]", hud.KeybindHelp.SpaceKeybindCardSnapshot);
             }
             finally
             {

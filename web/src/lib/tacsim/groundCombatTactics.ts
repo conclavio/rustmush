@@ -2459,6 +2459,7 @@ export interface GroundVisorOwnVitals {
   mindRom?: boolean;
   motorLabel?: string;
   motorTone?: "ok" | "danger";
+  postureLabel?: string;
   throttleLabel: string;
 }
 
@@ -2543,6 +2544,10 @@ export function evaluateGroundVisorOwnVitals(
         ? "danger"
         : "ok"
       : undefined;
+  const postureLabel =
+    motorStatus && (motorStatus.posture === "hold" || motorStatus.posture === "guard")
+      ? (motorStatus.postureLabel ?? undefined)
+      : undefined;
   return {
     hullPct,
     hullTone,
@@ -2559,6 +2564,7 @@ export function evaluateGroundVisorOwnVitals(
     ...(mindLabel ? { mindLabel } : {}),
     ...(mindRom ? { mindRom: true } : {}),
     ...(motorLabel ? { motorLabel, motorTone } : {}),
+    ...(postureLabel ? { postureLabel } : {}),
     throttleLabel: throttle.label,
   };
 }
