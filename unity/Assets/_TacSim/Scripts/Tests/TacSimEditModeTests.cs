@@ -30964,6 +30964,51 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("WILCO", hud.Overlays.DetachmentAckStateSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EX: Space Vitals incoming/outbound torpedo TTI badges & Ground VOLLEY live ready count + overheat risk guard
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 14,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ex"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_in_1"", ""relation"": ""hostile"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 9 },
+                        { ""id"": ""t_out_1"", ""relation"": ""friend"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 25, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 14 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""hull_pct"": 92, ""heat_permille"": 400, ""delta_v_mps"": 1200, ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""lock_id"": ""raider_ex"", ""lock"": { ""id"": ""raider_ex"", ""label"": ""Corsair"", ""range_m"": 25000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("IN 1 TORP (9s)", hud.Overlays.SpaceVitalsSnapshot);
+                StringAssert.Contains("OUT 1 (14s)", hud.Overlays.SpaceVitalsSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heat"": { ""heat"": 85, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""heat_per_shot"": 20, ""rounds"": 8, ""rounds_max"": 12 },
+                        { ""id"": ""mg"", ""ready"": false, ""ready_in_ms"": 3000, ""heat_per_shot"": 5, ""rounds"": 40, ""rounds_max"": 60 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("VOLLEY 1/2 HOT [G]", hud.Overlays.ArenaVolleyButtonLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.IsArenaVolleyOverheatRisk);
+                Assert.IsTrue(hud.Overlays.IsArenaVolleyInteractable);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heat"": { ""heat"": 10, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 4000, ""heat_per_shot"": 20, ""rounds"": 8, ""rounds_max"": 12 },
+                        { ""id"": ""mg"", ""ready"": false, ""ready_in_ms"": 2000, ""heat_per_shot"": 5, ""rounds"": 40, ""rounds_max"": 60 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("VOLLEY 0/2 [G]", hud.Overlays.ArenaVolleyButtonLabelSnapshot);
+                Assert.IsFalse(hud.Overlays.IsArenaVolleyInteractable);
+                arena.ResetSessionState();
             }
             finally
             {

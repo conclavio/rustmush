@@ -10303,6 +10303,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
     await tick();
     expect(screen.queryByLabelText("active bridge station")).toBeNull();
+
+    // Wave EX: Space Vitals live incoming/outbound torpedo TTI badges
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+      ],
+      torpedoes: [
+        { id: "t_in_1", relation: "hostile", x_km: 8, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 9 },
+        { id: "t_out_1", relation: "friend", x_km: 5, y_km: 0, z_km: 0, target_x_km: 20, target_y_km: 0, target_z_km: 0, tti_s: 14 },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("incoming torpedo vitals").textContent).toBe("In 1 Torp (9s)");
+    expect(screen.getByLabelText("outbound torpedo vitals").textContent).toBe("Out 1 (14s)");
     deck.unmount();
   });
 

@@ -2315,6 +2315,20 @@
                 {#if orbitalHolotankSummary.pdcRangeKm !== null}
                   <span class="sv-pill">PDC Ring {orbitalHolotankSummary.pdcRangeKm} km</span>
                 {/if}
+                {#if orbitalHolotankSummary.liveTorpedoCount > 0}
+                  <span class="sv-pill warn" aria-label="incoming torpedo vitals"
+                    >In {orbitalHolotankSummary.liveTorpedoCount} Torp{orbitalHolotankSummary.minTorpedoTtiS !== null
+                      ? ` (${orbitalHolotankSummary.minTorpedoTtiS}s)`
+                      : ""}</span
+                  >
+                {/if}
+                {#if (orbitalHolotankSummary.outboundTorpedoCount ?? 0) > 0}
+                  <span class="sv-pill" aria-label="outbound torpedo vitals"
+                    >Out {orbitalHolotankSummary.outboundTorpedoCount}{orbitalHolotankSummary.minOutboundTorpedoTtiS != null
+                      ? ` (${orbitalHolotankSummary.minOutboundTorpedoTtiS}s)`
+                      : ""}</span
+                  >
+                {/if}
                 {#if app.tacsim.spaceFire.emcon && app.tacsim.spaceFire.emcon.trim().length > 0}
                   {@const emNorm = app.tacsim.spaceFire.emcon.trim().toLowerCase()}
                   {@const nextEmcon = nextSpaceEmconPosture(emNorm)}
