@@ -1718,5 +1718,14 @@ describe("interactive cockpit controls", () => {
     expect(rfBar.textContent).toContain("Reactor Cold");
     expect(rfBar.textContent).toContain("Moving");
   });
+
+  it("Wave DP: Gunner Visor renders Blocked warning pill when vehicle path is obstructed", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["blocked"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor path blocked").textContent).toBe("Blocked");
+  });
 });
 

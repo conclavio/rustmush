@@ -3699,7 +3699,10 @@ export class TacsimStage3D {
           : "";
     let plottedContacts = 0;
     let plottedHostiles = 0;
+    let plottedDerelicts = 0;
     let plottedTorpedoes = 0;
+    let plottedInboundTorps = 0;
+    let plottedOutboundTorps = 0;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
       const rec = c as Record<string, unknown>;
@@ -3733,6 +3736,11 @@ export class TacsimStage3D {
         addDropStem(tMesh, 0.036, y, torpHex);
         if (!isFriendlyTorp && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           pdcIntrusion = true;
+        }
+        if (isFriendlyTorp) {
+          plottedOutboundTorps += 1;
+        } else {
+          plottedInboundTorps += 1;
         }
         plottedTorpedoes += 1;
       } else {
@@ -3879,7 +3887,9 @@ export class TacsimStage3D {
             this.holotankContactsGroup!.add(tether);
           }
         }
-        if (rel === "hostile" && kind !== "asteroid" && kind !== "rock" && kind !== "derelict") {
+        if (kind === "derelict") {
+          plottedDerelicts += 1;
+        } else if (rel === "hostile" && kind !== "asteroid" && kind !== "rock") {
           plottedHostiles += 1;
         }
         plottedContacts += 1;
@@ -3954,6 +3964,11 @@ export class TacsimStage3D {
           this.holotankContactsGroup!.add(vecMesh);
         }
       }
+      if (isOutboundTorp) {
+        plottedOutboundTorps += 1;
+      } else {
+        plottedInboundTorps += 1;
+      }
       plottedTorpedoes += 1;
     }
 
@@ -3971,12 +3986,20 @@ export class TacsimStage3D {
     }
 
     const foeTag = plottedHostiles > 0 ? ` (${plottedHostiles} ${plottedHostiles === 1 ? "Foe" : "Foes"})` : "";
-    const torpTag = plottedTorpedoes > 0 ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}` : "";
+    const hulkTag = plottedDerelicts > 0 ? ` · ${plottedDerelicts} ${plottedDerelicts === 1 ? "Hulk" : "Hulks"}` : "";
+    const torpSplit =
+      plottedInboundTorps > 0 && plottedOutboundTorps > 0
+        ? ` (${plottedInboundTorps} In/${plottedOutboundTorps} Out)`
+        : "";
+    const torpTag =
+      plottedTorpedoes > 0
+        ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}${torpSplit}`
+        : "";
     const pdcTag = pdcIntrusion ? " [PDC Alert]" : "";
     this.setHolotankStatus(
       plottedContacts === 0 && plottedTorpedoes === 0
         ? "HOLOTANK CLEAR — 0 CONTACTS"
-        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${torpTag}${pdcTag}`,
+        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${torpTag}${pdcTag}`,
     );
   }
 

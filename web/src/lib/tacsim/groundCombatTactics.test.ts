@@ -1366,5 +1366,9 @@ describe("groundCombatTactics", () => {
       weaponLabel: "Reactor Cold",
       rangefinderLabel: expect.stringContaining("Moving"),
     });
+
+    // Wave DP: Gunner Visor own vitals sets blocked flag when path is obstructed
+    expect(evaluateGroundVisorOwnVitals(makeFrame({ blocked: true }))?.blocked).toBe(true);
+    expect(evaluateGroundVisorOwnVitals(makeFrame({ blocked: false }))?.blocked).toBeUndefined();
   });
 });

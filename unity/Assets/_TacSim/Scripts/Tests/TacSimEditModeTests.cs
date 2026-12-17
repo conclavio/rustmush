@@ -29887,6 +29887,19 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("REACTOR COLD", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
                 StringAssert.Contains("· MOV", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                // Wave DP: Space reticle LOW dV! warning & Ground Optics BLOCKED path indicator
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 45, ""pitch_deg"": 0, ""speed_mps"": 120, ""delta_v_mps"": 42, ""heat_permille"": 200
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("LOW dV!", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""blocked"": true
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("BLOCKED", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

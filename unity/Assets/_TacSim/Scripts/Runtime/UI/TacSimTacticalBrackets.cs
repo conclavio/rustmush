@@ -767,17 +767,19 @@ namespace TacSim.UI
                     : string.Empty;
                 int heatPct = _space.HeatPermille >= 850 ? Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100) : 0;
                 string heatTag = heatPct >= 85 ? $" · HEAT {heatPct}%!" : string.Empty;
+                bool lowDv = _space.HasDeltaV && _space.DeltaVMps < 100;
+                string dvTag = lowDv ? " · LOW dV!" : string.Empty;
                 if (offDeg <= 5)
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{emconTag}";
+                    status = $"SPINAL ON BORE{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else if (offDeg <= 20)
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{emconTag}";
+                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else
                 {
@@ -786,12 +788,12 @@ namespace TacSim.UI
                         pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
                         txtCol = new Color(1.0f, 0.52f, 0.36f, 0.98f);
                     }
-                    else if (heatPct >= 85)
+                    else if (heatPct >= 85 || lowDv)
                     {
                         pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                         txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                     }
-                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{emconTag}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
             }
             else
@@ -800,6 +802,8 @@ namespace TacSim.UI
                 string burnTag = _space.OwnBurnGLoad >= 0.05f ? $" · {_space.OwnBurnGLoad:0.0}G" : string.Empty;
                 int heatPct = _space.HeatPermille >= 850 ? Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100) : 0;
                 string heatTag = heatPct >= 85 ? $" · HEAT {heatPct}%!" : string.Empty;
+                bool lowDv = _space.HasDeltaV && _space.DeltaVMps < 100;
+                string dvTag = lowDv ? " · LOW dV!" : string.Empty;
                 string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
                 string emconTag = (emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty;
                 if (heatPct >= 95)
@@ -807,12 +811,12 @@ namespace TacSim.UI
                     pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
                     txtCol = new Color(1.0f, 0.52f, 0.36f, 0.98f);
                 }
-                else if (heatPct >= 85)
+                else if (heatPct >= 85 || lowDv)
                 {
                     pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                 }
-                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{heatTag}{emconTag}";
+                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{heatTag}{dvTag}{emconTag}";
             }
 
             _spaceReticleStatusText.text = status;
@@ -1869,6 +1873,10 @@ namespace TacSim.UI
                 if (opticsShots > 0 || st.MatchKills > 0)
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
+                }
+                if (st.MovementBlocked && !st.IsWreck)
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>BLOCKED</b></color>";
                 }
             }
 
