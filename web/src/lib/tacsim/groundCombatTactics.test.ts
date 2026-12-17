@@ -1509,4 +1509,48 @@ describe("groundCombatTactics", () => {
     expect(wreckLockVisor?.rangefinderLabel).toContain("Wreck · Tab Next");
     expect(wreckLockVisor?.rangefinderLabel).not.toContain("Hit 62%");
   });
+
+  it("Wave HC: suppresses weapons_hold_lock on wrecked/dry locks, emits Target Wrecked with Next Hostile, and excludes zero-round guns from cooling count", () => {
+    const drySummary = summarizeGroundWeaponsReadiness([
+      makeWeapon({ id: "cannon", ready: false, ready_in_ms: 2400, rounds: 0, rounds_max: 20 }),
+    ]);
+    expect(drySummary?.cooling).toBe(0);
+    expect(drySummary?.dry).toBe(1);
+    expect(drySummary?.summary).not.toContain("cycling");
+
+    const baseContact = makeFrame().contacts[0]!;
+    const wreckAlerts = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        weapons_free: false,
+        lock_designator: "BA",
+        weapons: [makeWeapon({ id: "cannon", ready: true, rounds: 10, rounds_max: 20 })],
+        contacts: [
+          { ...baseContact, designator: "BA", friendly: false, relation: "hostile", reads_dead: true, range_m: 200 },
+          { ...baseContact, designator: "B2", friendly: false, relation: "hostile", reads_dead: false, range_m: 320 },
+        ],
+      }),
+    );
+    expect(wreckAlerts.find((a) => a.id === "weapons_hold_lock")).toBeUndefined();
+    expect(wreckAlerts.find((a) => a.id === "locked_wreck")).toEqual({
+      id: "locked_wreck",
+      severity: "warn",
+      label: "Target Wrecked",
+      detail: "BA destroyed",
+      actionLabel: "Next Hostile (B2)",
+      actionCommands: ["LOCK B2"],
+    });
+
+    // All-dry weapons on a live lock must also suppress weapons_hold_lock
+    const dryAlerts = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        weapons_free: false,
+        lock_designator: "B2",
+        weapons: [makeWeapon({ id: "cannon", ready: false, rounds: 0, rounds_max: 20 })],
+        contacts: [{ ...baseContact, designator: "B2", friendly: false, relation: "hostile", reads_dead: false, range_m: 320 }],
+      }),
+    );
+    expect(dryAlerts.find((a) => a.id === "weapons_hold_lock")).toBeUndefined();
+  });
 });
