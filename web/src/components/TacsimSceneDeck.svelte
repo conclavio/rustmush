@@ -53,6 +53,7 @@
     computeOrbitalRadarPlot,
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
+    evaluateSpaceBurnEndurance,
     evaluateSpaceCenterReticle,
     evaluateSpaceCombatAlerts,
     evaluateSpaceEmconAdvisory,
@@ -1329,6 +1330,9 @@
     ),
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
+  const spaceBurnEndurance = $derived(
+    evaluateSpaceBurnEndurance(app.picture?.spaceHolotankData, spaceVitals?.deltaVMps),
+  );
   const spaceCombatAlerts = $derived(evaluateSpaceCombatAlerts(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
   const spaceProgradeAlignment = $derived(classifyProgradeAlignment(app.tacsim.spaceFire));
@@ -2128,6 +2132,13 @@
                 {#if spaceVitals && spaceVitals.deltaVMps !== null}
                   <span class="sv-pill" class:warn={spaceVitals.lowDeltaV}
                     >dV {spaceVitals.deltaVMps} m/s</span
+                  >
+                {/if}
+                {#if spaceBurnEndurance}
+                  <span
+                    class="sv-pill"
+                    class:warn={spaceBurnEndurance.low}
+                    aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
                 {/if}
                 {#if spaceVitals && spaceVitals.pdcMode !== null}

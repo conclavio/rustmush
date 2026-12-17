@@ -3229,3 +3229,57 @@ export function formatAltitudeDeltaBadge(deltaZKm: number | null | undefined): s
   }
   return `${deltaZKm > 0 ? "▲" : "▼"}${Math.abs(deltaZKm).toFixed(1)}k`;
 }
+
+export interface SpaceBurnEndurance {
+  gLoad: number;
+  burnSec: number | null;
+  low: boolean;
+  label: string;
+}
+
+/**
+ * Computes live own-ship thrust G-load and remaining reaction-mass burn endurance (`dV / accel`)
+ * from authoritative `space.holotank` own acceleration (`ax/ay/az`) and `space.cockpit` `delta_v_mps`.
+ */
+export function evaluateSpaceBurnEndurance(
+  holotankData: unknown,
+  deltaVMps: number | null | undefined,
+): SpaceBurnEndurance | null {
+  const root = asObj(holotankData);
+  if (!root) return null;
+  const contactsArr = Array.isArray(root["contacts"]) ? root["contacts"] : [];
+  let ax = 0;
+  let ay = 0;
+  let az = 0;
+  let found = false;
+  for (const raw of contactsArr) {
+    const rec = asObj(raw);
+    if (rec?.["you"] === true) {
+      ax = typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;
+      ay = typeof rec["ay_mps2"] === "number" && Number.isFinite(rec["ay_mps2"]) ? rec["ay_mps2"] : 0;
+      az = typeof rec["az_mps2"] === "number" && Number.isFinite(rec["az_mps2"]) ? rec["az_mps2"] : 0;
+      found = true;
+      break;
+    }
+  }
+  if (!found) return null;
+  const accel = Math.hypot(ax, ay, az);
+  if (accel < 0.5) return null;
+  const gLoad = Number((accel / 9.80665).toFixed(1));
+  if (typeof deltaVMps === "number" && Number.isFinite(deltaVMps) && deltaVMps > 0) {
+    const burnSec = Math.max(1, Math.round(deltaVMps / accel));
+    const low = burnSec <= 15;
+    return {
+      gLoad,
+      burnSec,
+      low,
+      label: `Burn ${gLoad.toFixed(1)}G · ${burnSec}s dV`,
+    };
+  }
+  return {
+    gLoad,
+    burnSec: null,
+    low: false,
+    label: `Burn ${gLoad.toFixed(1)}G`,
+  };
+}

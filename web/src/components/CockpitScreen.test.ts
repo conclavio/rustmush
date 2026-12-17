@@ -1566,5 +1566,19 @@ describe("interactive cockpit controls", () => {
     expect(vitals.textContent).toContain("Hull ");
     expect(vitals.textContent).toContain("Heat ");
   });
+
+  it("Wave CX: Gunner Visor highlights weakest damaged armor facet when <= 50%", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const sections = raw["sections"] as Array<Record<string, unknown>>;
+    const hullSec = sections.find((s) => Array.isArray(s["facets"]) && (s["facets"] as unknown[]).length > 0)!;
+    const facets = hullSec["facets"] as Array<Record<string, unknown>>;
+    const rear = facets.find((f) => f["id"] === "rear") ?? facets[0]!;
+    rear["armor"] = 18;
+    rear["armor_max"] = 100;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor weakest armor facet").textContent).toMatch(/Weak \w+ \d+%/);
+  });
 });
 

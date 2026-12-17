@@ -2397,6 +2397,9 @@ namespace TacSim.UI
                     if (_spaceVitalsText != null)
                     {
                         string vitalsBase = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
+                        string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps);
+                        if (!string.IsNullOrEmpty(burnEndurance))
+                            vitalsBase = $"{vitalsBase}  ·  {burnEndurance}";
                         string bodyRef = TacSimSpaceCombatTactics.FormatNearestCanopyBodyBadge(_space.CanopyBodies);
                         string vitalsWithBody = !string.IsNullOrEmpty(bodyRef)
                             ? $"{vitalsBase}  ·  <color=#A5D8FF>{bodyRef}</color>"
