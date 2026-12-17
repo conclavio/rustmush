@@ -2302,11 +2302,17 @@ export function evaluateGroundVisorRangefinder(
   } else {
     const liveHostiles = frame.contacts.filter(
       (c) => !c.reads_dead && !c.friendly && c.relation !== "friend" && c.relation !== "own",
-    ).length;
-    rangefinderLabel =
-      liveHostiles > 0
-        ? `No Lock · ${liveHostiles} ${liveHostiles === 1 ? "Hostile" : "Hostiles"} · Tab`
-        : "No Lock · Tab to Acquire";
+    );
+    if (liveHostiles.length > 0) {
+      let nearest = liveHostiles[0]!;
+      for (const h of liveHostiles) {
+        if (h.range_m < nearest.range_m) nearest = h;
+      }
+      const clock = formatClockPosition(nearest.bearing_deg, frame.heading_deg);
+      rangefinderLabel = `No Lock · ${liveHostiles.length} ${liveHostiles.length === 1 ? "Hostile" : "Hostiles"} · Near ${nearest.designator} ${Math.round(nearest.range_m)}m (${clock}) · Tab`;
+    } else {
+      rangefinderLabel = "No Lock · Tab to Acquire";
+    }
   }
 
   return { tone, weaponLabel, rangefinderLabel };

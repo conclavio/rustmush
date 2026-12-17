@@ -653,7 +653,8 @@ export function formatMountMeta(m: SpaceMountRow): string {
   if (m.mode === "offense") return `${familyWord} · Offense`;
   if (m.mode === "defense") return `${familyWord} · Defense`;
   if (m.rounds !== null && m.roundsMax !== null && m.roundsMax > 0) {
-    return `${familyWord} · ${m.rounds}/${m.roundsMax}`;
+    const lowMag = m.rounds > 0 && m.rounds <= Math.max(1, Math.floor(m.roundsMax / 4));
+    return `${familyWord} · ${m.rounds}/${m.roundsMax}${lowMag ? "!" : ""}`;
   }
   if (m.rounds !== null) {
     return `${familyWord} · ${m.rounds} left`;
@@ -3242,6 +3243,7 @@ export function evaluateSpaceCenterReticle(
   lockedAim: { bearingDeg: number; pitchDeg: number } | null,
   torpThreat: { inPdcCount: number; minTtiS: number | null },
   ownBurnG?: number | null,
+  lockedClosingMps?: number | null,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
     return {
@@ -3261,6 +3263,12 @@ export function evaluateSpaceCenterReticle(
     );
     const rngM = snap.lock?.rangeM ?? 0;
     const rngStr = rngM > 0 ? (rngM >= 1000 ? ` · ${(rngM / 1000).toFixed(1)} km` : ` · ${rngM} m`) : "";
+    const closeStr =
+      typeof lockedClosingMps === "number" &&
+      Number.isFinite(lockedClosingMps) &&
+      Math.abs(lockedClosingMps) >= 5
+        ? ` · ${lockedClosingMps > 0 ? `+${Math.round(lockedClosingMps)}` : Math.round(lockedClosingMps)} m/s`
+        : "";
     const rawFacet = (snap.lock?.facet ?? "").trim().toLowerCase();
     const exposedStr =
       rawFacet === "rear" || rawFacet === "aft"
@@ -3269,12 +3277,12 @@ export function evaluateSpaceCenterReticle(
           ? " · [Top]"
           : "";
     if (offDeg <= 5) {
-      return { tone: "aligned", label: `Spinal On Bore${rngStr}${exposedStr}` };
+      return { tone: "aligned", label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}` };
     }
     if (offDeg <= 20) {
-      return { tone: "caution", label: `Slew ${offDeg}°${rngStr}${exposedStr}` };
+      return { tone: "caution", label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}` };
     }
-    return { tone: "nominal", label: `Off-Bore ${offDeg}°${rngStr}${exposedStr}` };
+    return { tone: "nominal", label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";

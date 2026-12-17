@@ -1400,6 +1400,7 @@
       lockedOrbitalAim,
       combinedTorpedoThreat,
       spaceBurnEndurance?.gLoad ?? null,
+      lockedOrbitalClosingMps,
     ),
   );
   const lockedClosureEta = $derived.by(() => {

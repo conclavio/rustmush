@@ -29753,6 +29753,32 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("1K 1/1H", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DK: Space reticle live closing velocity (`+140 m/s`), low-ammo `!` on space mounts, & unlocked Ground Optics nearest foe cue
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.14, ""vy_kms"": 0, ""vz_kms"": 0, ""locked"": true }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("+140 m/s", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                string dkLowMag = TacSim.UI.TacSimMissionOverlays.FormatSpaceMountRowSummary(new TacSim.Space.SpaceMountTelemetry
+                {
+                    Id = "tubes_1", Family = "tubes", State = "ready", Rounds = 2, RoundsMax = 12
+                });
+                StringAssert.Contains("2/12!", dkLowMag);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""heading_deg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 320, ""bearing_deg"": 0 },
+                        { ""designator"": ""B2"", ""cell"": [15, 10], ""relation"": ""hostile"", ""range_m"": 140, ""bearing_deg"": 270 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("NEAREST B2 140m (9 O'CLOCK)", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {

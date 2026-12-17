@@ -1153,7 +1153,7 @@ describe("groundCombatTactics", () => {
     expect(cnHold).toEqual({
       tone: "warn",
       weaponLabel: "Hold Fire",
-      rangefinderLabel: "No Lock · 2 Hostiles · Tab",
+      rangefinderLabel: "No Lock · 2 Hostiles · Near B1 150m (9 o'clock) · Tab",
     });
 
     // Wave CO: Web Gunner Visor kinetic hitmarker & perimeter incoming-damage flash classification
