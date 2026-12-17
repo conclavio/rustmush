@@ -1538,5 +1538,11 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: "machine_gun 21%" }));
     expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun");
   });
+
+  it("Wave CT: Target Dossier & Gunner Visor surface relative clock-face bearing callout", async () => {
+    await seated();
+    expect(screen.getByLabelText("locked target clock bearing").textContent).toMatch(/^\d+ o'clock$/);
+    expect(screen.getByLabelText("visor target clock bearing").textContent).toMatch(/^\d+ o'clock$/);
+  });
 });
 

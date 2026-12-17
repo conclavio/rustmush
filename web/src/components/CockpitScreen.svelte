@@ -92,6 +92,7 @@
     evaluateWeaponFit,
     extractIncomingHullImpact,
     filterAndSortContactRows,
+    formatClockPosition,
     formatMatchModeBadge,
     formatGroundWreckDebriefSummary,
     formatOddsFloorBadge,
@@ -1210,6 +1211,9 @@
               <span>Brg {String(lockedDossier.bearingDeg).padStart(3, "0")}°</span>
               <span class="dossier-arc" aria-label="locked target relative arc"
                 >{formatRelativeArcBadge(lockedDossier.relativeDeg)}</span
+              >
+              <span class="dossier-clock" aria-label="locked target clock bearing"
+                >{formatClockPosition(lockedDossier.bearingDeg, frame.heading_deg)}</span
               >
               {#if lockedDossier.hitPercent !== null}
                 <span class="dossier-odds">Hit {lockedDossier.hitPercent}%</span>
@@ -3254,6 +3258,11 @@
 
   .dossier-arc {
     color: #7dd3fc;
+    font-weight: 600;
+  }
+
+  .dossier-clock {
+    color: #fde68a;
     font-weight: 600;
   }
 

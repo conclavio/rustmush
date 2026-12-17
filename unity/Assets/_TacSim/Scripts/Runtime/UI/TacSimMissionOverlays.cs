@@ -5572,9 +5572,10 @@ namespace TacSim.UI
             string ageTag = ct.AgeMs >= 1000 ? $"{ct.AgeMs / 1000f:F1}s" : $"{ct.AgeMs}ms";
 
             string arcBadge = TacSimGroundCombatTactics.FormatRelativeArcBadge(ct.BearingDeg, s.HeadingDeg);
+            string clockBadge = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, s.HeadingDeg);
             var sb = new StringBuilder(240);
             sb.Append($"<color=#FFEE66><b>LOCK {safeDesig}</b></color> [{safeClass}] {moveTag}\n");
-            sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge}</b></color>  |  ASPECT: {aspectBadge}  <color=#88A0B8>({ageTag})</color>\n");
+            sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge} ({clockBadge})</b></color>  |  ASPECT: {aspectBadge}  <color=#88A0B8>({ageTag})</color>\n");
 
             var scanSections = _arena.TryGetContactScanSections(ct);
             bool hasScan = scanSections != null && scanSections.Count > 0 && !string.IsNullOrEmpty(ct.ConditionBands);

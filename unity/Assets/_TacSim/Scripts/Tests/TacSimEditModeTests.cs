@@ -29431,6 +29431,32 @@ namespace TacSim.Tests
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
                 Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasOwnBurnVector, "Orbital radar must draw own-ship amber thrust vector when burning");
                 StringAssert.Contains("1.6G", hud.Minimap.HeaderText);
+
+                // Wave CT: 3D Own-Ship Burn Vector in SpaceFlightController & Ground Clock-Face Bearing Callouts
+                Assert.IsTrue(space.IsBurnVectorVisible, "3D orbital stage must show own-ship amber burn vector while accelerating");
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 0, ""ay_mps2"": 0, ""az_mps2"": 0 }
+                    ]
+                }"));
+                Assert.IsFalse(space.IsBurnVectorVisible, "3D burn vector must hide when drifting");
+
+                Assert.AreEqual("12 O'CLOCK", TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(90, 90));
+                Assert.AreEqual("3 O'CLOCK", TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(180, 90));
+                Assert.AreEqual("6 O'CLOCK", TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(270, 90));
+                Assert.AreEqual("9 O'CLOCK", TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(0, 90));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 90, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 180 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("3 O'CLOCK", hud.Overlays.TargetInspectSummarySnapshot);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("3 O'CLOCK", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {

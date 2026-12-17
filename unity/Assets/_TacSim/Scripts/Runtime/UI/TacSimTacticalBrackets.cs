@@ -1812,6 +1812,9 @@ namespace TacSim.UI
                     }
 
                     float rangeM = st.LockRangeM > 0.5f ? st.LockRangeM : (locked != null ? locked.RangeM : 0f);
+                    string clockTag = locked != null
+                        ? $" · {TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(locked.BearingDeg, st.HeadingDeg)}"
+                        : string.Empty;
                     string aspectTag = locked != null && !string.IsNullOrEmpty(locked.Aspect)
                         ? $" · {locked.Aspect.ToUpperInvariant()}"
                         : string.Empty;
@@ -1822,7 +1825,7 @@ namespace TacSim.UI
                         ? $" · {ti.LineOfSightStatus} LOS"
                         : " · CLEAR LOS";
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{elevTag}{losTag}";
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{elevTag}{losTag}";
                     _opticsRangefinderLabel.color = obstructed
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
