@@ -1020,7 +1020,8 @@ namespace TacSim.UI
                     ? " · VITAL!"
                     : string.Empty;
                 string movePart = ct.Moving ? " · MOV" : string.Empty;
-                string sub = $"{ct.RangeM:0}m{bandPart}{dmgPart}{vitalPart}{movePart}";
+                string stalePart = ct.AgeMs >= 10000 ? $" · STALE {ct.AgeMs / 1000}s" : string.Empty;
+                string sub = $"{ct.RangeM:0}m{bandPart}{dmgPart}{vitalPart}{movePart}{stalePart}";
 
                 ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !ct.Friendly);
                 used++;
@@ -1038,7 +1039,10 @@ namespace TacSim.UI
                     string tag = item.isLeftEdge
                         ? $"« [{ct.Designator}] THREAT"
                         : $"[{ct.Designator}] THREAT »";
-                    string sub = ct.HitOddsPct > 0 ? $"{ct.RangeM:0}m · {ct.HitOddsPct}%" : $"{ct.RangeM:0}m";
+                    string clockWord = TacSimGroundCombatTactics.FormatClockPosition(ct.BearingDeg, st.HeadingDeg);
+                    string sub = ct.HitOddsPct > 0
+                        ? $"{ct.RangeM:0}m · {clockWord} · {ct.HitOddsPct}%"
+                        : $"{ct.RangeM:0}m · {clockWord}";
                     ConfigureBracket(
                         _pool[used],
                         item.pos,

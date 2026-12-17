@@ -2409,6 +2409,18 @@ export function resolveSpaceBridgeHotkey(
   if (low === "x") {
     return { commands: ["+helm/thrust 0"], isTactical: false };
   }
+  if (low === "u") {
+    return { commands: ["+helm/decouple"], isTactical: false };
+  }
+  if (low === "b") {
+    const retro = buildProgradeSlewCommand(snap, true);
+    if (!retro) return null;
+    return { commands: [retro], isTactical: false };
+  }
+  if (low === "h") {
+    if (!lockId) return null;
+    return { commands: [`+helm/match ${lockId}`], isTactical: false };
+  }
   if (low === "g") {
     if (!lockId) return null;
     const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, salvoCount);

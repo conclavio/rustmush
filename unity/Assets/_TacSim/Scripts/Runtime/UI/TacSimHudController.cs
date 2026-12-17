@@ -3853,6 +3853,22 @@ namespace TacSim.UI
             return true;
         }
 
+        public bool TryDispatchSpaceManeuverHotkey(KeyCode key)
+        {
+            if (Overlays == null) return false;
+            switch (key)
+            {
+                case KeyCode.U:
+                    return Overlays.ClickSpaceDecoupleForTests();
+                case KeyCode.B:
+                    return Overlays.ClickSpaceFlipRetroForTests();
+                case KeyCode.H:
+                    return Overlays.ClickSpaceMatchLockForTests();
+                default:
+                    return false;
+            }
+        }
+
         private void Update()
         {
             if (_composingActive && Time.unscaledTime >= _composingIdleAt)
@@ -4075,6 +4091,18 @@ namespace TacSim.UI
                 else if (Input.GetKeyDown(KeyCode.X))
                 {
                     OnCommandSubmitted?.Invoke("+helm/thrust 0");
+                }
+                else if (Input.GetKeyDown(KeyCode.U))
+                {
+                    TryDispatchSpaceManeuverHotkey(KeyCode.U);
+                }
+                else if (Input.GetKeyDown(KeyCode.B))
+                {
+                    TryDispatchSpaceManeuverHotkey(KeyCode.B);
+                }
+                else if (Input.GetKeyDown(KeyCode.H))
+                {
+                    TryDispatchSpaceManeuverHotkey(KeyCode.H);
                 }
                 else if (Input.GetKeyDown(KeyCode.F5))
                 {

@@ -334,6 +334,12 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+helm/decouple");
             return true;
         }
+        public bool ClickSpaceFlipRetroForTests()
+        {
+            if (_space == null || !_space.HasProgradeVector) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
+            return true;
+        }
         public bool ClickSpaceInterceptActionForTests()
         {
             if (_space == null) return false;
@@ -2102,11 +2108,7 @@ namespace TacSim.UI
                 if (_space != null && _space.HasProgradeVector)
                     OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
             });
-            AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () =>
-            {
-                if (_space != null && _space.HasProgradeVector)
-                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
-            });
+            AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests());
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
             AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
             AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
