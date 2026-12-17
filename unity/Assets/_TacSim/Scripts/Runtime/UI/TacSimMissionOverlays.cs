@@ -215,8 +215,14 @@ namespace TacSim.UI
         private Text _spaceRailgunSlotLabel;
         private Button _spaceTorpedoSlotBtn;
         private Text _spaceTorpedoSlotLabel;
+        private Button _spaceLaserOffSlotBtn;
+        private Image _spaceLaserOffSlotBg;
         private Text _spaceLaserOffSlotLabel;
+        private Button _spaceLaserDefSlotBtn;
+        private Image _spaceLaserDefSlotBg;
         private Text _spaceLaserDefSlotLabel;
+        private Button _spacePdcAutoSlotBtn;
+        private Image _spacePdcAutoSlotBg;
         private Text _spacePdcAutoSlotLabel;
         private Button _spaceClearLockBtn;
         private Button _spaceNextHostileBtn;
@@ -283,6 +289,8 @@ namespace TacSim.UI
         public string SpaceLaserOffenseSlotLabelSnapshot => _spaceLaserOffSlotLabel != null ? _spaceLaserOffSlotLabel.text : string.Empty;
         public string SpaceLaserDefenseSlotLabelSnapshot => _spaceLaserDefSlotLabel != null ? _spaceLaserDefSlotLabel.text : string.Empty;
         public string SpacePdcAutoSlotLabelSnapshot => _spacePdcAutoSlotLabel != null ? _spacePdcAutoSlotLabel.text : string.Empty;
+        public bool IsSpaceLaserModeSlotsInteractable => _spaceLaserOffSlotBtn != null && _spaceLaserOffSlotBtn.interactable;
+        public string ActiveSpaceLaserPostureSnapshot { get; private set; } = string.Empty;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
@@ -1116,13 +1124,14 @@ namespace TacSim.UI
         private int _arenaContactFilterMode; // 0 = All, 1 = Hostiles, 2 = Allies
         private string _bestHostileDesignator = string.Empty;
         public int ActiveArenaContactFilter => _arenaContactFilterMode;
+        public string ArenaContactFilterLabelSnapshot => _arenaContactFilterLabel != null ? _arenaContactFilterLabel.text : string.Empty;
         public void CycleArenaContactFilter()
         {
             _arenaContactFilterMode = (_arenaContactFilterMode + 1) % 3;
-            if (_arenaContactFilterLabel != null)
-                _arenaContactFilterLabel.text = _arenaContactFilterMode == 1 ? "FOE" : (_arenaContactFilterMode == 2 ? "ALLY" : "ALL");
             if (_arena?.State != null)
                 UpdatePooledContactRows(_arena.State);
+            else if (_arenaContactFilterLabel != null)
+                _arenaContactFilterLabel.text = _arenaContactFilterMode == 1 ? "FOE" : (_arenaContactFilterMode == 2 ? "ALLY" : "ALL");
         }
 
         public string ArenaOwnArmorSnapshot => _arenaOwnArmorText != null ? _arenaOwnArmorText.text : string.Empty;
@@ -1618,6 +1627,7 @@ namespace TacSim.UI
             IsArenaAllStopActiveSnapshot = false;
             IsArenaInterceptingLockedTarget = false;
             ArenaBestWeaponSlotIdSnapshot = string.Empty;
+            ActiveSpaceLaserPostureSnapshot = string.Empty;
             ArenaReceiverJammingSnapshot = string.Empty;
             ArenaObjectiveStatusSnapshot = string.Empty;
             _boundSpaceSlewLockCmd = string.Empty;
@@ -2031,9 +2041,15 @@ namespace TacSim.UI
             _spaceRailgunSlotLabel = _spaceRailgunSlotBtn.GetComponentInChildren<Text>();
             _spaceTorpedoSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp"));
             _spaceTorpedoSlotLabel = _spaceTorpedoSlotBtn.GetComponentInChildren<Text>();
-            _spaceLaserOffSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 6, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense")).GetComponentInChildren<Text>();
-            _spaceLaserDefSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 7, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point")).GetComponentInChildren<Text>();
-            _spacePdcAutoSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto")).GetComponentInChildren<Text>();
+            _spaceLaserOffSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 6, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense"));
+            _spaceLaserOffSlotBg = _spaceLaserOffSlotBtn.GetComponent<Image>();
+            _spaceLaserOffSlotLabel = _spaceLaserOffSlotBtn.GetComponentInChildren<Text>();
+            _spaceLaserDefSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 7, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
+            _spaceLaserDefSlotBg = _spaceLaserDefSlotBtn.GetComponent<Image>();
+            _spaceLaserDefSlotLabel = _spaceLaserDefSlotBtn.GetComponentInChildren<Text>();
+            _spacePdcAutoSlotBtn = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
+            _spacePdcAutoSlotBg = _spacePdcAutoSlotBtn.GetComponent<Image>();
+            _spacePdcAutoSlotLabel = _spacePdcAutoSlotBtn.GetComponentInChildren<Text>();
             CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
             CreateBtn(rowTac.transform, "RUN PICKET", new Color(0.56f, 0.24f, 0.16f), () => OnCommandRequested?.Invoke("+helm/run"));
 
@@ -3217,14 +3233,29 @@ namespace TacSim.UI
                     : "[3] FIRE BEAM";
             }
             var laserPosture = TacSimSpaceCombatTactics.SummarizeLaserPosture(mounts);
+            bool hasLasersOrNoMounts = mounts.Count == 0 || laserPosture.TotalLasers > 0;
+            bool allOff = laserPosture.TotalLasers > 0 && laserPosture.DefenseCount == 0;
+            bool allDef = laserPosture.TotalLasers > 0 && laserPosture.OffenseCount == 0;
+            ActiveSpaceLaserPostureSnapshot = laserPosture.TotalLasers == 0
+                ? string.Empty
+                : (allOff ? "OFF" : (allDef ? "DEF" : "SPLIT"));
+            if (_spaceLaserOffSlotBtn != null) _spaceLaserOffSlotBtn.interactable = hasLasersOrNoMounts;
+            if (_spaceLaserDefSlotBtn != null) _spaceLaserDefSlotBtn.interactable = hasLasersOrNoMounts;
+            if (_spaceLaserOffSlotBg != null)
+                _spaceLaserOffSlotBg.color = allOff ? new Color(0.76f, 0.28f, 0.16f) : new Color(0.52f, 0.24f, 0.18f);
+            if (_spaceLaserDefSlotBg != null)
+                _spaceLaserDefSlotBg.color = allDef ? new Color(0.14f, 0.54f, 0.68f) : new Color(0.18f, 0.38f, 0.50f);
             if (_spaceLaserOffSlotLabel != null)
                 _spaceLaserOffSlotLabel.text = laserPosture.TotalLasers > 0 ? $"[6] LASER OFF ({laserPosture.OffenseCount})" : "[6] LASER OFFENSE";
             if (_spaceLaserDefSlotLabel != null)
                 _spaceLaserDefSlotLabel.text = laserPosture.TotalLasers > 0 ? $"[7] LASER DEF ({laserPosture.DefenseCount})" : "[7] LASER DEFENSE";
             var pdcInv = TacSimSpaceCombatTactics.SummarizePointDefenseInventory(mounts);
+            bool pdcAutoOn = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+            if (_spacePdcAutoSlotBg != null)
+                _spacePdcAutoSlotBg.color = pdcAutoOn ? new Color(0.14f, 0.54f, 0.44f) : new Color(0.22f, 0.34f, 0.42f);
             if (_spacePdcAutoSlotLabel != null)
             {
-                string pdcBase = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase)
+                string pdcBase = pdcAutoOn
                     ? "[8] PDC AUTO [ON]"
                     : "[8] PDC AUTO";
                 _spacePdcAutoSlotLabel.text = pdcInv.HasPointDefense && !string.IsNullOrEmpty(pdcInv.BadgeLabel)
@@ -7288,6 +7319,21 @@ namespace TacSim.UI
                 }
                 return a.RangeM.CompareTo(b.RangeM);
             });
+
+            int totalContactsCount = _sortedContactsScratch.Count;
+            int hostileContactsCount = 0;
+            int allyContactsCount = 0;
+            for (int ci = 0; ci < totalContactsCount; ci++)
+            {
+                if (_sortedContactsScratch[ci].Friendly) allyContactsCount++;
+                else hostileContactsCount++;
+            }
+            if (_arenaContactFilterLabel != null)
+            {
+                _arenaContactFilterLabel.text = _arenaContactFilterMode == 1
+                    ? $"FOE ({hostileContactsCount})"
+                    : (_arenaContactFilterMode == 2 ? $"ALLY ({allyContactsCount})" : $"ALL ({totalContactsCount})");
+            }
 
             ArenaContactState bestHostile = null;
             for (int i = 0; i < _sortedContactsScratch.Count; i++)

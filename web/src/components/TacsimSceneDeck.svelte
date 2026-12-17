@@ -2630,12 +2630,22 @@
                   type="button"
                   class="qbtn"
                   class:active={spaceLaserPosture.allOffense}
+                  aria-pressed={spaceLaserPosture.allOffense}
+                  disabled={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0}
+                  title={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0
+                    ? "No dual-mode laser batteries mounted"
+                    : "+tac/pdc offense"}
                   onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button
                 >
                 <button
                   type="button"
                   class="qbtn"
                   class:active={spaceLaserPosture.allDefense}
+                  aria-pressed={spaceLaserPosture.allDefense}
+                  disabled={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0}
+                  title={app.tacsim.spaceFire.mounts.length > 0 && spaceLaserPosture.totalLasers === 0
+                    ? "No dual-mode laser batteries mounted"
+                    : "+tac/pdc point"}
                   onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button
                 >
                 {#if spaceLaserPosture.badgeLabel}
@@ -2647,6 +2657,8 @@
                   type="button"
                   class="qbtn"
                   class:active={app.tacsim.spaceFire.pdcMode === "AUTO"}
+                  aria-pressed={app.tacsim.spaceFire.pdcMode === "AUTO"}
+                  title="+tac/pdc auto"
                   onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
                 >
                 {#if spacePdcInventory.badgeLabel}

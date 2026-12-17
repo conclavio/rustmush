@@ -1269,6 +1269,9 @@
                 <button
                   type="button"
                   class="inline-btn best-lock-btn"
+                  class:active={bestHostile.designator === frame.lock_designator}
+                  aria-pressed={bestHostile.designator === frame.lock_designator}
+                  disabled={frame.wreck}
                   title={`LOCK ${bestHostile.designator}`}
                   onclick={() => app.helm(`LOCK ${bestHostile.designator}`)}
                   >Lock Best ({bestHostile.designator}{bestHostile.bestOdds > 0 ? ` ${bestHostile.bestOdds}%` : ""})</button
@@ -1318,7 +1321,8 @@
               <button
                 type="button"
                 class="scanbtn"
-                title={`SCAN ${row.designator}`}
+                disabled={frame.wreck || ctObj?.reads_dead === true}
+                title={ctObj?.reads_dead === true ? "Target destroyed" : `SCAN ${row.designator}`}
                 onclick={() => app.helm(`SCAN ${row.designator}`)}>scan</button
               >
             </div>

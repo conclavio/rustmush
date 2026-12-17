@@ -2624,5 +2624,28 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Auto-target" }) as HTMLButtonElement).disabled).toBe(true);
     expect(wBtns[1]?.disabled).toBe(true);
   });
+
+  it("Wave FG: highlights Lock Best when already locked and disables scan on destroyed contacts", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    raw["wreck"] = false;
+    raw["contacts"] = contacts.map((c, idx) =>
+      idx === 1 ? { ...c, reads_dead: true } : c,
+    );
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const lockBestBtn = screen.getByRole("button", { name: /^Lock Best \(/i }) as HTMLButtonElement;
+    expect(lockBestBtn.classList.contains("active")).toBe(true);
+    expect(lockBestBtn.getAttribute("aria-pressed")).toBe("true");
+
+    const scanBtns = [...document.querySelectorAll("button.scanbtn")] as HTMLButtonElement[];
+    const deadContact = contacts[1]!;
+    const deadScan = scanBtns.find((b) => b.title === "Target destroyed");
+    expect(deadContact).toBeDefined();
+    expect(deadScan).toBeDefined();
+    expect(deadScan?.disabled).toBe(true);
+  });
 });
 

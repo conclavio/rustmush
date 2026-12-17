@@ -10433,6 +10433,25 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
     await tick();
     expect((screen.getByRole("button", { name: "Claim Seat" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Wave FG: Laser Offense/Defense disable on non-laser mount loadouts and expose aria-pressed
+    expect((screen.getByRole("button", { name: "Laser Offense" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Laser Defense" }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 15_000, facet: "front" },
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    const laserOffBtn = screen.getByRole("button", { name: "Laser Offense" }) as HTMLButtonElement;
+    expect(laserOffBtn.disabled).toBe(false);
+    expect(laserOffBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Auto Point Defense" }).getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   });
 

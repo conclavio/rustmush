@@ -31327,6 +31327,48 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsArenaScanInteractable, "Wrecked hull must disable SCAN");
                 Assert.IsFalse(hud.Overlays.IsArenaWeaponsFreeInteractable, "Wrecked hull must disable HOLD/FREE");
                 arena.ResetSessionState();
+
+                // Wave FG: Space laser mode slot guards/posture snapshot & Ground contact filter live counts
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fg"",
+                        ""lock"": { ""id"": ""raider_fg"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""tube_p"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceLaserModeSlotsInteractable, "Tube-only loadout must disable laser offense/defense slots");
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceLaserPostureSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fg"",
+                        ""lock"": { ""id"": ""raider_fg"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceLaserModeSlotsInteractable);
+                Assert.AreEqual("DEF", hud.Overlays.ActiveSpaceLaserPostureSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 45, ""cell"": [14, 22], ""friendly"": false },
+                        { ""designator"": ""B2"", ""callsign"": ""B2"", ""party"": ""B"", ""class"": ""tank"", ""range_m"": 240, ""bearing_deg"": 60, ""cell"": [18, 24], ""friendly"": false },
+                        { ""designator"": ""R2"", ""callsign"": ""R2"", ""party"": ""R"", ""class"": ""tank"", ""range_m"": 90, ""bearing_deg"": 180, ""cell"": [8, 10], ""friendly"": true }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("ALL (3)", hud.Overlays.ArenaContactFilterLabelSnapshot);
+                hud.Overlays.CycleArenaContactFilter();
+                Assert.AreEqual("FOE (2)", hud.Overlays.ArenaContactFilterLabelSnapshot);
+                hud.Overlays.CycleArenaContactFilter();
+                Assert.AreEqual("ALLY (1)", hud.Overlays.ArenaContactFilterLabelSnapshot);
+                hud.Overlays.CycleArenaContactFilter();
+                arena.ResetSessionState();
             }
             finally
             {
