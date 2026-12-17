@@ -445,6 +445,13 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(altTag))
                                 distStr = $"{distStr} {altTag}";
                         }
+                        if (b.IsLocked && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                            string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
+                            if (!string.IsNullOrEmpty(band.ShortCode))
+                                distStr = $"{distStr} [{band.ShortCode}]";
+                        }
                         if (!b.IsRock && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm <= _space.PdcRangeKm)
                             distStr = $"{distStr} [PDC]";
                         Color col = b.IsLocked
@@ -701,6 +708,10 @@ namespace TacSim.UI
 
             if (_headerText != null)
             {
+                bool spaceDryHdr = isSpace && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
+                string arenaStateTag = isArena && _arena?.State != null
+                    ? (_arena.State.IsWreck ? " [WRECK]" : (_arena.State.Immobile ? " [IMMOB]" : string.Empty))
+                    : string.Empty;
                 _headerText.text = stage == TacSimActiveStage.PlanetarySurface
                     ? (QuestEntryCount > 0
                         ? $"ORE SCANNER ({_entries.Count} · {QuestEntryCount} Q) [T]"
@@ -710,8 +721,10 @@ namespace TacSim.UI
                             ? $"LIVE ROSTER ({_entries.Count}) [T]"
                             : $"REPLAY ROSTER ({_entries.Count}) [T]")
                         : (isArena
-                            ? $"ARENA TARGETS ({_entries.Count}) [T]"
-                            : $"ORBITAL OVERVIEW ({_entries.Count}) [T]"));
+                            ? $"ARENA TARGETS ({_entries.Count}){arenaStateTag} [T]"
+                            : (spaceDryHdr
+                                ? $"ORBITAL OVERVIEW ({_entries.Count}) [0 dV] [T]"
+                                : $"ORBITAL OVERVIEW ({_entries.Count}) [T]")));
             }
 
             if (_sortBtnLabel != null)

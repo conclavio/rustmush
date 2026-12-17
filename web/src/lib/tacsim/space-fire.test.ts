@@ -1775,4 +1775,64 @@ describe("space-fire combat tactics", () => {
       ]),
     ).toMatchObject({ isDry: false, isBlocked: true, statusSuffix: "Down", badgeLabel: "4/6 · Down" });
   });
+
+  it("Wave GV: evaluateSpaceCenterReticle excludes zero-round ready mounts and surfaces Wpn Hot, Past Reach, Wpn Dry, and Def Screen cues", () => {
+    const mkSnap = (mounts: Array<Record<string, unknown>>) =>
+      decodeSpaceFireFeed({
+        seated: true,
+        yaw_deg: 0,
+        pitch_deg: 0,
+        fire: {
+          lock_id: "raider_gv",
+          lock: { id: "raider_gv", label: "Corsair", range_m: 12000, facet: "front" },
+          mounts,
+        },
+      });
+    const aim = { bearingDeg: 2, pitchDeg: 0 };
+    const noTorp = { inPdcCount: 0, minTtiS: null };
+
+    // Zero-round ready railgun must not suppress cycling laser countdown
+    expect(
+      evaluateSpaceCenterReticle(
+        mkSnap([
+          { id: "rail_dry", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
+          { id: "laser_cyc", family: "laser", mode: "offense", state: "cycling", ready_in_ms: 2500 },
+        ]),
+        aim,
+        noTorp,
+      )?.label,
+    ).toContain("Cycle 2.5s");
+
+    expect(
+      evaluateSpaceCenterReticle(
+        mkSnap([{ id: "laser_hot", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 }]),
+        aim,
+        noTorp,
+      )?.label,
+    ).toContain("Wpn Hot");
+
+    expect(
+      evaluateSpaceCenterReticle(
+        mkSnap([{ id: "laser_far", family: "laser", mode: "offense", state: "past_reach", ready_in_ms: 0 }]),
+        aim,
+        noTorp,
+      )?.label,
+    ).toContain("Past Reach");
+
+    expect(
+      evaluateSpaceCenterReticle(
+        mkSnap([{ id: "rail_dry", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 0, rounds_max: 8 }]),
+        aim,
+        noTorp,
+      )?.label,
+    ).toContain("Wpn Dry");
+
+    expect(
+      evaluateSpaceCenterReticle(
+        mkSnap([{ id: "laser_def", family: "laser", mode: "defense", state: "ready", ready_in_ms: 0 }]),
+        aim,
+        noTorp,
+      )?.label,
+    ).toContain("Def Screen");
+  });
 });

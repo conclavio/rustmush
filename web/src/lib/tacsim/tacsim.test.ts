@@ -11478,4 +11478,61 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave GV: Space Bridge surfaces 0 dV badge and [Towed] derelict marker in orbital contacts row and fixes Release Tow tooltip", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 780,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.observeSpaceHolotank({
+      range_km: 80,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_gv", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 5, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 180,
+      delta_v_mps: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_gv",
+        mounts: [{ id: "laser_gv", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
+      },
+    });
+    app.tacsim.spaceTowTarget = "hulk_gv";
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    expect(screen.getByLabelText("propellant exhausted warning").textContent).toBe("0 dV");
+    const contactsRow = screen.getByLabelText("orbital contact selector");
+    expect(contactsRow.textContent).toContain("Drifter [Derelict] [Towed]");
+    const releaseTowBtn = screen.getByRole("button", { name: "Release Tow" }) as HTMLButtonElement;
+    expect(releaseTowBtn.disabled).toBe(false);
+    expect(releaseTowBtn.title).toBe("+helm/tow release");
+
+    deck.unmount();
+  });
 });

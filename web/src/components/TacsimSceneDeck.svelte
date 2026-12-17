@@ -3217,7 +3217,7 @@
                   class:danger={Boolean(app.tacsim.spaceTowTarget)}
                   disabled={!app.tacsim.spaceTowTarget}
                   title={app.tacsim.spaceTowTarget
-                    ? "+helm/tow off"
+                    ? "+helm/tow release"
                     : "No active salvage tow line"}
                   onclick={() => onCmd(buildSalvageTowCommand(null, true))}>Release Tow</button
                 >
@@ -3227,6 +3227,9 @@
             {#if orbitalHolotankSummary.contacts.length > 0}
               <div class="visor-contacts-row" aria-label="orbital contact selector">
                 <span class="bridge-lbl">Contacts</span>
+                {#if spaceBurnDry}
+                  <span class="sv-pill warn" aria-label="propellant exhausted warning">0 dV</span>
+                {/if}
                 {#each ["all", "hostile", "ships", "rocks"] as const as cf (cf)}
                   <button
                     type="button"
@@ -3303,7 +3306,7 @@
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
-                    <span>{ct.label}{#if ct.isDerelict} [Derelict]{/if}</span>
+                    <span>{ct.label}{#if ct.isDerelict}{" "}[Derelict]{/if}{#if ct.isDerelict && (app.tacsim.spaceTowTarget ?? "").toLowerCase() === ct.id.toLowerCase()}{" "}[Towed]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}

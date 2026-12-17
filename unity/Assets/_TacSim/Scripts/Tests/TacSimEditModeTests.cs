@@ -33771,5 +33771,123 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGV_SpaceReticleWeaponCuesDerelictPdcFilterAndOverviewBadges()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGV_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var camGo = new UnityEngine.GameObject("WaveGV_Cam");
+                camGo.transform.SetParent(rootGo.transform);
+                var cam = camGo.AddComponent<UnityEngine.Camera>();
+                coord.Hud.TacticalBrackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+
+                var space = coord.SpaceStage;
+                var brackets = coord.Hud.TacticalBrackets;
+                var overview = coord.Hud.TacticalOverview;
+
+                // 1. Holotank with hostile locked ship + nearby derelict inside PDC range
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gv"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 0, ""y_km"": 10, ""z_km"": 0 },
+                        { ""id"": ""hulk_gv"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                // 2. Zero-round ready railgun + cycling laser -> reticle still shows CYCLE 2.5s (not hidden by dry ready mount)
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gv"",
+                        ""lock"": { ""id"": ""raider_gv"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_dry"", ""family"": ""spinal"", ""state"": ""ready"", ""rounds"": 0, ""rounds_max"": 8 },
+                            { ""id"": ""laser_cyc"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""cycling"", ""ready_in_ms"": 2500 }
+                        ]
+                    }
+                }"));
+
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
+                StringAssert.Contains("CYCLE 2.5s", brackets.SpaceReticleStatusSnapshot,
+                    "Zero-round ready mount must not hide cycling countdown on space center reticle");
+
+                // Derelict inside PDC range must NOT receive [IN PDC], while hostile locked ship DOES
+                bool foundHostileInPdc = false;
+                bool foundDerelictInPdc = false;
+                for (int i = 0; i < brackets.ActiveBracketCount; i++)
+                {
+                    string tag = brackets.GetActiveBracketTagSnapshot(i);
+                    string sub = brackets.GetActiveBracketSubSnapshot(i);
+                    if (tag.Contains("Corsair") && sub.Contains("[IN PDC]")) foundHostileInPdc = true;
+                    if (tag.Contains("Drifter") && sub.Contains("[IN PDC]")) foundDerelictInPdc = true;
+                }
+                Assert.IsTrue(foundHostileInPdc, "Hostile ship inside PDC ring should show [IN PDC]");
+                Assert.IsFalse(foundDerelictInPdc, "Disabled derelict inside PDC ring must not show [IN PDC]");
+
+                // 3. Space overview shows [0 dV] header badge and locked contact [AFT] strike aspect badge
+                overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[0 dV]", overview.HeaderTextSnapshot);
+                StringAssert.Contains("[AFT]", overview.FirstRowDistanceText,
+                    "Locked space contact in overview must surface exposed strike band [AFT]");
+
+                // 4. Reticle surfaces WPN HOT, PAST REACH, WPN DRY, and DEF SCREEN when no offensive mounts are ready/cycling
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_gv"",
+                        ""lock"": { ""id"": ""raider_gv"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"" } ]
+                    }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
+                StringAssert.Contains("WPN HOT", brackets.SpaceReticleStatusSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_gv"",
+                        ""lock"": { ""id"": ""raider_gv"", ""label"": ""Corsair"", ""range_m"": 40000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""past_reach"" } ]
+                    }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
+                StringAssert.Contains("PAST REACH", brackets.SpaceReticleStatusSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 90, ""pitch_deg"": 0, ""delta_v_mps"": 200,
+                    ""fire"": {
+                        ""lock_id"": ""raider_gv"",
+                        ""lock"": { ""id"": ""raider_gv"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""defense"", ""state"": ""ready"" } ]
+                    }
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam, hideForOverlay: false);
+                StringAssert.Contains("DEF SCREEN", brackets.SpaceReticleStatusSnapshot);
+
+                // 5. Arena overview header surfaces [IMMOB] and [WRECK] badges
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 109, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""immobile"": true, ""wreck"": false, ""contacts"": []
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[IMMOB]", overview.HeaderTextSnapshot);
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 109, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""immobile"": true, ""wreck"": true, ""contacts"": []
+                }"));
+                overview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[WRECK]", overview.HeaderTextSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
