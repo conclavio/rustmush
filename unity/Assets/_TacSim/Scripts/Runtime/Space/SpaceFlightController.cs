@@ -520,6 +520,21 @@ namespace TacSim.Space
             return false;
         }
 
+        public bool TryGetTorpedoPosition(string blipId, out Vector3 worldPos)
+        {
+            worldPos = Vector3.zero;
+            if (string.IsNullOrWhiteSpace(blipId)) return false;
+            string key = blipId.Trim();
+            if (key.StartsWith("torp.", StringComparison.OrdinalIgnoreCase))
+                key = key.Substring(5);
+            if (_liveTorpedoMarkers.TryGetValue(key, out var tr) && tr != null)
+            {
+                worldPos = tr.position;
+                return true;
+            }
+            return false;
+        }
+
         private bool ResolveContactKey(string id, out string resolvedKey)
         {
             resolvedKey = null;

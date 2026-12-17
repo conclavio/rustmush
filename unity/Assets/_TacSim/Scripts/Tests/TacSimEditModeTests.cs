@@ -29091,6 +29091,51 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
                 Assert.AreEqual(string.Empty, hud.Overlays.SpaceCombatTallySnapshot);
                 Assert.IsFalse(hud.Overlays.IsSpaceSlewLockButtonVisible);
+
+                // Wave CH: Space 3D HUD target brackets (closing ETA, burn G, [HULK], incoming [TORP]) & Ground Kill-Shot critical vital badge
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_ch"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0 },
+                        { ""id"": ""raider_ch"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.48, ""vy_kms"": 0, ""ax_mps2"": 9.81, ""locked"": true },
+                        { ""id"": ""hulk_ch"", ""label"": ""Freighter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 0, ""y_km"": 15, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t9"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }
+                    ]
+                }"));
+                hud.TacticalBrackets.BindControllers(space, null, arena);
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                try
+                {
+                    hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                    Assert.AreEqual(3, hud.TacticalBrackets.ActiveBracketCount);
+                    var chTags = new System.Collections.Generic.List<string>();
+                    var chSubs = new System.Collections.Generic.List<string>();
+                    for (int bi = 0; bi < hud.TacticalBrackets.ActiveBracketCount; bi++)
+                    {
+                        chTags.Add(hud.TacticalBrackets.GetActiveBracketTagSnapshot(bi));
+                        chSubs.Add(hud.TacticalBrackets.GetActiveBracketSubSnapshot(bi));
+                    }
+                    Assert.IsTrue(chTags.Exists(t => t.Contains("[HULK] Freighter")), "Derelict must show [HULK] 3D bracket");
+                    Assert.IsTrue(chTags.Exists(t => t.Contains("[TORP]")), "Incoming torpedo must show [TORP] 3D bracket");
+                    Assert.IsTrue(chSubs.Exists(s => s.Contains("+480m/s") && s.Contains("T-25s") && s.Contains("1.0G")), "Ship 3D bracket must surface closing speed, ETA, and burn G");
+                }
+                finally
+                {
+                    hud.TacticalBrackets.ScreenProjectionOverrideForTests = null;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"",
+                    ""scan_tables"": [[""hull"", ""turret"", ""drive""]],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30, ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""grg"", ""age_ms"": 1000 } }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("KILL SHOT: TURRET CRITICAL!", hud.Overlays.TargetInspectSummarySnapshot);
             }
             finally
             {
