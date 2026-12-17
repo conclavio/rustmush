@@ -11,7 +11,9 @@
 //! - [`Term::ask_settled`]: a needle read made whole. It is what a story's
 //!   `ask(term, line, needle)` becomes when the text it returns is parsed.
 //! - [`Term::expect_squeezed_after`] and [`Term::resize`], for the `@tui`
-//!   screen, which paints only the cells that change.
+//!   screen, which paints only the cells that change, and
+//!   [`Term::left_full_screen_after`], the barrier a story stands behind
+//!   before it types a line to the line client again.
 //! - [`Term::sent_at`], the instants the session typed its lines, from which
 //!   mushd's rig reads its flood bucket's room on the server's own type.
 //! - [`after_ticks`]: the world's scheduler has fired a coarse tick `n` more
@@ -69,6 +71,11 @@ pub const FLOODED: crate::BusySentence = crate::BusySentence {
     ],
 };
 
+/// What a terminal is sent when the session leaves the full screen: the
+/// alternate screen's own end, as the SSH front writes it on `@notui` and on
+/// the detach key (`mush-net-ssh`'s `LEAVE_ALT_SCREEN` holds it).
+const LEAVE_FULL_SCREEN: &str = "\u{1b}[?1049l";
+
 /// What [`after_ticks`] has staff `think` from the world's scheduler. It opens
 /// `zzq-` like the kit's sentinel, so a rig's line readers drop it the same
 /// way.
@@ -119,6 +126,41 @@ impl Term {
                 ),
                 Ok(None | Some(ChannelMsg::Close)) => panic!(
                     "channel closed waiting for {needle:?} squeezed; seen: {:?}",
+                    self.seen
+                ),
+                Ok(Some(ChannelMsg::Data { data })) => {
+                    self.seen.push_str(&String::from_utf8_lossy(&data));
+                }
+                Ok(Some(_)) => {}
+            }
+        }
+    }
+
+    /// **Wait until the session has left the full screen** (`@notui`, the
+    /// detach key): the terminal's own leave sequence, after `mark`, under
+    /// [`STEP_TIMEOUT`]. Take `mark` before the line that leaves is typed.
+    ///
+    /// A line typed behind `@notui` in one breath can reach the server in
+    /// the same read, while the screen still has the keyboard. Outside the
+    /// input box a letter is a key and not text, so the line is spent on the
+    /// panes and never answered (`docs/flaky-tests.md` row 25). The leave is a
+    /// fact the server states, in an escape sequence and in no text, so it is
+    /// read off the raw stream (doc 43 rule 20: wait for the fact).
+    pub async fn left_full_screen_after(&mut self, mark: usize) {
+        let deadline = tokio::time::Instant::now() + STEP_TIMEOUT;
+        while !self
+            .seen
+            .get(mark..)
+            .unwrap_or("")
+            .contains(LEAVE_FULL_SCREEN)
+        {
+            match tokio::time::timeout_at(deadline, self.channel.wait()).await {
+                Err(_) => panic!(
+                    "timeout waiting for the session to leave the full screen; seen: {:?}",
+                    self.seen
+                ),
+                Ok(None | Some(ChannelMsg::Close)) => panic!(
+                    "channel closed waiting for the session to leave the full screen; seen: {:?}",
                     self.seen
                 ),
                 Ok(Some(ChannelMsg::Data { data })) => {

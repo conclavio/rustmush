@@ -406,17 +406,24 @@ async fn sim_is_refused_outside_the_centre_and_a_boarding_nobody_answers_aborts(
     // Nobody boards. The deadline drops both unseated slots, which empties both
     // sides, and an empty side aborts (doc 16 §3.8). The deadline is a due world
     // tick; wait for the board's actual transition under load.
+    //
+    // The wait is for the board's own head line. The deadline's tick also
+    // tells the room `Match 1 is aborted: …`, and that notice can land inside
+    // a reply whose board was drawn a moment before the tick and still reads
+    // `boarding`: a bare `aborted` was satisfied by the notice, and the rows
+    // under it were the old board's (docs/flaky-tests.md row 23).
+    const ABORTED_BOARD: &str = "Simulator center: aborted";
     let mut status = String::new();
     wait_until(
         STEP_TIMEOUT,
         "the unanswered boarding to abort",
         async || {
             status = ada.ask_settled("SIM STATUS", "blue:").await;
-            status.contains("aborted")
+            status.contains(ABORTED_BOARD)
         },
     )
     .await;
-    assert!(status.contains("aborted"), "{status}");
+    assert!(status.contains(ABORTED_BOARD), "{status}");
     assert!(status.contains("red: nobody"), "{status}");
 
     // And the centre is reusable at once: a reset, and a fresh claim.

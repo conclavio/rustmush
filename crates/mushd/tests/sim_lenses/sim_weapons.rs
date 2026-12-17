@@ -486,8 +486,18 @@ async fn two_pilots_detect_lock_and_fire_and_the_ledger_records_the_shot() {
 
     // The lock, and then the shot. The arena records the lock in its own phase 4 and
     // the pilot reads it back off the next frame, which is what `poll` waits for.
+    //
+    // The wait is for a band on a mount's own row, which only a listing drawn
+    // from that frame prints. `Locked on` does not prove that: the arena's
+    // notice of the lock is the same sentence, and it can land inside a reply
+    // whose rows were drawn from the frame before, with no band on them
+    // (docs/flaky-tests.md row 22).
     ada.say(&format!("LOCK {contact}"), "Locking").await;
-    let seen = poll(&mut ada, "WEAPONSTATUS", "cannon", "Locked on").await;
+    let seen = poll(&mut ada, "WEAPONSTATUS", "cannon", "  band ").await;
+    assert!(
+        seen.contains("Locked on"),
+        "the listing names its lock: {seen}"
+    );
     assert!(seen.contains(&contact), "the lock is the contact: {seen}");
     assert!(
         seen.contains("band 1 of 2"),

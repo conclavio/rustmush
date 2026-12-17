@@ -860,7 +860,13 @@ async fn field_pilot_complete_production_author_story() {
     // never on a read that stopped at a needle.
     let bench_pic = author.ask_whole("BENCH PIC").await;
     let bench_trace = author.ask_whole("BENCH TRACE 3").await;
-    let bench_eval = author.ask_whole("BENCH EVAL 1 + 1").await;
+    // `BENCH EVAL` is answered twice: `Bench evaluation queued.` at once, and
+    // the result when the bench has run it. A whole read ends at the first, so
+    // this one waits for the result, to the end of its line (`EVAL 2 (… ops +
+    // … fees).`), and only its presence is asserted (doc 43 rule 19;
+    // docs/flaky-tests.md row 28: the weekly job was red from the day this
+    // line became a whole read).
+    let bench_eval = author.say("BENCH EVAL 1 + 1", " fees).").await;
     assert!(bench_pic.contains("Bench picture"), "{bench_pic}");
     assert!(bench_trace.contains("Think "), "{bench_trace}");
     assert!(bench_eval.contains("EVAL 2 ("), "{bench_eval}");
@@ -1023,7 +1029,7 @@ async fn field_pilot_complete_production_author_story() {
             "started_unix_ms":started,"first_definition":definition,"second_definition":definition2,
             "finished_unix_ms":SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis(),
             "first_seal":sealed,"substituted_seal":substituted,"checks":reports,
-            "trace":trace,"bench":{"picture":bench_pic.text(),"trace":bench_trace.text(),"eval":bench_eval.text()},
+            "trace":trace,"bench":{"picture":bench_pic.text(),"trace":bench_trace.text(),"eval":bench_eval},
             "proving_replay":proving_replay,"proving_bench_picture":proving_bench_pic,
         })).unwrap()).unwrap();
     }

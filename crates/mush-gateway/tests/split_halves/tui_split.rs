@@ -364,7 +364,12 @@ async fn the_split_gateway_paints_the_cockpit_on_screen_zero() {
 
     // ---- `@notui`: a working line client again ------------------------------
     ada.send_line("").await; // the box, empty: the focused map pane has no row
+    let leaving = ada.mark();
     ada.send_line("@notui").await;
+    // `STATUS` is typed once the screen is gone, not behind `@notui` in one
+    // breath: read in the same pass, its letters were keys to the panes and
+    // the line was never answered (docs/flaky-tests.md row 25).
+    ada.left_full_screen_after(leaving).await;
     ada.say("STATUS", "Callsign R").await;
 
     drop((god, ada, bo));

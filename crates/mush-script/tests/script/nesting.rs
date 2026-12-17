@@ -16,9 +16,9 @@ use mush_core::{
     Attr, Flags, GOD, LIMBO, ObjId, ObjKind, Outbox, Registry, World, register_core_commands,
     register_engine_commands,
 };
-use mush_script::{ScriptConfig, ScriptModule};
+use mush_script::ScriptModule;
 
-use super::{actor_saw, all_text};
+use super::{actor_saw, all_text, unhurried};
 
 const MAX_EXPR_DEPTH: usize = 64;
 
@@ -113,7 +113,7 @@ fn boot(scripts: &[(String, String)]) -> (Engine, Vec<String>, ObjId) {
     let mut engine = Engine::with_modules(
         world,
         registry,
-        vec![Box::new(ScriptModule::with_config(ScriptConfig::default()))],
+        vec![Box::new(ScriptModule::with_config(unhurried()))],
     )
     .unwrap();
     let (mut out, mut fx) = (Outbox::new(), Effects::new());
