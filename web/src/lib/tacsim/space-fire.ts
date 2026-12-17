@@ -764,6 +764,55 @@ export function buildSalvageTowCommand(targetId: string | null, release = false)
   return clean.length > 0 ? `+helm/tow ${clean}` : "+helm/tow";
 }
 
+/** Builds a `+helm/heading <yaw>,<pitch>` attitude alignment command. */
+export function buildAttitudeSlewCommand(yawDeg: number, pitchDeg: number): string {
+  const yaw = ((Math.round(yawDeg) % 360) + 360) % 360;
+  const pitch = Math.max(-90, Math.min(90, Math.round(pitchDeg)));
+  return `+helm/heading ${yaw},${pitch}`;
+}
+
+export interface SpaceCombatReadiness {
+  readyOffense: number;
+  totalMounts: number;
+  defenseLasers: number;
+  torpedoRounds: number;
+  spinalRounds: number;
+  summary: string;
+}
+
+/** Summarizes ready offensive mounts, defense lasers, and remaining torpedo/spinal ordnance. */
+export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]): SpaceCombatReadiness {
+  let readyOffense = 0;
+  let defenseLasers = 0;
+  let torpedoRounds = 0;
+  let spinalRounds = 0;
+  for (const m of mounts) {
+    if (m.family === "laser" && m.mode === "defense") {
+      defenseLasers += 1;
+    } else if (m.state === "ready") {
+      readyOffense += 1;
+    }
+    if (m.family === "tubes" && m.rounds !== null && m.rounds > 0) {
+      torpedoRounds += m.rounds;
+    } else if (m.family === "spinal" && m.rounds !== null && m.rounds > 0) {
+      spinalRounds += m.rounds;
+    }
+  }
+  const parts: string[] =
+    mounts.length > 0 ? [`${readyOffense}/${mounts.length} ready`] : ["Unarmed"];
+  if (defenseLasers > 0) parts.push(`${defenseLasers} def`);
+  if (torpedoRounds > 0) parts.push(`${torpedoRounds} torps`);
+  if (spinalRounds > 0) parts.push(`${spinalRounds} slugs`);
+  return {
+    readyOffense,
+    totalMounts: mounts.length,
+    defenseLasers,
+    torpedoRounds,
+    spinalRounds,
+    summary: parts.join(" · "),
+  };
+}
+
 /** Builds the 5-band ship hull aspect strike diagram descriptor for a held lock facet. */
 export function evaluateSpaceBandDiagram(activeFacet: string | null): SpaceBandDiagramItem[] {
   const norm = (activeFacet ?? "front").trim().toLowerCase();

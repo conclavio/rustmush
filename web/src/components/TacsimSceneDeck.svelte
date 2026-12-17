@@ -34,6 +34,7 @@
     type QuickActionQuestContext,
   } from "$lib/tacsim/spatial";
   import {
+    buildAttitudeSlewCommand,
     buildCombatBurnCommand,
     buildLaserModeToggleCommand,
     buildMountPrimaryCommand,
@@ -49,6 +50,7 @@
     formatMountStateLabel,
     orbitalTargetCommand,
     pickNextOrbitalTarget,
+    summarizeSpaceCombatReadiness,
   } from "$lib/tacsim/space-fire";
   import {
     classifyFlipBurnPhase,
@@ -1218,6 +1220,8 @@
   let torpedoSalvoCount = $state<1 | 2 | 4>(1);
   let spaceHailDraft = $state("");
   let selectedBridgeSeat = $state("command");
+  let spaceSlewYawDeg = $state(0);
+  let spaceSlewPitchDeg = $state(0);
 
   const orbitalHolotankSummary = $derived(
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
@@ -1225,6 +1229,20 @@
   const spaceStrikeBands = $derived(
     evaluateSpaceBandDiagram(app.tacsim.spaceFire.lock?.facet ?? null),
   );
+  const spaceCombatReadiness = $derived(
+    summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
+  );
+
+  function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
+    if (reset) {
+      spaceSlewYawDeg = 0;
+      spaceSlewPitchDeg = 0;
+    } else {
+      spaceSlewYawDeg = ((spaceSlewYawDeg + dYaw) % 360 + 360) % 360;
+      spaceSlewPitchDeg = Math.max(-90, Math.min(90, spaceSlewPitchDeg + dPitch));
+    }
+    onCmd(buildAttitudeSlewCommand(spaceSlewYawDeg, spaceSlewPitchDeg));
+  }
   const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
   let lastTriggeredSpacePulseSeq = 0;
 
@@ -1750,6 +1768,11 @@
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
                 {formatHeldLockSummary(app.tacsim.spaceFire)}
               </span>
+              {#if app.tacsim.spaceFire.mounts.length > 0}
+                <span class="readiness-pill" aria-label="space weapon readiness summary"
+                  >{spaceCombatReadiness.summary}</span
+                >
+              {/if}
               {#if app.tacsim.spaceFire.lock}
                 <div class="band-diagram" aria-label="five band strike diagram">
                   {#each spaceStrikeBands as b (b.key)}
@@ -1871,6 +1894,14 @@
                 <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(0))}>Level 0°</button>
                 <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(90))}>Roll +90°</button>
                 <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(180))}>Invert 180°</button>
+              </div>
+              <div class="bridge-group">
+                <span class="bridge-lbl">Spinal Slew</span>
+                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(-15, 0)}>Yaw -15°</button>
+                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(15, 0)}>Yaw +15°</button>
+                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, -10)}>Pitch -10°</button>
+                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, 10)}>Pitch +10°</button>
+                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, 0, true)}>Zero</button>
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Combat Burn</span>
@@ -2803,6 +2834,17 @@
     border-color: #e69b38;
     background: #2b1d0c;
     color: #ffd588;
+    font-weight: 600;
+  }
+
+  .readiness-pill {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    padding: 0.12rem 0.48rem;
+    border-radius: 6px;
+    border: 1px solid #245a46;
+    background: #0a2018;
+    color: #86efac;
     font-weight: 600;
   }
 

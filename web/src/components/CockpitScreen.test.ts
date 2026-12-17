@@ -874,6 +874,12 @@ describe("interactive cockpit controls", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Guard" }));
     expect(app.helm).toHaveBeenLastCalledWith("MIND POSTURE guard");
+
+    // Wave AD: Drive Hold / Off and visual armor & structure bars
+    await fireEvent.click(screen.getByRole("button", { name: "Drive Off" }));
+    expect(app.helm).toHaveBeenLastCalledWith("DRIVE OFF");
+    expect(document.querySelectorAll(".sec-bar-fill").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".facet-bar-fill").length).toBeGreaterThan(0);
   });
 });
 

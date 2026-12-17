@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAttitudeSlewCommand,
   buildCombatBurnCommand,
   buildLaserModeToggleCommand,
   buildMountPrimaryCommand,
@@ -9,6 +10,7 @@ import {
   evaluateSpaceBandDiagram,
   extractOrbitalHolotankSummary,
   parseSpaceCombatEvent,
+  summarizeSpaceCombatReadiness,
   type SpaceMountRow,
 } from "./space-fire";
 
@@ -132,5 +134,44 @@ describe("space-fire combat tactics", () => {
     expect(buildCombatBurnCommand(-120, 0, 140, 0)).toBe("+helm/burn -100,0,100 1");
     expect(buildSalvageTowCommand("derelict_4")).toBe("+helm/tow derelict_4");
     expect(buildSalvageTowCommand("derelict_4", true)).toBe("+helm/tow release");
+    expect(buildAttitudeSlewCommand(-15, -10)).toBe("+helm/heading 345,-10");
+    expect(buildAttitudeSlewCommand(375, 110)).toBe("+helm/heading 15,90");
+
+    const readiness = summarizeSpaceCombatReadiness([
+      {
+        id: "l1",
+        family: "laser",
+        state: "ready",
+        readyInMs: 0,
+        mode: "defense",
+        rounds: null,
+        roundsMax: null,
+        damage: null,
+        flightMs: null,
+      },
+      {
+        id: "t1",
+        family: "tubes",
+        state: "ready",
+        readyInMs: 0,
+        mode: null,
+        rounds: 6,
+        roundsMax: 8,
+        damage: null,
+        flightMs: null,
+      },
+      {
+        id: "r1",
+        family: "spinal",
+        state: "cycling",
+        readyInMs: 3000,
+        mode: null,
+        rounds: 12,
+        roundsMax: 20,
+        damage: null,
+        flightMs: null,
+      },
+    ]);
+    expect(readiness.summary).toBe("1/3 ready · 1 def · 6 torps · 12 slugs");
   });
 });
