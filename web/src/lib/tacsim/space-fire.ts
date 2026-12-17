@@ -51,6 +51,15 @@ export interface SpaceCockpitContactRow {
   ttiS: number | null;
 }
 
+export interface SpaceCanopyBody {
+  id: string;
+  label: string;
+  bearingDeg: number;
+  pitchDeg: number;
+  distanceKm: number;
+  radiusKm: number;
+}
+
 export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
@@ -71,6 +80,7 @@ export interface SpaceFireSnapshot {
   progradePitchDeg: number | null;
   callsign?: string | null;
   cockpitContacts?: SpaceCockpitContactRow[];
+  canopyBodies?: SpaceCanopyBody[];
 }
 
 export interface SpaceProgradeAlignment {
@@ -181,6 +191,7 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     progradePitchDeg: null,
     callsign: null,
     cockpitContacts: [],
+    canopyBodies: [],
   };
 }
 
@@ -350,6 +361,46 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     }
   }
 
+  const canopyBodies: SpaceCanopyBody[] = [];
+  if (Array.isArray(root["bodies"])) {
+    for (const item of root["bodies"]) {
+      const b = asObj(item);
+      if (!b) continue;
+      const id = typeof b["id"] === "string" ? b["id"].trim() : "";
+      const label =
+        typeof b["label"] === "string" && b["label"].trim().length > 0
+          ? b["label"].trim()
+          : typeof b["name"] === "string" && b["name"].trim().length > 0
+            ? b["name"].trim()
+            : id;
+      if (!label) continue;
+      const bearingDeg =
+        typeof b["bearing_deg"] === "number" && Number.isFinite(b["bearing_deg"])
+          ? ((Math.round(b["bearing_deg"]) % 360) + 360) % 360
+          : 0;
+      const pitchDeg =
+        typeof b["pitch_deg"] === "number" && Number.isFinite(b["pitch_deg"])
+          ? Math.max(-90, Math.min(90, Math.round(b["pitch_deg"])))
+          : 0;
+      const distanceKm =
+        typeof b["distance_km"] === "number" && Number.isFinite(b["distance_km"])
+          ? Math.max(0, Math.round(b["distance_km"]))
+          : 0;
+      const radiusKm =
+        typeof b["radius_km"] === "number" && Number.isFinite(b["radius_km"])
+          ? Math.max(0, Math.round(b["radius_km"]))
+          : 0;
+      canopyBodies.push({
+        id: id || label.toLowerCase(),
+        label,
+        bearingDeg,
+        pitchDeg,
+        distanceKm,
+        radiusKm,
+      });
+    }
+  }
+
   const fireObj = asObj(root["fire"]);
   if (!fireObj) {
     return {
@@ -372,6 +423,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       progradePitchDeg,
       callsign,
       cockpitContacts,
+      canopyBodies,
     };
   }
 
@@ -448,6 +500,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     progradePitchDeg,
     callsign,
     cockpitContacts,
+    canopyBodies,
   };
 }
 
@@ -2048,4 +2101,34 @@ export function resolveSpaceBridgeHotkey(
     return { commands: alpha.commands, isTactical: true };
   }
   return null;
+}
+
+/**
+ * Formats the nearest celestial landmark from `space.cockpit.bodies[]` (preferring planets
+ * and moons over distant Sol when both are present) as a concise bridge nav reference pill.
+ */
+export function formatNearestCanopyBodyBadge(
+  bodies: readonly SpaceCanopyBody[] | null | undefined,
+): string | null {
+  if (!bodies || bodies.length === 0) return null;
+  let best: SpaceCanopyBody | null = null;
+  const nonSun = bodies.filter((b) => b.id.toLowerCase() !== "sun" && b.label.toLowerCase() !== "sol");
+  const pool = nonSun.length > 0 ? nonSun : bodies;
+  for (const b of pool) {
+    if (best === null || (b.distanceKm > 0 && (best.distanceKm <= 0 || b.distanceKm < best.distanceKm))) {
+      best = b;
+    }
+  }
+  if (!best) return null;
+  const brg = String(best.bearingDeg).padStart(3, "0");
+  const pit = best.pitchDeg >= 0 ? `+${best.pitchDeg}` : `${best.pitchDeg}`;
+  const distPart =
+    best.distanceKm >= 1_000_000
+      ? ` · ${(best.distanceKm / 1_000_000).toFixed(1)}M km`
+      : best.distanceKm >= 1_000
+        ? ` · ${Math.round(best.distanceKm / 1_000)}k km`
+        : best.distanceKm > 0
+          ? ` · ${best.distanceKm} km`
+          : "";
+  return `Ref: ${best.label} ${brg}° ${pit}°${distPart}`;
 }

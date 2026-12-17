@@ -671,5 +671,106 @@ namespace TacSim.Arena
                 ButtonLabel = wouldOverheat ? $"SAFE x{safeCmds.Count}" : $"VOLLEY x{safeCmds.Count}"
             };
         }
+
+        public struct OwnArmorAdvisoryResult
+        {
+            public bool Valid;
+            public int OverallPct;
+            public string WeakestFacet;
+            public int WeakestPct;
+            public bool Critical;
+            public int AngleOffsetDeg;
+            public string AngleLabel;
+            public string SummaryRich;
+        }
+
+        public static OwnArmorAdvisoryResult EvaluateOwnArmorAdvisory(IReadOnlyList<ArenaSectionState> sections)
+        {
+            var res = new OwnArmorAdvisoryResult { WeakestFacet = string.Empty, AngleLabel = string.Empty, SummaryRich = string.Empty };
+            if (sections == null || sections.Count == 0) return res;
+
+            var curByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
+            var maxByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
+            int allCur = 0;
+            int allMax = 0;
+            bool internalDmg = false;
+
+            for (int i = 0; i < sections.Count; i++)
+            {
+                var sec = sections[i];
+                if (sec == null) continue;
+                if (sec.InternalsMax > 0 && sec.Internals < sec.InternalsMax)
+                    internalDmg = true;
+                if (sec.Facets == null) continue;
+                for (int f = 0; f < sec.Facets.Count; f++)
+                {
+                    var fac = sec.Facets[f];
+                    if (fac == null || fac.ArmorMax <= 0) continue;
+                    string key = (fac.Id ?? "front").Trim().ToLowerInvariant();
+                    curByFacet.TryGetValue(key, out int pc);
+                    maxByFacet.TryGetValue(key, out int pm);
+                    int clamped = Math.Max(0, fac.Armor);
+                    curByFacet[key] = pc + clamped;
+                    maxByFacet[key] = pm + fac.ArmorMax;
+                    allCur += clamped;
+                    allMax += fac.ArmorMax;
+                }
+            }
+            if (allMax <= 0) return res;
+
+            int overallPct = Math.Max(0, Math.Min(100, (int)Math.Round((allCur * 100.0) / allMax)));
+            string weakestFacet = "front";
+            int weakestPct = 101;
+            var pctByFacet = new Dictionary<string, int>(6, StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in maxByFacet)
+            {
+                curByFacet.TryGetValue(kv.Key, out int c);
+                int pct = Math.Max(0, Math.Min(100, (int)Math.Round((c * 100.0) / kv.Value)));
+                pctByFacet[kv.Key] = pct;
+                if (pct < weakestPct)
+                {
+                    weakestPct = pct;
+                    weakestFacet = kv.Key;
+                }
+            }
+
+            int frontPct = pctByFacet.TryGetValue("front", out int fp) ? fp : 100;
+            int leftPct = pctByFacet.TryGetValue("left", out int lp) ? lp : 0;
+            int rightPct = pctByFacet.TryGetValue("right", out int rp) ? rp : 0;
+            int angleOffset = 0;
+            string angleLbl = string.Empty;
+            if (frontPct <= 30 && (leftPct >= 50 || rightPct >= 50))
+            {
+                if (leftPct >= rightPct)
+                {
+                    angleOffset = 60;
+                    angleLbl = "ANGLE L";
+                }
+                else
+                {
+                    angleOffset = -60;
+                    angleLbl = "ANGLE R";
+                }
+            }
+
+            bool crit = weakestPct <= 30 || internalDmg;
+            string weakUp = weakestFacet.ToUpperInvariant();
+            string angleTag = angleOffset != 0 ? $" · {angleLbl}" : string.Empty;
+            string rich = weakestPct < 80
+                ? $"<color={(crit ? "#FF6655" : "#FFCC55")}><b>WEAK {weakUp} {weakestPct}%{angleTag}</b></color>"
+                : string.Empty;
+
+            return new OwnArmorAdvisoryResult
+            {
+                Valid = true,
+                OverallPct = overallPct,
+                WeakestFacet = weakestFacet,
+                WeakestPct = weakestPct,
+                Critical = crit,
+                AngleOffsetDeg = angleOffset,
+                AngleLabel = angleLbl,
+                SummaryRich = rich
+            };
+        }
     }
 }

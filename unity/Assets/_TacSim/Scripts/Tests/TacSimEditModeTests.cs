@@ -28425,6 +28425,39 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "+helm/heading 45,15", "+tac/lock raider_near" }, emittedSpaceCmds);
                 StringAssert.Contains("RECLAIMED AFTER 42s AWAY", arena.State.LastCatchupSummary);
 
+                // Wave BI: Space canopy celestial landmark reference & Ground armor-angling advisory
+                arena.ExitArena();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""lock_id"": ""raider_near"", ""mounts"": [] },
+                    ""bodies"": [
+                        { ""id"": ""sun"", ""label"": ""SOL"", ""bearing_deg"": 180, ""pitch_deg"": 2, ""distance_km"": 150000000 },
+                        { ""id"": ""ceres"", ""label"": ""CERES"", ""bearing_deg"": 45, ""pitch_deg"": -4, ""distance_km"": 18400 }
+                    ]
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(2, space.CanopyBodies.Count);
+                StringAssert.Contains("REF CERES 045° -4° · 18k km", hud.Overlays.SpaceVitalsSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 200,
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""scarred"", ""internals"": 60, ""internals_max"": 60,
+                          ""facets"": [
+                            { ""id"": ""front"", ""armor"": 40, ""armor_max"": 400 },
+                            { ""id"": ""left"", ""armor"": 270, ""armor_max"": 300 },
+                            { ""id"": ""right"", ""armor"": 120, ""armor_max"": 300 }
+                          ] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 200, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("WEAK FRONT 10%", hud.Overlays.ArenaOwnArmorSnapshot);
+                Assert.IsTrue(hud.Overlays.ClickAngleArmorForTests());
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

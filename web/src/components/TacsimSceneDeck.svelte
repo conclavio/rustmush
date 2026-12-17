@@ -63,6 +63,7 @@
     formatMountAtLockEffect,
     formatMountMeta,
     formatMountStateLabel,
+    formatNearestCanopyBodyBadge,
     formatSpaceAttitudeBadge,
     getActivePicketAlert,
     orbitalTargetCommand,
@@ -1278,6 +1279,9 @@
   const spaceProgradeAlignment = $derived(classifyProgradeAlignment(app.tacsim.spaceFire));
   const spaceProgradeSlewCmd = $derived(buildProgradeSlewCommand(app.tacsim.spaceFire, false));
   const spaceRetrogradeSlewCmd = $derived(buildProgradeSlewCommand(app.tacsim.spaceFire, true));
+  const spaceCanopyLandmarkBadge = $derived(
+    formatNearestCanopyBodyBadge(app.tacsim.spaceFire.canopyBodies),
+  );
   const lockedOrbitalClosingBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -1981,6 +1985,11 @@
                 {#if orbitalHolotankSummary.bubbleTitle}
                   <span class="sv-pill" aria-label="space bubble sector title"
                     >{orbitalHolotankSummary.bubbleTitle}</span
+                  >
+                {/if}
+                {#if spaceCanopyLandmarkBadge}
+                  <span class="sv-pill" aria-label="nearest celestial reference"
+                    >{spaceCanopyLandmarkBadge}</span
                   >
                 {/if}
                 {#if spaceProgradeAlignment}
