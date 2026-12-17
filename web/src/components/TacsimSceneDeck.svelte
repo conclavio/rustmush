@@ -54,6 +54,7 @@
     formatMountAtLockEffect,
     formatMountMeta,
     formatMountStateLabel,
+    formatSpaceAttitudeBadge,
     getActivePicketAlert,
     orbitalTargetCommand,
     pickNearestHostileOrbitalContact,
@@ -1250,14 +1251,17 @@
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
+  const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
 
   function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
     if (reset) {
       spaceSlewYawDeg = 0;
       spaceSlewPitchDeg = 0;
     } else {
-      spaceSlewYawDeg = ((spaceSlewYawDeg + dYaw) % 360 + 360) % 360;
-      spaceSlewPitchDeg = Math.max(-90, Math.min(90, spaceSlewPitchDeg + dPitch));
+      const baseYaw = app.tacsim.spaceFire.yawDeg ?? spaceSlewYawDeg;
+      const basePitch = app.tacsim.spaceFire.pitchDeg ?? spaceSlewPitchDeg;
+      spaceSlewYawDeg = ((baseYaw + dYaw) % 360 + 360) % 360;
+      spaceSlewPitchDeg = Math.max(-90, Math.min(90, basePitch + dPitch));
     }
     onCmd(buildAttitudeSlewCommand(spaceSlewYawDeg, spaceSlewPitchDeg));
   }
@@ -1835,7 +1839,7 @@
               </div>
             {/if}
 
-            {#if spaceVitals || orbitalHolotankSummary.pdcRangeKm !== null}
+            {#if spaceVitals || orbitalHolotankSummary.pdcRangeKm !== null || spaceAttitudeBadge !== null}
               <div class="space-vitals-bar" aria-label="ship combat vitals">
                 {#if spaceVitals && spaceVitals.hullPct !== null}
                   <div class="sv-gauge" data-tone={spaceVitals.hullTone}>
@@ -1873,6 +1877,9 @@
                 {/if}
                 {#if orbitalHolotankSummary.pdcRangeKm !== null}
                   <span class="sv-pill">PDC Ring {orbitalHolotankSummary.pdcRangeKm} km</span>
+                {/if}
+                {#if spaceAttitudeBadge}
+                  <span class="sv-pill" aria-label="ship flight attitude and speed">{spaceAttitudeBadge}</span>
                 {/if}
               </div>
             {/if}

@@ -158,6 +158,7 @@
   const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
   const groundAlerts = $derived(evaluateGroundCombatAlerts(frame));
   let dismissedDebriefMatch = $state<number | null>(null);
+  let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
   const matchHits = $derived(app.cockpit.matchHits ?? 0);
   const matchMisses = $derived(app.cockpit.matchMisses ?? 0);
@@ -1086,7 +1087,26 @@
           {matchKills}K · {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}
         </span>
       {/if}
+      <button
+        type="button"
+        class="inline-btn"
+        class:active={controlsHelpOpen}
+        aria-expanded={controlsHelpOpen}
+        onclick={() => (controlsHelpOpen = !controlsHelpOpen)}>Keys ?</button
+      >
     </div>
+
+    {#if controlsHelpOpen}
+      <div class="combat-keys-card" aria-label="ground combat keyboard controls">
+        <span><strong>W / S</strong> Throttle</span>
+        <span><strong>A / D</strong> Steer</span>
+        <span><strong>Space</strong> Fire Main</span>
+        <span><strong>Tab / Shift+Tab</strong> Cycle Hostile Lock</span>
+        <span><strong>1–6</strong> Action Bar</span>
+        <span><strong>Click Map Contact</strong> Lock</span>
+        <span><strong>Double-Click Map</strong> Drive Waypoint</span>
+      </div>
+    {/if}
 
     {#if groundAlerts.length > 0}
       <div class="ground-alerts-bar" role="status" aria-label="critical cockpit alerts">
@@ -2421,5 +2441,23 @@
     border: 1px solid var(--border);
     color: #fde68a;
     font-weight: 600;
+  }
+
+  .combat-keys-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.85rem;
+    padding: 0.28rem 0.55rem;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+  }
+
+  .combat-keys-card strong {
+    color: var(--accent);
   }
 </style>

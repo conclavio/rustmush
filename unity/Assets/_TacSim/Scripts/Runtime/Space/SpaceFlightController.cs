@@ -111,6 +111,7 @@ namespace TacSim.Space
         public float ShipYawDeg { get; private set; }
         public float ShipPitchDeg { get; private set; }
         public float ShipRollDeg { get; private set; }
+        public float ShipSpeedMps { get; private set; }
         public float ThrottlePermille { get; private set; }
         public bool HasHullVitals { get; private set; }
         public int HullIntegrityPct { get; private set; } = 100;
@@ -1263,7 +1264,15 @@ namespace TacSim.Space
             ShipYawDeg = 0f;
             ShipPitchDeg = 0f;
             ShipRollDeg = 0f;
+            ShipSpeedMps = 0f;
             ThrottlePermille = 0f;
+            HasHullVitals = false;
+            HullIntegrityPct = 100;
+            HeatPermille = 0;
+            DeltaVMps = 0;
+            PdcModeLabel = string.Empty;
+            PdcRangeKm = 0.0;
+            MinTorpedoTtiSeconds = -1;
             EmconPosture = "standard";
             ActiveSiteId = string.Empty;
             SelectedRockId = string.Empty;
@@ -2188,6 +2197,8 @@ namespace TacSim.Space
             ShipYawDeg = cockpit.Float("yaw_deg", ShipYawDeg);
             ShipPitchDeg = cockpit.Float("pitch_deg", ShipPitchDeg);
             ShipRollDeg = cockpit.Float("roll_deg", ShipRollDeg);
+            if (cockpit.ContainsKey("speed_mps"))
+                ShipSpeedMps = Math.Max(0f, cockpit.Float("speed_mps", ShipSpeedMps));
 
             if (cockpit.ContainsKey("thrust_permille") || cockpit.ContainsKey("throttle_permille"))
             {

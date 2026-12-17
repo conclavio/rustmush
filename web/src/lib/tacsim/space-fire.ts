@@ -51,6 +51,10 @@ export interface SpaceFireSnapshot {
   heatPermille: number | null;
   deltaVMps: number | null;
   pdcMode: "AUTO" | "MAN" | null;
+  yawDeg: number | null;
+  pitchDeg: number | null;
+  rollDeg: number | null;
+  speedMps: number | null;
 }
 
 export interface SpaceShipVitals {
@@ -82,6 +86,10 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     heatPermille: null,
     deltaVMps: null,
     pdcMode: null,
+    yawDeg: null,
+    pitchDeg: null,
+    rollDeg: null,
+    speedMps: null,
   };
 }
 
@@ -153,6 +161,22 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["pdc_mode"] === "string" ? root["pdc_mode"].trim().toUpperCase() : "";
   const pdcMode: "AUTO" | "MAN" | null =
     rawPdc === "AUTO" ? "AUTO" : rawPdc === "MAN" || rawPdc === "MANUAL" ? "MAN" : null;
+  const yawDeg =
+    typeof root["yaw_deg"] === "number" && Number.isFinite(root["yaw_deg"])
+      ? ((Math.round(root["yaw_deg"]) % 360) + 360) % 360
+      : null;
+  const pitchDeg =
+    typeof root["pitch_deg"] === "number" && Number.isFinite(root["pitch_deg"])
+      ? Math.max(-90, Math.min(90, Math.round(root["pitch_deg"])))
+      : null;
+  const rollDeg =
+    typeof root["roll_deg"] === "number" && Number.isFinite(root["roll_deg"])
+      ? Math.max(-180, Math.min(180, Math.round(root["roll_deg"])))
+      : null;
+  const speedMps =
+    typeof root["speed_mps"] === "number" && Number.isFinite(root["speed_mps"])
+      ? Math.max(0, Math.round(root["speed_mps"]))
+      : null;
 
   let mining: SpaceMiningState | null = null;
   const miningObj = asObj(root["mining"]);
@@ -193,6 +217,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       heatPermille,
       deltaVMps,
       pdcMode,
+      yawDeg,
+      pitchDeg,
+      rollDeg,
+      speedMps,
     };
   }
 
@@ -261,7 +289,30 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     heatPermille,
     deltaVMps,
     pdcMode,
+    yawDeg,
+    pitchDeg,
+    rollDeg,
+    speedMps,
   };
+}
+
+export function formatSpaceAttitudeBadge(snap: SpaceFireSnapshot): string | null {
+  if (
+    snap.yawDeg === null &&
+    snap.pitchDeg === null &&
+    snap.rollDeg === null &&
+    snap.speedMps === null
+  ) {
+    return null;
+  }
+  const parts: string[] = [];
+  if (snap.yawDeg !== null) parts.push(`Hdg ${String(snap.yawDeg).padStart(3, "0")}°`);
+  if (snap.pitchDeg !== null) {
+    parts.push(`Pit ${snap.pitchDeg >= 0 ? `+${snap.pitchDeg}` : snap.pitchDeg}°`);
+  }
+  if (snap.rollDeg !== null) parts.push(`Rol ${snap.rollDeg}°`);
+  if (snap.speedMps !== null) parts.push(`${snap.speedMps} m/s`);
+  return parts.join(" · ");
 }
 
 export function evaluateSpaceShipVitals(snap: SpaceFireSnapshot): SpaceShipVitals | null {
