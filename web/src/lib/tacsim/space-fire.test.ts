@@ -761,7 +761,12 @@ describe("space-fire combat tactics", () => {
           },
         }),
       ),
-    ).toEqual({ kind: "past_reach", label: "Past Reach · Close Range" });
+    ).toEqual({
+      kind: "past_reach",
+      label: "Past Reach · Close Range",
+      actionLabel: "Close Intercept",
+      actionCommand: "+helm/guidance intercept",
+    });
 
     // Wave BK: Space bubble tactical force tally
     expect(
@@ -960,5 +965,35 @@ describe("space-fire combat tactics", () => {
         bvSnap.mounts,
       ).offenseLasersIdleCount,
     ).toBe(0);
+
+    // Wave BY: Bingo Delta-V danger escalation (< 35 m/s) with Cut Thrust safeguard & thermal_hold action
+    const bingoAlerts = evaluateSpaceCombatAlerts(
+      decodeSpaceFireFeed({ hull_pct: 90, heat_permille: 200, delta_v_mps: 20 }),
+    );
+    expect(bingoAlerts).toEqual([
+      {
+        id: "low_dv",
+        severity: "danger",
+        label: "Bingo Delta-V",
+        detail: "20 m/s",
+        actionLabel: "Cut Thrust (0%)",
+        actionCommand: "+helm/thrust 0",
+      },
+    ]);
+    expect(
+      evaluateSpaceEngagementSolution(
+        decodeSpaceFireFeed({
+          fire: {
+            lock_id: "raider_1",
+            mounts: [{ id: "laser_port", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 }],
+          },
+        }),
+      ),
+    ).toEqual({
+      kind: "thermal_hold",
+      label: "Thermal Hold · Cool Mounts",
+      actionLabel: "Cut Thrust",
+      actionCommand: "+helm/thrust 0",
+    });
   });
 });

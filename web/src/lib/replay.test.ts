@@ -17,10 +17,12 @@ import { decodeArenaMap, markerLegend, type ArenaMap } from "./cockpit";
 import {
   collectReplayHighlightTimesMs,
   composeReplayWindow,
+  computeReplayScorecard,
   decodeObserver,
   decodeReplay,
   decodeReplayGrid,
   findAdjacentReplayHighlightMs,
+  formatReplayFocusUnitBadge,
   frameAt,
   isObserverCleared,
   LIVE_LABEL,
@@ -444,5 +446,14 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
     expect(findAdjacentReplayHighlightMs(doc, 41_000, 1)).toBeNull();
     expect(findAdjacentReplayHighlightMs(doc, 41_000, -1)).toBe(24_000);
     expect(findAdjacentReplayHighlightMs(doc, 18_000, -1)).toBeNull();
+
+    // Wave BY: Focused replay unit cumulative combat scorecard badge
+    const sc = computeReplayScorecard(doc, 30_000);
+    expect(formatReplayFocusUnitBadge(doc, sc, 0)).toBe("Focus: RA · 1/2 (50%) · 1K");
+    expect(formatReplayFocusUnitBadge(doc, sc, 1)).toBe("Focus: BA · 1/1 (100%) · 0K");
+    expect(formatReplayFocusUnitBadge(doc, computeReplayScorecard(doc, 0), 0)).toBe(
+      "Focus: RA · 0 shots",
+    );
+    expect(formatReplayFocusUnitBadge(doc, sc, 99)).toBeNull();
   });
 });

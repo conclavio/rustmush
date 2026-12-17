@@ -128,6 +128,7 @@ namespace TacSim.UI
         public string ClockText => _clockReadoutText != null ? _clockReadoutText.text : string.Empty;
         public string ReplayStatsSnapshot => _feedTitleText != null ? _feedTitleText.text : string.Empty;
         public string TopGunSummarySnapshot { get; private set; } = string.Empty;
+        public string FocusUnitSummarySnapshot { get; private set; } = string.Empty;
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -613,7 +614,7 @@ namespace TacSim.UI
             RefreshTimelineMarkers(doc, isLive);
             ComputeCumulativeUnitStats(doc, isLive, out int[] unitShots, out int[] unitHits, out int[] unitKills, out int topGunIdx);
             RefreshRosterRows(doc, frame, obs, isLive, unitShots, unitHits, unitKills);
-            RefreshEventFeed(doc, obs, isLive, unitHits, unitKills, topGunIdx);
+            RefreshEventFeed(doc, obs, isLive, unitShots, unitHits, unitKills, topGunIdx);
         }
 
         private void ComputeCumulativeUnitStats(
@@ -801,11 +802,13 @@ namespace TacSim.UI
             ArenaReplayDocument doc,
             ArenaObserverPicture obs,
             bool isLive,
+            int[] unitShots,
             int[] unitHits,
             int[] unitKills,
             int topGunIdx)
         {
             TopGunSummarySnapshot = string.Empty;
+            FocusUnitSummarySnapshot = string.Empty;
             if (_eventFeedText == null) return;
             if (isLive && obs != null)
             {
@@ -848,15 +851,30 @@ namespace TacSim.UI
                 string tgCs = MushProtocol.EscapeUnityRichText(doc.Roster[topGunIdx].Callsign);
                 TopGunSummarySnapshot = $"TOP GUN: {tgCs} ({unitHits[topGunIdx]}H/{unitKills[topGunIdx]}K)";
             }
+            int focusIdx = _arena.ReplayFocusUnitIndex;
+            if (focusIdx >= 0 && focusIdx < doc.Roster.Count && unitShots != null && unitHits != null && unitKills != null &&
+                focusIdx < unitShots.Length && focusIdx < unitHits.Length && focusIdx < unitKills.Length)
+            {
+                string fCs = MushProtocol.EscapeUnityRichText(doc.Roster[focusIdx].Callsign);
+                if (unitShots[focusIdx] > 0)
+                {
+                    int fAcc = Mathf.RoundToInt((unitHits[focusIdx] * 100f) / unitShots[focusIdx]);
+                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} ({unitHits[focusIdx]}/{unitShots[focusIdx]} {fAcc}% · {unitKills[focusIdx]}K)";
+                }
+                else
+                {
+                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} (0 SHOTS)";
+                }
+            }
             if (_feedTitleText != null)
             {
                 int acc = shotsUpToNow > 0 ? Mathf.RoundToInt((hitsUpToNow * 100f) / shotsUpToNow) : 0;
                 string tgPart = !string.IsNullOrEmpty(TopGunSummarySnapshot) ? $" · {TopGunSummarySnapshot}" : string.Empty;
-                _feedTitleText.text = $"{shotsUpToNow} SHOTS ({hitsUpToNow} HITS {acc}%) · {wrecksUpToNow} WRECK{(wrecksUpToNow == 1 ? "" : "S")}{tgPart}";
+                string focusPart = !string.IsNullOrEmpty(FocusUnitSummarySnapshot) ? $" · {FocusUnitSummarySnapshot}" : string.Empty;
+                _feedTitleText.text = $"{shotsUpToNow} SHOTS ({hitsUpToNow} HITS {acc}%) · {wrecksUpToNow} WRECK{(wrecksUpToNow == 1 ? "" : "S")}{tgPart}{focusPart}";
             }
 
             _feedScratch.Clear();
-            int focusIdx = _arena.ReplayFocusUnitIndex;
             for (int i = 0; i < doc.Destroyed.Count; i++)
             {
                 var w = doc.Destroyed[i];

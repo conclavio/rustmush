@@ -182,7 +182,16 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       });
     }
   }
-  if (snap.deltaVMps !== null && snap.deltaVMps < 100) {
+  if (snap.deltaVMps !== null && snap.deltaVMps < 35) {
+    alerts.push({
+      id: "low_dv",
+      severity: "danger",
+      label: "Bingo Delta-V",
+      detail: `${snap.deltaVMps} m/s`,
+      actionLabel: "Cut Thrust (0%)",
+      actionCommand: "+helm/thrust 0",
+    });
+  } else if (snap.deltaVMps !== null && snap.deltaVMps < 100) {
     alerts.push({
       id: "low_dv",
       severity: "warn",
@@ -2418,12 +2427,16 @@ export function evaluateSpaceEngagementSolution(
     return {
       kind: "thermal_hold",
       label: "Thermal Hold · Cool Mounts",
+      actionLabel: "Cut Thrust",
+      actionCommand: "+helm/thrust 0",
     };
   }
   if (hasPastReach) {
     return {
       kind: "past_reach",
       label: "Past Reach · Close Range",
+      actionLabel: "Close Intercept",
+      actionCommand: "+helm/guidance intercept",
     };
   }
   return { kind: "no_weapons", label: "No Mounts Ready" };

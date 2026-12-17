@@ -9500,6 +9500,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("1K", r1Row);
                 StringAssert.Contains("R1", hud.ReplayHud.TopGunSummarySnapshot);
                 StringAssert.Contains("TOP GUN", hud.ReplayHud.ReplayStatsSnapshot);
+                StringAssert.Contains("FOCUS: R1 (2/3 67% · 1K)", hud.ReplayHud.FocusUnitSummarySnapshot);
+                StringAssert.Contains("FOCUS: R1", hud.ReplayHud.ReplayStatsSnapshot);
 
                 // 2. [2] jumps camera directly to roster index 1 (B1); [R] rewinds replay to 0ms and resumes playing
                 Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha2));
@@ -28861,6 +28863,18 @@ namespace TacSim.Tests
                 TacSim.Arena.TacSimGroundCombatTactics.BuildGroundEvadeBreakCommands(45f, 72f, out string evadeHdg, out string evadeSpd);
                 Assert.AreEqual("HEADING 225 QUIET", evadeHdg);
                 Assert.AreEqual("SPEED 72 QUIET", evadeSpd);
+
+                // Wave BY: Bingo Delta-V danger escalation (< 35 m/s) & Past Reach Close Intercept flag
+                var bingoAlerts = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
+                    hasHullVitals: true, hullPct: 90, heatPermille: 200, deltaVMps: 20, mounts: null);
+                Assert.AreEqual(1, bingoAlerts.Count);
+                Assert.IsTrue(bingoAlerts[0].IsDanger);
+                Assert.IsTrue(bingoAlerts[0].OfferCutThrust);
+                Assert.AreEqual("BINGO DELTA-V", bingoAlerts[0].Label);
+                var pastReachSol = TacSim.Space.TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(
+                    new[] { new TacSim.Space.SpaceMountTelemetry { Id = "laser_1", Family = "laser", State = "past_reach", Mode = "offense" } },
+                    hasLock: true, lockId: "raider_bx");
+                Assert.IsTrue(pastReachSol.NeedsCloseIntercept);
 
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);

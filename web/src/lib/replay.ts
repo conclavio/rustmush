@@ -1050,3 +1050,22 @@ export function listReplayWreckRows(
     }))
     .reverse();
 }
+
+/**
+ * Formats a concise cumulative combat scorecard badge for the currently focused replay unit
+ * (e.g. `Focus: R1 · 2/3 (67%) · 1K`), or `null` when out of bounds.
+ */
+export function formatReplayFocusUnitBadge(
+  replay: Replay,
+  scorecard: ReplayScorecard,
+  focusIndex: number,
+): string | null {
+  const entry = replay.roster[focusIndex];
+  const stat = scorecard.unitStats[focusIndex];
+  if (!entry || !stat) return null;
+  if (stat.shots <= 0) {
+    return `Focus: ${entry.callsign} · 0 shots`;
+  }
+  const acc = Math.round((stat.hits / stat.shots) * 100);
+  return `Focus: ${entry.callsign} · ${stat.hits}/${stat.shots} (${acc}%) · ${stat.kills}K`;
+}
