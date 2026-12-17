@@ -14,7 +14,8 @@ namespace TacSim.UI
         RpScene = 0,
         SignalContacts = 1,
         FactionsClocks = 2,
-        TerritoryChronicle = 3
+        TerritoryChronicle = 3,
+        RecordTickets = 4
     }
 
     public sealed class SignalContactLedgerRow
@@ -62,13 +63,23 @@ namespace TacSim.UI
         public event Action OnRefreshContactsRequested;
         public event Action<string> OnLocalPlayerTurnStarted; // scene title
 
-        private const int TabCount = 4;
+        private const int TabCount = 5;
         private const int MaxVisibleContactRows = 8;
         private const int MaxVisibleFactionRows = 8;
         private const int MaxVisibleClockRows = 6;
         private const int MaxClockPips = 12;
         private const int MaxVisibleTerritoryRows = 7;
         private const int MaxVisibleOpWorkButtons = 2;
+        private const int MaxVisibleTicketRows = 4;
+
+        private sealed class PooledTicketRow
+        {
+            public GameObject Root;
+            public Image Background;
+            public Button Button;
+            public Text Label;
+            public string TicketId;
+        }
 
         private sealed class PooledContactRow
         {
@@ -171,6 +182,22 @@ namespace TacSim.UI
         private Text _chronicleBodyText;
         private Button _chronicleNewerBtn;
 
+        // Tab 4: Wave R Legal Record, Class III End-User Registry & Support Tickets
+        private readonly TacSimComplianceAndTicketsState _compliance = new TacSimComplianceAndTicketsState();
+        private Text _recordSummaryText;
+        private Button _payFirstFineBtn;
+        private Text _payFirstFineBtnLabel;
+        private string _firstUnpaidFineId = string.Empty;
+        private Text _endUserSummaryText;
+        private Button _endUserActionBtn;
+        private Text _endUserActionBtnLabel;
+        private InputField _reqTitleInput;
+        private InputField _reqBodyInput;
+        private Text _ticketsEmptyText;
+        private readonly List<PooledTicketRow> _ticketRowPool = new List<PooledTicketRow>(MaxVisibleTicketRows);
+        private Text _ticketDetailText;
+        private InputField _ticketReplyInput;
+
         private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private float _nextArenaIntelRefreshAt;
@@ -183,11 +210,47 @@ namespace TacSim.UI
         private bool _bannerHiddenByStageOrPreset;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
+        public bool IsAnyInputFocused =>
+            IsOpen && (
+                (_reqTitleInput != null && _reqTitleInput.isFocused) ||
+                (_reqBodyInput != null && _reqBodyInput.isFocused) ||
+                (_ticketReplyInput != null && _ticketReplyInput.isFocused));
         public bool IsSceneBannerVisible => _sceneBannerRoot != null && _sceneBannerRoot.activeSelf;
         public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
         public ActiveRpSceneState ActiveScene => _scene;
         public WorldAffairsSnapshot WorldAffairs => _worldAffairs.Snapshot;
+        public ComplianceAndTicketsSnapshot ComplianceState => _compliance.Snapshot;
+        public string RecordSummarySnapshot => _recordSummaryText != null ? _recordSummaryText.text : string.Empty;
+        public string EndUserSummarySnapshot => _endUserSummaryText != null ? _endUserSummaryText.text : string.Empty;
+        public string TicketDetailSnapshot => _ticketDetailText != null ? _ticketDetailText.text : string.Empty;
+        public int VisibleTicketRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _ticketRowPool.Count; i++)
+                    if (_ticketRowPool[i].Root != null && _ticketRowPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public bool ClickTicketRowForTests(int index)
+        {
+            if (index < 0 || index >= _ticketRowPool.Count || _ticketRowPool[index].Root == null || !_ticketRowPool[index].Root.activeSelf)
+                return false;
+            string cmd = TacSimComplianceAndTicketsState.BuildTicketReadCommand(_ticketRowPool[index].TicketId);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool ClickPayFirstFineForTests()
+        {
+            string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public void ClickEndUserActionForTests() => HandleEndUserActionClicked();
         public int SignalContactCount => IsArenaSignalModeActive ? (_arena.State != null ? _arena.State.Contacts.Count : 0) : _contacts.Count;
         public string ContactsHeaderSnapshot => _contactsHeaderText != null ? _contactsHeaderText.text : string.Empty;
         public string ContactDetailSnapshot => _contactDetailText != null ? _contactDetailText.text : string.Empty;
@@ -337,6 +400,7 @@ namespace TacSim.UI
             _clockRowPool.Clear();
             _territoryRowPool.Clear();
             _opWorkPool.Clear();
+            _ticketRowPool.Clear();
             if (gameplayHudRoot == null) return;
 
             // 1. Live Floating RP Scene Banner (top-center beneath TopStrip; hidden when no scene active or during Arena/Cinematic)
@@ -389,12 +453,14 @@ namespace TacSim.UI
             var t1 = CreateButton(tabStrip.transform, "SIGNAL CONTACTS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.SignalContacts));
             var t2 = CreateButton(tabStrip.transform, "FACTIONS & CLOCKS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.FactionsClocks));
             var t3 = CreateButton(tabStrip.transform, "TERRITORY & CHRONICLE", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.TerritoryChronicle));
+            var t4 = CreateButton(tabStrip.transform, "RECORD & TICKETS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.RecordTickets));
             _tabImages[0] = t0.GetComponent<Image>();
             _tabImages[1] = t1.GetComponent<Image>();
             _tabImages[2] = t2.GetComponent<Image>();
             _tabImages[3] = t3.GetComponent<Image>();
+            _tabImages[4] = t4.GetComponent<Image>();
 
-            string[] bodyNames = { "RpSceneTabBody", "SignalContactsTabBody", "FactionsClocksTabBody", "TerritoryChronicleTabBody" };
+            string[] bodyNames = { "RpSceneTabBody", "SignalContactsTabBody", "FactionsClocksTabBody", "TerritoryChronicleTabBody", "RecordTicketsTabBody" };
             for (int i = 0; i < TabCount; i++)
             {
                 _tabBodies[i] = CreatePanel(_modalRoot.transform, bodyNames[i], new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 14f), new Vector2(-18f, -86f), Color.clear);
@@ -404,6 +470,7 @@ namespace TacSim.UI
             BuildSignalContactsTab(_tabBodies[1].transform);
             BuildFactionsClocksTab(_tabBodies[2].transform);
             BuildTerritoryChronicleTab(_tabBodies[3].transform);
+            BuildRecordTicketsTab(_tabBodies[4].transform);
 
             SelectTab(SceneIntelTab.RpScene);
             _modalRoot.SetActive(false);
@@ -750,6 +817,141 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+chronicle");
         }
 
+        private void BuildRecordTicketsTab(Transform body)
+        {
+            // Top-left: Legal Record & Registry Impounds (+record)
+            var recPane = CreatePanel(body, "RecordPane", new Vector2(0f, 0.54f), new Vector2(0.51f, 1f), new Vector2(0f, 4f), new Vector2(-4f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var recTitle = CreateText(recPane.transform, "LEGAL RECORD & REGISTRY IMPOUNDS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.98f, 0.76f, 0.42f));
+            SetRect(recTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.74f, 1f), new Vector2(10f, -24f), new Vector2(-4f, -4f));
+            var recRefBtn = CreateButton(recPane.transform, "REFRESH", new Color(0.14f, 0.40f, 0.48f), RequestComplianceAndTicketsRefresh);
+            SetRect(recRefBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _recordSummaryText = CreateText(recPane.transform, "Click REFRESH to inspect proven offenses, restrictions, and impounds.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _recordSummaryText.supportRichText = true;
+            _recordSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_recordSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 38f), new Vector2(-10f, -28f));
+
+            _payFirstFineBtn = CreateButton(recPane.transform, "PAY UNPAID FINE", new Color(0.16f, 0.48f, 0.36f), () =>
+            {
+                string cmd = TacSimComplianceAndTicketsState.BuildPayFineCommand(_firstUnpaidFineId);
+                if (!string.IsNullOrEmpty(cmd))
+                {
+                    OnCommandRequested?.Invoke(cmd);
+                    RequestComplianceAndTicketsRefresh();
+                }
+            });
+            _payFirstFineBtnLabel = _payFirstFineBtn.GetComponentInChildren<Text>();
+            SetRect(_payFirstFineBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 6f), new Vector2(-10f, 34f));
+            _payFirstFineBtn.gameObject.SetActive(false);
+
+            // Top-right: Class III End-User Registry (+enduser) + File New Request (+request)
+            var euPane = CreatePanel(body, "EndUserAndRequestPane", new Vector2(0.52f, 0.54f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var euTitle = CreateText(euPane.transform, "CLASS III END-USER REGISTRY", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.88f));
+            SetRect(euTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
+
+            _endUserSummaryText = CreateText(euPane.transform, "Checking Class III end-user standing...", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _endUserSummaryText.supportRichText = true;
+            _endUserSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_endUserSummaryText.rectTransform, new Vector2(0f, 0.54f), Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -26f));
+
+            _endUserActionBtn = CreateButton(euPane.transform, "CHECK ELIGIBILITY", new Color(0.14f, 0.44f, 0.42f), HandleEndUserActionClicked);
+            _endUserActionBtnLabel = _endUserActionBtn.GetComponentInChildren<Text>();
+            SetRect(_endUserActionBtn.GetComponent<RectTransform>(), new Vector2(0f, 0.40f), new Vector2(1f, 0.54f), new Vector2(10f, 2f), new Vector2(-10f, -2f));
+            _endUserActionBtn.gameObject.SetActive(false);
+
+            _reqTitleInput = CreateInputField(euPane.transform, "New request title...", new Vector2(0f, 0f), new Vector2(0.38f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
+            _reqBodyInput = CreateInputField(euPane.transform, "Describe support request...", new Vector2(0.39f, 0f), new Vector2(0.78f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            var submitReqBtn = CreateButton(euPane.transform, "FILE REQ", new Color(0.14f, 0.46f, 0.38f), SubmitNewSupportRequest);
+            SetRect(submitReqBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+
+            // Bottom-left: Open Support Tickets (+jobs)
+            var tListPane = CreatePanel(body, "TicketsListPane", new Vector2(0f, 0f), new Vector2(0.49f, 0.52f), new Vector2(0f, 4f), new Vector2(-4f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var tlTitle = CreateText(tListPane.transform, "SUPPORT TICKETS & REQUESTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
+            SetRect(tlTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-8f, -4f));
+
+            var tlBody = CreatePanel(tListPane.transform, "TicketsListBody", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -26f), Color.clear);
+            var tvlg = tlBody.AddComponent<VerticalLayoutGroup>();
+            tvlg.spacing = 4f; tvlg.childControlWidth = true; tvlg.childControlHeight = false; tvlg.childForceExpandWidth = true; tvlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxVisibleTicketRows; i++)
+            {
+                var row = new PooledTicketRow();
+                var btn = CreateButton(tlBody.transform, string.Empty, new Color(0.07f, 0.14f, 0.22f, 0.94f), () =>
+                {
+                    string cmd = TacSimComplianceAndTicketsState.BuildTicketReadCommand(row.TicketId);
+                    if (!string.IsNullOrEmpty(cmd)) OnCommandRequested?.Invoke(cmd);
+                });
+                btn.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 32f);
+                var lbl = btn.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.fontSize = 10;
+                    lbl.alignment = TextAnchor.MiddleLeft;
+                    lbl.supportRichText = true;
+                    SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-8f, 0f));
+                }
+                row.Root = btn.gameObject;
+                row.Button = btn;
+                row.Background = btn.GetComponent<Image>();
+                row.Label = lbl;
+                row.Root.SetActive(false);
+                _ticketRowPool.Add(row);
+            }
+            _ticketsEmptyText = CreateText(tlBody.transform, "No open support tickets.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _ticketsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            // Bottom-right: Selected Ticket Thread & Reply (+job / +job/comment)
+            var tDetailPane = CreatePanel(body, "TicketDetailPane", new Vector2(0.51f, 0f), new Vector2(1f, 0.52f), new Vector2(4f, 4f), new Vector2(0f, -4f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            _ticketDetailText = CreateText(tDetailPane.transform, "Select a support ticket on the left to inspect its comment trail.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _ticketDetailText.supportRichText = true;
+            _ticketDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_ticketDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 40f), new Vector2(-10f, -8f));
+
+            _ticketReplyInput = CreateInputField(tDetailPane.transform, "Reply to selected ticket...", new Vector2(0f, 0f), new Vector2(0.78f, 0f), new Vector2(8f, 6f), new Vector2(-4f, 34f));
+            var replyBtn = CreateButton(tDetailPane.transform, "REPLY", new Color(0.14f, 0.46f, 0.42f), SubmitTicketReply);
+            SetRect(replyBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+        }
+
+        private void RequestComplianceAndTicketsRefresh()
+        {
+            _compliance.PrepareFreshRecordQuery();
+            OnCommandRequested?.Invoke("+record");
+            OnCommandRequested?.Invoke("+enduser");
+            OnCommandRequested?.Invoke("+jobs");
+        }
+
+        private void HandleEndUserActionClicked()
+        {
+            var snap = _compliance.Snapshot;
+            if (snap.EndUserStatus != EndUserRegistryStatus.Unlisted) return;
+            bool confirm = snap.EndUserPreviewArmed;
+            OnCommandRequested?.Invoke(TacSimComplianceAndTicketsState.BuildEndUserApplyCommand(confirm));
+            if (confirm)
+                OnCommandRequested?.Invoke("+enduser");
+        }
+
+        private void SubmitNewSupportRequest()
+        {
+            if (_reqTitleInput == null || _reqBodyInput == null) return;
+            string cmd = TacSimComplianceAndTicketsState.BuildNewRequestCommand(_reqTitleInput.text, _reqBodyInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _reqTitleInput.text = string.Empty;
+            _reqBodyInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke("+jobs");
+        }
+
+        private void SubmitTicketReply()
+        {
+            if (_ticketReplyInput == null || _compliance.Snapshot.SelectedTicket == null) return;
+            string tid = _compliance.Snapshot.SelectedTicket.Id;
+            string cmd = TacSimComplianceAndTicketsState.BuildTicketCommentCommand(tid, _ticketReplyInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _ticketReplyInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke($"+job #{tid}");
+        }
+
         public void InspectFactionByName(string factionName)
         {
             string safe = TacSimWorldAffairsState.SanitizeFactionName(factionName);
@@ -829,8 +1031,10 @@ namespace TacSim.UI
                 else if (tab == SceneIntelTab.SignalContacts && !IsArenaSignalModeActive) OnRefreshContactsRequested?.Invoke();
                 else if (tab == SceneIntelTab.FactionsClocks) RequestFactionsAndClocksRefresh();
                 else if (tab == SceneIntelTab.TerritoryChronicle) RequestTerritoryAndChronicleRefresh();
+                else if (tab == SceneIntelTab.RecordTickets) RequestComplianceAndTicketsRefresh();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
+                RefreshComplianceUi();
             }
         }
 
@@ -851,9 +1055,12 @@ namespace TacSim.UI
                     RequestFactionsAndClocksRefresh();
                 else if (ActiveTab == SceneIntelTab.TerritoryChronicle)
                     RequestTerritoryAndChronicleRefresh();
+                else if (ActiveTab == SceneIntelTab.RecordTickets)
+                    RequestComplianceAndTicketsRefresh();
                 RefreshSceneUi();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
+                RefreshComplianceUi();
             }
         }
 
@@ -875,12 +1082,15 @@ namespace TacSim.UI
             _capturingContactInspect = false;
             _lastTurnAlertKey = -1;
             _activeHullId = string.Empty;
+            _firstUnpaidFineId = string.Empty;
             _worldAffairs.Reset();
+            _compliance.Reset();
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_sceneBannerRoot != null) _sceneBannerRoot.SetActive(false);
             RefreshSceneUi();
             RefreshContactsUi();
             RefreshWorldAffairsUi();
+            RefreshComplianceUi();
         }
 
         /// <summary>
@@ -1018,6 +1228,8 @@ namespace TacSim.UI
 
             if (_worldAffairs.IngestOutput(plainLine))
                 RefreshWorldAffairsUi();
+            if (_compliance.IngestOutput(plainLine))
+                RefreshComplianceUi();
 
             if (!_capturingContactInspect) return;
             if (Application.isPlaying && Time.unscaledTime > _contactInspectExpiresAt)
@@ -1304,6 +1516,119 @@ namespace TacSim.UI
                             sb.AppendLine($"• {MushProtocol.EscapeUnityRichText(ev.Summary)}{ent}");
                     }
                     _chronicleBodyText.text = sb.ToString().TrimEnd();
+                }
+            }
+        }
+
+        private void RefreshComplianceUi()
+        {
+            var snap = _compliance.Snapshot;
+            _firstUnpaidFineId = string.Empty;
+
+            if (_recordSummaryText != null)
+            {
+                if (!snap.HasRecordData)
+                {
+                    _recordSummaryText.text = "Click REFRESH to inspect proven offenses, restrictions, and impounds.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(384);
+                    for (int i = 0; i < snap.ImpoundedHulls.Count; i++)
+                        sb.AppendLine($"<color=#FF6674><b>[IMPOUNDED CORE]</b></color> {MushProtocol.EscapeUnityRichText(snap.ImpoundedHulls[i])}");
+                    for (int i = 0; i < snap.Restrictions.Count; i++)
+                    {
+                        var r = snap.Restrictions[i];
+                        if (string.IsNullOrEmpty(_firstUnpaidFineId) && r.UnpaidFineIds.Count > 0)
+                            _firstUnpaidFineId = r.UnpaidFineIds[0];
+                        sb.AppendLine($"<color=#FFAA55><b>[RESTRICTED: {MushProtocol.EscapeUnityRichText(r.Polity)}]</b></color> {MushProtocol.EscapeUnityRichText(r.Detail)}");
+                    }
+                    for (int i = 0; i < Math.Min(snap.Offenses.Count, 3); i++)
+                    {
+                        var o = snap.Offenses[i];
+                        sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(o.Polity)}:</b> {MushProtocol.EscapeUnityRichText(o.Detail)}");
+                    }
+                    if (snap.Offenses.Count == 0 && snap.Restrictions.Count == 0 && snap.ImpoundedHulls.Count == 0)
+                        sb.AppendLine("<color=#66EEAA><b>CLEAN RECORD</b></color> — No proven offenses or restrictions in force.");
+                    _recordSummaryText.text = sb.ToString().TrimEnd();
+                }
+            }
+
+            if (_payFirstFineBtn != null)
+            {
+                bool hasFine = !string.IsNullOrEmpty(_firstUnpaidFineId);
+                _payFirstFineBtn.gameObject.SetActive(hasFine);
+                if (hasFine && _payFirstFineBtnLabel != null)
+                    _payFirstFineBtnLabel.text = $"PAY UNPAID FINE #{_firstUnpaidFineId}";
+            }
+
+            if (_endUserSummaryText != null)
+            {
+                string badge = snap.EndUserStatus == EndUserRegistryStatus.Registered
+                    ? $"<color=#66EEAA><b>[REGISTERED #{MushProtocol.EscapeUnityRichText(snap.EndUserAccountId)}]</b></color> "
+                    : (snap.EndUserStatus == EndUserRegistryStatus.Suspended
+                        ? "<color=#FF6674><b>[SUSPENDED]</b></color> "
+                        : (snap.EndUserStatus == EndUserRegistryStatus.Unlisted ? "<color=#FFCC66><b>[UNLISTED]</b></color> " : string.Empty));
+                string msg = string.IsNullOrEmpty(snap.EndUserMessage)
+                    ? "Required to build or take delivery of a Class III core."
+                    : MushProtocol.EscapeUnityRichText(snap.EndUserMessage);
+                _endUserSummaryText.text = badge + msg;
+            }
+            if (_endUserActionBtn != null)
+            {
+                bool showApply = snap.EndUserStatus == EndUserRegistryStatus.Unlisted;
+                _endUserActionBtn.gameObject.SetActive(showApply);
+                if (showApply && _endUserActionBtnLabel != null)
+                    _endUserActionBtnLabel.text = snap.EndUserPreviewArmed
+                        ? $"CONFIRM REGISTRATION ({snap.EndUserFeeText})"
+                        : "CHECK CLASS III ELIGIBILITY";
+            }
+
+            int shownTickets = Mathf.Min(snap.Tickets.Count, _ticketRowPool.Count);
+            for (int i = 0; i < shownTickets; i++)
+            {
+                var t = snap.Tickets[i];
+                var slot = _ticketRowPool[i];
+                bool sel = snap.SelectedTicket != null && string.Equals(snap.SelectedTicket.Id, t.Id, StringComparison.Ordinal);
+                slot.TicketId = t.Id;
+                slot.Label.text = $"<b>#{MushProtocol.EscapeUnityRichText(t.Id)}</b> [{MushProtocol.EscapeUnityRichText(t.Queue)}] <color=#66EECC>{MushProtocol.EscapeUnityRichText(t.Status)}</color> · {MushProtocol.EscapeUnityRichText(t.Title)}";
+                slot.Background.color = sel ? new Color(0.18f, 0.38f, 0.50f, 0.98f) : new Color(0.07f, 0.14f, 0.22f, 0.94f);
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownTickets; i < _ticketRowPool.Count; i++)
+                if (_ticketRowPool[i].Root.activeSelf) _ticketRowPool[i].Root.SetActive(false);
+            if (_ticketsEmptyText != null)
+            {
+                _ticketsEmptyText.text = !string.IsNullOrEmpty(snap.TicketsNotice) ? snap.TicketsNotice : "No open support tickets.";
+                _ticketsEmptyText.gameObject.SetActive(shownTickets == 0);
+            }
+
+            if (_ticketDetailText != null)
+            {
+                var sel = snap.SelectedTicket;
+                if (sel == null)
+                {
+                    _ticketDetailText.text = "Select a support ticket on the left to inspect its comment trail.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(384);
+                    sb.AppendLine($"<color=#66EECC><b>TICKET #{MushProtocol.EscapeUnityRichText(sel.Id)} [{MushProtocol.EscapeUnityRichText(sel.Queue)}]</b></color> — <b>{MushProtocol.EscapeUnityRichText(sel.Title)}</b>");
+                    sb.AppendLine($"Status: <b>{MushProtocol.EscapeUnityRichText(sel.Status)}</b> · Opener: {MushProtocol.EscapeUnityRichText(sel.Opener)} · Assignee: {MushProtocol.EscapeUnityRichText(sel.Assignee)}");
+                    if (sel.Comments.Count == 0)
+                    {
+                        sb.AppendLine("<i>No comments yet.</i>");
+                    }
+                    else
+                    {
+                        int start = Math.Max(0, sel.Comments.Count - 4);
+                        for (int i = start; i < sel.Comments.Count; i++)
+                        {
+                            var c = sel.Comments[i];
+                            sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(c.Author)}</b> ({MushProtocol.EscapeUnityRichText(c.Age)}): {MushProtocol.EscapeUnityRichText(c.Text)}");
+                        }
+                    }
+                    _ticketDetailText.text = sb.ToString().TrimEnd();
                 }
             }
         }
@@ -1658,6 +1983,20 @@ namespace TacSim.UI
             var txt = CreateText(go.transform, label, 11, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
             SetRect(txt.rectTransform, Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
             return btn;
+        }
+
+        private InputField CreateInputField(Transform parent, string placeholder, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+        {
+            var go = CreatePanel(parent, "IntelInput", aMin, aMax, oMin, oMax, new Color(0.08f, 0.14f, 0.22f, 0.96f));
+            TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.08f, 0.14f, 0.22f, 0.96f));
+            var input = go.AddComponent<InputField>();
+            var ph = CreateText(go.transform, placeholder, 10, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.52f, 0.66f, 0.78f));
+            SetRect(ph.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+            var val = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            SetRect(val.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+            input.placeholder = ph;
+            input.textComponent = val;
+            return input;
         }
 
         private static void SetRect(RectTransform rt, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)

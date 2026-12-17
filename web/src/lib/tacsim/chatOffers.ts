@@ -306,6 +306,11 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+relay/outbox",
   "+relay/purchases",
   "+relay/receipts",
+  "+record",
+  "+enduser",
+  "+enduser/show",
+  "+jobs",
+  "+job",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
