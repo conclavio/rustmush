@@ -2654,6 +2654,15 @@
                     {#if formatContactBurnBadge(ct.accelMps2)}
                       <span class="ct-burn">{formatContactBurnBadge(ct.accelMps2)}</span>
                     {/if}
+                    {#if isLocked && app.tacsim.spaceFire.lock?.facet}
+                      {@const f = app.tacsim.spaceFire.lock.facet}
+                      <span
+                        class="ct-facet"
+                        data-exposed={f === "rear" || f === "top" ? "true" : "false"}
+                        aria-label="locked contact exposed hull band"
+                        >[{f.charAt(0).toUpperCase() + f.slice(1)}]</span
+                      >
+                    {/if}
                   </button>
                 {/each}
               </div>
@@ -4138,6 +4147,16 @@
 
   .ct-alt[data-dir="below"] {
     color: #c4b5fd;
+  }
+
+  .ct-facet {
+    color: #93c5fd;
+    font-size: 0.64rem;
+    font-weight: 700;
+  }
+
+  .ct-facet[data-exposed="true"] {
+    color: #fde047;
   }
 
   .space-tally-pill {

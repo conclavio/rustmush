@@ -1206,8 +1206,19 @@ describe("groundCombatTactics", () => {
       weakFacetLabel: "Weak front 20%",
       heatLabel: "Heat 90/100",
       heatTone: "danger",
+      ewLabel: null,
+      ewTone: "ok",
       throttleLabel: "Flank 90%",
     });
+    // Wave DB: Gunner Visor EW/jamming telemetry (`Jammed 42%` / `ECM On`)
+    expect(
+      evaluateGroundVisorOwnVitals(
+        makeFrame({ receiver: { budget: 12, budget_max: 40, reach_percent: 42 } }),
+      )?.ewLabel,
+    ).toBe("Jammed 42%");
+    expect(
+      evaluateGroundVisorOwnVitals(makeFrame({ ecm: "on" }))?.ewLabel,
+    ).toBe("ECM On");
     // Wave CX: Healthy armor (> 50%) omits weakest facet warning
     const cxHealthy = evaluateGroundVisorOwnVitals(
       makeFrame({

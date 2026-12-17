@@ -677,6 +677,13 @@ namespace TacSim.UI
                     string altTag = TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(b.OffsetZKm);
                     if (!string.IsNullOrEmpty(altTag))
                         sub = $"{sub} · {altTag}";
+                    if (b.IsLocked && _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet) &&
+                        string.Equals(_space.ActiveLock.ShipId, b.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var band = TacSim.Space.TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
+                        if (!string.IsNullOrEmpty(band.ShortCode))
+                            sub = $"{sub} · [{band.ShortCode}]";
+                    }
                 }
 
                 ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
@@ -1726,6 +1733,7 @@ namespace TacSim.UI
 
             // Top-left magnification badge & top-right weapon readiness readout
             _opticsModeLabel = CreateText(_arenaOpticsReticleRoot.transform, "OPTICS 2.5x · GUNNER", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.45f, 0.96f, 1f));
+            _opticsModeLabel.supportRichText = true;
             SetRect(_opticsModeLabel.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(8f, -22f), new Vector2(0f, -4f));
 
             _opticsWeaponStatusLabel = CreateText(_arenaOpticsReticleRoot.transform, "RDY · MAIN GUN", 11, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.38f, 0.98f, 0.64f));
@@ -1761,6 +1769,15 @@ namespace TacSim.UI
                     _opticsModeLabel.text = cupolaView ? "OPTICS 2.5x · CUPOLA" : "OPTICS 2.5x · GUNNER";
                 else
                     _opticsModeLabel.text = "CUPOLA VISOR 1.0x";
+                if (st.HasReceiver && st.ReceiverReachPercent < 100)
+                {
+                    string jCol = st.ReceiverReachPercent < 50 ? "#FF6655" : "#FFCC55";
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={jCol}><b>JAM {st.ReceiverReachPercent}%</b></color>";
+                }
+                else if (st.HasEcm && !st.EmconSilent)
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
+                }
             }
 
             if (_opticsWeaponStatusLabel != null)
