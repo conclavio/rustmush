@@ -1033,12 +1033,12 @@
         if (!ev.repeat && !frame?.wreck) toggleFireRule();
         break;
       case "wilco":
-        if (!ev.repeat && frame?.detachment?.wilco_command) {
+        if (!ev.repeat && !frame?.wreck && frame?.detachment?.wilco_command) {
           app.helm(frame.detachment.wilco_command);
         }
         break;
       case "negative":
-        if (!ev.repeat && frame?.detachment?.negative_command) {
+        if (!ev.repeat && !frame?.wreck && frame?.detachment?.negative_command) {
           app.helm(frame.detachment.negative_command);
         }
         break;

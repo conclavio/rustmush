@@ -32293,5 +32293,75 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGA_TargetUnitFrameCombatGuardsAndDetachmentWreckGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGAUnitFrameDetachmentTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var cmds = new List<string>();
+                var arenaVerbs = new List<string>();
+                coord.OnCommandDispatched += cmds.Add;
+                coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
+
+                // 1. Space Target Unit Frame disables BEAM when lasers blocked and MATCH when dV == 0
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ga"",
+                        ""lock"": { ""id"": ""raider_ga"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"" } ]
+                    }
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.ShipHelmSeated);
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Space Target Frame BEAM must disable when lasers blocked");
+                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Space Target Frame SCAN must remain interactable");
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Space Target Frame MATCH must disable when dV == 0");
+                cmds.Clear();
+                coord.Hud.UnitFrames.TriggerTargetAction(0);
+                coord.Hud.UnitFrames.TriggerTargetAction(2);
+                Assert.AreEqual(0, cmds.Count, "Disabled Space Target Frame actions must not dispatch");
+
+                // 2. Arena Target Unit Frame disables FIRE and VOLLEY when all weapons are dry, keeping SCAN active
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 95, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 150, ""lock_percent"": 80,
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 10 } ],
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 150, ""bearing_deg"": 45 } ]
+                }"));
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction1Interactable, "Arena Target Frame FIRE must disable when all weapons dry");
+                Assert.IsTrue(coord.Hud.UnitFrames.TargetAction2Interactable, "Arena Target Frame SCAN must remain interactable when dry");
+                Assert.IsFalse(coord.Hud.UnitFrames.TargetAction3Interactable, "Arena Target Frame VOLLEY must disable when all weapons dry");
+
+                // 3. Detachment WILCO/NEGATIVE buttons and dispatchers block when hull is wrecked
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 95, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true,
+                    ""detachment"": {
+                        ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
+                        ""slots"": [ { ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:2 1 "" } ],
+                        ""all_order_prefill"": ""ORDER DT:7:1:2 ALL "",
+                        ""my_order"": { ""sequence"": ""4"", ""from"": ""R1"", ""objective"": ""HOLD B"", ""response"": null },
+                        ""wilco_command"": ""WILCO DT:7:1 4"",
+                        ""negative_command"": ""NEGATIVE DT:7:1 4""
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(coord.Hud.Overlays.IsDetachmentWilcoInteractable, "Detachment WILCO must disable when wrecked");
+                Assert.IsFalse(coord.Hud.Overlays.IsDetachmentNegativeInteractable, "Detachment NEGATIVE must disable when wrecked");
+                arenaVerbs.Clear();
+                coord.Hud.Overlays.DispatchDetachmentWilco();
+                coord.Hud.Overlays.DispatchDetachmentNegative();
+                Assert.AreEqual(0, arenaVerbs.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

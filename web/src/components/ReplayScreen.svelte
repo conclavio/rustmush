@@ -537,18 +537,21 @@
             type="button"
             class="view-btn"
             class:active={camera === "overview"}
+            aria-pressed={camera === "overview"}
             onclick={() => (camera = "overview")}>overview</button
           >
           <button
             type="button"
             class="view-btn"
             class:active={camera === "iso25d"}
+            aria-pressed={camera === "iso25d"}
             onclick={() => (camera = "iso25d")}>tactical</button
           >
           <button
             type="button"
             class="view-btn"
             class:active={camera === "first_person"}
+            aria-pressed={camera === "first_person"}
             onclick={() => (camera = "first_person")}>cockpit</button
           >
           {#if doc.roster.length > 1}
@@ -572,6 +575,7 @@
               type="button"
               class="ctrl-btn"
               class:active={hdMode}
+              aria-pressed={hdMode}
               title="Toggle 1280×720 HD / 640×480 standard resolution"
               onclick={toggleHd}>{hdMode ? "1280p" : "640p"}</button
             >
@@ -650,8 +654,12 @@
             disabled={app.replay.cursorMs <= 0}
             onclick={() => jumpDeltaMs(-10_000)}>-10s</button
           >
-          <button type="button" class="play" aria-label={app.replay.playing ? "pause" : "play"} onclick={togglePlay}
-            >{app.replay.playing ? "pause" : "play"}</button
+          <button
+            type="button"
+            class="play"
+            aria-pressed={app.replay.playing}
+            aria-label={app.replay.playing ? "pause" : "play"}
+            onclick={togglePlay}>{app.replay.playing ? "pause" : "play"}</button
           >
           <button
             type="button"
@@ -823,6 +831,7 @@
                 type="button"
                 class="ctrl-btn"
                 class:active={teamFilter === side}
+                aria-pressed={teamFilter === side}
                 aria-label={`Filter ${side} units`}
                 onclick={() => (teamFilter = side)}
                 >{side} ({unitTeamCounts[side]})</button
@@ -838,6 +847,7 @@
                 type="button"
                 class="unit"
                 class:focus={i === app.replay.focus}
+                aria-pressed={i === app.replay.focus}
                 onclick={() => (app.replay.focus = i)}>{row.callsign}</button
               >
               <span class="side" data-side={row.side}>{row.side}</span>
@@ -867,6 +877,7 @@
                   type="button"
                   class="ctrl-btn"
                   class:active={shotFilter === mode}
+                  aria-pressed={shotFilter === mode}
                   aria-label={`Filter ${mode} shots`}
                   onclick={() => (shotFilter = mode)}>{mode} ({shotFilterCounts[mode]})</button
                 >

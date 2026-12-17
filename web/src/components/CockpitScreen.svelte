@@ -1088,6 +1088,7 @@
             <button
               type="button"
               class="inline-btn ack-wilco"
+              disabled={frame.wreck}
               onclick={() => app.helm(pendingDetachmentOrder.wilcoCommand!)}>Ack Wilco</button
             >
           {/if}
@@ -1095,6 +1096,7 @@
             <button
               type="button"
               class="inline-btn ack-decline"
+              disabled={frame.wreck}
               onclick={() => app.helm(pendingDetachmentOrder.negativeCommand!)}>Decline Order</button
             >
           {/if}
