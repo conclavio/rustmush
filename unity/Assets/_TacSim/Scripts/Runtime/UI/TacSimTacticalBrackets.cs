@@ -875,17 +875,41 @@ namespace TacSim.UI
                     : (emconUp == "PASSIVE"
                         ? " · PASSIVE"
                         : ((emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty));
-                if (heatPct >= 95)
+                string torpCue = _space.IncomingTorpedoCount > 0
+                    ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
+                    : string.Empty;
+                string nearestFoeCue = string.Empty;
+                if (string.IsNullOrEmpty(torpCue) && _space.RadarBlips != null)
+                {
+                    double bestKm = double.PositiveInfinity;
+                    string bestLbl = string.Empty;
+                    for (int bi = 0; bi < _space.RadarBlips.Count; bi++)
+                    {
+                        var rb = _space.RadarBlips[bi];
+                        if (rb.IsRock || rb.IsTorpedo || rb.IsDerelict || !rb.IsHostile || string.IsNullOrEmpty(rb.Id)) continue;
+                        if (rb.RangeKm < bestKm)
+                        {
+                            bestKm = rb.RangeKm;
+                            bestLbl = !string.IsNullOrEmpty(rb.Label) ? rb.Label : rb.Id;
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(bestLbl))
+                    {
+                        string distTxt = bestKm >= 1.0 ? $"{bestKm:0.0}KM" : $"{bestKm * 1000.0:0}M";
+                        nearestFoeCue = $" · FOE {bestLbl.Trim().ToUpperInvariant()} {distTxt} [TAB]";
+                    }
+                }
+                if (heatPct >= 95 || _space.IncomingTorpedoCount > 0)
                 {
                     pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
                     txtCol = new Color(1.0f, 0.52f, 0.36f, 0.98f);
                 }
-                else if (heatPct >= 85 || lowDv)
+                else if (heatPct >= 85 || lowDv || !string.IsNullOrEmpty(nearestFoeCue))
                 {
                     pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                 }
-                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{heatTag}{dvTag}{emconTag}";
+                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{torpCue}{nearestFoeCue}{heatTag}{dvTag}{emconTag}";
             }
 
             _spaceReticleStatusText.text = status;
@@ -2242,6 +2266,13 @@ namespace TacSim.UI
                     string clockTag = locked != null
                         ? $" · {TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(locked.BearingDeg, st.HeadingDeg)}"
                         : string.Empty;
+                    if (locked != null && locked.IsWreck)
+                    {
+                        _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · [WRECK] · TAB NEXT{objOpticsTag}";
+                        _opticsRangefinderLabel.color = new Color(1.0f, 0.74f, 0.24f);
+                    }
+                    else
+                    {
                     string aspectTag = locked != null && !string.IsNullOrEmpty(locked.Aspect)
                         ? $" · {locked.Aspect.ToUpperInvariant()}"
                         : string.Empty;
@@ -2277,6 +2308,7 @@ namespace TacSim.UI
                     _opticsRangefinderLabel.color = obstructed || stalePlot || staleScan
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
+                    }
                 }
                 else
                 {

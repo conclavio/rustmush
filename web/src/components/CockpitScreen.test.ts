@@ -2960,5 +2960,49 @@ describe("interactive cockpit controls", () => {
     const picToggle = screen.getByRole("button", { name: /the picture$/i });
     expect(picToggle.getAttribute("aria-expanded")).toMatch(/^(true|false)$/);
   });
+
+  it("Wave FW: guards ground combat bottom action bar slots when wrecked, immobile, or dry ammo", async () => {
+    const { cockpit } = await seated();
+
+    // Immobile but alive: All Stop disables while Fire Main stays enabled
+    const immRaw = json("cockpit_frame.json");
+    immRaw["wreck"] = false;
+    immRaw["immobile"] = true;
+    cockpit.applyFrame(immRaw);
+    await tick();
+    const actionBar = screen.getByLabelText("ground combat action bar");
+    const slotsImm = [...actionBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const stopSlot = slotsImm.find((b) => b.textContent?.includes("All Stop"));
+    const fireSlot = slotsImm.find((b) => b.textContent?.includes("Fire Main"));
+    expect(stopSlot?.disabled).toBe(true);
+    expect(fireSlot?.disabled).toBe(false);
+
+    // Dry weapons: Fire Main & Fire All disable with Dry badge
+    const dryRaw = json("cockpit_frame.json");
+    dryRaw["wreck"] = false;
+    dryRaw["weapons"] = (dryRaw["weapons"] as Array<Record<string, unknown>>).map((w) => ({
+      ...w,
+      rounds: 0,
+      rounds_max: 6,
+    }));
+    cockpit.applyFrame(dryRaw);
+    await tick();
+    const slotsDry = [...actionBar.querySelectorAll("button")] as HTMLButtonElement[];
+    const dryMain = slotsDry.find((b) => b.textContent?.includes("Fire Main"));
+    const dryAll = slotsDry.find((b) => b.textContent?.includes("Fire All"));
+    expect(dryMain?.disabled).toBe(true);
+    expect(dryMain?.textContent).toContain("Dry");
+    expect(dryAll?.disabled).toBe(true);
+
+    // Wrecked: slots 1-7 disable, slot 8 Exit Pod stays enabled, focus shows Hull Wrecked
+    const wrkRaw = json("cockpit_frame.json");
+    wrkRaw["wreck"] = true;
+    cockpit.applyFrame(wrkRaw);
+    await tick();
+    expect(actionBar.textContent).toContain("Hull Wrecked · [8] Exit Pod");
+    const slotsWrk = [...actionBar.querySelectorAll("button")] as HTMLButtonElement[];
+    expect(slotsWrk.slice(0, 7).every((b) => b.disabled)).toBe(true);
+    expect(slotsWrk[7]?.disabled).toBe(false);
+  });
 });
 

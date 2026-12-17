@@ -978,7 +978,15 @@
         label: `Tactical ${showTacticalStrip ? "▾" : "▸"}`,
         title: "Toggle space tactical fire control strip",
         ariaExpanded: showTacticalStrip,
-        badge: totalMounts > 0 ? `${readyMounts}/${totalMounts}` : undefined,
+        tone: combinedTorpedoThreat.count > 0 ? "danger" : "default",
+        badge:
+          combinedTorpedoThreat.count > 0
+            ? combinedTorpedoThreat.minTtiS !== null
+              ? `T-${combinedTorpedoThreat.minTtiS}s`
+              : `${combinedTorpedoThreat.count} Torp`
+            : totalMounts > 0
+              ? `${readyMounts}/${totalMounts}`
+              : undefined,
         cooldownFrac: totalMounts > 0 ? (totalMounts - readyMounts) / totalMounts : 0,
         onTrigger: () => (tacticalExpanded = !tacticalExpanded),
       });
@@ -997,6 +1005,13 @@
           label: isUnderWay ? "Bridge Visor" : "Take Bridge Helm",
           title: "Open Bridge Flight Visor",
           accent: true,
+          tone: combinedTorpedoThreat.count > 0 ? "danger" : "default",
+          badge:
+            combinedTorpedoThreat.count > 0
+              ? combinedTorpedoThreat.minTtiS !== null
+                ? `T-${combinedTorpedoThreat.minTtiS}s`
+                : `${combinedTorpedoThreat.count} Torp`
+              : undefined,
           onTrigger: () => handleAction("ui:sit_helm"),
         },
         {

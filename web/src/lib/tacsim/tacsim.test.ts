@@ -10814,4 +10814,36 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave FW: surfaces incoming torpedo TTI badge on Space Helm & Orbital Cruise bottom action bar slots", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.isAboardShip = true;
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.orbitalCruiseView = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_fw", label: "Corsair", kind: "ship", relation: "hostile", x_km: 24, y_km: 0, z_km: 0 },
+      ],
+      torpedoes: [
+        { id: "torp_fw", x_km: 12, y_km: 0, z_km: 0, vx_kms: -1, vy_kms: 0, vz_kms: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 9 },
+      ],
+    };
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    const bar = screen.getByLabelText("unified context action bar");
+    expect(bar.textContent).toContain("T-9s");
+    app.tacsim.orbitalCruiseView = false;
+    await tick();
+    expect(bar.textContent).toContain("T-9s");
+    deck.unmount();
+  });
 });
