@@ -52,6 +52,7 @@
     computeOrbitalMiningCollarState,
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
+    evaluateSpaceCenterReticle,
     evaluateSpaceCombatAlerts,
     evaluateSpaceEmconAdvisory,
     evaluateSpaceEngagementSolution,
@@ -1358,6 +1359,9 @@
         )
       : null,
   );
+  const spaceCenterReticle = $derived(
+    evaluateSpaceCenterReticle(app.tacsim.spaceFire, lockedOrbitalAim, combinedTorpedoThreat),
+  );
   const lockedClosureEta = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -2633,6 +2637,17 @@
         style="height: {app.tacsim.viewportHeightPx}px;"
       >
         <canvas bind:this={canvasEl} class="stage-canvas"></canvas>
+
+        {#if showOrbitalCruise3D && spaceCenterReticle}
+          <div
+            class="orbital-center-reticle"
+            data-tone={spaceCenterReticle.tone}
+            aria-label="space flight center reticle"
+          >
+            <span class="ocr-cross" aria-hidden="true"></span>
+            <span class="ocr-status">{spaceCenterReticle.label}</span>
+          </div>
+        {/if}
 
         <div class="hud-hint">
           {#if showOrbitalCruise3D}
@@ -4012,6 +4027,67 @@
   .torp-chip.in-pdc {
     border-color: #ef4444;
     background: rgba(153, 27, 27, 0.56);
+    color: #fecaca;
+  }
+
+  .orbital-center-reticle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    z-index: 4;
+  }
+
+  .ocr-cross {
+    width: 28px;
+    height: 28px;
+    border: 1.5px solid rgba(56, 189, 248, 0.55);
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+  }
+
+  .orbital-center-reticle[data-tone="aligned"] .ocr-cross {
+    border-color: rgba(52, 211, 153, 0.9);
+  }
+
+  .orbital-center-reticle[data-tone="caution"] .ocr-cross {
+    border-color: rgba(251, 191, 36, 0.85);
+  }
+
+  .orbital-center-reticle[data-tone="danger"] .ocr-cross {
+    border-color: rgba(248, 113, 113, 0.95);
+  }
+
+  .ocr-status {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.08rem 0.42rem;
+    border-radius: 4px;
+    background: rgba(6, 14, 24, 0.78);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #bae6fd;
+    white-space: nowrap;
+  }
+
+  .orbital-center-reticle[data-tone="aligned"] .ocr-status {
+    border-color: rgba(52, 211, 153, 0.75);
+    color: #86efac;
+  }
+
+  .orbital-center-reticle[data-tone="caution"] .ocr-status {
+    border-color: rgba(251, 191, 36, 0.75);
+    color: #fde68a;
+  }
+
+  .orbital-center-reticle[data-tone="danger"] .ocr-status {
+    border-color: rgba(248, 113, 113, 0.9);
+    background: rgba(127, 29, 29, 0.82);
     color: #fecaca;
   }
 

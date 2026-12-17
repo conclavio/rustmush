@@ -29188,6 +29188,20 @@ namespace TacSim.Tests
                 {
                     hud.TacticalBrackets.ScreenProjectionOverrideForTests = null;
                 }
+
+                // Wave CJ: Ground Stale Target Plot alert with 1-click RESCAN action
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": true, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30, ""age_ms"": 14000 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("STALE TARGET PLOT", hud.Overlays.ArenaCriticalAlertSnapshot);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickArenaAlertRescanForTests());
+                CollectionAssert.AreEqual(new[] { "scan B1" }, emittedArenaVerbs);
             }
             finally
             {

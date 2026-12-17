@@ -905,6 +905,23 @@ export function evaluateGroundCombatAlerts(
     });
   }
 
+  if (frame.lock_designator) {
+    const locked = frame.contacts.find((c) => c.designator === frame.lock_designator);
+    if (locked && !locked.friendly && locked.reads_dead !== true) {
+      const ageS = Math.max(locked.age_s, Math.floor(locked.age_ms / 1000));
+      if (ageS >= 10) {
+        alerts.push({
+          id: "stale_lock",
+          severity: "warn",
+          label: "Stale Target Plot",
+          detail: `${locked.designator} (${ageS}s old)`,
+          actionLabel: "Rescan Target",
+          actionCommands: [`SCAN ${locked.designator}`],
+        });
+      }
+    }
+  }
+
   const critSections: string[] = [];
   for (const sec of frame.sections) {
     const cond = sec.condition.toLowerCase();
@@ -2127,4 +2144,21 @@ export function computeGroundCompassTape(
     lockedMarker: projectMarker(lockedBearingDeg),
     objectiveMarker: projectMarker(objectiveBearingDeg),
   };
+}
+
+/** Computes aggregate own-hull internal structural integrity percentage (`0..100`) across all sections. */
+export function computeOwnHullIntegrityPct(
+  sections: readonly CockpitSection[] | null | undefined,
+): number | null {
+  if (!sections || sections.length === 0) return null;
+  let cur = 0;
+  let max = 0;
+  for (const s of sections) {
+    if (s.internals_max > 0) {
+      cur += Math.max(0, s.internals);
+      max += s.internals_max;
+    }
+  }
+  if (max <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((cur * 100) / max)));
 }

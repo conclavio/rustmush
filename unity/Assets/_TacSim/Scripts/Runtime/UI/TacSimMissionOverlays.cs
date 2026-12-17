@@ -533,6 +533,8 @@ namespace TacSim.UI
         private Button _arenaVentBtn;
         private Button _arenaAlertStartupBtn;
         private Button _arenaWeaponsFreeBtn;
+        private Button _arenaAlertRescanBtn;
+        private string _boundAlertRescanDesig = string.Empty;
         private Text _arenaBannerText;
         private Text _arenaOwnArmorText;
         private Text _arenaWeaponText;
@@ -4169,6 +4171,16 @@ namespace TacSim.UI
             var wfLbl = _arenaWeaponsFreeBtn.GetComponentInChildren<Text>();
             if (wfLbl != null) wfLbl.fontSize = 8;
             _arenaWeaponsFreeBtn.gameObject.SetActive(false);
+
+            _arenaAlertRescanBtn = CreateBtn(_arenaCriticalAlertBar.transform, "RESCAN", new Color(0.16f, 0.36f, 0.54f), () =>
+            {
+                if (!string.IsNullOrEmpty(_boundAlertRescanDesig))
+                    OnArenaCockpitVerbRequested?.Invoke($"scan {_boundAlertRescanDesig}");
+            });
+            SetRect(_arenaAlertRescanBtn.GetComponent<RectTransform>(), new Vector2(0.86f, 0f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-6f, -3f));
+            var rscLbl = _arenaAlertRescanBtn.GetComponentInChildren<Text>();
+            if (rscLbl != null) rscLbl.fontSize = 9;
+            _arenaAlertRescanBtn.gameObject.SetActive(false);
             _arenaCriticalAlertBar.SetActive(false);
 
             _arenaBannerText = CreateTxt(_arenaBattleHudRoot.transform, "", 24, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.35f));
@@ -4920,6 +4932,13 @@ namespace TacSim.UI
         public bool IsArenaCriticalAlertVisible => _arenaCriticalAlertBar != null && _arenaCriticalAlertBar.activeSelf;
         public string ArenaCriticalAlertSnapshot => _arenaCriticalAlertText != null ? _arenaCriticalAlertText.text : string.Empty;
         public void ClickArenaVentForTests() => HandleArenaEmergencyVentClick();
+        public bool ClickArenaAlertRescanForTests()
+        {
+            if (_arenaCriticalAlertBar == null || !_arenaCriticalAlertBar.activeSelf || _arenaAlertRescanBtn == null || !_arenaAlertRescanBtn.gameObject.activeSelf || string.IsNullOrEmpty(_boundAlertRescanDesig))
+                return false;
+            OnArenaCockpitVerbRequested?.Invoke($"scan {_boundAlertRescanDesig}");
+            return true;
+        }
 
         private void HandleArenaEmergencyVentClick()
         {
@@ -4947,6 +4966,7 @@ namespace TacSim.UI
             bool anyVent = false;
             bool anyStartup = false;
             bool anyWeaponsFree = false;
+            string rescanDesig = string.Empty;
             var sb = new StringBuilder(160);
             for (int i = 0; i < alerts.Count; i++)
             {
@@ -4954,6 +4974,8 @@ namespace TacSim.UI
                 if (a.CanVent) anyVent = true;
                 if (a.CanStartup) anyStartup = true;
                 if (a.CanWeaponsFree) anyWeaponsFree = true;
+                if (string.IsNullOrEmpty(rescanDesig) && !string.IsNullOrEmpty(a.RescanDesignator))
+                    rescanDesig = a.RescanDesignator;
                 if (i > 0) sb.Append("  ·  ");
                 string col = a.IsDanger ? "#FF6655" : "#FFCC55";
                 sb.Append($"<color={col}><b>[{MushProtocol.EscapeUnityRichText(a.Label)}]</b></color> {MushProtocol.EscapeUnityRichText(a.Detail)}");
@@ -4966,6 +4988,9 @@ namespace TacSim.UI
                 _arenaAlertStartupBtn.gameObject.SetActive(anyStartup);
             if (_arenaWeaponsFreeBtn != null)
                 _arenaWeaponsFreeBtn.gameObject.SetActive(anyWeaponsFree && !anyStartup);
+            _boundAlertRescanDesig = rescanDesig;
+            if (_arenaAlertRescanBtn != null)
+                _arenaAlertRescanBtn.gameObject.SetActive(!string.IsNullOrEmpty(rescanDesig) && !anyStartup && !anyWeaponsFree);
             if (!_arenaCriticalAlertBar.activeSelf)
                 _arenaCriticalAlertBar.SetActive(true);
         }
