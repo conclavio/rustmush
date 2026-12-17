@@ -137,6 +137,12 @@ namespace TacSim.UI
         private string _orbitalCollarPrimaryCmd = string.Empty;
         private GameObject _spaceFireCard;
         private Text _spaceFireHeaderText;
+        private GameObject _spaceVitalsBar;
+        private Text _spaceVitalsText;
+        private RectTransform _spaceHullBarFillRect;
+        private Image _spaceHullBarFill;
+        private RectTransform _spaceHeatBarFillRect;
+        private Image _spaceHeatBarFill;
         private GameObject _spaceTorpedoAlertBar;
         private Text _spaceTorpedoAlertText;
         private Text _spaceLockSummaryText;
@@ -171,6 +177,8 @@ namespace TacSim.UI
 
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
+        public bool IsSpaceVitalsVisible => _spaceVitalsBar != null && _spaceVitalsBar.activeSelf;
+        public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
         public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
 
@@ -1646,7 +1654,22 @@ namespace TacSim.UI
             });
             AddSpaceManeuverBtn("REL TOW", new Color(0.32f, 0.22f, 0.22f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true)));
 
-            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -138f), Color.clear);
+            // Wave AM: Live Naval Ship Vitals Bar (Hull %, Radiator Heat %, Remaining Delta-V, PDC Mode)
+            _spaceVitalsBar = CreatePanel(_spaceFireCard.transform, "SpaceVitalsBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -158f), new Vector2(-8f, -138f), new Color(0.04f, 0.09f, 0.16f, 0.94f));
+            var hullTrack = CreatePanel(_spaceVitalsBar.transform, "SpaceHullBarTrack", new Vector2(0f, 0f), new Vector2(0.49f, 0f), Vector2.zero, new Vector2(0f, 2f), new Color(0.03f, 0.06f, 0.10f, 0.9f));
+            var hullFill = CreatePanel(hullTrack.transform, "SpaceHullBarFill", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.88f, 0.56f, 0.95f));
+            _spaceHullBarFill = hullFill.GetComponent<Image>();
+            _spaceHullBarFillRect = hullFill.GetComponent<RectTransform>();
+            var heatTrack = CreatePanel(_spaceVitalsBar.transform, "SpaceHeatBarTrack", new Vector2(0.51f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 2f), new Color(0.03f, 0.06f, 0.10f, 0.9f));
+            var heatFill = CreatePanel(heatTrack.transform, "SpaceHeatBarFill", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.78f, 0.96f, 0.95f));
+            _spaceHeatBarFill = heatFill.GetComponent<Image>();
+            _spaceHeatBarFillRect = heatFill.GetComponent<RectTransform>();
+            _spaceVitalsText = CreateTxt(_spaceVitalsBar.transform, string.Empty, 9, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.86f, 0.94f, 1f));
+            _spaceVitalsText.supportRichText = true;
+            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -1f));
+            _spaceVitalsBar.SetActive(false);
+
+            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -162f), Color.clear);
             var vlg = mountsArea.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.childControlWidth = true;
@@ -1810,6 +1833,30 @@ namespace TacSim.UI
             {
                 string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
                 _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>";
+            }
+            if (_spaceVitalsBar != null)
+            {
+                bool showVitals = _space.HasHullVitals;
+                _spaceVitalsBar.SetActive(showVitals);
+                if (showVitals)
+                {
+                    if (_spaceVitalsText != null)
+                        _spaceVitalsText.text = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel);
+                    float hullF = Mathf.Clamp01(_space.HullIntegrityPct / 100f);
+                    if (_spaceHullBarFillRect != null)
+                        _spaceHullBarFillRect.anchorMax = new Vector2(hullF, 1f);
+                    if (_spaceHullBarFill != null)
+                        _spaceHullBarFill.color = _space.HullIntegrityPct < 30
+                            ? new Color(0.95f, 0.30f, 0.28f, 0.95f)
+                            : (_space.HullIntegrityPct < 60 ? new Color(0.96f, 0.72f, 0.18f, 0.95f) : new Color(0.24f, 0.88f, 0.56f, 0.95f));
+                    float heatF = Mathf.Clamp01(_space.HeatPermille / 1000f);
+                    if (_spaceHeatBarFillRect != null)
+                        _spaceHeatBarFillRect.anchorMax = new Vector2(heatF, 1f);
+                    if (_spaceHeatBarFill != null)
+                        _spaceHeatBarFill.color = _space.HeatPermille >= 850
+                            ? new Color(0.95f, 0.30f, 0.28f, 0.95f)
+                            : (_space.HeatPermille >= 650 ? new Color(0.96f, 0.66f, 0.18f, 0.95f) : new Color(0.24f, 0.78f, 0.96f, 0.95f));
+                }
             }
             var threat = TacSimSpaceCombatTactics.EvaluateThreatSummary(_space.RadarBlips, _space.LiveTorpedoCount, mounts);
             if (_spaceTorpedoAlertBar != null)

@@ -988,3 +988,65 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
     pins,
   };
 }
+
+export type ReplayShotFilter = "all" | "hits" | "focus";
+
+export interface ReplayShotRow {
+  tMs: number;
+  text: string;
+  outcome: ShotOutcome;
+  isFocus: boolean;
+}
+
+export interface ReplayWreckRow {
+  tMs: number;
+  text: string;
+  isFocus: boolean;
+}
+
+/**
+ * Returns structured, click-to-seek shot rows up to `cursorMs` (newest first) using
+ * the exact canonical formatting of `replayView`, filtered by `all` / `hits` / `focus`.
+ */
+export function listReplayShotRows(
+  replay: Replay,
+  cursorMs: number,
+  filter: ReplayShotFilter,
+  focusIndex: number,
+): ReplayShotRow[] {
+  const callsign = (i: number): string => replay.roster[i]?.callsign ?? "?";
+  return replay.shots
+    .filter((s) => {
+      if (s.t_ms > cursorMs) return false;
+      if (filter === "hits" && s.outcome !== "hit") return false;
+      if (filter === "focus" && s.shooter !== focusIndex && s.target !== focusIndex) return false;
+      return true;
+    })
+    .map((s) => ({
+      tMs: s.t_ms,
+      text: `${clockText(s.t_ms)}  ${callsign(s.shooter)} at ${callsign(s.target)}: ${SHOT_WORDS.get(s.outcome) ?? "?"}`,
+      outcome: s.outcome,
+      isFocus: s.shooter === focusIndex || s.target === focusIndex,
+    }))
+    .reverse();
+}
+
+/**
+ * Returns structured, click-to-seek wreck rows up to `cursorMs` (newest first) using
+ * the exact canonical formatting of `replayView`.
+ */
+export function listReplayWreckRows(
+  replay: Replay,
+  cursorMs: number,
+  focusIndex: number,
+): ReplayWreckRow[] {
+  const callsign = (i: number): string => replay.roster[i]?.callsign ?? "?";
+  return replay.destroyed
+    .filter(([when]) => when <= cursorMs)
+    .map(([when, at]) => ({
+      tMs: when,
+      text: `${clockText(when)}  ${callsign(at)} wrecked`,
+      isFocus: at === focusIndex,
+    }))
+    .reverse();
+}

@@ -47,6 +47,7 @@
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
     evaluateSpaceBandDiagram,
+    evaluateSpaceShipVitals,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
     formatHeldLockSummary,
@@ -1247,6 +1248,7 @@
   const spaceCombatReadiness = $derived(
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
+  const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
 
   function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
     if (reset) {
@@ -1805,6 +1807,45 @@
                     >Auto Point Defense</button
                   >
                 </div>
+              </div>
+            {/if}
+
+            {#if spaceVitals}
+              <div class="space-vitals-bar" aria-label="ship combat vitals">
+                {#if spaceVitals.hullPct !== null}
+                  <div class="sv-gauge" data-tone={spaceVitals.hullTone}>
+                    <span class="sv-lbl">Hull {spaceVitals.hullPct}%</span>
+                    <div class="sv-track">
+                      <div class="sv-fill hull" style="width: {spaceVitals.hullPct}%"></div>
+                    </div>
+                  </div>
+                {/if}
+                {#if spaceVitals.heatPct !== null}
+                  <div class="sv-gauge" data-tone={spaceVitals.heatTone}>
+                    <span class="sv-lbl">Heat {spaceVitals.heatPct}%</span>
+                    <div class="sv-track">
+                      <div class="sv-fill heat" style="width: {spaceVitals.heatPct}%"></div>
+                    </div>
+                  </div>
+                {/if}
+                {#if spaceVitals.deltaVMps !== null}
+                  <span class="sv-pill" class:warn={spaceVitals.lowDeltaV}
+                    >dV {spaceVitals.deltaVMps} m/s</span
+                  >
+                {/if}
+                {#if spaceVitals.pdcMode !== null}
+                  <button
+                    type="button"
+                    class="qbtn sv-pdc-btn"
+                    class:active={spaceVitals.pdcMode === "AUTO"}
+                    title={spaceVitals.pdcMode === "AUTO"
+                      ? "Switch point defense to manual lasers (+tac/pdc point)"
+                      : "Enable automatic point defense (+tac/pdc auto)"}
+                    onclick={() =>
+                      sendTacCmd(spaceVitals.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto")}
+                    >PDC {spaceVitals.pdcMode === "AUTO" ? "Auto" : "Manual"}</button
+                  >
+                {/if}
               </div>
             {/if}
 
@@ -3051,6 +3092,86 @@
     font-family: var(--font-mono);
     font-size: 0.74rem;
     font-weight: 700;
+  }
+
+  .space-vitals-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.75rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 5px;
+    border: 1px solid #1e3b57;
+    background: rgba(8, 19, 32, 0.85);
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+  }
+
+  .sv-gauge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: #cde6fa;
+  }
+
+  .sv-gauge[data-tone="warn"] .sv-lbl,
+  .sv-gauge[data-tone="warm"] .sv-lbl {
+    color: #fcd34d;
+  }
+
+  .sv-gauge[data-tone="critical"] .sv-lbl {
+    color: #fca5a5;
+    font-weight: 700;
+  }
+
+  .sv-track {
+    width: 4.5rem;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.2);
+    overflow: hidden;
+  }
+
+  .sv-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+
+  .sv-fill.hull {
+    background: #34d399;
+  }
+
+  .sv-gauge[data-tone="warn"] .sv-fill.hull {
+    background: #f59e0b;
+  }
+
+  .sv-gauge[data-tone="critical"] .sv-fill.hull {
+    background: #ef4444;
+  }
+
+  .sv-fill.heat {
+    background: #38bdf8;
+  }
+
+  .sv-gauge[data-tone="warm"] .sv-fill.heat {
+    background: #f59e0b;
+  }
+
+  .sv-gauge[data-tone="critical"] .sv-fill.heat {
+    background: #ef4444;
+  }
+
+  .sv-pill {
+    padding: 0.06rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid #264260;
+    background: #0d1d2f;
+    color: #bae6fd;
+  }
+
+  .sv-pill.warn {
+    border-color: #d97706;
+    color: #fde68a;
   }
 
   .band-diagram {

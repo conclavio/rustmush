@@ -11,8 +11,10 @@ import {
   buildTorpedoSalvoCommand,
   computeMountCooldownPct,
   computeMountMagazinePct,
+  decodeSpaceFireFeed,
   evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
+  evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
   parseSpaceCombatEvent,
@@ -308,5 +310,23 @@ describe("space-fire combat tactics", () => {
         flightMs: null,
       }),
     ).toBeNull();
+
+    const vitalsSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      hull_pct: 28,
+      heat_permille: 880,
+      delta_v_mps: 75,
+      pdc_mode: "AUTO",
+    });
+    expect(evaluateSpaceShipVitals(vitalsSnap)).toEqual({
+      hullPct: 28,
+      hullTone: "critical",
+      heatPct: 88,
+      heatTone: "critical",
+      deltaVMps: 75,
+      lowDeltaV: true,
+      pdcMode: "AUTO",
+    });
+    expect(evaluateSpaceShipVitals(decodeSpaceFireFeed({ emcon: "standard" }))).toBeNull();
   });
 });

@@ -46,9 +46,12 @@
     computeReplayScorecard,
     findAdjacentReplayHighlightMs,
     frameAt,
+    listReplayShotRows,
+    listReplayWreckRows,
     liveView,
     replayView,
     WAITING_FOR_THE_REPLAY,
+    type ReplayShotFilter,
   } from "$lib/replay";
   import {
     FRAME_H,
@@ -203,6 +206,7 @@
   let canvas: HTMLCanvasElement | undefined = $state();
   let playbackSpeed = $state<number>(1);
   let teamFilter = $state<"all" | "red" | "blue">("all");
+  let shotFilter = $state<ReplayShotFilter>("all");
 
   const doc = $derived(app.replay.doc);
   const ground = $derived(app.replay.holdsTheGround ? app.replay.map : null);
@@ -232,6 +236,17 @@
   const nextHighlightMs = $derived(
     !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, 1) : null,
   );
+  const shotRows = $derived(
+    !live && doc !== null ? listReplayShotRows(doc, app.replay.cursorMs, shotFilter, app.replay.focus) : [],
+  );
+  const wreckRows = $derived(
+    !live && doc !== null ? listReplayWreckRows(doc, app.replay.cursorMs, app.replay.focus) : [],
+  );
+
+  function seekToReplayEvent(tMs: number): void {
+    app.replay.playing = false;
+    app.replay.seek(tMs);
+  }
 
   const CANVAS_MAX = 560;
   const cellPx = $derived(
@@ -607,21 +622,45 @@
         </section>
         {:else}
         <section class="pane" aria-label="shots">
-          <h4 class="pt">shots</h4>
-          {#each view.shots as line, i (i)}
-            <p class="line">{line}</p>
+          <div class="units-head">
+            <h4 class="pt">shots</h4>
+            <div class="team-filter" role="group" aria-label="shot outcome filter">
+              {#each ["all", "hits", "focus"] as mode (mode)}
+                <button
+                  type="button"
+                  class="ctrl-btn"
+                  class:active={shotFilter === mode}
+                  aria-label={`Filter ${mode} shots`}
+                  onclick={() => (shotFilter = mode as ReplayShotFilter)}>{mode}</button
+                >
+              {/each}
+            </div>
+          </div>
+          {#each shotRows as row, i (i)}
+            <button
+              type="button"
+              class="line event-seek-btn"
+              class:hit={row.outcome === "hit"}
+              title="Jump replay cursor to this shot"
+              onclick={() => seekToReplayEvent(row.tMs)}>{row.text}</button
+            >
           {/each}
-          {#if view.shots.length === 0}
+          {#if shotRows.length === 0}
             <p class="muted">No shots yet.</p>
           {/if}
         </section>
 
         <section class="pane" aria-label="wrecks">
           <h4 class="pt">wrecks</h4>
-          {#each view.wrecks as line, i (i)}
-            <p class="line">{line}</p>
+          {#each wreckRows as row, i (i)}
+            <button
+              type="button"
+              class="line event-seek-btn wreck"
+              title="Jump replay cursor to this wreck"
+              onclick={() => seekToReplayEvent(row.tMs)}>{row.text}</button
+            >
           {/each}
-          {#if view.wrecks.length === 0}
+          {#if wreckRows.length === 0}
             <p class="muted">No wrecks yet.</p>
           {/if}
         </section>
@@ -847,6 +886,28 @@
     font-family: var(--font-mono);
     font-size: 0.82rem;
     white-space: pre;
+  }
+
+  .event-seek-btn {
+    background: none;
+    border: none;
+    padding: 0.04rem 0.2rem;
+    border-radius: 3px;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .event-seek-btn:hover {
+    background: rgba(148, 163, 184, 0.14);
+  }
+
+  .event-seek-btn.hit {
+    color: #fde68a;
+  }
+
+  .event-seek-btn.wreck {
+    color: #fca5a5;
   }
 
   .unit {

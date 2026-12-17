@@ -112,6 +112,11 @@ namespace TacSim.Space
         public float ShipPitchDeg { get; private set; }
         public float ShipRollDeg { get; private set; }
         public float ThrottlePermille { get; private set; }
+        public bool HasHullVitals { get; private set; }
+        public int HullIntegrityPct { get; private set; } = 100;
+        public int HeatPermille { get; private set; }
+        public int DeltaVMps { get; private set; }
+        public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
         public string ActiveSiteId { get; private set; } = string.Empty;
         public string SelectedRockId { get; private set; } = string.Empty;
@@ -2207,6 +2212,20 @@ namespace TacSim.Space
             }
 
             EmconPosture = cockpit.Str("emcon", EmconPosture);
+            bool hasVitals = cockpit.ContainsKey("hull_pct") ||
+                             cockpit.ContainsKey("heat_permille") ||
+                             cockpit.ContainsKey("delta_v_mps") ||
+                             cockpit.ContainsKey("pdc_mode");
+            HasHullVitals = hasVitals;
+            if (hasVitals)
+            {
+                HullIntegrityPct = Mathf.Clamp(cockpit.Int("hull_pct", HullIntegrityPct), 0, 100);
+                HeatPermille = Mathf.Clamp(cockpit.Int("heat_permille", HeatPermille), 0, 1000);
+                DeltaVMps = Math.Max(0, cockpit.Int("delta_v_mps", DeltaVMps));
+                string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
+                if (!string.IsNullOrEmpty(pdcRaw))
+                    PdcModeLabel = pdcRaw;
+            }
             string siteId = cockpit.Str("site_id", string.Empty).Trim();
             if (!string.IsNullOrEmpty(siteId))
                 ActiveSiteId = siteId;
