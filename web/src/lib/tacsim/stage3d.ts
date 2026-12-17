@@ -3703,7 +3703,9 @@ export class TacsimStage3D {
     let plottedTorpedoes = 0;
     let plottedInboundTorps = 0;
     let plottedOutboundTorps = 0;
+    let minInboundTtiS: number | null = null;
     let lockedContactLabel = "";
+    let lockedContactInPdc = false;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
       const rec = c as Record<string, unknown>;
@@ -3740,6 +3742,9 @@ export class TacsimStage3D {
                 ? rec["id"].trim()
                 : "";
         if (rawLbl.length > 0) lockedContactLabel = rawLbl;
+        if (pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
+          lockedContactInPdc = true;
+        }
       }
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
         const isFriendlyTorp = rel === "friend" || rel === "friendly" || rel === "own" || rel === "ally";
@@ -3980,6 +3985,13 @@ export class TacsimStage3D {
         plottedOutboundTorps += 1;
       } else {
         plottedInboundTorps += 1;
+        const ttiRaw =
+          typeof rec["tti_s"] === "number" && Number.isFinite(rec["tti_s"]) && rec["tti_s"] > 0
+            ? rec["tti_s"]
+            : null;
+        if (ttiRaw !== null && (minInboundTtiS === null || ttiRaw < minInboundTtiS)) {
+          minInboundTtiS = ttiRaw;
+        }
       }
       plottedTorpedoes += 1;
     }
@@ -3999,14 +4011,17 @@ export class TacsimStage3D {
 
     const foeTag = plottedHostiles > 0 ? ` (${plottedHostiles} ${plottedHostiles === 1 ? "Foe" : "Foes"})` : "";
     const hulkTag = plottedDerelicts > 0 ? ` · ${plottedDerelicts} ${plottedDerelicts === 1 ? "Hulk" : "Hulks"}` : "";
-    const lockTag = lockedContactLabel ? ` · Lock ${lockedContactLabel}` : "";
+    const lockTag = lockedContactLabel
+      ? ` · Lock ${lockedContactLabel}${lockedContactInPdc ? " [In PDC]" : ""}`
+      : "";
     const torpSplit =
       plottedInboundTorps > 0 && plottedOutboundTorps > 0
         ? ` (${plottedInboundTorps} In/${plottedOutboundTorps} Out)`
         : "";
+    const torpTti = minInboundTtiS !== null ? ` · T-${Math.round(minInboundTtiS)}s` : "";
     const torpTag =
       plottedTorpedoes > 0
-        ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}${torpSplit}`
+        ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}${torpSplit}${torpTti}`
         : "";
     const pdcTag = pdcIntrusion ? " [PDC Alert]" : "";
     this.setHolotankStatus(

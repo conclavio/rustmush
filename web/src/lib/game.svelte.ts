@@ -64,6 +64,7 @@ import {
   type PaletteCombatAction,
   type PaletteEntry,
   type PaletteQuestAction,
+  type PaletteReplayAction,
 } from "./palette";
 import {
   extractOrbitalHolotankSummary,
@@ -3056,12 +3057,65 @@ export class GameApp {
       }
     }
 
+    const replayItems: PaletteReplayAction[] = [];
+    if (groundFrame === null && this.replay.doc !== null && !this.replay.live) {
+      for (let i = 0; i < this.replay.doc.roster.length; i++) {
+        const unit = this.replay.doc.roster[i]!;
+        replayItems.push({
+          kind: "follow",
+          rosterIndex: i,
+          label: `Follow Unit ${unit.callsign}`,
+          detail: `Focus replay camera on ${unit.callsign} (${unit.team})`,
+          keywords: `replay camera follow ${unit.callsign} follow unit ${unit.callsign} ${unit.team}`,
+        });
+      }
+      replayItems.push(
+        {
+          kind: "togglePlay",
+          label: this.replay.playing ? "Pause Replay [Space]" : "Play Replay [Space]",
+          detail: "Toggle replay playback",
+          keywords: "replay play pause toggle space",
+        },
+        {
+          kind: "restart",
+          label: "Restart Replay (0:00) [R]",
+          detail: "Rewind replay cursor to start",
+          keywords: "replay restart rewind beginning",
+        },
+        {
+          kind: "nextHit",
+          label: "Next Combat Highlight []]",
+          detail: "Jump to next hit or wreck",
+          keywords: "replay highlight shot hit next",
+        },
+        {
+          kind: "prevHit",
+          label: "Previous Combat Highlight [[]",
+          detail: "Jump to previous hit or wreck",
+          keywords: "replay highlight shot hit previous",
+        },
+        {
+          kind: "nextWreck",
+          label: "Next Wreck [w]",
+          detail: "Jump to next destroyed unit",
+          keywords: "replay wreck kill destroyed next",
+        },
+        {
+          kind: "prevWreck",
+          label: "Previous Wreck [W]",
+          detail: "Jump to previous destroyed unit",
+          keywords: "replay wreck kill destroyed previous",
+        },
+      );
+    }
+
     this.paletteEntries = paletteEntries(q, {
       commands: this.commands.entries,
       aliases: this.channels.list.map((c) => c.alias).filter((a) => a.length > 0),
       exits: this.roomView?.exits.map((e) => e.name) ?? [],
       quests: questItems,
       combat: combatItems,
+      replay: replayItems,
     });
     this.paletteSelected = 0;
   }
@@ -3080,6 +3134,34 @@ export class GameApp {
     const entry = this.paletteEntries[this.paletteSelected];
     this.screens.paletteOpen = false;
     if (!entry) {
+      return;
+    }
+    if (entry.replayAction) {
+      switch (entry.replayAction.kind) {
+        case "follow":
+          if (typeof entry.replayAction.rosterIndex === "number") {
+            this.replay.focus = entry.replayAction.rosterIndex;
+          }
+          break;
+        case "togglePlay":
+          this.replay.playing = !this.replay.playing;
+          break;
+        case "restart":
+          this.replay.seek(0);
+          break;
+        case "nextHit":
+          this.replay.stepHighlight(1);
+          break;
+        case "prevHit":
+          this.replay.stepHighlight(-1);
+          break;
+        case "nextWreck":
+          this.replay.stepWreck(1);
+          break;
+        case "prevWreck":
+          this.replay.stepWreck(-1);
+          break;
+      }
       return;
     }
     if (entry.questAction) {

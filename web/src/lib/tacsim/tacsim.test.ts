@@ -10906,4 +10906,53 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(shipPill?.disabled).toBe(false);
     deck.unmount();
   });
+
+  it("Wave GD: 3D Bridge Holotank plaque surfaces locked [In PDC] and inbound torpedo T-Xs countdown", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+        holotankData: {
+          range_km: 100,
+          pdc_range_km: 15,
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+            { id: "raider_gd", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
+          ],
+          torpedoes: [
+            { id: "t_gd", x_km: 8, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 7 },
+          ],
+        },
+      });
+      const statusText = (stage as unknown as { holotankStatusBanner?: { lastText: string } })
+        .holotankStatusBanner?.lastText;
+      expect(statusText).toContain("Lock Corsair [In PDC]");
+      expect(statusText).toContain("T-7s");
+      expect(statusText).toContain("[PDC Alert]");
+    } finally {
+      stage.dispose();
+    }
+  });
 });

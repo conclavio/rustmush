@@ -3999,4 +3999,66 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(arenaWrkCmds).not.toContain("lock B1");
     expect(arenaWrkCmds).not.toContain("scan");
   });
+
+  it("Wave GD: command palette surfaces and executes live Replay Theater unit focus, play/pause, restart, and highlight jumps", () => {
+    const { app } = boot();
+    app.replay.open = true;
+    app.replay.match = 88;
+    app.replay.applyDocument({
+      schema: { id: "arena.replay", version: 1, shape: "replay" },
+      record: "tacsim.replay",
+      record_version: 1,
+      match: 88,
+      arena: "proving_ground",
+      arena_digest: "0000",
+      cell_cm: 1000,
+      width: 32,
+      height: 32,
+      end_ms: 10_000,
+      summary_ms: 5_000,
+      truncated: false,
+      cut: [],
+      outcome: "red",
+      reason: "elimination",
+      mode: "skirmish",
+      roster: [
+        { callsign: "R1", team: "red" },
+        { callsign: "B1", team: "blue" },
+      ],
+      keyframes: [
+        [0, [[10, 10, 90], [20, 10, 270]]],
+        [10_000, [[12, 10, 90], [18, 10, 270]]],
+      ],
+      shots: [[3_000, 0, 1, "hit"]],
+      destroyed: [[6_000, 1]],
+    });
+
+    app.paletteQuery("/follow B1");
+    const followIdx = app.paletteEntries.findIndex((e) => e.label === "Follow Unit B1");
+    expect(followIdx).toBeGreaterThanOrEqual(0);
+    app.paletteSelected = followIdx;
+    app.palettePick();
+    expect(app.replay.focus).toBe(1);
+
+    app.paletteQuery("/next combat highlight");
+    const hitIdx = app.paletteEntries.findIndex((e) => e.replayAction?.kind === "nextHit");
+    expect(hitIdx).toBeGreaterThanOrEqual(0);
+    app.paletteSelected = hitIdx;
+    app.palettePick();
+    expect(app.replay.cursorMs).toBe(3_000);
+
+    app.paletteQuery("/next wreck");
+    const wreckIdx = app.paletteEntries.findIndex((e) => e.replayAction?.kind === "nextWreck");
+    expect(wreckIdx).toBeGreaterThanOrEqual(0);
+    app.paletteSelected = wreckIdx;
+    app.palettePick();
+    expect(app.replay.cursorMs).toBe(6_000);
+
+    app.paletteQuery("/restart replay");
+    const restartIdx = app.paletteEntries.findIndex((e) => e.replayAction?.kind === "restart");
+    expect(restartIdx).toBeGreaterThanOrEqual(0);
+    app.paletteSelected = restartIdx;
+    app.palettePick();
+    expect(app.replay.cursorMs).toBe(0);
+  });
 });

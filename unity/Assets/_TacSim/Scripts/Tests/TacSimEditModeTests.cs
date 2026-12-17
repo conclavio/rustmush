@@ -32513,5 +32513,70 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGD_SpaceNavalOpsIntelAndDryPropellantRockApproachGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGDNavalOpsDryRockTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var cmds = new List<string>();
+                coord.OnCommandDispatched += cmds.Add;
+
+                // 1. Active Naval Combat Intel in Ops Directory Tab 2 when seated at bridge helm
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_gd"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gd"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_gd"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 7 }
+                    ],
+                    ""rocks"": [ { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 78, ""heat_permille"": 620, ""delta_v_mps"": 0, ""emcon"": ""combat"", ""pdc_mode"": ""point"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_gd"",
+                        ""lock"": { ""id"": ""raider_gd"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 4, ""rounds_max"": 8, ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+
+                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.OpsDirectory.SetOpen(true);
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                string summary = coord.Hud.OpsDirectory.OpsSummarySnapshot;
+                StringAssert.Contains("ACTIVE NAVAL COMBAT INTEL", summary);
+                StringAssert.Contains("78%", summary);
+                StringAssert.Contains("LOCK Corsair", summary);
+                StringAssert.Contains("[IN PDC]", summary);
+                StringAssert.Contains("1 IN T-7s", summary);
+                StringAssert.Contains("Rail 4/8", summary);
+
+                // 2. Dry-dV rock approach guard on Tab cycling suppresses +helm/approach when dV == 0 and surfaces callout
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ],
+                    ""rocks"": [ { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+                cmds.Clear();
+                coord.CycleTargetForTest(1);
+                Assert.AreEqual(0, cmds.Count, "Tab cycling onto asteroid rock must not emit +helm/approach when dV == 0");
+                Assert.AreEqual("OUT OF PROPELLANT (0 m/s dV)", coord.Hud.FloatingCallouts.LastShownText);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

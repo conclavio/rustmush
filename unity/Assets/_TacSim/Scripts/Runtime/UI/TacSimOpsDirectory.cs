@@ -982,6 +982,68 @@ namespace TacSim.UI
                 }
                 sb.AppendLine();
             }
+            else if (_activeStage == TacSimActiveStage.ShipHelmSeated && _space != null)
+            {
+                int heatPct = Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100);
+                string dvStr = _space.HasDeltaV ? $"{_space.DeltaVMps} m/s" : "—";
+                string emconStr = string.IsNullOrEmpty(_space.EmconPosture) ? "STD" : _space.EmconPosture.ToUpperInvariant();
+                string pdcStr = string.IsNullOrEmpty(_space.PdcModeLabel) ? "AUTO" : _space.PdcModeLabel.ToUpperInvariant();
+
+                int foes = 0;
+                int hulks = 0;
+                var blips = _space.RadarBlips;
+                for (int i = 0; blips != null && i < blips.Count; i++)
+                {
+                    if (blips[i].IsTorpedo || blips[i].IsRock) continue;
+                    if (blips[i].IsHostile) foes++;
+                    else if (blips[i].IsDerelict) hulks++;
+                }
+
+                string lockDesc = "NO LOCK";
+                if (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId))
+                {
+                    var lk = _space.ActiveLock;
+                    string lkName = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label);
+                    double rangeKm = lk.RangeM / 1000.0;
+                    bool inPdc = _space.PdcRangeKm > 0.0 && lk.RangeM <= _space.PdcRangeKm * 1000.0;
+                    string pdcTag = inPdc ? " [IN PDC]" : string.Empty;
+                    lockDesc = $"LOCK {lkName} · {rangeKm:0.0} km · {(lk.Facet ?? "front").ToUpperInvariant()}{pdcTag}";
+                }
+
+                string torpDesc = _space.IncomingTorpedoCount > 0
+                    ? (_space.MinTorpedoTtiSeconds > 0
+                        ? $"<color=#FF6644><b>{_space.IncomingTorpedoCount} IN T-{_space.MinTorpedoTtiSeconds}s</b></color>"
+                        : $"<color=#FF6644><b>{_space.IncomingTorpedoCount} INBOUND</b></color>")
+                    : "0 IN";
+                if (_space.OutboundTorpedoCount > 0)
+                    torpDesc += $" / {_space.OutboundTorpedoCount} OUT";
+
+                var beam = TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts);
+                var spinal = TacSimSpaceCombatTactics.SummarizeSpinalInventory(_space.FireMounts);
+                var tubes = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(_space.FireMounts);
+                string beamTxt = !string.IsNullOrEmpty(beam.BadgeLabel) ? $"Beams {beam.BadgeLabel}" : "Beams —";
+                string railTxt = !string.IsNullOrEmpty(spinal.BadgeLabel) ? $" · Rail {spinal.BadgeLabel}" : string.Empty;
+                string tubeTxt = tubes.HasTubes
+                    ? (tubes.IsDry
+                        ? " · Torps DRY"
+                        : (tubes.HasMagazineCount
+                            ? $" · Torps {tubes.TotalRounds}/{tubes.TotalRoundsMax}"
+                            : $" · Torps {tubes.ReadyTubeCount}/{tubes.TubeCount}"))
+                    : string.Empty;
+
+                sb.AppendLine("<color=#66DDFF><b>ACTIVE NAVAL COMBAT INTEL</b></color>");
+                sb.AppendFormat("• Hull <b>{0}%</b> · Heat <b>{1}%</b> · dV <b>{2}</b>  |  EMCON <b>{3}</b> · PDC <b>{4}</b>\n",
+                    _space.HullIntegrityPct, heatPct, dvStr,
+                    MushProtocol.EscapeUnityRichText(emconStr),
+                    MushProtocol.EscapeUnityRichText(pdcStr));
+                sb.AppendFormat("• Target: <b>{0}</b>\n", lockDesc);
+                sb.AppendFormat("• Bubble: <b>{0}</b> Foes · <b>{1}</b> Derelicts  |  Torpedoes: {2}\n", foes, hulks, torpDesc);
+                sb.AppendFormat("• Ordnance: {0}{1}{2}\n",
+                    MushProtocol.EscapeUnityRichText(beamTxt),
+                    MushProtocol.EscapeUnityRichText(railTxt),
+                    MushProtocol.EscapeUnityRichText(tubeTxt));
+                sb.AppendLine();
+            }
             else if (inSimLobby)
             {
                 sb.AppendLine("<color=#FFCC66><b>OOC SIMULATOR POD BAY</b></color>");
