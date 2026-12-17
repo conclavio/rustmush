@@ -118,6 +118,9 @@ namespace TacSim.Space
         public float ShipPitchDeg { get; private set; }
         public float ShipRollDeg { get; private set; }
         public float ShipSpeedMps { get; private set; }
+        public bool HasProgradeVector { get; private set; }
+        public float ProgradeBearingDeg { get; private set; }
+        public float ProgradePitchDeg { get; private set; }
         public float ThrottlePermille { get; private set; }
         public bool HasHullVitals { get; private set; }
         public int HullIntegrityPct { get; private set; } = 100;
@@ -1291,6 +1294,9 @@ namespace TacSim.Space
             ShipPitchDeg = 0f;
             ShipRollDeg = 0f;
             ShipSpeedMps = 0f;
+            HasProgradeVector = false;
+            ProgradeBearingDeg = 0f;
+            ProgradePitchDeg = 0f;
             ThrottlePermille = 0f;
             HasHullVitals = false;
             HullIntegrityPct = 100;
@@ -2241,6 +2247,12 @@ namespace TacSim.Space
             ShipRollDeg = cockpit.Float("roll_deg", ShipRollDeg);
             if (cockpit.ContainsKey("speed_mps"))
                 ShipSpeedMps = Math.Max(0f, cockpit.Float("speed_mps", ShipSpeedMps));
+            if (cockpit.ContainsKey("prograde_bearing_deg") && cockpit.ContainsKey("prograde_pitch_deg"))
+            {
+                HasProgradeVector = true;
+                ProgradeBearingDeg = ((cockpit.Float("prograde_bearing_deg", ProgradeBearingDeg) % 360f) + 360f) % 360f;
+                ProgradePitchDeg = Mathf.Clamp(cockpit.Float("prograde_pitch_deg", ProgradePitchDeg), -90f, 90f);
+            }
 
             if (cockpit.ContainsKey("thrust_permille") || cockpit.ContainsKey("throttle_permille"))
             {

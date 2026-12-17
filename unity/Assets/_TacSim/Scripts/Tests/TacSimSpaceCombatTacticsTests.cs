@@ -161,6 +161,14 @@ namespace TacSim.Tests
             StringAssert.Contains("+250 m/s", TacSimSpaceCombatTactics.FormatClosingSpeedRich(250));
             StringAssert.Contains("-120 m/s", TacSimSpaceCombatTactics.FormatClosingSpeedRich(-120));
             Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatClosingSpeedRich(0));
+
+            Assert.AreEqual(0, TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(90f, 0f, 90f, 0f));
+            Assert.AreEqual(180, TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(270f, 0f, 90f, 0f));
+            Assert.AreEqual(90, TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(90f, 0f, 180f, 0f));
+            StringAssert.Contains("PROGRADE", TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(92f, 2f, 90f, 0f, 180f));
+            StringAssert.Contains("RETROGRADE", TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(270f, 0f, 90f, 0f, 180f));
+            StringAssert.Contains("OFF-AXIS 90°", TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(90f, 0f, 180f, 0f, 180f));
+            Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(90f, 0f, 90f, 0f, 0f));
         }
     }
 }

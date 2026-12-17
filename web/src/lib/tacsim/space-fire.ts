@@ -55,6 +55,14 @@ export interface SpaceFireSnapshot {
   pitchDeg: number | null;
   rollDeg: number | null;
   speedMps: number | null;
+  progradeBearingDeg: number | null;
+  progradePitchDeg: number | null;
+}
+
+export interface SpaceProgradeAlignment {
+  kind: "prograde" | "retrograde" | "off_axis";
+  angleDeg: number;
+  label: string;
 }
 
 export interface SpaceShipVitals {
@@ -90,6 +98,8 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     pitchDeg: null,
     rollDeg: null,
     speedMps: null,
+    progradeBearingDeg: null,
+    progradePitchDeg: null,
   };
 }
 
@@ -177,6 +187,16 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     typeof root["speed_mps"] === "number" && Number.isFinite(root["speed_mps"])
       ? Math.max(0, Math.round(root["speed_mps"]))
       : null;
+  const progradeBearingDeg =
+    typeof root["prograde_bearing_deg"] === "number" &&
+    Number.isFinite(root["prograde_bearing_deg"])
+      ? ((Math.round(root["prograde_bearing_deg"]) % 360) + 360) % 360
+      : null;
+  const progradePitchDeg =
+    typeof root["prograde_pitch_deg"] === "number" &&
+    Number.isFinite(root["prograde_pitch_deg"])
+      ? Math.max(-90, Math.min(90, Math.round(root["prograde_pitch_deg"])))
+      : null;
 
   let mining: SpaceMiningState | null = null;
   const miningObj = asObj(root["mining"]);
@@ -221,6 +241,8 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       pitchDeg,
       rollDeg,
       speedMps,
+      progradeBearingDeg,
+      progradePitchDeg,
     };
   }
 
@@ -293,7 +315,58 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     pitchDeg,
     rollDeg,
     speedMps,
+    progradeBearingDeg,
+    progradePitchDeg,
   };
+}
+
+export function computeProgradeAngleDeg(
+  yawDeg: number,
+  pitchDeg: number,
+  progradeBearingDeg: number,
+  progradePitchDeg: number,
+): number {
+  const deg2rad = Math.PI / 180;
+  const p1 = pitchDeg * deg2rad;
+  const p2 = progradePitchDeg * deg2rad;
+  const db = (yawDeg - progradeBearingDeg) * deg2rad;
+  const cosTheta = Math.max(
+    -1,
+    Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(db)),
+  );
+  return Math.round((Math.acos(cosTheta) * 180) / Math.PI);
+}
+
+/**
+ * Classifies how the ship's nose (`yaw_deg`, `pitch_deg`) aligns with its orbital velocity
+ * vector (`prograde_bearing_deg`, `prograde_pitch_deg`) while moving (`speed_mps > 0`).
+ */
+export function classifyProgradeAlignment(
+  snap: SpaceFireSnapshot,
+): SpaceProgradeAlignment | null {
+  if (
+    snap.yawDeg === null ||
+    snap.pitchDeg === null ||
+    snap.progradeBearingDeg === null ||
+    snap.progradePitchDeg === null ||
+    snap.speedMps === null ||
+    snap.speedMps <= 0
+  ) {
+    return null;
+  }
+  const angleDeg = computeProgradeAngleDeg(
+    snap.yawDeg,
+    snap.pitchDeg,
+    snap.progradeBearingDeg,
+    snap.progradePitchDeg,
+  );
+  if (angleDeg <= 15) {
+    return { kind: "prograde", angleDeg, label: "Prograde" };
+  }
+  if (angleDeg >= 165) {
+    return { kind: "retrograde", angleDeg, label: "Retrograde" };
+  }
+  return { kind: "off_axis", angleDeg, label: `Off-Axis ${angleDeg}°` };
 }
 
 export function formatSpaceAttitudeBadge(snap: SpaceFireSnapshot): string | null {

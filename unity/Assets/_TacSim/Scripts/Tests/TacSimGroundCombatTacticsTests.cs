@@ -189,6 +189,22 @@ namespace TacSim.Tests
 
             s.IsWreck = true;
             Assert.AreEqual(0, TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(s).Count);
+
+            var wList = new List<ArenaWeaponSlotState>
+            {
+                new ArenaWeaponSlotState { Id = "cannon", Ready = true, Rounds = 14, RoundsMax = 20 },
+                new ArenaWeaponSlotState { Id = "coax", Ready = false, ReadyInMs = 1200, Rounds = 4, RoundsMax = 20 },
+                new ArenaWeaponSlotState { Id = "missile", Ready = false, ReadyInMs = 0, Rounds = 0, RoundsMax = 4 }
+            };
+            var readiness = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(wList);
+            Assert.AreEqual(3, readiness.Total);
+            Assert.AreEqual(1, readiness.Ready);
+            Assert.AreEqual(1, readiness.Cycling);
+            Assert.AreEqual(1, readiness.Dry);
+            Assert.AreEqual(18, readiness.TotalRounds);
+            Assert.IsTrue(readiness.LowAmmo);
+            Assert.AreEqual("1/3 RDY · 1 CYC · 1 DRY · 18 RDS", readiness.Summary);
+            StringAssert.Contains("WPN 1/3 RDY · 1 CYC · 1 DRY · 18 RDS", TacSimGroundCombatTactics.FormatWeaponsReadinessRich(wList));
         }
     }
 }

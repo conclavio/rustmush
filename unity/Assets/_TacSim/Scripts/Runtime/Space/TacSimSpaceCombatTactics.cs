@@ -539,5 +539,37 @@ namespace TacSim.Space
                 ? $"<color=#FFBB44><b>CLOSING +{closingMps} m/s</b></color>"
                 : $"<color=#77CCEE>OPENING {closingMps} m/s</color>";
         }
+
+        public static int ComputeProgradeAngleDeg(
+            float yawDeg,
+            float pitchDeg,
+            float progradeBearingDeg,
+            float progradePitchDeg)
+        {
+            const double deg2rad = Math.PI / 180.0;
+            double p1 = pitchDeg * deg2rad;
+            double p2 = progradePitchDeg * deg2rad;
+            double db = (yawDeg - progradeBearingDeg) * deg2rad;
+            double cosTheta = Math.Sin(p1) * Math.Sin(p2) + Math.Cos(p1) * Math.Cos(p2) * Math.Cos(db);
+            if (cosTheta < -1.0) cosTheta = -1.0;
+            else if (cosTheta > 1.0) cosTheta = 1.0;
+            return (int)Math.Round(Math.Acos(cosTheta) * (180.0 / Math.PI));
+        }
+
+        public static string FormatProgradeAlignmentRich(
+            float yawDeg,
+            float pitchDeg,
+            float progradeBearingDeg,
+            float progradePitchDeg,
+            float speedMps)
+        {
+            if (speedMps <= 0.5f) return string.Empty;
+            int angle = ComputeProgradeAngleDeg(yawDeg, pitchDeg, progradeBearingDeg, progradePitchDeg);
+            if (angle <= 15)
+                return "<color=#66FFAA><b>PROGRADE</b></color>";
+            if (angle >= 165)
+                return "<color=#FFCC55><b>RETROGRADE</b></color>";
+            return $"<color=#99DDFF>OFF-AXIS {angle}°</color>";
+        }
     }
 }

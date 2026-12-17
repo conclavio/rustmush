@@ -76,6 +76,7 @@
     formatSquadOrderCommand,
     pickBestHostileContact,
     summarizeCombatEvents,
+    summarizeGroundWeaponsReadiness,
     type ContactFilterMode,
     type ContactSortMode,
   } from "$lib/tacsim/groundCombatTactics";
@@ -157,6 +158,9 @@
   });
   const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
   const groundAlerts = $derived(evaluateGroundCombatAlerts(frame));
+  const weaponsReadiness = $derived(
+    frame ? summarizeGroundWeaponsReadiness(frame.weapons) : null,
+  );
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -1397,6 +1401,13 @@
               title="FIRE ALL"
               onclick={() => app.helm("FIRE ALL")}>Volley</button
             >
+            {#if weaponsReadiness}
+              <span
+                class="wpn-summary-pill"
+                class:warn={weaponsReadiness.dry > 0 || weaponsReadiness.lowAmmo}
+                aria-label="weapon readiness summary">{weaponsReadiness.summary}</span
+              >
+            {/if}
           </div>
         {/if}
         {#if frame.seated && frame.rules.length > 0}
@@ -1721,6 +1732,21 @@
     margin: 0.1rem 0 0.2rem;
     font-family: var(--font-mono);
     font-size: 0.75rem;
+  }
+
+  .wpn-summary-pill {
+    padding: 0.05rem 0.35rem;
+    border-radius: 4px;
+    border: 1px solid #2b4e3f;
+    background: #0b1f18;
+    color: #86efac;
+    font-size: 0.7rem;
+  }
+
+  .wpn-summary-pill.warn {
+    border-color: #d97706;
+    background: #241908;
+    color: #fde68a;
   }
 
   .rule-pills {

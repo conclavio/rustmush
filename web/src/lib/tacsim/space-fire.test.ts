@@ -9,9 +9,11 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
+  classifyProgradeAlignment,
   computeClosingSpeedMps,
   computeMountCooldownPct,
   computeMountMagazinePct,
+  computeProgradeAngleDeg,
   decodeSpaceFireFeed,
   evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
@@ -381,5 +383,57 @@ describe("space-fire combat tactics", () => {
     });
     expect(relHolo.contacts[0]?.rangeKm).toBe(10);
     expect(relHolo.contacts[0]?.closingMps).toBe(150);
+
+    expect(computeProgradeAngleDeg(90, 0, 90, 0)).toBe(0);
+    expect(computeProgradeAngleDeg(270, 0, 90, 0)).toBe(180);
+    expect(computeProgradeAngleDeg(90, 0, 180, 0)).toBe(90);
+    expect(
+      classifyProgradeAlignment(
+        decodeSpaceFireFeed({
+          emcon: "combat",
+          yaw_deg: 92,
+          pitch_deg: 2,
+          prograde_bearing_deg: 90,
+          prograde_pitch_deg: 0,
+          speed_mps: 180,
+        }),
+      ),
+    ).toEqual({ kind: "prograde", angleDeg: 3, label: "Prograde" });
+    expect(
+      classifyProgradeAlignment(
+        decodeSpaceFireFeed({
+          emcon: "combat",
+          yaw_deg: 270,
+          pitch_deg: 0,
+          prograde_bearing_deg: 90,
+          prograde_pitch_deg: 0,
+          speed_mps: 180,
+        }),
+      ),
+    ).toEqual({ kind: "retrograde", angleDeg: 180, label: "Retrograde" });
+    expect(
+      classifyProgradeAlignment(
+        decodeSpaceFireFeed({
+          emcon: "combat",
+          yaw_deg: 90,
+          pitch_deg: 0,
+          prograde_bearing_deg: 180,
+          prograde_pitch_deg: 0,
+          speed_mps: 180,
+        }),
+      ),
+    ).toEqual({ kind: "off_axis", angleDeg: 90, label: "Off-Axis 90°" });
+    expect(
+      classifyProgradeAlignment(
+        decodeSpaceFireFeed({
+          emcon: "combat",
+          yaw_deg: 90,
+          pitch_deg: 0,
+          prograde_bearing_deg: 90,
+          prograde_pitch_deg: 0,
+          speed_mps: 0,
+        }),
+      ),
+    ).toBeNull();
   });
 });
