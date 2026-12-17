@@ -315,7 +315,7 @@ export function computeSpeedPresets(maxKph: number, reverseKph: number): SpeedPr
  */
 export function formatSquadOrderCommand(
   allOrderPrefill: string | null | undefined,
-  objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "RELEASE",
+  objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
   arg?: string | number | null,
 ): string {
   const prefix =

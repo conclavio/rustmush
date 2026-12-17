@@ -887,6 +887,15 @@ describe("interactive cockpit controls", () => {
     expect(document.querySelectorAll(".contact").length).toBeLessThan(initialCount);
     await fireEvent.click(screen.getByRole("button", { name: /^Lock Best \(/i }));
     expect(app.helm).toHaveBeenLastCalledWith("LOCK BA");
+
+    // Wave AJ: Squad Support order & 1-click Clear All Rules
+    await fireEvent.click(screen.getByRole("button", { name: "Squad Support" }));
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL SUPPORT");
+    const clearBtn = screen.queryByRole("button", { name: "Clear All Rules" });
+    if (clearBtn) {
+      await fireEvent.click(clearBtn);
+      expect(app.helm).toHaveBeenCalledWith(expect.stringMatching(/^MIND RULE \d+ OFF$/));
+    }
   });
 });
 

@@ -2573,10 +2573,22 @@ namespace TacSim.Space
                 _rockScannerRing.Rotate(0f, 28f * Time.deltaTime, 0f, UnityEngine.Space.Self);
             }
 
+            if (_activeBeamEndGlow != null && _activeBeamEndGlow.gameObject.activeSelf)
+            {
+                if (Time.time <= _beamExpireTime)
+                {
+                    float remain = Mathf.Clamp01((_beamExpireTime - Time.time) / 0.85f);
+                    float pulse = 1.15f + 0.55f * Mathf.Sin(Time.time * 24f) + remain * 1.1f;
+                    _activeBeamEndGlow.localScale = Vector3.one * pulse;
+                }
+                else
+                {
+                    _activeBeamEndGlow.gameObject.SetActive(false);
+                }
+            }
             if (_activeBeamRenderer != null && _activeBeamRenderer.enabled && Time.time > _beamExpireTime)
             {
                 _activeBeamRenderer.enabled = false;
-                if (_activeBeamEndGlow != null) _activeBeamEndGlow.gameObject.SetActive(false);
             }
 
             if (_pdcDefenseRing != null)

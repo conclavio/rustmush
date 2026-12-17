@@ -3772,6 +3772,7 @@ namespace TacSim.UI
                 _arena?.IssueSquadTacticalOrder("SCREEN", hdg.ToString());
             });
             AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
+            AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT"));
             AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
             AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
 
@@ -3862,7 +3863,11 @@ namespace TacSim.UI
             _rulesDrawer = CreatePanel(_arenaBattleHudRoot.transform, "ArenaRulesDrawer", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 154f), new Vector2(-446f, 276f), new Color(0.03f, 0.06f, 0.11f, 0.96f));
             _rulesDrawerRect = _rulesDrawer.GetComponent<RectTransform>();
             var rdHdr = CreateTxt(_rulesDrawer.transform, "STANDING RULES (CLICK TO CLEAR) & SEALED MIND INSPECTOR", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.54f, 0.90f, 1f));
-            SetRect(rdHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -20f), new Vector2(-10f, -2f));
+            SetRect(rdHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -20f), new Vector2(-104f, -2f));
+            var clearAllRulesBtn = CreateBtn(_rulesDrawer.transform, "CLEAR ALL", new Color(0.50f, 0.18f, 0.18f), HandleClearAllStandingRulesClick);
+            SetRect(clearAllRulesBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-98f, -20f), new Vector2(-8f, -2f));
+            var clrRulesLbl = clearAllRulesBtn.GetComponentInChildren<Text>();
+            if (clrRulesLbl != null) clrRulesLbl.fontSize = 9;
 
             var chipsRow = CreatePanel(_rulesDrawer.transform, "StandingRuleChipsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -46f), new Vector2(-8f, -22f), Color.clear);
             var rcHlg = chipsRow.AddComponent<HorizontalLayoutGroup>();
@@ -4349,6 +4354,16 @@ namespace TacSim.UI
             int slot = _ruleChipPool[index].BoundSlot;
             if (slot > 0)
                 _arena.ClearStandingRuleSlot(slot);
+        }
+
+        private void HandleClearAllStandingRulesClick()
+        {
+            if (_arena == null) return;
+            for (int i = 0; i < _ruleChipPool.Count; i++)
+            {
+                if (_ruleChipPool[i].Root != null && _ruleChipPool[i].Root.activeSelf && _ruleChipPool[i].BoundSlot > 0)
+                    _arena.ClearStandingRuleSlot(_ruleChipPool[i].BoundSlot);
+            }
         }
 
         private void HandleMindProfileClick(int index)

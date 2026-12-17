@@ -1245,6 +1245,7 @@ export class TacsimStage3D {
     metalness: 0.35,
   });
   private readonly holoBlipGeo = new THREE.SphereGeometry(1, 10, 8);
+  private readonly holoTetherGeo = new THREE.CylinderGeometry(0.008, 0.008, 1, 6);
   private readonly holoBlipMats = new Map<number, THREE.MeshBasicMaterial>();
   private readonly sharedPoolGeos = new Set<THREE.BufferGeometry>();
   private readonly sharedPoolMats = new Set<THREE.Material>();
@@ -1316,6 +1317,7 @@ export class TacsimStage3D {
 
     this.sharedPoolGeos.add(this.cargoCrateGeo);
     this.sharedPoolGeos.add(this.holoBlipGeo);
+    this.sharedPoolGeos.add(this.holoTetherGeo);
     this.sharedPoolMats.add(this.cargoCrateMat);
 
     this.scene.background = new THREE.Color(0x06090f);
@@ -3600,6 +3602,12 @@ export class TacsimStage3D {
 
     const rawRange = typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"]) ? obj["range_km"] : 1000;
     const rangeKm = Math.max(1, rawRange);
+    const lockedIdRaw =
+      typeof obj["lock"] === "string"
+        ? obj["lock"].trim().toLowerCase()
+        : typeof obj["locked_id"] === "string"
+          ? obj["locked_id"].trim().toLowerCase()
+          : "";
     let plottedContacts = 0;
     let plottedTorpedoes = 0;
     for (const c of contacts) {
@@ -3621,12 +3629,39 @@ export class TacsimStage3D {
       y = Math.max(-0.45, Math.min(0.45, y));
       const rel = typeof rec["relation"] === "string" ? rec["relation"] : "neutral";
       const kind = typeof rec["kind"] === "string" ? rec["kind"].toLowerCase() : "ship";
+      const cid =
+        typeof rec["id"] === "string"
+          ? rec["id"].trim().toLowerCase()
+          : typeof rec["designator"] === "string"
+            ? rec["designator"].trim().toLowerCase()
+            : "";
+      const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
         addBlip(x, y, z, 0.036, 0xff6622, "torpedo");
         plottedTorpedoes += 1;
       } else {
-        const col = kind === "asteroid" || kind === "rock" ? 0xffc844 : rel === "hostile" ? 0xff5544 : 0x55ccff;
-        addBlip(x, y, z, 0.045, col, "contact");
+        const col = isLocked
+          ? 0xff3344
+          : kind === "asteroid" || kind === "rock"
+            ? 0xffc844
+            : rel === "hostile"
+              ? 0xff5544
+              : 0x55ccff;
+        addBlip(x, y, z, isLocked ? 0.058 : 0.045, col, "contact");
+        if (isLocked) {
+          const dist = Math.hypot(x, y, z);
+          if (dist > 0.01) {
+            const tether = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0xff4455));
+            tether.scale.set(1, dist, 1);
+            tether.position.set(x * 0.5, y * 0.5, z * 0.5);
+            tether.quaternion.setFromUnitVectors(
+              new THREE.Vector3(0, 1, 0),
+              new THREE.Vector3(x / dist, y / dist, z / dist),
+            );
+            tether.userData["holoKind"] = "lock_tether";
+            this.holotankContactsGroup!.add(tether);
+          }
+        }
         plottedContacts += 1;
       }
     }
@@ -4722,6 +4757,13 @@ export class TacsimStage3D {
 
   public getHolotankRangeRingCountForTest(): number {
     return this.holotankRangeRingsGroup?.children.length ?? 0;
+  }
+
+  public getHolotankLockTetherCountForTest(): number {
+    if (!this.holotankContactsGroup) return 0;
+    return this.holotankContactsGroup.children.filter(
+      (ch) => ch.userData["holoKind"] === "lock_tether",
+    ).length;
   }
 
   public getCameraDistanceToHolotankForTest(): number | null {
