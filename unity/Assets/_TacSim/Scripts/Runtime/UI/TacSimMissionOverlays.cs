@@ -290,6 +290,12 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
         }
+        public bool ClickSpaceCutThrustForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke("+helm/thrust 0");
+            return true;
+        }
         public bool ClickTorpedoEvadeForTests()
         {
             if (_spaceTorpedoAlertBar == null || !_spaceTorpedoAlertBar.activeSelf) return false;
@@ -2129,6 +2135,7 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
             });
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
+            AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests());
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
             AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
             AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests());
@@ -2445,7 +2452,15 @@ namespace TacSim.UI
                 string salvagePart = _space.TryGetNearestDerelictContact(out _, out string dLbl, out double dKm)
                     ? $"  ·  <color=#55EEBB><b>SALVAGE: {MushProtocol.EscapeUnityRichText(dLbl)} ({dKm:0.0} km)</b></color>"
                     : string.Empty;
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{forcePart}{salvagePart}{outTorpPart}";
+                string emconRaw = (_space.EmconPosture ?? string.Empty).Trim();
+                string emconPart = string.Empty;
+                if (!string.IsNullOrEmpty(emconRaw) && !string.Equals(emconRaw, "standard", StringComparison.OrdinalIgnoreCase))
+                {
+                    string emUp = MushProtocol.EscapeUnityRichText(emconRaw.ToUpperInvariant());
+                    string emCol = string.Equals(emconRaw, "combat", StringComparison.OrdinalIgnoreCase) ? "#FFAA55" : "#93C5FD";
+                    emconPart = $"  ·  <color={emCol}><b>EMCON: {emUp}</b></color>";
+                }
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{emconPart}{forcePart}{salvagePart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {

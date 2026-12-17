@@ -29988,6 +29988,32 @@ namespace TacSim.Tests
                 string dtRow = hud.Overlays.GetArenaContactRowLabelForTests(0);
                 StringAssert.Contains("9 O'CLOCK", dtRow);
                 StringAssert.Contains("[STALE 14s]", dtRow);
+
+                // Wave DU: Space Fire Control header EMCON badge + 1-click CUT 0% (`+helm/thrust 0`) & Ground Optics standing order pill
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 45, ""pitch_deg"": 0, ""speed_mps"": 120, ""emcon"": ""combat""
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("EMCON: COMBAT", hud.Overlays.SpaceFireHeaderSnapshot);
+                string duCmd = string.Empty;
+                System.Action<string> duHandler = c => duCmd = c;
+                hud.Overlays.OnCommandRequested += duHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceCutThrustForTests());
+                    Assert.AreEqual("+helm/thrust 0", duCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= duHandler;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""order"": { ""squad"": ""ALPHA"", ""objective"": ""engage"", ""target"": ""B1"" }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("ORD: ENGAGE B1", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {
