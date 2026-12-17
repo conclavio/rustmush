@@ -1254,7 +1254,11 @@
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
   );
   const combinedTorpedoThreat = $derived(
-    summarizeCombinedTorpedoThreat(orbitalHolotankSummary, app.tacsim.spaceFire.cockpitContacts),
+    summarizeCombinedTorpedoThreat(
+      orbitalHolotankSummary,
+      app.tacsim.spaceFire.cockpitContacts,
+      app.tacsim.spaceFire.pdcMode,
+    ),
   );
   const filteredOrbitalContacts = $derived(
     filterOrbitalContacts(orbitalHolotankSummary.contacts, orbitalContactFilter),
@@ -1922,7 +1926,8 @@
               >
                 <span class="torp-alert-label"
                   >Incoming Torpedoes ({combinedTorpedoThreat.count}){#if combinedTorpedoThreat.minTtiS !== null}
-                    {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}</span
+                    {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}{#if combinedTorpedoThreat.pdcManualWarning}
+                    {" "}· PDC Manual!{/if}</span
                 >
                 <div class="visor-btns">
                   <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}
@@ -1930,6 +1935,12 @@
                   >
                   <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}
                     >Auto Point Defense</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    title={buildCombatBurnCommand(0, 5, 0, 10)}
+                    onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Burn</button
                   >
                 </div>
               </div>

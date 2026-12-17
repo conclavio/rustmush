@@ -32,6 +32,7 @@ namespace TacSim.Arena
         public int Current;
         public int Max;
         public int Percent;
+        public int Headroom;
         public bool Overheated;
         public int ReadyVolleyHeat;
         public int VolleyProjectedPercent;
@@ -206,6 +207,7 @@ namespace TacSim.Arena
             if (res.Max <= 0) return res;
 
             res.Percent = Math.Max(0, Math.Min(100, (int)Math.Round((res.Current * 100.0) / res.Max)));
+            res.Headroom = Math.Max(0, res.Max - res.Current);
 
             int readyHeat = 0;
             if (weapons != null)

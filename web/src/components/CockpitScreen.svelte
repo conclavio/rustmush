@@ -162,6 +162,14 @@
   const thermalTelemetry = $derived(
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
+  let wasOverheated = false;
+  $effect(() => {
+    const isHot = Boolean(frame?.heat?.overheated);
+    if (isHot && !wasOverheated) {
+      tacsimAudio.playRedAlertKlaxon();
+    }
+    wasOverheated = isHot;
+  });
   const combatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 4));
   let contactFilter = $state<ContactFilterMode>("all");
   let contactSort = $state<ContactSortMode>("default");
@@ -1495,7 +1503,10 @@
                   <div class="thermal-fill" style="width: {thermalTelemetry.pct}%"></div>
                 </div>
                 <div class="thermal-caption">
-                  <span>Heat {thermalTelemetry.current}/{thermalTelemetry.max} ({thermalTelemetry.pct}%)</span>
+                  <span
+                    >Heat {thermalTelemetry.current}/{thermalTelemetry.max} ({thermalTelemetry.pct}%){#if !thermalTelemetry.overheated}
+                      {" "}· Margin {thermalTelemetry.headroom}{/if}</span
+                  >
                   {#if thermalTelemetry.overheated}
                     <span class="thermal-alert">Overheated</span>
                   {:else if thermalTelemetry.readyVolleyHeat > 0}

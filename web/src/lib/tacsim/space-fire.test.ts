@@ -543,11 +543,13 @@ describe("space-fire combat tactics", () => {
       summarizeCombinedTorpedoThreat(
         { liveTorpedoCount: 0, minTorpedoTtiS: null },
         ccSnap.cockpitContacts,
+        "MAN",
       ),
     ).toEqual({
       count: 1,
       minTtiS: 11,
       imminent: false,
+      pdcManualWarning: true,
       outboundCount: 0,
       minOutboundTtiS: null,
     });
@@ -578,11 +580,13 @@ describe("space-fire combat tactics", () => {
             ttiS: 15,
           },
         ],
+        "AUTO",
       ),
     ).toEqual({
       count: 2,
       minTtiS: 7,
       imminent: true,
+      pdcManualWarning: false,
       outboundCount: 1,
       minOutboundTtiS: 15,
     });
