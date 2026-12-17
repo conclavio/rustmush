@@ -124,13 +124,20 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
       const pcm = computeProceduralWaveformSamples(kind, 22_050);
       expect(pcm.length).toBeGreaterThan(1_000);
       let peak = 0;
+      let allFinite = true;
+      let outOfBounds = 0;
       for (let i = 0; i < pcm.length; i++) {
         const s = pcm[i]!;
-        expect(Number.isFinite(s)).toBe(true);
-        expect(s).toBeGreaterThanOrEqual(-1.0);
-        expect(s).toBeLessThanOrEqual(1.0);
-        if (Math.abs(s) > peak) peak = Math.abs(s);
+        if (!Number.isFinite(s)) {
+          allFinite = false;
+          continue;
+        }
+        if (s < -1.0 || s > 1.0) outOfBounds += 1;
+        const abs = Math.abs(s);
+        if (abs > peak) peak = abs;
       }
+      expect(allFinite).toBe(true);
+      expect(outOfBounds).toBe(0);
       expect(peak).toBeGreaterThan(0.15);
     }
 
