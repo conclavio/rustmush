@@ -201,7 +201,9 @@ namespace TacSim.UI
         private Text _mobDriveHoldLabel;
         private Image _mobDriveOffBg;
         private Text _mobDriveOffLabel;
+        private Button _mobAmbushBtn;
         private Image _mobAmbushBg;
+        private Button _mobAssaultBtn;
         private Image _mobAssaultBg;
         private Image _squadEngageBg;
         private Image _squadAdvanceBg;
@@ -1458,6 +1460,9 @@ namespace TacSim.UI
                 return n;
             }
         }
+        public bool IsTargetNextHostileInteractable => _targetNextHostileBtn != null && _targetNextHostileBtn.interactable;
+        public bool IsArenaStanceAmbushInteractable => _mobAmbushBtn != null && _mobAmbushBtn.interactable;
+        public bool IsArenaStanceAssaultInteractable => _mobAssaultBtn != null && _mobAssaultBtn.interactable;
         public bool IsStandingRulesClearAllInteractable => _rulesClearAllBtn != null && _rulesClearAllBtn.interactable;
         public bool GetStandingRuleChipInteractableForTests(int index) =>
             index >= 0 && index < _ruleChipPool.Count && _ruleChipPool[index].Button != null && _ruleChipPool[index].Button.interactable;
@@ -3465,9 +3470,9 @@ namespace TacSim.UI
             if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = hasAnyDerelictContact;
             if (_spaceLockHulkBg != null)
                 _spaceLockHulkBg.color = nearestHulkLocked ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.14f, 0.42f, 0.36f);
-            if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget;
-            if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget;
-            if (_spaceDockBtn != null) _spaceDockBtn.interactable = hasManeuverTarget;
+            if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget && hasBurnDv;
+            if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget && hasBurnDv;
+            if (_spaceDockBtn != null) _spaceDockBtn.interactable = hasManeuverTarget && hasBurnDv;
             if (_spaceTowBtn != null) _spaceTowBtn.interactable = hasManeuverTarget;
             if (_spaceRelTowBtn != null) _spaceRelTowBtn.interactable = !string.IsNullOrEmpty(_spaceTowTarget);
 
@@ -5579,8 +5584,10 @@ namespace TacSim.UI
             _mobEvadeBtn = AddMobBtn("EVADE", new Color(0.50f, 0.26f, 0.16f), () => _arena?.EvadeBreakLockedTarget());
             _mobAngleBtn = AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests());
             _mobAngleBg = _mobAngleBtn.GetComponent<Image>();
-            _mobAmbushBg = AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush")).GetComponent<Image>();
-            _mobAssaultBg = AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault")).GetComponent<Image>();
+            _mobAmbushBtn = AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush"));
+            _mobAmbushBg = _mobAmbushBtn.GetComponent<Image>();
+            _mobAssaultBtn = AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault"));
+            _mobAssaultBg = _mobAssaultBtn.GetComponent<Image>();
             _squadScreenBg = AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;
@@ -6202,6 +6209,8 @@ namespace TacSim.UI
             bool ambushLive = !s.IsWreck && !s.WeaponsFree && Mathf.Abs(s.SpeedKph) < 1f && (!s.HasEcm || s.EmconSilent);
             bool assaultLive = !s.IsWreck && !ambushLive && s.WeaponsFree && (!s.HasEcm || !s.EmconSilent);
             ActiveArenaStancePresetSnapshot = ambushLive ? "AMBUSH" : (assaultLive ? "ASSAULT" : string.Empty);
+            if (_mobAmbushBtn != null) _mobAmbushBtn.interactable = !s.IsWreck;
+            if (_mobAssaultBtn != null) _mobAssaultBtn.interactable = !s.IsWreck;
             if (_mobAmbushBg != null)
                 _mobAmbushBg.color = ambushLive ? new Color(0.16f, 0.50f, 0.68f) : new Color(0.16f, 0.26f, 0.42f);
             if (_mobAssaultBg != null)
@@ -6975,7 +6984,7 @@ namespace TacSim.UI
                     totalHostiles > 1 &&
                     !string.IsNullOrEmpty(nextDesig) &&
                     !string.Equals(nextDesig, ct.Designator, StringComparison.OrdinalIgnoreCase);
-                _targetNextHostileBtn.interactable = hasNext;
+                _targetNextHostileBtn.interactable = !s.IsWreck && hasNext;
                 if (_targetNextHostileLabel != null)
                     _targetNextHostileLabel.text = hasNext ? $"NEXT {nextDesig.ToUpperInvariant()}" : "NEXT";
             }

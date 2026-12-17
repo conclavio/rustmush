@@ -1265,6 +1265,7 @@
                 type="button"
                 class="inline-btn"
                 class:active={contactFilter === "all"}
+                aria-pressed={contactFilter === "all"}
                 aria-label="All"
                 onclick={() => (contactFilter = "all")}>All ({groundContactCounts.all})</button
               >
@@ -1272,6 +1273,7 @@
                 type="button"
                 class="inline-btn"
                 class:active={contactFilter === "hostile"}
+                aria-pressed={contactFilter === "hostile"}
                 aria-label="Hostiles"
                 onclick={() => (contactFilter = "hostile")}>Hostiles ({groundContactCounts.hostile})</button
               >
@@ -1279,6 +1281,7 @@
                 type="button"
                 class="inline-btn"
                 class:active={contactFilter === "friendly"}
+                aria-pressed={contactFilter === "friendly"}
                 aria-label="Allies"
                 onclick={() => (contactFilter = "friendly")}>Allies ({groundContactCounts.friendly})</button
               >
@@ -1286,6 +1289,7 @@
                 type="button"
                 class="inline-btn"
                 class:active={contactSort !== "default"}
+                aria-pressed={contactSort !== "default"}
                 onclick={cycleContactSort}
                 >{contactSort === "odds" ? "Sort: Odds" : contactSort === "range" ? "Sort: Range" : "Sort: Default"}</button
               >
@@ -2082,6 +2086,7 @@
                 type="button"
                 class="inline-btn"
                 class:active={isMotorDriveLive && !isDriveHoldLive}
+                aria-pressed={isMotorDriveLive && !isDriveHoldLive}
                 data-driving={isMotorDriveLive ? "true" : "false"}
                 title="DRIVE OFF"
                 disabled={frame.wreck}

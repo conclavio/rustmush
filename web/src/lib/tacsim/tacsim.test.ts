@@ -10714,6 +10714,51 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(holoZoomBtn);
     await tick();
     expect(holoZoomBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Wave FU: Space Approach/Match/Dock dry-dV guards + orbital contact filter/sort/pill aria-pressed states
+    app.tacsim.seatedAtBridgeHelm = true;
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_fu",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_fu", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "hulk_fu", label: "Drifter Hulk", kind: "derelict", relation: "neutral", x_km: -10, y_km: 4, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      hull_pct: 90,
+      delta_v_mps: 0,
+      fire: {
+        lock_id: "raider_fu",
+        lock: { id: "raider_fu", label: "Corsair", range_m: 12000, facet: "rear" },
+        mounts: [],
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText("match velocity with locked target") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Dock Lock" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Approach Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Match Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Dock Derelict" }) as HTMLButtonElement).disabled).toBe(true);
+
+    const ctAllBtn = screen.getByRole("button", { name: "All" }) as HTMLButtonElement;
+    const ctHostileBtn = screen.getByRole("button", { name: "Hostiles" }) as HTMLButtonElement;
+    const ctSortBtn = screen.getByLabelText("toggle orbital contact sort") as HTMLButtonElement;
+    expect(ctAllBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(ctHostileBtn.getAttribute("aria-pressed")).toBe("false");
+    const beforeSortPressed = ctSortBtn.getAttribute("aria-pressed");
+    expect(beforeSortPressed).toMatch(/^(true|false)$/);
+    const lockedPill = document.querySelector("button.contact-pill.locked") as HTMLButtonElement;
+    expect(lockedPill?.getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(ctSortBtn);
+    await tick();
+    expect(ctSortBtn.getAttribute("aria-pressed")).toBe(beforeSortPressed === "true" ? "false" : "true");
     deck.unmount();
   }, 20_000);
 

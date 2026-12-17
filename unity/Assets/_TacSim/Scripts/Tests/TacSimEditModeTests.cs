@@ -31874,6 +31874,59 @@ namespace TacSim.Tests
                 fqCoord.Hud.UpdateBridgeHoloControlsStrip(true, 6.5f, "Holo: Auto", fqCoord.TradeState);
                 Assert.IsFalse(fqCoord.Hud.IsBridgeHoloZoomInInteractable, "Bridge Holo Zoom + must disable at max 6.5x");
                 Assert.IsTrue(fqCoord.Hud.IsBridgeHoloZoomOutInteractable);
+
+                // Wave FU: Space dry-dV guards on Approach/Match/Dock + Ground stance & target-card Next Hostile wreck guards
+                fqCoord.ArenaStage.ResetSessionState();
+                fqCoord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fq"",
+                        ""lock"": { ""id"": ""raider_fq"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                fqCoord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceApproachInteractable, "APPROACH must disable when dV is 0");
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceMatchInteractable, "MATCH TGT must disable when dV is 0");
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsSpaceDockInteractable, "DOCK TGT must disable when dV is 0");
+                fqCoord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 320, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fq"",
+                        ""lock"": { ""id"": ""raider_fq"", ""label"": ""Corsair"", ""range_m"": 10000, ""facet"": ""rear"" },
+                        ""mounts"": []
+                    }
+                }"));
+                fqCoord.Hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsSpaceApproachInteractable);
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsSpaceMatchInteractable);
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsSpaceDockInteractable);
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 89, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 },
+                        { ""designator"": ""B2"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 60 }
+                    ]
+                }"));
+                fqCoord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsTargetNextHostileInteractable);
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsArenaStanceAmbushInteractable);
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsArenaStanceAssaultInteractable);
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 89, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 },
+                        { ""designator"": ""B2"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 60 }
+                    ]
+                }"));
+                fqCoord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsTargetNextHostileInteractable, "Target card NEXT hostile must disable when wrecked");
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsArenaStanceAmbushInteractable, "AMBUSH stance must disable when wrecked");
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsArenaStanceAssaultInteractable, "ASSAULT stance must disable when wrecked");
             }
             finally
             {
