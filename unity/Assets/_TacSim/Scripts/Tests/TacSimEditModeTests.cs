@@ -28994,8 +28994,46 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("OUTNUMBERED 1v2", hud.Overlays.ArenaOwnArmorSnapshot);
 
+                // Wave CD: Space per-contact closing ETA on Tactical Overview, live Space Engagement Tally, and Ground armed trigger spec
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0 },
+                        { ""id"": ""raider_cd"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.48, ""vy_kms"": 0 }
+                    ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                StringAssert.Contains("T-25s", hud.TacticalOverview.FirstRowDistanceText);
+
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_cd` (1 combat event(s)).", out var cdEv1));
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_cd`.", out var cdEv2));
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Torpedo impact registered on `raider_cd`.", out var cdEv3));
+                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept enabled.", out var cdEv4));
+                hud.Overlays.AppendSpaceCombatEvent(cdEv1);
+                hud.Overlays.AppendSpaceCombatEvent(cdEv2);
+                hud.Overlays.AppendSpaceCombatEvent(cdEv3);
+                hud.Overlays.AppendSpaceCombatEvent(cdEv4);
+                StringAssert.Contains("1 FIRED", hud.Overlays.SpaceCombatTallySnapshot);
+                StringAssert.Contains("1 SALVO", hud.Overlays.SpaceCombatTallySnapshot);
+                StringAssert.Contains("1 HIT", hud.Overlays.SpaceCombatTallySnapshot);
+                StringAssert.Contains("1 PDC", hud.Overlays.SpaceCombatTallySnapshot);
+                StringAssert.Contains("TALLY:", hud.Overlays.SpaceCombatLogSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons"": [
+                        {
+                            ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20, ""percent"": 70, ""heat_per_shot"": 20,
+                            ""armed"": { ""slot"": 1, ""target"": ""lock"", ""percent"": 65, ""aspects"": [""rear""], ""keeps"": 2, ""min_range_m"": null, ""max_range_m"": 350 }
+                        }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("AUTO #1 >=65% REAR KEEP 2 <=350m", hud.Overlays.ArenaWeaponSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
+                Assert.AreEqual(string.Empty, hud.Overlays.SpaceCombatTallySnapshot);
             }
             finally
             {

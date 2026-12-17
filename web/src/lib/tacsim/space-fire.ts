@@ -2863,3 +2863,44 @@ export function computeOrbitalRadarPlot(
     blips,
   };
 }
+
+export interface SpaceCombatTally {
+  fired: number;
+  salvos: number;
+  impacts: number;
+  pdcIntercepts: number;
+  summary: string;
+}
+
+/**
+ * Aggregates live naval engagement telemetry (`spaceCombatEvents`) into a compact
+ * duel scorecard (`2 Fired · 1 Salvo · 1 Hit · 1 PDC`).
+ */
+export function summarizeSpaceCombatEvents(
+  events: readonly SpaceCombatEvent[] | null | undefined,
+): SpaceCombatTally | null {
+  if (!events || events.length === 0) return null;
+  let fired = 0;
+  let salvos = 0;
+  let impacts = 0;
+  let pdcIntercepts = 0;
+  for (const ev of events) {
+    if (ev.kind === "beam" || ev.kind === "railgun") fired += 1;
+    else if (ev.kind === "torpedo") salvos += 1;
+    else if (ev.kind === "impact") impacts += 1;
+    else if (ev.kind === "pdc") pdcIntercepts += 1;
+  }
+  const parts: string[] = [];
+  if (fired > 0) parts.push(`${fired} Fired`);
+  if (salvos > 0) parts.push(`${salvos} ${salvos === 1 ? "Salvo" : "Salvos"}`);
+  if (impacts > 0) parts.push(`${impacts} ${impacts === 1 ? "Hit" : "Hits"}`);
+  if (pdcIntercepts > 0) parts.push(`${pdcIntercepts} PDC`);
+  if (parts.length === 0) return null;
+  return {
+    fired,
+    salvos,
+    impacts,
+    pdcIntercepts,
+    summary: parts.join(" · "),
+  };
+}

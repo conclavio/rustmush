@@ -30,6 +30,9 @@ namespace TacSim.Arena
         public int ArmedMinPercent;
         public int ArmedKeeps;
         public string ArmedTarget = string.Empty;
+        public string ArmedAspects = string.Empty;
+        public int ArmedMinRangeM = -1;
+        public int ArmedMaxRangeM = -1;
         public int RangeBandIndex;
         public int RangeBandTotal;
         public float MaxRangeM;
@@ -2489,6 +2492,28 @@ namespace TacSim.Arena
                     float maxRangeM = hasRb ? rbObj.Int("max_range_cm", 0) * 0.01f : 0f;
                     if (maxRangeM <= 0.1f && bandsArr != null && bandsArr.Count > 0)
                         maxRangeM = bandsArr[bandsArr.Count - 1].AsInt(0) * 0.01f;
+                    string armedAspects = string.Empty;
+                    int armedMinRangeM = -1;
+                    int armedMaxRangeM = -1;
+                    if (hasArmed)
+                    {
+                        var aspArr = armedObj["aspects"].AsArray();
+                        if (aspArr != null && aspArr.Count > 0 && aspArr.Count < 4)
+                        {
+                            var aspParts = new List<string>(aspArr.Count);
+                            for (int ai = 0; ai < aspArr.Count; ai++)
+                            {
+                                string a = (aspArr[ai].AsString() ?? string.Empty).Trim().ToLowerInvariant();
+                                if (!string.IsNullOrEmpty(a)) aspParts.Add(a);
+                            }
+                            if (aspParts.Count > 0 && aspParts.Count < 4)
+                                armedAspects = string.Join("/", aspParts);
+                        }
+                        if (!armedObj["min_range_m"].IsNull)
+                            armedMinRangeM = armedObj.Int("min_range_m", -1);
+                        if (!armedObj["max_range_m"].IsNull)
+                            armedMaxRangeM = armedObj.Int("max_range_m", -1);
+                    }
                     var slot = new ArenaWeaponSlotState
                     {
                         Id = w.Str("id", $"wpn_{i + 1}"),
@@ -2502,6 +2527,9 @@ namespace TacSim.Arena
                         ArmedMinPercent = hasArmed ? armedObj.Int("percent", 0) : 0,
                         ArmedKeeps = hasArmed ? armedObj.Int("keeps", 0) : 0,
                         ArmedTarget = hasArmed ? armedObj.Str("target", string.Empty) : string.Empty,
+                        ArmedAspects = armedAspects,
+                        ArmedMinRangeM = armedMinRangeM,
+                        ArmedMaxRangeM = armedMaxRangeM,
                         RangeBandIndex = hasRb ? rbObj.Int("index", 0) : 0,
                         RangeBandTotal = hasRb ? rbObj.Int("of", 0) : 0,
                         MaxRangeM = maxRangeM,

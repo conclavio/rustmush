@@ -1323,6 +1323,33 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect(screen.getByLabelText("ground force balance").textContent).toBe("Outnumbered 1v2");
+
+    // Wave CD: Per-weapon armed trigger specification pill (`Auto #1 >=65% · rear · keep 2 · <=350m`)
+    const cdBase = json("cockpit_frame.json") as { weapons: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...cdBase,
+      weapons: [
+        {
+          ...cdBase.weapons[0],
+          armed: {
+            slot: 1,
+            target: "lock",
+            min_permille: 650,
+            percent: 65,
+            aspects: ["rear"],
+            keeps: 2,
+            min_range_m: null,
+            max_range_m: 350,
+          },
+        },
+        ...cdBase.weapons.slice(1),
+      ],
+    });
+    await tick();
+    const firstWpnId = String(cdBase.weapons[0]?.id ?? "cannon");
+    expect(screen.getByLabelText(`armed trigger for ${firstWpnId}`).textContent).toBe(
+      "Auto #1 >=65% · rear · keep 2 · <=350m",
+    );
   });
 });
 

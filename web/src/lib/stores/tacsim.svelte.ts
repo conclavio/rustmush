@@ -841,7 +841,7 @@ export class TacsimPortStore {
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {
-      this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-6);
+      this.spaceCombatEvents = [...this.spaceCombatEvents, spaceEv].slice(-24);
       if (
         spaceEv.kind === "beam" ||
         spaceEv.kind === "railgun" ||

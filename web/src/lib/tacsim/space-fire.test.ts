@@ -44,6 +44,7 @@ import {
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
+  summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
   type SpaceMountRow,
@@ -1053,5 +1054,21 @@ describe("space-fire combat tactics", () => {
     const rvBlip = zoomedPlot?.blips.find((b) => b.id === "raider_v");
     expect(rvBlip?.vxPx).not.toBeNull();
     expect(rvBlip?.vyPx).not.toBeNull();
+
+    // Wave CD: Live Space engagement tally scorecard (`1 Fired · 1 Salvo · 1 Hit · 1 PDC`)
+    const evts = [
+      parseSpaceCombatEvent("Laser battery fired on `raider_1` (1 combat event(s)).", 1)!,
+      parseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_1`.", 2)!,
+      parseSpaceCombatEvent("Torpedo impact registered on `raider_1`.", 3)!,
+      parseSpaceCombatEvent("PDC auto-intercept destroyed incoming warhead.", 4)!,
+    ];
+    expect(summarizeSpaceCombatEvents(evts)).toEqual({
+      fired: 1,
+      salvos: 1,
+      impacts: 1,
+      pdcIntercepts: 1,
+      summary: "1 Fired · 1 Salvo · 1 Hit · 1 PDC",
+    });
+    expect(summarizeSpaceCombatEvents([])).toBeNull();
   });
 });

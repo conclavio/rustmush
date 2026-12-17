@@ -32,6 +32,7 @@ import {
   formatRelativeArcBadge,
   formatShipSimLeaderBadge,
   formatSquadOrderCommand,
+  formatWeaponArmedSpec,
   formatWeaponCycleCountdown,
   pickBestHostileContact,
   resolveSimChassisDossier,
@@ -983,5 +984,32 @@ describe("groundCombatTactics", () => {
     expect(
       evaluateGroundForceBalance([mkContact("B1", false, "hostile")], false),
     ).toEqual({ ownSide: 1, hostileSide: 1, tone: "even", label: "Odds 1v1" });
+
+    // Wave CD: Per-weapon armed trigger spec pill (`Auto #1 >=65% · rear · keep 2 · <=350m`)
+    expect(
+      formatWeaponArmedSpec({
+        slot: 1,
+        target: "lock",
+        min_permille: 650,
+        percent: 65,
+        aspects: ["rear"],
+        keeps: 2,
+        min_range_m: null,
+        max_range_m: 350,
+      }),
+    ).toBe("Auto #1 >=65% · rear · keep 2 · <=350m");
+    expect(
+      formatWeaponArmedSpec({
+        slot: 2,
+        target: "best",
+        min_permille: 500,
+        percent: 50,
+        aspects: ["front", "left", "right", "rear"],
+        keeps: 0,
+        min_range_m: 100,
+        max_range_m: 400,
+      }),
+    ).toBe("Auto #2 >=50% · 100-400m");
+    expect(formatWeaponArmedSpec(null)).toBeNull();
   });
 });
