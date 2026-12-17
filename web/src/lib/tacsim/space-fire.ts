@@ -2408,6 +2408,12 @@ export function resolveSpaceBridgeHotkey(
       isTactical: true,
     };
   }
+  if (low === "k") {
+    return {
+      commands: [`+helm/emcon ${nextSpaceEmconPosture(snap.emcon)}`],
+      isTactical: false,
+    };
+  }
   if (low === "x") {
     return { commands: ["+helm/thrust 0"], isTactical: false };
   }

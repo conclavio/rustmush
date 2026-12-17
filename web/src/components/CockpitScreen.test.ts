@@ -1951,5 +1951,24 @@ describe("interactive cockpit controls", () => {
     expect(failPill.textContent).toBe("No Route: B");
     expect(failPill.getAttribute("data-tone")).toBe("danger");
   });
+
+  it("Wave ED: Gunner Visor displays non-default hull combat posture (Hold / Guard) and hides Return", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["posture"] = "hold";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor hull posture").textContent).toBe("Posture: Hold");
+
+    raw["posture"] = "guard";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor hull posture").textContent).toBe("Posture: Guard");
+
+    raw["posture"] = "return";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.queryByLabelText("visor hull posture")).toBeNull();
+  });
 });
 

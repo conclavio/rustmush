@@ -1825,6 +1825,9 @@
               aria-label="visor autopilot drive status">{visorVitals.motorLabel}</span
             >
           {/if}
+          {#if visorVitals.postureLabel}
+            <span class="vv-item vv-posture" aria-label="visor hull posture">{visorVitals.postureLabel}</span>
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}

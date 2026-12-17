@@ -1462,5 +1462,15 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(eaSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }, null, 120, 8, "Burn 1.0G"),
     ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s (T-1m 57s) · ▲8.0k · Burn 1.0G" });
+
+    // Wave ED: Space bridge [K] hotkey cycles canonical ship EMCON posture
+    expect(resolveSpaceBridgeHotkey("k", decodeSpaceFireFeed({ emcon: "combat" }))).toEqual({
+      commands: ["+helm/emcon ghost"],
+      isTactical: false,
+    });
+    expect(resolveSpaceBridgeHotkey("K", decodeSpaceFireFeed({ emcon: "ghost" }))).toEqual({
+      commands: ["+helm/emcon passive"],
+      isTactical: false,
+    });
   });
 });

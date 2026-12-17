@@ -109,7 +109,7 @@ namespace TacSim.UI
                 "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
                 "<b>[Tab]</b> Cycle Radar Contacts & Asteroids   <b>[R]</b> Scan\n" +
                 "<b>[Space]</b> Beam  <b>[G]</b> Alpha  <b>[F2]</b> Torp  <b>[F3]</b> Railgun\n" +
-                "<b>[P]</b> PDC Toggle  <b>[X]</b> Cut Thrust (0%)  <b>[Z]</b> Holo Zoom\n" +
+                "<b>[P]</b> PDC Toggle  <b>[K]</b> EMCON  <b>[X]</b> Cut Thrust (0%)  <b>[Z]</b> Holo Zoom\n" +
                 "<b>[U]</b> Decouple  <b>[O]</b> Pro  <b>[B]</b> Retro  <b>[J]</b> Aim/Lead  <b>[H]</b> Match  <b>[Y]</b> Approach\n" +
                 "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
                 "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Q/E] Roll  [G] Assist";

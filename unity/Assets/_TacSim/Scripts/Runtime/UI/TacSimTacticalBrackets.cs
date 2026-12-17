@@ -1981,6 +1981,11 @@ namespace TacSim.UI
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF7766><b>NO ROUTE: {goalUp}</b></color>";
                     }
                 }
+                string posLow = (st.Posture ?? string.Empty).Trim().ToLowerInvariant();
+                if (posLow == "hold" || posLow == "guard")
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A7F3D0><b>POSTURE: {posLow.ToUpperInvariant()}</b></color>";
+                }
                 if (st.Contacts != null && st.Contacts.Count > 0)
                 {
                     int liveAllies = 0;
