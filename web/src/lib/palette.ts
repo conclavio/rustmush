@@ -37,6 +37,15 @@ export interface PaletteCombatAction {
   keywords?: string;
 }
 
+/** One live Ground Combat Replay Theater shortcut in the command palette. */
+export interface PaletteReplayAction {
+  kind: "follow" | "togglePlay" | "restart" | "nextHit" | "prevHit" | "nextWreck" | "prevWreck";
+  rosterIndex?: number;
+  label: string;
+  detail: string;
+  keywords?: string;
+}
+
 /** What the palette merges. */
 export interface PaletteSources {
   commands: readonly PaletteCommand[];
@@ -48,6 +57,8 @@ export interface PaletteSources {
   quests?: readonly PaletteQuestAction[];
   /** Optional live Space Bridge or Ground Combat tactical shortcuts. */
   combat?: readonly PaletteCombatAction[];
+  /** Optional live Ground Combat Replay Theater shortcuts. */
+  replay?: readonly PaletteReplayAction[];
 }
 
 /** One palette row. */
@@ -69,6 +80,11 @@ export interface PaletteEntry {
     npcId?: string;
     command?: string;
     modal?: "trade" | "sailing";
+  };
+  /** Optional client-local Ground Combat Replay Theater action executed directly on pick. */
+  replayAction?: {
+    kind: PaletteReplayAction["kind"];
+    rosterIndex?: number;
   };
 }
 
@@ -177,6 +193,24 @@ export function paletteEntries(query: string, sources: PaletteSources): PaletteE
           label: ca.label,
           detail: ca.detail,
           local: false,
+        },
+        searchKey,
+      );
+    }
+  }
+  if (sources.replay) {
+    for (const ra of sources.replay) {
+      const searchKey = ra.keywords ? `${ra.label} ${ra.detail} ${ra.keywords}` : `${ra.label} ${ra.detail}`;
+      consider(
+        {
+          insert: "",
+          label: ra.label,
+          detail: ra.detail,
+          local: true,
+          replayAction: {
+            kind: ra.kind,
+            rosterIndex: ra.rosterIndex,
+          },
         },
         searchKey,
       );

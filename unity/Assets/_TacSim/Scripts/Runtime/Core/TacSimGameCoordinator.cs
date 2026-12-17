@@ -357,9 +357,8 @@ namespace TacSim.Core
                 if (Audio != null) Audio.PlayRadarScanPing();
                 if (isRock)
                 {
-                    SpaceStage?.NotifyApproachOrdered(safeId);
-                    Hud?.FloatingCallouts?.ShowCallout($"HOLO APPROACH: ROCK {safeId.ToUpperInvariant()}", new Color(1f, 0.80f, 0.32f, 1f), 1.5f);
-                    ExecutePlayerCommand($"+helm/approach {safeId}");
+                    if (TryOrderSpaceRockApproach(safeId))
+                        Hud?.FloatingCallouts?.ShowCallout($"HOLO APPROACH: ROCK {safeId.ToUpperInvariant()}", new Color(1f, 0.80f, 0.32f, 1f), 1.5f);
                 }
                 else
                 {
@@ -576,7 +575,8 @@ namespace TacSim.Core
                 Hud.Minimap.OnOrbitalBlipClicked += (id, isRock) =>
                 {
                     if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
-                    ExecutePlayerCommand(isRock ? $"+helm/approach {safeId}" : $"+tac/lock {safeId}");
+                    if (isRock) TryOrderSpaceRockApproach(safeId);
+                    else ExecutePlayerCommand($"+tac/lock {safeId}");
                 };
                 Hud.Minimap.OnSurfaceCellClicked += (sx, sy) =>
                 {
@@ -829,8 +829,7 @@ namespace TacSim.Core
                     if (Audio != null) Audio.PlayRadarScanPing();
                     if (isRock)
                     {
-                        SpaceStage?.NotifyApproachOrdered(safeId);
-                        ExecutePlayerCommand($"+helm/approach {safeId}");
+                        TryOrderSpaceRockApproach(safeId);
                     }
                     else
                     {
@@ -861,8 +860,7 @@ namespace TacSim.Core
                     if (Audio != null) Audio.PlayRadarScanPing();
                     if (isRock)
                     {
-                        SpaceStage?.NotifyApproachOrdered(safeId);
-                        ExecutePlayerCommand($"+helm/approach {safeId}");
+                        TryOrderSpaceRockApproach(safeId);
                     }
                     else
                     {
@@ -1795,6 +1793,18 @@ namespace TacSim.Core
 
         private void HandleCycleTarget() => HandleCycleTargetDirection(1);
 
+        private bool TryOrderSpaceRockApproach(string safeId)
+        {
+            if (SpaceStage != null && SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0)
+            {
+                Hud?.FloatingCallouts?.ShowCallout("OUT OF PROPELLANT (0 m/s dV)", new Color(1f, 0.48f, 0.28f, 1f), 1.4f);
+                return false;
+            }
+            SpaceStage?.NotifyApproachOrdered(safeId);
+            ExecutePlayerCommand($"+helm/approach {safeId}");
+            return true;
+        }
+
         private void HandleCycleTargetDirection(int direction)
         {
             int dir = direction < 0 ? -1 : 1;
@@ -1806,8 +1816,7 @@ namespace TacSim.Core
                     {
                         if (isRock)
                         {
-                            SpaceStage.NotifyApproachOrdered(safeId);
-                            ExecutePlayerCommand($"+helm/approach {safeId}");
+                            TryOrderSpaceRockApproach(safeId);
                         }
                         else
                         {
