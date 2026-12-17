@@ -1124,6 +1124,7 @@ namespace TacSim.UI
             CreateBtn(rowMine.transform, "MINING LASER", new Color(0.12f, 0.50f, 0.44f), () => OnCommandRequested?.Invoke("space:mine_laser"));
             CreateBtn(rowMine.transform, "DRONE SORTIE", new Color(0.46f, 0.36f, 0.12f), () => OnCommandRequested?.Invoke("space:mine_drones"));
             CreateBtn(rowMine.transform, "STAKE CLAIM", new Color(0.24f, 0.42f, 0.26f), () => OnCommandRequested?.Invoke("space:mine_stake"));
+            CreateBtn(rowMine.transform, "CONTEST", new Color(0.46f, 0.26f, 0.16f), () => OnCommandRequested?.Invoke("space:mine_contest"));
             var collapseOpsBtn = CreateBtn(rowMine.transform, "▾ HIDE OPS", new Color(0.60f, 0.22f, 0.20f), () =>
             {
                 SetOpsDrawerExpanded(false);

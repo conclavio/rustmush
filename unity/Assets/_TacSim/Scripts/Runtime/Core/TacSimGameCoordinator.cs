@@ -4448,6 +4448,20 @@ namespace TacSim.Core
                     LogDisconnectedCommandNotice();
                 return;
             }
+            if (cmd == "space:mine_contest")
+            {
+                if (Audio != null) Audio.PlayUiClick();
+                if (!MushProtocol.TryValidateSafeCommandToken(SpaceStage.SelectedRockId, out string contestRock))
+                {
+                    Hud.AppendLogLine("<color=#FFAA55>[MINING]</color> Select an orbital rock (`A`, `B`, or `C`) before contesting a claim.");
+                    return;
+                }
+                if (_ws != null && _ws.IsConnected)
+                    _ws.SendLine(TacSimSpaceCombatTactics.BuildMineContestCommand(contestRock));
+                else
+                    LogDisconnectedCommandNotice();
+                return;
+            }
             if (cmd.StartsWith("space:lock:", StringComparison.OrdinalIgnoreCase))
             {
                 string rawTgt = cmd.Substring("space:lock:".Length);

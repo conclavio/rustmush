@@ -35,8 +35,10 @@
   } from "$lib/tacsim/spatial";
   import {
     buildAttitudeSlewCommand,
+    buildAutopilotCommand,
     buildCombatBurnCommand,
     buildLaserModeToggleCommand,
+    buildMineContestCommand,
     buildMountPrimaryCommand,
     buildRollManeuverCommand,
     buildSalvageTowCommand,
@@ -1220,6 +1222,7 @@
   let torpedoSalvoCount = $state<1 | 2 | 4>(1);
   let spaceHailDraft = $state("");
   let selectedBridgeSeat = $state("command");
+  let selectedAutopilotDest = $state("ceres");
   let spaceSlewYawDeg = $state(0);
   let spaceSlewPitchDeg = $state(0);
 
@@ -1743,6 +1746,14 @@
             >
               {orbitalCollar.primaryActionLabel}
             </button>
+            <button
+              type="button"
+              class="qbtn"
+              title="Contest Registry claim on this rock"
+              onclick={() => sendTacCmd(buildMineContestCommand(orbitalCollar.rockId))}
+            >
+              Contest Claim
+            </button>
           </div>
         {/if}
 
@@ -1784,7 +1795,9 @@
               {/if}
               <div class="visor-btns">
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}>0%</button>
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 250")}>25%</button>
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 500")}>50%</button>
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 750")}>75%</button>
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 1000")}>100%</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
                 <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
@@ -1847,6 +1860,24 @@
                   >
                 {/each}
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/decouple")}>Decouple</button>
+              </div>
+              <div class="bridge-group">
+                <select
+                  class="bridge-select"
+                  aria-label="free-flight autopilot destination"
+                  bind:value={selectedAutopilotDest}
+                >
+                  <option value="ceres">Ceres</option>
+                  <option value="stickney">Stickney</option>
+                  <option value="luna">Luna</option>
+                  <option value="deimos">Deimos</option>
+                  <option value="titan">Titan</option>
+                </select>
+                <button
+                  type="button"
+                  class="qbtn"
+                  onclick={() => onCmd(buildAutopilotCommand(selectedAutopilotDest))}>Autopilot</button
+                >
               </div>
               <div class="bridge-group">
                 <select
