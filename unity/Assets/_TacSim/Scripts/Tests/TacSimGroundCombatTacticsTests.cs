@@ -205,6 +205,13 @@ namespace TacSim.Tests
             Assert.IsTrue(readiness.LowAmmo);
             Assert.AreEqual("1/3 RDY · 1 CYC · 1 DRY · 18 RDS", readiness.Summary);
             StringAssert.Contains("WPN 1/3 RDY · 1 CYC · 1 DRY · 18 RDS", TacSimGroundCombatTactics.FormatWeaponsReadinessRich(wList));
+
+            var jammedState = new ArenaCockpitState { HasReceiver = true, ReceiverReachPercent = 38 };
+            var jamAlerts = TacSimGroundCombatTactics.EvaluateGroundCombatAlerts(jammedState);
+            Assert.AreEqual(1, jamAlerts.Count);
+            Assert.AreEqual("sensors_jammed", jamAlerts[0].Id);
+            Assert.IsTrue(jamAlerts[0].IsDanger);
+            Assert.AreEqual("38% REACH", jamAlerts[0].Detail);
         }
     }
 }

@@ -52,6 +52,7 @@
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
     formatClosingSpeedBadge,
+    formatContactBurnBadge,
     formatHeldLockSummary,
     formatMountAtLockEffect,
     formatMountMeta,
@@ -1262,6 +1263,12 @@
     const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
     return formatClosingSpeedBadge(match?.closingMps);
   });
+  const lockedOrbitalBurnBadge = $derived.by(() => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    return formatContactBurnBadge(match?.accelMps2);
+  });
 
   function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
     if (reset) {
@@ -1903,7 +1910,7 @@
 
             <div class="visor-lock-row">
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
-                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{/if}
+                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
               </span>
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -2156,6 +2163,9 @@
                       <span class="ct-closing" class:closing={(ct.closingMps ?? 0) > 0}
                         >{formatClosingSpeedBadge(ct.closingMps)}</span
                       >
+                    {/if}
+                    {#if formatContactBurnBadge(ct.accelMps2)}
+                      <span class="ct-burn">{formatContactBurnBadge(ct.accelMps2)}</span>
                     {/if}
                   </button>
                 {/each}
@@ -3450,6 +3460,12 @@
 
   .ct-closing.closing {
     color: #fbbf24;
+    font-weight: 700;
+  }
+
+  .ct-burn {
+    color: #fb923c;
+    font-size: 0.64rem;
     font-weight: 700;
   }
 

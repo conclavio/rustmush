@@ -571,5 +571,20 @@ namespace TacSim.Space
                 return "<color=#FFCC55><b>RETROGRADE</b></color>";
             return $"<color=#99DDFF>OFF-AXIS {angle}°</color>";
         }
+
+        public static string FormatContactBurnCompact(float accelMps2)
+        {
+            if (float.IsNaN(accelMps2) || float.IsInfinity(accelMps2) || accelMps2 < 0.5f)
+                return string.Empty;
+            float g = accelMps2 / 9.81f;
+            return $"{g:0.0}G";
+        }
+
+        public static string FormatContactBurnRich(float accelMps2)
+        {
+            string compact = FormatContactBurnCompact(accelMps2);
+            if (string.IsNullOrEmpty(compact)) return string.Empty;
+            return $"<color=#FF9944><b>BURN {compact}</b></color>";
+        }
     }
 }

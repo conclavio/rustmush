@@ -21,6 +21,7 @@ import {
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
   formatClosingSpeedBadge,
+  formatContactBurnBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
@@ -435,5 +436,19 @@ describe("space-fire combat tactics", () => {
         }),
       ),
     ).toBeNull();
+
+    expect(formatContactBurnBadge(11.77)).toBe("Burn 1.2G");
+    expect(formatContactBurnBadge(0.2)).toBeNull();
+    expect(formatContactBurnBadge(null)).toBeNull();
+    const burnHolo = extractOrbitalHolotankSummary({
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider", label: "Raider", relation: "hostile", x_km: 15, y_km: 0, z_km: 0, ax_mps2: 9.81, ay_mps2: 0, az_mps2: 0 },
+        { id: "drifter", label: "Drifter", relation: "neutral", x_km: 20, y_km: 0, z_km: 0, ax_mps2: 0, ay_mps2: 0, az_mps2: 0 },
+      ],
+    });
+    expect(burnHolo.contacts[0]?.accelMps2).toBeCloseTo(9.81, 1);
+    expect(formatContactBurnBadge(burnHolo.contacts[0]?.accelMps2)).toBe("Burn 1.0G");
+    expect(burnHolo.contacts[1]?.accelMps2).toBeNull();
   });
 });

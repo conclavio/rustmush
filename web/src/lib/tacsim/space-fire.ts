@@ -745,6 +745,7 @@ export interface OrbitalContactDetail {
   isDerelict?: boolean;
   rangeKm: number | null;
   closingMps?: number | null;
+  accelMps2?: number | null;
 }
 
 export interface OrbitalHolotankTacticalSummary {
@@ -790,6 +791,17 @@ export function formatClosingSpeedBadge(closingMps: number | null | undefined): 
     return null;
   }
   return closingMps > 0 ? `+${closingMps} m/s` : `${closingMps} m/s`;
+}
+
+/**
+ * Formats an active drive-burn badge (`Burn 1.2G`) from a contact's thrust acceleration
+ * magnitude (`ax_mps2`, `ay_mps2`, `az_mps2`), or `null` when drifting (`< 0.5 m/s²`).
+ */
+export function formatContactBurnBadge(accelMps2: number | null | undefined): string | null {
+  if (typeof accelMps2 !== "number" || !Number.isFinite(accelMps2) || accelMps2 < 0.5) {
+    return null;
+  }
+  return `Burn ${(accelMps2 / 9.81).toFixed(1)}G`;
 }
 
 /**
@@ -917,6 +929,14 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     );
   };
 
+  const readAccelMps2 = (obj: Record<string, unknown>): number | null => {
+    const ax = typeof obj["ax_mps2"] === "number" && Number.isFinite(obj["ax_mps2"]) ? obj["ax_mps2"] : 0;
+    const ay = typeof obj["ay_mps2"] === "number" && Number.isFinite(obj["ay_mps2"]) ? obj["ay_mps2"] : 0;
+    const az = typeof obj["az_mps2"] === "number" && Number.isFinite(obj["az_mps2"]) ? obj["az_mps2"] : 0;
+    const mag = Math.hypot(ax, ay, az);
+    return mag >= 0.05 ? Number(mag.toFixed(2)) : null;
+  };
+
   let torpContacts = 0;
   for (const item of contactsArr) {
     const c = asObj(item);
@@ -963,6 +983,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       isDerelict,
       rangeKm: readRangeKm(c),
       closingMps: isRock ? null : readClosingMps(c),
+      accelMps2: isRock ? null : readAccelMps2(c),
     });
   }
 
