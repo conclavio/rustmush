@@ -1591,5 +1591,14 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("gunner visor objective status").textContent).toContain("Obj B · 140m · 3 o'clock");
   });
+
+  it("Wave DA: Gunner Visor displays incoming hull breach/impact callout when struck", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["notices"] = [{ kind: "section_lost", section: "turret", text: "Turret destroyed" }];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor incoming impact callout").textContent).toContain("Breach: Turret Lost!");
+  });
 });
 

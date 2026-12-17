@@ -2140,6 +2140,13 @@
                     class:warn={spaceBurnEndurance.low}
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    aria-label="cut burn thrust to zero"
+                    title="+helm/thrust 0"
+                    onclick={() => onCmd("+helm/thrust 0")}>Cut Burn</button
+                  >
                 {/if}
                 {#if spaceVitals && spaceVitals.pdcMode !== null}
                   <button

@@ -29582,11 +29582,22 @@ namespace TacSim.Tests
                 {
                     Assert.IsTrue(hud.Overlays.ClickSpaceMatchLockForTests());
                     Assert.AreEqual("+helm/match raider_cx", czMatchCmd);
+                    // Wave DA: Unity Space 1-click DECOUPLE (+helm/decouple)
+                    Assert.IsTrue(hud.Overlays.ClickSpaceDecoupleForTests());
+                    Assert.AreEqual("+helm/decouple", czMatchCmd);
                 }
                 finally
                 {
                     hud.Overlays.OnCommandRequested -= czSpaceHandler;
                 }
+
+                // Wave DA: Unity Gunner Optics incoming hull breach/impact callout
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""notices"": [ { ""kind"": ""section_lost"", ""section"": ""turret"" } ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("BREACH: TURRET LOST!", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
             }
             finally
             {
