@@ -1592,6 +1592,7 @@
                     type="button"
                     class="inline-btn"
                     aria-label="previous hostile target"
+                    disabled={frame.wreck}
                     title={`LOCK ${prevDossierHostile.designator}`}
                     onclick={() => app.helm(`LOCK ${prevDossierHostile.designator}`)}
                     >Prev Hostile ({prevDossierHostile.designator})</button
@@ -1602,6 +1603,7 @@
                     type="button"
                     class="inline-btn"
                     aria-label="next hostile target"
+                    disabled={frame.wreck}
                     title={`LOCK ${nextDossierHostile.designator}`}
                     onclick={() => app.helm(`LOCK ${nextDossierHostile.designator}`)}
                     >Next Hostile ({nextDossierHostile.designator})</button

@@ -724,6 +724,8 @@ namespace TacSim.UI
                         if (!string.IsNullOrEmpty(band.ShortCode))
                             sub = $"{sub} · [{band.ShortCode}]";
                     }
+                    if (!b.IsFriendly && _space.PdcRangeKm > 0.05 && b.RangeKm > 0.001 && b.RangeKm <= _space.PdcRangeKm)
+                        sub = $"{sub} · [IN PDC]";
                 }
 
                 ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
@@ -1212,7 +1214,7 @@ namespace TacSim.UI
                 string stalePart = ct.AgeMs >= 10000 ? $" · STALE {ct.AgeMs / 1000}s" : string.Empty;
                 string sub = $"{ct.RangeM:0}m{bandPart}{dmgPart}{vitalPart}{movePart}{stalePart}";
 
-                ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !ct.Friendly);
+                ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !st.IsWreck && !ct.Friendly);
                 used++;
             }
 
@@ -1242,7 +1244,7 @@ namespace TacSim.UI
                         ct.Designator,
                         isRock: false,
                         isArena: true,
-                        interactive: true);
+                        interactive: !st.IsWreck);
                     used++;
                     OffscreenThreatBracketCount++;
                 }

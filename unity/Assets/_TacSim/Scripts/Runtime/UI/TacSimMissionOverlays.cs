@@ -1387,6 +1387,7 @@ namespace TacSim.UI
         private bool _rulesDrawerOpen;
         private const int MaxPooledStandingRuleChips = 6;
         private readonly List<PooledStandingRuleChip> _ruleChipPool = new List<PooledStandingRuleChip>(MaxPooledStandingRuleChips);
+        private Button _rulesClearAllBtn;
 
         private sealed class PooledStandingRuleChip
         {
@@ -1457,6 +1458,9 @@ namespace TacSim.UI
                 return n;
             }
         }
+        public bool IsStandingRulesClearAllInteractable => _rulesClearAllBtn != null && _rulesClearAllBtn.interactable;
+        public bool GetStandingRuleChipInteractableForTests(int index) =>
+            index >= 0 && index < _ruleChipPool.Count && _ruleChipPool[index].Button != null && _ruleChipPool[index].Button.interactable;
         public int VisibleCombatFeedEntryCount
         {
             get
@@ -5682,9 +5686,9 @@ namespace TacSim.UI
             _rulesDrawerRect = _rulesDrawer.GetComponent<RectTransform>();
             var rdHdr = CreateTxt(_rulesDrawer.transform, "STANDING RULES (CLICK TO CLEAR) & SEALED MIND INSPECTOR", 10, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.54f, 0.90f, 1f));
             SetRect(rdHdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -20f), new Vector2(-104f, -2f));
-            var clearAllRulesBtn = CreateBtn(_rulesDrawer.transform, "CLEAR ALL", new Color(0.50f, 0.18f, 0.18f), HandleClearAllStandingRulesClick);
-            SetRect(clearAllRulesBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-98f, -20f), new Vector2(-8f, -2f));
-            var clrRulesLbl = clearAllRulesBtn.GetComponentInChildren<Text>();
+            _rulesClearAllBtn = CreateBtn(_rulesDrawer.transform, "CLEAR ALL", new Color(0.50f, 0.18f, 0.18f), HandleClearAllStandingRulesClick);
+            SetRect(_rulesClearAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-98f, -20f), new Vector2(-8f, -2f));
+            var clrRulesLbl = _rulesClearAllBtn.GetComponentInChildren<Text>();
             if (clrRulesLbl != null) clrRulesLbl.fontSize = 9;
 
             var chipsRow = CreatePanel(_rulesDrawer.transform, "StandingRuleChipsRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -46f), new Vector2(-8f, -22f), Color.clear);
@@ -6537,7 +6541,7 @@ namespace TacSim.UI
 
         private void HandleRemoveStandingRuleClick(int index)
         {
-            if (_arena == null || index < 0 || index >= _ruleChipPool.Count) return;
+            if (_arena == null || _arena.State?.IsWreck == true || index < 0 || index >= _ruleChipPool.Count) return;
             int slot = _ruleChipPool[index].BoundSlot;
             if (slot > 0)
                 _arena.ClearStandingRuleSlot(slot);
@@ -6545,7 +6549,7 @@ namespace TacSim.UI
 
         private void HandleClearAllStandingRulesClick()
         {
-            if (_arena == null) return;
+            if (_arena == null || _arena.State?.IsWreck == true) return;
             for (int i = 0; i < _ruleChipPool.Count; i++)
             {
                 if (_ruleChipPool[i].Root != null && _ruleChipPool[i].Root.activeSelf && _ruleChipPool[i].BoundSlot > 0)
@@ -6661,6 +6665,8 @@ namespace TacSim.UI
             }
 
             int ruleCount = Mathf.Min(s.Rules.Count, _ruleChipPool.Count);
+            if (_rulesClearAllBtn != null)
+                _rulesClearAllBtn.interactable = !s.IsWreck && ruleCount > 0;
             for (int i = 0; i < ruleCount; i++)
             {
                 var r = s.Rules[i];
@@ -6671,6 +6677,8 @@ namespace TacSim.UI
                     : (r.MinPercent > 0 ? $" >={r.MinPercent}%" : string.Empty);
                 if (chip.Label != null)
                     chip.Label.text = $"S{r.Slot} {r.Action.ToUpperInvariant()}{extra} ×";
+                if (chip.Button != null)
+                    chip.Button.interactable = !s.IsWreck;
                 if (chip.Root != null && !chip.Root.activeSelf)
                     chip.Root.SetActive(true);
             }

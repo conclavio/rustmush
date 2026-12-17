@@ -10681,8 +10681,30 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const leadNoseBtn = screen.getByLabelText("slew nose to ballistic lead solution") as HTMLButtonElement;
     expect(aimNoseBtn.getAttribute("aria-pressed")).toBe("true");
     expect(leadNoseBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Wave FS: Exterior 3D Orbital Transit HUD surfaces combat threat badge & 1-click Battle Stations switch
+    app.tacsim.orbitalCruiseView = true;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      lock: "raider_fr",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_fr", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
+      ],
+      torpedoes: [
+        { id: "torp_fs", x_km: 8, y_km: 0, z_km: 0, vx_kms: -1, vy_kms: 0, vz_kms: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 8 },
+      ],
+    };
+    await tick();
+    const cruiseAlert = screen.getByLabelText("orbital transit combat alert");
+    expect(cruiseAlert.textContent).toContain("Incoming Torp (1)");
+    const cruiseBattleBtn = screen.getByLabelText("switch to bridge combat visor") as HTMLButtonElement;
+    await fireEvent.click(cruiseBattleBtn);
+    await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(false);
     deck.unmount();
-  });
+  }, 20_000);
 
   it("Wave DP: 3D holotank status banner surfaces derelict hulk count and inbound/outbound torpedo split", () => {
     const ceres = parseNeighborhoodPack(

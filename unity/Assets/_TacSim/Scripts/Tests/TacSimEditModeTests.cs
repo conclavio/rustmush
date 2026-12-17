@@ -31801,6 +31801,42 @@ namespace TacSim.Tests
                 Assert.IsFalse(fqCoord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.25f, 0.75f)), "Wrecked player must not drive on minimap");
                 Assert.IsNull(frClickedContact);
                 Assert.AreEqual(0, frCellClicks);
+
+                // Wave FS: 3D Space bracket [IN PDC] badge + Ground 3D bracket & Standing Rules drawer wreck guards
+                fqCoord.Hud.TacticalBrackets.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+                fqCoord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null);
+                Assert.Greater(fqCoord.Hud.TacticalBrackets.ActiveBracketCount, 0);
+                StringAssert.Contains("[IN PDC]", fqCoord.Hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 88, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""rules"": [ { ""slot"": 1, ""rule"": { ""action"": ""lock"" } } ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                fqCoord.Hud.Overlays.RefreshArenaHud();
+                if (!fqCoord.Hud.Overlays.IsRulesDrawerOpen)
+                    fqCoord.Hud.Overlays.ToggleRulesDrawerForTests();
+                Assert.IsTrue(fqCoord.Hud.Overlays.IsStandingRulesClearAllInteractable, "Standing rules CLEAR ALL must enable when alive with active rules");
+                Assert.IsTrue(fqCoord.Hud.Overlays.GetStandingRuleChipInteractableForTests(0), "Standing rule chip must enable when alive");
+                fqCoord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null);
+                Assert.IsTrue(fqCoord.Hud.TacticalBrackets.ClickBracketForTests(0), "3D arena hostile bracket must be clickable when alive");
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 88, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""lock_designator"": ""B1"",
+                    ""rules"": [ { ""slot"": 1, ""rule"": { ""action"": ""lock"" } } ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                fqCoord.Hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(fqCoord.Hud.Overlays.IsStandingRulesClearAllInteractable, "Standing rules CLEAR ALL must disable when wrecked");
+                Assert.IsFalse(fqCoord.Hud.Overlays.GetStandingRuleChipInteractableForTests(0), "Standing rule chip must disable when wrecked");
+                fqCoord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null);
+                Assert.IsFalse(fqCoord.Hud.TacticalBrackets.ClickBracketForTests(0), "3D arena hostile bracket must not be clickable when wrecked");
             }
             finally
             {

@@ -3388,6 +3388,27 @@
                   {voyageFlipPhase.label}
                 </span>
                 <span class="ot-pct">{liveVoyageProgressPct}%</span>
+                {#if combinedTorpedoThreat.count > 0 || app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
+                  <span
+                    class="ot-threat-badge"
+                    class:critical={combinedTorpedoThreat.count > 0}
+                    aria-label="orbital transit combat alert"
+                  >
+                    {#if combinedTorpedoThreat.count > 0}
+                      Incoming Torp ({combinedTorpedoThreat.count}){#if combinedTorpedoThreat.minTtiS !== null} · T-{combinedTorpedoThreat.minTtiS}s{/if}
+                    {:else}
+                      Locked: {app.tacsim.spaceFire.lock?.label ?? app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
+                    {/if}
+                  </span>
+                  <button
+                    type="button"
+                    class="ot-battle-btn"
+                    aria-label="switch to bridge combat visor"
+                    onclick={() => (app.tacsim.orbitalCruiseView = false)}
+                  >
+                    Battle Stations
+                  </button>
+                {/if}
               </div>
                 <span class="ot-route">
                 {#if activeVoyage?.origin}<span class="ot-origin">{activeVoyage.origin}</span>{" "}→{" "}{:else}→{" "}{/if}<strong>{activeVoyage?.destination ?? primaryDestLabel}</strong>
@@ -5214,6 +5235,40 @@
     color: #fef08a;
     background: rgb(116 74 12 / 68%);
     border-color: #facc15;
+  }
+
+  .ot-threat-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    padding: 0.06rem 0.45rem;
+    border-radius: 4px;
+    color: #fed7aa;
+    background: rgb(146 64 14 / 75%);
+    border: 1px solid #fb923c;
+  }
+
+  .ot-threat-badge.critical {
+    color: #fee2e2;
+    background: rgb(153 27 27 / 85%);
+    border-color: #f87171;
+  }
+
+  .ot-battle-btn {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 800;
+    padding: 0.08rem 0.5rem;
+    border-radius: 4px;
+    cursor: pointer;
+    color: #fff1f2;
+    background: rgb(185 28 28 / 85%);
+    border: 1px solid #fca5a5;
+  }
+
+  .ot-battle-btn:hover {
+    background: rgb(220 38 38 / 95%);
   }
 
   .ot-route {
