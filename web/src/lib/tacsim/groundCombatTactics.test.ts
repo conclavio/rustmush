@@ -6,6 +6,7 @@ import {
   computeSpeedPresets,
   evaluateGroundCombatAlerts,
   evaluateLockedTargetDossier,
+  evaluateObjectiveTelemetry,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
   evaluateWeaponFit,
@@ -354,5 +355,24 @@ describe("groundCombatTactics", () => {
     expect(jammedCrit).toEqual([
       { id: "sensors_jammed", severity: "danger", label: "Sensors Jammed", detail: "35% reach" },
     ]);
+
+    const objOff = evaluateObjectiveTelemetry(
+      makeFrame({ cell: [10, 10], objective: { cell: [20, 10], letter: "A", radius_cells: 4 } }),
+      1000,
+    );
+    expect(objOff).toEqual({
+      label: "Obj A",
+      rangeM: 100,
+      bearingDeg: 90,
+      onObjective: false,
+      driveCommand: "DRIVE A",
+      summary: "Obj A: 100m @ 090°",
+    });
+    const objOn = evaluateObjectiveTelemetry(
+      makeFrame({ cell: [18, 10], objective: { cell: [20, 10], letter: "A", radius_cells: 4 } }),
+      1000,
+    );
+    expect(objOn?.onObjective).toBe(true);
+    expect(objOn?.summary).toBe("Obj A: On Point");
   });
 });

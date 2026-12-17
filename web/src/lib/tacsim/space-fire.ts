@@ -811,6 +811,8 @@ export interface OrbitalContactDetail {
   rangeKm: number | null;
   closingMps?: number | null;
   accelMps2?: number | null;
+  bearingDeg?: number | null;
+  pitchDeg?: number | null;
 }
 
 export interface OrbitalHolotankTacticalSummary {
@@ -867,6 +869,27 @@ export function formatContactBurnBadge(accelMps2: number | null | undefined): st
     return null;
   }
   return `Burn ${(accelMps2 / 9.81).toFixed(1)}G`;
+}
+
+/**
+ * Computes observer-to-target spherical bearing (`0..359°`) and pitch (`-90..+90°`)
+ * matching `crates/tacsim/src/space/bubble.rs:vector_to_bearing_pitch`.
+ */
+export function computeBearingPitchDeg(
+  dxKm: number,
+  dyKm: number,
+  dzKm: number,
+): { bearingDeg: number; pitchDeg: number } | null {
+  const horiz = Math.hypot(dxKm, dyKm);
+  if (!Number.isFinite(horiz) || !Number.isFinite(dzKm) || (horiz < 1e-6 && Math.abs(dzKm) < 1e-6)) {
+    return null;
+  }
+  const bearingDeg = ((Math.round((Math.atan2(dyKm, dxKm) * 180) / Math.PI) % 360) + 360) % 360;
+  const pitchDeg = Math.max(
+    -90,
+    Math.min(90, Math.round((Math.atan2(dzKm, Math.max(1e-6, horiz)) * 180) / Math.PI)),
+  );
+  return { bearingDeg, pitchDeg };
 }
 
 /**
@@ -1002,6 +1025,21 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     return mag >= 0.05 ? Number(mag.toFixed(2)) : null;
   };
 
+  const readBearingPitch = (
+    obj: Record<string, unknown>,
+  ): { bearingDeg: number; pitchDeg: number } | null => {
+    if (
+      typeof obj["x_km"] !== "number" ||
+      typeof obj["y_km"] !== "number" ||
+      !Number.isFinite(obj["x_km"]) ||
+      !Number.isFinite(obj["y_km"])
+    ) {
+      return null;
+    }
+    const z = typeof obj["z_km"] === "number" && Number.isFinite(obj["z_km"]) ? obj["z_km"] : 0;
+    return computeBearingPitchDeg(obj["x_km"] - obsXKm, obj["y_km"] - obsYKm, z - obsZKm);
+  };
+
   let torpContacts = 0;
   for (const item of contactsArr) {
     const c = asObj(item);
@@ -1039,6 +1077,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
           ? c["label"].trim()
           : id;
 
+    const aim = isRock ? null : readBearingPitch(c);
     contacts.push({
       id,
       label,
@@ -1049,6 +1088,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       rangeKm: readRangeKm(c),
       closingMps: isRock ? null : readClosingMps(c),
       accelMps2: isRock ? null : readAccelMps2(c),
+      bearingDeg: aim ? aim.bearingDeg : null,
+      pitchDeg: aim ? aim.pitchDeg : null,
     });
   }
 

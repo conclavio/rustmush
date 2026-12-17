@@ -189,6 +189,14 @@ namespace TacSim.Tests
             Assert.AreEqual("mounts_hot", shipAlerts[3].Id);
             Assert.AreEqual("mounts_dry", shipAlerts[4].Id);
             Assert.AreEqual(0, TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(true, 95, 200, 500, null).Count);
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(10, 10, 0, out int b45, out int p0));
+            Assert.AreEqual(45, b45);
+            Assert.AreEqual(0, p0);
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(0, 10, 10, out int b90, out int p45));
+            Assert.AreEqual(90, b90);
+            Assert.AreEqual(45, p45);
+            Assert.IsFalse(TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(0, 0, 0, out _, out _));
         }
     }
 }

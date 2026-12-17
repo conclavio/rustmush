@@ -28249,6 +28249,11 @@ namespace TacSim.Tests
                 StringAssert.Contains("HULL CRITICAL", hud.Overlays.SpaceCriticalAlertSnapshot);
                 StringAssert.Contains("THERMAL OVERLOAD", hud.Overlays.SpaceCriticalAlertSnapshot);
 
+                var emittedSpaceCmds = new List<string>();
+                hud.Overlays.OnCommandRequested += c => emittedSpaceCmds.Add(c);
+                Assert.IsTrue(hud.Overlays.ClickAimNoseLockedForTests());
+                Assert.Contains("+helm/heading 0,0", emittedSpaceCmds);
+
                 // 2. Ground Combat: FIRE BEST, DRIVE intercept, weapon readiness summary, and ECM jamming alert
                 var emittedArenaVerbs = new List<string>();
                 arena.OnLiveCockpitVerbRequested += v => emittedArenaVerbs.Add(v);

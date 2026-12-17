@@ -587,6 +587,28 @@ namespace TacSim.Space
             return $"<color=#FF9944><b>BURN {compact}</b></color>";
         }
 
+        public static bool TryComputeBearingPitchDeg(
+            double dxKm,
+            double dyKm,
+            double dzKm,
+            out int bearingDeg,
+            out int pitchDeg)
+        {
+            bearingDeg = 0;
+            pitchDeg = 0;
+            double horiz = Math.Sqrt(dxKm * dxKm + dyKm * dyKm);
+            if (double.IsNaN(horiz) || double.IsInfinity(horiz) || double.IsNaN(dzKm) || double.IsInfinity(dzKm) ||
+                (horiz < 1e-6 && Math.Abs(dzKm) < 1e-6))
+            {
+                return false;
+            }
+            double b = Math.Atan2(dyKm, dxKm) * (180.0 / Math.PI);
+            bearingDeg = (((int)Math.Round(b) % 360) + 360) % 360;
+            double p = Math.Atan2(dzKm, Math.Max(1e-6, horiz)) * (180.0 / Math.PI);
+            pitchDeg = Math.Max(-90, Math.Min(90, (int)Math.Round(p)));
+            return true;
+        }
+
         public struct SpaceCombatAlertItem
         {
             public string Id;

@@ -1271,6 +1271,19 @@
     const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
     return formatContactBurnBadge(match?.accelMps2);
   });
+  const lockedOrbitalAim = $derived.by((): { bearingDeg: number; pitchDeg: number } | null => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    if (
+      match &&
+      typeof match.bearingDeg === "number" &&
+      typeof match.pitchDeg === "number"
+    ) {
+      return { bearingDeg: match.bearingDeg, pitchDeg: match.pitchDeg };
+    }
+    return null;
+  });
 
   function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
     if (reset) {
@@ -1979,6 +1992,16 @@
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button>
+                {#if lockedOrbitalAim}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    title={buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)}
+                    onclick={() =>
+                      onCmd(buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg))}
+                    >Aim Nose ({String(lockedOrbitalAim.bearingDeg).padStart(3, "0")}° {lockedOrbitalAim.pitchDeg >= 0 ? `+${lockedOrbitalAim.pitchDeg}` : lockedOrbitalAim.pitchDeg}°)</button
+                  >
+                {/if}
                 {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
                   <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/lock off")}
                     >Clear Lock</button

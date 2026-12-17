@@ -61,6 +61,9 @@ namespace TacSim.Space
         public readonly bool HasClosingSpeed;
         public readonly int ClosingMps;
         public readonly float AccelMps2;
+        public readonly bool HasBearingPitch;
+        public readonly int BearingDeg;
+        public readonly int PitchDeg;
 
         public OrbitalRadarBlip(
             string id,
@@ -75,7 +78,10 @@ namespace TacSim.Space
             bool isLocked,
             bool hasClosingSpeed = false,
             int closingMps = 0,
-            float accelMps2 = 0f)
+            float accelMps2 = 0f,
+            bool hasBearingPitch = false,
+            int bearingDeg = 0,
+            int pitchDeg = 0)
         {
             Id = id;
             Label = label;
@@ -90,6 +96,9 @@ namespace TacSim.Space
             HasClosingSpeed = hasClosingSpeed;
             ClosingMps = closingMps;
             AccelMps2 = accelMps2;
+            HasBearingPitch = hasBearingPitch;
+            BearingDeg = bearingDeg;
+            PitchDeg = pitchDeg;
         }
     }
 
@@ -175,6 +184,28 @@ namespace TacSim.Space
                     string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase))
                 {
                     accelMps2 = b.AccelMps2;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TryGetLockedContactBearingPitchDeg(out int bearingDeg, out int pitchDeg)
+        {
+            bearingDeg = 0;
+            pitchDeg = 0;
+            string lid = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lid)) return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (!b.IsRock && !b.IsTorpedo && b.HasBearingPitch &&
+                    string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase))
+                {
+                    bearingDeg = b.BearingDeg;
+                    pitchDeg = b.PitchDeg;
                     return true;
                 }
             }
@@ -1588,8 +1619,9 @@ namespace TacSim.Space
                     double caz = c.Double("az_mps2", 0.0);
                     float accelMag = (float)Math.Sqrt(cax * cax + cay * cay + caz * caz);
                     if (float.IsNaN(accelMag) || float.IsInfinity(accelMag) || accelMag < 0.05f) accelMag = 0f;
+                    bool hasBp = TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(ndx, ndy, ndz, out int ctBrg, out int ctPit);
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)

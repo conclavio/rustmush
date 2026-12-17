@@ -10,6 +10,7 @@ import {
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
   classifyProgradeAlignment,
+  computeBearingPitchDeg,
   computeClosingSpeedMps,
   computeMountCooldownPct,
   computeMountMagazinePct,
@@ -474,5 +475,17 @@ describe("space-fire combat tactics", () => {
     ]);
     expect(shipAlerts.find((a) => a.id === "heat_critical")?.actionCommand).toBe("+helm/thrust 0");
     expect(evaluateSpaceCombatAlerts(decodeSpaceFireFeed({ emcon: "standard", hull_pct: 95, heat_permille: 200, delta_v_mps: 500 }))).toEqual([]);
+
+    expect(computeBearingPitchDeg(10, 10, 0)).toEqual({ bearingDeg: 45, pitchDeg: 0 });
+    expect(computeBearingPitchDeg(0, 10, 10)).toEqual({ bearingDeg: 90, pitchDeg: 45 });
+    expect(computeBearingPitchDeg(0, 0, 0)).toBeNull();
+    const aimHolo = extractOrbitalHolotankSummary({
+      contacts: [
+        { id: "self", you: true, x_km: 5, y_km: 5, z_km: 0 },
+        { id: "target", label: "Target", relation: "hostile", x_km: 15, y_km: 15, z_km: 0 },
+      ],
+    });
+    expect(aimHolo.contacts[0]?.bearingDeg).toBe(45);
+    expect(aimHolo.contacts[0]?.pitchDeg).toBe(0);
   });
 });

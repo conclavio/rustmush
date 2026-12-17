@@ -158,6 +158,7 @@ namespace TacSim.UI
         private Text _spaceSalvoToggleLabel;
         private Button _spaceClearLockBtn;
         private Button _spaceHailLockBtn;
+        private Button _spaceAimNoseBtn;
         private Text _spaceCombatLogText;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
         private int _spaceTorpedoSalvoCount = 1;
@@ -187,6 +188,13 @@ namespace TacSim.UI
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
         public string SpaceCriticalAlertSnapshot => _spaceCriticalAlertText != null ? _spaceCriticalAlertText.text : string.Empty;
+        public bool ClickAimNoseLockedForTests()
+        {
+            if (_spaceAimNoseBtn == null || !_spaceAimNoseBtn.interactable || _space == null) return false;
+            if (!_space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit)) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
+            return true;
+        }
         public bool IsSpaceVitalsVisible => _spaceVitalsBar != null && _spaceVitalsBar.activeSelf;
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
@@ -1656,6 +1664,15 @@ namespace TacSim.UI
             _spaceSalvoToggleLabel = _spaceSalvoToggleBtn.GetComponentInChildren<Text>();
             if (_spaceSalvoToggleLabel != null) _spaceSalvoToggleLabel.fontSize = 9;
 
+            _spaceAimNoseBtn = CreateBtn(lockBtnsArea.transform, "AIM NOSE", new Color(0.18f, 0.42f, 0.56f), () =>
+            {
+                if (_space != null && _space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit))
+                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
+            });
+            var aimLbl = _spaceAimNoseBtn.GetComponentInChildren<Text>();
+            if (aimLbl != null) aimLbl.fontSize = 9;
+            _spaceAimNoseBtn.interactable = false;
+
             _spaceHailLockBtn = CreateBtn(lockBtnsArea.transform, "HAIL", new Color(0.16f, 0.38f, 0.48f), () =>
             {
                 string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
@@ -2022,6 +2039,8 @@ namespace TacSim.UI
             }
             if (_spaceSalvoToggleLabel != null)
                 _spaceSalvoToggleLabel.text = $"SALVO x{_spaceTorpedoSalvoCount}";
+            if (_spaceAimNoseBtn != null)
+                _spaceAimNoseBtn.interactable = _space.TryGetLockedContactBearingPitchDeg(out _, out _);
             if (_spaceHailLockBtn != null)
                 _spaceHailLockBtn.interactable = hasLock;
             if (_spaceClearLockBtn != null)
@@ -4270,8 +4289,18 @@ namespace TacSim.UI
                 ? $"  |  <color=#FFE066>{s.MatchKills}K · {s.MatchHits}/{totalShots}{(totalShots > 0 ? $" ({Mathf.RoundToInt((s.MatchHits * 100f) / totalShots)}%)" : "")}</color>"
                 : string.Empty;
 
+            string objTag = string.Empty;
+            if (_arena != null && _arena.TryGetActiveObjectiveBearingDeg(out float objBrg, out float objRangeM, out string objLbl))
+            {
+                float radiusM = Math.Max(1, s.ObjectiveRadiusCells) * (_arena.TerrainGrid != null ? _arena.TerrainGrid.CellSizeM : 10f);
+                string safeObj = MushProtocol.EscapeUnityRichText(objLbl);
+                objTag = objRangeM <= radiusM
+                    ? $"  |  <color=#55FF99><b>OBJ {safeObj}: ON POINT</b></color>"
+                    : $"  |  <color=#77DDFF>OBJ {safeObj}: {Mathf.RoundToInt(objRangeM)}m @ {Mathf.RoundToInt(objBrg):000}°</color>";
+            }
+
             _arenaScoreboardText.text =
-                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{tallyTag}";
+                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{tallyTag}";
             _arenaBannerText.text = s.MatchBanner ?? string.Empty;
 
             if (_arenaShipSimBannerPanel != null && _arenaShipSimBannerText != null)
