@@ -1278,6 +1278,20 @@
       orbitalContactSort,
     ),
   );
+  const orbitalContactCounts = $derived.by(() => {
+    const all = orbitalHolotankSummary.contacts.length;
+    let hostile = 0;
+    let ships = 0;
+    let rocks = 0;
+    for (const c of orbitalHolotankSummary.contacts) {
+      if (c.isRock) rocks += 1;
+      else {
+        ships += 1;
+        if (c.isHostile) hostile += 1;
+      }
+    }
+    return { all, hostile, ships, rocks } as const;
+  });
   const nearestHostileOrbital = $derived(
     pickNearestHostileOrbitalContact(orbitalHolotankSummary.contacts),
   );
@@ -2503,13 +2517,14 @@
             {#if orbitalHolotankSummary.contacts.length > 0}
               <div class="visor-contacts-row" aria-label="orbital contact selector">
                 <span class="bridge-lbl">Contacts</span>
-                {#each ["all", "hostile", "ships", "rocks"] as cf (cf)}
+                {#each ["all", "hostile", "ships", "rocks"] as const as cf (cf)}
                   <button
                     type="button"
                     class="qbtn"
                     class:active={orbitalContactFilter === cf}
-                    onclick={() => (orbitalContactFilter = cf as OrbitalContactFilter)}
-                    >{cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)}</button
+                    aria-label={cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)}
+                    onclick={() => (orbitalContactFilter = cf)}
+                    >{cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)} ({orbitalContactCounts[cf]})</button
                   >
                 {/each}
                 {#if orbitalHolotankSummary.derelictCount > 0}

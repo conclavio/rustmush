@@ -139,6 +139,9 @@ namespace TacSim.UI
         private Text _spaceFireHeaderText;
         private GameObject _spaceVitalsBar;
         private Text _spaceVitalsText;
+        private Button _spacePdcToggleBtn;
+        private Image _spacePdcToggleBg;
+        private Text _spacePdcToggleLabel;
         private RectTransform _spaceHullBarFillRect;
         private Image _spaceHullBarFill;
         private RectTransform _spaceHeatBarFillRect;
@@ -323,6 +326,17 @@ namespace TacSim.UI
         }
         public bool IsSpaceVitalsVisible => _spaceVitalsBar != null && _spaceVitalsBar.activeSelf;
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
+        public string SpacePdcToggleLabelSnapshot => _spacePdcToggleLabel != null ? _spacePdcToggleLabel.text : string.Empty;
+        public bool ClickSpacePdcToggleForTests() => HandleSpacePdcToggleClick();
+
+        private bool HandleSpacePdcToggleClick()
+        {
+            if (_space == null || !_space.HasHullVitals || string.IsNullOrEmpty(_space.PdcModeLabel))
+                return false;
+            bool isAuto = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+            OnCommandRequested?.Invoke(isAuto ? "+tac/pdc point" : "+tac/pdc auto");
+            return true;
+        }
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
         public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
         public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(
@@ -2042,9 +2056,15 @@ namespace TacSim.UI
             var heatFill = CreatePanel(heatTrack.transform, "SpaceHeatBarFill", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.24f, 0.78f, 0.96f, 0.95f));
             _spaceHeatBarFill = heatFill.GetComponent<Image>();
             _spaceHeatBarFillRect = heatFill.GetComponent<RectTransform>();
-            _spaceVitalsText = CreateTxt(_spaceVitalsBar.transform, string.Empty, 9, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.86f, 0.94f, 1f));
+            _spaceVitalsText = CreateTxt(_spaceVitalsBar.transform, string.Empty, 9, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.94f, 1f));
             _spaceVitalsText.supportRichText = true;
-            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -1f));
+            SetRect(_spaceVitalsText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-72f, -1f));
+            _spacePdcToggleBtn = CreateBtn(_spaceVitalsBar.transform, "PDC AUTO", new Color(0.14f, 0.36f, 0.48f), () => HandleSpacePdcToggleClick());
+            SetRect(_spacePdcToggleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 2f), new Vector2(-3f, -1f));
+            _spacePdcToggleBg = _spacePdcToggleBtn.GetComponent<Image>();
+            _spacePdcToggleLabel = _spacePdcToggleBtn.GetComponentInChildren<Text>();
+            if (_spacePdcToggleLabel != null) _spacePdcToggleLabel.fontSize = 8;
+            _spacePdcToggleBtn.gameObject.SetActive(false);
             _spaceVitalsBar.SetActive(false);
 
             var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -162f), Color.clear);
@@ -2341,6 +2361,21 @@ namespace TacSim.UI
                         _spaceVitalsText.text = activeEmconAdv.Valid && !string.IsNullOrEmpty(activeEmconAdv.RichBadge)
                             ? $"{vitalsWithBody}  ·  {activeEmconAdv.RichBadge}"
                             : vitalsWithBody;
+                    }
+                    if (_spacePdcToggleBtn != null)
+                    {
+                        bool hasPdc = !string.IsNullOrEmpty(_space.PdcModeLabel);
+                        _spacePdcToggleBtn.gameObject.SetActive(hasPdc);
+                        if (hasPdc)
+                        {
+                            bool isAuto = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+                            if (_spacePdcToggleLabel != null)
+                                _spacePdcToggleLabel.text = isAuto ? "PDC AUTO" : "PDC MAN";
+                            if (_spacePdcToggleBg != null)
+                                _spacePdcToggleBg.color = isAuto
+                                    ? new Color(0.14f, 0.42f, 0.56f, 0.96f)
+                                    : new Color(0.56f, 0.30f, 0.12f, 0.96f);
+                        }
                     }
                     float hullF = Mathf.Clamp01(_space.HullIntegrityPct / 100f);
                     if (_spaceHullBarFillRect != null)

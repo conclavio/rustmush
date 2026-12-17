@@ -1523,6 +1523,11 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor combat hitmarker").getAttribute("data-kind")).toBe("kill");
     expect(screen.getByLabelText("visor incoming damage flash").getAttribute("data-kind")).toBe("breach");
+
+    // Wave CP: Ground contact filter pills surface live counts while preserving accessible names
+    expect(screen.getByRole("button", { name: "All" }).textContent).toMatch(/^All \(\d+\)$/);
+    expect(screen.getByRole("button", { name: "Hostiles" }).textContent).toMatch(/^Hostiles \(\d+\)$/);
+    expect(screen.getByRole("button", { name: "Allies" }).textContent).toMatch(/^Allies \(\d+\)$/);
   });
 });
 

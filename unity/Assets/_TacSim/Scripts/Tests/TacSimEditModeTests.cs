@@ -5797,6 +5797,9 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.PlanetarySurface, forceImmediate: true);
                 Assert.IsTrue(hud.TacticalOverview.IsVisible);
                 Assert.AreEqual(2, hud.TacticalOverview.VisibleRowCount);
+                StringAssert.Contains("ALL (2)", hud.TacticalOverview.GetFilterTabLabelForTests(0));
+                StringAssert.Contains("RICH (1)", hud.TacticalOverview.GetFilterTabLabelForTests(1));
+                StringAssert.Contains("STD (1)", hud.TacticalOverview.GetFilterTabLabelForTests(2));
                 int driveX = -1, driveY = -1;
                 hud.TacticalOverview.OnSurfaceBeaconDriveClicked += (x, y) => { driveX = x; driveY = y; };
                 Assert.IsTrue(hud.TacticalOverview.ClickRowByIndex(0));
@@ -29314,6 +29317,25 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickCopySpaceLogForTests());
                 StringAssert.Contains("Naval Engagement", hud.Overlays.LastCopiedSpaceEngagementLog);
                 StringAssert.Contains("[RAIL] Slug fired at Corsair", hud.Overlays.LastCopiedSpaceEngagementLog);
+
+                // Wave CP: Unity Space Vitals 1-click PDC AUTO/MAN Toggle Button
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 88, ""heat_permille"": 320, ""dv_mps"": 1200, ""pdc_mode"": ""AUTO""
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("PDC AUTO", hud.Overlays.SpacePdcToggleLabelSnapshot);
+                string cpPdcCmd = null;
+                System.Action<string> cpHandler = c => cpPdcCmd = c;
+                hud.Overlays.OnCommandRequested += cpHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpacePdcToggleForTests());
+                    Assert.AreEqual("+tac/pdc point", cpPdcCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= cpHandler;
+                }
             }
             finally
             {

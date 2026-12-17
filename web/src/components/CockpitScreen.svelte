@@ -209,6 +209,14 @@
       ? []
       : filterAndSortContactRows(view.contacts, frame.contacts, contactFilter, contactSort),
   );
+  const groundContactCounts = $derived.by(() => {
+    if (frame === null || view === null) return { all: 0, hostile: 0, friendly: 0 };
+    return {
+      all: view.contacts.length,
+      hostile: filterAndSortContactRows(view.contacts, frame.contacts, "hostile", "default").length,
+      friendly: filterAndSortContactRows(view.contacts, frame.contacts, "friendly", "default").length,
+    };
+  });
   function cycleContactSort(): void {
     contactSort = contactSort === "default" ? "odds" : contactSort === "odds" ? "range" : "default";
   }
@@ -1093,19 +1101,22 @@
                 type="button"
                 class="inline-btn"
                 class:active={contactFilter === "all"}
-                onclick={() => (contactFilter = "all")}>All</button
+                aria-label="All"
+                onclick={() => (contactFilter = "all")}>All ({groundContactCounts.all})</button
               >
               <button
                 type="button"
                 class="inline-btn"
                 class:active={contactFilter === "hostile"}
-                onclick={() => (contactFilter = "hostile")}>Hostiles</button
+                aria-label="Hostiles"
+                onclick={() => (contactFilter = "hostile")}>Hostiles ({groundContactCounts.hostile})</button
               >
               <button
                 type="button"
                 class="inline-btn"
                 class:active={contactFilter === "friendly"}
-                onclick={() => (contactFilter = "friendly")}>Allies</button
+                aria-label="Allies"
+                onclick={() => (contactFilter = "friendly")}>Allies ({groundContactCounts.friendly})</button
               >
               <button
                 type="button"
