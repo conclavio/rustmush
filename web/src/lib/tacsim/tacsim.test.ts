@@ -1642,6 +1642,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const burnKinds = (intern.holotankContactsGroup?.children ?? []).map((c) => c.userData["holoKind"]);
     expect(burnKinds).toContain("burn_vector");
 
+    // Wave BW: 3D PDC envelope ring switches to intrusion alert state when inbound torpedo enters PDC range
+    syncBridge({
+      range_km: 250,
+      pdc_range_km: 15,
+      contacts: [{ id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, kind: "ship" }],
+      torpedoes: [
+        { id: "t_in", x_km: 8, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 6 },
+      ],
+    });
+    const pdcMesh = (intern.holotankContactsGroup?.children ?? []).find(
+      (c) => c.userData["holoKind"] === "pdc_envelope",
+    );
+    expect(pdcMesh?.userData["pdcAlert"]).toBe(true);
+
     stage.dispose();
   });
 

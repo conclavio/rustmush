@@ -452,6 +452,7 @@ namespace TacSim.Space
         private bool _droneSortieActive;
 
         public bool IsPdcDefenseRingActive => _pdcDefenseRing != null && _pdcDefenseRing.enabled;
+        public bool IsPdcDefenseRingAlert => _pdcDefenseRing != null && _pdcDefenseRing.enabled && IncomingTorpedoesInPdcRange > 0;
         public bool HasDefenseLaserActive
         {
             get
@@ -1430,6 +1431,35 @@ namespace TacSim.Space
                     _lockTetherLine.enabled = false;
                 }
             }
+
+            SyncPdcDefenseRingVisual(0f);
+        }
+
+        private void SyncPdcDefenseRingVisual(float deltaTime)
+        {
+            if (_pdcDefenseRing == null) return;
+            bool flash = Time.time <= _pdcFlashExpireTime;
+            bool intrusion = IncomingTorpedoesInPdcRange > 0;
+            bool pdcEnvelopeActive = PdcRangeKm > 0.05 && string.Equals(PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+            bool showPdc = flash || intrusion || HasDefenseLaserActive || LiveTorpedoCount > 0 || pdcEnvelopeActive;
+            if (_pdcDefenseRing.enabled != showPdc)
+                _pdcDefenseRing.enabled = showPdc;
+            if (!showPdc) return;
+
+            if (PlayerShipTransform != null)
+                _pdcDefenseRing.transform.position = PlayerShipTransform.position;
+            float targetScale = PdcRangeKm > 0.05
+                ? Mathf.Clamp((float)(PdcRangeKm / Math.Max(1.0, RadarRangeKm)) * 8.5f, 0.75f, 2.4f)
+                : 1f;
+            _pdcDefenseRing.transform.localScale = new Vector3(targetScale, 1f, targetScale);
+            _pdcDefenseRing.sharedMaterial = intrusion
+                ? UrpMaterialFactory.GetHologramUnlit("PdcDefenseRingAlertMat", new Color(1.0f, 0.26f, 0.24f, 0.92f))
+                : UrpMaterialFactory.GetHologramUnlit("PdcDefenseRingMat", new Color(0.28f, 0.88f, 1.0f, 0.72f));
+            if (deltaTime > 0f)
+                _pdcDefenseRing.transform.Rotate(0f, (flash || intrusion ? 95f : 26f) * deltaTime, 0f, UnityEngine.Space.Self);
+            float w = (flash || intrusion) ? 0.44f : (0.18f + 0.08f * Mathf.Sin(Time.time * 5f));
+            _pdcDefenseRing.startWidth = w;
+            _pdcDefenseRing.endWidth = w;
         }
 
         /// <summary>
@@ -3101,27 +3131,7 @@ namespace TacSim.Space
                 _activeBeamRenderer.enabled = false;
             }
 
-            if (_pdcDefenseRing != null)
-            {
-                bool flash = Time.time <= _pdcFlashExpireTime;
-                bool pdcEnvelopeActive = PdcRangeKm > 0.05 && string.Equals(PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
-                bool showPdc = flash || HasDefenseLaserActive || LiveTorpedoCount > 0 || pdcEnvelopeActive;
-                if (_pdcDefenseRing.enabled != showPdc)
-                    _pdcDefenseRing.enabled = showPdc;
-                if (showPdc)
-                {
-                    if (PlayerShipTransform != null)
-                        _pdcDefenseRing.transform.position = PlayerShipTransform.position;
-                    float targetScale = PdcRangeKm > 0.05
-                        ? Mathf.Clamp((float)(PdcRangeKm / Math.Max(1.0, RadarRangeKm)) * 8.5f, 0.75f, 2.4f)
-                        : 1f;
-                    _pdcDefenseRing.transform.localScale = new Vector3(targetScale, 1f, targetScale);
-                    _pdcDefenseRing.transform.Rotate(0f, (flash ? 95f : 26f) * Time.deltaTime, 0f, UnityEngine.Space.Self);
-                    float w = flash ? 0.44f : (0.18f + 0.08f * Mathf.Sin(Time.time * 5f));
-                    _pdcDefenseRing.startWidth = w;
-                    _pdcDefenseRing.endWidth = w;
-                }
-            }
+            SyncPdcDefenseRingVisual(Time.deltaTime);
 
             if (_torpProgress >= 0f && _activeTorpedoVisual != null)
             {

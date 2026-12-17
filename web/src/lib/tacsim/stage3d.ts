@@ -3630,13 +3630,16 @@ export class TacsimStage3D {
       typeof obj["pdc_range_km"] === "number" && Number.isFinite(obj["pdc_range_km"])
         ? obj["pdc_range_km"]
         : 0;
+    let pdcRingMesh: THREE.Mesh | null = null;
+    let pdcIntrusion = false;
     if (pdcRangeKm > 0) {
       const pdcRadius = Math.max(0.09, Math.min(0.72, (pdcRangeKm / rangeKm) * 0.65));
-      const pdcRing = new THREE.Mesh(this.holoPdcRingGeo, this.getOrCreateHoloMat(0x38bdf8));
-      pdcRing.rotation.x = -Math.PI / 2;
-      pdcRing.scale.setScalar(pdcRadius);
-      pdcRing.userData["holoKind"] = "pdc_envelope";
-      this.holotankContactsGroup.add(pdcRing);
+      pdcRingMesh = new THREE.Mesh(this.holoPdcRingGeo, this.getOrCreateHoloMat(0x38bdf8));
+      pdcRingMesh.rotation.x = -Math.PI / 2;
+      pdcRingMesh.scale.setScalar(pdcRadius);
+      pdcRingMesh.userData["holoKind"] = "pdc_envelope";
+      pdcRingMesh.userData["pdcAlert"] = false;
+      this.holotankContactsGroup.add(pdcRingMesh);
     }
     const lockedIdRaw =
       typeof obj["lock"] === "string"
@@ -3675,6 +3678,9 @@ export class TacsimStage3D {
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
         const isFriendlyTorp = rel === "friend" || rel === "friendly" || rel === "own" || rel === "ally";
         addBlip(x, y, z, 0.036, isFriendlyTorp ? 0x38bdf8 : 0xff6622, "torpedo");
+        if (!isFriendlyTorp && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
+          pdcIntrusion = true;
+        }
         plottedTorpedoes += 1;
       } else {
         const col = isLocked
@@ -3796,6 +3802,9 @@ export class TacsimStage3D {
           ttz - obsZ,
         ) > 1.0;
       addBlip(x, y, z, 0.036, isOutboundTorp ? 0x38bdf8 : 0xff6622, "torpedo");
+      if (!isOutboundTorp && pdcRangeKm > 0 && Math.hypot(tx - obsX, ty - obsY, tz - obsZ) <= pdcRangeKm) {
+        pdcIntrusion = true;
+      }
       if (hasTorpTarget) {
         let gx = (((rec["target_x_km"] as number) - obsX) / rangeKm) * 0.65;
         let gz = (((rec["target_y_km"] as number) - obsY) / rangeKm) * 0.65;
@@ -3826,6 +3835,11 @@ export class TacsimStage3D {
         }
       }
       plottedTorpedoes += 1;
+    }
+
+    if (pdcRingMesh !== null && pdcIntrusion) {
+      pdcRingMesh.material = this.getOrCreateHoloMat(0xff4444);
+      pdcRingMesh.userData["pdcAlert"] = true;
     }
 
     if (plottedContacts === 0 && plottedTorpedoes === 0 && voyageTransit) {

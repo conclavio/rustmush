@@ -1279,6 +1279,19 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("drive hold");
     await fireEvent.click(screen.getByRole("button", { name: "Release Drive" }));
     expect(app.helm).toHaveBeenLastCalledWith("drive off");
+
+    // Wave BW: Hold Fire conflict alert when locked with weapons_free === false + 1-click Set Weapons Free
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      power: "online",
+      weapons_free: false,
+      lock_designator: "BA",
+      heat: { heat: 10, max: 100, overheated: false },
+    });
+    await tick();
+    expect(screen.getByLabelText("critical cockpit alerts").textContent).toContain("Hold Fire Active");
+    await fireEvent.click(screen.getByRole("button", { name: "Set Weapons Free" }));
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE FREE");
   });
 });
 

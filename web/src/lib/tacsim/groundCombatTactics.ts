@@ -877,6 +877,23 @@ export function evaluateGroundCombatAlerts(
     });
   }
 
+  if (
+    frame.power !== "off" &&
+    frame.weapons_free === false &&
+    frame.lock_designator &&
+    !frame.heat?.overheated &&
+    (frame.weapons.length > 0 || frame.rules.length > 0)
+  ) {
+    alerts.push({
+      id: "weapons_hold_lock",
+      severity: "warn",
+      label: "Hold Fire Active",
+      detail: frame.rules.length > 0 ? `${frame.rules.length} rules gated` : "Auto-fire gated",
+      actionLabel: "Set Weapons Free",
+      actionCommands: ["FIRE FREE"],
+    });
+  }
+
   const critSections: string[] = [];
   for (const sec of frame.sections) {
     const cond = sec.condition.toLowerCase();

@@ -496,6 +496,7 @@ namespace TacSim.UI
         private Text _arenaCriticalAlertText;
         private Button _arenaVentBtn;
         private Button _arenaAlertStartupBtn;
+        private Button _arenaWeaponsFreeBtn;
         private Text _arenaBannerText;
         private Text _arenaOwnArmorText;
         private Text _arenaWeaponText;
@@ -2200,12 +2201,30 @@ namespace TacSim.UI
             {
                 _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
                 if (threat.ShouldAlertTorpedoes && _spaceTorpedoAlertText != null)
+                {
+                    int offLasersIdle = 0;
+                    if (threat.DefenseLaserCount == 0 && mounts != null)
+                    {
+                        for (int mi = 0; mi < mounts.Count; mi++)
+                        {
+                            var m = mounts[mi];
+                            if (m != null &&
+                                string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(m.State, "down", StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(m.Mode, "offense", StringComparison.OrdinalIgnoreCase))
+                            {
+                                offLasersIdle++;
+                            }
+                        }
+                    }
                     _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(
                         threat.LiveTorpedoCount,
                         _space.MinTorpedoTtiSeconds,
                         _space.PdcModeLabel,
                         _space.IncomingTorpedoesInPdcRange,
-                        _space.NearestIncomingTorpedoKm);
+                        _space.NearestIncomingTorpedoKm,
+                        offLasersIdle);
+                }
             }
             if (_spaceCriticalAlertBar != null)
             {
@@ -4057,6 +4076,12 @@ namespace TacSim.UI
             var stLbl = _arenaAlertStartupBtn.GetComponentInChildren<Text>();
             if (stLbl != null) stLbl.fontSize = 9;
             _arenaAlertStartupBtn.gameObject.SetActive(false);
+
+            _arenaWeaponsFreeBtn = CreateBtn(_arenaCriticalAlertBar.transform, "WEAPONS FREE", new Color(0.18f, 0.48f, 0.30f), () => OnArenaCockpitVerbRequested?.Invoke("fire free"));
+            SetRect(_arenaWeaponsFreeBtn.GetComponent<RectTransform>(), new Vector2(0.86f, 0f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-6f, -3f));
+            var wfLbl = _arenaWeaponsFreeBtn.GetComponentInChildren<Text>();
+            if (wfLbl != null) wfLbl.fontSize = 8;
+            _arenaWeaponsFreeBtn.gameObject.SetActive(false);
             _arenaCriticalAlertBar.SetActive(false);
 
             _arenaBannerText = CreateTxt(_arenaBattleHudRoot.transform, "", 24, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.35f));
@@ -4821,12 +4846,14 @@ namespace TacSim.UI
 
             bool anyVent = false;
             bool anyStartup = false;
+            bool anyWeaponsFree = false;
             var sb = new StringBuilder(160);
             for (int i = 0; i < alerts.Count; i++)
             {
                 var a = alerts[i];
                 if (a.CanVent) anyVent = true;
                 if (a.CanStartup) anyStartup = true;
+                if (a.CanWeaponsFree) anyWeaponsFree = true;
                 if (i > 0) sb.Append("  ·  ");
                 string col = a.IsDanger ? "#FF6655" : "#FFCC55";
                 sb.Append($"<color={col}><b>[{MushProtocol.EscapeUnityRichText(a.Label)}]</b></color> {MushProtocol.EscapeUnityRichText(a.Detail)}");
@@ -4837,6 +4864,8 @@ namespace TacSim.UI
                 _arenaVentBtn.gameObject.SetActive(anyVent);
             if (_arenaAlertStartupBtn != null)
                 _arenaAlertStartupBtn.gameObject.SetActive(anyStartup);
+            if (_arenaWeaponsFreeBtn != null)
+                _arenaWeaponsFreeBtn.gameObject.SetActive(anyWeaponsFree && !anyStartup);
             if (!_arenaCriticalAlertBar.activeSelf)
                 _arenaCriticalAlertBar.SetActive(true);
         }

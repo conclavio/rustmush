@@ -558,6 +558,7 @@ describe("space-fire combat tactics", () => {
       nearestInboundKm: null,
       imminent: false,
       pdcManualWarning: true,
+      offenseLasersIdleCount: 0,
       outboundCount: 0,
       minOutboundTtiS: null,
     });
@@ -597,6 +598,7 @@ describe("space-fire combat tactics", () => {
       nearestInboundKm: null,
       imminent: true,
       pdcManualWarning: false,
+      offenseLasersIdleCount: 0,
       outboundCount: 1,
       minOutboundTtiS: 15,
     });
@@ -918,5 +920,45 @@ describe("space-fire combat tactics", () => {
     expect(formatMountAtLockEffect(bvSnap.mounts[2]!)).toBe("24 dmg · 1.4s flight");
     expect(pickBestReadySpaceMountId(bvSnap.mounts, true)).toBe("spinal_1");
     expect(pickBestReadySpaceMountId(bvSnap.mounts, false)).toBeNull();
+
+    // Wave BW: Incoming torpedo coverage-gap warning when 0 lasers assigned to defense
+    const bwSnap = decodeSpaceFireFeed({
+      pdc_mode: "AUTO",
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "laser_stbd", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    const bwThreat = summarizeCombinedTorpedoThreat(
+      {
+        liveTorpedoCount: 2,
+        minTorpedoTtiS: 9,
+        inPdcEnvelopeCount: 1,
+        minIncomingTorpedoKm: 7.5,
+        outboundTorpedoCount: 0,
+        minOutboundTorpedoTtiS: null,
+      },
+      [],
+      "AUTO",
+      bwSnap.mounts,
+    );
+    expect(bwThreat.offenseLasersIdleCount).toBe(2);
+    expect(
+      summarizeCombinedTorpedoThreat(
+        {
+          liveTorpedoCount: 2,
+          minTorpedoTtiS: 9,
+          inPdcEnvelopeCount: 1,
+          minIncomingTorpedoKm: 7.5,
+          outboundTorpedoCount: 0,
+          minOutboundTorpedoTtiS: null,
+        },
+        [],
+        "AUTO",
+        bvSnap.mounts,
+      ).offenseLasersIdleCount,
+    ).toBe(0);
   });
 });

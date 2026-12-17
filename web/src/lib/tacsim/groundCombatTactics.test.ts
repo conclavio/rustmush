@@ -865,5 +865,24 @@ describe("groundCombatTactics", () => {
       postureLabel: null,
     });
     expect(evaluateGroundMotorStatus(null, null)).toBeNull();
+
+    // Wave BW: Hold Fire gate conflict alert when locking a target with weapons_free === false
+    const holdAlerts = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        weapons_free: false,
+        lock_designator: "B2",
+        rules: [{ slot: 1, action: "fire" }],
+      }),
+    );
+    const holdAlert = holdAlerts.find((a) => a.id === "weapons_hold_lock");
+    expect(holdAlert).toEqual({
+      id: "weapons_hold_lock",
+      severity: "warn",
+      label: "Hold Fire Active",
+      detail: "1 rules gated",
+      actionLabel: "Set Weapons Free",
+      actionCommands: ["FIRE FREE"],
+    });
   });
 });
