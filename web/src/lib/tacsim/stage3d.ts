@@ -3804,7 +3804,16 @@ export class TacsimStage3D {
                 ? rec["id"].trim()
                 : "";
         if (rawLbl.length > 0) lockedContactLabel = rawLbl;
-        if (pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
+        const relLow = rel.toLowerCase();
+        const isNonThreat =
+          kind === "derelict" ||
+          kind === "asteroid" ||
+          kind === "rock" ||
+          relLow === "friend" ||
+          relLow === "friendly" ||
+          relLow === "ally" ||
+          relLow === "own";
+        if (!isNonThreat && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           lockedContactInPdc = true;
         }
       }

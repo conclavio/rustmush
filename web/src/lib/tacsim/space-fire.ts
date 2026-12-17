@@ -142,7 +142,9 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       detail: downMounts.slice(0, 2).join(", "),
     });
   }
-  const hotMounts = snap.mounts.filter((m) => m.state === "too_hot").map((m) => m.id);
+  const hotMounts = snap.mounts
+    .filter((m) => m.state === "too_hot" && !(m.rounds !== null && m.rounds <= 0))
+    .map((m) => m.id);
   if (hotMounts.length > 0) {
     alerts.push({
       id: "mounts_hot",
@@ -154,7 +156,7 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
     });
   }
   const dryMounts = snap.mounts
-    .filter((m) => m.state === "empty" || (m.rounds !== null && m.rounds <= 0))
+    .filter((m) => m.state !== "down" && (m.state === "empty" || (m.rounds !== null && m.rounds <= 0)))
     .map((m) => m.id);
   if (dryMounts.length > 0) {
     alerts.push({
@@ -168,6 +170,7 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       .filter(
         (m) =>
           m.state !== "down" &&
+          m.state !== "too_hot" &&
           m.rounds !== null &&
           m.roundsMax !== null &&
           m.roundsMax > 0 &&
@@ -184,7 +187,16 @@ export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatA
       });
     }
   }
-  if (snap.deltaVMps !== null && snap.deltaVMps < 35) {
+  if (snap.deltaVMps !== null && snap.deltaVMps <= 0) {
+    alerts.push({
+      id: "low_dv",
+      severity: "danger",
+      label: "Propellant Exhausted",
+      detail: "0 m/s",
+      actionLabel: "Cut Thrust (0%)",
+      actionCommand: "+helm/thrust 0",
+    });
+  } else if (snap.deltaVMps !== null && snap.deltaVMps < 35) {
     alerts.push({
       id: "low_dv",
       severity: "danger",
@@ -2716,6 +2728,7 @@ export interface SpaceInterceptAdvisory {
 export function evaluateSpaceInterceptAdvisory(
   snap: SpaceFireSnapshot,
   lockedClosingMps?: number | null,
+  lockedIsNonThreat = false,
 ): SpaceInterceptAdvisory | null {
   const hasLock = Boolean(snap.lock || snap.lockId);
   if (!hasLock) return null;
@@ -2747,12 +2760,14 @@ export function evaluateSpaceInterceptAdvisory(
       actionCommand: "+helm/guidance intercept",
     };
   }
-  const facet = (snap.lock?.facet ?? "").trim().toLowerCase();
-  if (facet === "rear" || facet === "top") {
-    return {
-      kind: "weak_band",
-      label: facet === "rear" ? "Weak Band: Rear" : "Weak Band: Top",
-    };
+  if (!lockedIsNonThreat) {
+    const facet = (snap.lock?.facet ?? "").trim().toLowerCase();
+    if (facet === "rear" || facet === "top") {
+      return {
+        kind: "weak_band",
+        label: facet === "rear" ? "Weak Band: Rear" : "Weak Band: Top",
+      };
+    }
   }
   return null;
 }

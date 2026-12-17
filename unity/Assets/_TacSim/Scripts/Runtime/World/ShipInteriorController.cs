@@ -2348,7 +2348,11 @@ namespace TacSim.World
                             lockedKind = kind;
                             string lbl = c.Str("label", c.Str("name", cid)).Trim();
                             lockedLabel = !string.IsNullOrEmpty(lbl) ? lbl : rawId;
-                            lockedInPdc = pdcRangeKm > 0.0 && distKm <= pdcRangeKm;
+                            bool isFriendlyShip = string.Equals(rel, "friend", StringComparison.OrdinalIgnoreCase) ||
+                                                  string.Equals(rel, "friendly", StringComparison.OrdinalIgnoreCase) ||
+                                                  string.Equals(rel, "ally", StringComparison.OrdinalIgnoreCase) ||
+                                                  string.Equals(rel, "own", StringComparison.OrdinalIgnoreCase);
+                            lockedInPdc = !isDerelict && !isRock && !isFriendlyShip && pdcRangeKm > 0.0 && distKm <= pdcRangeKm;
                         }
                     }
                     renderedAny = true;

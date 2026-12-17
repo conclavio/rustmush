@@ -1943,4 +1943,36 @@ describe("space-fire combat tactics", () => {
     expect(allDryReadiness.nextReadyMs).toBeUndefined();
     expect(allDryReadiness.summary).not.toContain("next");
   });
+
+  it("Wave HD: space alerts enforce exclusive mount buckets, distinguish 0 dV propellant exhaustion, and suppress weak-band advisory on non-threat locks", () => {
+    const snap = decodeSpaceFireFeed({
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      fire: {
+        lock_id: "hulk_hd",
+        lock: { id: "hulk_hd", label: "Drifter", range_m: 8000, facet: "rear" },
+        mounts: [
+          { id: "down_dry", family: "tubes", state: "down", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
+          { id: "hot_dry", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
+        ],
+      },
+    });
+    const alerts = evaluateSpaceCombatAlerts(snap);
+    expect(alerts.find((a) => a.id === "mounts_down")?.detail).toBe("down_dry");
+    expect(alerts.find((a) => a.id === "mounts_hot")).toBeUndefined();
+    expect(alerts.find((a) => a.id === "mounts_dry")?.detail).toBe("hot_dry");
+    expect(alerts.find((a) => a.id === "low_dv")).toEqual({
+      id: "low_dv",
+      severity: "danger",
+      label: "Propellant Exhausted",
+      detail: "0 m/s",
+      actionLabel: "Cut Thrust (0%)",
+      actionCommand: "+helm/thrust 0",
+    });
+
+    expect(evaluateSpaceInterceptAdvisory(snap, 20, true)).toBeNull();
+    expect(evaluateSpaceInterceptAdvisory(snap, 20, false)?.kind).toBe("weak_band");
+    expect(evaluateSpaceInterceptAdvisory(snap, 180, true)?.kind).toBe("overshoot");
+  });
 });
