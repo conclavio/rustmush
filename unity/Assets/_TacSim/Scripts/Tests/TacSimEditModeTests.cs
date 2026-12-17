@@ -28509,6 +28509,41 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("+36 MARGIN", hud.Overlays.ArenaHeatBarSnapshot);
 
+                // Wave BM: Space disabled derelict salvage opportunity & Ground pending detachment order quick-ack
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Outer"", ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_7"", ""label"": ""Freighter Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                var hulkTally = TacSim.Space.TacSimSpaceCombatTactics.SummarizeSpaceForces(space.RadarBlips);
+                Assert.AreEqual(1, hulkTally.Derelicts);
+                StringAssert.Contains("1 HULK", hulkTally.RichSummary);
+                StringAssert.Contains("SALVAGE: Freighter Hulk (6.0 km)", hud.Overlays.SpaceFireHeaderSnapshot);
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.ClickTowNearestDerelictForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/tow hulk_7" }, emittedSpaceCmds);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""detachment"": {
+                        ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
+                        ""slots"": [{ ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:2 1 "" }],
+                        ""all_order_prefill"": ""ORDER DT:7:1:2 ALL "",
+                        ""my_order"": { ""sequence"": ""4"", ""from"": ""R1"", ""objective"": ""HOLD RIDGE B"", ""response"": null },
+                        ""wilco_command"": ""WILCO DT:7:1 4"",
+                        ""negative_command"": ""NEGATIVE DT:7:1 4""
+                    }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsDetachmentOrderPending);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickDetachmentAckWilcoForTests());
+                CollectionAssert.AreEqual(new[] { "WILCO DT:7:1 4" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

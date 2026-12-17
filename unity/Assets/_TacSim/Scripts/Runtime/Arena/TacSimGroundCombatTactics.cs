@@ -870,5 +870,13 @@ namespace TacSim.Arena
                 RichTag = $"<color=#66FFAA><b>REAR OPEN: {safeDesig} ({rangeM}m)</b></color>"
             };
         }
+
+        public static bool HasPendingDetachmentOrder(ArenaDetachmentState det)
+        {
+            return det != null &&
+                   det.MyOrder != null &&
+                   string.IsNullOrEmpty(det.MyOrder.Response) &&
+                   (!string.IsNullOrEmpty(det.WilcoCommand) || !string.IsNullOrEmpty(det.NegativeCommand));
+        }
     }
 }

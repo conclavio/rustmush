@@ -1086,6 +1086,31 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect(screen.getByLabelText("thermal telemetry").textContent).toContain("Margin 36");
+
+    // Wave BM: Top-of-cockpit urgent pending detachment order quick-ack banner
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      detachment: {
+        id: "7",
+        revision: "1",
+        term: "2",
+        leader_slot: 1,
+        slots: [
+          { slot: 1, callsign: "R1", pilot: "Lead", controller: "player", order_prefill: "ORDER DT:7:1:2 1 " },
+        ],
+        all_order_prefill: "ORDER DT:7:1:2 ALL ",
+        my_order: { sequence: "4", from: "R1", objective: "HOLD RIDGE B", response: null },
+        wilco_command: "WILCO DT:7:1 4",
+        negative_command: "NEGATIVE DT:7:1 4",
+      },
+    });
+    await tick();
+    const orderAlert = screen.getByLabelText("pending detachment order alert");
+    expect(orderAlert.textContent).toContain("Pending Order (R1): HOLD RIDGE B");
+    await fireEvent.click(screen.getByRole("button", { name: "Ack Wilco" }));
+    expect(app.helm).toHaveBeenLastCalledWith("WILCO DT:7:1 4");
+    await fireEvent.click(screen.getByRole("button", { name: "Decline Order" }));
+    expect(app.helm).toHaveBeenLastCalledWith("NEGATIVE DT:7:1 4");
   });
 });
 

@@ -17,6 +17,7 @@ import {
   type CockpitWeapon,
   type ScanChip,
 } from "$lib/cockpit";
+import type { Detachment } from "$lib/detachment";
 
 export type WeaponRangeFit =
   | "close"
@@ -1394,4 +1395,36 @@ export function evaluateExposedRearOpportunity(
     }
   }
   return best;
+}
+
+export interface PendingDetachmentOrder {
+  from: string;
+  objective: string;
+  wilcoCommand: string | null;
+  negativeCommand: string | null;
+  label: string;
+}
+
+/**
+ * Surfaces an unacknowledged detachment leader order (`my_order.response === null`)
+ * with its server-projected WILCO / NEGATIVE reply commands for immediate top-of-cockpit ack.
+ */
+export function evaluatePendingDetachmentOrder(
+  detachment: Detachment | null | undefined,
+): PendingDetachmentOrder | null {
+  if (!detachment?.my_order || detachment.my_order.response !== null) {
+    return null;
+  }
+  const wilcoCommand = detachment.wilco_command ?? null;
+  const negativeCommand = detachment.negative_command ?? null;
+  if (!wilcoCommand && !negativeCommand) return null;
+  const from = detachment.my_order.from.trim();
+  const objective = detachment.my_order.objective.trim();
+  return {
+    from,
+    objective,
+    wilcoCommand,
+    negativeCommand,
+    label: `Pending Order (${from}): ${objective}`,
+  };
 }

@@ -12,6 +12,7 @@ import {
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
   evaluateOwnArmorAdvisory,
+  evaluatePendingDetachmentOrder,
   evaluateRangeAdvice,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
@@ -594,5 +595,40 @@ describe("groundCombatTactics", () => {
       bestOdds: 74,
       label: "Rear Exposed: B2 (180m · 74%)",
     });
+
+    // Wave BM: Urgent pending detachment order alert evaluation
+    const pendingOrd = evaluatePendingDetachmentOrder({
+      id: "7",
+      revision: "1",
+      term: "2",
+      leader_slot: 1,
+      slots: [
+        { slot: 1, callsign: "R1", pilot: "Lead", controller: "player", order_prefill: "ORDER DT:7:1:2 1 " },
+      ],
+      all_order_prefill: "ORDER DT:7:1:2 ALL ",
+      my_order: { sequence: "4", from: "R1", objective: "HOLD RIDGE B", response: null },
+      wilco_command: "WILCO DT:7:1 4",
+      negative_command: "NEGATIVE DT:7:1 4",
+    });
+    expect(pendingOrd).toEqual({
+      from: "R1",
+      objective: "HOLD RIDGE B",
+      wilcoCommand: "WILCO DT:7:1 4",
+      negativeCommand: "NEGATIVE DT:7:1 4",
+      label: "Pending Order (R1): HOLD RIDGE B",
+    });
+    expect(
+      evaluatePendingDetachmentOrder({
+        id: "7",
+        revision: "1",
+        term: "2",
+        leader_slot: 1,
+        slots: [],
+        all_order_prefill: "ORDER DT:7:1:2 ALL ",
+        my_order: { sequence: "4", from: "R1", objective: "HOLD RIDGE B", response: "wilco" },
+        wilco_command: "WILCO DT:7:1 4",
+        negative_command: "NEGATIVE DT:7:1 4",
+      }),
+    ).toBeNull();
   });
 });

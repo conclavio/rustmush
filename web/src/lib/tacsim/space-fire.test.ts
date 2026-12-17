@@ -34,6 +34,7 @@ import {
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
+  pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
   resolveSpaceBridgeHotkey,
   summarizeCombinedTorpedoThreat,
@@ -769,5 +770,18 @@ describe("space-fire combat tactics", () => {
       summary: "Bubble: 1 Ally · 2 Foe · 1 Derelict · 1 Rock",
     });
     expect(summarizeSpaceForces([])).toBeNull();
+
+    // Wave BM: Nearest disabled derelict salvage opportunity selector
+    const nearestHulk = pickNearestDerelictOrbitalContact([
+      { id: "r1", label: "Raider 1", isRock: false, isHostile: true, isFriendly: false, rangeKm: 4 },
+      { id: "h2", label: "Far Hulk", isRock: false, isHostile: false, isFriendly: false, isDerelict: true, rangeKm: 19 },
+      { id: "h1", label: "Near Hulk", isRock: false, isHostile: false, isFriendly: false, isDerelict: true, rangeKm: 7.5 },
+    ]);
+    expect(nearestHulk?.id).toBe("h1");
+    expect(
+      pickNearestDerelictOrbitalContact([
+        { id: "r1", label: "Raider", isRock: false, isHostile: true, isFriendly: false, rangeKm: 4 },
+      ]),
+    ).toBeNull();
   });
 });

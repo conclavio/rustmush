@@ -1856,6 +1856,23 @@ export function pickNearestHostileOrbitalContact(
   return bestHostile;
 }
 
+/** Picks the nearest disabled derelict ship contact for immediate salvage lock / tractor tow. */
+export function pickNearestDerelictOrbitalContact(
+  contacts: readonly OrbitalContactDetail[],
+): OrbitalContactDetail | null {
+  let bestDerelict: OrbitalContactDetail | null = null;
+  for (const c of contacts) {
+    if (c.isRock || c.isDerelict !== true) continue;
+    if (
+      bestDerelict === null ||
+      (c.rangeKm ?? Number.POSITIVE_INFINITY) < (bestDerelict.rangeKm ?? Number.POSITIVE_INFINITY)
+    ) {
+      bestDerelict = c;
+    }
+  }
+  return bestDerelict;
+}
+
 /**
  * Returns remaining magazine fill percentage (`0..100`) for ordnance mounts with a finite
  * magazine capacity, or `null` for energy/unbounded mounts.

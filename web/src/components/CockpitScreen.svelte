@@ -75,6 +75,7 @@
     evaluateLockedTargetDossier,
     evaluateObjectiveTelemetry,
     evaluateOwnArmorAdvisory,
+    evaluatePendingDetachmentOrder,
     evaluateTerrainTactics,
     evaluateThermalTelemetry,
     evaluateWeaponFit,
@@ -142,6 +143,7 @@
   const exposedRearOpp = $derived(
     frame === null ? null : evaluateExposedRearOpportunity(frame.contacts, frame.lock_designator),
   );
+  const pendingDetachmentOrder = $derived(evaluatePendingDetachmentOrder(frame?.detachment));
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
   let activeCatchup = $state<{ match: number | null; report: GroundCatchupSummary } | null>(null);
   $effect(() => {
@@ -840,6 +842,27 @@
             class="inline-btn"
             onclick={() => (dismissedDebriefMatch = frame.match)}>Dismiss</button
           >
+        </div>
+      </div>
+    {/if}
+    {#if pendingDetachmentOrder}
+      <div class="pending-order-banner" role="status" aria-label="pending detachment order alert">
+        <span class="pending-order-text">{pendingDetachmentOrder.label}</span>
+        <div class="pending-order-actions">
+          {#if pendingDetachmentOrder.wilcoCommand}
+            <button
+              type="button"
+              class="inline-btn ack-wilco"
+              onclick={() => app.helm(pendingDetachmentOrder.wilcoCommand!)}>Ack Wilco</button
+            >
+          {/if}
+          {#if pendingDetachmentOrder.negativeCommand}
+            <button
+              type="button"
+              class="inline-btn ack-decline"
+              onclick={() => app.helm(pendingDetachmentOrder.negativeCommand!)}>Decline Order</button
+            >
+          {/if}
         </div>
       </div>
     {/if}
@@ -2442,6 +2465,45 @@
     background: rgba(6, 95, 70, 0.28);
     color: #6ee7b7;
     font-weight: 600;
+  }
+
+  .pending-order-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.28rem 0.55rem;
+    margin-bottom: 0.35rem;
+    border-radius: 5px;
+    border: 1px solid rgba(251, 191, 36, 0.72);
+    background: rgba(146, 64, 14, 0.38);
+    color: #fef3c7;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+  }
+
+  .pending-order-text {
+    font-weight: 700;
+  }
+
+  .pending-order-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .inline-btn.ack-wilco {
+    border-color: rgba(52, 211, 153, 0.7);
+    background: rgba(6, 95, 70, 0.45);
+    color: #a7f3d0;
+    font-weight: 700;
+  }
+
+  .inline-btn.ack-decline {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(127, 29, 29, 0.4);
+    color: #fecaca;
   }
 
   .catchup-banner {

@@ -235,6 +235,12 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10));
             return true;
         }
+        public bool ClickTowNearestDerelictForTests()
+        {
+            if (_space == null || !_space.TryGetNearestDerelictContact(out string dId, out _, out _)) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(dId, release: false));
+            return true;
+        }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
@@ -775,6 +781,19 @@ namespace TacSim.UI
             }
         }
         public bool IsDetachmentOrderBannerVisible => _detachmentOrderRow != null && _detachmentOrderRow.activeSelf;
+        public bool IsDetachmentOrderPending => TacSimGroundCombatTactics.HasPendingDetachmentOrder(_arena?.State?.Detachment);
+        public bool ClickDetachmentAckWilcoForTests()
+        {
+            if (!IsDetachmentOrderPending || string.IsNullOrEmpty(_arena?.State?.Detachment?.WilcoCommand)) return false;
+            DispatchDetachmentWilco();
+            return true;
+        }
+        public bool ClickDetachmentDeclineForTests()
+        {
+            if (!IsDetachmentOrderPending || string.IsNullOrEmpty(_arena?.State?.Detachment?.NegativeCommand)) return false;
+            DispatchDetachmentNegative();
+            return true;
+        }
         public string DetachmentOrderText => _detachmentOrderText != null ? _detachmentOrderText.text : string.Empty;
         public bool IsArmorDollVisible => _arenaArmorDollImg != null && _arenaArmorDollImg.gameObject.activeSelf && _arenaArmorDollTex != null;
         public string ActiveArmorDollUnitType { get; private set; } = string.Empty;
@@ -793,6 +812,7 @@ namespace TacSim.UI
             }
         }
         public string SpaceLockSummaryText => _spaceLockSummaryText != null ? _spaceLockSummaryText.text : string.Empty;
+        public string SpaceFireHeaderSnapshot => _spaceFireHeaderText != null ? _spaceFireHeaderText.text : string.Empty;
         public int VisibleSpaceMountRowCount
         {
             get
@@ -1837,6 +1857,8 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
             {
                 string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
+                if (string.IsNullOrEmpty(lockId) && _space != null && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
+                    lockId = dId;
                 OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(lockId, false));
             });
             AddSpaceManeuverBtn("REL TOW", new Color(0.32f, 0.22f, 0.22f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true)));
@@ -2025,7 +2047,7 @@ namespace TacSim.UI
                         !_space.IsDockingActive &&
                         (_surface == null || !_surface.IsExcursionActive) &&
                         (_arena == null || !_arena.IsArenaActive) &&
-                        (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId));
+                        (_space.FireMounts.Count > 0 || _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId) || _space.TryGetNearestDerelictContact(out _, out _, out _));
             _spaceFireCard.SetActive(show);
             if (!show) return;
 
@@ -2085,7 +2107,10 @@ namespace TacSim.UI
                     : "FIRE CONTROL  ·  ";
                 var forceTally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
                 string forcePart = !string.IsNullOrEmpty(forceTally.RichSummary) ? $"  ·  {forceTally.RichSummary}" : string.Empty;
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{forcePart}{outTorpPart}";
+                string salvagePart = _space.TryGetNearestDerelictContact(out _, out string dLbl, out double dKm)
+                    ? $"  ·  <color=#55EEBB><b>SALVAGE: {MushProtocol.EscapeUnityRichText(dLbl)} ({dKm:0.0} km)</b></color>"
+                    : string.Empty;
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{forcePart}{salvagePart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -5521,6 +5546,14 @@ namespace TacSim.UI
                 _detachmentOrderRow.SetActive(hasOrder);
                 if (hasOrder)
                 {
+                    bool isPending = TacSimGroundCombatTactics.HasPendingDetachmentOrder(det);
+                    var orderBg = _detachmentOrderRow.GetComponent<Image>();
+                    if (orderBg != null)
+                    {
+                        orderBg.color = isPending
+                            ? new Color(0.32f, 0.22f, 0.05f, 0.96f)
+                            : new Color(0.08f, 0.12f, 0.18f, 0.92f);
+                    }
                     string safeFrom = MushProtocol.EscapeUnityRichText((det.MyOrder.From ?? string.Empty).ToUpperInvariant());
                     string safeObj = MushProtocol.EscapeUnityRichText(det.MyOrder.Objective ?? string.Empty);
                     string badge = det.MyOrder.Response == "wilco"

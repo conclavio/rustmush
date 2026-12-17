@@ -68,6 +68,7 @@
     formatSpaceAttitudeBadge,
     getActivePicketAlert,
     orbitalTargetCommand,
+    pickNearestDerelictOrbitalContact,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
     resolveSpaceBridgeHotkey,
@@ -1266,6 +1267,9 @@
   const nearestHostileOrbital = $derived(
     pickNearestHostileOrbitalContact(orbitalHolotankSummary.contacts),
   );
+  const nearestDerelictOrbital = $derived(
+    pickNearestDerelictOrbitalContact(orbitalHolotankSummary.contacts),
+  );
   const spaceStrikeBands = $derived(
     evaluateSpaceBandDiagram(app.tacsim.spaceFire.lock?.facet ?? null),
   );
@@ -1952,6 +1956,29 @@
                   >Outbound Salvo ({combinedTorpedoThreat.outboundCount}){#if combinedTorpedoThreat.minOutboundTtiS !== null}
                     {" "}· Impact T-{combinedTorpedoThreat.minOutboundTtiS}s{/if}</span
                 >
+              </div>
+            {/if}
+
+            {#if nearestDerelictOrbital}
+              <div class="salvage-opportunity-bar" aria-label="salvageable derelict opportunity">
+                <span
+                  >Derelict Adrift: {nearestDerelictOrbital.label}{#if nearestDerelictOrbital.rangeKm !== null}
+                    {" "}· {nearestDerelictOrbital.rangeKm.toFixed(1)} km{/if}</span
+                >
+                <div class="visor-btns">
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => sendTacCmd(`+tac/lock ${nearestDerelictOrbital.id}`)}
+                    >Lock Derelict</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => onCmd(buildSalvageTowCommand(nearestDerelictOrbital.id, false))}
+                    >Tow Salvage</button
+                  >
+                </div>
               </div>
             {/if}
 
@@ -3470,6 +3497,22 @@
     border: 1px solid rgba(56, 189, 248, 0.55);
     background: rgba(12, 74, 110, 0.34);
     color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  .salvage-opportunity-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.6);
+    background: rgba(6, 78, 59, 0.34);
+    color: #a7f3d0;
     font-family: var(--font-mono);
     font-size: 0.72rem;
     font-weight: 600;

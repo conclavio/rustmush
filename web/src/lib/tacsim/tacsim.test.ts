@@ -9722,6 +9722,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       contacts: [
         { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.1, vy_kms: 0, vz_kms: 0 },
         { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms: -0.05, vy_kms: 0, vz_kms: 0, ax_mps2: 9.81, ay_mps2: 0, az_mps2: 0 },
+        { id: "hulk_7", label: "Freighter Hulk", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
       ],
       torpedoes: [],
     });
@@ -9731,6 +9732,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       props: { app, onCmd: (c: string) => sent.push(c) },
     });
     await tick();
+
+    // Wave BM: Disabled derelict salvage opportunity bar
+    const salvageBar = screen.getByLabelText("salvageable derelict opportunity");
+    expect(salvageBar.textContent).toContain("Derelict Adrift: Freighter Hulk");
+    await fireEvent.click(screen.getByRole("button", { name: "Lock Derelict" }));
+    expect(sent).toContain("+tac/lock hulk_7");
+    await fireEvent.click(screen.getByRole("button", { name: "Tow Salvage" }));
+    expect(sent).toContain("+helm/tow hulk_7");
 
     expect(screen.getByLabelText("ship prograde alignment").textContent).toBe("Prograde");
     const tacStrip = screen.getByLabelText("space fire control and mounts");
