@@ -2751,5 +2751,28 @@ describe("interactive cockpit controls", () => {
     expect(crippledBtn.disabled).toBe(true);
     expect(unscannedBtn.disabled).toBe(true);
   });
+
+  it("Wave FL: disables Picture header weapons-free controls when own hull is wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const picWf = screen.getByLabelText("picture weapons free controls");
+    const picWfBtn = picWf.querySelector("button.wf-btn") as HTMLButtonElement;
+    const picWfSel = screen.getByLabelText("picture auto-fire weapon") as HTMLSelectElement;
+    const picWfSlider = screen.getByLabelText("picture auto-fire odds") as HTMLInputElement;
+    expect(picWfBtn.disabled).toBe(false);
+    expect(picWfSel.disabled).toBe(false);
+    expect(picWfSlider.disabled).toBe(false);
+
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(picWfBtn.disabled).toBe(true);
+    expect(picWfSel.disabled).toBe(true);
+    expect(picWfSlider.disabled).toBe(true);
+  });
 });
 

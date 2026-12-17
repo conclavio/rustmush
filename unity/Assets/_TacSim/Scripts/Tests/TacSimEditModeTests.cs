@@ -31529,6 +31529,40 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.ClickLockCrippledTargetForTests(), "Crippled finish lock must block when wrecked");
                 Assert.IsFalse(hud.Overlays.ClickScanUnscannedContactForTests(), "Unscanned contact scan must block when wrecked");
                 arena.ResetSessionState();
+
+                // Wave FL: Space log category counts + picket 0% STOP zero-throttle guard + ground auto-rules wreck guard
+                hud.Overlays.ClearSpaceCombatLogForTests();
+                hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "Beam hit Corsair" });
+                hud.Overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "pdc", Summary = "PDC destroyed warhead" });
+                Assert.AreEqual("ALL (2)", hud.Overlays.GetSpaceLogFilterLabelForTests(0));
+                Assert.AreEqual("WPN (1)", hud.Overlays.GetSpaceLogFilterLabelForTests(1));
+                Assert.AreEqual("PDC (1)", hud.Overlays.GetSpaceLogFilterLabelForTests(2));
+                Assert.AreEqual("ALRT", hud.Overlays.GetSpaceLogFilterLabelForTests(3));
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""standard"", ""thrust_permille"": 0,
+                    ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpacePicketStopInteractable, "Picket 0% STOP must disable when throttle is already 0");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""standard"", ""thrust_permille"": 500,
+                    ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpacePicketStopInteractable, "Picket 0% STOP should enable when thrusting");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 82, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsArenaAutoRulesInteractableForTests);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 82, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": true
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaAutoRulesInteractableForTests, "Arena AUTO-LOCK/AUTO-FIRE/ODDS controls must disable when wrecked");
+                arena.ResetSessionState();
             }
             finally
             {

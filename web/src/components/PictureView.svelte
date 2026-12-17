@@ -1176,6 +1176,7 @@
             class="toggle wf-btn"
             class:armed={fireRuleArmed}
             aria-pressed={fireRuleArmed}
+            disabled={frame.wreck}
             title={fireRuleArmed
               ? `FIRE ${fireRuleWeapon} OFF`
               : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
@@ -1185,6 +1186,7 @@
             <select
               class="wf-select"
               aria-label="picture auto-fire weapon"
+              disabled={frame.wreck}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -1197,6 +1199,7 @@
               type="range"
               class="wf-slider"
               aria-label="picture auto-fire odds"
+              disabled={frame.wreck}
               min="10"
               max="100"
               step="5"
