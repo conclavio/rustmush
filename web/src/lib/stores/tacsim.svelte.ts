@@ -147,6 +147,12 @@ import {
   foldFieldAndRigsOutput,
   type FieldAndRigsState,
 } from "../tacsim/fieldAndRigs";
+import {
+  buildProposalShowCommand,
+  emptyWorldgenBuilderState,
+  foldWorldgenBuilderOutput,
+  type WorldgenBuilderState,
+} from "../tacsim/worldgenBuilder";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -270,6 +276,8 @@ export class TacsimPortStore {
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Wave V: Structured Tactical Ground Field ROE (+field) and Dray-P Terrain Vehicle Rig Bay (+tv). */
   fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
+  /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
+  worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -490,6 +498,7 @@ export class TacsimPortStore {
     this.sceneAndNpcIntel = emptySceneAndNpcIntelState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.fieldAndRigs = emptyFieldAndRigsState();
+    this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -729,6 +738,8 @@ export class TacsimPortStore {
     if (nextRfm.changed) this.relayFoundryAndMuster = nextRfm.next;
     const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
     if (nextFieldRigs.changed) this.fieldAndRigs = nextFieldRigs.next;
+    const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
+    if (nextBuilder.changed) this.worldgenBuilder = nextBuilder.next;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1112,6 +1123,7 @@ export class TacsimPortStore {
       this.refreshComplianceAndTickets();
       this.refreshSceneAndRecap();
       this.refreshIntelLog();
+      this.refreshWorldgenBuilder();
     } else if (kind === "squad") {
       this.refreshSquadAndLog("all");
       this.refreshQuartersAndRelay("all");
@@ -1258,6 +1270,18 @@ export class TacsimPortStore {
     if (!cmd) return;
     const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
     this.sceneAndNpcIntel = prepareLoreQuery(this.sceneAndNpcIntel, npcName, topic);
+    query(cmd);
+  }
+
+  refreshWorldgenBuilder(): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query("+build/status");
+  }
+
+  inspectBuildProposal(id: string): void {
+    const cmd = buildProposalShowCommand(id);
+    if (!cmd) return;
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
     query(cmd);
   }
 

@@ -16,6 +16,13 @@
     type TimestopAction,
   } from "$lib/tacsim/sceneAndNpcIntel";
   import {
+    buildProposalAnswerCommand,
+    buildProposalFeedbackCommand,
+    buildProposalGoCommand,
+    buildProposalPlaceCommand,
+    buildProposalWithdrawCommand,
+  } from "$lib/tacsim/worldgenBuilder";
+  import {
     buildOperationAcceptCommand,
     normalizeStandingPercent,
     standingTone,
@@ -39,12 +46,14 @@
     | "chronicle"
     | "compliance"
     | "scene"
-    | "intel";
+    | "intel"
+    | "build";
   let activeTab = $state<WorldTab>("factions");
 
   const world = $derived(app.tacsim.worldAffairs);
   const comp = $derived(app.tacsim.complianceAndTickets);
   const si = $derived(app.tacsim.sceneAndNpcIntel);
+  const wg = $derived(app.tacsim.worldgenBuilder);
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
   const selectedFaction = $derived(
     world.factions.find(
@@ -65,15 +74,26 @@
   let armedClearIntel = $state(false);
   let npcTarget = $state("");
   let npcLoreTopic = $state("");
+  let buildKind = $state("shop");
+  let buildWhere = $state("");
+  let buildProse = $state("");
+  let buildFeedbackDraft = $state("");
+  let buildAnswerDrafts = $state<Record<number, string>>({});
+  let armedWithdrawId = $state("");
+
+  const BUILD_KIND_PRESETS = ["shop", "park", "house", "cantina", "workshop", "office"] as const;
 
   function refreshCurrentTab(): void {
     armedClearIntel = false;
+    armedWithdrawId = "";
     if (activeTab === "compliance") {
       app.tacsim.refreshComplianceAndTickets();
     } else if (activeTab === "scene") {
       app.tacsim.refreshSceneAndRecap();
     } else if (activeTab === "intel") {
       app.tacsim.refreshIntelLog(intelFilter);
+    } else if (activeTab === "build") {
+      app.tacsim.refreshWorldgenBuilder();
     } else {
       app.tacsim.refreshWorldAffairs(activeTab);
     }
@@ -82,14 +102,55 @@
   function selectTab(tab: WorldTab): void {
     activeTab = tab;
     armedClearIntel = false;
+    armedWithdrawId = "";
     if (tab === "compliance") {
       app.tacsim.refreshComplianceAndTickets();
     } else if (tab === "scene") {
       app.tacsim.refreshSceneAndRecap();
     } else if (tab === "intel") {
       app.tacsim.refreshIntelLog(intelFilter);
+    } else if (tab === "build") {
+      app.tacsim.refreshWorldgenBuilder();
     } else {
       app.tacsim.refreshWorldAffairs(tab);
+    }
+  }
+
+  function submitBuildProposal(): void {
+    const cmd = buildProposalPlaceCommand(buildKind, buildWhere, buildProse);
+    if (!cmd) return;
+    onCmd(cmd);
+    buildProse = "";
+    setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
+  }
+
+  function submitBuildAnswer(proposalId: string, qNum: number): void {
+    const draft = buildAnswerDrafts[qNum] ?? "";
+    const cmd = buildProposalAnswerCommand(proposalId, qNum, draft);
+    if (!cmd) return;
+    onCmd(cmd);
+    buildAnswerDrafts = { ...buildAnswerDrafts, [qNum]: "" };
+    setTimeout(() => app.tacsim.inspectBuildProposal(proposalId), 350);
+  }
+
+  function submitBuildFeedback(proposalId: string): void {
+    const cmd = buildProposalFeedbackCommand(proposalId, buildFeedbackDraft);
+    if (!cmd) return;
+    onCmd(cmd);
+    buildFeedbackDraft = "";
+    setTimeout(() => app.tacsim.inspectBuildProposal(proposalId), 350);
+  }
+
+  function handleWithdrawProposal(proposalId: string): void {
+    if (armedWithdrawId !== proposalId) {
+      armedWithdrawId = proposalId;
+      return;
+    }
+    armedWithdrawId = "";
+    const cmd = buildProposalWithdrawCommand(proposalId);
+    if (cmd) {
+      onCmd(cmd);
+      setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
     }
   }
 
@@ -313,6 +374,17 @@
       Intel &amp; NPCs
       {#if si.intelRecords.length > 0}
         <span class="wm-pill">{si.intelRecords.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "build"}
+      onclick={() => selectTab("build")}
+    >
+      Site Builder
+      {#if wg.proposals.length > 0}
+        <span class="wm-pill">{wg.proposals.length}</span>
       {/if}
     </button>
   </nav>
@@ -1167,6 +1239,230 @@
             <div class="wm-empty compact">
               Select a present NPC and enter a lore topic to privately query public or trust-gated facts.
             </div>
+          {/if}
+        </section>
+      </div>
+    {:else if activeTab === "build"}
+      <div class="wm-split">
+        <section class="wm-pane">
+          <div class="wm-pane-title">Propose a New Neighborhood Site</div>
+          <div class="wm-fine-actions">
+            {#each BUILD_KIND_PRESETS as preset (preset)}
+              <button
+                type="button"
+                class="wm-btn-ghost"
+                class:active={buildKind === preset}
+                onclick={() => (buildKind = preset)}
+              >
+                {preset[0]?.toUpperCase() + preset.slice(1)}
+              </button>
+            {/each}
+          </div>
+
+          <form
+            class="wm-ticket-form"
+            onsubmit={(e) => {
+              e.preventDefault();
+              submitBuildProposal();
+            }}
+          >
+            <div class="wm-reply-bar">
+              <input
+                type="text"
+                class="wm-input"
+                maxlength="24"
+                placeholder="Site kind (e.g. shop, park)..."
+                aria-label="Site proposal kind"
+                bind:value={buildKind}
+              />
+              <input
+                type="text"
+                class="wm-input"
+                maxlength="48"
+                placeholder="Neighborhood (blank = here)"
+                aria-label="Site proposal neighborhood"
+                bind:value={buildWhere}
+              />
+            </div>
+            <div class="wm-reply-bar">
+              <input
+                type="text"
+                class="wm-input"
+                maxlength="400"
+                placeholder="Describe the site atmosphere, layout, and purpose..."
+                aria-label="Site proposal description"
+                bind:value={buildProse}
+              />
+              <button
+                type="submit"
+                class="wm-btn-accent"
+                disabled={!buildKind.trim() || !buildProse.trim()}
+              >
+                Propose
+              </button>
+            </div>
+          </form>
+
+          {#if wg.statusNotice}
+            <div class="wm-notice">{wg.statusNotice}</div>
+          {/if}
+
+          <div class="wm-subhead">Your Proposals</div>
+          {#if wg.proposals.length === 0}
+            <div class="wm-empty compact">
+              No active site proposals yet. Submit a brief above to have the building agent plan it.
+            </div>
+          {:else}
+            <div class="wm-card-list">
+              {#each wg.proposals as prop (prop.id)}
+                <button
+                  type="button"
+                  class="wm-faction-card"
+                  class:selected={wg.selected?.id === prop.id}
+                  onclick={() => app.tacsim.inspectBuildProposal(prop.id)}
+                >
+                  <div class="wm-card-top">
+                    <span class="wm-card-name">Proposal #{prop.id}</span>
+                    <span
+                      class="wm-badge"
+                      class:member={prop.status.toLowerCase() === "ready"}
+                      class:warn={prop.status.toLowerCase().includes("answer") || prop.status.toLowerCase().includes("plan")}
+                    >
+                      {prop.status}
+                    </span>
+                  </div>
+                  <div class="wm-card-sub">{prop.summary}</div>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
+        <section class="wm-pane detail">
+          <div class="wm-pane-title">
+            {wg.selected ? `Proposal #${wg.selected.id} — ${wg.selected.status}` : "Proposal Blueprint & Q&A"}
+          </div>
+          {#if !wg.selected}
+            <div class="wm-empty compact">
+              Select one of your proposals on the left to inspect its pack, validator findings, and agent questions.
+            </div>
+          {:else}
+            {@const sel = wg.selected}
+            <div class="wm-dossier-block">
+              <div class="wm-dossier-line lead">
+                Author: {sel.author} · {sel.meta}
+              </div>
+              {#if sel.brief}
+                <div class="wm-dossier-line">{sel.brief}</div>
+              {/if}
+              {#if sel.packLine}
+                <div class="wm-dossier-line">{sel.packLine}</div>
+              {/if}
+              {#if sel.nextHint}
+                <div class="wm-dossier-line">Next step: {sel.nextHint}</div>
+              {/if}
+            </div>
+
+            <div class="wm-fine-actions">
+              {#if sel.status.toLowerCase() === "ready"}
+                <button
+                  type="button"
+                  class="wm-btn-accent"
+                  onclick={() => {
+                    const cmd = buildProposalGoCommand(sel.id);
+                    if (cmd) {
+                      onCmd(cmd);
+                      setTimeout(() => app.tacsim.refreshWorldgenBuilder(), 350);
+                    }
+                  }}
+                >
+                  Build Site Now
+                </button>
+              {/if}
+              <button
+                type="button"
+                class="wm-btn-close"
+                onclick={() => handleWithdrawProposal(sel.id)}
+              >
+                {armedWithdrawId === sel.id ? "Confirm Withdraw" : "Withdraw"}
+              </button>
+            </div>
+
+            {#if sel.questions.length > 0}
+              <div class="wm-subhead">Agent Questions</div>
+              <div class="wm-card-list">
+                {#each sel.questions as q (q.number)}
+                  <div class="wm-comment-card">
+                    <div class="wm-standing-row">
+                      <span>Q{q.number}. {q.text}</span>
+                      <span class="wm-badge" class:warn={q.unanswered} class:member={!q.unanswered}>
+                        {q.unanswered ? "Unanswered" : "Answered"}
+                      </span>
+                    </div>
+                    {#if !q.unanswered}
+                      <p class="wm-prose">{q.answer}</p>
+                    {/if}
+                    <form
+                      class="wm-reply-bar"
+                      onsubmit={(e) => {
+                        e.preventDefault();
+                        submitBuildAnswer(sel.id, q.number);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        class="wm-input"
+                        maxlength="400"
+                        placeholder={`Answer question #${q.number}...`}
+                        aria-label={`Answer for proposal question ${q.number}`}
+                        value={buildAnswerDrafts[q.number] ?? ""}
+                        oninput={(e) => {
+                          buildAnswerDrafts = {
+                            ...buildAnswerDrafts,
+                            [q.number]: (e.currentTarget as HTMLInputElement).value,
+                          };
+                        }}
+                      />
+                      <button type="submit" class="wm-btn-accent">Answer</button>
+                    </form>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if sel.findings.length > 0}
+              <div class="wm-subhead">Validator Findings ({sel.blockingFindings} blocking)</div>
+              <div class="wm-dossier-block">
+                {#each sel.findings as fl, fi (fi)}
+                  <div class="wm-dossier-line">{fl}</div>
+                {/each}
+              </div>
+            {/if}
+
+            <div class="wm-subhead">Steer Planning Feedback</div>
+            <form
+              class="wm-reply-bar"
+              onsubmit={(e) => {
+                e.preventDefault();
+                submitBuildFeedback(sel.id);
+              }}
+            >
+              <input
+                type="text"
+                class="wm-input"
+                maxlength="400"
+                placeholder="Request layout or tone adjustments..."
+                aria-label="Site proposal feedback"
+                bind:value={buildFeedbackDraft}
+              />
+              <button
+                type="submit"
+                class="wm-btn-ghost"
+                disabled={!buildFeedbackDraft.trim()}
+              >
+                Send Feedback
+              </button>
+            </form>
           {/if}
         </section>
       </div>

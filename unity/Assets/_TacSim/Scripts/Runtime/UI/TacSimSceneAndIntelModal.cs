@@ -17,7 +17,8 @@ namespace TacSim.UI
         TerritoryChronicle = 3,
         RecordTickets = 4,
         NpcIntel = 5,
-        FieldRigs = 6
+        FieldRigs = 6,
+        SiteBuilder = 7
     }
 
     public sealed class SignalContactLedgerRow
@@ -65,7 +66,7 @@ namespace TacSim.UI
         public event Action OnRefreshContactsRequested;
         public event Action<string> OnLocalPlayerTurnStarted; // scene title
 
-        private const int TabCount = 7;
+        private const int TabCount = 8;
         private const int MaxVisibleContactRows = 8;
         private const int MaxVisibleFactionRows = 8;
         private const int MaxVisibleClockRows = 6;
@@ -225,6 +226,18 @@ namespace TacSim.UI
         private Button _rigQuietBtn;
         private Text _rigQuietBtnLabel;
 
+        // Tab 7: Wave W Worldgen Site Builder (+build/*)
+        private readonly TacSimWorldgenBuilderState _siteBuilder = new TacSimWorldgenBuilderState();
+        private InputField _buildKindInput;
+        private InputField _buildProseInput;
+        private Text _buildListText;
+        private Text _buildDetailText;
+        private InputField _buildAnswerInput;
+        private Button _buildGoBtn;
+        private Button _buildWithdrawBtn;
+        private Text _buildWithdrawBtnLabel;
+        private bool _armedBuildWithdraw;
+
         private OocArenaController _arena;
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
         private float _nextArenaIntelRefreshAt;
@@ -244,7 +257,10 @@ namespace TacSim.UI
                 (_ticketReplyInput != null && _ticketReplyInput.isFocused) ||
                 (_intelFilterInput != null && _intelFilterInput.isFocused) ||
                 (_npcTargetInput != null && _npcTargetInput.isFocused) ||
-                (_npcLoreTopicInput != null && _npcLoreTopicInput.isFocused));
+                (_npcLoreTopicInput != null && _npcLoreTopicInput.isFocused) ||
+                (_buildKindInput != null && _buildKindInput.isFocused) ||
+                (_buildProseInput != null && _buildProseInput.isFocused) ||
+                (_buildAnswerInput != null && _buildAnswerInput.isFocused));
         public bool IsSceneBannerVisible => _sceneBannerRoot != null && _sceneBannerRoot.activeSelf;
         public bool IsArenaSignalModeActive => _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsArenaActive;
         public SceneIntelTab ActiveTab { get; private set; } = SceneIntelTab.RpScene;
@@ -253,6 +269,16 @@ namespace TacSim.UI
         public ComplianceAndTicketsSnapshot ComplianceState => _compliance.Snapshot;
         public SceneAndNpcIntelSnapshot SceneNpcIntelState => _sceneNpcIntel.Snapshot;
         public FieldAndRigsSnapshot FieldRigsState => _fieldRigs.Snapshot;
+        public WorldgenBuilderSnapshot SiteBuilderState => _siteBuilder.Snapshot;
+        public string BuildDetailSnapshot => _buildDetailText != null ? _buildDetailText.text : string.Empty;
+        public bool TriggerBuildGoForTests()
+        {
+            if (_siteBuilder.Snapshot.Selected == null) return false;
+            string cmd = TacSimWorldgenBuilderState.BuildGoCommand(_siteBuilder.Snapshot.Selected.Id);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
         public string FieldSummarySnapshot => _fieldSummaryText != null ? _fieldSummaryText.text : string.Empty;
         public string RigsSummarySnapshot => _rigsSummaryText != null ? _rigsSummaryText.text : string.Empty;
         public bool TriggerFieldVoidForTests()
@@ -514,6 +540,7 @@ namespace TacSim.UI
             var t4 = CreateButton(tabStrip.transform, "RECORD", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.RecordTickets));
             var t5 = CreateButton(tabStrip.transform, "INTEL & NPC", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.NpcIntel));
             var t6 = CreateButton(tabStrip.transform, "FIELD & RIGS", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.FieldRigs));
+            var t7 = CreateButton(tabStrip.transform, "BUILD", new Color(0.14f, 0.30f, 0.42f), () => SelectTab(SceneIntelTab.SiteBuilder));
             _tabImages[0] = t0.GetComponent<Image>();
             _tabImages[1] = t1.GetComponent<Image>();
             _tabImages[2] = t2.GetComponent<Image>();
@@ -521,8 +548,9 @@ namespace TacSim.UI
             _tabImages[4] = t4.GetComponent<Image>();
             _tabImages[5] = t5.GetComponent<Image>();
             _tabImages[6] = t6.GetComponent<Image>();
+            _tabImages[7] = t7.GetComponent<Image>();
 
-            string[] bodyNames = { "RpSceneTabBody", "SignalContactsTabBody", "FactionsClocksTabBody", "TerritoryChronicleTabBody", "RecordTicketsTabBody", "NpcIntelTabBody", "FieldRigsTabBody" };
+            string[] bodyNames = { "RpSceneTabBody", "SignalContactsTabBody", "FactionsClocksTabBody", "TerritoryChronicleTabBody", "RecordTicketsTabBody", "NpcIntelTabBody", "FieldRigsTabBody", "SiteBuilderTabBody" };
             for (int i = 0; i < TabCount; i++)
             {
                 _tabBodies[i] = CreatePanel(_modalRoot.transform, bodyNames[i], new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(18f, 14f), new Vector2(-18f, -86f), Color.clear);
@@ -535,6 +563,7 @@ namespace TacSim.UI
             BuildRecordTicketsTab(_tabBodies[4].transform);
             BuildNpcIntelTab(_tabBodies[5].transform);
             BuildFieldRigsTab(_tabBodies[6].transform);
+            BuildSiteBuilderTab(_tabBodies[7].transform);
 
             SelectTab(SceneIntelTab.RpScene);
             _modalRoot.SetActive(false);
@@ -1173,6 +1202,114 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+tv");
         }
 
+        private void BuildSiteBuilderTab(Transform body)
+        {
+            var left = CreatePanel(body, "SiteProposalsPane", new Vector2(0f, 0f), new Vector2(0.47f, 1f), new Vector2(0f, 4f), new Vector2(-4f, 0f), new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var lTitle = CreateText(left.transform, "SITE BUILDER PROPOSALS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
+            SetRect(lTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
+            var bRefBtn = CreateButton(left.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestSiteBuilderRefresh);
+            SetRect(bRefBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
+
+            _buildListText = CreateText(left.transform, "Click REFRESH to view your site build proposals, or submit a new brief below.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _buildListText.supportRichText = true;
+            _buildListText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_buildListText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 82f), new Vector2(-10f, -30f));
+
+            _buildKindInput = CreateInputField(left.transform, "Kind (shop/park)...", new Vector2(0f, 0f), new Vector2(0.36f, 0f), new Vector2(8f, 42f), new Vector2(-2f, 70f));
+            var showLatestBtn = CreateButton(left.transform, "INSPECT LATEST", new Color(0.18f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+build/show"));
+            SetRect(showLatestBtn.GetComponent<RectTransform>(), new Vector2(0.38f, 0f), new Vector2(1f, 0f), new Vector2(2f, 42f), new Vector2(-8f, 70f));
+
+            _buildProseInput = CreateInputField(left.transform, "Describe the site to propose...", new Vector2(0f, 0f), new Vector2(0.74f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
+            var propBtn = CreateButton(left.transform, "PROPOSE", new Color(0.14f, 0.48f, 0.38f), SubmitNewSiteProposal);
+            SetRect(propBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+
+            var right = CreatePanel(body, "SiteDetailPane", new Vector2(0.48f, 0f), new Vector2(1f, 1f), new Vector2(4f, 4f), Vector2.zero, new Color(0.03f, 0.06f, 0.11f, 0.94f));
+            var rTitle = CreateText(right.transform, "PROPOSAL BLUEPRINT, Q&A & BUILD", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.54f, 1f), new Vector2(10f, -26f), new Vector2(-4f, -4f));
+            _buildGoBtn = CreateButton(right.transform, "BUILD GO", new Color(0.14f, 0.50f, 0.36f), () =>
+            {
+                if (_siteBuilder.Snapshot.Selected == null) return;
+                string cmd = TacSimWorldgenBuilderState.BuildGoCommand(_siteBuilder.Snapshot.Selected.Id);
+                if (!string.IsNullOrEmpty(cmd)) { OnCommandRequested?.Invoke(cmd); RequestSiteBuilderRefresh(); }
+            });
+            SetRect(_buildGoBtn.GetComponent<RectTransform>(), new Vector2(0.55f, 1f), new Vector2(0.77f, 1f), new Vector2(2f, -26f), new Vector2(-2f, -4f));
+            _buildWithdrawBtn = CreateButton(right.transform, "WITHDRAW", new Color(0.50f, 0.18f, 0.20f), HandleBuildWithdrawClicked);
+            _buildWithdrawBtnLabel = _buildWithdrawBtn.GetComponentInChildren<Text>();
+            SetRect(_buildWithdrawBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-8f, -4f));
+
+            _buildDetailText = CreateText(right.transform, "Click INSPECT LATEST to view proposal details, validator findings, and questions.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _buildDetailText.supportRichText = true;
+            _buildDetailText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_buildDetailText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 42f), new Vector2(-10f, -30f));
+
+            _buildAnswerInput = CreateInputField(right.transform, "Answer next Q or send feedback...", new Vector2(0f, 0f), new Vector2(0.58f, 0f), new Vector2(8f, 6f), new Vector2(-2f, 34f));
+            var ansBtn = CreateButton(right.transform, "ANSWER", new Color(0.14f, 0.46f, 0.40f), SubmitBuildAnswerNext);
+            SetRect(ansBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.78f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            var fbBtn = CreateButton(right.transform, "FEEDBACK", new Color(0.24f, 0.34f, 0.48f), SubmitBuildFeedback);
+            SetRect(fbBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+        }
+
+        private void RequestSiteBuilderRefresh()
+        {
+            _armedBuildWithdraw = false;
+            if (_buildWithdrawBtnLabel != null) _buildWithdrawBtnLabel.text = "WITHDRAW";
+            OnCommandRequested?.Invoke("+build/status");
+        }
+
+        private void SubmitNewSiteProposal()
+        {
+            if (_buildKindInput == null || _buildProseInput == null) return;
+            string kind = string.IsNullOrWhiteSpace(_buildKindInput.text) ? "shop" : _buildKindInput.text;
+            string cmd = TacSimWorldgenBuilderState.BuildPlaceCommand(kind, null, _buildProseInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _buildProseInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            RequestSiteBuilderRefresh();
+        }
+
+        private void SubmitBuildAnswerNext()
+        {
+            var sel = _siteBuilder.Snapshot.Selected;
+            if (sel == null || _buildAnswerInput == null) return;
+            int qNum = 1;
+            for (int i = 0; i < sel.Questions.Count; i++)
+            {
+                if (sel.Questions[i].IsUnanswered) { qNum = sel.Questions[i].Number; break; }
+            }
+            string cmd = TacSimWorldgenBuilderState.BuildAnswerCommand(sel.Id, qNum, _buildAnswerInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _buildAnswerInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke(TacSimWorldgenBuilderState.BuildShowCommand(sel.Id));
+        }
+
+        private void SubmitBuildFeedback()
+        {
+            var sel = _siteBuilder.Snapshot.Selected;
+            if (sel == null || _buildAnswerInput == null) return;
+            string cmd = TacSimWorldgenBuilderState.BuildFeedbackCommand(sel.Id, _buildAnswerInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _buildAnswerInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            OnCommandRequested?.Invoke(TacSimWorldgenBuilderState.BuildShowCommand(sel.Id));
+        }
+
+        private void HandleBuildWithdrawClicked()
+        {
+            var sel = _siteBuilder.Snapshot.Selected;
+            if (sel == null) return;
+            if (!_armedBuildWithdraw)
+            {
+                _armedBuildWithdraw = true;
+                if (_buildWithdrawBtnLabel != null) _buildWithdrawBtnLabel.text = "CONFIRM";
+                return;
+            }
+            _armedBuildWithdraw = false;
+            if (_buildWithdrawBtnLabel != null) _buildWithdrawBtnLabel.text = "WITHDRAW";
+            string cmd = TacSimWorldgenBuilderState.BuildWithdrawCommand(sel.Id);
+            if (!string.IsNullOrEmpty(cmd)) { OnCommandRequested?.Invoke(cmd); RequestSiteBuilderRefresh(); }
+        }
+
         private void RequestComplianceAndTicketsRefresh()
         {
             _compliance.PrepareFreshRecordQuery();
@@ -1295,11 +1432,13 @@ namespace TacSim.UI
                 else if (tab == SceneIntelTab.RecordTickets) RequestComplianceAndTicketsRefresh();
                 else if (tab == SceneIntelTab.NpcIntel) RequestNpcIntelRefresh();
                 else if (tab == SceneIntelTab.FieldRigs) RequestFieldAndRigsRefresh();
+                else if (tab == SceneIntelTab.SiteBuilder) RequestSiteBuilderRefresh();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
                 RefreshComplianceUi();
                 RefreshNpcIntelUi();
                 RefreshFieldRigsUi();
+                RefreshSiteBuilderUi();
             }
         }
 
@@ -1326,12 +1465,15 @@ namespace TacSim.UI
                     RequestNpcIntelRefresh();
                 else if (ActiveTab == SceneIntelTab.FieldRigs)
                     RequestFieldAndRigsRefresh();
+                else if (ActiveTab == SceneIntelTab.SiteBuilder)
+                    RequestSiteBuilderRefresh();
                 RefreshSceneUi();
                 RefreshContactsUi();
                 RefreshWorldAffairsUi();
                 RefreshComplianceUi();
                 RefreshNpcIntelUi();
                 RefreshFieldRigsUi();
+                RefreshSiteBuilderUi();
             }
         }
 
@@ -1358,7 +1500,9 @@ namespace TacSim.UI
             _compliance.Reset();
             _sceneNpcIntel.Reset();
             _fieldRigs.Reset();
+            _siteBuilder.Reset();
             _armedClearIntel = false;
+            _armedBuildWithdraw = false;
             if (_modalRoot != null) _modalRoot.SetActive(false);
             if (_sceneBannerRoot != null) _sceneBannerRoot.SetActive(false);
             RefreshSceneUi();
@@ -1367,6 +1511,7 @@ namespace TacSim.UI
             RefreshComplianceUi();
             RefreshNpcIntelUi();
             RefreshFieldRigsUi();
+            RefreshSiteBuilderUi();
         }
 
         /// <summary>
@@ -1510,6 +1655,8 @@ namespace TacSim.UI
                 RefreshNpcIntelUi();
             if (_fieldRigs.IngestOutput(plainLine))
                 RefreshFieldRigsUi();
+            if (_siteBuilder.IngestOutput(plainLine))
+                RefreshSiteBuilderUi();
 
             if (!_capturingContactInspect) return;
             if (Application.isPlaying && Time.unscaledTime > _contactInspectExpiresAt)
@@ -1523,6 +1670,63 @@ namespace TacSim.UI
                 _contactInspectLines.RemoveAt(0);
             if (_contactDetailText != null)
                 _contactDetailText.text = string.Join("\n", _contactInspectLines);
+        }
+
+        private void RefreshSiteBuilderUi()
+        {
+            var snap = _siteBuilder.Snapshot;
+            if (_buildListText != null)
+            {
+                if (snap.Proposals.Count == 0)
+                {
+                    _buildListText.text = !string.IsNullOrEmpty(snap.StatusNotice)
+                        ? MushProtocol.EscapeUnityRichText(snap.StatusNotice)
+                        : "No active site proposals yet. Enter a kind & brief below to start one.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(256);
+                    int lim = Math.Min(snap.Proposals.Count, 8);
+                    for (int i = 0; i < lim; i++)
+                    {
+                        var p = snap.Proposals[i];
+                        sb.AppendLine($"• <b>#{MushProtocol.EscapeUnityRichText(p.Id)}</b> <color=#66EECC>[{MushProtocol.EscapeUnityRichText(p.Status)}]</color> — {MushProtocol.EscapeUnityRichText(p.Summary)}");
+                    }
+                    _buildListText.text = sb.ToString().TrimEnd();
+                }
+            }
+
+            var sel = snap.Selected;
+            if (_buildDetailText != null)
+            {
+                if (sel == null)
+                {
+                    _buildDetailText.text = "Click INSPECT LATEST to view proposal details, validator findings, and agent questions.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(384);
+                    sb.AppendLine($"<b>Proposal #{MushProtocol.EscapeUnityRichText(sel.Id)}</b> <color=#FFE28A>[{MushProtocol.EscapeUnityRichText(sel.Status)}]</color> — {MushProtocol.EscapeUnityRichText(sel.Meta)}");
+                    if (!string.IsNullOrEmpty(sel.Brief)) sb.AppendLine(MushProtocol.EscapeUnityRichText(sel.Brief));
+                    if (!string.IsNullOrEmpty(sel.PackLine)) sb.AppendLine($"<color=#88DDFF>{MushProtocol.EscapeUnityRichText(sel.PackLine)}</color>");
+                    if (sel.Questions.Count > 0)
+                    {
+                        sb.AppendLine("<color=#66EEAA><b>QUESTIONS:</b></color>");
+                        for (int i = 0; i < sel.Questions.Count; i++)
+                        {
+                            var q = sel.Questions[i];
+                            sb.AppendLine($"  {q.Number}. {MushProtocol.EscapeUnityRichText(q.Text)} — {MushProtocol.EscapeUnityRichText(q.Answer)}");
+                        }
+                    }
+                    if (sel.Findings.Count > 0)
+                        sb.AppendLine($"<color=#FFAA66>Findings ({sel.BlockingFindings} blocking): {MushProtocol.EscapeUnityRichText(sel.Findings[0])}</color>");
+                    _buildDetailText.text = sb.ToString().TrimEnd();
+                }
+            }
+            if (_buildGoBtn != null)
+                _buildGoBtn.interactable = sel != null && string.Equals(sel.Status, "ready", StringComparison.OrdinalIgnoreCase);
+            if (_buildWithdrawBtn != null)
+                _buildWithdrawBtn.interactable = sel != null;
         }
 
         private void RefreshFieldRigsUi()
