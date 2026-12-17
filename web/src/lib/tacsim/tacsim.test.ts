@@ -10371,6 +10371,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const bandAdvice = screen.getByLabelText("active strike band advice");
     expect(bandAdvice.textContent).toBe("Drive / Aft Exposed");
     expect(bandAdvice.classList.contains("exposed")).toBe(true);
+
+    // Wave FC: Guidance Intercept/Match disable without active lock & Release Tow disables without active tow
+    const relTowGuardBtn = screen.getByRole("button", { name: "Release Tow" }) as HTMLButtonElement;
+    expect(relTowGuardBtn.disabled).toBe(true);
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Match" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement).disabled).toBe(false);
     deck.unmount();
   });
 

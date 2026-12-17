@@ -2734,11 +2734,19 @@
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
                 {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
+                  {@const needsLock =
+                    (gmode === "intercept" || gmode === "match") &&
+                    !app.tacsim.spaceFire.lock &&
+                    !app.tacsim.spaceFire.lockId}
                   <button
                     type="button"
                     class="qbtn"
                     class:active={app.tacsim.spaceGuidanceMode === gmode}
                     aria-pressed={app.tacsim.spaceGuidanceMode === gmode}
+                    disabled={needsLock}
+                    title={needsLock
+                      ? "Requires an active target lock"
+                      : `+helm/guidance ${gmode}`}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
@@ -2940,6 +2948,10 @@
                   type="button"
                   class="qbtn"
                   class:danger={Boolean(app.tacsim.spaceTowTarget)}
+                  disabled={!app.tacsim.spaceTowTarget}
+                  title={app.tacsim.spaceTowTarget
+                    ? "+helm/tow off"
+                    : "No active salvage tow line"}
                   onclick={() => onCmd(buildSalvageTowCommand(null, true))}>Release Tow</button
                 >
               </div>

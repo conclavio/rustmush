@@ -2533,5 +2533,28 @@ describe("interactive cockpit controls", () => {
     expect(bestRow).not.toBeNull();
     expect(bestRow?.getAttribute("title")).toBe(`FIRE ${bestWeaponId}`);
   });
+
+  it("Wave FC: renders sensor receiver jamming banner with warn/critical tones when ECM degrades receiver", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["receiver"] = { budget: 24, budget_max: 40, reach_percent: 60 };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const jamBanner = screen.getByLabelText("sensor receiver jamming");
+    expect(jamBanner.getAttribute("data-tone")).toBe("warn");
+    expect(jamBanner.textContent).toContain("Receiver Jammed · 60% reach");
+    expect(jamBanner.textContent).toContain("24/40");
+
+    raw["receiver"] = { budget: 12, budget_max: 40, reach_percent: 30 };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("sensor receiver jamming").getAttribute("data-tone")).toBe("critical");
+
+    raw["receiver"] = null;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.queryByLabelText("sensor receiver jamming")).toBeNull();
+  });
 });
 
