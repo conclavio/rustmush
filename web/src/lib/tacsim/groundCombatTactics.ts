@@ -948,12 +948,14 @@ export interface GroundWeaponsReadiness {
   dry: number;
   totalRounds: number | null;
   lowAmmo: boolean;
+  nextReadyMs?: number;
   summary: string;
 }
 
 /**
- * Summarizes live ground-weapon readiness (`ready / total`), cycling/dry counts, and total
- * remaining ordnance rounds across all mounted weapons in `arena.cockpit`.
+ * Summarizes live ground-weapon readiness (`ready / total`), cycling/dry counts, shortest
+ * reload countdown when all weapons are cycling, and total remaining ordnance rounds across
+ * all mounted weapons in `arena.cockpit`.
  */
 export function summarizeGroundWeaponsReadiness(
   weapons: readonly CockpitWeapon[],
@@ -965,6 +967,7 @@ export function summarizeGroundWeaponsReadiness(
   let roundsSum = 0;
   let hasAmmoTracked = false;
   let lowAmmo = false;
+  let minCycleMs: number | null = null;
 
   for (const w of weapons) {
     const isAmmoWeapon = w.rounds_max > 0;
@@ -981,11 +984,19 @@ export function summarizeGroundWeaponsReadiness(
       ready += 1;
     } else if (w.ready_in_ms > 0) {
       cooling += 1;
+      if (!isAmmoWeapon || w.rounds > 0) {
+        if (minCycleMs === null || w.ready_in_ms < minCycleMs) {
+          minCycleMs = w.ready_in_ms;
+        }
+      }
     }
   }
 
   const parts: string[] = [`${ready}/${weapons.length} ready`];
   if (cooling > 0) parts.push(`${cooling} cycling`);
+  if (ready === 0 && minCycleMs !== null) {
+    parts.push(`next ${(minCycleMs / 1000).toFixed(1)}s`);
+  }
   if (dry > 0) parts.push(`${dry} dry`);
   if (hasAmmoTracked) parts.push(`${roundsSum} rds`);
 
@@ -996,6 +1007,7 @@ export function summarizeGroundWeaponsReadiness(
     dry,
     totalRounds: hasAmmoTracked ? roundsSum : null,
     lowAmmo,
+    ...(ready === 0 && minCycleMs !== null ? { nextReadyMs: minCycleMs } : {}),
     summary: parts.join(" · "),
   };
 }

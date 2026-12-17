@@ -136,6 +136,7 @@ namespace TacSim.Space
             int defLasers = 0;
             int torps = 0;
             int slugs = 0;
+            int minCycleMs = int.MaxValue;
             for (int i = 0; i < mounts.Count; i++)
             {
                 var m = mounts[i];
@@ -145,12 +146,15 @@ namespace TacSim.Space
                     defLasers++;
                 else if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
                     ready++;
+                else if (string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) && m.ReadyInMs > 0 && m.ReadyInMs < minCycleMs)
+                    minCycleMs = m.ReadyInMs;
                 if (string.Equals(m.Family, "tubes", StringComparison.OrdinalIgnoreCase) && m.Rounds > 0)
                     torps += m.Rounds;
                 else if (string.Equals(m.Family, "spinal", StringComparison.OrdinalIgnoreCase) && m.Rounds > 0)
                     slugs += m.Rounds;
             }
-            var parts = new List<string>(4) { $"{ready}/{mounts.Count} RDY" };
+            var parts = new List<string>(5) { $"{ready}/{mounts.Count} RDY" };
+            if (ready == 0 && minCycleMs < int.MaxValue) parts.Add($"NEXT {minCycleMs / 1000f:0.0}s");
             if (defLasers > 0) parts.Add($"{defLasers} DEF");
             if (torps > 0) parts.Add($"{torps} TORP");
             if (slugs > 0) parts.Add($"{slugs} RAIL");
@@ -1155,6 +1159,33 @@ namespace TacSim.Space
                 }
             }
             return bestId;
+        }
+
+        public struct SpaceTacticalAdvisoryAction
+        {
+            public bool Valid;
+            public string ButtonLabel;
+            public string Command;
+        }
+
+        public static SpaceTacticalAdvisoryAction ResolveSpaceTacticalAdvisoryAction(
+            SpaceEmconAdvisoryResult emconAdv,
+            SpaceEngagementSolutionResult solution,
+            SpaceInterceptAdvisoryResult interceptAdv)
+        {
+            if (emconAdv.Valid && emconAdv.Kind == "sensors_cold" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON COMBAT", Command = emconAdv.ActionCommand };
+            if (solution.Valid && solution.NeedsOffenseSwitch)
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "LASER OFFENSE", Command = "+tac/pdc offense" };
+            if (interceptAdv.Valid && interceptAdv.Kind == "overshoot" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "MATCH VEL", Command = interceptAdv.ActionCommand };
+            if (interceptAdv.Valid && interceptAdv.Kind == "opening" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = interceptAdv.ActionCommand };
+            if (solution.Valid && solution.NeedsCloseIntercept)
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "INTERCEPT", Command = "+helm/guidance intercept" };
+            if (emconAdv.Valid && emconAdv.Kind == "hot_signature" && !string.IsNullOrEmpty(emconAdv.ActionCommand))
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON STD", Command = emconAdv.ActionCommand };
+            return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };
         }
     }
 
