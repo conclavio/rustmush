@@ -198,7 +198,11 @@
   <header class="mm-head">
     <span class="mm-title">
       {#if showOrbitalRadar && orbitalRadarPlot}
-        Orbital Radar ({orbitalRadarPlot.rangeKm} km){#if orbitalRadarPlot.outgoingTorpedoCount > 0}
+        Orbital Radar ({orbitalRadarPlot.rangeKm} km){#if orbitalRadarPlot.hostileCount > 0}
+          <span class="mm-foe-hdr"
+            >· {orbitalRadarPlot.hostileCount} {orbitalRadarPlot.hostileCount === 1 ? "Foe" : "Foes"}</span
+          >
+        {/if}{#if orbitalRadarPlot.outgoingTorpedoCount > 0}
           <span class="mm-out-torp-hdr"
             >· {orbitalRadarPlot.outgoingTorpedoCount} Out{#if orbitalRadarPlot.minOutgoingTorpedoTtiS !== null}
               {" "}T-{orbitalRadarPlot.minOutgoingTorpedoTtiS}s{/if}</span
@@ -1035,6 +1039,12 @@
   .mm-out-torp-hdr {
     margin-left: 0.28rem;
     color: #38bdf8;
+    font-weight: 700;
+  }
+
+  .mm-foe-hdr {
+    margin-left: 0.28rem;
+    color: #f87171;
     font-weight: 700;
   }
 

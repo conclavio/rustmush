@@ -1131,6 +1131,18 @@ describe("groundCombatTactics", () => {
         }),
       ),
     ).toMatchObject({ tone: "warn", weaponLabel: "Ready · cannon (2/20!)" });
+    // Wave DG: Stale locked target plot (age_s >= 10) appends `Stale Xs` and warns gunner
+    expect(
+      evaluateGroundVisorRangefinder(
+        makeFrame({
+          weapons_free: true,
+          lock_designator: "B1",
+          lock_range_m: 240,
+          weapons: [makeWeapon({ id: "cannon", ready: true, rounds: 14, rounds_max: 20 })],
+          contacts: [{ ...mkContact("B1", false, "hostile"), age_s: 14, range_m: 240 }],
+        }),
+      ),
+    ).toMatchObject({ tone: "warn", rangefinderLabel: expect.stringContaining("Stale 14s") });
     const cnHold = evaluateGroundVisorRangefinder(
       makeFrame({
         weapons_free: false,

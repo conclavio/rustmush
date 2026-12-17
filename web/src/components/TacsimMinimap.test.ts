@@ -129,9 +129,10 @@ describe("TacsimMinimap Orbital Radar", () => {
       },
     });
 
-    // Header shows scale, outbound & incoming salvo counts + TTI, and PDC alert badge
+    // Header shows scale, live hostile tally, outbound & incoming salvo counts + TTI, and PDC alert badge
     const header = document.querySelector(".mm-title");
     expect(header?.textContent).toContain("Orbital Radar (100 km)");
+    expect(header?.textContent).toContain("1 Foe");
     expect(header?.textContent).toContain("1 Out T-12s");
     expect(header?.textContent).toContain("1 In T-5s");
     expect(header?.textContent).toContain("1.6G");

@@ -2743,6 +2743,7 @@ export interface OrbitalRadarPlot {
   pdcRangeKm: number;
   pdcRadiusPx: number | null;
   pdcAlert: boolean;
+  hostileCount: number;
   incomingTorpedoCount: number;
   minIncomingTorpedoTtiS: number | null;
   outgoingTorpedoCount: number;
@@ -2858,6 +2859,7 @@ export function computeOrbitalRadarPlot(
   let lockedBlip: { x: number; y: number } | null = null;
   let leadPip: OrbitalBallisticLeadPip | null = null;
   let pdcAlert = false;
+  let hostileCount = 0;
   let incomingTorpedoCount = 0;
   let minIncomingTorpedoTtiS: number | null = null;
   let outgoingTorpedoCount = 0;
@@ -2904,6 +2906,9 @@ export function computeOrbitalRadarPlot(
             : isFriendly
               ? "friendly"
               : "neutral";
+    if (kind === "hostile") {
+      hostileCount += 1;
+    }
     if (kind === "torpedo_in") {
       incomingTorpedoCount += 1;
       const rawTti = rec["tti_s"];
@@ -3138,6 +3143,7 @@ export function computeOrbitalRadarPlot(
     pdcRangeKm,
     pdcRadiusPx,
     pdcAlert,
+    hostileCount,
     incomingTorpedoCount,
     minIncomingTorpedoTtiS,
     outgoingTorpedoCount,

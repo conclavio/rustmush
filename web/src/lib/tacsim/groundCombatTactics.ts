@@ -2294,6 +2294,10 @@ export function evaluateGroundVisorRangefinder(
     }
     if (bestOdds !== null) parts.push(`Hit ${bestOdds}%`);
     if (locked?.aspect) parts.push(locked.aspect);
+    if (locked && Number.isFinite(locked.age_s) && locked.age_s >= 10) {
+      parts.push(`Stale ${Math.round(locked.age_s)}s`);
+      if (tone === "ready") tone = "warn";
+    }
     rangefinderLabel = parts.join(" · ");
   } else {
     const liveHostiles = frame.contacts.filter(

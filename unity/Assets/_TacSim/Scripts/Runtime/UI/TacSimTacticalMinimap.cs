@@ -53,6 +53,7 @@ namespace TacSim.UI
         public bool LastSpaceMinimapPdcAlert { get; private set; }
         public bool LastSpaceMinimapHasLockLine { get; private set; }
         public int LastSpaceMinimapDerelictCount { get; private set; }
+        public int LastSpaceMinimapHostileCount { get; private set; }
         public int LastSpaceMinimapInboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapOutboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapVelocityVectorCount { get; private set; }
@@ -1147,6 +1148,7 @@ namespace TacSim.UI
             LastSpaceMinimapPdcAlert = false;
             LastSpaceMinimapHasLockLine = false;
             LastSpaceMinimapDerelictCount = 0;
+            LastSpaceMinimapHostileCount = 0;
             LastSpaceMinimapInboundTorpedoCount = 0;
             LastSpaceMinimapOutboundTorpedoCount = 0;
             LastSpaceMinimapVelocityVectorCount = 0;
@@ -1168,9 +1170,24 @@ namespace TacSim.UI
                     _spaceRangeRingsText.gameObject.SetActive(true);
             }
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
+            int hostileCount = 0;
+            var headerBlips = _space?.RadarBlips;
+            if (headerBlips != null)
+            {
+                for (int hi = 0; hi < headerBlips.Count; hi++)
+                {
+                    var hb = headerBlips[hi];
+                    if (hb.IsHostile && !hb.IsTorpedo && !hb.IsRock && !hb.IsDerelict)
+                        hostileCount++;
+                }
+            }
+            LastSpaceMinimapHostileCount = hostileCount;
             if (_headerText != null)
             {
                 _headerText.color = pdcAlert ? RecoverHeaderColor : DefaultHeaderColor;
+                string foePart = hostileCount > 0
+                    ? $" · {hostileCount} {(hostileCount == 1 ? "FOE" : "FOES")}"
+                    : string.Empty;
                 string outTorpPart = _space != null && _space.OutboundTorpedoCount > 0
                     ? $" · {_space.OutboundTorpedoCount} OUT{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
@@ -1181,8 +1198,8 @@ namespace TacSim.UI
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
                 _headerText.text = pdcAlert
-                    ? $"ORBITAL RADAR ({rangeKm:0} KM){outTorpPart}{inTorpPart}{burnPart} [PDC ALERT]"
-                    : $"ORBITAL RADAR ({rangeKm:0} KM){outTorpPart}{inTorpPart}{burnPart}";
+                    ? $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{outTorpPart}{inTorpPart}{burnPart} [PDC ALERT]"
+                    : $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{outTorpPart}{inTorpPart}{burnPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
