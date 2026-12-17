@@ -2650,11 +2650,25 @@
                   >
                 {/if}
                 {#if orbitalHolotankSummary.contacts.some((c) => !c.isRock)}
+                  {@const nextOrbitalTarget = pickNextOrbitalTarget(
+                    app.picture.spaceHolotankData,
+                    app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId,
+                    1,
+                  )}
+                  {@const canCycleNextOrbital = Boolean(
+                    nextOrbitalTarget &&
+                      (nextOrbitalTarget.target.id !== app.tacsim.spaceFire.lockId ||
+                        orbitalHolotankSummary.contacts.filter((c) => !c.isRock).length > 1),
+                  )}
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="cycle next orbital target"
-                    title="Cycle next hostile or orbital target (Tab)"
+                    disabled={!canCycleNextOrbital}
+                    data-next-target={nextOrbitalTarget?.target.id ?? ""}
+                    title={canCycleNextOrbital && nextOrbitalTarget
+                      ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
+                      : "No other orbital target to lock"}
                     onclick={() => {
                       const curId = app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId;
                       const next = pickNextOrbitalTarget(app.picture.spaceHolotankData, curId, 1);

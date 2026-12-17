@@ -31092,6 +31092,58 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsArenaAllStopInteractable, "Immobile chassis must disable ALL STOP button");
                 Assert.AreEqual("FIRE FREE", hud.Overlays.ArenaWeaponsFreeLabelSnapshot);
                 arena.ResetSessionState();
+
+                // Wave FA: Space NEXT FOE smart label/disable guard & Ground [x,y] motor goal decoding + INTERCEPTING active state
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_a"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_a"", ""label"": ""Corsair A"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": { ""lock_id"": ""raider_a"", ""lock"": { ""id"": ""raider_a"", ""label"": ""Corsair A"", ""range_m"": 10000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceNextHostileInteractable, "Single already-locked hostile must disable NEXT FOE");
+                Assert.AreEqual("NEXT FOE", hud.Overlays.SpaceNextHostileLabelSnapshot);
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_a"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_a"", ""label"": ""Corsair A"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""locked"": true },
+                        { ""id"": ""raider_b"", ""label"": ""Corsair B"", ""relation"": ""hostile"", ""x_km"": 22, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceNextHostileInteractable, "Second hostile must enable NEXT FOE");
+                Assert.AreEqual("NEXT RAIDER_B", hud.Overlays.SpaceNextHostileLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""motor"": { ""goal"": [14, 22], ""outcome"": null },
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 45, ""cell"": [14, 22] }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("14,22", arena.State.MotorGoal, "Array [x,y] motor goal from server must decode cleanly");
+                Assert.IsTrue(hud.Overlays.IsArenaInterceptingLockedTarget, "Driving to locked target cell must highlight INTERCEPTING");
+                Assert.AreEqual("INTERCEPTING", hud.Overlays.TargetInterceptButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""motor"": { ""goal"": [5, 5], ""outcome"": null },
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 45, ""cell"": [14, 22] }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaInterceptingLockedTarget);
+                Assert.AreEqual("DRIVE", hud.Overlays.TargetInterceptButtonLabelSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {
