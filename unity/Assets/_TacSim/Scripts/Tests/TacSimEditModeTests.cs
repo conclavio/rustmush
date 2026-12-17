@@ -29202,6 +29202,29 @@ namespace TacSim.Tests
                 emittedArenaVerbs.Clear();
                 Assert.IsTrue(hud.Overlays.ClickArenaAlertRescanForTests());
                 CollectionAssert.AreEqual(new[] { "scan B1" }, emittedArenaVerbs);
+
+                // Wave CK: Unity 6-DOF Bow Docking Reticle coaching + ETA & Post-Combat Wreck Debrief Copy
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock.ck"",
+                    ""start_pose"": { ""dx_mm"": 420, ""dy_mm"": 0, ""dz_mm"": 4000, ""vz_mmps"": 200 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                Assert.IsTrue(hud.TacticalBrackets.IsDockingReticleVisible);
+                StringAssert.Contains("ETA 20.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+                StringAssert.Contains("CENTER LATERAL", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 77, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"",
+                    ""power"": ""online"", ""wreck"": true, ""t_ms"": 75000,
+                    ""heat"": { ""heat"": 82, ""max"": 100 },
+                    ""notices"": [{ ""kind"": ""hit"", ""designator"": ""B1"" }, { ""kind"": ""kill"", ""designator"": ""B1"" }]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsDebriefCardVisible);
+                Assert.IsTrue(hud.Overlays.ClickDebriefCopyForTests());
+                StringAssert.Contains("Match #77 Debrief (SKIRMISH)", hud.Overlays.LastCopiedDebriefSummary);
+                StringAssert.Contains("Kills 1", hud.Overlays.LastCopiedDebriefSummary);
+                StringAssert.Contains("Heat 82/100", hud.Overlays.LastCopiedDebriefSummary);
             }
             finally
             {

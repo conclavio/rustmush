@@ -92,6 +92,7 @@
     extractIncomingHullImpact,
     filterAndSortContactRows,
     formatMatchModeBadge,
+    formatGroundWreckDebriefSummary,
     formatOddsFloorBadge,
     formatRelativeArcBadge,
     formatShipSimLeaderBadge,
@@ -262,6 +263,8 @@
   const ownHullIntegrityPct = $derived(computeOwnHullIntegrityPct(frame?.sections));
   const incomingHullImpact = $derived(extractIncomingHullImpact(frame?.notices));
   let dismissedDebriefMatch = $state<number | null>(null);
+  let debriefCopiedMatch = $state<number | null>(null);
+  let debriefCopiedFallback = $state(false);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
   const matchHits = $derived(app.cockpit.matchHits ?? 0);
@@ -273,6 +276,32 @@
   const showWreckDebrief = $derived(
     frame !== null && frame.wreck && (frame.match === null || frame.match !== dismissedDebriefMatch),
   );
+  const debriefCopied = $derived(
+    frame !== null &&
+      ((frame.match !== null && debriefCopiedMatch === frame.match) ||
+        (frame.match === null && debriefCopiedFallback)),
+  );
+
+  function copyGroundDebrief(): void {
+    if (!frame) return;
+    const summary = formatGroundWreckDebriefSummary({
+      matchId: frame.match,
+      mode: frame.mode,
+      kills: matchKills,
+      hits: matchHits,
+      misses: matchMisses,
+      elapsedSec: frame.t_ms !== null ? frame.t_ms / 1000 : null,
+      heat: frame.heat,
+    });
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(summary).catch(() => {});
+    }
+    if (frame.match !== null) {
+      debriefCopiedMatch = frame.match;
+    } else {
+      debriefCopiedFallback = true;
+    }
+  }
 
   function runAlertCommands(commands?: string[]): void {
     if (!commands) return;
@@ -882,6 +911,12 @@
               onclick={() => app.helm(`sim replay ${frame.match}`)}>Watch Replay</button
             >
           {/if}
+          <button
+            type="button"
+            class="inline-btn"
+            aria-label="copy ground combat debrief"
+            onclick={copyGroundDebrief}>{debriefCopied ? "Copied Debrief" : "Copy Debrief"}</button
+          >
           <button
             type="button"
             class="inline-btn"

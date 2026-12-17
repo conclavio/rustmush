@@ -2162,3 +2162,33 @@ export function computeOwnHullIntegrityPct(
   if (max <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((cur * 100) / max)));
 }
+
+export interface GroundWreckDebriefInput {
+  matchId: number | null;
+  mode?: string | null;
+  kills: number;
+  hits: number;
+  misses: number;
+  elapsedSec: number | null;
+  heat?: { heat: number; max: number } | null;
+}
+
+/** Formats a shareable plain-text post-combat ground debrief line for 1-click clipboard copy. */
+export function formatGroundWreckDebriefSummary(input: GroundWreckDebriefInput): string {
+  const matchTag = input.matchId !== null && input.matchId > 0 ? `Match ${input.matchId}` : "Arena";
+  const modeTag = input.mode && input.mode.trim() ? ` (${input.mode.trim()})` : "";
+  const shots = Math.max(0, input.hits) + Math.max(0, input.misses);
+  const accPart =
+    shots > 0 ? `${input.hits}/${shots} (${Math.round((input.hits * 100) / shots)}%)` : "0/0";
+  const parts = [`${matchTag} Debrief${modeTag}`, `Kills ${input.kills}`, `Hits ${accPart}`];
+  if (input.elapsedSec !== null && Number.isFinite(input.elapsedSec) && input.elapsedSec >= 0) {
+    const s = Math.floor(input.elapsedSec);
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    parts.push(`Time ${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`);
+  }
+  if (input.heat && input.heat.max > 0) {
+    parts.push(`Heat ${input.heat.heat}/${input.heat.max}`);
+  }
+  return parts.join(" · ");
+}

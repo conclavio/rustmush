@@ -29,6 +29,7 @@ import {
   evaluateWeaponFit,
   extractIncomingHullImpact,
   filterAndSortContactRows,
+  formatGroundWreckDebriefSummary,
   formatMatchModeBadge,
   formatOddsFloorBadge,
   formatRelativeArcBadge,
@@ -1068,5 +1069,28 @@ describe("groundCombatTactics", () => {
       actionLabel: "Rescan Target",
       actionCommands: ["SCAN B1"],
     });
+
+    // Wave CK: Post-combat ground wreck debrief plain-text copy summary
+    expect(
+      formatGroundWreckDebriefSummary({
+        matchId: 77,
+        mode: "skirmish",
+        kills: 2,
+        hits: 6,
+        misses: 4,
+        elapsedSec: 75,
+        heat: { heat: 82, max: 100 },
+      }),
+    ).toBe("Match 77 Debrief (skirmish) · Kills 2 · Hits 6/10 (60%) · Time 01:15 · Heat 82/100");
+    expect(
+      formatGroundWreckDebriefSummary({
+        matchId: null,
+        kills: 0,
+        hits: 0,
+        misses: 0,
+        elapsedSec: null,
+        heat: null,
+      }),
+    ).toBe("Arena Debrief · Kills 0 · Hits 0/0");
   });
 });

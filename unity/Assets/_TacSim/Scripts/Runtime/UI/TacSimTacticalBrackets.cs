@@ -174,6 +174,7 @@ namespace TacSim.UI
             _arenaCompassWidget.GetComponent<Image>()?.sprite != null;
         public string SpaceQuestBannerSnapshot => _spaceQuestBannerText != null ? _spaceQuestBannerText.text : string.Empty;
         public string SpaceReticleStatusSnapshot => _spaceReticleStatusText != null ? _spaceReticleStatusText.text : string.Empty;
+        public string DockingReticleStatusSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
         public bool IsDockingReticleVisible => _dockingReticleWidget != null && _dockingReticleWidget.activeSelf;
 
         public void SetSpaceQuestDestination(string portId, string portLabel)
@@ -1268,7 +1269,7 @@ namespace TacSim.UI
             _dockClosureFill.raycastTarget = false;
 
             _dockStatusText = CreateText(_dockingReticleWidget.transform, "6-DOF COLLAR ALIGNMENT  |  0/5 GATES", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 0.95f, 1f));
-            SetRect(_dockStatusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-170f, -24f), new Vector2(170f, -4f));
+            SetRect(_dockStatusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-210f, -38f), new Vector2(210f, -4f));
 
             _dockingReticleWidget.SetActive(false);
         }
@@ -1314,8 +1315,19 @@ namespace TacSim.UI
 
             if (_dockStatusText != null)
             {
-                _dockStatusText.text = $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  Vz {session.VzMmps} mm/s  |  ROLL {session.RollMdeg / 1000f:0.0}°";
-                _dockStatusText.color = gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f);
+                string guidance = TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
+                    gates.LateralOk,
+                    gates.AttitudeOk,
+                    gates.RollOk,
+                    gates.ClosureOk,
+                    gates.AllGreen,
+                    session.VzMmps,
+                    session.DzMm);
+                _dockStatusText.text =
+                    $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  Vz {session.VzMmps} mm/s  |  ROLL {session.RollMdeg / 1000f:0.0}°\n{guidance}";
+                _dockStatusText.color = session.VzMmps > DockingClientSession.GateClosureMaxMmps
+                    ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
+                    : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));
             }
         }
 

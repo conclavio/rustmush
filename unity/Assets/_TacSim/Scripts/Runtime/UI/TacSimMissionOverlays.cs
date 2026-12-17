@@ -770,7 +770,10 @@ namespace TacSim.UI
         private Text _arenaDebriefText;
         private Button _debriefReplayBtn;
         private Text _debriefReplayBtnLabel;
+        private Button _debriefCopyBtn;
+        private Text _debriefCopyBtnLabel;
         private ulong _dismissedDebriefMatchId;
+        private ulong _lastDebriefCopyMatchId;
         private ulong _lastWeaponCooldownMatchId;
 
         // OOC Arena Collapsible Standing Rules & Sealed Mind Inspector Drawer (`rules` + `mind.sealed_rules` + `order`)
@@ -803,6 +806,7 @@ namespace TacSim.UI
         public bool IsCombatFeedVisible => _combatFeedPanel != null && _combatFeedPanel.activeSelf;
         public bool IsDebriefCardVisible => _arenaDebriefCard != null && _arenaDebriefCard.activeSelf;
         public string DebriefSummarySnapshot => _arenaDebriefText != null ? _arenaDebriefText.text : string.Empty;
+        public string LastCopiedDebriefSummary { get; private set; } = string.Empty;
         public bool IsRulesDrawerOpen => _rulesDrawer != null && _rulesDrawer.activeSelf;
         public string RulesDrawerSnapshot => _rulesDrawerBodyText != null ? _rulesDrawerBodyText.text : string.Empty;
         public int VisibleStandingRulePillCount
@@ -1024,6 +1028,8 @@ namespace TacSim.UI
             _lastTargetDollSignature = string.Empty;
             ActiveArmorDollUnitType = string.Empty;
             _dismissedDebriefMatchId = 0;
+            _lastDebriefCopyMatchId = 0;
+            LastCopiedDebriefSummary = string.Empty;
             _orbitalQuestCommand = string.Empty;
             _orbitalQuestOpenGround = false;
             _surfReturnPortId = string.Empty;
@@ -4603,6 +4609,8 @@ namespace TacSim.UI
             CreateBtn(debriefBtns.transform, "EXIT POD (exit)", new Color(0.62f, 0.18f, 0.18f), HandleDebriefExitClick);
             _debriefReplayBtn = CreateBtn(debriefBtns.transform, "REPLAY", new Color(0.18f, 0.44f, 0.34f), HandleDebriefWatchReplayClick);
             _debriefReplayBtnLabel = _debriefReplayBtn.GetComponentInChildren<Text>();
+            _debriefCopyBtn = CreateBtn(debriefBtns.transform, "COPY DEBRIEF", new Color(0.24f, 0.36f, 0.50f), HandleDebriefCopyClick);
+            _debriefCopyBtnLabel = _debriefCopyBtn.GetComponentInChildren<Text>();
             CreateBtn(debriefBtns.transform, "MATCH HISTORY", new Color(0.18f, 0.34f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
             CreateBtn(debriefBtns.transform, "KEEP WATCHING", new Color(0.22f, 0.26f, 0.34f), HandleDebriefDismissClick);
             _arenaDebriefCard.SetActive(false);
@@ -5003,6 +5011,25 @@ namespace TacSim.UI
             HandleDebriefWatchReplayClick();
             return true;
         }
+        public bool ClickDebriefCopyForTests()
+        {
+            if (_arena?.State == null || !_arena.State.IsWreck) return false;
+            HandleDebriefCopyClick();
+            return !string.IsNullOrEmpty(LastCopiedDebriefSummary);
+        }
+
+        private void HandleDebriefCopyClick()
+        {
+            var s = _arena?.State;
+            if (s == null) return;
+            string summary = TacSimGroundCombatTactics.FormatGroundWreckDebriefSummary(s);
+            if (string.IsNullOrEmpty(summary)) return;
+            LastCopiedDebriefSummary = summary;
+            _lastDebriefCopyMatchId = s.MatchId;
+            try { GUIUtility.systemCopyBuffer = summary; } catch { }
+            if (_debriefCopyBtnLabel != null)
+                _debriefCopyBtnLabel.text = "COPIED";
+        }
 
         private void HandleDebriefExitClick()
         {
@@ -5046,6 +5073,8 @@ namespace TacSim.UI
                 _debriefReplayBtn.interactable = s.MatchId > 0;
             if (_debriefReplayBtnLabel != null)
                 _debriefReplayBtnLabel.text = s.MatchId > 0 ? $"REPLAY #{s.MatchId}" : "REPLAY";
+            if (_debriefCopyBtnLabel != null && _lastDebriefCopyMatchId != s.MatchId)
+                _debriefCopyBtnLabel.text = "COPY DEBRIEF";
         }
 
         private void UpdateCombatFeed(ArenaCockpitState s)
