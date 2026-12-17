@@ -31666,6 +31666,30 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.ReplayHud.IsReplayNextEventInteractable, "Past last event next event must disable");
                 Assert.IsTrue(hud.ReplayHud.IsReplayPrevWreckInteractable);
                 Assert.IsFalse(hud.ReplayHud.IsReplayNextWreckInteractable, "Past last wreck next wreck must disable");
+
+                // Wave FP: Space critical-alert CUT THRUST zero-throttle guard + Replay non-1x speed & Top Gun follow snapshots
+                hud.ReplayHud.CyclePlaybackSpeed();
+                Assert.IsTrue(hud.ReplayHud.IsReplayNonUnitSpeedSnapshot, "2x playback speed must set IsReplayNonUnitSpeedSnapshot");
+                arena.SelectReplayFocusUnit(1);
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayFollowingTopGunSnapshot);
+                hud.ReplayHud.ClickFocusTopGunForTests();
+                Assert.IsTrue(hud.ReplayHud.IsReplayFollowingTopGunSnapshot, "Focusing Top Gun must set IsReplayFollowingTopGunSnapshot");
+                arena.ResetSessionState();
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 920, ""throttle_permille"": 0, ""emcon"": ""combat"",
+                    ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceCriticalAlertVisible);
+                Assert.IsFalse(hud.Overlays.IsSpaceAlertCutThrustInteractable, "Alert CUT THRUST must disable when throttle is already 0");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 920, ""throttle_permille"": 750, ""emcon"": ""combat"",
+                    ""fire"": { ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceAlertCutThrustInteractable, "Alert CUT THRUST must enable while thrusting");
                 arena.ResetSessionState();
             }
             finally

@@ -2345,6 +2345,7 @@
                     type="button"
                     class="qbtn sv-pdc-btn"
                     class:active={spaceVitals.pdcMode === "AUTO"}
+                    aria-pressed={spaceVitals.pdcMode === "AUTO"}
                     title={spaceVitals.pdcMode === "AUTO"
                       ? "Switch point defense to manual lasers (+tac/pdc point)"
                       : "Enable automatic point defense (+tac/pdc auto)"}
@@ -2789,6 +2790,7 @@
                     type="button"
                     class="qbtn"
                     class:active={app.tacsim.spaceFire.emcon.toLowerCase() === mode}
+                    aria-pressed={app.tacsim.spaceFire.emcon.toLowerCase() === mode}
                     onclick={() => onCmd(`+helm/emcon ${mode}`)}
                     >{mode.charAt(0).toUpperCase() + mode.slice(1)}</button
                   >

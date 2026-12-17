@@ -188,9 +188,27 @@ describe("ReplayScreen mounted", () => {
     expect(canvas.height).toBe(720);
     expect(localStorage.getItem("rustmush.pictureHd")).toBe("1");
 
-    // Zoom controls in tactical view
+    // Zoom controls in tactical view + Wave FP min/max boundary disable guards
+    const replayZoomOut = screen.getByRole("button", { name: "zoom out" }) as HTMLButtonElement;
+    const replayZoomIn = screen.getByRole("button", { name: "zoom in" }) as HTMLButtonElement;
     expect(screen.getByRole("button", { name: "reset zoom" }).textContent).toBe("100%");
-    await fireEvent.click(screen.getByRole("button", { name: "zoom in" }));
+    expect(replayZoomOut.disabled).toBe(false);
+    expect(replayZoomIn.disabled).toBe(false);
+    await fireEvent.click(replayZoomOut);
+    await fireEvent.click(replayZoomOut);
+    await tick();
+    expect(screen.getByRole("button", { name: "reset zoom" }).textContent).toBe("50%");
+    expect(replayZoomOut.disabled).toBe(true);
+    for (let zi = 0; zi < 6; zi++) {
+      await fireEvent.click(replayZoomIn);
+    }
+    await tick();
+    expect(screen.getByRole("button", { name: "reset zoom" }).textContent).toBe("200%");
+    expect(replayZoomIn.disabled).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "reset zoom" }));
+    await tick();
+    expect(screen.getByRole("button", { name: "reset zoom" }).textContent).toBe("100%");
+    await fireEvent.click(replayZoomIn);
     await tick();
     expect(screen.getByRole("button", { name: "reset zoom" }).textContent).toBe("125%");
     await fireEvent.keyDown(window, { key: "-" });
@@ -299,6 +317,8 @@ describe("ReplayScreen mounted", () => {
       expect(copiedText).toContain("Blue");
       expect(copiedText).toContain("Top Gun:");
       expect(copyBtn.textContent).toBe("Copied AAR");
+      expect(copyBtn.classList.contains("active")).toBe(true);
+      expect(copyBtn.getAttribute("aria-pressed")).toBe("true");
 
       // Wave CL: Live event filter counts & per-side team lead badge
       expect(screen.getByRole("button", { name: "Filter all shots" }).textContent).toMatch(/^all \(\d+\)$/);
@@ -316,6 +336,7 @@ describe("ReplayScreen mounted", () => {
       await fireEvent.click(topGunBtn);
       await tick();
       expect(topGunBtn.classList.contains("following")).toBe(true);
+      expect(topGunBtn.getAttribute("aria-pressed")).toBe("true");
 
       // Wave CW: Replay roster team filter buttons surface live unit counts
       expect(screen.getByRole("button", { name: "Filter all units" }).textContent).toMatch(/^all \(\d+\)$/);
