@@ -1873,6 +1873,24 @@ namespace TacSim.Space
                     }
                     string tLabel = ttiS >= 0 ? $"TORP-{tid} ({ttiS}s)" : $"TORP-{tid}";
                     UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos, isOutbound);
+                    if (tp.ContainsKey("x_km") && tp.ContainsKey("y_km"))
+                    {
+                        double bdx = tp.Double("x_km", obsXKm) - obsXKm;
+                        double bdy = tp.Double("y_km", obsYKm) - obsYKm;
+                        double bdz = tp.Double("z_km", obsZKm) - obsZKm;
+                        double bRange = Math.Sqrt(bdx * bdx + bdy * bdy + bdz * bdz);
+                        _radarBlips.Add(new OrbitalRadarBlip(
+                            $"torp.{tid}",
+                            tLabel,
+                            bdx,
+                            bdy,
+                            bRange,
+                            isRock: false,
+                            isHostile: !isOutbound,
+                            isFriendly: isOutbound,
+                            isTorpedo: true,
+                            isLocked: false));
+                    }
                     seenTorpedoes.Add(tid);
                 }
             }

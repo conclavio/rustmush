@@ -12,6 +12,7 @@
     type AtlasNeighborhoodPack,
     type ShipUnitTemplate,
   } from "$lib/tacsim/spatial";
+  import { computeOrbitalRadarPlot } from "$lib/tacsim/space-fire";
 
   let {
     stationPack,
@@ -24,6 +25,10 @@
     questIsTurnIn = false,
     questRecoverRig = false,
     statusCue = null,
+    orbitalHolotank = null,
+    orbitalLockId = null,
+    orbitalYawDeg = null,
+    orbitalRadarActive = false,
     onCmd,
   }: {
     stationPack: AtlasNeighborhoodPack;
@@ -41,12 +46,25 @@
       action?: string;
       title?: string;
     } | null;
+    orbitalHolotank?: unknown;
+    orbitalLockId?: string | null;
+    orbitalYawDeg?: number | null;
+    orbitalRadarActive?: boolean;
     onCmd: (cmd: string) => void;
   } = $props();
 
   let collapsed = $state(false);
   let manualFloorOffset = $state<number | null>(null);
   let lastPlayerFloor = $state<number | null>(null);
+  let radarModeOverride = $state<"radar" | "deck" | null>(null);
+
+  const orbitalRadarPlot = $derived(
+    isAboardShip ? computeOrbitalRadarPlot(orbitalHolotank, orbitalLockId, orbitalYawDeg) : null,
+  );
+  const showOrbitalRadar = $derived(
+    orbitalRadarPlot !== null &&
+      (radarModeOverride === "radar" || (radarModeOverride === null && orbitalRadarActive)),
+  );
 
   const playerRoom = $derived(activeRoomEntry ? stationPack.rooms.get(activeRoomEntry) ?? null : null);
   const playerFloor = $derived(playerRoom?.floorIndex ?? 0);
@@ -165,7 +183,11 @@
 <aside class="mm-dock" class:collapsed aria-label="tactical minimap">
   <header class="mm-head">
     <span class="mm-title">
-      {#if isAboardShip}
+      {#if showOrbitalRadar && orbitalRadarPlot}
+        Orbital Radar ({orbitalRadarPlot.rangeKm} km){#if orbitalRadarPlot.pdcAlert}
+          <span class="mm-pdc-alert">[PDC Alert]</span>
+        {/if}
+      {:else if isAboardShip}
         {shipTemplate.label || "Ship"} · Deckplan
       {:else}
         Deck {stationLayout.floorIndex + 1} · {stationPack.name}
@@ -177,6 +199,17 @@
       {/if}
     </span>
     <div class="mm-head-btns">
+      {#if isAboardShip && !collapsed && orbitalRadarPlot !== null}
+        <button
+          type="button"
+          class="mm-btn mm-mode-btn"
+          title={showOrbitalRadar ? "Switch to ship deckplan" : "Switch to orbital radar"}
+          aria-label="Toggle orbital radar and deckplan"
+          onclick={() => (radarModeOverride = showOrbitalRadar ? "deck" : "radar")}
+        >
+          {showOrbitalRadar ? "Deck" : "Radar"}
+        </button>
+      {/if}
       {#if !isAboardShip && !collapsed && stationLayout.floors.length > 1}
         <button
           type="button"
@@ -211,7 +244,61 @@
 
   {#if !collapsed}
     <div class="mm-body">
-      {#if isAboardShip}
+      {#if showOrbitalRadar && orbitalRadarPlot}
+        <svg class="mm-svg" viewBox="0 0 180 180" role="img" aria-label="orbital tactical radar">
+          <circle cx="90" cy="90" r="26" class="mm-radar-ring" />
+          <circle cx="90" cy="90" r="52" class="mm-radar-ring" />
+          <circle cx="90" cy="90" r="78" class="mm-radar-ring" />
+          <line x1="90" y1="10" x2="90" y2="170" class="mm-radar-axis" />
+          <line x1="10" y1="90" x2="170" y2="90" class="mm-radar-axis" />
+          {#if orbitalRadarPlot.pdcRadiusPx !== null}
+            <circle
+              cx="90"
+              cy="90"
+              r={orbitalRadarPlot.pdcRadiusPx}
+              class="mm-pdc-ring"
+              class:alert={orbitalRadarPlot.pdcAlert}
+              data-pdc-alert={orbitalRadarPlot.pdcAlert ? "true" : "false"}
+            />
+          {/if}
+          {#if orbitalRadarPlot.lockedBlip}
+            <line
+              x1="90"
+              y1="90"
+              x2={orbitalRadarPlot.lockedBlip.x}
+              y2={orbitalRadarPlot.lockedBlip.y}
+              class="mm-lock-line"
+            />
+          {/if}
+          <g transform={`translate(90, 90) rotate(${orbitalRadarPlot.shipYawDeg})`}>
+            <polygon points="0,-7 4.5,5 0,2.5 -4.5,5" class="mm-self-chevron" />
+          </g>
+          {#each orbitalRadarPlot.blips as blip (blip.id)}
+            {#if blip.command}
+              <g
+                class="mm-radar-blip"
+                role="button"
+                tabindex="0"
+                aria-label={`${blip.kind === "rock" ? "Approach" : "Lock"} ${blip.label}`}
+                onclick={() => onCmd(blip.command!)}
+                onkeydown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    onCmd(blip.command!);
+                  }
+                }}
+              >
+                <circle cx={blip.x} cy={blip.y} r="4" class="mm-blip-dot" data-kind={blip.kind} />
+                {#if blip.locked}
+                  <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" />
+                {/if}
+              </g>
+            {:else}
+              <circle cx={blip.x} cy={blip.y} r="2.8" class="mm-blip-dot" data-kind={blip.kind} />
+            {/if}
+          {/each}
+        </svg>
+      {:else if isAboardShip}
         <svg class="mm-svg" viewBox="0 0 180 180" role="img" aria-label="ship interior deckplan">
           {#each shipBoxes as comp (comp.id)}
             {@const isQuestComp =
@@ -648,5 +735,92 @@
     border-color: rgb(251 191 36 / 62%);
     background: rgb(52 32 8 / 92%);
     color: #fef3c7;
+  }
+
+  .mm-pdc-alert {
+    color: #f87171;
+    margin-left: 0.25rem;
+    font-weight: 800;
+  }
+
+  .mm-mode-btn {
+    padding: 0 0.28rem;
+    width: auto;
+    font-size: 0.62rem;
+  }
+
+  .mm-radar-ring {
+    fill: none;
+    stroke: #1f3c55;
+    stroke-width: 1;
+  }
+
+  .mm-radar-axis {
+    stroke: #173044;
+    stroke-width: 0.8;
+  }
+
+  .mm-pdc-ring {
+    fill: none;
+    stroke: #38bdf8;
+    stroke-width: 1.3;
+    stroke-dasharray: 3 2;
+  }
+
+  .mm-pdc-ring.alert {
+    stroke: #f87171;
+    stroke-width: 1.9;
+    stroke-dasharray: none;
+  }
+
+  .mm-lock-line {
+    stroke: #fde047;
+    stroke-width: 1.2;
+    stroke-dasharray: 3 2;
+    pointer-events: none;
+  }
+
+  .mm-self-chevron {
+    fill: #52ffb2;
+    pointer-events: none;
+  }
+
+  .mm-radar-blip {
+    cursor: pointer;
+  }
+
+  .mm-blip-dot[data-kind="hostile"] {
+    fill: #ff524c;
+  }
+
+  .mm-blip-dot[data-kind="friendly"] {
+    fill: #56e894;
+  }
+
+  .mm-blip-dot[data-kind="derelict"] {
+    fill: #34d399;
+  }
+
+  .mm-blip-dot[data-kind="rock"] {
+    fill: #ecc24e;
+  }
+
+  .mm-blip-dot[data-kind="neutral"] {
+    fill: #66c6f8;
+  }
+
+  .mm-blip-dot[data-kind="torpedo_in"] {
+    fill: #ff6024;
+  }
+
+  .mm-blip-dot[data-kind="torpedo_out"] {
+    fill: #38bdf8;
+  }
+
+  .mm-blip-lock {
+    fill: none;
+    stroke: #fde047;
+    stroke-width: 1.3;
+    pointer-events: none;
   }
 </style>
