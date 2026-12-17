@@ -2192,3 +2192,30 @@ export function formatGroundWreckDebriefSummary(input: GroundWreckDebriefInput):
   }
   return parts.join(" · ");
 }
+
+export interface GroundThrottleGauge {
+  pct: number;
+  gear: "immobile" | "stop" | "rev" | "cruise" | "flank";
+  label: string;
+}
+
+/** Evaluates live vehicle throttle percentage and gear state for the ground cockpit speed gauge. */
+export function evaluateGroundThrottleGauge(
+  speedKph: number,
+  maxSpeedKph: number,
+  reverseKph: number,
+  immobile: boolean,
+): GroundThrottleGauge {
+  if (immobile) return { pct: 0, gear: "immobile", label: "Immobile" };
+  const spd = Number.isFinite(speedKph) ? speedKph : 0;
+  if (Math.abs(spd) < 0.5) return { pct: 0, gear: "stop", label: "Stopped" };
+  if (spd < 0) {
+    const revCap = Math.max(1, Math.abs(Number.isFinite(reverseKph) ? reverseKph : 18));
+    const pct = Math.min(100, Math.max(1, Math.round((Math.abs(spd) * 100) / revCap)));
+    return { pct, gear: "rev", label: `Reverse ${pct}%` };
+  }
+  const fwdCap = Math.max(1, Number.isFinite(maxSpeedKph) ? maxSpeedKph : 54);
+  const pct = Math.min(100, Math.max(1, Math.round((spd * 100) / fwdCap)));
+  if (pct >= 85) return { pct, gear: "flank", label: `Flank ${pct}%` };
+  return { pct, gear: "cruise", label: `Cruise ${pct}%` };
+}

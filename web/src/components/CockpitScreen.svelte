@@ -80,6 +80,7 @@
     evaluateGroundMindStatus,
     evaluateGroundMotorStatus,
     evaluateGroundScopeStatus,
+    evaluateGroundThrottleGauge,
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
     evaluateObjectiveTelemetry,
@@ -511,6 +512,11 @@
   const speedPresets = $derived(computeSpeedPresets(maxKph, reverseKph));
   let sliderKph = $state<number | null>(null);
   const currentSliderKph = $derived(sliderKph ?? frame?.speed_kph ?? 0);
+  const groundThrottleGauge = $derived(
+    frame === null
+      ? null
+      : evaluateGroundThrottleGauge(frame.speed_kph, maxKph, reverseKph, frame.immobile),
+  );
 
   function applySpeedPreset(kph: number): void {
     const clamped = Math.max(-reverseKph, Math.min(maxKph, Math.round(kph)));
@@ -1689,6 +1695,18 @@
                 onclick={stopSpeed}>Stop</button
               >
             </div>
+            {#if groundThrottleGauge}
+              <div
+                class="throttle-gauge"
+                data-gear={groundThrottleGauge.gear}
+                aria-label="ground throttle gauge"
+              >
+                <span class="throttle-track" aria-hidden="true">
+                  <span class="throttle-fill" style="width: {groundThrottleGauge.pct}%"></span>
+                </span>
+                <span class="throttle-lbl">{groundThrottleGauge.label}</span>
+              </div>
+            {/if}
             <div class="mobility-presets" aria-label="mobility and heading presets">
               {#each speedPresets as preset (preset.id)}
                 <button
@@ -2246,6 +2264,50 @@
     width: 100%;
     accent-color: var(--accent, #6aa0ff);
     cursor: pointer;
+  }
+
+  .throttle-gauge {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.05rem 0 0.2rem;
+    font-size: 0.72rem;
+    font-family: var(--font-mono);
+  }
+
+  .throttle-track {
+    flex: 1;
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(148, 163, 184, 0.2);
+    overflow: hidden;
+  }
+
+  .throttle-fill {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: #38bdf8;
+    transition: width 120ms ease;
+  }
+
+  .throttle-gauge[data-gear="flank"] .throttle-fill {
+    background: #34d399;
+  }
+
+  .throttle-gauge[data-gear="rev"] .throttle-fill {
+    background: #f59e0b;
+  }
+
+  .throttle-gauge[data-gear="immobile"] .throttle-lbl {
+    color: #f87171;
+  }
+
+  .throttle-lbl {
+    min-width: 5.5rem;
+    text-align: right;
+    color: var(--fg-muted);
+    font-weight: 700;
   }
 
   .wf-controls {

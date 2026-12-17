@@ -17,6 +17,7 @@ import {
   evaluateGroundMindStatus,
   evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
+  evaluateGroundThrottleGauge,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
@@ -1092,5 +1093,12 @@ describe("groundCombatTactics", () => {
         heat: null,
       }),
     ).toBe("Arena Debrief · Kills 0 · Hits 0/0");
+
+    // Wave CM: Ground vehicle throttle gauge percentage & gear state
+    expect(evaluateGroundThrottleGauge(50, 54, 20, false)).toEqual({ pct: 93, gear: "flank", label: "Flank 93%" });
+    expect(evaluateGroundThrottleGauge(27, 54, 20, false)).toEqual({ pct: 50, gear: "cruise", label: "Cruise 50%" });
+    expect(evaluateGroundThrottleGauge(-10, 54, 20, false)).toEqual({ pct: 50, gear: "rev", label: "Reverse 50%" });
+    expect(evaluateGroundThrottleGauge(0, 54, 20, false)).toEqual({ pct: 0, gear: "stop", label: "Stopped" });
+    expect(evaluateGroundThrottleGauge(10, 54, 20, true)).toEqual({ pct: 0, gear: "immobile", label: "Immobile" });
   });
 });

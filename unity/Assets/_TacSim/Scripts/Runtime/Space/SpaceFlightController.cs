@@ -70,6 +70,7 @@ namespace TacSim.Space
         public readonly bool HasTargetOffset;
         public readonly double TargetOffsetXKm;
         public readonly double TargetOffsetYKm;
+        public readonly int TorpedoTtiSeconds;
 
         public OrbitalRadarBlip(
             string id,
@@ -93,7 +94,8 @@ namespace TacSim.Space
             double relVelYKmS = 0.0,
             bool hasTargetOffset = false,
             double targetOffsetXKm = 0.0,
-            double targetOffsetYKm = 0.0)
+            double targetOffsetYKm = 0.0,
+            int torpedoTtiSeconds = -1)
         {
             Id = id;
             Label = label;
@@ -117,6 +119,7 @@ namespace TacSim.Space
             HasTargetOffset = hasTargetOffset;
             TargetOffsetXKm = targetOffsetXKm;
             TargetOffsetYKm = targetOffsetYKm;
+            TorpedoTtiSeconds = torpedoTtiSeconds;
         }
     }
 
@@ -1969,7 +1972,8 @@ namespace TacSim.Space
                             isLocked: false,
                             hasTargetOffset: hasTorpTargetKm || !isOutbound,
                             targetOffsetXKm: hasTorpTargetKm ? torpTgtOffXKm : 0.0,
-                            targetOffsetYKm: hasTorpTargetKm ? torpTgtOffYKm : 0.0));
+                            targetOffsetYKm: hasTorpTargetKm ? torpTgtOffYKm : 0.0,
+                            torpedoTtiSeconds: ttiS));
                     }
                     seenTorpedoes.Add(tid);
                 }

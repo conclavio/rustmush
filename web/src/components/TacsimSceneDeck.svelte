@@ -2017,6 +2017,16 @@
                   >Outbound Salvo ({combinedTorpedoThreat.outboundCount}){#if combinedTorpedoThreat.minOutboundTtiS !== null}
                     {" "}· Impact T-{combinedTorpedoThreat.minOutboundTtiS}s{/if}</span
                 >
+                {#if (orbitalHolotankSummary.outboundTorpedoes?.length ?? 0) > 0}
+                  <div class="torp-chip-list" aria-label="tracked outbound warheads">
+                    {#each orbitalHolotankSummary.outboundTorpedoes ?? [] as tp (tp.id)}
+                      <span class="torp-chip outbound"
+                        >Salvo {tp.id}{#if tp.rangeKm !== null} · {tp.rangeKm} km{/if}{#if tp.ttiS !== null}
+                          {" "}· T-{tp.ttiS}s{/if}</span
+                      >
+                    {/each}
+                  </div>
+                {/if}
               </div>
             {/if}
 
@@ -4022,6 +4032,12 @@
     background: rgba(124, 45, 18, 0.42);
     color: #fed7aa;
     font-weight: 700;
+  }
+
+  .torp-chip.outbound {
+    border-color: rgba(56, 189, 248, 0.72);
+    background: rgba(12, 74, 110, 0.44);
+    color: #bae6fd;
   }
 
   .torp-chip.in-pdc {

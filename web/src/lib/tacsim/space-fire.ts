@@ -1022,6 +1022,7 @@ export interface OrbitalHolotankTacticalSummary {
   inboundTorpedoes?: OrbitalInboundTorpedoDetail[];
   outboundTorpedoCount?: number;
   minOutboundTorpedoTtiS?: number | null;
+  outboundTorpedoes?: OrbitalInboundTorpedoDetail[];
   pdcRangeKm: number | null;
   bubbleTitle?: string | null;
   derelictCount: number;
@@ -1181,6 +1182,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       inboundTorpedoes: [],
       outboundTorpedoCount: 0,
       minOutboundTorpedoTtiS: null,
+      outboundTorpedoes: [],
       pdcRangeKm: null,
       bubbleTitle: null,
       derelictCount: 0,
@@ -1197,6 +1199,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
   const inboundTorpedoes: OrbitalInboundTorpedoDetail[] = [];
   let outboundTorpedoCount = 0;
   let minOutboundTorpedoTtiS: number | null = null;
+  const outboundTorpedoes: OrbitalInboundTorpedoDetail[] = [];
   let derelictCount = 0;
   let hostileCount = 0;
 
@@ -1275,6 +1278,39 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       if (isOutbound) {
         outboundTorpedoCount += 1;
         recordOutboundTti(tp["tti_s"]);
+        const outId =
+          typeof tp["id"] === "string" || typeof tp["id"] === "number"
+            ? String(tp["id"])
+            : String(outboundTorpedoCount);
+        const outTti =
+          typeof tp["tti_s"] === "number" && Number.isFinite(tp["tti_s"]) && tp["tti_s"] >= 0
+            ? Math.round(tp["tti_s"])
+            : null;
+        let outRangeKm: number | null = null;
+        if (
+          hasTarget &&
+          typeof tp["x_km"] === "number" &&
+          typeof tp["y_km"] === "number" &&
+          Number.isFinite(tp["x_km"]) &&
+          Number.isFinite(tp["y_km"])
+        ) {
+          const tz =
+            typeof tp["z_km"] === "number" && Number.isFinite(tp["z_km"]) ? tp["z_km"] : obsZKm;
+          const distToTgt = Math.hypot(
+            (tp["target_x_km"] as number) - tp["x_km"],
+            (tp["target_y_km"] as number) - tp["y_km"],
+            targetZ - tz,
+          );
+          if (Number.isFinite(distToTgt)) {
+            outRangeKm = Number(distToTgt.toFixed(1));
+          }
+        }
+        outboundTorpedoes.push({
+          id: outId,
+          rangeKm: outRangeKm,
+          ttiS: outTti,
+          inPdc: false,
+        });
       } else {
         liveTorpedoCount += 1;
         recordIncomingTti(tp["tti_s"]);
@@ -1499,6 +1535,14 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     const rb = b.rangeKm ?? Number.POSITIVE_INFINITY;
     return ra - rb;
   });
+  outboundTorpedoes.sort((a, b) => {
+    const ta = a.ttiS ?? Number.POSITIVE_INFINITY;
+    const tb = b.ttiS ?? Number.POSITIVE_INFINITY;
+    if (ta !== tb) return ta - tb;
+    const ra = a.rangeKm ?? Number.POSITIVE_INFINITY;
+    const rb = b.rangeKm ?? Number.POSITIVE_INFINITY;
+    return ra - rb;
+  });
 
   return {
     contacts,
@@ -1509,6 +1553,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     inboundTorpedoes: inboundTorpedoes.slice(0, 4),
     outboundTorpedoCount: Math.max(outboundTorpedoCount, outboundContacts),
     minOutboundTorpedoTtiS,
+    outboundTorpedoes: outboundTorpedoes.slice(0, 4),
     pdcRangeKm,
     bubbleTitle,
     derelictCount,
