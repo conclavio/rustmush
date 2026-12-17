@@ -1316,7 +1316,9 @@
               <button
                 type="button"
                 class="desig"
-                title={contactText(row)}
+                aria-pressed={row.designator === frame.lock_designator}
+                disabled={frame.wreck || ctObj?.reads_dead === true}
+                title={ctObj?.reads_dead === true ? "Target destroyed" : contactText(row)}
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
               >
               <span class="detail">{row.detail}</span>
@@ -2389,6 +2391,7 @@
                 type="button"
                 class="inline-btn arm-btn"
                 class:active={weapon.armed !== null}
+                aria-pressed={weapon.armed !== null}
                 disabled={frame.wreck}
                 aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
                 title={weapon.armed
@@ -2416,6 +2419,7 @@
                   >{:else}<button
                     type="button"
                     class="profile"
+                    disabled={frame.wreck}
                     title={`MIND PROFILE ${profile.name}`}
                     onclick={() => app.helm(`MIND PROFILE ${profile.name}`)}>{profile.name}</button
                   >{/if}{/each}</p>

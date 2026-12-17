@@ -10703,6 +10703,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(cruiseBattleBtn);
     await tick();
     expect(app.tacsim.orbitalCruiseView).toBe(false);
+
+    // Wave FT: Bridge Holo Zoom toggle button exposes aria-pressed state
+    app.tacsim.seatedAtBridgeHelm = false;
+    app.tacsim.physicalLocationKey = "bridge";
+    app.tacsim.serverShipCompartment = "bridge";
+    await tick();
+    const holoZoomBtn = screen.getByRole("button", { name: /^Holo Zoom:/i }) as HTMLButtonElement;
+    expect(holoZoomBtn.getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(holoZoomBtn);
+    await tick();
+    expect(holoZoomBtn.getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   }, 20_000);
 

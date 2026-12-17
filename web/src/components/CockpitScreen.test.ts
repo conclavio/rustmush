@@ -2878,5 +2878,44 @@ describe("interactive cockpit controls", () => {
     expect(prevBtn.disabled).toBe(true);
     expect(nextBtn.disabled).toBe(true);
   });
+
+  it("Wave FT: exposes contact lock pressed state, weapon arm pressed state, and disables dead/wreck contact & mind profile buttons", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    raw["wreck"] = false;
+    raw["lock_designator"] = contacts[0]!["designator"];
+    raw["contacts"] = contacts.map((c, idx) =>
+      idx === 1 ? { ...c, reads_dead: true } : c,
+    );
+    raw["mind"] = {
+      name: "Vanguard",
+      profile: "default",
+      profiles: ["default", "hunter"],
+      state: "active",
+      tempo: 1,
+    };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const desigBtns = [...document.querySelectorAll("button.desig")] as HTMLButtonElement[];
+    expect(desigBtns[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(desigBtns[0]!.disabled).toBe(false);
+    expect(desigBtns[1]!.disabled).toBe(true);
+    const armBtns = [...document.querySelectorAll("button.arm-btn")] as HTMLButtonElement[];
+    expect(armBtns.length).toBeGreaterThan(0);
+    expect(armBtns[0]!.getAttribute("aria-pressed")).toMatch(/^(true|false)$/);
+    const profBtns = [...document.querySelectorAll("button.profile")] as HTMLButtonElement[];
+    expect(profBtns.length).toBeGreaterThan(0);
+    expect(profBtns.every((b) => !b.disabled)).toBe(true);
+
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    const wreckedDesigs = [...document.querySelectorAll("button.desig")] as HTMLButtonElement[];
+    const wreckedProfs = [...document.querySelectorAll("button.profile")] as HTMLButtonElement[];
+    expect(wreckedDesigs.every((b) => b.disabled)).toBe(true);
+    expect(wreckedProfs.every((b) => b.disabled)).toBe(true);
+  });
 });
 
