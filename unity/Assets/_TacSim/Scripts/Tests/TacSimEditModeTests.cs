@@ -10329,6 +10329,10 @@ namespace TacSim.Tests
                 Assert.AreEqual(9500f, arena.ReplayCursorMs, 1f);
                 // Wave DM: Replay clock readout includes active keyframe counter (`KF X/N`)
                 StringAssert.Contains("KF ", hud.ReplayHud.ClockText);
+                // Wave DN: Replay focus summary appends [WRECKED] when focused unit is destroyed at current cursor
+                arena.SelectReplayFocusUnit(arena.ActiveReplayDoc.Destroyed[0].RosterIndex);
+                hud.ReplayHud.RefreshView();
+                StringAssert.Contains("[WRECKED]", hud.ReplayHud.FocusUnitSummarySnapshot);
             }
             finally
             {
@@ -29834,6 +29838,25 @@ namespace TacSim.Tests
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("1 FOE", hud.Minimap.HeaderText);
                 StringAssert.Contains("1 HULK", hud.Minimap.HeaderText);
+
+                // Wave DN: Space incoming torpedo reticle distance (`6.0 KM`) & Ground Optics multi-weapon battery readiness (`[1/2]`)
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
+                    ""torpedoes"": [{ ""id"": ""torp_dn"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 4 }]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("6.0 KM", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""weapons_free"": true,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""rounds"": 14, ""rounds_max"": 20 },
+                        { ""id"": ""mg"", ""ready"": false, ""ready_in_ms"": 1200, ""rounds"": 40, ""rounds_max"": 50 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("[1/2]", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
             }
             finally
             {

@@ -268,7 +268,7 @@
   );
   const focusUnitBadge = $derived(
     !live && doc !== null && scorecard !== null
-      ? formatReplayFocusUnitBadge(doc, scorecard, app.replay.focus)
+      ? formatReplayFocusUnitBadge(doc, scorecard, app.replay.focus, app.replay.cursorMs)
       : null,
   );
   const topGunFocusIdx = $derived.by(() => {

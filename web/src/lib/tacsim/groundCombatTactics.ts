@@ -2252,9 +2252,13 @@ export function evaluateGroundVisorRangefinder(
       const low = w.rounds > 0 && w.rounds <= Math.max(1, Math.floor(w.rounds_max / 5));
       return ` (${w.rounds}/${w.rounds_max}${low ? "!" : ""})`;
     };
+    const readyCount = frame.weapons.filter(
+      (w) => w.ready && (w.rounds_max <= 0 || w.rounds > 0),
+    ).length;
+    const batteryPart = frame.weapons.length > 1 ? ` [${readyCount}/${frame.weapons.length}]` : "";
     const readyWpn = frame.weapons.find((w) => w.ready && (w.rounds_max <= 0 || w.rounds > 0));
     if (readyWpn) {
-      weaponLabel = `Ready · ${readyWpn.id}${fmtAmmo(readyWpn)}`;
+      weaponLabel = `Ready · ${readyWpn.id}${fmtAmmo(readyWpn)}${batteryPart}`;
       tone =
         readyWpn.rounds_max > 0 && readyWpn.rounds <= Math.max(1, Math.floor(readyWpn.rounds_max / 5))
           ? "warn"
@@ -2266,8 +2270,8 @@ export function evaluateGroundVisorRangefinder(
       }
       weaponLabel =
         soonest.ready_in_ms > 0
-          ? `Cycle ${(soonest.ready_in_ms / 1000).toFixed(1)}s · ${soonest.id}${fmtAmmo(soonest)}`
-          : `Empty · ${soonest.id}${fmtAmmo(soonest)}`;
+          ? `Cycle ${(soonest.ready_in_ms / 1000).toFixed(1)}s · ${soonest.id}${fmtAmmo(soonest)}${batteryPart}`
+          : `Empty · ${soonest.id}${fmtAmmo(soonest)}${batteryPart}`;
       tone = "warn";
     }
   } else {

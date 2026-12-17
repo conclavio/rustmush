@@ -3246,7 +3246,7 @@ export interface SpaceCenterReticleState {
 export function evaluateSpaceCenterReticle(
   snap: SpaceFireSnapshot,
   lockedAim: { bearingDeg: number; pitchDeg: number } | null,
-  torpThreat: { inPdcCount: number; minTtiS: number | null },
+  torpThreat: { inPdcCount: number; minTtiS: number | null; nearestInboundKm?: number | null },
   ownBurnG?: number | null,
   lockedClosingMps?: number | null,
 ): SpaceCenterReticleState | null {
@@ -3257,12 +3257,18 @@ export function evaluateSpaceCenterReticle(
         : snap.pdcMode === "AUTO"
           ? " · PDC Auto"
           : "";
+    const distStr =
+      typeof torpThreat.nearestInboundKm === "number" &&
+      Number.isFinite(torpThreat.nearestInboundKm) &&
+      torpThreat.nearestInboundKm > 0.05
+        ? ` · ${torpThreat.nearestInboundKm.toFixed(1)} km`
+        : "";
     return {
       tone: "danger",
       label:
         torpThreat.minTtiS !== null
-          ? `Incoming Torp (T-${torpThreat.minTtiS}s)!${pdcStr}`
-          : `Incoming Torpedo Alert!${pdcStr}`,
+          ? `Incoming Torp (T-${torpThreat.minTtiS}s)!${pdcStr}${distStr}`
+          : `Incoming Torpedo Alert!${pdcStr}${distStr}`,
     };
   }
   const heatPct =

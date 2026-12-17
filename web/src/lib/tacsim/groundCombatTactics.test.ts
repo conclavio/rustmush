@@ -1336,5 +1336,18 @@ describe("groundCombatTactics", () => {
         }),
       )?.rangefinderLabel,
     ).toContain("Crippled");
+
+    // Wave DN: Multi-weapon battery readiness counter (`[1/2]`) in Gunner Visor weapon readout
+    expect(
+      evaluateGroundVisorRangefinder(
+        makeFrame({
+          weapons_free: true,
+          weapons: [
+            makeWeapon({ id: "cannon", ready: true, rounds: 14, rounds_max: 20 }),
+            makeWeapon({ id: "mg", ready: false, ready_in_ms: 1200, rounds: 40, rounds_max: 50 }),
+          ],
+        }),
+      )?.weaponLabel,
+    ).toBe("Ready · cannon (14/20) [1/2]");
   });
 });

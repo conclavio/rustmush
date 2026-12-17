@@ -1372,5 +1372,13 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(dlSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 1, minTtiS: 4 }),
     ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)! · PDC Manual!" });
+    // Wave DN: Space incoming torpedo reticle appends nearest inbound warhead distance (`6.0 km`)
+    expect(
+      evaluateSpaceCenterReticle(
+        dlSnap,
+        { bearingDeg: 2, pitchDeg: 0 },
+        { inPdcCount: 1, minTtiS: 4, nearestInboundKm: 6.0 },
+      ),
+    ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)! · PDC Manual! · 6.0 km" });
   });
 });
