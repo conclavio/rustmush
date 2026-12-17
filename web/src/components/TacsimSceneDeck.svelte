@@ -52,6 +52,7 @@
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
     computeOrbitalRadarPlot,
+    describeSpaceStrikeBand,
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
     evaluateSpaceBurnEndurance,
@@ -1326,6 +1327,9 @@
   const spaceStrikeBands = $derived(
     evaluateSpaceBandDiagram(app.tacsim.spaceFire.lock?.facet ?? null),
   );
+  const spaceStrikeBandInfo = $derived(
+    app.tacsim.spaceFire.lock ? describeSpaceStrikeBand(app.tacsim.spaceFire.lock.facet) : null,
+  );
   const spaceCombatReadiness = $derived(
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
@@ -2491,12 +2495,23 @@
                 {#if orbitalHolotankSummary.pdcRangeKm !== null && orbitalHolotankSummary.pdcRangeKm > 0 && app.tacsim.spaceFire.lock.rangeM <= orbitalHolotankSummary.pdcRangeKm * 1000}
                   <span class="sv-pill warn" aria-label="locked target in pdc range">In PDC</span>
                 {/if}
-                <div class="band-diagram" aria-label="five band strike diagram">
+                <div
+                  class="band-diagram"
+                  aria-label="five band strike diagram"
+                  title={spaceStrikeBandInfo?.callout}
+                >
                   {#each spaceStrikeBands as b (b.key)}
                     <span class="band-chip" class:active={b.active} class:exposed={b.active && b.exposed}
                       >{b.label}</span
                     >
                   {/each}
+                  {#if spaceStrikeBandInfo}
+                    <span
+                      class="band-callout"
+                      class:exposed={spaceStrikeBandInfo.exposed}
+                      aria-label="active strike band advice">{spaceStrikeBandInfo.callout}</span
+                    >
+                  {/if}
                 </div>
               {/if}
               <div class="visor-btns">
@@ -4401,6 +4416,22 @@
   }
 
   .band-chip.exposed {
+    border-color: #34d399;
+    background: #0d2b20;
+    color: #6ee7b7;
+  }
+
+  .band-callout {
+    margin-left: 0.16rem;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid #2b4c6f;
+    background: #0c1c2e;
+    color: #bae6fd;
+    font-weight: 600;
+  }
+
+  .band-callout.exposed {
     border-color: #34d399;
     background: #0d2b20;
     color: #6ee7b7;

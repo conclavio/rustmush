@@ -2251,18 +2251,28 @@
             {@const fit = evaluateWeaponFit(weapon, frame.lock_range_m, frame.heat)}
             {@const cycleLbl = formatWeaponCycleCountdown(weapon)}
             {@const armedSpec = formatWeaponArmedSpec(weapon.armed)}
+            {@const isBestWeapon = Boolean(
+              lockedDossier?.bestWeaponId && lockedDossier.bestWeaponId === weapon.id,
+            )}
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
                 class:ready={weapon.ready}
                 class:cycling={!weapon.ready}
+                class:best={isBestWeapon}
                 data-ready={weapon.ready ? "true" : "false"}
+                data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && weapon.ready_in_ms > 0
                   ? `--cooldown-pct: ${Math.min(100, Math.max(10, Math.round((weapon.ready_in_ms / 5000) * 100)))}%`
                   : undefined}
                 title={`FIRE ${weapon.id}`}
                 onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
             <div class="weapon-telemetry" data-weapon-id={weapon.id}>
+              {#if isBestWeapon}
+                <span class="best-wpn-pill" aria-label={`recommended best weapon ${weapon.id}`}
+                  >Best</span
+                >
+              {/if}
               {#if weapon.rounds_max > 0}
                 <span class="ammo-bar" title={`Ammo ${weapon.rounds}/${weapon.rounds_max}`}>
                   <span
@@ -2819,6 +2829,13 @@
   .weapon-btn.ready {
     border-left: 2px solid var(--success);
     padding-left: 0.3rem;
+  }
+
+  .weapon-btn.best {
+    border-left: 3px solid #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    color: #d1fae5;
+    font-weight: 700;
   }
 
   .weapon-btn.cycling {
@@ -3812,6 +3829,16 @@
     background: rgba(14, 116, 144, 0.2);
     color: #bae6fd;
     font-weight: 600;
+  }
+
+  .best-wpn-pill {
+    font-size: 0.67rem;
+    font-weight: 700;
+    padding: 0.04rem 0.36rem;
+    border-radius: 4px;
+    border: 1px solid #34d399;
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
   }
 
   .arm-btn {

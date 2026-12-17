@@ -2515,5 +2515,23 @@ describe("interactive cockpit controls", () => {
     expect(interceptBtn.classList.contains("active")).toBe(false);
     expect(interceptBtn.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave FB: highlights the recommended best weapon row and renders Best telemetry pill", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    const firstContact = contacts[0]!;
+    raw["wreck"] = false;
+    raw["lock"] = firstContact["designator"];
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const bestPill = screen.getByLabelText(/^recommended best weapon /);
+    expect(bestPill.textContent).toBe("Best");
+    const bestWeaponId = bestPill.getAttribute("aria-label")!.replace("recommended best weapon ", "");
+    const bestRow = document.querySelector(`.weapon-btn[data-best="true"]`);
+    expect(bestRow).not.toBeNull();
+    expect(bestRow?.getAttribute("title")).toBe(`FIRE ${bestWeaponId}`);
+  });
 });
 

@@ -482,6 +482,8 @@ namespace TacSim.UI
         public bool IsSpaceLeadNoseAligned { get; private set; }
         public bool IsArenaInterceptingLockedTarget { get; private set; }
         public string TargetInterceptButtonLabelSnapshot => _targetInterceptLabel != null ? _targetInterceptLabel.text : string.Empty;
+        public string ArenaBestWeaponSlotIdSnapshot { get; private set; } = string.Empty;
+        public string ArenaWeaponReadoutSnapshot => _arenaWeaponText != null ? _arenaWeaponText.text : string.Empty;
         public bool IsArenaStartupInteractable => _arenaStartupBtn != null && _arenaStartupBtn.interactable;
         public bool IsArenaAllStopActiveSnapshot { get; private set; }
         public bool IsArenaAllStopInteractable => _arenaAllStopBtn != null && _arenaAllStopBtn.interactable;
@@ -1563,6 +1565,7 @@ namespace TacSim.UI
             IsSpaceLockInPdcRangeSnapshot = false;
             IsArenaAllStopActiveSnapshot = false;
             IsArenaInterceptingLockedTarget = false;
+            ArenaBestWeaponSlotIdSnapshot = string.Empty;
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
@@ -3086,7 +3089,8 @@ namespace TacSim.UI
                 if (_space.ActiveLock != null)
                 {
                     var band = TacSimSpaceCombatTactics.DescribeStrikeBand(_space.ActiveLock.Facet);
-                    _spaceBandDiagramText.text = $"{TacSimSpaceCombatTactics.FormatFiveBandStripRich(_space.ActiveLock.Facet)}  {band.ShortCode}";
+                    string calloutCol = band.IsExposed ? "#55FF99" : "#99CCEE";
+                    _spaceBandDiagramText.text = $"{TacSimSpaceCombatTactics.FormatFiveBandStripRich(_space.ActiveLock.Facet)}  {band.ShortCode} <color={calloutCol}>({band.Callout})</color>";
                 }
                 else
                 {
@@ -5750,6 +5754,8 @@ namespace TacSim.UI
                 _arenaHeatBarLabel.text = $"HEAT {thermal.Current}/{thermal.Max} ({thermal.Percent}%){stateTag}{volleyNote}";
             }
 
+            var bestLockWpn = TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
+            ArenaBestWeaponSlotIdSnapshot = bestLockWpn.Found ? (bestLockWpn.WeaponId ?? string.Empty) : string.Empty;
             if (s.Weapons.Count > 0)
             {
                 var wsb = new StringBuilder(280);
@@ -5759,6 +5765,7 @@ namespace TacSim.UI
                     if (i > 0) wsb.Append('\n');
                     var w = s.Weapons[i];
                     var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
+                    bool isBest = bestLockWpn.Found && string.Equals(w.Id, bestLockWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
                     string rdy = w.Ready ? "<color=#55FF99>RDY</color>" : $"<color=#FFAA44>{w.ReadyInMs / 1000f:F1}s</color>";
                     string ammoTxt = w.RoundsMax > 0 ? $"{w.Rounds}/{w.RoundsMax}" : $"{w.Rounds}";
                     string bandCol = fit.Fit == WeaponRangeFitKind.OutOfRange
@@ -5770,8 +5777,9 @@ namespace TacSim.UI
                         : (fit.WouldOverheat ? $" <color=#FF5544>+{w.HeatPerShot}H!</color>" : $" <color=#FFBB66>+{w.HeatPerShot}H</color>");
                     string armSpec = TacSimGroundCombatTactics.FormatWeaponArmedSpecRich(w);
                     string armTxt = !string.IsNullOrEmpty(armSpec) ? $" {armSpec}" : string.Empty;
+                    string bestTag = isBest ? " <color=#66FFAA><b>[BEST]</b></color>" : string.Empty;
                     string safeWpnId = MushProtocol.EscapeUnityRichText((w.Id ?? string.Empty).ToUpperInvariant());
-                    wsb.Append($"<b>{safeWpnId}</b> [{rdy}]{bandTag} {ammoTxt}{heatTag}{armTxt}");
+                    wsb.Append($"<b>{safeWpnId}</b> [{rdy}]{bandTag} {ammoTxt}{heatTag}{armTxt}{bestTag}");
                 }
                 _arenaWeaponText.text = wsb.ToString();
             }
@@ -6789,12 +6797,16 @@ namespace TacSim.UI
                 else if (_arena != null && _arena.TryGetLockedContact(out var lc) && lc != null)
                     lockRangeForSlot = lc.RangeM;
             }
+            var bestSlotWpn = hasLock
+                ? TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, lockRangeForSlot, s.Heat, s.HeatMax, s.Overheated)
+                : default;
             int shown = Mathf.Min(s.Weapons.Count, _weaponSlotPool.Count);
             for (int i = 0; i < shown; i++)
             {
                 var w = s.Weapons[i];
                 var slot = _weaponSlotPool[i];
                 var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForSlot, s.Heat, s.HeatMax, s.Overheated);
+                bool isBestSlot = bestSlotWpn.Found && string.Equals(w.Id, bestSlotWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
                 string wKey = w.Id ?? $"W{i + 1}";
                 slot.BoundWeaponId = w.Id ?? string.Empty;
                 string shortName = wKey.ToUpperInvariant();
@@ -6837,7 +6849,7 @@ namespace TacSim.UI
                     statusTxt = $"{w.ReadyInMs / 1000f:F1}s";
 
                 if (slot.Label != null)
-                    slot.Label.text = $"[{i + 1}] {shortName} {statusTxt}";
+                    slot.Label.text = isBestSlot ? $"[{i + 1}] {shortName} {statusTxt} ★" : $"[{i + 1}] {shortName} {statusTxt}";
                 if (slot.Button != null)
                     slot.Button.interactable = !outOfAmmo && !s.IsWreck;
                 if (slot.Background != null)
@@ -6846,9 +6858,11 @@ namespace TacSim.UI
                         ? new Color(0.32f, 0.14f, 0.16f)
                         : (fit.WouldOverheat || fit.Fit == WeaponRangeFitKind.OutOfRange
                             ? new Color(0.46f, 0.18f, 0.14f)
-                            : (w.ArmedSlot > 0
-                                ? new Color(0.16f, 0.38f, 0.54f)
-                                : (w.Ready ? new Color(0.18f, 0.42f, 0.28f) : new Color(0.28f, 0.22f, 0.16f))));
+                            : (isBestSlot
+                                ? new Color(0.14f, 0.56f, 0.34f)
+                                : (w.ArmedSlot > 0
+                                    ? new Color(0.16f, 0.38f, 0.54f)
+                                    : (w.Ready ? new Color(0.18f, 0.42f, 0.28f) : new Color(0.28f, 0.22f, 0.16f)))));
                 }
                 if (slot.CooldownFill != null)
                 {

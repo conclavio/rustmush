@@ -10366,6 +10366,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(nextBtn.disabled).toBe(false);
     expect(nextBtn.getAttribute("data-next-target")).toBe("raider_2");
     expect(nextBtn.title).toContain("Viper");
+
+    // Wave FB: 5-band strike diagram surfaces tactical armor/drive exposure callout
+    const bandAdvice = screen.getByLabelText("active strike band advice");
+    expect(bandAdvice.textContent).toBe("Drive / Aft Exposed");
+    expect(bandAdvice.classList.contains("exposed")).toBe(true);
     deck.unmount();
   });
 
