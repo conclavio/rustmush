@@ -2078,6 +2078,15 @@
                     >{cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)}</button
                   >
                 {/each}
+                {#if orbitalHolotankSummary.derelictCount > 0}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={orbitalContactFilter === "derelicts"}
+                    onclick={() => (orbitalContactFilter = "derelicts")}
+                    >Derelicts ({orbitalHolotankSummary.derelictCount})</button
+                  >
+                {/if}
                 {#if nearestHostileOrbital}
                   <button
                     type="button"

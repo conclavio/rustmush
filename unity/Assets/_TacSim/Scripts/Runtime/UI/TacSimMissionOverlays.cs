@@ -4170,8 +4170,13 @@ namespace TacSim.UI
                 ? $"  |  HOLD ZONE: {(s.HoldControlScore >= 0 ? $"<color=#FF6655>RED +{s.HoldControlScore}%</color>" : $"<color=#55AAFF>BLUE {Mathf.Abs(s.HoldControlScore)}%</color>")}{clockTag}"
                 : $"  |  MATCH #{s.MatchId}{clockTag}";
 
+            int totalShots = s.MatchHits + s.MatchMisses;
+            string tallyTag = (s.MatchKills > 0 || totalShots > 0)
+                ? $"  |  <color=#FFE066>{s.MatchKills}K · {s.MatchHits}/{totalShots}{(totalShots > 0 ? $" ({Mathf.RoundToInt((s.MatchHits * 100f) / totalShots)}%)" : "")}</color>"
+                : string.Empty;
+
             _arenaScoreboardText.text =
-                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}";
+                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{tallyTag}";
             _arenaBannerText.text = s.MatchBanner ?? string.Empty;
 
             if (_arenaShipSimBannerPanel != null && _arenaShipSimBannerText != null)

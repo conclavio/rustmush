@@ -81,6 +81,19 @@ describe("CockpitStore", () => {
       notices: [{ kind: "hit", contact: null, designator: "X3", section: null, text: "x" }],
     });
     expect(s.notices).toEqual(["RB hit", "X3 hit"]);
+    expect(s.matchHits).toBe(2);
+    expect(s.matchKills).toBe(0);
+    s.applyFrame({
+      ...FRAME(),
+      match: 8,
+      notices: [
+        { kind: "miss", contact: null, designator: "X3", section: null, text: "x" },
+        { kind: "kill", contact: null, designator: "X3", section: null, text: "x" },
+      ],
+    });
+    expect(s.matchHits).toBe(2);
+    expect(s.matchMisses).toBe(1);
+    expect(s.matchKills).toBe(1);
     // The map latches are untouched by the reset: an ask armed for match 7 is
     // spent for match 8 anyway, so match 8 asks at once.
     expect(s.needsMap(0)).toBe(true);
