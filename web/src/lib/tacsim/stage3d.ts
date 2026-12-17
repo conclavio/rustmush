@@ -3673,7 +3673,8 @@ export class TacsimStage3D {
             : "";
       const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
-        addBlip(x, y, z, 0.036, 0xff6622, "torpedo");
+        const isFriendlyTorp = rel === "friend" || rel === "friendly" || rel === "own" || rel === "ally";
+        addBlip(x, y, z, 0.036, isFriendlyTorp ? 0x38bdf8 : 0xff6622, "torpedo");
         plottedTorpedoes += 1;
       } else {
         const col = isLocked
@@ -3715,6 +3716,32 @@ export class TacsimStage3D {
             );
             velMesh.userData["holoKind"] = "velocity_vector";
             this.holotankContactsGroup!.add(velMesh);
+          }
+          const cax =
+            typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;
+          const cay =
+            typeof rec["ay_mps2"] === "number" && Number.isFinite(rec["ay_mps2"]) ? rec["ay_mps2"] : 0;
+          const caz =
+            typeof rec["az_mps2"] === "number" && Number.isFinite(rec["az_mps2"]) ? rec["az_mps2"] : 0;
+          const burnMag = Math.hypot(cax, caz, cay);
+          if (burnMag >= 0.5) {
+            const burnLen = Math.min(0.18, Math.max(0.05, Math.log10(1 + burnMag * 0.5) * 0.12));
+            const bux = cax / burnMag;
+            const buy = caz / burnMag;
+            const buz = cay / burnMag;
+            const burnMesh = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0xffaa22));
+            burnMesh.scale.set(0.85, burnLen, 0.85);
+            burnMesh.position.set(
+              x + bux * burnLen * 0.5,
+              y + buy * burnLen * 0.5,
+              z + buz * burnLen * 0.5,
+            );
+            burnMesh.quaternion.setFromUnitVectors(
+              new THREE.Vector3(0, 1, 0),
+              new THREE.Vector3(bux, buy, buz),
+            );
+            burnMesh.userData["holoKind"] = "burn_vector";
+            this.holotankContactsGroup!.add(burnMesh);
           }
         }
         if (isLocked) {

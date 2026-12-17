@@ -1455,3 +1455,51 @@ export function formatOddsFloorBadge(
   const pct = Math.max(1, Math.min(100, Math.round(oddsFloorPermille / 10)));
   return `Floor ${pct}%`;
 }
+
+export interface UnscannedContactAdvisory {
+  designator: string;
+  rangeM: number;
+  unclassified: boolean;
+  label: string;
+}
+
+/**
+ * Picks the highest-priority contact needing a sensor `SCAN <desig>`, prioritizing
+ * unclassified contacts (`relation === "unknown"` or unknown class) first, then the
+ * nearest live hostile without a held damage scan (`condition === null`).
+ */
+export function evaluateUnscannedContactAdvisory(
+  contacts: readonly CockpitContact[],
+): UnscannedContactAdvisory | null {
+  let bestUnid: CockpitContact | null = null;
+  let bestUnscanned: CockpitContact | null = null;
+
+  for (const c of contacts) {
+    if (!c.designator || c.reads_dead === true) continue;
+    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    const cls = (c.class || "").trim().toLowerCase();
+    const isUnid =
+      c.relation === "unknown" || cls === "" || cls === "unknown" || cls === "unidentified";
+    if (isUnid) {
+      if (bestUnid === null || c.range_m < bestUnid.range_m) {
+        bestUnid = c;
+      }
+    } else if (c.condition === null) {
+      if (bestUnscanned === null || c.range_m < bestUnscanned.range_m) {
+        bestUnscanned = c;
+      }
+    }
+  }
+
+  const pick = bestUnid ?? bestUnscanned;
+  if (!pick) return null;
+  const unclassified = bestUnid !== null;
+  return {
+    designator: pick.designator,
+    rangeM: pick.range_m,
+    unclassified,
+    label: unclassified
+      ? `Scan Unid: ${pick.designator} (${pick.range_m}m)`
+      : `Scan: ${pick.designator} (${pick.range_m}m)`,
+  };
+}

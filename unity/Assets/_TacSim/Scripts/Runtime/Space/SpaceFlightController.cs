@@ -2626,10 +2626,39 @@ namespace TacSim.Space
                                            relation.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0;
                             bool friendly = !hostile && (relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                          relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0);
-                            Color col = hostile ? new Color(1f, 0.42f, 0.36f)
-                                      : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f));
-                            UpsertNavalContact(cid, $"{cid} — {label}", pos, ComputeContactRotation(c, pos, OrbitalStageOrigin), col, hostile, friendly);
-                            if (c.Bool("locked", false))
+                            bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
+                            Color col = derelict ? new Color(0.28f, 0.90f, 0.68f)
+                                      : (hostile ? new Color(1f, 0.42f, 0.36f)
+                                        : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f)));
+                            string displayLabel = derelict ? $"{cid} — {label} [DERELICT]" : $"{cid} — {label}";
+                            UpsertNavalContact(cid, displayLabel, pos, ComputeContactRotation(c, pos, OrbitalStageOrigin), col, hostile, friendly);
+                            bool ctLocked = c.Bool("locked", false);
+                            bool burning = c.Bool("burning", false);
+                            int brg = (((int)Math.Round(c.Double("bearing_deg", 0.0)) % 360) + 360) % 360;
+                            int pit = Math.Max(-90, Math.Min(90, (int)Math.Round(c.Double("pitch_deg", 0.0))));
+                            double approxKm = c.ContainsKey("range_km") ? Math.Max(0.1, c.Double("range_km", 25.0)) : 25.0;
+                            double brgRad = brg * Math.PI / 180.0;
+                            double offX = approxKm * Math.Sin(brgRad);
+                            double offY = approxKm * Math.Cos(brgRad);
+                            _radarBlips.Add(new OrbitalRadarBlip(
+                                cid,
+                                label,
+                                offX,
+                                offY,
+                                approxKm,
+                                isRock: false,
+                                isHostile: hostile,
+                                isFriendly: friendly,
+                                isTorpedo: false,
+                                isLocked: ctLocked,
+                                hasClosingSpeed: false,
+                                closingMps: 0,
+                                accelMps2: burning ? 9.81f : 0f,
+                                hasBearingPitch: true,
+                                bearingDeg: brg,
+                                pitchDeg: pit,
+                                isDerelict: derelict));
+                            if (ctLocked)
                                 LockedContactId = cid;
                         }
                     }

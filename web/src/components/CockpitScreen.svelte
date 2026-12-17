@@ -78,6 +78,7 @@
     evaluatePendingDetachmentOrder,
     evaluateTerrainTactics,
     evaluateThermalTelemetry,
+    evaluateUnscannedContactAdvisory,
     evaluateWeaponFit,
     filterAndSortContactRows,
     formatOddsFloorBadge,
@@ -144,6 +145,9 @@
   );
   const exposedRearOpp = $derived(
     frame === null ? null : evaluateExposedRearOpportunity(frame.contacts, frame.lock_designator),
+  );
+  const unscannedContact = $derived(
+    frame === null ? null : evaluateUnscannedContactAdvisory(frame.contacts),
   );
   const pendingDetachmentOrder = $derived(evaluatePendingDetachmentOrder(frame?.detachment));
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
@@ -1319,6 +1323,16 @@
           aria-label="exposed rear armor target opportunity"
           onclick={() => app.helm(`LOCK ${exposedRearOpp.designator}`)}
           >{exposedRearOpp.label}</button
+        >
+      {/if}
+      {#if unscannedContact}
+        <button
+          type="button"
+          class="inline-btn unscanned-btn"
+          title={`SCAN ${unscannedContact.designator}`}
+          aria-label="unscanned contact advisory"
+          onclick={() => app.helm(`SCAN ${unscannedContact.designator}`)}
+          >{unscannedContact.label}</button
         >
       {/if}
       {#if standingOrderBadge}
@@ -2519,6 +2533,13 @@
     border-color: rgba(52, 211, 153, 0.65);
     background: rgba(6, 95, 70, 0.28);
     color: #6ee7b7;
+    font-weight: 600;
+  }
+
+  .unscanned-btn {
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(12, 74, 110, 0.3);
+    color: #bae6fd;
     font-weight: 600;
   }
 

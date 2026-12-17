@@ -28582,6 +28582,35 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("FLOOR 35%", hud.Overlays.ArenaOwnArmorSnapshot);
 
+                // Wave BO: Space cockpit-only contact fallback populates radar blips (derelict + burning) & Ground quick-scan advisory
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [] }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
+                    ""contacts"": [
+                        { ""id"": ""corsair_9"", ""label"": ""Corsair"", ""kind"": ""ship"", ""relation"": ""hostile"", ""burning"": true, ""bearing_deg"": 120, ""pitch_deg"": 5 },
+                        { ""id"": ""hulk_9"", ""label"": ""Broken Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""bearing_deg"": 240, ""pitch_deg"": -2 }
+                    ]
+                }"));
+                var fallbackTally = TacSim.Space.TacSimSpaceCombatTactics.SummarizeSpaceForces(space.RadarBlips);
+                Assert.AreEqual(1, fallbackTally.Hostiles);
+                Assert.AreEqual(1, fallbackTally.Derelicts);
+                Assert.IsTrue(space.TryGetNearestDerelictContact(out string fbHulkId, out _, out _));
+                Assert.AreEqual("hulk_9", fbHulkId);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 180, ""bearing_deg"": 15 },
+                        { ""designator"": ""X3"", ""class"": ""unknown"", ""party"": ""?"", ""relation"": ""unknown"", ""cell"": [15, 22], ""range_m"": 215, ""bearing_deg"": 55 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("UNID X3 (215m)", hud.Overlays.ArenaScoreboardSnapshot);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickScanUnscannedContactForTests());
+                CollectionAssert.AreEqual(new[] { "scan X3" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

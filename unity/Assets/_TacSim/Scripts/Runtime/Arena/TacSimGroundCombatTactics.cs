@@ -878,5 +878,59 @@ namespace TacSim.Arena
                    string.IsNullOrEmpty(det.MyOrder.Response) &&
                    (!string.IsNullOrEmpty(det.WilcoCommand) || !string.IsNullOrEmpty(det.NegativeCommand));
         }
+
+        public struct UnscannedContactAdvisoryResult
+        {
+            public bool Found;
+            public string Designator;
+            public int RangeM;
+            public bool Unclassified;
+            public string RichTag;
+        }
+
+        public static UnscannedContactAdvisoryResult EvaluateUnscannedContactAdvisory(
+            IReadOnlyList<ArenaContactState> contacts)
+        {
+            var res = new UnscannedContactAdvisoryResult { Designator = string.Empty, RichTag = string.Empty };
+            if (contacts == null || contacts.Count == 0) return res;
+
+            ArenaContactState bestUnid = null;
+            ArenaContactState bestUnscanned = null;
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                var c = contacts[i];
+                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
+                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                string cls = (c.ClassLabel ?? string.Empty).Trim().ToLowerInvariant();
+                bool isUnid = rel == "unknown" || string.IsNullOrEmpty(cls) || cls == "unknown" || cls == "unidentified";
+                if (isUnid)
+                {
+                    if (bestUnid == null || c.RangeM < bestUnid.RangeM)
+                        bestUnid = c;
+                }
+                else if (string.IsNullOrEmpty(c.ConditionBands))
+                {
+                    if (bestUnscanned == null || c.RangeM < bestUnscanned.RangeM)
+                        bestUnscanned = c;
+                }
+            }
+
+            var pick = bestUnid ?? bestUnscanned;
+            if (pick == null) return res;
+            int rangeM = Math.Max(0, (int)Math.Round(pick.RangeM));
+            string safeDesig = TacSim.Net.MushProtocol.EscapeUnityRichText(pick.Designator);
+            bool unid = bestUnid != null;
+            return new UnscannedContactAdvisoryResult
+            {
+                Found = true,
+                Designator = pick.Designator,
+                RangeM = rangeM,
+                Unclassified = unid,
+                RichTag = unid
+                    ? $"<color=#77DDFF><b>UNID {safeDesig} ({rangeM}m)</b></color>"
+                    : $"<color=#77DDFF><b>SCAN {safeDesig} ({rangeM}m)</b></color>"
+            };
+        }
     }
 }
