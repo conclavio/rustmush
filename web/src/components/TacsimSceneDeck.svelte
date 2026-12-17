@@ -34,7 +34,12 @@
     type QuickActionQuestContext,
   } from "$lib/tacsim/spatial";
   import {
+    buildLaserModeToggleCommand,
+    buildMountPrimaryCommand,
+    buildTorpedoSalvoCommand,
     computeOrbitalMiningCollarState,
+    evaluateSpaceBandDiagram,
+    extractOrbitalHolotankSummary,
     formatHeldLockSummary,
     formatMountAtLockEffect,
     formatMountMeta,
@@ -1207,6 +1212,25 @@
     };
   });
 
+  let torpedoSalvoCount = $state<1 | 2 | 4>(1);
+  let spaceHailDraft = $state("");
+  let selectedBridgeSeat = $state("command");
+
+  const orbitalHolotankSummary = $derived(
+    extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
+  );
+  const spaceStrikeBands = $derived(
+    evaluateSpaceBandDiagram(app.tacsim.spaceFire.lock?.facet ?? null),
+  );
+
+  function submitSpaceHail(): void {
+    const lockId = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId;
+    if (!lockId) return;
+    const msg = spaceHailDraft.trim();
+    sendTacCmd(msg.length > 0 ? `+tac/hail ${lockId}=${msg}` : `+tac/hail ${lockId}`);
+    spaceHailDraft = "";
+  }
+
   const orbitalCollar = $derived(
     computeOrbitalMiningCollarState(app.tacsim.spaceFire, app.picture?.spaceHolotankData),
   );
@@ -1694,10 +1718,35 @@
 
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
+            {#if orbitalHolotankSummary.liveTorpedoCount > 0}
+              <div class="torpedo-alert-bar" aria-label="incoming torpedo alert">
+                <span class="torp-alert-label"
+                  >Incoming Torpedoes ({orbitalHolotankSummary.liveTorpedoCount})</span
+                >
+                <div class="visor-btns">
+                  <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}
+                    >All Lasers Defense</button
+                  >
+                  <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}
+                    >Auto Point Defense</button
+                  >
+                </div>
+              </div>
+            {/if}
+
             <div class="visor-lock-row">
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
                 {formatHeldLockSummary(app.tacsim.spaceFire)}
               </span>
+              {#if app.tacsim.spaceFire.lock}
+                <div class="band-diagram" aria-label="five band strike diagram">
+                  {#each spaceStrikeBands as b (b.key)}
+                    <span class="band-chip" class:active={b.active} class:exposed={b.active && b.exposed}
+                      >{b.label}</span
+                    >
+                  {/each}
+                </div>
+              {/if}
               <div class="visor-btns">
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}>0%</button>
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 500")}>50%</button>
@@ -1705,29 +1754,168 @@
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
                 <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button>
-                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/torp")}>Launch Torpedo</button>
+                <div class="salvo-group" role="group" aria-label="torpedo salvo size">
+                  {#each [1, 2, 4] as cnt (cnt)}
+                    <button
+                      type="button"
+                      class="qbtn salvo-btn"
+                      class:active={torpedoSalvoCount === cnt}
+                      onclick={() => (torpedoSalvoCount = cnt as 1 | 2 | 4)}>x{cnt}</button
+                    >
+                  {/each}
+                  <button
+                    type="button"
+                    class="qbtn danger"
+                    onclick={() =>
+                      sendTacCmd(
+                        buildTorpedoSalvoCommand(
+                          app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId,
+                          torpedoSalvoCount,
+                        ),
+                      )}>Launch Torpedo</button
+                  >
+                </div>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button>
+                {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
+                  <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/lock off")}
+                    >Clear Lock</button
+                  >
+                {/if}
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}>Customs Submit</button>
+                <button type="button" class="qbtn danger" onclick={() => onCmd("+helm/run")}>Run Picket</button>
               </div>
             </div>
+
+            <div class="visor-bridge-row" aria-label="bridge emcon and guidance controls">
+              <div class="bridge-group">
+                <span class="bridge-lbl">EMCON</span>
+                {#each ["ghost", "passive", "standard", "combat"] as mode (mode)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    class:active={app.tacsim.spaceFire.emcon.toLowerCase() === mode}
+                    onclick={() => onCmd(`+helm/emcon ${mode}`)}
+                    >{mode.charAt(0).toUpperCase() + mode.slice(1)}</button
+                  >
+                {/each}
+              </div>
+              <div class="bridge-group">
+                <span class="bridge-lbl">Guidance</span>
+                {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => onCmd(`+helm/guidance ${gmode}`)}
+                    >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
+                  >
+                {/each}
+                <button type="button" class="qbtn" onclick={() => onCmd("+helm/decouple")}>Decouple</button>
+              </div>
+              <div class="bridge-group">
+                <select
+                  class="bridge-select"
+                  aria-label="bridge station selector"
+                  bind:value={selectedBridgeSeat}
+                >
+                  <option value="command">Command</option>
+                  <option value="helm">Helm</option>
+                  <option value="tactical">Tactical</option>
+                  <option value="ew">EW / Sensors</option>
+                  <option value="engineering">Engineering</option>
+                  <option value="flight_ops">Flight Ops</option>
+                </select>
+                <button
+                  type="button"
+                  class="qbtn"
+                  onclick={() => onCmd(`+helm/station ${selectedBridgeSeat}`)}>Claim Seat</button
+                >
+              </div>
+              {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
+                <div class="bridge-group">
+                  <input
+                    type="text"
+                    class="hail-input"
+                    aria-label="space hail message"
+                    placeholder="Hail message..."
+                    bind:value={spaceHailDraft}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        submitSpaceHail();
+                      }
+                    }}
+                  />
+                  <button type="button" class="qbtn" onclick={submitSpaceHail}>Hail</button>
+                </div>
+              {/if}
+            </div>
+
+            {#if orbitalHolotankSummary.contacts.length > 0}
+              <div class="visor-contacts-row" aria-label="orbital contact selector">
+                <span class="bridge-lbl">Contacts</span>
+                {#each orbitalHolotankSummary.contacts.slice(0, 8) as ct (ct.id)}
+                  {@const isLocked =
+                    (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
+                    ct.id.toLowerCase()}
+                  <button
+                    type="button"
+                    class="contact-pill"
+                    class:locked={isLocked}
+                    class:hostile={ct.isHostile}
+                    class:friendly={ct.isFriendly}
+                    onclick={() =>
+                      sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
+                  >
+                    <span>{ct.label}</span>
+                    {#if ct.rangeKm !== null}
+                      <span class="ct-range">{ct.rangeKm} km</span>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
 
             {#if app.tacsim.spaceFire.mounts.length > 0}
               <div class="visor-mounts-row">
                 {#each app.tacsim.spaceFire.mounts as m (m.id)}
                   {@const effect = formatMountAtLockEffect(m)}
+                  {@const primaryCmd = buildMountPrimaryCommand(
+                    m,
+                    app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId,
+                    torpedoSalvoCount,
+                  )}
+                  {@const toggleCmd = buildLaserModeToggleCommand(m)}
                   <div
                     class="mount-chip"
                     class:ready={m.state === "ready" && m.mode !== "defense"}
                     class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
                     class:down={m.state === "empty" || m.state === "down"}
                   >
-                    <span class="m-id">{m.id}</span>
-                    <span class="m-meta">{formatMountMeta(m)}</span>
-                    <span class="m-state">{formatMountStateLabel(m)}</span>
-                    {#if effect}
-                      <span class="m-effect">{effect}</span>
+                    <button
+                      type="button"
+                      class="mount-fire-btn"
+                      title={primaryCmd}
+                      disabled={m.state === "down" || m.state === "empty"}
+                      onclick={() => sendTacCmd(primaryCmd)}
+                    >
+                      <span class="m-id">{m.id}</span>
+                      <span class="m-meta">{formatMountMeta(m)}</span>
+                      <span class="m-state">{formatMountStateLabel(m)}</span>
+                      {#if effect}
+                        <span class="m-effect">{effect}</span>
+                      {/if}
+                    </button>
+                    {#if toggleCmd}
+                      <button
+                        type="button"
+                        class="mount-mode-btn"
+                        aria-label={`Switch ${m.id} laser mode`}
+                        title={toggleCmd}
+                        onclick={() => sendTacCmd(toggleCmd)}
+                        >{m.mode === "defense" ? "To Offense" : "To Defense"}</button
+                      >
                     {/if}
                   </div>
                 {/each}
@@ -2608,6 +2796,172 @@
 
   .mount-chip.warn .m-state {
     color: #ffcf6e;
+  }
+
+  .torpedo-alert-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid #f87171;
+    background: rgba(153, 27, 27, 0.38);
+    color: #fecaca;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+
+  .band-diagram {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+  }
+
+  .band-chip {
+    padding: 0.08rem 0.34rem;
+    border-radius: 4px;
+    border: 1px solid #24405c;
+    background: #0a1624;
+    color: #7899b5;
+  }
+
+  .band-chip.active {
+    border-color: #f59e0b;
+    background: #2b1d0c;
+    color: #fde68a;
+    font-weight: 700;
+  }
+
+  .band-chip.exposed {
+    border-color: #34d399;
+    background: #0d2b20;
+    color: #6ee7b7;
+  }
+
+  .salvo-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.16rem;
+  }
+
+  .qbtn.active {
+    border-color: #38bdf8;
+    background: rgba(14, 116, 144, 0.45);
+    color: #e0f2fe;
+  }
+
+  .visor-bridge-row,
+  .visor-contacts-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.65rem;
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+  }
+
+  .bridge-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.22rem;
+  }
+
+  .bridge-lbl {
+    color: #7ea3c4;
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 0.65rem;
+  }
+
+  .bridge-select,
+  .hail-input {
+    background: #0c1a2a;
+    border: 1px solid #264463;
+    border-radius: 5px;
+    color: #e2f1ff;
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+    padding: 0.14rem 0.36rem;
+  }
+
+  .hail-input {
+    width: 9.5rem;
+  }
+
+  .contact-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.12rem 0.48rem;
+    border-radius: 999px;
+    border: 1px solid #294969;
+    background: #0d1d2f;
+    color: #cde6fa;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+  }
+
+  .contact-pill.hostile {
+    border-color: #dc2626;
+    color: #fecaca;
+  }
+
+  .contact-pill.friendly {
+    border-color: #3b82f6;
+    color: #bfdbfe;
+  }
+
+  .contact-pill.locked {
+    background: #2b1d0c;
+    border-color: #f59e0b;
+    color: #fde68a;
+    font-weight: 700;
+  }
+
+  .ct-range {
+    color: #88acc9;
+    font-size: 0.66rem;
+  }
+
+  .mount-fire-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+    background: none;
+    border: none;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .mount-fire-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+
+  .mount-mode-btn {
+    margin-left: 0.25rem;
+    padding: 0.06rem 0.34rem;
+    border-radius: 4px;
+    border: 1px solid #2c5278;
+    background: #10243a;
+    color: #93c5fd;
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+  }
+
+  .mount-mode-btn:hover {
+    border-color: #60a5fa;
+    color: #ffffff;
   }
 
   .mount-chip.down .m-state {
