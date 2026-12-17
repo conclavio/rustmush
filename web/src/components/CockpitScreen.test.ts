@@ -2705,5 +2705,51 @@ describe("interactive cockpit controls", () => {
     expect(presetButtons.length).toBe(3);
     expect(presetButtons.every((b) => b.disabled)).toBe(true);
   });
+
+  it("Wave FK: disables ground tactical advisory action buttons when own hull is wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["lock_designator"] = "B9";
+    raw["contacts"] = [
+      {
+        designator: "B1",
+        relation: "hostile",
+        range_m: 140,
+        bearing_deg: 90,
+        aspect: "rear",
+        condition: { table: 0, bands: "gyrd", age_ms: 400 },
+        cell: [20, 20],
+        moving: false,
+      },
+      {
+        designator: "U2",
+        relation: "unknown",
+        range_m: 220,
+        bearing_deg: 120,
+        cell: [22, 22],
+        moving: false,
+      },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const threatBtn = screen.getByLabelText("closest hostile threat advisory") as HTMLButtonElement;
+    const rearBtn = screen.getByLabelText("exposed rear armor target opportunity") as HTMLButtonElement;
+    const crippledBtn = screen.getByLabelText("crippled target finish opportunity") as HTMLButtonElement;
+    const unscannedBtn = screen.getByLabelText("unscanned contact advisory") as HTMLButtonElement;
+    expect(threatBtn.disabled).toBe(false);
+    expect(rearBtn.disabled).toBe(false);
+    expect(crippledBtn.disabled).toBe(false);
+    expect(unscannedBtn.disabled).toBe(false);
+
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(threatBtn.disabled).toBe(true);
+    expect(rearBtn.disabled).toBe(true);
+    expect(crippledBtn.disabled).toBe(true);
+    expect(unscannedBtn.disabled).toBe(true);
+  });
 });
 

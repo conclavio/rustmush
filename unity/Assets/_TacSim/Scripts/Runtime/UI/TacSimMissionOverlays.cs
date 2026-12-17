@@ -1220,7 +1220,7 @@ namespace TacSim.UI
         }
         public bool ClickLockClosestThreatForTests()
         {
-            if (_arena == null || _arena.State == null) return false;
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
             var threat = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(_arena.State.Contacts, _arena.State.HeadingDeg);
             if (!threat.Found || !MushProtocol.TryValidateSafeCommandToken(threat.Designator, out string safeDesig))
                 return false;
@@ -1238,7 +1238,7 @@ namespace TacSim.UI
         }
         public bool ClickLockExposedRearTargetForTests()
         {
-            if (_arena == null || _arena.State == null) return false;
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
             var opp = TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(_arena.State.Contacts, _arena.State.LockedDesignator);
             if (!opp.Found || !MushProtocol.TryValidateSafeCommandToken(opp.Designator, out string safeDesig))
                 return false;
@@ -1247,7 +1247,7 @@ namespace TacSim.UI
         }
         public bool ClickScanUnscannedContactForTests()
         {
-            if (_arena == null || _arena.State == null) return false;
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
             var unscanned = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(_arena.State.Contacts);
             if (!unscanned.Found || !MushProtocol.TryValidateSafeCommandToken(unscanned.Designator, out string safeDesig))
                 return false;
@@ -1256,12 +1256,18 @@ namespace TacSim.UI
         }
         public bool ClickLockCrippledTargetForTests()
         {
-            if (_arena == null || _arena.State == null) return false;
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
             var opp = TacSimGroundCombatTactics.EvaluateCrippledFinishOpportunity(_arena.State.Contacts, _arena.State.LockedDesignator);
             if (!opp.Found || !MushProtocol.TryValidateSafeCommandToken(opp.Designator, out string safeDesig))
                 return false;
             OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
             return true;
+        }
+        public bool IsArenaContactRowLockableForTests(int index)
+        {
+            if (index < 0 || index >= _contactRowPool.Count || _contactRowPool[index].Root == null || !_contactRowPool[index].Root.activeSelf)
+                return false;
+            return _contactRowPool[index].CanLock;
         }
         public bool ClickFaceLockedTargetForTests()
         {
@@ -1501,6 +1507,21 @@ namespace TacSim.UI
             if (index < 0 || index >= _spaceMountRowPool.Count || _spaceMountRowPool[index].Label == null)
                 return string.Empty;
             return _spaceMountRowPool[index].Label.text ?? string.Empty;
+        }
+
+        public bool IsSpaceMountPrimaryInteractableForTests(int index)
+        {
+            if (index < 0 || index >= _spaceMountRowPool.Count || _spaceMountRowPool[index].PrimaryButton == null)
+                return false;
+            return _spaceMountRowPool[index].PrimaryButton.interactable;
+        }
+
+        public bool IsSpaceMountModeToggleInteractableForTests(int index)
+        {
+            if (index < 0 || index >= _spaceMountRowPool.Count || _spaceMountRowPool[index].ModeToggleButton == null)
+                return false;
+            return _spaceMountRowPool[index].ModeToggleButton.gameObject.activeSelf &&
+                   _spaceMountRowPool[index].ModeToggleButton.interactable;
         }
 
         public void BuildOverlays(Transform gameplayHudRoot, Font sharedFont)
@@ -3370,12 +3391,20 @@ namespace TacSim.UI
                 slot.Label.text = FormatSpaceMountRowSummary(m, isBest);
                 slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
                 slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
+                bool isOffensiveFire =
+                    !string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase);
+                bool fireBlocked =
+                    m.State == "down" ||
+                    m.State == "empty" ||
+                    (isOffensiveFire && (m.State == "cycling" || m.State == "too_hot" || m.State == "past_reach"));
                 if (slot.PrimaryButton != null)
-                    slot.PrimaryButton.interactable = m.State != "down" && m.State != "empty";
+                    slot.PrimaryButton.interactable = !fireBlocked;
                 if (slot.ModeToggleButton != null)
                 {
                     bool showToggle = !string.IsNullOrEmpty(slot.BoundModeCmd);
                     slot.ModeToggleButton.gameObject.SetActive(showToggle);
+                    slot.ModeToggleButton.interactable = showToggle && m.State != "down";
                     if (showToggle && slot.ModeToggleLabel != null)
                         slot.ModeToggleLabel.text = string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase) ? "TO OFF" : "TO DEF";
                 }
@@ -7413,7 +7442,7 @@ namespace TacSim.UI
 
                 var slot = _contactRowPool[i];
                 slot.BoundDesignator = c.Designator;
-                slot.CanLock = !c.Friendly && !c.IsWreck;
+                slot.CanLock = !s.IsWreck && !c.Friendly && !c.IsWreck;
                 if (slot.Background != null) slot.Background.color = rowBg;
                 if (slot.Label != null) slot.Label.text = label;
                 if (slot.Root != null && !slot.Root.activeSelf) slot.Root.SetActive(true);
