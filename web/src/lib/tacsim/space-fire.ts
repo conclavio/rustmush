@@ -1004,6 +1004,7 @@ export interface OrbitalContactDetail {
   accelMps2?: number | null;
   bearingDeg?: number | null;
   pitchDeg?: number | null;
+  deltaZKm?: number | null;
 }
 
 export interface OrbitalInboundTorpedoDetail {
@@ -1476,6 +1477,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
           : id;
 
     const aim = isRock ? null : readBearingPitch(c);
+    const rawZ = typeof c["z_km"] === "number" && Number.isFinite(c["z_km"]) ? c["z_km"] : null;
+    const deltaZKm = !isRock && rawZ !== null ? Number((rawZ - obsZKm).toFixed(1)) : null;
     contacts.push({
       id,
       label,
@@ -1488,6 +1491,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       accelMps2: isRock ? null : readAccelMps2(c),
       bearingDeg: aim ? aim.bearingDeg : null,
       pitchDeg: aim ? aim.pitchDeg : null,
+      deltaZKm,
     });
   }
 
@@ -2706,6 +2710,7 @@ export interface OrbitalRadarBlipPlot {
   targetY: number | null;
   kind: OrbitalRadarBlipKind;
   locked: boolean;
+  deltaZKm?: number | null;
   command: string | null;
 }
 
@@ -2881,6 +2886,7 @@ export function computeOrbitalRadarPlot(
       targetY: kind === "torpedo_in" ? 90 : null,
       kind,
       locked,
+      deltaZKm: !isTorp && !isRock ? Number(dz.toFixed(1)) : null,
       command: isTorp ? null : isRock ? `+helm/approach ${id}` : `+tac/lock ${id}`,
     });
   }
@@ -3130,4 +3136,12 @@ export function formatSpaceEngagementReport(
     .filter((e) => e.summary.trim().length > 0)
     .map((e) => `[${e.tag || "TAC"}] ${e.summary.trim()}`);
   return evParts.length > 0 ? `${head} | ${evParts.join("; ")}` : head;
+}
+
+/** Formats 3D ecliptic vertical altitude delta (`▲8.0k` above, `▼4.5k` below) when `|dz| >= 1.0 km`. */
+export function formatAltitudeDeltaBadge(deltaZKm: number | null | undefined): string | null {
+  if (typeof deltaZKm !== "number" || !Number.isFinite(deltaZKm) || Math.abs(deltaZKm) < 1) {
+    return null;
+  }
+  return `${deltaZKm > 0 ? "▲" : "▼"}${Math.abs(deltaZKm).toFixed(1)}k`;
 }

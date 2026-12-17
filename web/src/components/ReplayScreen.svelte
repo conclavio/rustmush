@@ -289,6 +289,14 @@
     if (diff < 0) return { tone: "blue", label: `Blue +${Math.abs(diff)}` };
     return { tone: "even", label: "Tied" };
   });
+  const replayProgressLabel = $derived.by(() => {
+    if (live || doc === null || doc.end_ms <= 0) return null;
+    const pct = Math.max(0, Math.min(100, Math.round((app.replay.cursorMs / doc.end_ms) * 100)));
+    const remSec = Math.max(0, Math.ceil((doc.end_ms - app.replay.cursorMs) / 1000));
+    const rm = Math.floor(remSec / 60);
+    const rs = remSec % 60;
+    return `${pct}% · -${rm}:${String(rs).padStart(2, "0")}`;
+  });
   const wreckRows = $derived(
     !live && doc !== null ? listReplayWreckRows(doc, app.replay.cursorMs, app.replay.focus) : [],
   );
@@ -593,6 +601,9 @@
             onclick={() => (showReplayKeys = !showReplayKeys)}>Keys ?</button
           >
           <span class="clock">{view.clock}</span>
+          {#if replayProgressLabel}
+            <span class="clock-progress" aria-label="replay playback progress">{replayProgressLabel}</span>
+          {/if}
         </div>
         {#if showReplayKeys}
           <div class="replay-keys-strip" aria-label="replay keyboard shortcuts">
@@ -967,6 +978,13 @@
     font-family: var(--font-mono);
     font-size: 0.8rem;
     color: var(--fg-muted);
+  }
+
+  .clock-progress {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: #93c5fd;
+    white-space: nowrap;
   }
 
   .panes {

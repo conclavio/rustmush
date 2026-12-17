@@ -354,6 +354,14 @@
                   />
                 {/if}
                 <circle cx={blip.x} cy={blip.y} r="4" class="mm-blip-dot" data-kind={blip.kind} />
+                {#if typeof blip.deltaZKm === "number" && Math.abs(blip.deltaZKm) >= 1}
+                  <text
+                    x={blip.x - 7}
+                    y={blip.y - 3}
+                    class="mm-blip-alt"
+                    data-alt={blip.deltaZKm > 0 ? "above" : "below"}
+                  >{blip.deltaZKm > 0 ? "▲" : "▼"}</text>
+                {/if}
                 {#if blip.locked}
                   <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" />
                 {/if}
@@ -963,6 +971,17 @@
 
   .mm-blip-lbl.locked {
     fill: #fde047;
+  }
+
+  .mm-blip-alt {
+    fill: #7dd3fc;
+    font-size: 6px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+
+  .mm-blip-alt[data-alt="below"] {
+    fill: #c4b5fd;
   }
 
   .mm-spinal-cone {

@@ -305,6 +305,9 @@ describe("ReplayScreen mounted", () => {
       expect(screen.getByRole("button", { name: "Filter hits shots" }).textContent).toMatch(/^hits \(\d+\)$/);
       expect(screen.getByRole("button", { name: "Filter focus shots" }).textContent).toMatch(/^focus \(\d+\)$/);
       expect(screen.getByLabelText("replay team lead").textContent).toMatch(/^(Red \+\d+|Blue \+\d+|Tied)$/);
+
+      // Wave CR: Live playback completion percentage & remaining duration readout beside clock
+      expect(screen.getByLabelText("replay playback progress").textContent).toMatch(/^\d+% · -\d+:\d{2}$/);
     } finally {
       vi.useRealTimers();
     }

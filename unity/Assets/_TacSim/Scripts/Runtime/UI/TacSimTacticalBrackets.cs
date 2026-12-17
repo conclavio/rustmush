@@ -674,6 +674,9 @@ namespace TacSim.UI
                     }
                     if (b.AccelMps2 >= 0.5f)
                         sub = $"{sub} · {TacSim.Space.TacSimSpaceCombatTactics.FormatContactBurnCompact(b.AccelMps2)}";
+                    string altTag = TacSim.Space.TacSimSpaceCombatTactics.FormatAltitudeDeltaCompact(b.OffsetZKm);
+                    if (!string.IsNullOrEmpty(altTag))
+                        sub = $"{sub} · {altTag}";
                 }
 
                 ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
