@@ -338,6 +338,8 @@ describe("ReplayScreen mounted", () => {
       await fireEvent.click(screen.getByRole("button", { name: "previous wreck" }));
       await tick();
       expect(replay.cursorMs).toBe(7000);
+      // Wave DM: Replay transport bar renders live keyframe index counter (`KF X/N`)
+      expect(screen.getByLabelText("replay keyframe index").textContent).toMatch(/^KF \d+\/\d+$/);
     } finally {
       vi.useRealTimers();
     }

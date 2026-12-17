@@ -325,6 +325,18 @@
     const rs = remSec % 60;
     return `${pct}% · -${rm}:${String(rs).padStart(2, "0")}`;
   });
+  const replayKeyframeLabel = $derived.by(() => {
+    if (live || doc === null || doc.keyframes.length === 0) return null;
+    let activeIdx = 1;
+    for (let i = 0; i < doc.keyframes.length; i += 1) {
+      if (doc.keyframes[i]!.t_ms <= app.replay.cursorMs) {
+        activeIdx = i + 1;
+      } else {
+        break;
+      }
+    }
+    return `KF ${activeIdx}/${doc.keyframes.length}`;
+  });
   const wreckRows = $derived(
     !live && doc !== null ? listReplayWreckRows(doc, app.replay.cursorMs, app.replay.focus) : [],
   );
@@ -657,6 +669,9 @@
           <span class="clock">{view.clock}</span>
           {#if replayProgressLabel}
             <span class="clock-progress" aria-label="replay playback progress">{replayProgressLabel}</span>
+          {/if}
+          {#if replayKeyframeLabel}
+            <span class="clock-progress clock-kf" aria-label="replay keyframe index">{replayKeyframeLabel}</span>
           {/if}
         </div>
         {#if showReplayKeys}

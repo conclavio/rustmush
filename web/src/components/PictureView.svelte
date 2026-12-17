@@ -115,6 +115,7 @@
     autoShow = false,
     waitingNote = "",
     combatTally = null,
+    terrainCover = null,
   }: {
     app: GameApp;
     headingDeg: number;
@@ -131,6 +132,8 @@
     waitingNote?: string;
     /** Optional live match combat tally (`1K · 1/2H`) passed from CockpitScreen. */
     combatTally?: string | null;
+    /** Optional own terrain cover label (`Woods`, `Rubble`, etc.) passed from CockpitScreen. */
+    terrainCover?: string | null;
   } = $props();
 
   let userWanted = $state<boolean | null>(null);
@@ -290,6 +293,7 @@
     spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections) : [],
   );
   const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
+  const visorTerrainCover = $derived(spaceMode === null && frame !== null ? (terrainCover ?? null) : null);
   const visorObjective = $derived(
     spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
   );
@@ -1779,6 +1783,9 @@
           {/if}
           {#if visorCombatTally}
             <span class="vv-item vv-tally" aria-label="visor combat tally">{visorCombatTally}</span>
+          {/if}
+          {#if visorTerrainCover}
+            <span class="vv-item vv-cover" aria-label="visor terrain cover">{visorTerrainCover}</span>
           {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>

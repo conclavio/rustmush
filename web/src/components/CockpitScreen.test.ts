@@ -1690,5 +1690,11 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("gunner visor rangefinder").textContent).toContain("Vital!");
   });
+
+  it("Wave DM: Gunner Visor renders live own terrain cover badge from arena map", async () => {
+    await seated();
+    const cover = screen.getByLabelText("visor terrain cover");
+    expect(cover.textContent?.trim().length).toBeGreaterThan(0);
+  });
 });
 

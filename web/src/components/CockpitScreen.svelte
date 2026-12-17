@@ -1066,6 +1066,7 @@
         {frame}
         {prefill}
         combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
+        terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
       />
       <div class="side-column">
         <section class="mapbox" aria-label="arena map">

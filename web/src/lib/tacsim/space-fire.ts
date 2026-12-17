@@ -2771,6 +2771,7 @@ export interface OrbitalRadarPlot {
   pdcRadiusPx: number | null;
   pdcAlert: boolean;
   hostileCount: number;
+  derelictCount: number;
   incomingTorpedoCount: number;
   minIncomingTorpedoTtiS: number | null;
   outgoingTorpedoCount: number;
@@ -2887,6 +2888,7 @@ export function computeOrbitalRadarPlot(
   let leadPip: OrbitalBallisticLeadPip | null = null;
   let pdcAlert = false;
   let hostileCount = 0;
+  let derelictCount = 0;
   let incomingTorpedoCount = 0;
   let minIncomingTorpedoTtiS: number | null = null;
   let outgoingTorpedoCount = 0;
@@ -2935,6 +2937,8 @@ export function computeOrbitalRadarPlot(
               : "neutral";
     if (kind === "hostile") {
       hostileCount += 1;
+    } else if (kind === "derelict") {
+      derelictCount += 1;
     }
     if (kind === "torpedo_in") {
       incomingTorpedoCount += 1;
@@ -3171,6 +3175,7 @@ export function computeOrbitalRadarPlot(
     pdcRadiusPx,
     pdcAlert,
     hostileCount,
+    derelictCount,
     incomingTorpedoCount,
     minIncomingTorpedoTtiS,
     outgoingTorpedoCount,
