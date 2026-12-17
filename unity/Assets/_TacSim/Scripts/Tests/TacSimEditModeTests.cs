@@ -28696,6 +28696,45 @@ namespace TacSim.Tests
                 StringAssert.Contains("[HOLD]", hud.Overlays.ArenaOwnArmorSnapshot);
                 StringAssert.Contains("PORT 60°", hud.Overlays.TargetInspectSummarySnapshot);
 
+                // Wave BS: Unity 3D contact drive-burn vector + rising-edge space critical alarms + Arena UNID overview badge
+                arena.ExitArena();
+                var spaceAlarms = new List<string>();
+                space.OnSpaceCriticalAlarm += reason => spaceAlarms.Add(reason);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 18,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""burner_1"", ""label"": ""Burner"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 9.81, ""ay_mps2"": 0, ""az_mps2"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_pdc"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 8 }
+                    ]
+                }"));
+                Assert.AreEqual(1, space.ActiveContactBurnVectorCount);
+                // Re-applying same PDC intrusion count must NOT duplicate alarm
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 18,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""burner_1"", ""label"": ""Burner"", ""relation"": ""hostile"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 9.81, ""ay_mps2"": 0, ""az_mps2"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_pdc"", ""x_km"": 9, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 7 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""hull_pct"": 24, ""heat_permille"": 500, ""delta_v_mps"": 300, ""pdc_mode"": ""AUTO"" }"));
+                CollectionAssert.Contains(spaceAlarms, "vitals_critical");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""contacts"": [
+                        { ""designator"": ""X9"", ""class"": ""unknown"", ""party"": ""?"", ""relation"": ""unknown"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30 }
+                    ]
+                }"));
+                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.All);
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, forceImmediate: true);
+                Assert.AreEqual("UNID", hud.TacticalOverview.FirstRowBadge);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

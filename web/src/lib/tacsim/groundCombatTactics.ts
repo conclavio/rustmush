@@ -1617,3 +1617,41 @@ export function formatMatchModeBadge(mode: string | null | undefined): string | 
   if (clean === "skirmish") return "Mode: Skirmish";
   return `Mode: ${clean.charAt(0).toUpperCase()}${clean.slice(1)}`;
 }
+
+export interface ContactRowMeta {
+  relationTone: "hostile" | "friendly" | "unknown" | "wreck";
+  isRearExposed: boolean;
+  isCrippled: boolean;
+  isMoving: boolean;
+}
+
+/**
+ * Classifies a cockpit contact row for visual relation tinting and micro-badges
+ * (`Rear`, `Crit`, moving indicator) matching Unity's tactical overview conventions.
+ */
+export function classifyContactRowMeta(
+  contact: CockpitContact | null | undefined,
+): ContactRowMeta {
+  if (!contact) {
+    return { relationTone: "unknown", isRearExposed: false, isCrippled: false, isMoving: false };
+  }
+  if (contact.reads_dead === true) {
+    return { relationTone: "wreck", isRearExposed: false, isCrippled: false, isMoving: false };
+  }
+  const relationTone: ContactRowMeta["relationTone"] =
+    contact.friendly || contact.relation === "friend" || contact.relation === "own"
+      ? "friendly"
+      : contact.relation === "hostile"
+        ? "hostile"
+        : "unknown";
+  const isRearExposed =
+    relationTone === "hostile" && (contact.aspect || "").trim().toLowerCase() === "rear";
+  const bands = (contact.condition?.bands ?? "").toLowerCase();
+  const isCrippled = relationTone === "hostile" && (bands.includes("r") || bands.includes("d"));
+  return {
+    relationTone,
+    isRearExposed,
+    isCrippled,
+    isMoving: contact.moving === true,
+  };
+}

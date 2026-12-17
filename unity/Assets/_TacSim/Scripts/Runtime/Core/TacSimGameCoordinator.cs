@@ -398,6 +398,10 @@ namespace TacSim.Core
                 if (Hud != null)
                     Hud.AppendLogLine($"<color=#FFAA44>[HELM]</color> {MushProtocol.EscapeUnityRichText(msg)}");
             };
+            SpaceStage.OnSpaceCriticalAlarm += _ =>
+            {
+                if (Audio != null) Audio.PlayRedAlertKlaxon();
+            };
             SpaceStage.OnOrbitalTargetClicked += (id, isRock) =>
             {
                 if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeToken))

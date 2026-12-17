@@ -469,10 +469,13 @@ namespace TacSim.UI
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !ct.Friendly) continue;
 
                         bool isLocked = string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase);
+                        bool isUnknown = string.Equals(ct.Relation, "unknown", StringComparison.OrdinalIgnoreCase);
                         Color col = isLocked
                             ? new Color(1.0f, 0.30f, 0.22f)
-                            : (ct.Friendly ? new Color(0.30f, 0.90f, 0.68f) : new Color(1.0f, 0.56f, 0.24f));
-                        string oddsTag = ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (ct.Friendly ? "ALLY" : "FOE");
+                            : (ct.Friendly
+                                ? new Color(0.30f, 0.90f, 0.68f)
+                                : (isUnknown ? new Color(0.98f, 0.78f, 0.30f) : new Color(1.0f, 0.56f, 0.24f)));
+                        string oddsTag = ct.HitOddsPct > 0 ? $"{ct.HitOddsPct}%" : (ct.Friendly ? "ALLY" : (isUnknown ? "UNID" : "FOE"));
                         string aspectTag = !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
                             ? $" [{ct.Aspect.ToUpperInvariant()}]"
                             : string.Empty;

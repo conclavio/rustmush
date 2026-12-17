@@ -1176,6 +1176,24 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("arena match mode").textContent).toBe("Mode: Hold");
     expect(screen.getByLabelText("locked target relative arc").textContent).toBe("Port 62°");
+
+    // Wave BS: Contact rows carry relation tone + Rear / Crit tactical micro-badges
+    const baseBsFrame = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...baseBsFrame,
+      contacts: baseBsFrame.contacts.map((c) =>
+        c["designator"] === "BA"
+          ? { ...c, relation: "hostile", aspect: "rear", condition: { table: 0, bands: "gyr", age_ms: 400 } }
+          : c,
+      ),
+    });
+    await tick();
+    const baRow = [...document.querySelectorAll(".contact")].find((el) =>
+      el.querySelector(".desig")?.textContent === "BA",
+    );
+    expect(baRow?.getAttribute("data-relation")).toBe("hostile");
+    expect(baRow?.textContent).toContain("Rear");
+    expect(baRow?.textContent).toContain("Crit");
   });
 });
 

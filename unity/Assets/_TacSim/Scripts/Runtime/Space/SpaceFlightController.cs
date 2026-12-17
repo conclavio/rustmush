@@ -305,6 +305,7 @@ namespace TacSim.Space
         public event Action OnDockingAborted;
         public event Action<string> OnDockingEndedByServer;
         public event Action<string> OnSpaceAlert;
+        public event Action<string> OnSpaceCriticalAlarm;
         public event Action<string, bool> OnOrbitalTargetClicked; // (designator, isAsteroid)
         public event Action OnSpaceTelemetryChanged;
         public event Action<string> OnStationClearedLineOfSight;
@@ -355,7 +356,10 @@ namespace TacSim.Space
         private readonly Dictionary<string, Transform> _namedOrbitalTargets = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TextMeshPro> _targetLabelTexts = new Dictionary<string, TextMeshPro>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, LineRenderer> _contactVelocityLines = new Dictionary<string, LineRenderer>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, LineRenderer> _contactBurnLines = new Dictionary<string, LineRenderer>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _contactStyleKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private int _prevInPdcTorpedoCount;
+        private bool _wasSpaceVitalsCritical;
 
         public int ActiveContactVelocityVectorCount
         {
@@ -363,6 +367,20 @@ namespace TacSim.Space
             {
                 int count = 0;
                 foreach (var kv in _contactVelocityLines)
+                {
+                    if (kv.Value != null && kv.Value.enabled)
+                        count++;
+                }
+                return count;
+            }
+        }
+
+        public int ActiveContactBurnVectorCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var kv in _contactBurnLines)
                 {
                     if (kv.Value != null && kv.Value.enabled)
                         count++;
@@ -523,6 +541,7 @@ namespace TacSim.Space
             _namedOrbitalTargets.Clear();
             _targetLabelTexts.Clear();
             _contactVelocityLines.Clear();
+            _contactBurnLines.Clear();
             _contactStyleKeys.Clear();
             _liveTorpedoMarkers.Clear();
             _torpedoLabelTexts.Clear();
@@ -1446,6 +1465,8 @@ namespace TacSim.Space
             IncomingTorpedoCount = 0;
             IncomingTorpedoesInPdcRange = 0;
             NearestIncomingTorpedoKm = -1.0;
+            _prevInPdcTorpedoCount = 0;
+            _wasSpaceVitalsCritical = false;
             OutboundTorpedoCount = 0;
             MinOutboundTorpedoTtiSeconds = -1;
             EmconPosture = "standard";
@@ -1483,6 +1504,7 @@ namespace TacSim.Space
             _namedOrbitalTargets.Clear();
             _targetLabelTexts.Clear();
             _contactVelocityLines.Clear();
+            _contactBurnLines.Clear();
             _contactStyleKeys.Clear();
             _liveTorpedoMarkers.Clear();
             _torpedoLabelTexts.Clear();
@@ -1691,7 +1713,15 @@ namespace TacSim.Space
                     Vector3? relVelUnityMps = hasVel
                         ? new Vector3((float)(dvyKms * 1000.0), (float)(dvzKms * 1000.0), (float)(dvxKms * 1000.0))
                         : (Vector3?)null;
-                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly, relVelUnityMps);
+                    double cax = c.Double("ax_mps2", 0.0);
+                    double cay = c.Double("ay_mps2", 0.0);
+                    double caz = c.Double("az_mps2", 0.0);
+                    float accelMag = (float)Math.Sqrt(cax * cax + cay * cay + caz * caz);
+                    if (float.IsNaN(accelMag) || float.IsInfinity(accelMag) || accelMag < 0.05f) accelMag = 0f;
+                    Vector3? burnAccelUnityMps2 = accelMag >= 0.5f
+                        ? new Vector3((float)cay, (float)caz, (float)cax)
+                        : (Vector3?)null;
+                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly, relVelUnityMps, burnAccelUnityMps2);
                     int closingMps = hasVel
                         ? TacSimSpaceCombatTactics.ComputeClosingSpeedMps(
                             ndx, ndy, ndz,
@@ -1699,11 +1729,6 @@ namespace TacSim.Space
                             dvyKms,
                             dvzKms)
                         : 0;
-                    double cax = c.Double("ax_mps2", 0.0);
-                    double cay = c.Double("ay_mps2", 0.0);
-                    double caz = c.Double("az_mps2", 0.0);
-                    float accelMag = (float)Math.Sqrt(cax * cax + cay * cay + caz * caz);
-                    if (float.IsNaN(accelMag) || float.IsInfinity(accelMag) || accelMag < 0.05f) accelMag = 0f;
                     bool hasBp = TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(ndx, ndy, ndz, out int ctBrg, out int ctPit);
                     bool ctLocked = c.Bool("locked", false);
                     _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict));
@@ -1788,6 +1813,10 @@ namespace TacSim.Space
             if (!string.IsNullOrEmpty(LockedContactId) && !HasPerceivedContact(LockedContactId))
                 LockedContactId = string.Empty;
 
+            if (IncomingTorpedoesInPdcRange > _prevInPdcTorpedoCount && IncomingTorpedoesInPdcRange > 0)
+                OnSpaceCriticalAlarm?.Invoke("pdc_intrusion");
+            _prevInPdcTorpedoCount = IncomingTorpedoesInPdcRange;
+
             SyncLockedAspectIndicator();
             SyncOrbitalTacticalVisuals();
             OnSpaceTelemetryChanged?.Invoke();
@@ -1816,6 +1845,7 @@ namespace TacSim.Space
                 _namedOrbitalTargets.Remove(key);
                 _targetLabelTexts.Remove(key);
                 _contactVelocityLines.Remove(key);
+                _contactBurnLines.Remove(key);
                 _contactStyleKeys.Remove(key);
             }
         }
@@ -1950,7 +1980,7 @@ namespace TacSim.Space
             _knownRockIds.Add(id);
         }
 
-        private void UpsertNavalContact(string id, string label, Vector3 pos, Quaternion rot, Color tagColor, bool isHostile, bool isFriendly, Vector3? relVelUnityMps = null)
+        private void UpsertNavalContact(string id, string label, Vector3 pos, Quaternion rot, Color tagColor, bool isHostile, bool isFriendly, Vector3? relVelUnityMps = null, Vector3? burnAccelUnityMps2 = null)
         {
             string factionKey = isHostile ? "ship_hostile" : (isFriendly ? "ship_friendly" : "ship_neutral");
             if (_namedOrbitalTargets.TryGetValue(id, out var existing) && existing != null &&
@@ -1964,6 +1994,7 @@ namespace TacSim.Space
                     existingTmp.color = tagColor;
                 }
                 UpdateContactVelocityVector(id, existing, pos, relVelUnityMps, tagColor, factionKey);
+                UpdateContactBurnVector(id, existing, pos, burnAccelUnityMps2);
                 return;
             }
             if (existing != null)
@@ -1971,6 +2002,7 @@ namespace TacSim.Space
                 if (Application.isPlaying) Destroy(existing.gameObject);
                 else DestroyImmediate(existing.gameObject);
                 _contactVelocityLines.Remove(id);
+                _contactBurnLines.Remove(id);
             }
 
             var cRoot = new GameObject($"NavalContact_{id}");
@@ -2009,6 +2041,42 @@ namespace TacSim.Space
             _targetLabelTexts[id] = tmp;
             _contactStyleKeys[id] = factionKey;
             UpdateContactVelocityVector(id, cRoot.transform, pos, relVelUnityMps, tagColor, factionKey);
+            UpdateContactBurnVector(id, cRoot.transform, pos, burnAccelUnityMps2);
+        }
+
+        private void UpdateContactBurnVector(string id, Transform contactRoot, Vector3 pos, Vector3? burnAccelUnityMps2)
+        {
+            if (contactRoot == null) return;
+            float mag = burnAccelUnityMps2.HasValue ? burnAccelUnityMps2.Value.magnitude : 0f;
+            if (mag < 0.5f || float.IsNaN(mag) || float.IsInfinity(mag))
+            {
+                if (_contactBurnLines.TryGetValue(id, out var existingLr) && existingLr != null)
+                    existingLr.enabled = false;
+                return;
+            }
+
+            if (!_contactBurnLines.TryGetValue(id, out var lr) || lr == null)
+            {
+                var burnGo = new GameObject("BurnVector");
+                burnGo.transform.SetParent(contactRoot, false);
+                lr = burnGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 2;
+                lr.startWidth = 0.85f;
+                lr.endWidth = 0.18f;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
+                    "ContactBurnVector",
+                    new Color(1.0f, 0.65f, 0.14f, 0.95f));
+                _contactBurnLines[id] = lr;
+            }
+
+            Vector3 dir = burnAccelUnityMps2.Value / mag;
+            float burnLen = Mathf.Clamp(10f + 8f * (float)Math.Log10(1.0 + mag * 0.5), 10f, 34f);
+            lr.SetPosition(0, pos);
+            lr.SetPosition(1, pos + dir * burnLen);
+            lr.enabled = true;
         }
 
         private void UpdateContactVelocityVector(string id, Transform contactRoot, Vector3 pos, Vector3? relVelUnityMps, Color tagColor, string factionKey)
@@ -2570,6 +2638,10 @@ namespace TacSim.Space
                 string pdcRaw = cockpit.Str("pdc_mode", string.Empty).Trim().ToUpperInvariant();
                 if (!string.IsNullOrEmpty(pdcRaw))
                     PdcModeLabel = pdcRaw;
+                bool vitalsCrit = HullIntegrityPct < 30 || HeatPermille >= 950;
+                if (vitalsCrit && !_wasSpaceVitalsCritical)
+                    OnSpaceCriticalAlarm?.Invoke("vitals_critical");
+                _wasSpaceVitalsCritical = vitalsCrit;
             }
             string siteId = cockpit.Str("site_id", string.Empty).Trim();
             if (!string.IsNullOrEmpty(siteId))
