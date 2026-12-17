@@ -1037,6 +1037,8 @@
           <button
             type="button"
             class="inline-btn"
+            class:active={debriefCopied}
+            aria-pressed={debriefCopied}
             aria-label="copy ground combat debrief"
             onclick={copyGroundDebrief}>{debriefCopied ? "Copied Debrief" : "Copy Debrief"}</button
           >

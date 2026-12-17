@@ -31563,6 +31563,36 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(hud.Overlays.IsArenaAutoRulesInteractableForTests, "Arena AUTO-LOCK/AUTO-FIRE/ODDS controls must disable when wrecked");
                 arena.ResetSessionState();
+
+                // Wave FM: Torpedo alert strip PDC DEF / EVADE dry-dV guards + Ground Combat Feed live filter counts
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ],
+                    ""torpedoes"": [ { ""id"": ""t_fm"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0 } ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"", ""delta_v_mps"": 0,
+                    ""fire"": { ""mounts"": [ { ""id"": ""tube_p"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 4, ""rounds_max"": 8 } ] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceTorpedoAlertVisible);
+                Assert.IsFalse(hud.Overlays.IsSpaceTorpDefInteractable, "PDC DEF on torpedo strip must disable on tube-only loadout");
+                Assert.IsFalse(hud.Overlays.IsSpaceTorpEvadeInteractable, "EVADE on torpedo strip must disable at 0 m/s dV");
+                Assert.IsFalse(hud.Overlays.ClickTorpedoEvadeForTests(), "EVADE click must block at 0 m/s dV");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 83, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""wreck"": false,
+                    ""notices"": [
+                        { ""kind"": ""hit"", ""designator"": ""B1"", ""weapon"": ""cannon"", ""section"": ""hull"" },
+                        { ""kind"": ""struck"", ""designator"": ""B1"", ""weapon"": ""cannon"", ""section"": ""turret"" }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("ALL (2)", hud.Overlays.GetArenaCombatFeedFilterLabelForTests(0));
+                Assert.AreEqual("HITS (1)", hud.Overlays.GetArenaCombatFeedFilterLabelForTests(1));
+                Assert.AreEqual("INC (1)", hud.Overlays.GetArenaCombatFeedFilterLabelForTests(2));
+                Assert.AreEqual("WARN", hud.Overlays.GetArenaCombatFeedFilterLabelForTests(3));
+                arena.ResetSessionState();
             }
             finally
             {

@@ -151,6 +151,10 @@ namespace TacSim.UI
         private Image _spaceHeatBarFill;
         private GameObject _spaceTorpedoAlertBar;
         private Text _spaceTorpedoAlertText;
+        private Button _spaceTorpDefBtn;
+        private Image _spaceTorpDefBg;
+        private Image _spaceTorpAutoBg;
+        private Button _spaceTorpEvadeBtn;
         private GameObject _spacePicketAlertBar;
         private Text _spacePicketAlertText;
         private bool _spacePicketAlertActive;
@@ -294,6 +298,8 @@ namespace TacSim.UI
         public bool IsSpaceLaserModeSlotsInteractable => _spaceLaserOffSlotBtn != null && _spaceLaserOffSlotBtn.interactable;
         public string ActiveSpaceLaserPostureSnapshot { get; private set; } = string.Empty;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
+        public bool IsSpaceTorpDefInteractable => _spaceTorpDefBtn != null && _spaceTorpDefBtn.interactable;
+        public bool IsSpaceTorpEvadeInteractable => _spaceTorpEvadeBtn != null && _spaceTorpEvadeBtn.interactable;
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
         public string SpaceCriticalAlertSnapshot => _spaceCriticalAlertText != null ? _spaceCriticalAlertText.text : string.Empty;
@@ -601,6 +607,7 @@ namespace TacSim.UI
         public bool ClickTorpedoEvadeForTests()
         {
             if (_spaceTorpedoAlertBar == null || !_spaceTorpedoAlertBar.activeSelf) return false;
+            if (_spaceTorpEvadeBtn != null && !_spaceTorpEvadeBtn.interactable) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10));
             return true;
         }
@@ -1351,6 +1358,7 @@ namespace TacSim.UI
         private Text _combatFeedEmptyLabel;
         private string _arenaCombatFeedFilter = "all";
         private readonly Image[] _combatFeedFilterBgs = new Image[4];
+        private readonly Text[] _combatFeedFilterLabels = new Text[4];
         private readonly List<Text> _combatFeedLines = new List<Text>(MaxCombatFeedLines);
         private const int MaxCombatFeedLines = 5;
 
@@ -1395,6 +1403,10 @@ namespace TacSim.UI
         public string MindStripHeaderSnapshot => _mindHeaderText != null ? _mindHeaderText.text : string.Empty;
         public bool IsCombatFeedVisible => _combatFeedPanel != null && _combatFeedPanel.activeSelf;
         public string ArenaCombatFeedFilterSnapshot => _arenaCombatFeedFilter;
+        public string GetArenaCombatFeedFilterLabelForTests(int index) =>
+            index >= 0 && index < _combatFeedFilterLabels.Length && _combatFeedFilterLabels[index] != null
+                ? (_combatFeedFilterLabels[index].text ?? string.Empty)
+                : string.Empty;
         public void SetArenaCombatFeedFilter(string filter)
         {
             string norm = (filter ?? "all").Trim().ToLowerInvariant();
@@ -1703,6 +1715,12 @@ namespace TacSim.UI
             RefreshSpaceCombatLogDisplay();
             _arenaCombatFeedFilter = "all";
             RefreshArenaCombatFeedFilterVisuals();
+            string[] resetArenaFilterLabels = { "ALL", "HITS", "INC", "WARN" };
+            for (int rfi = 0; rfi < _combatFeedFilterLabels.Length && rfi < resetArenaFilterLabels.Length; rfi++)
+            {
+                if (_combatFeedFilterLabels[rfi] != null)
+                    _combatFeedFilterLabels[rfi].text = resetArenaFilterLabels[rfi];
+            }
             _spaceTallyFired = 0;
             _spaceTallySalvos = 0;
             _spaceTallyImpacts = 0;
@@ -2515,14 +2533,18 @@ namespace TacSim.UI
             _spaceTorpedoAlertText = CreateTxt(_spaceTorpedoAlertBar.transform, "INCOMING TORPEDO ALERT", 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.80f));
             SetRect(_spaceTorpedoAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(6f, 0f), new Vector2(-2f, 0f));
             var torpDefBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "PDC DEF", new Color(0.16f, 0.44f, 0.58f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
+            _spaceTorpDefBtn = torpDefBtn;
+            _spaceTorpDefBg = torpDefBtn.GetComponent<Image>();
             SetRect(torpDefBtn.GetComponent<RectTransform>(), new Vector2(0.46f, 0f), new Vector2(0.64f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             var torpDefLbl = torpDefBtn.GetComponentInChildren<Text>();
             if (torpDefLbl != null) torpDefLbl.fontSize = 8;
             var torpAutoBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "PDC AUTO", new Color(0.20f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
+            _spaceTorpAutoBg = torpAutoBtn.GetComponent<Image>();
             SetRect(torpAutoBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(0.82f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             var torpAutoLbl = torpAutoBtn.GetComponentInChildren<Text>();
             if (torpAutoLbl != null) torpAutoLbl.fontSize = 8;
             var torpEvadeBtn = CreateBtn(_spaceTorpedoAlertBar.transform, "EVADE", new Color(0.46f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            _spaceTorpEvadeBtn = torpEvadeBtn;
             SetRect(torpEvadeBtn.GetComponent<RectTransform>(), new Vector2(0.82f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
             var torpEvadeLbl = torpEvadeBtn.GetComponentInChildren<Text>();
             if (torpEvadeLbl != null) torpEvadeLbl.fontSize = 8;
@@ -3300,6 +3322,10 @@ namespace TacSim.UI
                 : (allOff ? "OFF" : (allDef ? "DEF" : "SPLIT"));
             if (_spaceLaserOffSlotBtn != null) _spaceLaserOffSlotBtn.interactable = hasLasersOrNoMounts;
             if (_spaceLaserDefSlotBtn != null) _spaceLaserDefSlotBtn.interactable = hasLasersOrNoMounts;
+            if (_spaceTorpDefBtn != null) _spaceTorpDefBtn.interactable = hasLasersOrNoMounts;
+            if (_spaceTorpDefBg != null)
+                _spaceTorpDefBg.color = allDef ? new Color(0.14f, 0.56f, 0.44f) : new Color(0.16f, 0.44f, 0.58f);
+            if (_spaceTorpEvadeBtn != null) _spaceTorpEvadeBtn.interactable = hasBurnDv;
             if (_spaceLaserOffSlotBg != null)
                 _spaceLaserOffSlotBg.color = allOff ? new Color(0.76f, 0.28f, 0.16f) : new Color(0.52f, 0.24f, 0.18f);
             if (_spaceLaserDefSlotBg != null)
@@ -3312,6 +3338,8 @@ namespace TacSim.UI
             bool pdcAutoOn = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
             if (_spacePdcAutoSlotBg != null)
                 _spacePdcAutoSlotBg.color = pdcAutoOn ? new Color(0.14f, 0.54f, 0.44f) : new Color(0.22f, 0.34f, 0.42f);
+            if (_spaceTorpAutoBg != null)
+                _spaceTorpAutoBg.color = pdcAutoOn ? new Color(0.14f, 0.54f, 0.44f) : new Color(0.20f, 0.36f, 0.48f);
             if (_spacePdcAutoSlotLabel != null)
             {
                 string pdcBase = pdcAutoOn
@@ -5675,6 +5703,7 @@ namespace TacSim.UI
                 var fl = fb.GetComponentInChildren<Text>();
                 if (fl != null) fl.fontSize = 7;
                 _combatFeedFilterBgs[f] = fb.GetComponent<Image>();
+                _combatFeedFilterLabels[f] = fl;
             }
             RefreshArenaCombatFeedFilterVisuals();
             var cfList = CreatePanel(_combatFeedPanel.transform, "CombatFeedList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 4f), new Vector2(-8f, -20f), Color.clear);
@@ -6359,6 +6388,22 @@ namespace TacSim.UI
             }
 
             if (!_combatFeedPanel.activeSelf) _combatFeedPanel.SetActive(true);
+            int cAll = list.Count;
+            int cHits = 0, cInc = 0, cAlrt = 0;
+            for (int ci = 0; ci < list.Count; ci++)
+            {
+                var n = list[ci];
+                if (MatchesArenaCombatFeedFilter(n, "hits")) cHits++;
+                else if (MatchesArenaCombatFeedFilter(n, "incoming")) cInc++;
+                else cAlrt++;
+            }
+            string[] feedBaseLbls = { "ALL", "HITS", "INC", "WARN" };
+            int[] feedCnts = { cAll, cHits, cInc, cAlrt };
+            for (int fi = 0; fi < 4; fi++)
+            {
+                if (_combatFeedFilterLabels[fi] != null)
+                    _combatFeedFilterLabels[fi].text = feedCnts[fi] > 0 ? $"{feedBaseLbls[fi]} ({feedCnts[fi]})" : feedBaseLbls[fi];
+            }
             var matched = new List<ArenaCombatNotice>(list.Count);
             for (int i = 0; i < list.Count; i++)
             {
