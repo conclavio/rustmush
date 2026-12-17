@@ -34,6 +34,7 @@ namespace TacSim.Arena
         public int RangeBandTotal;
         public float MaxRangeM;
         public int DispersionMrad;
+        public readonly List<int> BandsCm = new List<int>(4);
     }
 
     public sealed class ArenaContactState
@@ -756,6 +757,38 @@ namespace TacSim.Arena
                 }
             }
             return false;
+        }
+
+        public bool FaceLockedTarget()
+        {
+            if (State == null || State.IsWreck || !TryGetLockedContactBearingDeg(out float bearingDeg))
+                return false;
+            int rounded = ((Mathf.RoundToInt(bearingDeg) % 360) + 360) % 360;
+            Helm.Steer(rounded * 1000, CurrentHelmClockMs());
+            var orders = Helm.TakeOrders();
+            if (orders.Count > 0)
+            {
+                for (int i = 0; i < orders.Count; i++)
+                    OnLiveCockpitVerbRequested?.Invoke(orders[i]);
+            }
+            else
+            {
+                OnLiveCockpitVerbRequested?.Invoke($"HEADING {rounded} QUIET");
+            }
+            return true;
+        }
+
+        public bool EngageLockedTargetWithSquad()
+        {
+            if (State == null || string.IsNullOrEmpty(State.LockedDesignator))
+                return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(State.LockedDesignator, out string safeDesig))
+                return false;
+            string prefix = State.Detachment != null && !string.IsNullOrEmpty(State.Detachment.AllOrderPrefill)
+                ? State.Detachment.AllOrderPrefill
+                : "ORDER ALL ";
+            OnLiveCockpitVerbRequested?.Invoke($"{prefix}ENGAGE {safeDesig}");
+            return true;
         }
 
         public bool TryGetPrimaryWeaponGunnery(out ArenaWeaponSlotState primary)
@@ -2358,14 +2391,11 @@ namespace TacSim.Arena
                     bool hasArmed = armedObj.IsObject;
                     var rbObj = w["range_band"];
                     bool hasRb = rbObj != null && rbObj.IsObject;
+                    var bandsArr = w["bands_cm"].AsArray();
                     float maxRangeM = hasRb ? rbObj.Int("max_range_cm", 0) * 0.01f : 0f;
-                    if (maxRangeM <= 0.1f)
-                    {
-                        var bandsArr = w["bands_cm"].AsArray();
-                        if (bandsArr != null && bandsArr.Count > 0)
-                            maxRangeM = bandsArr[bandsArr.Count - 1].AsInt(0) * 0.01f;
-                    }
-                    State.Weapons.Add(new ArenaWeaponSlotState
+                    if (maxRangeM <= 0.1f && bandsArr != null && bandsArr.Count > 0)
+                        maxRangeM = bandsArr[bandsArr.Count - 1].AsInt(0) * 0.01f;
+                    var slot = new ArenaWeaponSlotState
                     {
                         Id = w.Str("id", $"wpn_{i + 1}"),
                         Ready = w.Bool("ready", true),
@@ -2382,7 +2412,17 @@ namespace TacSim.Arena
                         RangeBandTotal = hasRb ? rbObj.Int("of", 0) : 0,
                         MaxRangeM = maxRangeM,
                         DispersionMrad = hasRb ? rbObj.Int("dispersion_mrad", 0) : 0
-                    });
+                    };
+                    if (bandsArr != null)
+                    {
+                        int bCap = Math.Min(bandsArr.Count, 8);
+                        for (int bi = 0; bi < bCap; bi++)
+                        {
+                            int edgeCm = bandsArr[bi].AsInt(0);
+                            if (edgeCm > 0) slot.BandsCm.Add(edgeCm);
+                        }
+                    }
+                    State.Weapons.Add(slot);
                 }
             }
 

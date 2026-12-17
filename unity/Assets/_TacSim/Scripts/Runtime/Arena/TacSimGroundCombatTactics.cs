@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+
+namespace TacSim.Arena
+{
+    public enum WeaponRangeFitKind
+    {
+        Unknown = 0,
+        NoLock = 1,
+        Close = 2,
+        Effective = 3,
+        Far = 4,
+        OutOfRange = 5
+    }
+
+    public struct WeaponFitResult
+    {
+        public WeaponRangeFitKind Fit;
+        public string ShortBadge;
+        public string LongLabel;
+        public int MaxRangeM;
+        public int AmmoPercent;
+        public bool LowAmmo;
+        public bool OutOfAmmo;
+        public bool IsColdGun;
+        public bool WouldOverheat;
+        public int ProjectedHeatPercent;
+    }
+
+    public struct ThermalTelemetryResult
+    {
+        public int Current;
+        public int Max;
+        public int Percent;
+        public bool Overheated;
+        public int ReadyVolleyHeat;
+        public int VolleyProjectedPercent;
+        public bool VolleyWouldOverheat;
+    }
+
+    public struct BestWeaponMatchupResult
+    {
+        public bool Found;
+        public string WeaponId;
+        public int HitPercent;
+        public WeaponRangeFitKind RangeFit;
+        public string RangeShortBadge;
+    }
+
+    /// <summary>
+    /// Pure ground-combat ballistic, thermal, and target-matchup calculations mirroring
+    /// `web/src/lib/tacsim/groundCombatTactics.ts`. Reads strictly from the active cockpit frame
+    /// to preserve the arena observer rule (doc 16 §1).
+    /// </summary>
+    public static class TacSimGroundCombatTactics
+    {
+        public static WeaponFitResult EvaluateWeaponFit(
+            ArenaWeaponSlotState weapon,
+            float? lockRangeM,
+            int currentHeat,
+            int maxHeat,
+            bool overheated)
+        {
+            var result = new WeaponFitResult
+            {
+                Fit = WeaponRangeFitKind.Unknown,
+                ShortBadge = "--",
+                LongLabel = "No data",
+                AmmoPercent = 100
+            };
+            if (weapon == null) return result;
+
+            var bands = weapon.BandsCm;
+            int maxBandCm = 0;
+            int validBandCount = 0;
+            if (bands != null)
+            {
+                for (int i = 0; i < bands.Count; i++)
+                {
+                    if (bands[i] > 0)
+                    {
+                        validBandCount++;
+                        if (bands[i] > maxBandCm) maxBandCm = bands[i];
+                    }
+                }
+            }
+            if (maxBandCm <= 0 && weapon.MaxRangeM > 0.5f)
+            {
+                maxBandCm = (int)Math.Round(weapon.MaxRangeM * 100.0);
+                validBandCount = 1;
+            }
+            result.MaxRangeM = maxBandCm > 0 ? (int)Math.Round(maxBandCm / 100.0) : 0;
+
+            if (!lockRangeM.HasValue || lockRangeM.Value < 0f)
+            {
+                result.Fit = WeaponRangeFitKind.NoLock;
+                result.ShortBadge = result.MaxRangeM > 0 ? $"{result.MaxRangeM}m" : "--";
+                result.LongLabel = result.MaxRangeM > 0 ? $"Max {result.MaxRangeM}m" : "No lock";
+            }
+            else if (maxBandCm > 0)
+            {
+                double rangeCm = lockRangeM.Value * 100.0;
+                if (rangeCm > maxBandCm)
+                {
+                    result.Fit = WeaponRangeFitKind.OutOfRange;
+                    result.ShortBadge = "OOR";
+                    result.LongLabel = "Out of range";
+                }
+                else if (bands == null || validBandCount <= 1)
+                {
+                    result.Fit = WeaponRangeFitKind.Effective;
+                    result.ShortBadge = "EFF";
+                    result.LongLabel = "Effective";
+                }
+                else
+                {
+                    var positive = new List<int>(validBandCount);
+                    for (int i = 0; i < bands.Count; i++)
+                    {
+                        if (bands[i] > 0) positive.Add(bands[i]);
+                    }
+                    if (positive.Count == 2)
+                    {
+                        if (rangeCm <= positive[0])
+                        {
+                            result.Fit = WeaponRangeFitKind.Close;
+                            result.ShortBadge = "CLS";
+                            result.LongLabel = "Close";
+                        }
+                        else
+                        {
+                            result.Fit = WeaponRangeFitKind.Far;
+                            result.ShortBadge = "FAR";
+                            result.LongLabel = "Far";
+                        }
+                    }
+                    else
+                    {
+                        int closeEdge = positive[0];
+                        int effectiveEdge = positive[(positive.Count - 1) / 2];
+                        if (rangeCm <= closeEdge)
+                        {
+                            result.Fit = WeaponRangeFitKind.Close;
+                            result.ShortBadge = "CLS";
+                            result.LongLabel = "Close";
+                        }
+                        else if (rangeCm <= effectiveEdge)
+                        {
+                            result.Fit = WeaponRangeFitKind.Effective;
+                            result.ShortBadge = "EFF";
+                            result.LongLabel = "Effective";
+                        }
+                        else
+                        {
+                            result.Fit = WeaponRangeFitKind.Far;
+                            result.ShortBadge = "FAR";
+                            result.LongLabel = "Far";
+                        }
+                    }
+                }
+            }
+
+            bool hasFiniteAmmo = weapon.RoundsMax > 0;
+            if (hasFiniteAmmo)
+            {
+                int pct = (int)Math.Round((weapon.Rounds * 100.0) / weapon.RoundsMax);
+                result.AmmoPercent = Math.Max(0, Math.Min(100, pct));
+                result.OutOfAmmo = weapon.Rounds <= 0;
+                result.LowAmmo = !result.OutOfAmmo && result.AmmoPercent <= 20;
+            }
+
+            result.IsColdGun = weapon.HeatPerShot <= 0;
+            if (maxHeat > 0)
+            {
+                int nextHeat = currentHeat + weapon.HeatPerShot;
+                int proj = (int)Math.Round((nextHeat * 100.0) / maxHeat);
+                result.ProjectedHeatPercent = Math.Max(0, Math.Min(150, proj));
+                result.WouldOverheat = !result.IsColdGun && (overheated || nextHeat >= maxHeat);
+            }
+
+            return result;
+        }
+
+        public static ThermalTelemetryResult EvaluateThermalTelemetry(
+            int currentHeat,
+            int maxHeat,
+            bool overheated,
+            IReadOnlyList<ArenaWeaponSlotState> weapons)
+        {
+            var res = new ThermalTelemetryResult
+            {
+                Current = Math.Max(0, currentHeat),
+                Max = Math.Max(0, maxHeat),
+                Overheated = overheated
+            };
+            if (res.Max <= 0) return res;
+
+            res.Percent = Math.Max(0, Math.Min(100, (int)Math.Round((res.Current * 100.0) / res.Max)));
+
+            int readyHeat = 0;
+            if (weapons != null)
+            {
+                for (int i = 0; i < weapons.Count; i++)
+                {
+                    var w = weapons[i];
+                    if (w == null) continue;
+                    bool hasAmmo = w.RoundsMax <= 0 || w.Rounds > 0;
+                    if (w.Ready && hasAmmo && w.HeatPerShot > 0)
+                        readyHeat += w.HeatPerShot;
+                }
+            }
+            res.ReadyVolleyHeat = readyHeat;
+            int proj = (int)Math.Round(((res.Current + readyHeat) * 100.0) / res.Max);
+            res.VolleyProjectedPercent = Math.Max(res.Percent, Math.Min(100, proj));
+            res.VolleyWouldOverheat = readyHeat > 0 && (overheated || (res.Current + readyHeat) >= res.Max);
+            return res;
+        }
+
+        public static BestWeaponMatchupResult EvaluateBestWeaponForLock(
+            IReadOnlyList<ArenaWeaponSlotState> weapons,
+            float? lockRangeM,
+            int currentHeat,
+            int maxHeat,
+            bool overheated)
+        {
+            var best = new BestWeaponMatchupResult();
+            if (weapons == null || !lockRangeM.HasValue || lockRangeM.Value < 0f)
+                return best;
+
+            for (int i = 0; i < weapons.Count; i++)
+            {
+                var w = weapons[i];
+                if (w == null) continue;
+                bool outOfAmmo = w.RoundsMax > 0 && w.Rounds <= 0;
+                if (outOfAmmo) continue;
+                var fit = EvaluateWeaponFit(w, lockRangeM, currentHeat, maxHeat, overheated);
+                if (fit.Fit == WeaponRangeFitKind.OutOfRange) continue;
+
+                if (!best.Found || w.HitPercent > best.HitPercent)
+                {
+                    best.Found = true;
+                    best.WeaponId = w.Id ?? string.Empty;
+                    best.HitPercent = w.HitPercent;
+                    best.RangeFit = fit.Fit;
+                    best.RangeShortBadge = fit.ShortBadge;
+                }
+            }
+            return best;
+        }
+    }
+}

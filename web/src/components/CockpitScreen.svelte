@@ -64,6 +64,12 @@
   import ContextActionBar, { type ContextActionSlot } from "./ContextActionBar.svelte";
   import { lookFor } from "$lib/look";
   import { detachmentLines } from "$lib/detachment";
+  import {
+    evaluateLockedTargetDossier,
+    evaluateThermalTelemetry,
+    evaluateWeaponFit,
+    summarizeCombatEvents,
+  } from "$lib/tacsim/groundCombatTactics";
 
   let { app }: { app: GameApp } = $props();
 
@@ -107,6 +113,33 @@
   /** Doc 22 cut U.4: the pilot's own unit's look — static art keyed by the
    * frame's own `unit_type`, never a lookup into another store. */
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
+  const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
+  const thermalTelemetry = $derived(
+    frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
+  );
+  const combatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 4));
+
+  function toggleWeaponArm(weapon: CockpitWeapon): void {
+    if (weapon.armed) {
+      app.helm(`MIND RULE ${weapon.armed.slot} OFF`);
+    } else {
+      if (frame?.weapons_free === false) {
+        app.helm("FIRE FREE");
+      }
+      app.helm(`FIRE ${weapon.id} WHEN odds >= ${fireRuleOdds}`);
+    }
+  }
+
+  function faceLockedTarget(): void {
+    if (!lockedDossier) return;
+    app.helm(`HEADING ${lockedDossier.bearingDeg} QUIET`);
+  }
+
+  function squadEngageLocked(): void {
+    if (!lockedDossier) return;
+    const prefix = frame?.detachment?.all_order_prefill || "ORDER ALL ";
+    app.helm(`${prefix}ENGAGE ${lockedDossier.designator}`);
+  }
 
   const combatActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "danger" } => {
     if (!frame) return { text: "No Cockpit Signal", tone: "default" };
@@ -751,6 +784,64 @@
             <p class="line">(no contacts)</p>
           {/if}
         </section>
+
+        {#if lockedDossier}
+          <div class="target-dossier" aria-label="locked target dossier">
+            <div class="dossier-head">
+              <strong class="dossier-desig">Target {lockedDossier.designator}</strong>
+              <span class="dossier-class">{lockedDossier.className}</span>
+              <span class="aspect-badge" data-tone={lockedDossier.aspectTone}
+                >{lockedDossier.aspectLabel}</span
+              >
+              {#if lockedDossier.readsDead}
+                <span class="dossier-state dead">Wreck</span>
+              {:else if lockedDossier.moving}
+                <span class="dossier-state moving">Moving</span>
+              {:else}
+                <span class="dossier-state">Static</span>
+              {/if}
+            </div>
+            <div class="dossier-metrics">
+              <span>{lockedDossier.rangeM}m ({lockedDossier.band})</span>
+              <span>Brg {String(lockedDossier.bearingDeg).padStart(3, "0")}°</span>
+              {#if lockedDossier.hitPercent !== null}
+                <span class="dossier-odds">Hit {lockedDossier.hitPercent}%</span>
+              {/if}
+              {#if lockedDossier.bestWeaponId}
+                <span class="dossier-best"
+                  >Best: {lockedDossier.bestWeaponId}
+                  {lockedDossier.bestWeaponPercent != null ? `${lockedDossier.bestWeaponPercent}%` : ""}
+                  {lockedDossier.bestWeaponRangeLabel ? `(${lockedDossier.bestWeaponRangeLabel})` : ""}</span
+                >
+              {/if}
+            </div>
+            {#if lockedDossier.fatalSections.length > 0}
+              <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
+            {/if}
+            <div class="dossier-actions">
+              <button
+                type="button"
+                class="inline-btn"
+                title={`SCAN ${lockedDossier.designator}`}
+                onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                title={`HEADING ${lockedDossier.bearingDeg} QUIET`}
+                disabled={frame.wreck}
+                onclick={faceLockedTarget}>Face Target</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                title={`ORDER ALL ENGAGE ${lockedDossier.designator}`}
+                disabled={lockedDossier.readsDead}
+                onclick={squadEngageLocked}>Squad Engage</button
+              >
+            </div>
+          </div>
+        {/if}
       </div>
     </div>
 
@@ -826,6 +917,28 @@
                 onclick={stopSpeed}>Stop</button
               >
             </div>
+            {#if thermalTelemetry}
+              <div class="thermal-meter" data-tone={thermalTelemetry.tone} aria-label="thermal telemetry">
+                <div class="thermal-track">
+                  <div
+                    class="thermal-volley"
+                    class:overheat={thermalTelemetry.volleyWouldOverheat}
+                    style="width: {thermalTelemetry.volleyProjectedPct}%"
+                  ></div>
+                  <div class="thermal-fill" style="width: {thermalTelemetry.pct}%"></div>
+                </div>
+                <div class="thermal-caption">
+                  <span>Heat {thermalTelemetry.current}/{thermalTelemetry.max} ({thermalTelemetry.pct}%)</span>
+                  {#if thermalTelemetry.overheated}
+                    <span class="thermal-alert">Overheated</span>
+                  {:else if thermalTelemetry.readyVolleyHeat > 0}
+                    <span class:thermal-alert={thermalTelemetry.volleyWouldOverheat}>
+                      +{thermalTelemetry.readyVolleyHeat} volley{thermalTelemetry.volleyWouldOverheat ? " (overheat risk)" : ""}
+                    </span>
+                  {/if}
+                </div>
+              </div>
+            {/if}
           {/if}
         {/each}
       </section>
@@ -920,6 +1033,7 @@
         {#each view.weapons as line, i (i)}
           {@const weapon = weaponForLine(line)}
           {#if weapon !== null}
+            {@const fit = evaluateWeaponFit(weapon, frame.lock_range_m, frame.heat)}
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
@@ -931,6 +1045,37 @@
                   : undefined}
                 title={`FIRE ${weapon.id}`}
                 onclick={() => app.helm(`FIRE ${weapon.id}`)}>{line}</button></p>
+            <div class="weapon-telemetry" data-weapon-id={weapon.id}>
+              {#if weapon.rounds_max > 0}
+                <span class="ammo-bar" title={`Ammo ${weapon.rounds}/${weapon.rounds_max}`}>
+                  <span
+                    class="ammo-fill"
+                    class:low={fit.lowAmmo}
+                    class:empty={fit.outOfAmmo}
+                    style="width: {fit.ammoPct}%"
+                  ></span>
+                </span>
+              {/if}
+              <span class="fit-pill" data-fit={fit.rangeFit}>{fit.rangeLabel}</span>
+              {#if fit.isColdGun}
+                <span class="heat-pill cold">Cold</span>
+              {:else if fit.wouldOverheat}
+                <span class="heat-pill overheat">+{fit.heatPerShot} heat · Overheat risk</span>
+              {:else}
+                <span class="heat-pill">+{fit.heatPerShot} heat</span>
+              {/if}
+              <button
+                type="button"
+                class="inline-btn arm-btn"
+                class:active={weapon.armed !== null}
+                aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
+                title={weapon.armed
+                  ? `MIND RULE ${weapon.armed.slot} OFF`
+                  : `FIRE ${weapon.id} WHEN odds >= ${fireRuleOdds}`}
+                onclick={() => toggleWeaponArm(weapon)}
+                >{weapon.armed ? `S${weapon.armed.slot} Disarm` : `Arm >=${fireRuleOdds}%`}</button
+              >
+            </div>
           {:else}
             <p class="line">{line}</p>
           {/if}
@@ -960,6 +1105,15 @@
 
       <section class="pane wide" aria-label="notices">
         <h4 class="pt">notices</h4>
+        {#if combatEvents.length > 0}
+          <div class="combat-events" aria-label="combat event flash">
+            {#each combatEvents as ev, idx (idx)}
+              <span class="event-pill" data-tone={ev.tone}
+                ><strong>{ev.tag}</strong> {ev.summary}</span
+              >
+            {/each}
+          </div>
+        {/if}
         {#each view.notices.slice(-12) as line, i (i)}
           <p class="line dim">{line}</p>
         {/each}
@@ -1477,5 +1631,237 @@
 
   .ship-sim-docked {
     color: #6ee7b7;
+  }
+
+  .target-dossier {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid rgba(110, 168, 254, 0.45);
+    border-left: 3px solid var(--accent, #6aa0ff);
+    border-radius: 6px;
+    background: var(--bg-panel);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+  }
+
+  .dossier-head,
+  .dossier-metrics,
+  .dossier-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .dossier-desig {
+    color: #fde047;
+  }
+
+  .dossier-class {
+    color: var(--fg-muted);
+  }
+
+  .aspect-badge,
+  .dossier-state,
+  .fit-pill,
+  .heat-pill,
+  .event-pill {
+    border-radius: 3px;
+    padding: 0.04rem 0.32rem;
+    border: 1px solid var(--border);
+    font-size: 0.69rem;
+    line-height: 1.25;
+  }
+
+  .aspect-badge[data-tone="advantage"] {
+    color: var(--success);
+    border-color: var(--success);
+  }
+
+  .aspect-badge[data-tone="caution"] {
+    color: var(--warn);
+    border-color: var(--warn);
+  }
+
+  .dossier-state.dead {
+    color: var(--error);
+    border-color: var(--error);
+  }
+
+  .dossier-state.moving {
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.5);
+  }
+
+  .dossier-odds {
+    color: #6ee7b7;
+    font-weight: 600;
+  }
+
+  .dossier-best {
+    color: #93c5fd;
+  }
+
+  .dossier-fatal {
+    color: #fca5a5;
+    font-size: 0.72rem;
+  }
+
+  .thermal-meter {
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    margin: 0.18rem 0 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+  }
+
+  .thermal-track {
+    position: relative;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.18);
+    overflow: hidden;
+  }
+
+  .thermal-volley,
+  .thermal-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 999px;
+  }
+
+  .thermal-volley {
+    background: rgba(251, 191, 36, 0.42);
+  }
+
+  .thermal-volley.overheat {
+    background: rgba(248, 113, 113, 0.58);
+  }
+
+  .thermal-fill {
+    background: #38bdf8;
+  }
+
+  .thermal-meter[data-tone="warm"] .thermal-fill {
+    background: #fbbf24;
+  }
+
+  .thermal-meter[data-tone="critical"] .thermal-fill,
+  .thermal-meter[data-tone="overheat"] .thermal-fill {
+    background: #f87171;
+  }
+
+  .thermal-caption {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.4rem;
+    color: var(--fg-muted);
+  }
+
+  .thermal-alert {
+    color: var(--error);
+    font-weight: 600;
+  }
+
+  .weapon-telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.28rem;
+    margin: 0.04rem 0 0.22rem 0.4rem;
+    font-family: var(--font-mono);
+  }
+
+  .ammo-bar {
+    display: inline-block;
+    width: 2.8rem;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.2);
+    overflow: hidden;
+  }
+
+  .ammo-fill {
+    display: block;
+    height: 100%;
+    background: var(--success);
+  }
+
+  .ammo-fill.low {
+    background: var(--warn);
+  }
+
+  .ammo-fill.empty {
+    background: var(--error);
+  }
+
+  .fit-pill[data-fit="close"] {
+    color: var(--success);
+    border-color: var(--success);
+  }
+
+  .fit-pill[data-fit="effective"] {
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.5);
+  }
+
+  .fit-pill[data-fit="far"] {
+    color: var(--warn);
+    border-color: var(--warn);
+  }
+
+  .fit-pill[data-fit="out_of_range"] {
+    color: var(--error);
+    border-color: var(--error);
+  }
+
+  .heat-pill {
+    color: var(--fg-muted);
+  }
+
+  .heat-pill.cold {
+    color: #7dd3fc;
+  }
+
+  .heat-pill.overheat {
+    color: var(--error);
+    border-color: var(--error);
+  }
+
+  .arm-btn {
+    margin-left: auto;
+    font-size: 0.68rem;
+  }
+
+  .combat-events {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-bottom: 0.25rem;
+    font-family: var(--font-mono);
+  }
+
+  .event-pill[data-tone="kill"],
+  .event-pill[data-tone="crit"] {
+    color: #fde047;
+    border-color: rgba(253, 224, 71, 0.55);
+  }
+
+  .event-pill[data-tone="hit"] {
+    color: var(--success);
+    border-color: var(--success);
+  }
+
+  .event-pill[data-tone="incoming"] {
+    color: var(--error);
+    border-color: var(--error);
+  }
+
+  .event-pill[data-tone="warn"] {
+    color: var(--warn);
+    border-color: var(--warn);
   }
 </style>
