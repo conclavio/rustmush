@@ -2816,5 +2816,43 @@ describe("interactive cockpit controls", () => {
     await fireEvent.keyDown(window, { key: "Tab" });
     expect(app.focusComposer).not.toHaveBeenCalled();
   });
+
+  it("Wave FR: guards arena map clicks, double-clicks, and legend buttons when wrecked or immobile", async () => {
+    const { app, cockpit } = await seated();
+    const canvas = document.querySelector("canvas")!;
+
+    // Immobile but alive: double-click drive is suppressed and DRIVE legend buttons disable, while LOCK remains active
+    const immRaw = json("cockpit_frame.json");
+    immRaw["wreck"] = false;
+    immRaw["immobile"] = true;
+    cockpit.applyFrame(immRaw);
+    await tick();
+
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.dblClick(canvas, { clientX: 60 * 5 + 2, clientY: (64 - 1 - 40) * 5 + 2 });
+    expect(app.helm).not.toHaveBeenCalled();
+    const driveLegendBtn = [...document.querySelectorAll("button.legend-btn")].find((b) =>
+      b.getAttribute("title")?.startsWith("DRIVE "),
+    ) as HTMLButtonElement | undefined;
+    const lockLegendBtn = [...document.querySelectorAll("button.legend-btn")].find((b) =>
+      b.getAttribute("title")?.startsWith("LOCK "),
+    ) as HTMLButtonElement | undefined;
+    expect(driveLegendBtn?.disabled).toBe(true);
+    expect(lockLegendBtn?.disabled).toBe(false);
+
+    // Wrecked: map click-to-lock, double-click drive, and all legend buttons are disabled
+    const wrkRaw = json("cockpit_frame.json");
+    wrkRaw["wreck"] = true;
+    cockpit.applyFrame(wrkRaw);
+    await tick();
+
+    vi.mocked(app.helm).mockClear();
+    await fireEvent.click(canvas, { clientX: 182, clientY: 247 });
+    await fireEvent.dblClick(canvas, { clientX: 60 * 5 + 2, clientY: (64 - 1 - 40) * 5 + 2 });
+    expect(app.helm).not.toHaveBeenCalled();
+    const allLegendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
+    expect(allLegendBtns.length).toBeGreaterThan(0);
+    expect(allLegendBtns.every((b) => b.disabled)).toBe(true);
+  });
 });
 

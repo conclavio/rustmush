@@ -488,14 +488,18 @@ namespace TacSim.UI
                     return false;
                 }
 
+                if (_arena?.State?.IsWreck == true)
+                    return false;
+
                 string bestDesig = null;
                 float bestSq = 0.075f * 0.075f;
                 for (int i = 0; i < _arenaContactHits.Count; i++)
                 {
+                    if (!_arenaContactHits[i].canLock) continue;
                     float dx = _arenaContactHits[i].uv.x - uv.x;
                     float dy = _arenaContactHits[i].uv.y - uv.y;
                     float sq = dx * dx + dy * dy;
-                    if (sq < bestSq && (_arenaContactHits[i].canLock || bestDesig == null))
+                    if (sq < bestSq)
                     {
                         bestSq = sq;
                         bestDesig = _arenaContactHits[i].designator;
@@ -506,6 +510,9 @@ namespace TacSim.UI
                     OnArenaMinimapContactClicked?.Invoke(bestDesig);
                     return true;
                 }
+
+                if (_arena?.State?.Immobile == true)
+                    return false;
 
                 var grid = _arena.TerrainGrid;
                 int span = Math.Max(1, grid.SpanCells);
@@ -1188,6 +1195,8 @@ namespace TacSim.UI
             string lockedHeaderLabel = _space != null && _space.ActiveLock != null
                 ? (!string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.Label : _space.ActiveLock.ShipId)
                 : string.Empty;
+            bool lockedInPdc = _space != null && _space.ActiveLock != null && _space.PdcRangeKm > 0.05 &&
+                _space.ActiveLock.RangeM > 0.0 && _space.ActiveLock.RangeM <= _space.PdcRangeKm * 1000.0;
             var headerBlips = _space?.RadarBlips;
             if (headerBlips != null)
             {
@@ -1195,8 +1204,17 @@ namespace TacSim.UI
                 {
                     var hb = headerBlips[hi];
                     if (hb.IsTorpedo || hb.IsRock) continue;
-                    if (string.IsNullOrEmpty(lockedHeaderLabel) && hb.IsLocked)
-                        lockedHeaderLabel = !string.IsNullOrEmpty(hb.Label) ? hb.Label : hb.Id;
+                    if (hb.IsLocked)
+                    {
+                        if (string.IsNullOrEmpty(lockedHeaderLabel))
+                            lockedHeaderLabel = !string.IsNullOrEmpty(hb.Label) ? hb.Label : hb.Id;
+                        if (!lockedInPdc && _space != null && _space.PdcRangeKm > 0.05)
+                        {
+                            double distKm = Math.Sqrt(hb.OffsetXKm * hb.OffsetXKm + hb.OffsetYKm * hb.OffsetYKm + hb.OffsetZKm * hb.OffsetZKm);
+                            if (distKm > 0.001 && distKm <= _space.PdcRangeKm)
+                                lockedInPdc = true;
+                        }
+                    }
                     if (hb.IsDerelict)
                         derelictHeaderCount++;
                     else if (hb.IsHostile)
@@ -1214,7 +1232,7 @@ namespace TacSim.UI
                     ? $" · {derelictHeaderCount} {(derelictHeaderCount == 1 ? "HULK" : "HULKS")}"
                     : string.Empty;
                 string lockPart = !string.IsNullOrEmpty(lockedHeaderLabel)
-                    ? $" · LOCK {lockedHeaderLabel.Trim().ToUpperInvariant()}"
+                    ? $" · LOCK {lockedHeaderLabel.Trim().ToUpperInvariant()}{(lockedInPdc ? " [IN PDC]" : string.Empty)}"
                     : string.Empty;
                 string outTorpPart = _space != null && _space.OutboundTorpedoCount > 0
                     ? $" · {_space.OutboundTorpedoCount} OUT{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
@@ -1553,7 +1571,12 @@ namespace TacSim.UI
                         : " · CLEAR";
                     string unidTag = unidCount > 0 ? $" · {unidCount} UNID" : string.Empty;
                     string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" · LOCK {st.LockedDesignator}" : string.Empty;
-                    _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}";
+                    string statusTag = st.IsWreck
+                        ? " [WRECK]"
+                        : $"{(st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100 ? $" · JAM {st.ReceiverReachPercent}%" : string.Empty)}{(st.Overheated ? " [HOT]" : string.Empty)}";
+                    if (st.IsWreck || st.Overheated)
+                        _headerText.color = RecoverHeaderColor;
+                    _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}{unidTag}{lockTag}{statusTag}";
                 }
                 else
                     _headerText.text = "ARENA RADAR";
@@ -1804,7 +1827,7 @@ namespace TacSim.UI
                     if (string.Equals(ct.Designator, st.LockedDesignator, StringComparison.OrdinalIgnoreCase))
                         DrawCircleOutline(p, 6.5f, new Color32(255, 224, 96, 255));
                     if (!string.IsNullOrEmpty(ct.Designator))
-                        _arenaContactHits.Add((uv, ct.Designator, !ct.Friendly && !ct.IsWreck));
+                        _arenaContactHits.Add((uv, ct.Designator, !st.IsWreck && !ct.Friendly && !ct.IsWreck));
                 }
 
                 DrawHeadingArrowUv(ownUv, shownHeading, new Color32(110, 255, 180, 255));

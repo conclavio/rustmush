@@ -31744,6 +31744,63 @@ namespace TacSim.Tests
                 Assert.AreEqual(string.Empty, fqCoord.Hud.UnitFrames.TargetAction1Label, "Wrecked player must not show FIRE pill on Target UnitFrame");
                 Assert.AreEqual(string.Empty, fqCoord.Hud.UnitFrames.TargetAction2Label, "Wrecked player must not show SCAN pill on Target UnitFrame");
                 Assert.AreEqual(string.Empty, fqCoord.Hud.UnitFrames.TargetAction3Label, "Wrecked player must not show VOLLEY pill on Target UnitFrame");
+
+                // Wave FR: Space Orbital Radar [IN PDC] lock header + Ground Arena Minimap JAM/WRECK headers & click wreck/immobile guards
+                fqCoord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                StringAssert.Contains("LOCK CORSAIR [IN PDC]", fqCoord.Hud.Minimap.HeaderText);
+
+                string frClickedContact = null;
+                int frCellClicks = 0;
+                fqCoord.Hud.Minimap.OnArenaMinimapContactClicked += d => frClickedContact = d;
+                fqCoord.Hud.Minimap.OnArenaMinimapCellClicked += (_, __) => frCellClicks++;
+                var frGrid = new DecodedTerrainGrid
+                {
+                    Id = "fr_map",
+                    DisplayName = "FR Map",
+                    Biome = "temperate",
+                    Width = 64,
+                    Height = 64,
+                    SpanCells = 1,
+                    CellSizeM = 10f,
+                    OriginCellX = 0,
+                    OriginCellY = 0,
+                    Classes = new TerrainCellClass[64 * 64],
+                    ElevMeters = new float[64 * 64]
+                };
+                fqCoord.ArenaStage.BuildArenaTerrain(TacSimAssetCatalog.LoadOrDefault(), frGrid);
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 87, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": true, ""lock_designator"": ""B1"",
+                    ""receiver"": { ""budget"": 35, ""budget_max"": 100, ""reach_percent"": 35 },
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 },
+                        { ""designator"": ""W1"", ""cell"": [16, 16], ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 150, ""bearing_deg"": 225 }
+                    ]
+                }"));
+                fqCoord.Hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                StringAssert.Contains("JAM 35%", fqCoord.Hud.Minimap.HeaderText);
+                // Immobile player cannot click open terrain to drive, nor lock a wreck, but CAN lock live hostile B1
+                Assert.IsFalse(fqCoord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(16.5f / 64f, 16.5f / 64f)), "Clicking wreck while immobile must not lock or drive");
+                Assert.IsNull(frClickedContact);
+                Assert.AreEqual(0, frCellClicks);
+                Assert.IsTrue(fqCoord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(48.5f / 64f, 48.5f / 64f)), "Immobile player must still be able to lock live hostile");
+                Assert.AreEqual("B1", frClickedContact);
+
+                fqCoord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 87, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""immobile"": false, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [48, 48], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                fqCoord.Hud.Minimap.SyncMinimap(TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                StringAssert.Contains("[WRECK]", fqCoord.Hud.Minimap.HeaderText);
+                frClickedContact = null;
+                frCellClicks = 0;
+                Assert.IsFalse(fqCoord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(48.5f / 64f, 48.5f / 64f)), "Wrecked player must not lock on minimap");
+                Assert.IsFalse(fqCoord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.25f, 0.75f)), "Wrecked player must not drive on minimap");
+                Assert.IsNull(frClickedContact);
+                Assert.AreEqual(0, frCellClicks);
             }
             finally
             {
