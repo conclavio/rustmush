@@ -1944,6 +1944,9 @@
               <button
                 type="button"
                 class="inline-btn stop-btn"
+                class:active={!frame.wreck && Math.abs(frame.speed_kph) < 1}
+                aria-pressed={!frame.wreck && Math.abs(frame.speed_kph) < 1}
+                disabled={frame.wreck || frame.immobile}
                 title="SPEED 0 QUIET"
                 onclick={stopSpeed}>Stop</button
               >

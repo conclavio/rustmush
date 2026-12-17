@@ -10335,6 +10335,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const beamBtn = screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement;
     expect(beamBtn.disabled).toBe(true);
     expect(beamBtn.getAttribute("data-blocked")).toBe("true");
+
+    // Wave EZ: Locked target inside PDC ring surfaces In PDC pill beside strike band diagram
+    expect(screen.getByLabelText("locked target in pdc range").textContent).toBe("In PDC");
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 28_000, facet: "rear" },
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" }],
+      },
+    });
+    await tick();
+    expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
     deck.unmount();
   });
 
