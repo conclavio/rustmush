@@ -321,6 +321,11 @@ describe("ReplayScreen mounted", () => {
       expect(screen.getByRole("button", { name: "Filter all units" }).textContent).toMatch(/^all \(\d+\)$/);
       expect(screen.getByRole("button", { name: "Filter red units" }).textContent).toMatch(/^red \(\d+\)$/);
       expect(screen.getByRole("button", { name: "Filter blue units" }).textContent).toMatch(/^blue \(\d+\)$/);
+
+      // Wave CZ: 1-click End button pauses playback and jumps directly to final frame (100%)
+      await fireEvent.click(screen.getByRole("button", { name: "jump to end of replay" }));
+      await tick();
+      expect(screen.getByLabelText("replay playback progress").textContent).toBe("100% · -0:00");
     } finally {
       vi.useRealTimers();
     }

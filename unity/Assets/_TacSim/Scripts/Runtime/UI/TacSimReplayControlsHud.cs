@@ -92,6 +92,7 @@ namespace TacSim.UI
         private Button _prevEventBtn;
         private Button _nextEventBtn;
         private Button _restartBtn;
+        private Button _jumpEndBtn;
         private Button _back10Btn;
         private Button _fwd10Btn;
         private Button _speedBtn;
@@ -146,6 +147,7 @@ namespace TacSim.UI
         public bool ClickCopyAarForTests() => CopyAfterActionReport();
         public string TopGunButtonSnapshot => _topGunLabel != null ? _topGunLabel.text : string.Empty;
         public bool ClickFocusTopGunForTests() => FocusTopGunUnit();
+        public bool ClickJumpToEndForTests() => JumpToReplayEnd();
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -438,6 +440,7 @@ namespace TacSim.UI
                 _arena?.StepReplayKeyframe(+1);
                 RefreshView();
             });
+            _jumpEndBtn = CreateBtn(ctrlRow.transform, "END", new Color(0.16f, 0.30f, 0.42f), () => JumpToReplayEnd());
             _speedBtn = CreateBtn(ctrlRow.transform, "1x", new Color(0.32f, 0.28f, 0.16f), CyclePlaybackSpeed);
             _speedBtnLabel = _speedBtn.GetComponentInChildren<Text>();
 
@@ -641,6 +644,7 @@ namespace TacSim.UI
             }
 
             if (_restartBtn != null) _restartBtn.interactable = !isLive && doc != null;
+            if (_jumpEndBtn != null) _jumpEndBtn.interactable = !isLive && doc != null;
             if (_prevKfBtn != null) _prevKfBtn.interactable = !isLive && doc != null;
             if (_nextKfBtn != null) _nextKfBtn.interactable = !isLive && doc != null;
             if (_prevEventBtn != null) _prevEventBtn.interactable = !isLive && doc != null && (doc.Destroyed.Count > 0 || doc.Shots.Count > 0);
@@ -688,6 +692,15 @@ namespace TacSim.UI
             if (_lastTopGunIdx < 0 || _lastTopGunIdx >= doc.Roster.Count) return false;
             _arena.SelectReplayFocusUnit(_lastTopGunIdx);
             OnFocusUnitChanged?.Invoke();
+            RefreshView();
+            return true;
+        }
+
+        private bool JumpToReplayEnd()
+        {
+            if (_arena == null || !_arena.IsReplayModeActive || _arena.ActiveReplayDoc == null) return false;
+            _arena.ReplayPlaying = false;
+            _arena.SeekReplayMs(_arena.ActiveReplayDoc.EndMs);
             RefreshView();
             return true;
         }

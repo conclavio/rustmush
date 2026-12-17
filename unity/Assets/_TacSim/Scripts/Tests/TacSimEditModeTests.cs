@@ -10308,6 +10308,12 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.ReplayHud.VisibleClickableEventRowCount, "At 2500ms only the first shot is in the visible feed");
                 // Wave CR: Replay clock readout includes live completion percentage
                 StringAssert.Contains("%)", hud.ReplayHud.ClockText, "Replay clock readout must include completion percentage");
+                // Wave CZ: 1-click END jump pauses playback and seeks straight to match end (100%)
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(hud.ReplayHud.ClickJumpToEndForTests());
+                Assert.IsFalse(arena.ReplayPlaying);
+                Assert.AreEqual(12000f, arena.ReplayCursorMs, 1f);
+                StringAssert.Contains("(100%)", hud.ReplayHud.ClockText);
             }
             finally
             {
@@ -29567,6 +29573,20 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("OBJ B ", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
                 StringAssert.Contains("O'CLOCK)", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                // Wave CZ: Space 1-click MATCH TGT velocity matching (+helm/match <id>)
+                string czMatchCmd = null;
+                System.Action<string> czSpaceHandler = c => czMatchCmd = c;
+                hud.Overlays.OnCommandRequested += czSpaceHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceMatchLockForTests());
+                    Assert.AreEqual("+helm/match raider_cx", czMatchCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= czSpaceHandler;
+                }
             }
             finally
             {

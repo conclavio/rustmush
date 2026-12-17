@@ -586,6 +586,16 @@
           <button
             type="button"
             class="ctrl-btn"
+            aria-label="jump to end of replay"
+            title="Jump to end"
+            onclick={() => {
+              app.replay.playing = false;
+              app.replay.seek(doc.end_ms);
+            }}>End</button
+          >
+          <button
+            type="button"
+            class="ctrl-btn"
             aria-label="previous combat highlight"
             title="Jump to previous hit or wreck ([)"
             disabled={prevHighlightMs === null}
