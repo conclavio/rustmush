@@ -29520,6 +29520,37 @@ namespace TacSim.Tests
                     ]
                 }"));
                 Assert.IsFalse(space.IsBallisticLeadPipVisible, "3D ballistic lead pip must hide when no ballistic flight_ms mount is present");
+
+                // Wave CX: Space live burn endurance (BURN G + dV seconds) & Ground Drive Strip weakest damaged facet warning
+                StringAssert.Contains("BURN 1.6G (31s dV)", TacSim.Space.TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(15.5f, 480));
+                StringAssert.Contains("BURN 1.6G (10s dV!)", TacSim.Space.TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(15.5f, 150));
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 14.7, ""ay_mps2"": 4.9, ""az_mps2"": 0 },
+                        { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""callsign"": ""Phoenix"", ""hull_pct"": 90, ""heat_permille"": 300, ""delta_v_mps"": 480, ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""lock_id"": ""raider_cx"", ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("BURN 1.6G (31s dV)", hud.Overlays.SpaceVitalsSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""speed_kph"": 25, ""max_speed_kph"": 50,
+                    ""sections"": [
+                        { ""id"": ""hull"", ""condition"": ""damaged"", ""internals"": 80, ""internals_max"": 100,
+                          ""facets"": [
+                              { ""id"": ""front"", ""armor"": 90, ""armor_max"": 100 },
+                              { ""id"": ""rear"", ""armor"": 18, ""armor_max"": 100 }
+                          ] }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                StringAssert.Contains("WEAK REAR 18%", hud.TacticalBrackets.ArenaArmorSummarySnapshot);
             }
             finally
             {

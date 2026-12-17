@@ -851,7 +851,11 @@ namespace TacSim.UI
                 float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
                 string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
                 string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)" : " | TAB: LOCK";
-                _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph {gearTag}{lockTag}";
+                var ownAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(st.Sections);
+                string weakTag = ownAdv.Valid && ownAdv.WeakestPct <= 50 && !string.IsNullOrEmpty(ownAdv.WeakestFacet)
+                    ? $" | WEAK {ownAdv.WeakestFacet.ToUpperInvariant()} {ownAdv.WeakestPct}%"
+                    : string.Empty;
+                _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph {gearTag}{lockTag}{weakTag}";
             }
 
             if (_arenaGunneryStrip != null)

@@ -1362,6 +1362,21 @@ namespace TacSim.Space
             leadPitchDeg = Math.Max(-90, Math.Min(90, (int)Math.Round(Math.Atan2(leadZKm, horiz) * (180.0 / Math.PI))));
             return true;
         }
+
+        public static string FormatOwnBurnEnduranceRich(float accelMps2, int deltaVMps)
+        {
+            if (float.IsNaN(accelMps2) || float.IsInfinity(accelMps2) || accelMps2 < 0.5f)
+                return string.Empty;
+            float gLoad = accelMps2 / 9.80665f;
+            if (deltaVMps > 0)
+            {
+                int burnSec = Math.Max(1, (int)Math.Round(deltaVMps / accelMps2));
+                string col = burnSec <= 15 ? "#FF7744" : "#FFBB55";
+                string bang = burnSec <= 15 ? "!" : string.Empty;
+                return $"<color={col}><b>BURN {gLoad:0.0}G ({burnSec}s dV{bang})</b></color>";
+            }
+            return $"<color=#FFBB55><b>BURN {gLoad:0.0}G</b></color>";
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

@@ -2387,14 +2387,16 @@ export function formatClockPosition(bearingDeg: number, headingDeg: number): str
 export interface GroundVisorOwnVitals {
   hullPct: number | null;
   hullTone: "ok" | "warn" | "danger";
+  weakFacetLabel: string | null;
   heatLabel: string | null;
   heatTone: "ok" | "warn" | "danger";
   throttleLabel: string;
 }
 
 /**
- * Evaluates compact own-hull vitals (integrity %, thermal load, throttle gear) for the
- * Web first-person Gunner Visor corner strip so pilots stay heads-up during target tracking.
+ * Evaluates compact own-hull vitals (integrity %, weakest damaged armor facing, thermal load,
+ * throttle gear) for the Web first-person Gunner Visor corner strip so pilots stay heads-up
+ * during target tracking.
  */
 export function evaluateGroundVisorOwnVitals(
   frame: CockpitFrame | null,
@@ -2407,6 +2409,11 @@ export function evaluateGroundVisorOwnVitals(
       : hullPct !== null && hullPct <= 65
         ? "warn"
         : "ok";
+  const armorAdv = evaluateOwnArmorAdvisory(frame.sections);
+  const weakFacetLabel =
+    armorAdv && armorAdv.weakestPct <= 50 && armorAdv.weakestFacet
+      ? `Weak ${armorAdv.weakestFacet} ${armorAdv.weakestPct}%`
+      : null;
   let heatLabel: string | null = null;
   let heatTone: GroundVisorOwnVitals["heatTone"] = "ok";
   if (frame.heat && frame.heat.max > 0) {
@@ -2423,6 +2430,7 @@ export function evaluateGroundVisorOwnVitals(
   return {
     hullPct,
     hullTone,
+    weakFacetLabel,
     heatLabel,
     heatTone,
     throttleLabel: throttle.label,

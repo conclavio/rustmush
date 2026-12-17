@@ -23,6 +23,7 @@ import {
   evaluateDockingTelemetry,
   evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
+  evaluateSpaceBurnEndurance,
   evaluateSpaceCenterReticle,
   evaluateSpaceCombatAlerts,
   evaluateSpaceEmconAdvisory,
@@ -1241,5 +1242,29 @@ describe("space-fire combat tactics", () => {
     expect(cuLeadPlot!.leadPip!.bearingDeg).toBe(6);
     expect(cuLeadPlot!.leadPip!.command).toBe("+helm/heading 6,0");
     expect(cuLeadPlot!.leadPip!.x).toBeGreaterThan(cuLeadPlot!.lockedBlip!.x);
+
+    // Wave CX: Own-ship live burn endurance (`Burn 1.6G · 31s dV` & low-dV warning <= 15s)
+    expect(
+      evaluateSpaceBurnEndurance(
+        {
+          contacts: [{ id: "self", you: true, ax_mps2: 14.7, ay_mps2: 4.9, az_mps2: 0 }],
+        },
+        480,
+      ),
+    ).toEqual({
+      gLoad: 1.6,
+      burnSec: 31,
+      low: false,
+      label: "Burn 1.6G · 31s dV",
+    });
+    expect(
+      evaluateSpaceBurnEndurance(
+        {
+          contacts: [{ id: "self", you: true, ax_mps2: 14.7, ay_mps2: 4.9, az_mps2: 0 }],
+        },
+        150,
+      )?.low,
+    ).toBe(true);
+    expect(evaluateSpaceBurnEndurance({ contacts: [{ id: "self", you: true, ax_mps2: 0, ay_mps2: 0, az_mps2: 0 }] }, 480)).toBeNull();
   });
 });

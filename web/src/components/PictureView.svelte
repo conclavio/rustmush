@@ -1727,6 +1727,13 @@
           {#if visorVitals.hullPct !== null}
             <span class="vv-item" data-tone={visorVitals.hullTone}>Hull {visorVitals.hullPct}%</span>
           {/if}
+          {#if visorVitals.weakFacetLabel}
+            <span
+              class="vv-item vv-weak"
+              data-tone={visorVitals.hullTone === "ok" ? "warn" : visorVitals.hullTone}
+              aria-label="visor weakest armor facet">{visorVitals.weakFacetLabel}</span
+            >
+          {/if}
           {#if visorVitals.heatLabel}
             <span class="vv-item" data-tone={visorVitals.heatTone}>{visorVitals.heatLabel}</span>
           {/if}

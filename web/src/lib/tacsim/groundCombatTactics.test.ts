@@ -1202,9 +1202,28 @@ describe("groundCombatTactics", () => {
     expect(cvHot).toEqual({
       hullPct: 20,
       hullTone: "danger",
+      weakFacetLabel: "Weak front 20%",
       heatLabel: "Heat 90/100",
       heatTone: "danger",
       throttleLabel: "Flank 90%",
     });
+    // Wave CX: Healthy armor (> 50%) omits weakest facet warning
+    const cxHealthy = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        sections: [
+          {
+            id: "hull",
+            condition: "good",
+            internals: 90,
+            internals_max: 100,
+            facets: [
+              { id: "front", armor: 90, armor_max: 100 },
+              { id: "rear", armor: 80, armor_max: 100 },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(cxHealthy?.weakFacetLabel).toBeNull();
   });
 });
