@@ -31,6 +31,7 @@
   // committed fixtures, so what the test reads is what the player sees.
   import { untrack } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { tacsimAudio } from "$lib/tacsim/audio";
   import {
     COCKPIT_VIEW_CELLS,
     COCKPIT_ZOOM_CELLS,
@@ -121,6 +122,23 @@
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
   const combatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 4));
+  let lastGroundAudioNoticeSig = "";
+
+  $effect(() => {
+    if (!frame || frame.notices.length === 0) {
+      lastGroundAudioNoticeSig = "";
+      return;
+    }
+    const latest = frame.notices[frame.notices.length - 1];
+    if (!latest) return;
+    const sig = `${frame.match}:${frame.notices.length}:${latest.kind}:${latest.designator ?? ""}:${latest.section ?? ""}`;
+    if (sig === lastGroundAudioNoticeSig) return;
+    const hadPrior = lastGroundAudioNoticeSig.length > 0;
+    lastGroundAudioNoticeSig = sig;
+    if (hadPrior) {
+      tacsimAudio.playForGroundCombatNotice(latest.kind);
+    }
+  });
   const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
 
   function steerHeading(deg: number): void {

@@ -1248,12 +1248,33 @@
   }
   const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
   let lastTriggeredSpacePulseSeq = 0;
+  let lastSpaceCombatAudioSeq = 0;
+  let lastLiveTorpedoCount = 0;
 
   $effect(() => {
     const pulse = app.tacsim.lastSpaceCombatPulse;
     if (!pulse || pulse.seq === lastTriggeredSpacePulseSeq) return;
     lastTriggeredSpacePulseSeq = pulse.seq;
     stage?.triggerOrbitalWeaponPulse(pulse.kind);
+  });
+
+  $effect(() => {
+    const torps = orbitalHolotankSummary.liveTorpedoCount;
+    if (torps > lastLiveTorpedoCount && torps > 0) {
+      tacsimAudio.playRedAlertKlaxon();
+    }
+    lastLiveTorpedoCount = torps;
+  });
+
+  $effect(() => {
+    const evts = app.tacsim.spaceCombatEvents;
+    const latest = evts[evts.length - 1];
+    if (!latest || latest.seq <= lastSpaceCombatAudioSeq) return;
+    const hadPrior = lastSpaceCombatAudioSeq > 0;
+    lastSpaceCombatAudioSeq = latest.seq;
+    if (hadPrior) {
+      tacsimAudio.playForSpaceCombatEvent(latest.kind);
+    }
   });
 
   function submitSpaceHail(): void {

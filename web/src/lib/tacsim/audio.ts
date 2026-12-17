@@ -17,7 +17,12 @@ export type ProceduralSfxKind =
   | "railgun_crack"
   | "torpedo_launch"
   | "footstep_deck"
-  | "footstep_metal";
+  | "footstep_metal"
+  | "red_alert_klaxon"
+  | "target_lock_tone"
+  | "kill_confirm_chord"
+  | "hit_confirm_tick"
+  | "armor_impact_thud";
 
 export function sanitizeSampleRate(sampleRate: number, fallback = 22_050): number {
   const safe = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : fallback;
@@ -236,6 +241,128 @@ export function computeProceduralWaveformSamples(
       }
       return out;
     }
+
+    case "red_alert_klaxon": {
+      const n = Math.max(1, Math.floor(sr * 0.62));
+      const out = new Float32Array(n);
+      let phase = 0;
+      const split = Math.floor(n / 2);
+      const ramp = Math.max(1, Math.floor(sr * 0.008));
+      for (let i = 0; i < n; i++) {
+        const second = i >= split;
+        const local = second ? i - split : i;
+        const len = second ? n - split : split;
+        const u = local / Math.max(1, len);
+        const freq = 540 + (820 - 540) * u;
+        phase += (freq / sr) * Math.PI * 2;
+        let env = 1;
+        if (local < ramp) env *= local / ramp;
+        if (local >= len - ramp) env *= Math.max(0, len - 1 - local) / ramp;
+        const tone = Math.sin(phase) * 0.42 + Math.sin(phase * 2) * 0.14;
+        out[i] = Math.max(-1, Math.min(1, tone * env));
+      }
+      return out;
+    }
+
+    case "target_lock_tone": {
+      const n = Math.max(1, Math.floor(sr * 0.18));
+      const out = new Float32Array(n);
+      let phase = 0;
+      const split = Math.floor(sr * 0.075);
+      const ramp = Math.max(1, Math.floor(sr * 0.003));
+      for (let i = 0; i < n; i++) {
+        const second = i >= split;
+        const local = second ? i - split : i;
+        const len = second ? n - split : split;
+        const localT = local / sr;
+        const freq = second ? 1318.51 : 880.0;
+        phase += (freq / sr) * Math.PI * 2;
+        let env = Math.exp(-localT * (second ? 18 : 26));
+        if (local < ramp) env *= local / ramp;
+        if (local >= len - ramp) env *= Math.max(0, len - 1 - local) / ramp;
+        out[i] = Math.max(-1, Math.min(1, Math.sin(phase) * env * 0.44));
+      }
+      return out;
+    }
+
+    case "kill_confirm_chord": {
+      const n = Math.max(1, Math.floor(sr * 0.34));
+      const out = new Float32Array(n);
+      let p1 = 0;
+      let p2 = 0;
+      let p3 = 0;
+      const split = Math.floor(sr * 0.08);
+      const ramp = Math.max(1, Math.floor(sr * 0.004));
+      for (let i = 0; i < n; i++) {
+        const tail = i >= split;
+        const local = tail ? i - split : i;
+        const len = tail ? n - split : split;
+        const localT = local / sr;
+        const f1 = tail ? 523.25 : 392.0;
+        const f2 = tail ? 659.25 : 523.25;
+        const f3 = tail ? 1046.5 : 783.99;
+        p1 += (f1 / sr) * Math.PI * 2;
+        p2 += (f2 / sr) * Math.PI * 2;
+        p3 += (f3 / sr) * Math.PI * 2;
+        let env = Math.exp(-localT * (tail ? 9.5 : 20));
+        if (local < ramp) env *= local / ramp;
+        if (local >= len - ramp) env *= Math.max(0, len - 1 - local) / ramp;
+        const sig = (Math.sin(p1) * 0.28 + Math.sin(p2) * 0.24 + Math.sin(p3) * 0.16) * env;
+        out[i] = Math.max(-1, Math.min(1, sig));
+      }
+      return out;
+    }
+
+    case "hit_confirm_tick": {
+      const n = Math.max(1, Math.floor(sr * 0.11));
+      const out = new Float32Array(n);
+      let p1 = 0;
+      let p2 = 0;
+      const ramp = Math.max(1, Math.floor(sr * 0.002));
+      const snapLimit = Math.floor(sr * 0.006);
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const f1 = 1568 + (1760 - 1568) * Math.min(1, t / 0.05);
+        const f2 = f1 * 2;
+        p1 += (f1 / sr) * Math.PI * 2;
+        p2 += (f2 / sr) * Math.PI * 2;
+        let env = Math.exp(-t * 34);
+        if (i < ramp) env *= i / ramp;
+        const snap =
+          i < snapLimit ? (i % 3 === 0 ? 0.16 : -0.14) * (1 - i / Math.max(1, snapLimit)) : 0;
+        const sig = (Math.sin(p1) * 0.42 + Math.sin(p2) * 0.18) * env + snap;
+        out[i] = Math.max(-1, Math.min(1, sig));
+      }
+      return out;
+    }
+
+    case "armor_impact_thud": {
+      const n = Math.max(1, Math.floor(sr * 0.22));
+      const out = new Float32Array(n);
+      let phase = 0;
+      let rng = 0x5eed_1234;
+      const ramp = Math.max(1, Math.floor(sr * 0.003));
+      let lpNoise = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const u = i / Math.max(1, n - 1);
+        const freq = 92 + (38 - 92) * u;
+        phase += (freq / sr) * Math.PI * 2;
+        rng = (Math.imul(rng, 1_664_525) + 1_013_904_223) >>> 0;
+        const white = ((rng >>> 9) / (1 << 23)) * 2 - 1;
+        lpNoise = lpNoise * 0.78 + white * 0.22;
+        let bodyEnv = Math.exp(-t * 14);
+        let crunchEnv = Math.exp(-t * 28);
+        if (i < ramp) {
+          const r = i / ramp;
+          bodyEnv *= r;
+          crunchEnv *= r;
+        }
+        const sig = Math.sin(phase) * bodyEnv * 0.62 + lpNoise * crunchEnv * 0.38;
+        out[i] = Math.max(-1, Math.min(1, sig));
+      }
+      return out;
+    }
   }
 }
 
@@ -359,6 +486,77 @@ export class TacsimWebAudio {
     return this.play("torpedo_launch", 0.34);
   }
 
+  playRedAlertKlaxon(): boolean {
+    return this.play("red_alert_klaxon", 0.34);
+  }
+
+  playTargetLockTone(): boolean {
+    return this.play("target_lock_tone", 0.26);
+  }
+
+  playKillConfirmChord(): boolean {
+    return this.play("kill_confirm_chord", 0.34);
+  }
+
+  playHitConfirmTick(): boolean {
+    return this.play("hit_confirm_tick", 0.28);
+  }
+
+  playArmorImpactThud(): boolean {
+    return this.play("armor_impact_thud", 0.36);
+  }
+
+  /** Trigger procedural combat feedback audio for an incoming ground cockpit notice kind. */
+  playForGroundCombatNotice(kind: string): ProceduralSfxKind | null {
+    switch (kind) {
+      case "kill":
+        this.playKillConfirmChord();
+        return "kill_confirm_chord";
+      case "target_section_lost":
+      case "hit":
+        this.playHitConfirmTick();
+        return "hit_confirm_tick";
+      case "struck":
+      case "section_lost":
+        this.playArmorImpactThud();
+        return "armor_impact_thud";
+      case "destroyed":
+        this.playRedAlertKlaxon();
+        return "red_alert_klaxon";
+      default:
+        return null;
+    }
+  }
+
+  /** Trigger procedural combat feedback audio for a parsed `tacsim.space` naval combat event. */
+  playForSpaceCombatEvent(kind: string): ProceduralSfxKind | null {
+    switch (kind) {
+      case "beam":
+        this.playLaserPulse();
+        return "laser_pulse";
+      case "railgun":
+        this.playRailgunCrack();
+        return "railgun_crack";
+      case "torpedo":
+        this.playTorpedoLaunch();
+        return "torpedo_launch";
+      case "pdc":
+        this.playHitConfirmTick();
+        return "hit_confirm_tick";
+      case "lock":
+        this.playTargetLockTone();
+        return "target_lock_tone";
+      case "impact":
+        this.playKillConfirmChord();
+        return "kill_confirm_chord";
+      case "warning":
+        this.playRedAlertKlaxon();
+        return "red_alert_klaxon";
+      default:
+        return null;
+    }
+  }
+
   /** Wave 202: Soft stride-synced footstep tap (station matte deck vs resonant ship metal). */
   playFootstep(metallic: boolean, sprinting = false, onStair = false): boolean {
     const vol = (sprinting ? 0.16 : 0.11) + (onStair ? 0.03 : 0);
@@ -376,6 +574,8 @@ export class TacsimWebAudio {
       this.playTorpedoLaunch();
     } else if (low.startsWith("+tac/scan") || low === "scan") {
       this.playRadarPing();
+    } else if (low.startsWith("+tac/lock") || low.startsWith("lock ")) {
+      this.playTargetLockTone();
     } else if (low.startsWith("+tac/pdc")) {
       this.playUiChime();
     } else if (low.startsWith("fire ")) {
