@@ -30721,6 +30721,62 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.IsFalse(hud.Overlays.IsArenaFacingLockedTarget);
                 arena.ResetSessionState();
+
+                // Wave EQ: Space Tactical Overview FOES (N) filter tab, active Space Doctrine preset highlight (COMBAT/SILENT), & Ground active Squad Order highlight
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_eq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""freighter_eq"", ""label"": ""Hauler"", ""relation"": ""neutral"", ""x_km"": 30, ""y_km"": 5, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [
+                        { ""id"": ""rock_eq"", ""x_km"": 12, ""y_km"": 4, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.All);
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, false, forceImmediate: true);
+                Assert.AreEqual("ALL (3)", hud.TacticalOverview.GetFilterTabLabelForTests(0));
+                Assert.AreEqual("SHIPS (2)", hud.TacticalOverview.GetFilterTabLabelForTests(1));
+                Assert.AreEqual("ROCKS (1)", hud.TacticalOverview.GetFilterTabLabelForTests(2));
+                Assert.AreEqual("FOES (1)", hud.TacticalOverview.GetFilterTabLabelForTests(3));
+                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.Hostiles);
+                Assert.AreEqual(1, hud.TacticalOverview.TotalEntryCount);
+                Assert.AreEqual("raider_eq", hud.TacticalOverview.FirstRowId);
+                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.All);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"", ""thrust_permille"": 500,
+                    ""fire"": { ""lock_id"": ""raider_eq"", ""lock"": { ""id"": ""raider_eq"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("COMBAT", hud.Overlays.ActiveSpaceDoctrinePresetSnapshot);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""ghost"", ""pdc_mode"": ""OFF"", ""thrust_permille"": 0,
+                    ""fire"": { ""lock_id"": ""raider_eq"", ""lock"": { ""id"": ""raider_eq"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("SILENT", hud.Overlays.ActiveSpaceDoctrinePresetSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""order"": { ""squad"": ""ALPHA"", ""objective"": ""screen"", ""hold_fire"": false, ""expires_in_ms"": 60000 }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("SCREEN", hud.Overlays.ActiveArenaSquadOrderSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""order"": { ""squad"": ""ALPHA"", ""objective"": ""withdraw"", ""hold_fire"": false, ""expires_in_ms"": 45000 }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("WITHDRAW", hud.Overlays.ActiveArenaSquadOrderSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""order"": null
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveArenaSquadOrderSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

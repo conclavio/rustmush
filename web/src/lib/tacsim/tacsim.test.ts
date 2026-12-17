@@ -10182,6 +10182,33 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const aimBtn = screen.getByRole("button", { name: /Aim Nose \(000° \+0°\)/ });
     expect(aimBtn.classList.contains("active")).toBe(true);
     expect(aimBtn.getAttribute("data-aligned")).toBe("true");
+
+    // Wave EQ: Space Doctrine presets highlight when live EMCON + PDC/thrust match Battle Stations or Silent Running
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      thrust_permille: 500,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const battleBtn = screen.getByRole("button", { name: "Battle Stations" });
+    const silentBtn = screen.getByRole("button", { name: "Silent Running" });
+    expect(battleBtn.classList.contains("active")).toBe(true);
+    expect(battleBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(silentBtn.classList.contains("active")).toBe(false);
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "ghost",
+      pdc_mode: "OFF",
+      thrust_permille: 0,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    expect(battleBtn.classList.contains("active")).toBe(false);
+    expect(silentBtn.classList.contains("active")).toBe(true);
+    expect(silentBtn.getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   });
 

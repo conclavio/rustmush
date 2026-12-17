@@ -14,7 +14,8 @@ namespace TacSim.UI
     {
         All = 0,
         Primary = 1,   // Space: Ships | Surface: Rich Ore | Arena: Hostiles
-        Secondary = 2  // Space: Rocks | Surface: All Readings | Arena: Friendlies
+        Secondary = 2, // Space: Rocks | Surface: All Readings | Arena: Friendlies
+        Hostiles = 3   // Space only: Hostile ships only (parity with Web orbital Hostiles filter)
     }
 
     public readonly struct OverviewRowEntry
@@ -99,8 +100,9 @@ namespace TacSim.UI
         private Text _collapseBtnLabel;
         private Text _sortBtnLabel;
         private Button _lockBestBtn;
-        private readonly Image[] _filterImages = new Image[3];
-        private readonly Text[] _filterLabels = new Text[3];
+        private readonly Button[] _filterButtons = new Button[4];
+        private readonly Image[] _filterImages = new Image[4];
+        private readonly Text[] _filterLabels = new Text[4];
         private readonly List<PooledRow> _rowPool = new List<PooledRow>(MaxVisibleRows);
         private readonly List<OverviewRowEntry> _entries = new List<OverviewRowEntry>(32);
         private Text _emptyLabel;
@@ -171,12 +173,14 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            string[] defFilters = { "ALL", "SHIPS", "ROCKS" };
-            for (int i = 0; i < 3; i++)
+            string[] defFilters = { "ALL", "SHIPS", "ROCKS", "FOES" };
+            for (int i = 0; i < 4; i++)
             {
                 var captured = (TacticalOverviewFilter)i;
                 var fb = CreateSmallButton(fBar.transform, defFilters[i], new Color(0.11f, 0.20f, 0.30f), () => SetFilter(captured), out _filterLabels[i]);
+                _filterButtons[i] = fb;
                 _filterImages[i] = fb.GetComponent<Image>();
+                if (i == 3) fb.gameObject.SetActive(false);
             }
 
             // Rows container
@@ -310,6 +314,12 @@ namespace TacSim.UI
                 return;
             _nextSyncAt = Time.unscaledTime + 0.22f;
 
+            if (stage != TacSimActiveStage.ShipHelmSeated && ActiveFilter == TacticalOverviewFilter.Hostiles)
+            {
+                ActiveFilter = TacticalOverviewFilter.All;
+                RefreshFilterVisuals();
+            }
+
             RebuildEntriesForStage(stage);
             RefreshStageFilterLabels(stage);
             RenderRows(stage);
@@ -386,6 +396,7 @@ namespace TacSim.UI
                         if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Primary && b.IsRock) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !b.IsRock) continue;
+                        if (ActiveFilter == TacticalOverviewFilter.Hostiles && (b.IsRock || !b.IsHostile)) continue;
 
                         string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.0}km" : $"{b.RangeKm * 1000.0:0}m";
                         if (!b.IsRock && b.HasBearingPitch)
@@ -561,6 +572,9 @@ namespace TacSim.UI
             if (_sortBtnLabel != null)
                 _sortBtnLabel.text = _sortArenaByOdds ? (isSpace ? "THRT" : "ODDS") : "DIST";
 
+            if (_filterButtons[3] != null && _filterButtons[3].gameObject.activeSelf != isSpace)
+                _filterButtons[3].gameObject.SetActive(isSpace);
+
             if (isArena && _arena?.State?.Contacts != null)
             {
                 int totalLive = 0, hostileLive = 0, allyLive = 0;
@@ -579,7 +593,7 @@ namespace TacSim.UI
             }
             else if (isSpace && _space != null)
             {
-                int totalSpace = 0, shipCount = 0, rockCount = 0;
+                int totalSpace = 0, shipCount = 0, rockCount = 0, hostileCount = 0;
                 var blips = _space.RadarBlips;
                 for (int i = 0; i < blips.Count; i++)
                 {
@@ -587,11 +601,16 @@ namespace TacSim.UI
                     if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
                     totalSpace++;
                     if (b.IsRock) rockCount++;
-                    else shipCount++;
+                    else
+                    {
+                        shipCount++;
+                        if (b.IsHostile) hostileCount++;
+                    }
                 }
                 if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalSpace})";
                 if (_filterLabels[1] != null) _filterLabels[1].text = $"SHIPS ({shipCount})";
                 if (_filterLabels[2] != null) _filterLabels[2].text = $"ROCKS ({rockCount})";
+                if (_filterLabels[3] != null) _filterLabels[3].text = $"FOES ({hostileCount})";
             }
             else if (stage == TacSimActiveStage.PlanetarySurface && _surface != null)
             {

@@ -1363,6 +1363,12 @@
     }
     return null;
   });
+  const activeSpaceDoctrine = $derived.by<"combat_ready" | "silent_running" | null>(() => {
+    const em = (app.tacsim.spaceFire.emcon ?? "").trim().toLowerCase();
+    if (em === "combat" && app.tacsim.spaceFire.pdcMode === "AUTO") return "combat_ready";
+    if (em === "ghost" && app.tacsim.spaceFire.thrustPermille <= 10) return "silent_running";
+    return null;
+  });
   const isSpaceAttitudeZero = $derived.by(() => {
     const yaw = app.tacsim.spaceFire.yawDeg;
     const pitch = app.tacsim.spaceFire.pitchDeg;
@@ -2641,6 +2647,8 @@
                 <button
                   type="button"
                   class="qbtn danger"
+                  class:active={activeSpaceDoctrine === "combat_ready"}
+                  aria-pressed={activeSpaceDoctrine === "combat_ready"}
                   title="Combat Emcon + Auto PDC + Active Scan"
                   onclick={() => {
                     for (const cmd of buildSpaceDoctrinePresetCommands("combat_ready")) {
@@ -2651,6 +2659,8 @@
                 <button
                   type="button"
                   class="qbtn"
+                  class:active={activeSpaceDoctrine === "silent_running"}
+                  aria-pressed={activeSpaceDoctrine === "silent_running"}
                   title="Ghost Emcon + Cut Thrust (0%)"
                   onclick={() => {
                     for (const cmd of buildSpaceDoctrinePresetCommands("silent_running")) {
