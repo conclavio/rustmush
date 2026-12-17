@@ -31,6 +31,7 @@
     orbitalYawDeg = null,
     orbitalLeadFlightMs = null,
     orbitalRadarActive = false,
+    orbitalDryDv = false,
     onCmd,
   }: {
     stationPack: AtlasNeighborhoodPack;
@@ -54,6 +55,7 @@
     orbitalYawDeg?: number | null;
     orbitalLeadFlightMs?: number | null;
     orbitalRadarActive?: boolean;
+    orbitalDryDv?: boolean;
     onCmd: (cmd: string) => void;
   } = $props();
 
@@ -407,14 +409,19 @@
           </g>
           {#each orbitalRadarPlot.blips as blip (blip.id)}
             {#if blip.command}
+              {@const rockDryBlocked = blip.kind === "rock" && orbitalDryDv}
               <g
                 class="mm-radar-blip"
                 role="button"
-                tabindex="0"
+                tabindex={rockDryBlocked ? -1 : 0}
+                aria-disabled={rockDryBlocked ? "true" : undefined}
+                data-dry-dv={rockDryBlocked ? "true" : undefined}
                 aria-label={`${blip.kind === "rock" ? "Approach" : "Lock"} ${blip.label}`}
-                onclick={() => onCmd(blip.command!)}
+                onclick={() => {
+                  if (!rockDryBlocked) onCmd(blip.command!);
+                }}
                 onkeydown={(ev) => {
-                  if (ev.key === "Enter" || ev.key === " ") {
+                  if (!rockDryBlocked && (ev.key === "Enter" || ev.key === " ")) {
                     ev.preventDefault();
                     onCmd(blip.command!);
                   }

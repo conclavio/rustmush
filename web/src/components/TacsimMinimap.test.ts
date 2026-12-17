@@ -248,4 +248,37 @@ describe("TacsimMinimap Orbital Radar", () => {
     await tick();
     expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave GB: suppresses rock approach click when orbitalDryDv is true while keeping ship locks clickable", async () => {
+    const onCmd = vi.fn();
+    render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalDryDv: true,
+        orbitalHolotank: {
+          range_km: 100,
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "raider_gb", label: "Corsair", relation: "hostile", x_km: 12, y_km: 0, z_km: 0 },
+          ],
+          rocks: [{ id: "ore_gb", label: "Silicate", x_km: -15, y_km: 0, z_km: 0 }],
+        },
+        onCmd,
+      },
+    });
+    await tick();
+    const rockBlip = screen.getByRole("button", { name: "Approach Silicate" });
+    expect(rockBlip.getAttribute("aria-disabled")).toBe("true");
+    await fireEvent.click(rockBlip);
+    expect(onCmd).not.toHaveBeenCalled();
+
+    const shipBlip = screen.getByRole("button", { name: "Lock Corsair" });
+    await fireEvent.click(shipBlip);
+    expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_gb");
+  });
 });

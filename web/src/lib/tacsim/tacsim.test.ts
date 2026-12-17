@@ -10846,4 +10846,64 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(bar.textContent).toContain("T-9s");
     deck.unmount();
   });
+
+  it("Wave GB: disables Space Autopilot & rock approach pills on 0 dV and exposes Emcon aria-pressed", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 772,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      emcon: "combat",
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_gb", label: "Corsair", kind: "ship", relation: "hostile", x_km: 18, y_km: 0, z_km: 0 },
+      ],
+      rocks: [{ id: "ore_gb", label: "Silicate", x_km: -12, y_km: 0, z_km: 0 }],
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    const emconBtn = screen.getByLabelText("ship emcon posture");
+    expect(emconBtn.getAttribute("aria-pressed")).toBe("true");
+    const apBtn = screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement;
+    expect(apBtn.disabled).toBe(true);
+    expect(apBtn.getAttribute("data-dry-dv")).toBe("true");
+    const pills = [...document.querySelectorAll("button.contact-pill")] as HTMLButtonElement[];
+    const rockPill = pills.find((b) => b.textContent?.includes("Silicate"));
+    const shipPill = pills.find((b) => b.textContent?.includes("Corsair"));
+    expect(rockPill?.disabled).toBe(true);
+    expect(shipPill?.disabled).toBe(false);
+    deck.unmount();
+  });
 });
