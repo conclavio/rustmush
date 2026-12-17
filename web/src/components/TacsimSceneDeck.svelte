@@ -2822,6 +2822,11 @@
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Salvage</span>
+                {#if app.tacsim.spaceTowTarget}
+                  <span class="sv-pill" aria-label="active salvage tow"
+                    >Tow {app.tacsim.spaceTowTarget}</span
+                  >
+                {/if}
                 {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
                   {@const lockTarget = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
                   <button
@@ -2845,12 +2850,16 @@
                   <button
                     type="button"
                     class="qbtn"
-                    onclick={() => onCmd(buildSalvageTowCommand(lockTarget))}>Attach Tow</button
+                    class:active={Boolean(app.tacsim.spaceTowTarget)}
+                    aria-pressed={Boolean(app.tacsim.spaceTowTarget)}
+                    onclick={() => onCmd(buildSalvageTowCommand(lockTarget))}
+                    >{app.tacsim.spaceTowTarget ? `Tow ${app.tacsim.spaceTowTarget}` : "Attach Tow"}</button
                   >
                 {/if}
                 <button
                   type="button"
                   class="qbtn"
+                  class:danger={Boolean(app.tacsim.spaceTowTarget)}
                   onclick={() => onCmd(buildSalvageTowCommand(null, true))}>Release Tow</button
                 >
               </div>

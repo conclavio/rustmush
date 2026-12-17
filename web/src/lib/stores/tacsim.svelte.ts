@@ -315,6 +315,8 @@ export class TacsimPortStore {
   /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
   spaceGuidanceMode = $state<string | null>(null);
   spaceDecoupled = $state(false);
+  /** Wave EU: Active salvage derelict tow target tracked from `[SALVAGE] Tow line locked/released` Sys lines. */
+  spaceTowTarget = $state<string | null>(null);
   lastSpaceCombatPulse = $state<{ seq: number; kind: "beam" | "railgun" | "torpedo" | "pdc" } | null>(null);
   #spaceCombatSeq = 0;
 
@@ -522,6 +524,7 @@ export class TacsimPortStore {
     this.spaceCombatEvents = [];
     this.spaceGuidanceMode = null;
     this.spaceDecoupled = false;
+    this.spaceTowTarget = null;
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
     this.actorSpeech = {};
@@ -849,10 +852,15 @@ export class TacsimPortStore {
       this.spaceGuidanceMode = null;
     }
     const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
+    const towLockMatch = /tow line locked to disabled derelict\s+(#\d+)/i.exec(trimmed);
     if (guidMatch?.[1]) {
       this.spaceGuidanceMode = guidMatch[1].toLowerCase();
     } else if (/^decoupled from corridor leg\b|already decoupled in free flight/i.test(trimmed)) {
       this.spaceDecoupled = true;
+    } else if (towLockMatch?.[1]) {
+      this.spaceTowTarget = towLockMatch[1];
+    } else if (/tow line and collar clamp released|no active tow line/i.test(trimmed)) {
+      this.spaceTowTarget = null;
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {

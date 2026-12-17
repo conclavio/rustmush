@@ -30875,6 +30875,38 @@ namespace TacSim.Tests
                 StringAssert.Contains("RED +1", hud.ReplayHud.HeaderBannerText);
                 StringAssert.Contains("-1:00", hud.ReplayHud.ClockText);
                 arena.ResetSessionState();
+
+                // Wave EU: Space Salvage Tow live lock/release telemetry & Ground Flank L / Flank R / Break hull aspect highlights
+                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).");
+                Assert.AreEqual("#42", hud.Overlays.ActiveSpaceTowTargetSnapshot);
+                Assert.AreEqual("TOW #42", hud.Overlays.SpaceTowButtonLabelSnapshot);
+                StringAssert.Contains("TOW #42", hud.Overlays.SpaceFireHeaderSnapshot);
+                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceTowTargetSnapshot);
+                Assert.AreEqual("TOW", hud.Overlays.SpaceTowButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 48, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false } ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("FLK_L", hud.Overlays.ActiveArenaManeuverAspectSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 138, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false } ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("FLK_R", hud.Overlays.ActiveArenaManeuverAspectSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 272, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false } ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("BREAK", hud.Overlays.ActiveArenaManeuverAspectSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

@@ -305,11 +305,19 @@
   const isDriveHoldLive = $derived(
     isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
   );
-  const isFacingLockedTarget = $derived.by(() => {
-    if (frame === null || frame.wreck || lockedDossier === null) return false;
-    const delta = ((((lockedDossier.bearingDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
-    return Math.abs(delta) <= 15;
+  const activeTargetManeuverAspect = $derived.by<
+    "face" | "flank_l" | "flank_r" | "break" | null
+  >(() => {
+    if (frame === null || frame.wreck || lockedDossier === null) return null;
+    const normDelta = (targetDeg: number) =>
+      ((((targetDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
+    if (Math.abs(normDelta(lockedDossier.bearingDeg)) <= 15) return "face";
+    if (Math.abs(normDelta(lockedDossier.bearingDeg - 45)) <= 15) return "flank_l";
+    if (Math.abs(normDelta(lockedDossier.bearingDeg + 45)) <= 15) return "flank_r";
+    if (Math.abs(normDelta(lockedDossier.bearingDeg + 180)) <= 15) return "break";
+    return null;
   });
+  const isFacingLockedTarget = $derived(activeTargetManeuverAspect === "face");
   const activeSquadOrderObjective = $derived(
     frame !== null && !frame.wreck && frame.order?.objective
       ? frame.order.objective.trim().toLowerCase()
@@ -1431,6 +1439,8 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:active={activeTargetManeuverAspect === "flank_l"}
+                aria-pressed={activeTargetManeuverAspect === "flank_l"}
                 title={`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
                 disabled={frame.wreck}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
@@ -1439,6 +1449,8 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:active={activeTargetManeuverAspect === "flank_r"}
+                aria-pressed={activeTargetManeuverAspect === "flank_r"}
                 title={`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
                 disabled={frame.wreck}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
@@ -1447,6 +1459,8 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:active={activeTargetManeuverAspect === "break"}
+                aria-pressed={activeTargetManeuverAspect === "break"}
                 title={`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`}
                 disabled={frame.wreck}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
