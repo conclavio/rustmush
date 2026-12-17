@@ -125,6 +125,8 @@ namespace TacSim.Space
         public SpaceLockTelemetry ActiveLock { get; private set; }
         public IReadOnlyList<OrbitalRadarBlip> RadarBlips => _radarBlips;
         public double RadarRangeKm { get; private set; } = 1000.0;
+        public double PdcRangeKm { get; private set; }
+        public int MinTorpedoTtiSeconds { get; private set; } = -1;
 
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
@@ -1361,6 +1363,8 @@ namespace TacSim.Space
             OwnShipHolotankId = string.Empty;
             _radarBlips.Clear();
             RadarRangeKm = Math.Max(1.0, holotank.Double("range_km", 1000.0));
+            PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
+            MinTorpedoTtiSeconds = -1;
 
             Material rockMat = UrpMaterialFactory.GetOpaque("AsteroidOre", new Color(0.32f, 0.28f, 0.24f), 0.15f, 0.2f);
             Material veinMat = UrpMaterialFactory.GetEmissive("OreVein", new Color(0.22f, 0.72f, 0.85f), new Color(0.25f, 0.95f, 1.0f) * 1.4f);
@@ -1465,12 +1469,15 @@ namespace TacSim.Space
                                    relation.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0;
                     bool friendly = !hostile && (relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                  relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0);
+                    bool derelict = string.Equals(kind, "derelict", StringComparison.OrdinalIgnoreCase);
                     string name = c.Str("name", c.Str("label", id));
                     Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, obsXKm, obsYKm, obsZKm, defaultRadius: 85f, index: i);
                     Quaternion rot = ComputeContactRotation(c, pos, OrbitalStageOrigin);
-                    Color col = hostile ? new Color(1f, 0.42f, 0.36f)
-                              : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f));
-                    UpsertNavalContact(id, $"{id} — {name}", pos, rot, col, hostile, friendly);
+                    Color col = derelict ? new Color(0.28f, 0.90f, 0.68f)
+                              : (hostile ? new Color(1f, 0.42f, 0.36f)
+                                : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f)));
+                    string displayLabel = derelict ? $"{id} — {name} [DERELICT]" : $"{id} — {name}";
+                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly);
                     double ndx = c.Double("x_km", 0.0) - obsXKm;
                     double ndy = c.Double("y_km", 0.0) - obsYKm;
                     bool ctLocked = c.Bool("locked", false);
@@ -1505,6 +1512,8 @@ namespace TacSim.Space
                         aimTargetPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tgtNode, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
                     }
                     int ttiS = tp.Int("tti_s", -1);
+                    if (ttiS >= 0 && (MinTorpedoTtiSeconds < 0 || ttiS < MinTorpedoTtiSeconds))
+                        MinTorpedoTtiSeconds = ttiS;
                     string tLabel = ttiS >= 0 ? $"TORP-{tid} ({ttiS}s)" : $"TORP-{tid}";
                     UpsertLiveTorpedoMarker(tid, tLabel, torpPos, aimTargetPos);
                     seenTorpedoes.Add(tid);

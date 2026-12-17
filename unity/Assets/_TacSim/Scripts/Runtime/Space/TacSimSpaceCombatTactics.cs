@@ -461,7 +461,12 @@ namespace TacSim.Space
             return frac;
         }
 
-        public static string FormatSpaceVitalsRich(int hullPct, int heatPermille, int deltaVMps, string pdcMode)
+        public static string FormatSpaceVitalsRich(
+            int hullPct,
+            int heatPermille,
+            int deltaVMps,
+            string pdcMode,
+            double pdcRangeKm = 0.0)
         {
             int safeHull = Math.Max(0, Math.Min(100, hullPct));
             int safeHeatPct = Math.Max(0, Math.Min(100, (int)Math.Round(Math.Max(0, Math.Min(1000, heatPermille)) / 10.0)));
@@ -470,10 +475,19 @@ namespace TacSim.Space
             string heatCol = safeHeatPct >= 85 ? "#FF5555" : (safeHeatPct >= 65 ? "#FFBB44" : "#66DDFF");
             string dvCol = safeDv < 100 ? "#FFCC55" : "#BAE6FD";
             string pdcClean = (pdcMode ?? string.Empty).Trim().ToUpperInvariant();
+            string pdcRangeTag = pdcRangeKm > 0.05 ? $" ({pdcRangeKm:0.#} km)" : string.Empty;
             string pdcPart = !string.IsNullOrEmpty(pdcClean)
-                ? $"  ·  PDC <color={(pdcClean == "AUTO" ? "#66FFAA" : "#FFCC55")}><b>{MushProtocol.EscapeUnityRichText(pdcClean)}</b></color>"
-                : string.Empty;
+                ? $"  ·  PDC <color={(pdcClean == "AUTO" ? "#66FFAA" : "#FFCC55")}><b>{MushProtocol.EscapeUnityRichText(pdcClean)}</b></color>{pdcRangeTag}"
+                : (pdcRangeKm > 0.05 ? $"  ·  PDC <color=#66DDFF><b>{pdcRangeKm:0.#} km</b></color>" : string.Empty);
             return $"HULL <color={hullCol}><b>{safeHull}%</b></color>  ·  HEAT <color={heatCol}><b>{safeHeatPct}%</b></color>  ·  dV <color={dvCol}><b>{safeDv} m/s</b></color>{pdcPart}";
+        }
+
+        public static string FormatTorpedoAlertHeadline(int torpedoCount, int minTtiSeconds)
+        {
+            int count = Math.Max(0, torpedoCount);
+            if (minTtiSeconds >= 0)
+                return $"INCOMING TORPEDOES ({count}) · TTI {minTtiSeconds}s";
+            return $"INCOMING TORPEDOES ({count})";
         }
     }
 }

@@ -1795,9 +1795,15 @@
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
             {#if orbitalHolotankSummary.liveTorpedoCount > 0}
-              <div class="torpedo-alert-bar" aria-label="incoming torpedo alert">
+              <div
+                class="torpedo-alert-bar"
+                class:imminent={orbitalHolotankSummary.minTorpedoTtiS !== null &&
+                  orbitalHolotankSummary.minTorpedoTtiS <= 10}
+                aria-label="incoming torpedo alert"
+              >
                 <span class="torp-alert-label"
-                  >Incoming Torpedoes ({orbitalHolotankSummary.liveTorpedoCount})</span
+                  >Incoming Torpedoes ({orbitalHolotankSummary.liveTorpedoCount}){#if orbitalHolotankSummary.minTorpedoTtiS !== null}
+                    {" "}· TTI {orbitalHolotankSummary.minTorpedoTtiS}s{/if}</span
                 >
                 <div class="visor-btns">
                   <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}
@@ -1810,9 +1816,9 @@
               </div>
             {/if}
 
-            {#if spaceVitals}
+            {#if spaceVitals || orbitalHolotankSummary.pdcRangeKm !== null}
               <div class="space-vitals-bar" aria-label="ship combat vitals">
-                {#if spaceVitals.hullPct !== null}
+                {#if spaceVitals && spaceVitals.hullPct !== null}
                   <div class="sv-gauge" data-tone={spaceVitals.hullTone}>
                     <span class="sv-lbl">Hull {spaceVitals.hullPct}%</span>
                     <div class="sv-track">
@@ -1820,7 +1826,7 @@
                     </div>
                   </div>
                 {/if}
-                {#if spaceVitals.heatPct !== null}
+                {#if spaceVitals && spaceVitals.heatPct !== null}
                   <div class="sv-gauge" data-tone={spaceVitals.heatTone}>
                     <span class="sv-lbl">Heat {spaceVitals.heatPct}%</span>
                     <div class="sv-track">
@@ -1828,12 +1834,12 @@
                     </div>
                   </div>
                 {/if}
-                {#if spaceVitals.deltaVMps !== null}
+                {#if spaceVitals && spaceVitals.deltaVMps !== null}
                   <span class="sv-pill" class:warn={spaceVitals.lowDeltaV}
                     >dV {spaceVitals.deltaVMps} m/s</span
                   >
                 {/if}
-                {#if spaceVitals.pdcMode !== null}
+                {#if spaceVitals && spaceVitals.pdcMode !== null}
                   <button
                     type="button"
                     class="qbtn sv-pdc-btn"
@@ -1845,6 +1851,9 @@
                       sendTacCmd(spaceVitals.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto")}
                     >PDC {spaceVitals.pdcMode === "AUTO" ? "Auto" : "Manual"}</button
                   >
+                {/if}
+                {#if orbitalHolotankSummary.pdcRangeKm !== null}
+                  <span class="sv-pill">PDC Ring {orbitalHolotankSummary.pdcRangeKm} km</span>
                 {/if}
               </div>
             {/if}
@@ -2068,10 +2077,11 @@
                     class:locked={isLocked}
                     class:hostile={ct.isHostile}
                     class:friendly={ct.isFriendly}
+                    class:derelict={ct.isDerelict === true}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
-                    <span>{ct.label}</span>
+                    <span>{ct.label}{#if ct.isDerelict} [Derelict]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
                     {/if}
@@ -3094,6 +3104,12 @@
     font-weight: 700;
   }
 
+  .torpedo-alert-bar.imminent {
+    border-color: #ef4444;
+    background: rgba(185, 28, 28, 0.56);
+    color: #ffffff;
+  }
+
   .space-vitals-bar {
     display: flex;
     flex-wrap: wrap;
@@ -3276,6 +3292,11 @@
   .contact-pill.friendly {
     border-color: #3b82f6;
     color: #bfdbfe;
+  }
+
+  .contact-pill.derelict {
+    border-color: #10b981;
+    color: #a7f3d0;
   }
 
   .contact-pill.locked {

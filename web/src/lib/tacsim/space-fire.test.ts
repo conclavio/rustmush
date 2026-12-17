@@ -328,5 +328,21 @@ describe("space-fire combat tactics", () => {
       pdcMode: "AUTO",
     });
     expect(evaluateSpaceShipVitals(decodeSpaceFireFeed({ emcon: "standard" }))).toBeNull();
+
+    const holoSummary = extractOrbitalHolotankSummary({
+      pdc_range_km: 18.5,
+      contacts: [
+        { id: "hulk_1", label: "Broken Freighter", kind: "derelict", relation: "neutral", x_km: 12, y_km: 0 },
+      ],
+      torpedoes: [
+        { id: 1, x_km: 20, y_km: 0, tti_s: 14 },
+        { id: 2, x_km: 8, y_km: 0, tti_s: 6 },
+      ],
+    });
+    expect(holoSummary.liveTorpedoCount).toBe(2);
+    expect(holoSummary.minTorpedoTtiS).toBe(6);
+    expect(holoSummary.pdcRangeKm).toBe(18.5);
+    expect(holoSummary.derelictCount).toBe(1);
+    expect(holoSummary.contacts[0]?.isDerelict).toBe(true);
   });
 });

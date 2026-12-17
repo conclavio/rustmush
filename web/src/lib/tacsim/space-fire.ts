@@ -618,12 +618,16 @@ export interface OrbitalContactDetail {
   isRock: boolean;
   isHostile: boolean;
   isFriendly: boolean;
+  isDerelict?: boolean;
   rangeKm: number | null;
 }
 
 export interface OrbitalHolotankTacticalSummary {
   contacts: OrbitalContactDetail[];
   liveTorpedoCount: number;
+  minTorpedoTtiS: number | null;
+  pdcRangeKm: number | null;
+  derelictCount: number;
   hostileCount: number;
 }
 
@@ -644,18 +648,48 @@ export interface SpaceBandDiagramItem {
 export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHolotankTacticalSummary {
   const root = asObj(holotankData);
   if (!root || root["refused"] === true || root["closed"] === true) {
-    return { contacts: [], liveTorpedoCount: 0, hostileCount: 0 };
+    return {
+      contacts: [],
+      liveTorpedoCount: 0,
+      minTorpedoTtiS: null,
+      pdcRangeKm: null,
+      derelictCount: 0,
+      hostileCount: 0,
+    };
   }
 
   const contacts: OrbitalContactDetail[] = [];
   const seen = new Set<string>();
   let liveTorpedoCount = 0;
+  let minTorpedoTtiS: number | null = null;
+  let derelictCount = 0;
   let hostileCount = 0;
 
-  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
-    liveTorpedoCount = Math.max(0, Math.trunc(root["live_torpedoes"]));
-  } else if (Array.isArray(root["torpedoes"])) {
+  const pdcRangeKm =
+    typeof root["pdc_range_km"] === "number" &&
+    Number.isFinite(root["pdc_range_km"]) &&
+    root["pdc_range_km"] > 0
+      ? Number(root["pdc_range_km"].toFixed(1))
+      : null;
+
+  const recordTti = (raw: unknown): void => {
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+      const secs = Math.round(raw);
+      if (minTorpedoTtiS === null || secs < minTorpedoTtiS) {
+        minTorpedoTtiS = secs;
+      }
+    }
+  };
+
+  if (Array.isArray(root["torpedoes"])) {
     liveTorpedoCount = root["torpedoes"].length;
+    for (const item of root["torpedoes"]) {
+      const tp = asObj(item);
+      if (tp) recordTti(tp["tti_s"]);
+    }
+  }
+  if (typeof root["live_torpedoes"] === "number" && Number.isFinite(root["live_torpedoes"])) {
+    liveTorpedoCount = Math.max(liveTorpedoCount, Math.max(0, Math.trunc(root["live_torpedoes"])));
   }
 
   const readRangeKm = (obj: Record<string, unknown>): number | null => {
@@ -690,6 +724,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     const kind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "";
     if (c["torpedo"] === true || kind === "torpedo" || kind === "missile") {
       torpContacts += 1;
+      recordTti(c["tti_s"]);
       continue;
     }
     const rawId =
@@ -700,6 +735,8 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
           : "";
     if (!rawId) continue;
     const isRock = kind === "rock" || kind === "asteroid";
+    const isDerelict = kind === "derelict";
+    if (isDerelict) derelictCount += 1;
     const id = isRock ? rawId.toUpperCase() : rawId;
     const key = id.toLowerCase();
     if (seen.has(key)) continue;
@@ -723,6 +760,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       isRock,
       isHostile,
       isFriendly,
+      isDerelict,
       rangeKm: readRangeKm(c),
     });
   }
@@ -766,6 +804,9 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
   return {
     contacts,
     liveTorpedoCount: Math.max(liveTorpedoCount, torpContacts),
+    minTorpedoTtiS,
+    pdcRangeKm,
+    derelictCount,
     hostileCount,
   };
 }
