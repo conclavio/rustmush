@@ -95,6 +95,32 @@ namespace TacSim.Space
                 : $"+tac/hail {safeTarget}={cleanMsg}";
         }
 
+        public static string BuildRollManeuverCommand(int rollDeg)
+        {
+            int clamped = Math.Max(-180, Math.Min(180, rollDeg));
+            return $"+helm/roll {clamped}";
+        }
+
+        public static string BuildCombatBurnCommand(int axMps2, int ayMps2, int azMps2, int durationIcSec = 10)
+        {
+            int ax = Math.Max(-100, Math.Min(100, axMps2));
+            int ay = Math.Max(-100, Math.Min(100, ayMps2));
+            int az = Math.Max(-100, Math.Min(100, azMps2));
+            int dur = Math.Max(1, Math.Min(86400, durationIcSec));
+            return $"+helm/burn {ax},{ay},{az} {dur}";
+        }
+
+        public static string BuildSalvageTowCommand(string targetId, bool release = false)
+        {
+            if (release) return "+helm/tow release";
+            if (!string.IsNullOrWhiteSpace(targetId) &&
+                MushProtocol.TryValidateSafeCommandToken(targetId, out string safeTarget, maxLen: 48))
+            {
+                return $"+helm/tow {safeTarget}";
+            }
+            return "+helm/tow";
+        }
+
         public static SpaceBandDescriptor DescribeStrikeBand(string facet)
         {
             string key = (facet ?? "front").Trim().ToLowerInvariant();

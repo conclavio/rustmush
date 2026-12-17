@@ -79,5 +79,16 @@ namespace TacSim.Tests
 
             Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Docking pad 4 open.", out _));
         }
+
+        [Test]
+        public void BuildManeuverAndSalvageCommands_ClampRollBurnAndFormatTow()
+        {
+            Assert.AreEqual("+helm/roll -90", TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90));
+            Assert.AreEqual("+helm/roll 180", TacSimSpaceCombatTactics.BuildRollManeuverCommand(240));
+            Assert.AreEqual("+helm/burn 0,5,0 10", TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10));
+            Assert.AreEqual("+helm/burn -100,0,100 1", TacSimSpaceCombatTactics.BuildCombatBurnCommand(-150, 0, 150, 0));
+            Assert.AreEqual("+helm/tow derelict_7", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", false));
+            Assert.AreEqual("+helm/tow release", TacSimSpaceCombatTactics.BuildSalvageTowCommand("derelict_7", true));
+        }
     }
 }

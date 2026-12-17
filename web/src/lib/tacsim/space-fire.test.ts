@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCombatBurnCommand,
   buildLaserModeToggleCommand,
   buildMountPrimaryCommand,
+  buildRollManeuverCommand,
+  buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
   evaluateSpaceBandDiagram,
   extractOrbitalHolotankSummary,
@@ -120,5 +123,14 @@ describe("space-fire combat tactics", () => {
       tone: "warn",
     });
     expect(parseSpaceCombatEvent("Random station chatter.", 5)).toBeNull();
+  });
+
+  it("formats clamped armor-band roll, combat burn, and salvage tow commands", () => {
+    expect(buildRollManeuverCommand(-90)).toBe("+helm/roll -90");
+    expect(buildRollManeuverCommand(260)).toBe("+helm/roll 180");
+    expect(buildCombatBurnCommand(0, 5, 0, 10)).toBe("+helm/burn 0,5,0 10");
+    expect(buildCombatBurnCommand(-120, 0, 140, 0)).toBe("+helm/burn -100,0,100 1");
+    expect(buildSalvageTowCommand("derelict_4")).toBe("+helm/tow derelict_4");
+    expect(buildSalvageTowCommand("derelict_4", true)).toBe("+helm/tow release");
   });
 });
