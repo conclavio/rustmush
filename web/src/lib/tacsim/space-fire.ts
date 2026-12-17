@@ -3292,6 +3292,7 @@ export function evaluateSpaceCenterReticle(
   snap: SpaceFireSnapshot,
   lockedAim: { bearingDeg: number; pitchDeg: number } | null,
   torpThreat: {
+    count?: number;
     inPdcCount: number;
     minTtiS: number | null;
     nearestInboundKm?: number | null;
@@ -3303,6 +3304,7 @@ export function evaluateSpaceCenterReticle(
   lockedDeltaZKm?: number | null,
   lockedBurnBadge?: string | null,
   pdcRangeKm?: number | null,
+  nearestHostile?: { label: string; rangeKm: number | null } | null,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
     const pdcStr =
@@ -3425,9 +3427,29 @@ export function evaluateSpaceCenterReticle(
       typeof ownBurnG === "number" && Number.isFinite(ownBurnG) && ownBurnG >= 0.1
         ? ` · ${ownBurnG.toFixed(1)}G`
         : "";
+    const longRangeTorpCount =
+      typeof torpThreat.count === "number" && Number.isFinite(torpThreat.count) ? torpThreat.count : 0;
+    const torpCue =
+      longRangeTorpCount > 0
+        ? ` · ${longRangeTorpCount} In${torpThreat.minTtiS !== null ? ` T-${torpThreat.minTtiS}s` : ""}`
+        : "";
+    let foeCue = "";
+    if (!torpCue && nearestHostile && nearestHostile.label.trim().length > 0) {
+      const distTxt =
+        typeof nearestHostile.rangeKm === "number" && Number.isFinite(nearestHostile.rangeKm)
+          ? nearestHostile.rangeKm >= 1
+            ? ` ${nearestHostile.rangeKm.toFixed(1)} km`
+            : ` ${Math.round(nearestHostile.rangeKm * 1000)} m`
+          : "";
+      foeCue = ` · Foe ${nearestHostile.label.trim()}${distTxt} [Tab]`;
+    }
     const tone: SpaceCenterReticleState["tone"] =
-      heatPct >= 95 ? "danger" : heatPct >= 85 || lowDv ? "caution" : "nominal";
-    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${heatStr}${dvStr}${emconStr}` };
+      heatPct >= 95 || longRangeTorpCount > 0
+        ? "danger"
+        : heatPct >= 85 || lowDv || foeCue.length > 0
+          ? "caution"
+          : "nominal";
+    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${torpCue}${foeCue}${heatStr}${dvStr}${emconStr}` };
   }
   return null;
 }

@@ -32070,5 +32070,58 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveFX_OverlayActionSlotHotkeysRespectButtonInteractableGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveFXHotkeyGuardTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var cmds = new List<string>();
+                var arenaVerbs = new List<string>();
+                coord.Hud.Overlays.OnCommandRequested += cmds.Add;
+                coord.Hud.Overlays.OnArenaCockpitVerbRequested += arenaVerbs.Add;
+
+                // 1. Space Helm: dry railgun [slot 3 = key 4] & dry torpedo [slot 4 = key 5] hotkeys refuse to fire
+                coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fx"",
+                        ""mounts"": [
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 0, ""rounds_max"": 4, ""state"": ""empty"" },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""rounds"": 0, ""rounds_max"": 4, ""state"": ""empty"" }
+                        ]
+                    }
+                }"));
+                coord.Hud.Overlays.RefreshSpaceFireCard();
+                cmds.Clear();
+                Assert.IsFalse(coord.Hud.Overlays.TriggerSpaceHelmActionSlot(3), "Dry railgun hotkey [4] must not fire");
+                Assert.IsFalse(coord.Hud.Overlays.TriggerSpaceHelmActionSlot(4), "Dry torpedo hotkey [5] must not fire");
+                Assert.AreEqual(0, cmds.Count);
+
+                // 2. Ground Combat: wrecked chassis blocks hotkeys [1]-[5] (STARTUP/STOP/SCAN/EMCON/HOLD) while keeping [8] EXIT POD active
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 92, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""ecm"": ""on""
+                }"));
+                coord.Hud.Overlays.RefreshArenaHud();
+                arenaVerbs.Clear();
+                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(0), "Wrecked STARTUP [1] must be blocked");
+                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(1), "Wrecked ALL STOP [2] must be blocked");
+                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(2), "Wrecked SCAN [3] must be blocked");
+                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(3), "Wrecked EMCON [4] must be blocked");
+                Assert.IsFalse(coord.Hud.Overlays.TriggerArenaActionSlot(4), "Wrecked HOLD/FREE [5] must be blocked");
+                Assert.AreEqual(0, arenaVerbs.Count);
+                Assert.IsTrue(coord.Hud.Overlays.TriggerArenaActionSlot(7), "EXIT POD [8] must remain active when wrecked");
+                CollectionAssert.AreEqual(new[] { "exit" }, arenaVerbs);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -919,6 +919,7 @@ namespace TacSim.UI
         // Wave 203: WoW-style slot readiness badge + bottom cooldown sweep chrome for every overlay hotkey button
         private sealed class OverlaySlotChrome
         {
+            public Button Button;
             public Text StatusBadgeText;
             public Image CooldownSweepImage;
             public RectTransform CooldownSweepRect;
@@ -944,6 +945,8 @@ namespace TacSim.UI
         public bool TriggerSpaceHelmActionSlot(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= _spaceHelmSlotActions.Count) return false;
+            if (slotIndex < _spaceHelmSlotChrome.Count && _spaceHelmSlotChrome[slotIndex].Button != null && !_spaceHelmSlotChrome[slotIndex].Button.interactable)
+                return false;
             _spaceHelmSlotActions[slotIndex]?.Invoke();
             return true;
         }
@@ -964,6 +967,8 @@ namespace TacSim.UI
         public bool TriggerArenaActionSlot(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= _arenaSlotActions.Count) return false;
+            if (slotIndex < _arenaSlotChrome.Count && _arenaSlotChrome[slotIndex].Button != null && !_arenaSlotChrome[slotIndex].Button.interactable)
+                return false;
             _arenaSlotActions[slotIndex]?.Invoke();
             return true;
         }
@@ -7727,7 +7732,7 @@ namespace TacSim.UI
             slotLabels.Add(label);
             AttachSlotKeycapBadge(btn, slotNumber, new Color(0.58f, 0.92f, 1f, 0.95f));
 
-            var chrome = new OverlaySlotChrome();
+            var chrome = new OverlaySlotChrome { Button = btn };
             var pip = CreateTxt(btn.transform, string.Empty, 9, FontStyle.Bold, TextAnchor.UpperRight, new Color(0.52f, 0.98f, 0.74f, 0.96f));
             SetRect(pip.rectTransform, new Vector2(0.35f, 1f), new Vector2(1f, 1f), new Vector2(0f, -13f), new Vector2(-4f, -1f));
             pip.gameObject.SetActive(false);
