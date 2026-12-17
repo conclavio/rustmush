@@ -9626,4 +9626,51 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.activeModal).toBe("inventory");
     deck.unmount();
   });
+
+  it("Wave AU: renders 3D holotank relative velocity vector leaders for moving ships and skips rocks/static contacts", () => {
+    const ceres = parseNeighborhoodPack(
+      readRepoContent("atlas/neighborhood.ceres_freeport.json"),
+      "neighborhood.ceres_freeport",
+    );
+    const dray = parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray");
+    const canvas = document.createElement("canvas");
+    const stage = new TacsimStage3D(canvas, {
+      onSendCommand: vi.fn(),
+      onInteractableTriggered: vi.fn(),
+      onFocusedPromptChanged: vi.fn(),
+      onPhysicalLocationChanged: vi.fn(),
+      isUiBlockingInput: () => false,
+    });
+    try {
+      stage.syncWorldState({
+        stationPack: ceres,
+        shipTemplate: dray,
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        roomMarkers: [],
+        stowageCargoKg: 0,
+        holotankData: {
+          range_km: 100,
+          contacts: [
+            { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.1, vy_kms: 0, vz_kms: 0 },
+            { id: "raider", kind: "ship", relation: "hostile", locked: true, x_km: 30, y_km: 10, z_km: 0, vx_kms: -0.2, vy_kms: 0.05, vz_kms: 0 },
+            { id: "escort", kind: "ship", relation: "friendly", x_km: -20, y_km: 5, z_km: 0, vx_kms: 0.1, vy_kms: 0, vz_kms: 0 },
+            { id: "rock_a", kind: "asteroid", x_km: 15, y_km: -10, z_km: 0, vx_kms: -0.5, vy_kms: 0, vz_kms: 0 },
+          ],
+        },
+        roomRevision: 1,
+      });
+
+      expect(stage.getHolotankLockTetherCountForTest()).toBe(1);
+      // Only "raider" moves relative to self; "escort" matches self velocity and "rock_a" is an asteroid.
+      expect(stage.getHolotankVelocityVectorCountForTest()).toBe(1);
+    } finally {
+      stage.dispose();
+    }
+  });
 });

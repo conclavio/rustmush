@@ -3589,6 +3589,9 @@ export class TacsimStage3D {
     let obsX = 0;
     let obsY = 0;
     let obsZ = 0;
+    let obsVx = 0;
+    let obsVy = 0;
+    let obsVz = 0;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
       const rec = c as Record<string, unknown>;
@@ -3596,6 +3599,9 @@ export class TacsimStage3D {
         obsX = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
         obsY = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
         obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
+        obsVx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
+        obsVy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
+        obsVz = typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0;
         break;
       }
     }
@@ -3664,6 +3670,37 @@ export class TacsimStage3D {
                 ? 0xff5544
                 : 0x55ccff;
         addBlip(x, y, z, isLocked ? 0.058 : 0.045, col, "contact");
+        if (kind !== "asteroid" && kind !== "rock") {
+          const cvx =
+            typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
+          const cvy =
+            typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
+          const cvz =
+            typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0;
+          const rvx = cvx - obsVx;
+          const rvy = cvz - obsVz;
+          const rvz = cvy - obsVy;
+          const relSpeedKms = Math.hypot(rvx, rvy, rvz);
+          if (relSpeedKms > 0.005) {
+            const vecLen = Math.min(0.24, Math.max(0.06, Math.log10(1 + relSpeedKms * 20) * 0.14));
+            const ux = rvx / relSpeedKms;
+            const uy = rvy / relSpeedKms;
+            const uz = rvz / relSpeedKms;
+            const velMesh = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(col));
+            velMesh.scale.set(0.55, vecLen, 0.55);
+            velMesh.position.set(
+              x + ux * vecLen * 0.5,
+              y + uy * vecLen * 0.5,
+              z + uz * vecLen * 0.5,
+            );
+            velMesh.quaternion.setFromUnitVectors(
+              new THREE.Vector3(0, 1, 0),
+              new THREE.Vector3(ux, uy, uz),
+            );
+            velMesh.userData["holoKind"] = "velocity_vector";
+            this.holotankContactsGroup!.add(velMesh);
+          }
+        }
         if (isLocked) {
           const dist = Math.hypot(x, y, z);
           if (dist > 0.01) {
@@ -4811,6 +4848,13 @@ export class TacsimStage3D {
     if (!this.holotankContactsGroup) return 0;
     return this.holotankContactsGroup.children.filter(
       (ch) => ch.userData["holoKind"] === "lock_tether",
+    ).length;
+  }
+
+  public getHolotankVelocityVectorCountForTest(): number {
+    if (!this.holotankContactsGroup) return 0;
+    return this.holotankContactsGroup.children.filter(
+      (ch) => ch.userData["holoKind"] === "velocity_vector",
     ).length;
   }
 
