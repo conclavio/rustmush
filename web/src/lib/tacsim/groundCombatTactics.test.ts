@@ -7,6 +7,7 @@ import {
   buildSimQuickPresetCommands,
   classifyContactRowMeta,
   computeGroundCompassTape,
+  computeOwnHullIntegrityPct,
   computeSpeedPresets,
   evaluateClosestThreatAdvisory,
   evaluateCrippledFinishOpportunity,
@@ -1042,5 +1043,30 @@ describe("groundCombatTactics", () => {
     expect(tape.lockedMarker?.deltaDeg).toBe(30);
     expect(tape.lockedMarker?.clamped).toBe(false);
     expect(tape.objectiveMarker?.clamped).toBe(true);
+
+    // Wave CJ: Aggregate own-hull structural integrity percentage & Stale Target Plot alert
+    expect(
+      computeOwnHullIntegrityPct([
+        { id: "hull", condition: "intact", internals: 60, internals_max: 60, facets: [] },
+        { id: "turret", condition: "crippled", internals: 15, internals_max: 60, facets: [] },
+        { id: "drive", condition: "destroyed", internals: 0, internals_max: 40, facets: [] },
+      ]),
+    ).toBe(47);
+    const staleAlerts = evaluateGroundCombatAlerts(
+      makeFrame({
+        power: "online",
+        weapons_free: true,
+        lock_designator: "B1",
+        contacts: [{ ...mkContact("B1", false, "hostile"), age_s: 12, age_ms: 12_000 }],
+      }),
+    );
+    expect(staleAlerts.find((a) => a.id === "stale_lock")).toEqual({
+      id: "stale_lock",
+      severity: "warn",
+      label: "Stale Target Plot",
+      detail: "B1 (12s old)",
+      actionLabel: "Rescan Target",
+      actionCommands: ["SCAN B1"],
+    });
   });
 });

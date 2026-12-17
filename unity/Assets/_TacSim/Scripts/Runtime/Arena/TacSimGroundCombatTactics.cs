@@ -57,6 +57,7 @@ namespace TacSim.Arena
         public bool CanVent;
         public bool CanStartup;
         public bool CanWeaponsFree;
+        public string RescanDesignator;
     }
 
     /// <summary>
@@ -404,6 +405,29 @@ namespace TacSim.Arena
                     Detail = rCount > 0 ? $"{rCount} RULES GATED" : "AUTO-FIRE GATED",
                     CanWeaponsFree = true
                 });
+            }
+
+            if (!string.IsNullOrEmpty(s.LockedDesignator) && s.Contacts != null)
+            {
+                for (int ci = 0; ci < s.Contacts.Count; ci++)
+                {
+                    var ct = s.Contacts[ci];
+                    if (ct == null || ct.Friendly || ct.IsWreck) continue;
+                    if (!string.Equals(ct.Designator, s.LockedDesignator, StringComparison.OrdinalIgnoreCase)) continue;
+                    int ageS = ct.AgeMs / 1000;
+                    if (ageS >= 10)
+                    {
+                        alerts.Add(new GroundCombatAlertItem
+                        {
+                            Id = "stale_lock",
+                            IsDanger = false,
+                            Label = "STALE TARGET PLOT",
+                            Detail = $"{ct.Designator} ({ageS}s OLD)",
+                            RescanDesignator = ct.Designator
+                        });
+                    }
+                    break;
+                }
             }
 
             var critSections = new List<string>(2);

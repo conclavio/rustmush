@@ -1194,6 +1194,10 @@ describe("interactive cockpit controls", () => {
     expect(baRow?.getAttribute("data-relation")).toBe("hostile");
     expect(baRow?.textContent).toContain("Rear");
     expect(baRow?.textContent).toContain("Crit");
+  });
+
+  it("Waves BT–CJ: mind posture, sections, motor/hold, impact flash, compass tape, hull integrity & stale rescan", async () => {
+    const { cockpit, app } = await seated();
 
     // Wave BT: Sealed mind profile & ROM fallback pill in cockpit bar
     cockpit.applyFrame({
@@ -1410,6 +1414,28 @@ describe("interactive cockpit controls", () => {
     const compassEl = screen.getByLabelText("ground heading compass tape");
     expect(compassEl.textContent).toMatch(/\d{3}°\s+[NESW]{1,2}/);
     expect(document.querySelector(".compass-pip.locked")).not.toBeNull();
+
+    // Wave CJ: Aggregate Own Hull Integrity meter bar & Stale Target Plot alert with 1-click Rescan Target
+    const cjBase = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...cjBase,
+      power: "online",
+      weapons_free: true,
+      lock_designator: "BA",
+      sections: [
+        { id: "hull", condition: "intact", internals: 60, internals_max: 60, facets: [] },
+        { id: "turret", condition: "crippled", internals: 15, internals_max: 60, facets: [] },
+        { id: "drive", condition: "destroyed", internals: 0, internals_max: 40, facets: [] },
+      ],
+      contacts: [
+        { ...cjBase.contacts[0], designator: "BA", friendly: false, relation: "hostile", reads_dead: false, age_ms: 14_000 },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("own hull integrity").textContent).toContain("Hull Integrity 47%");
+    expect(screen.getByLabelText("critical cockpit alerts").textContent).toContain("Stale Target Plot");
+    await fireEvent.click(screen.getByRole("button", { name: "Rescan Target" }));
+    expect(app.helm).toHaveBeenLastCalledWith("SCAN BA");
   });
 });
 

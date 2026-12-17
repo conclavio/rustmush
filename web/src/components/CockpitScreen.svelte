@@ -70,6 +70,7 @@
     buildGroundStancePresetCommands,
     classifyContactRowMeta,
     computeGroundCompassTape,
+    computeOwnHullIntegrityPct,
     computeSpeedPresets,
     evaluateClosestThreatAdvisory,
     evaluateCrippledFinishOpportunity,
@@ -258,6 +259,7 @@
   );
   const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
   const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
+  const ownHullIntegrityPct = $derived(computeOwnHullIntegrityPct(frame?.sections));
   const incomingHullImpact = $derived(extractIncomingHullImpact(frame?.notices));
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
@@ -1768,6 +1770,16 @@
             aria-label="incoming hull impact">{incomingHullImpact.label}</div
           >
         {/if}
+        {#if ownHullIntegrityPct !== null}
+          {@const hullTone =
+            ownHullIntegrityPct < 35 ? "critical" : ownHullIntegrityPct < 70 ? "warn" : "ok"}
+          <div class="hull-integrity-bar" data-tone={hullTone} aria-label="own hull integrity">
+            <span class="hull-int-lbl">Hull Integrity {ownHullIntegrityPct}%</span>
+            <div class="hull-int-track" aria-hidden="true">
+              <div class="hull-int-fill" style="width: {ownHullIntegrityPct}%"></div>
+            </div>
+          </div>
+        {/if}
         {#if sectionHealthSummary}
           <div
             class="damage-summary"
@@ -2997,6 +3009,50 @@
 
   .compass-pip.clamped {
     opacity: 0.85;
+  }
+
+  .hull-integrity-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #86efac;
+    margin-bottom: 0.2rem;
+  }
+
+  .hull-integrity-bar[data-tone="warn"] {
+    color: #fde047;
+  }
+
+  .hull-integrity-bar[data-tone="critical"] {
+    color: #fca5a5;
+  }
+
+  .hull-int-lbl {
+    white-space: nowrap;
+  }
+
+  .hull-int-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(15, 23, 42, 0.75);
+    overflow: hidden;
+  }
+
+  .hull-int-fill {
+    height: 100%;
+    background: #34d399;
+  }
+
+  .hull-integrity-bar[data-tone="warn"] .hull-int-fill {
+    background: #eab308;
+  }
+
+  .hull-integrity-bar[data-tone="critical"] .hull-int-fill {
+    background: #ef4444;
   }
 
   .damage-summary {

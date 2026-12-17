@@ -23,6 +23,7 @@ import {
   evaluateDockingTelemetry,
   evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
+  evaluateSpaceCenterReticle,
   evaluateSpaceCombatAlerts,
   evaluateSpaceEmconAdvisory,
   evaluateSpaceEngagementSolution,
@@ -1112,5 +1113,23 @@ describe("space-fire combat tactics", () => {
       { id: "near", rangeKm: 8, ttiS: 4, inPdc: true },
       { id: "far", rangeKm: 20, ttiS: 15, inPdc: false },
     ]);
+
+    // Wave CJ: Web Space 3D center boresight flight reticle telemetry (`Spinal On Bore` / `Incoming Torp`)
+    const cjSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 120,
+      fire: { lock_id: "raider_cj", lock: { id: "raider_cj", label: "Corsair", range_m: 12000, facet: "front" } },
+    });
+    expect(
+      evaluateSpaceCenterReticle(cjSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km" });
+    expect(
+      evaluateSpaceCenterReticle(cjSnap, { bearingDeg: 14, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "caution", label: "Slew 14° · 12.0 km" });
+    expect(
+      evaluateSpaceCenterReticle(cjSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 1, minTtiS: 4 }),
+    ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)!" });
   });
 });

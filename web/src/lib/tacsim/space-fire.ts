@@ -2997,3 +2997,52 @@ export function summarizeSpaceCombatEvents(
     summary: parts.join(" · "),
   };
 }
+
+export interface SpaceCenterReticleState {
+  tone: "danger" | "aligned" | "caution" | "nominal";
+  label: string;
+}
+
+/**
+ * Evaluates the 3D Orbital Flight center boresight reticle state (`Incoming Torp`,
+ * `Spinal On Bore`, `Slew 14°`, `Off-Bore`, or `Hdg 090° · 120 m/s`), matching Unity's
+ * `TacSimTacticalBrackets.SyncSpaceCenterReticle`.
+ */
+export function evaluateSpaceCenterReticle(
+  snap: SpaceFireSnapshot,
+  lockedAim: { bearingDeg: number; pitchDeg: number } | null,
+  torpThreat: { inPdcCount: number; minTtiS: number | null },
+): SpaceCenterReticleState | null {
+  if (torpThreat.inPdcCount > 0) {
+    return {
+      tone: "danger",
+      label:
+        torpThreat.minTtiS !== null
+          ? `Incoming Torp (T-${torpThreat.minTtiS}s)!`
+          : "Incoming Torpedo Alert!",
+    };
+  }
+  if ((snap.lock !== null || snap.lockId !== null) && lockedAim !== null && snap.yawDeg !== null && snap.pitchDeg !== null) {
+    const offDeg = computeProgradeAngleDeg(
+      snap.yawDeg,
+      snap.pitchDeg,
+      lockedAim.bearingDeg,
+      lockedAim.pitchDeg,
+    );
+    const rngM = snap.lock?.rangeM ?? 0;
+    const rngStr = rngM > 0 ? (rngM >= 1000 ? ` · ${(rngM / 1000).toFixed(1)} km` : ` · ${rngM} m`) : "";
+    if (offDeg <= 5) {
+      return { tone: "aligned", label: `Spinal On Bore${rngStr}` };
+    }
+    if (offDeg <= 20) {
+      return { tone: "caution", label: `Slew ${offDeg}°${rngStr}` };
+    }
+    return { tone: "nominal", label: `Off-Bore ${offDeg}°${rngStr}` };
+  }
+  if (snap.yawDeg !== null || snap.speedMps !== null) {
+    const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
+    const spd = snap.speedMps !== null ? `${snap.speedMps} m/s` : "0 m/s";
+    return { tone: "nominal", label: `Hdg ${hdg}° · ${spd}` };
+  }
+  return null;
+}
