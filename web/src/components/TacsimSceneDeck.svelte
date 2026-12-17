@@ -43,6 +43,7 @@
     buildRollManeuverCommand,
     buildSalvageTowCommand,
     buildTorpedoSalvoCommand,
+    classifyProgradeAlignment,
     computeMountCooldownPct,
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
@@ -1254,6 +1255,7 @@
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
+  const spaceProgradeAlignment = $derived(classifyProgradeAlignment(app.tacsim.spaceFire));
   const lockedOrbitalClosingBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -1888,6 +1890,13 @@
                 {/if}
                 {#if spaceAttitudeBadge}
                   <span class="sv-pill" aria-label="ship flight attitude and speed">{spaceAttitudeBadge}</span>
+                {/if}
+                {#if spaceProgradeAlignment}
+                  <span
+                    class="sv-pill sv-align-pill"
+                    data-align={spaceProgradeAlignment.kind}
+                    aria-label="ship prograde alignment">{spaceProgradeAlignment.label}</span
+                  >
                 {/if}
               </div>
             {/if}
@@ -3296,6 +3305,21 @@
   .sv-pill.warn {
     border-color: #d97706;
     color: #fde68a;
+  }
+
+  .sv-align-pill[data-align="prograde"] {
+    border-color: #10b981;
+    color: #86efac;
+  }
+
+  .sv-align-pill[data-align="retrograde"] {
+    border-color: #f59e0b;
+    color: #fde68a;
+  }
+
+  .sv-align-pill[data-align="off_axis"] {
+    border-color: #38bdf8;
+    color: #bae6fd;
   }
 
   .band-diagram {

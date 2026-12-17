@@ -840,3 +840,62 @@ export function evaluateGroundCombatAlerts(
 
   return alerts;
 }
+
+export interface GroundWeaponsReadiness {
+  total: number;
+  ready: number;
+  cooling: number;
+  dry: number;
+  totalRounds: number | null;
+  lowAmmo: boolean;
+  summary: string;
+}
+
+/**
+ * Summarizes live ground-weapon readiness (`ready / total`), cycling/dry counts, and total
+ * remaining ordnance rounds across all mounted weapons in `arena.cockpit`.
+ */
+export function summarizeGroundWeaponsReadiness(
+  weapons: readonly CockpitWeapon[],
+): GroundWeaponsReadiness | null {
+  if (weapons.length === 0) return null;
+  let ready = 0;
+  let cooling = 0;
+  let dry = 0;
+  let roundsSum = 0;
+  let hasAmmoTracked = false;
+  let lowAmmo = false;
+
+  for (const w of weapons) {
+    const isAmmoWeapon = w.rounds_max > 0;
+    if (isAmmoWeapon) {
+      hasAmmoTracked = true;
+      roundsSum += Math.max(0, w.rounds);
+      if (w.rounds <= 0) {
+        dry += 1;
+      } else if (w.rounds / w.rounds_max <= 0.25) {
+        lowAmmo = true;
+      }
+    }
+    if (w.ready && (!isAmmoWeapon || w.rounds > 0)) {
+      ready += 1;
+    } else if (w.ready_in_ms > 0) {
+      cooling += 1;
+    }
+  }
+
+  const parts: string[] = [`${ready}/${weapons.length} ready`];
+  if (cooling > 0) parts.push(`${cooling} cycling`);
+  if (dry > 0) parts.push(`${dry} dry`);
+  if (hasAmmoTracked) parts.push(`${roundsSum} rds`);
+
+  return {
+    total: weapons.length,
+    ready,
+    cooling,
+    dry,
+    totalRounds: hasAmmoTracked ? roundsSum : null,
+    lowAmmo,
+    summary: parts.join(" · "),
+  };
+}

@@ -15,6 +15,7 @@ import {
   resolveSimChassisDossier,
   sampleArenaTerrainAt,
   summarizeCombatEvents,
+  summarizeGroundWeaponsReadiness,
 } from "./groundCombatTactics";
 import type { ArenaMap, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
 
@@ -324,5 +325,21 @@ describe("groundCombatTactics", () => {
       "SPEED 0 QUIET",
     ]);
     expect(evaluateGroundCombatAlerts(makeFrame({ wreck: true }))).toEqual([]);
+
+    const readiness = summarizeGroundWeaponsReadiness([
+      makeWeapon({ id: "cannon", ready: true, rounds: 14, rounds_max: 20 }),
+      makeWeapon({ id: "coax", ready: false, ready_in_ms: 1200, rounds: 4, rounds_max: 20 }),
+      makeWeapon({ id: "missile", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 4 }),
+    ]);
+    expect(readiness).toEqual({
+      total: 3,
+      ready: 1,
+      cooling: 1,
+      dry: 1,
+      totalRounds: 18,
+      lowAmmo: true,
+      summary: "1/3 ready · 1 cycling · 1 dry · 18 rds",
+    });
+    expect(summarizeGroundWeaponsReadiness([])).toBeNull();
   });
 });

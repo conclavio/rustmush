@@ -1893,7 +1893,12 @@ namespace TacSim.UI
             {
                 string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
                 string attBadge = TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(_space.ShipYawDeg, _space.ShipPitchDeg, _space.ShipRollDeg, _space.ShipSpeedMps);
-                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>";
+                string alignTag = _space.HasProgradeVector
+                    ? TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(
+                        _space.ShipYawDeg, _space.ShipPitchDeg, _space.ProgradeBearingDeg, _space.ProgradePitchDeg, _space.ShipSpeedMps)
+                    : string.Empty;
+                string alignPart = !string.IsNullOrEmpty(alignTag) ? $"  ·  {alignTag}" : string.Empty;
+                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -4281,12 +4286,14 @@ namespace TacSim.UI
                 }
                 sectionsLine = secSb.ToString();
             }
+            string wpnReadinessRich = TacSimGroundCombatTactics.FormatWeaponsReadinessRich(s.Weapons);
+            string wpnPart = !string.IsNullOrEmpty(wpnReadinessRich) ? $"   {wpnReadinessRich}" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
                 $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>\n" +
-                $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{sectionsLine}";
+                $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{wpnPart}{sectionsLine}";
 
             float? lockRangeForFit = null;
             if (!string.IsNullOrEmpty(s.LockedDesignator))

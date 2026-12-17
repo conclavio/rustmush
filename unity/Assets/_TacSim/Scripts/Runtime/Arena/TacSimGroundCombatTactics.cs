@@ -446,5 +446,60 @@ namespace TacSim.Arena
 
             return alerts;
         }
+
+        public struct GroundWeaponsReadiness
+        {
+            public int Total;
+            public int Ready;
+            public int Cycling;
+            public int Dry;
+            public bool HasAmmoTracked;
+            public int TotalRounds;
+            public bool LowAmmo;
+            public string Summary;
+        }
+
+        public static GroundWeaponsReadiness SummarizeWeaponsReadiness(IReadOnlyList<ArenaWeaponSlotState> weapons)
+        {
+            var res = new GroundWeaponsReadiness { Summary = string.Empty };
+            if (weapons == null || weapons.Count == 0)
+                return res;
+
+            res.Total = weapons.Count;
+            for (int i = 0; i < weapons.Count; i++)
+            {
+                var w = weapons[i];
+                if (w == null) continue;
+                bool isAmmo = w.RoundsMax > 0;
+                if (isAmmo)
+                {
+                    res.HasAmmoTracked = true;
+                    res.TotalRounds += Math.Max(0, w.Rounds);
+                    if (w.Rounds <= 0)
+                        res.Dry++;
+                    else if ((double)w.Rounds / w.RoundsMax <= 0.25)
+                        res.LowAmmo = true;
+                }
+                if (w.Ready && (!isAmmo || w.Rounds > 0))
+                    res.Ready++;
+                else if (w.ReadyInMs > 0)
+                    res.Cycling++;
+            }
+
+            var parts = new List<string>(4) { $"{res.Ready}/{res.Total} RDY" };
+            if (res.Cycling > 0) parts.Add($"{res.Cycling} CYC");
+            if (res.Dry > 0) parts.Add($"{res.Dry} DRY");
+            if (res.HasAmmoTracked) parts.Add($"{res.TotalRounds} RDS");
+            res.Summary = string.Join(" · ", parts);
+            return res;
+        }
+
+        public static string FormatWeaponsReadinessRich(IReadOnlyList<ArenaWeaponSlotState> weapons)
+        {
+            var r = SummarizeWeaponsReadiness(weapons);
+            if (r.Total == 0) return string.Empty;
+            string col = r.Dry > 0 ? "#FF6655" : (r.LowAmmo || r.Ready == 0 ? "#FFCC55" : "#77EEAA");
+            return $"<color={col}><b>WPN {r.Summary}</b></color>";
+        }
     }
 }
