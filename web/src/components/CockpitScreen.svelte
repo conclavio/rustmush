@@ -65,9 +65,12 @@
   import { lookFor } from "$lib/look";
   import { detachmentLines } from "$lib/detachment";
   import {
+    computeSpeedPresets,
     evaluateLockedTargetDossier,
+    evaluateTerrainTactics,
     evaluateThermalTelemetry,
     evaluateWeaponFit,
+    formatSquadOrderCommand,
     summarizeCombatEvents,
   } from "$lib/tacsim/groundCombatTactics";
 
@@ -118,6 +121,23 @@
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
   const combatEvents = $derived(frame === null ? [] : summarizeCombatEvents(frame.notices, 4));
+  const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
+
+  function steerHeading(deg: number): void {
+    const norm = ((Math.round(deg) % 360) + 360) % 360;
+    app.helm(`HEADING ${norm} QUIET`);
+  }
+
+  function issueSquadOrder(
+    objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "RELEASE",
+    arg?: string | number | null,
+  ): void {
+    app.helm(formatSquadOrderCommand(frame?.detachment?.all_order_prefill, objective, arg));
+  }
+
+  function setHullPosture(posture: "return" | "guard" | "hold"): void {
+    app.helm(`MIND POSTURE ${posture}`);
+  }
 
   function toggleWeaponArm(weapon: CockpitWeapon): void {
     if (weapon.armed) {
@@ -294,8 +314,15 @@
 
   const maxKph = $derived(frame?.max_speed_kph ?? DEFAULT_MAX_SPEED_KPH);
   const reverseKph = $derived(Math.abs(frame?.reverse_kph ?? DEFAULT_REVERSE_KPH));
+  const speedPresets = $derived(computeSpeedPresets(maxKph, reverseKph));
   let sliderKph = $state<number | null>(null);
   const currentSliderKph = $derived(sliderKph ?? frame?.speed_kph ?? 0);
+
+  function applySpeedPreset(kph: number): void {
+    const clamped = Math.max(-reverseKph, Math.min(maxKph, Math.round(kph)));
+    sliderKph = clamped;
+    app.helm(speedLine(clamped));
+  }
 
   $effect(() => {
     const f = frame;
@@ -845,6 +872,71 @@
       </div>
     </div>
 
+    <div class="squad-tactics-bar" aria-label="squad and posture controls">
+      <div class="tactics-group">
+        <span class="tactics-lbl">Squad</span>
+        <button
+          type="button"
+          class="inline-btn"
+          title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "ENGAGE")}
+          onclick={() => issueSquadOrder("ENGAGE")}>Squad Free</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
+          title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "HOLD")}
+          onclick={() => issueSquadOrder("HOLD")}>Squad Hold</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
+          title={formatSquadOrderCommand(
+            frame.detachment?.all_order_prefill,
+            "SCREEN",
+            ((Math.round(frame.heading_deg) % 360) + 360) % 360,
+          )}
+          onclick={() =>
+            issueSquadOrder("SCREEN", ((Math.round(frame.heading_deg) % 360) + 360) % 360)}
+          >Squad Screen</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
+          title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "WITHDRAW")}
+          onclick={() => issueSquadOrder("WITHDRAW")}>Squad Withdraw</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
+          title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "RELEASE")}
+          onclick={() => issueSquadOrder("RELEASE")}>Squad Release</button
+        >
+      </div>
+      {#if frame.mind}
+        <div class="tactics-group">
+          <span class="tactics-lbl">Hull Posture</span>
+          <button
+            type="button"
+            class="inline-btn"
+            title="MIND POSTURE return"
+            onclick={() => setHullPosture("return")}>Return</button
+          >
+          <button
+            type="button"
+            class="inline-btn"
+            title="MIND POSTURE guard"
+            onclick={() => setHullPosture("guard")}>Guard</button
+          >
+          <button
+            type="button"
+            class="inline-btn"
+            title="MIND POSTURE hold"
+            onclick={() => setHullPosture("hold")}>Hold Position</button
+          >
+        </div>
+      {/if}
+    </div>
+
     <div class="panes">
       {#if frame?.detachment}
         <section class="pane full" aria-label="detachment">
@@ -917,6 +1009,64 @@
                 onclick={stopSpeed}>Stop</button
               >
             </div>
+            <div class="mobility-presets" aria-label="mobility and heading presets">
+              {#each speedPresets as preset (preset.id)}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  title={`SPEED ${preset.kph} QUIET`}
+                  disabled={frame.wreck || frame.immobile}
+                  onclick={() => applySpeedPreset(preset.kph)}>{preset.label}</button
+                >
+              {/each}
+              <span class="preset-sep" aria-hidden="true">|</span>
+              <button
+                type="button"
+                class="inline-btn"
+                aria-label="Heading North"
+                title="HEADING 0 QUIET"
+                disabled={frame.wreck}
+                onclick={() => steerHeading(0)}>N</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                aria-label="Heading East"
+                title="HEADING 90 QUIET"
+                disabled={frame.wreck}
+                onclick={() => steerHeading(90)}>E</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                aria-label="Heading South"
+                title="HEADING 180 QUIET"
+                disabled={frame.wreck}
+                onclick={() => steerHeading(180)}>S</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                aria-label="Heading West"
+                title="HEADING 270 QUIET"
+                disabled={frame.wreck}
+                onclick={() => steerHeading(270)}>W</button
+              >
+            </div>
+            {#if terrainTactics.selfTerrain || terrainTactics.targetTerrain}
+              <div class="terrain-intel" aria-label="terrain cover telemetry">
+                {#if terrainTactics.selfTerrain}
+                  <span class="terrain-pill" data-tone={terrainTactics.selfTerrain.coverTone}>
+                    Ground: {terrainTactics.selfTerrain.name}
+                  </span>
+                {/if}
+                {#if terrainTactics.targetTerrain && terrainTactics.targetDesignator}
+                  <span class="terrain-pill" data-tone={terrainTactics.targetTerrain.coverTone}>
+                    {terrainTactics.targetDesignator}: {terrainTactics.targetTerrain.name}
+                  </span>
+                {/if}
+              </div>
+            {/if}
             {#if thermalTelemetry}
               <div class="thermal-meter" data-tone={thermalTelemetry.tone} aria-label="thermal telemetry">
                 <div class="thermal-track">
@@ -1863,5 +2013,70 @@
   .event-pill[data-tone="warn"] {
     color: var(--warn);
     border-color: var(--warn);
+  }
+
+  .squad-tactics-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.8rem;
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-panel);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .tactics-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.28rem;
+  }
+
+  .tactics-lbl {
+    color: var(--fg-muted);
+    font-weight: 600;
+    margin-right: 0.15rem;
+  }
+
+  .mobility-presets,
+  .terrain-intel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.24rem;
+    margin: 0.12rem 0;
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+  }
+
+  .preset-sep {
+    color: var(--border);
+    margin: 0 0.08rem;
+  }
+
+  .terrain-pill {
+    border-radius: 3px;
+    padding: 0.04rem 0.32rem;
+    border: 1px solid var(--border);
+    color: var(--fg-muted);
+  }
+
+  .terrain-pill[data-tone="cover"] {
+    color: var(--success);
+    border-color: var(--success);
+  }
+
+  .terrain-pill[data-tone="rough"] {
+    color: var(--warn);
+    border-color: var(--warn);
+  }
+
+  .terrain-pill[data-tone="hazard"] {
+    color: var(--error);
+    border-color: var(--error);
   }
 </style>

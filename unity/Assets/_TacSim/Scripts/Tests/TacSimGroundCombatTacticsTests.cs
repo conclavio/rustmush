@@ -110,5 +110,21 @@ namespace TacSim.Tests
             Assert.AreEqual(62, best.HitPercent);
             Assert.AreEqual("EFF", best.RangeShortBadge);
         }
+
+        [Test]
+        public void ComputeSpeedPresets_AndFormatSquadOrders_HandleDefaultsAndDetachmentPrefill()
+        {
+            TacSimGroundCombatTactics.ComputeSpeedPresets(60f, 20f, out int rev, out int half, out int max);
+            Assert.AreEqual(-20, rev);
+            Assert.AreEqual(30, half);
+            Assert.AreEqual(60, max);
+
+            Assert.AreEqual(
+                "ORDER ALL SCREEN 270",
+                TacSimGroundCombatTactics.FormatSquadOrderCommand(null, "screen", "270"));
+            Assert.AreEqual(
+                "ORDER DT:7:8:9 ALL WITHDRAW",
+                TacSimGroundCombatTactics.FormatSquadOrderCommand("ORDER DT:7:8:9 ALL ", "withdraw"));
+        }
     }
 }

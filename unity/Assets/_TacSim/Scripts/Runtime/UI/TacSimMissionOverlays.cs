@@ -3472,8 +3472,52 @@ namespace TacSim.UI
             _opticsBtnLabel = opticsBtn.GetComponentInChildren<Text>();
             RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 8, "EXIT POD", new Color(0.48f, 0.16f, 0.18f), () => OnArenaCockpitVerbRequested?.Invoke("exit"));
 
-            // Detachment Command Deck (stacked cleanly above ArenaSquadOrderBar, visible only when server projects `detachment`)
-            _detachmentBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaDetachmentBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 114f), new Vector2(-446f, 184f), new Color(0.03f, 0.07f, 0.13f, 0.94f));
+            // Tactical Mobility, Cardinal Heading Snap & Extended Squad Orders Bar (sits cleanly at y=112..140 above ArenaSquadOrderBar)
+            var mobilityBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaMobilityBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 112f), new Vector2(-446f, 140f), new Color(0.03f, 0.07f, 0.12f, 0.92f));
+            var mobHlg = mobilityBar.AddComponent<HorizontalLayoutGroup>();
+            mobHlg.spacing = 4f; mobHlg.padding = new RectOffset(8, 8, 3, 3);
+            mobHlg.childControlWidth = true; mobHlg.childControlHeight = true; mobHlg.childForceExpandWidth = true;
+
+            Button AddMobBtn(string label, Color col, Action onClick)
+            {
+                var b = CreateBtn(mobilityBar.transform, label, col, onClick);
+                var t = b.GetComponentInChildren<Text>();
+                if (t != null) t.fontSize = 10;
+                return b;
+            }
+
+            AddMobBtn("REV", new Color(0.32f, 0.22f, 0.18f), () =>
+            {
+                if (_arena?.State == null) return;
+                TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out int revKph, out _, out _);
+                _arena.SetPresetSpeedKph(revKph);
+            });
+            AddMobBtn("50% SPD", new Color(0.16f, 0.30f, 0.42f), () =>
+            {
+                if (_arena?.State == null) return;
+                TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out int halfKph, out _);
+                _arena.SetPresetSpeedKph(halfKph);
+            });
+            AddMobBtn("MAX SPD", new Color(0.16f, 0.42f, 0.36f), () =>
+            {
+                if (_arena?.State == null) return;
+                TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out _, out int maxKph);
+                _arena.SetPresetSpeedKph(maxKph);
+            });
+            AddMobBtn("HDG N", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(0));
+            AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90));
+            AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180));
+            AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270));
+            AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
+            {
+                int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;
+                _arena?.IssueSquadTacticalOrder("SCREEN", hdg.ToString());
+            });
+            AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
+            AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
+
+            // Detachment Command Deck (stacked cleanly above ArenaMobilityBar, visible only when server projects `detachment`)
+            _detachmentBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaDetachmentBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 146f), new Vector2(-446f, 216f), new Color(0.03f, 0.07f, 0.13f, 0.94f));
 
             _detachmentOrderRow = CreatePanel(_detachmentBar.transform, "DetachmentOrderRow", new Vector2(0f, 0.50f), new Vector2(1f, 1f), new Vector2(8f, 2f), new Vector2(-8f, -4f), new Color(0.08f, 0.12f, 0.18f, 0.92f));
             _detachmentOrderText = CreateTxt(_detachmentOrderRow.transform, "", 12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
@@ -4073,8 +4117,8 @@ namespace TacSim.UI
                 return;
             }
 
-            // Dynamically stack cleanly above DetachmentBar when present, else directly above SquadOrderBar
-            float yBot = (_detachmentBar != null && _detachmentBar.activeSelf) ? 190f : 114f;
+            // Dynamically stack cleanly above DetachmentBar when present, else directly above ArenaMobilityBar
+            float yBot = (_detachmentBar != null && _detachmentBar.activeSelf) ? 222f : 146f;
             if (_mindStripRect != null)
                 SetRect(_mindStripRect, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, yBot), new Vector2(-446f, yBot + 36f));
 
@@ -4151,7 +4195,7 @@ namespace TacSim.UI
 
             if (_rulesDrawerRect != null)
             {
-                float yBot = forcedBottomY ?? ((_detachmentBar != null && _detachmentBar.activeSelf) ? 230f : 154f);
+                float yBot = forcedBottomY ?? ((_detachmentBar != null && _detachmentBar.activeSelf) ? 262f : 186f);
                 SetRect(_rulesDrawerRect, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, yBot), new Vector2(-446f, yBot + 122f));
             }
 

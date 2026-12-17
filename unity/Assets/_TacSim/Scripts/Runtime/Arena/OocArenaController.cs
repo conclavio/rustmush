@@ -784,10 +784,57 @@ namespace TacSim.Arena
                 return false;
             if (!MushProtocol.TryValidateSafeCommandToken(State.LockedDesignator, out string safeDesig))
                 return false;
-            string prefix = State.Detachment != null && !string.IsNullOrEmpty(State.Detachment.AllOrderPrefill)
-                ? State.Detachment.AllOrderPrefill
-                : "ORDER ALL ";
-            OnLiveCockpitVerbRequested?.Invoke($"{prefix}ENGAGE {safeDesig}");
+            string cmd = TacSimGroundCombatTactics.FormatSquadOrderCommand(
+                State.Detachment?.AllOrderPrefill, "ENGAGE", safeDesig);
+            OnLiveCockpitVerbRequested?.Invoke(cmd);
+            return true;
+        }
+
+        public bool SetPresetSpeedKph(int targetKph)
+        {
+            if (State == null || State.IsWreck) return false;
+            long nowMs = CurrentHelmClockMs();
+            Throttle.Set(targetKph, nowMs);
+            Throttle.Flush(nowMs);
+            var orders = Throttle.TakeOrders();
+            if (orders.Count > 0)
+            {
+                for (int i = 0; i < orders.Count; i++)
+                    OnLiveCockpitVerbRequested?.Invoke(orders[i]);
+            }
+            else
+            {
+                int clamped = Mathf.Clamp(targetKph, -Mathf.Abs(Mathf.RoundToInt(State.ReverseSpeedKph)), Mathf.Max(0, Mathf.RoundToInt(State.MaxSpeedKph)));
+                OnLiveCockpitVerbRequested?.Invoke($"SPEED {clamped} QUIET");
+            }
+            return true;
+        }
+
+        public bool SteerCardinalHeading(int headingDeg)
+        {
+            if (State == null || State.IsWreck) return false;
+            int norm = ((headingDeg % 360) + 360) % 360;
+            Helm.Steer(norm * 1000, CurrentHelmClockMs());
+            var orders = Helm.TakeOrders();
+            if (orders.Count > 0)
+            {
+                for (int i = 0; i < orders.Count; i++)
+                    OnLiveCockpitVerbRequested?.Invoke(orders[i]);
+            }
+            else
+            {
+                OnLiveCockpitVerbRequested?.Invoke($"HEADING {norm} QUIET");
+            }
+            return true;
+        }
+
+        public bool IssueSquadTacticalOrder(string objective, string arg = null)
+        {
+            if (State == null || string.IsNullOrWhiteSpace(objective)) return false;
+            string cmd = TacSimGroundCombatTactics.FormatSquadOrderCommand(
+                State.Detachment?.AllOrderPrefill, objective, arg);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnLiveCockpitVerbRequested?.Invoke(cmd);
             return true;
         }
 

@@ -247,5 +247,30 @@ namespace TacSim.Arena
             }
             return best;
         }
+
+        public static void ComputeSpeedPresets(
+            float maxSpeedKph,
+            float reverseSpeedKph,
+            out int revKph,
+            out int halfKph,
+            out int maxKph)
+        {
+            int safeMax = Math.Max(0, (int)Math.Round(maxSpeedKph));
+            int safeRev = Math.Abs((int)Math.Round(reverseSpeedKph));
+            revKph = safeRev > 0 ? -safeRev : 0;
+            halfKph = safeMax >= 10 ? Math.Max(5, (int)Math.Round(safeMax * 0.5)) : safeMax;
+            maxKph = safeMax;
+        }
+
+        public static string FormatSquadOrderCommand(string allOrderPrefill, string objective, string arg = null)
+        {
+            string prefix = !string.IsNullOrWhiteSpace(allOrderPrefill)
+                ? (allOrderPrefill.EndsWith(" ", StringComparison.Ordinal) ? allOrderPrefill : allOrderPrefill + " ")
+                : "ORDER ALL ";
+            string obj = (objective ?? string.Empty).Trim().ToUpperInvariant();
+            if (string.IsNullOrEmpty(obj)) return string.Empty;
+            string suffix = !string.IsNullOrWhiteSpace(arg) ? " " + arg.Trim() : string.Empty;
+            return $"{prefix}{obj}{suffix}";
+        }
     }
 }
