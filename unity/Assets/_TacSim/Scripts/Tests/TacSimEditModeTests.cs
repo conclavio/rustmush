@@ -31144,6 +31144,32 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsArenaInterceptingLockedTarget);
                 Assert.AreEqual("DRIVE", hud.Overlays.TargetInterceptButtonLabelSnapshot);
                 arena.ResetSessionState();
+
+                // Wave FB: Space 5-band strike advice callout & Ground Best Weapon [BEST]/★ slot highlight
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": { ""lock_id"": ""raider_fb"", ""lock"": { ""id"": ""raider_fb"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("Drive / Aft Exposed", hud.Overlays.SpaceBandDiagramSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""heat"": { ""heat"": 20, ""max"": 100, ""overheated"": false },
+                    ""weapons"": [
+                        { ""id"": ""mg"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 40, ""rounds_max"": 60, ""percent"": 45, ""bands_cm"": [8000, 15000, 20000] },
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 8, ""rounds_max"": 12, ""percent"": 88, ""bands_cm"": [12000, 25000, 40000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""callsign"": ""B1"", ""party"": ""B"", ""class"": ""tank"", ""range_m"": 180, ""bearing_deg"": 45, ""cell"": [14, 22] }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("cannon", hud.Overlays.ArenaBestWeaponSlotIdSnapshot);
+                StringAssert.Contains("[BEST]", hud.Overlays.ArenaWeaponReadoutSnapshot);
+                StringAssert.Contains("★", hud.Overlays.GetWeaponSlotLabelForTests(1));
+                arena.ResetSessionState();
             }
             finally
             {

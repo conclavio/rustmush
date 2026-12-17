@@ -1710,6 +1710,34 @@ export function evaluateSpaceBandDiagram(activeFacet: string | null): SpaceBandD
   }));
 }
 
+export interface SpaceStrikeBandDescription {
+  code: string;
+  callout: string;
+  exposed: boolean;
+}
+
+/** Describes tactical armor/drive exposure for a held space target strike facet. */
+export function describeSpaceStrikeBand(activeFacet: string | null): SpaceStrikeBandDescription {
+  const norm = (activeFacet ?? "front").trim().toLowerCase();
+  switch (norm) {
+    case "rear":
+    case "aft":
+      return { code: "Aft", callout: "Drive / Aft Exposed", exposed: true };
+    case "left":
+    case "port":
+      return { code: "Port", callout: "Port Flank", exposed: false };
+    case "right":
+    case "starboard":
+    case "stbd":
+      return { code: "Stbd", callout: "Starboard Flank", exposed: false };
+    case "top":
+    case "dorsal":
+      return { code: "Top", callout: "Dorsal Hull", exposed: false };
+    default:
+      return { code: "Bow", callout: "Bow Armor", exposed: false };
+  }
+}
+
 /**
  * Formats an authoritative target strike band (`front`/`rear`/`left`/`right`/`top`) into a
  * concise orbital radar badge (`Bow`/`Aft`/`Port`/`Stbd`/`Top`), or `null` when unknown.
