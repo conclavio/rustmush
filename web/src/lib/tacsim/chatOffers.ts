@@ -321,6 +321,8 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+npc/relationship",
   "+npc/lore",
   "+muster",
+  "+build/status",
+  "+build/show",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
@@ -342,6 +344,7 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+relayfleet",
   "+field",
   "+tv",
+  "+build",
 ]);
 
 /**

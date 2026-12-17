@@ -95,6 +95,8 @@ namespace TacSim.UI
                 case "+npc/relationship":
                 case "+npc/lore":
                 case "+muster":
+                case "+build/status":
+                case "+build/show":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -114,6 +116,7 @@ namespace TacSim.UI
                 case "+relayfleet":
                 case "+field":
                 case "+tv":
+                case "+build":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;
