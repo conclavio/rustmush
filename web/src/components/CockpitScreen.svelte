@@ -94,6 +94,7 @@
     formatRelativeArcBadge,
     formatShipSimLeaderBadge,
     formatSquadOrderCommand,
+    formatWeaponArmedSpec,
     formatWeaponCycleCountdown,
     pickBestHostileContact,
     summarizeCombatEvents,
@@ -1834,6 +1835,7 @@
           {#if weapon !== null}
             {@const fit = evaluateWeaponFit(weapon, frame.lock_range_m, frame.heat)}
             {@const cycleLbl = formatWeaponCycleCountdown(weapon)}
+            {@const armedSpec = formatWeaponArmedSpec(weapon.armed)}
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
@@ -1871,6 +1873,9 @@
                 <span class="heat-pill overheat">+{fit.heatPerShot} heat · Overheat risk</span>
               {:else}
                 <span class="heat-pill">+{fit.heatPerShot} heat</span>
+              {/if}
+              {#if armedSpec}
+                <span class="armed-spec-pill" aria-label={`armed trigger for ${weapon.id}`}>{armedSpec}</span>
               {/if}
               <button
                 type="button"
@@ -3076,6 +3081,16 @@
   .heat-pill.overheat {
     color: var(--error);
     border-color: var(--error);
+  }
+
+  .armed-spec-pill {
+    font-size: 0.67rem;
+    padding: 0.04rem 0.36rem;
+    border-radius: 4px;
+    border: 1px solid #38bdf8;
+    background: rgba(14, 116, 144, 0.2);
+    color: #bae6fd;
+    font-weight: 600;
   }
 
   .arm-btn {

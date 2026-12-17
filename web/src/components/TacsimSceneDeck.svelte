@@ -77,6 +77,7 @@
     resolveSpaceBridgeHotkey,
     sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
+    summarizeSpaceCombatEvents,
     summarizeSpaceCombatReadiness,
     summarizeSpaceForces,
     type OrbitalContactFilter,
@@ -1380,6 +1381,7 @@
     onCmd(buildAttitudeSlewCommand(spaceSlewYawDeg, spaceSlewPitchDeg));
   }
   const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
+  const spaceCombatTally = $derived(summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents));
   const activePicketAlert = $derived(getActivePicketAlert(app.tacsim.spaceCombatEvents));
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
@@ -2471,6 +2473,10 @@
                   {@const isLocked =
                     (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
                     ct.id.toLowerCase()}
+                  {@const ctEta =
+                    !ct.isRock && ct.rangeKm !== null
+                      ? formatClosureEtaBadge(ct.rangeKm * 1000, ct.closingMps)
+                      : null}
                   <button
                     type="button"
                     class="contact-pill"
@@ -2489,6 +2495,9 @@
                       <span class="ct-closing" class:closing={(ct.closingMps ?? 0) > 0}
                         >{formatClosingSpeedBadge(ct.closingMps)}</span
                       >
+                    {/if}
+                    {#if ctEta}
+                      <span class="ct-eta">{ctEta}</span>
                     {/if}
                     {#if formatContactBurnBadge(ct.accelMps2)}
                       <span class="ct-burn">{formatContactBurnBadge(ct.accelMps2)}</span>
@@ -2567,6 +2576,11 @@
             {#if recentSpaceCombatEvents.length > 0}
               <div class="space-combat-feed" aria-label="naval combat engagement feed">
                 <span class="bridge-lbl">Engagement</span>
+                {#if spaceCombatTally}
+                  <span class="space-tally-pill" aria-label="space engagement tally"
+                    >{spaceCombatTally.summary}</span
+                  >
+                {/if}
                 {#each recentSpaceCombatEvents as ev (ev.seq)}
                   <span class="space-ev-pill" data-tone={ev.tone}
                     ><strong>{ev.tag}</strong> {ev.summary}</span
@@ -3937,6 +3951,21 @@
   .ct-burn {
     color: #fb923c;
     font-size: 0.64rem;
+    font-weight: 700;
+  }
+
+  .ct-eta {
+    color: #fde047;
+    font-size: 0.64rem;
+    font-weight: 700;
+  }
+
+  .space-tally-pill {
+    padding: 0.08rem 0.44rem;
+    border-radius: 4px;
+    border: 1px solid #38bdf8;
+    background: #0b2236;
+    color: #bae6fd;
     font-weight: 700;
   }
 

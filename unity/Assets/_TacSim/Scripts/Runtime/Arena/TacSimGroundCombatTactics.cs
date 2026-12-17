@@ -1182,5 +1182,25 @@ namespace TacSim.Arena
                 return $"<color=#FF7766><b>OUTNUMBERED {ownSide}v{hostiles}</b></color>";
             return $"<color=#AADDFF>ODDS {ownSide}v{hostiles}</color>";
         }
+
+        public static string FormatWeaponArmedSpecRich(ArenaWeaponSlotState w)
+        {
+            if (w == null || w.ArmedSlot <= 0) return string.Empty;
+            var sb = new System.Text.StringBuilder(48);
+            sb.Append($"AUTO #{w.ArmedSlot}");
+            if (w.ArmedMinPercent > 0)
+                sb.Append($" >={w.ArmedMinPercent}%");
+            if (!string.IsNullOrWhiteSpace(w.ArmedAspects))
+                sb.Append($" {TacSim.Net.MushProtocol.EscapeUnityRichText(w.ArmedAspects.Trim().ToUpperInvariant())}");
+            if (w.ArmedKeeps > 0)
+                sb.Append($" KEEP {w.ArmedKeeps}");
+            if (w.ArmedMinRangeM >= 0 && w.ArmedMaxRangeM >= 0)
+                sb.Append($" {w.ArmedMinRangeM}-{w.ArmedMaxRangeM}m");
+            else if (w.ArmedMaxRangeM >= 0)
+                sb.Append($" <={w.ArmedMaxRangeM}m");
+            else if (w.ArmedMinRangeM >= 0)
+                sb.Append($" >={w.ArmedMinRangeM}m");
+            return $"<color=#77DDFF>[{sb}]</color>";
+        }
     }
 }

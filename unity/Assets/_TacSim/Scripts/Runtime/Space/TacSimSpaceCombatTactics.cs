@@ -1190,6 +1190,42 @@ namespace TacSim.Space
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON STD", Command = emconAdv.ActionCommand };
             return new SpaceTacticalAdvisoryAction { ButtonLabel = string.Empty, Command = string.Empty };
         }
+
+        public struct SpaceCombatTally
+        {
+            public int Fired;
+            public int Salvos;
+            public int Impacts;
+            public int PdcIntercepts;
+            public string RichSummary;
+        }
+
+        public static string FormatSpaceCombatTallyRich(int fired, int salvos, int impacts, int pdcIntercepts)
+        {
+            var parts = new List<string>(4);
+            if (fired > 0) parts.Add($"{fired} FIRED");
+            if (salvos > 0) parts.Add(salvos == 1 ? "1 SALVO" : $"{salvos} SALVOS");
+            if (impacts > 0) parts.Add(impacts == 1 ? "<color=#FFCC55><b>1 HIT</b></color>" : $"<color=#FFCC55><b>{impacts} HITS</b></color>");
+            if (pdcIntercepts > 0) parts.Add($"<color=#55EEFF>{pdcIntercepts} PDC</color>");
+            if (parts.Count == 0) return string.Empty;
+            return $"<color=#88CCEE><b>TALLY:</b></color> {string.Join(" · ", parts)}";
+        }
+
+        public static SpaceCombatTally SummarizeSpaceCombatEvents(IReadOnlyList<SpaceCombatEventItem> events)
+        {
+            var res = new SpaceCombatTally { RichSummary = string.Empty };
+            if (events == null || events.Count == 0) return res;
+            for (int i = 0; i < events.Count; i++)
+            {
+                string k = (events[i].Kind ?? string.Empty).Trim().ToLowerInvariant();
+                if (k == "beam" || k == "railgun") res.Fired++;
+                else if (k == "torpedo") res.Salvos++;
+                else if (k == "impact") res.Impacts++;
+                else if (k == "pdc") res.PdcIntercepts++;
+            }
+            res.RichSummary = FormatSpaceCombatTallyRich(res.Fired, res.Salvos, res.Impacts, res.PdcIntercepts);
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

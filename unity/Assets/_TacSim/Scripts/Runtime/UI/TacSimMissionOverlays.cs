@@ -166,6 +166,10 @@ namespace TacSim.UI
         private string _boundSpaceAdvisoryCmd = string.Empty;
         private Text _spaceCombatLogText;
         private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
+        private int _spaceTallyFired;
+        private int _spaceTallySalvos;
+        private int _spaceTallyImpacts;
+        private int _spaceTallyPdc;
         private int _spaceTorpedoSalvoCount = 1;
         private static readonly int[] SpaceTorpedoSalvoPresets = { 1, 2, 4 };
 
@@ -296,6 +300,8 @@ namespace TacSim.UI
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
         public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
+        public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(
+            _spaceTallyFired, _spaceTallySalvos, _spaceTallyImpacts, _spaceTallyPdc);
 
         public void AppendSpaceCombatEvent(SpaceCombatEventItem ev)
         {
@@ -303,6 +309,11 @@ namespace TacSim.UI
             _spaceCombatLog.Add(ev);
             while (_spaceCombatLog.Count > 3)
                 _spaceCombatLog.RemoveAt(0);
+            string kind = (ev.Kind ?? string.Empty).Trim().ToLowerInvariant();
+            if (kind == "beam" || kind == "railgun") _spaceTallyFired++;
+            else if (kind == "torpedo") _spaceTallySalvos++;
+            else if (kind == "impact") _spaceTallyImpacts++;
+            else if (kind == "pdc") _spaceTallyPdc++;
             if (string.Equals(ev.Kind, "picket", StringComparison.OrdinalIgnoreCase))
             {
                 _spacePicketAlertActive = ev.PicketActive;
@@ -322,7 +333,10 @@ namespace TacSim.UI
                 _spaceCombatLogText.text = "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>";
                 return;
             }
-            var sb = new StringBuilder(180);
+            var sb = new StringBuilder(220);
+            string tallyLine = SpaceCombatTallySnapshot;
+            if (!string.IsNullOrEmpty(tallyLine))
+                sb.Append(tallyLine);
             for (int i = _spaceCombatLog.Count - 1; i >= 0; i--)
             {
                 if (sb.Length > 0) sb.Append('\n');
@@ -584,6 +598,7 @@ namespace TacSim.UI
         }
 
         public string ArenaOwnArmorSnapshot => _arenaOwnArmorText != null ? _arenaOwnArmorText.text : string.Empty;
+        public string ArenaWeaponSnapshot => _arenaWeaponText != null ? _arenaWeaponText.text : string.Empty;
         public string LockBestHostileButtonSnapshot => _lockBestHostileBtnLabel != null ? _lockBestHostileBtnLabel.text : string.Empty;
         public bool IsLockBestHostileInteractable => _lockBestHostileBtn != null && _lockBestHostileBtn.interactable;
         public bool ClickLockBestHostileForTests() => HandleLockBestHostileClick();
@@ -1006,6 +1021,12 @@ namespace TacSim.UI
             _boundTargetBestWeaponId = string.Empty;
             _boundTargetVolleyCommands = Array.Empty<string>();
             _spacePicketAlertActive = false;
+            _spaceCombatLog.Clear();
+            _spaceTallyFired = 0;
+            _spaceTallySalvos = 0;
+            _spaceTallyImpacts = 0;
+            _spaceTallyPdc = 0;
+            RefreshSpaceCombatLogDisplay();
             if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);
             if (_spaceCriticalAlertBar != null) _spaceCriticalAlertBar.SetActive(false);
             if (_spaceFireCard != null) _spaceFireCard.SetActive(false);
@@ -4798,9 +4819,8 @@ namespace TacSim.UI
                     string heatTag = fit.IsColdGun
                         ? " <color=#88CCEE>COLD</color>"
                         : (fit.WouldOverheat ? $" <color=#FF5544>+{w.HeatPerShot}H!</color>" : $" <color=#FFBB66>+{w.HeatPerShot}H</color>");
-                    string armTxt = w.ArmedSlot > 0
-                        ? $" <color=#77DDFF>[AUTO #{w.ArmedSlot} >={w.ArmedMinPercent}%{(w.ArmedKeeps > 0 ? $" KEEP {w.ArmedKeeps}" : "")}]</color>"
-                        : string.Empty;
+                    string armSpec = TacSimGroundCombatTactics.FormatWeaponArmedSpecRich(w);
+                    string armTxt = !string.IsNullOrEmpty(armSpec) ? $" {armSpec}" : string.Empty;
                     string safeWpnId = MushProtocol.EscapeUnityRichText((w.Id ?? string.Empty).ToUpperInvariant());
                     wsb.Append($"<b>{safeWpnId}</b> [{rdy}]{bandTag} {ammoTxt}{heatTag}{armTxt}");
                 }

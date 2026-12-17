@@ -8,6 +8,7 @@
 import {
   scanChips,
   type ArenaMap,
+  type CockpitArming,
   type CockpitCatchup,
   type CockpitContact,
   type CockpitFrame,
@@ -1972,4 +1973,33 @@ export function evaluateGroundForceBalance(
     return { ownSide, hostileSide: hostiles, tone: "danger", label: `Outnumbered ${ownSide}v${hostiles}` };
   }
   return { ownSide, hostileSide: hostiles, tone: "even", label: `Odds ${ownSide}v${hostiles}` };
+}
+
+/**
+ * Formats a weapon's armed fire-control condition slot (`weapon.armed`) into a compact
+ * pilot-facing badge (`Auto #1 >=60% · rear · keep 2 · <=350m`) matching Unity's fire readout.
+ */
+export function formatWeaponArmedSpec(
+  armed: CockpitArming | null | undefined,
+): string | null {
+  if (!armed || armed.slot <= 0) return null;
+  const head = armed.percent > 0 ? `Auto #${armed.slot} >=${armed.percent}%` : `Auto #${armed.slot}`;
+  const parts: string[] = [head];
+  const aspects = (armed.aspects ?? [])
+    .map((a) => a.trim().toLowerCase())
+    .filter((a) => a.length > 0);
+  if (aspects.length > 0 && aspects.length < 4) {
+    parts.push(aspects.join("/"));
+  }
+  if (armed.keeps > 0) {
+    parts.push(`keep ${armed.keeps}`);
+  }
+  if (armed.min_range_m !== null && armed.max_range_m !== null) {
+    parts.push(`${armed.min_range_m}-${armed.max_range_m}m`);
+  } else if (armed.max_range_m !== null) {
+    parts.push(`<=${armed.max_range_m}m`);
+  } else if (armed.min_range_m !== null) {
+    parts.push(`>=${armed.min_range_m}m`);
+  }
+  return parts.join(" · ");
 }

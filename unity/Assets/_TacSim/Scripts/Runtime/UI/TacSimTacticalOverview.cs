@@ -388,7 +388,15 @@ namespace TacSim.UI
 
                         string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.1}km" : $"{b.RangeKm * 1000.0:0}m";
                         if (!b.IsRock && b.HasClosingSpeed && b.ClosingMps != 0)
+                        {
                             distStr = b.ClosingMps > 0 ? $"{distStr} +{b.ClosingMps}m/s" : $"{distStr} {b.ClosingMps}m/s";
+                            if (b.ClosingMps > 5)
+                            {
+                                string eta = TacSimSpaceCombatTactics.FormatClosureEtaCompact(b.RangeKm * 1000.0, b.ClosingMps);
+                                if (!string.IsNullOrEmpty(eta))
+                                    distStr = $"{distStr} {eta}";
+                            }
+                        }
                         if (!b.IsRock && b.AccelMps2 >= 0.5f)
                             distStr = $"{distStr} {TacSimSpaceCombatTactics.FormatContactBurnCompact(b.AccelMps2)}";
                         Color col = b.IsLocked
