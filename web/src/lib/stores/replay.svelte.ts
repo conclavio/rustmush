@@ -60,6 +60,7 @@ import {
   decodeReplay,
   decodeReplayGrid,
   findAdjacentReplayHighlightMs,
+  findAdjacentReplayWreckMs,
   isObserverCleared,
   liveAsReplay,
   type ObserverPicture,
@@ -411,6 +412,23 @@ export class ReplayStore {
       return false;
     }
     const target = findAdjacentReplayHighlightMs(this.doc, this.cursorMs, delta);
+    if (target === null) {
+      return false;
+    }
+    this.playing = false;
+    this.seek(target);
+    return true;
+  }
+
+  /**
+   * Wave DC: Jump to the previous (`delta < 0`) or next (`delta >= 0`) unit wreck
+   * and pause playback on that timestamp.
+   */
+  stepWreck(delta: number): boolean {
+    if (this.live || this.doc === null) {
+      return false;
+    }
+    const target = findAdjacentReplayWreckMs(this.doc, this.cursorMs, delta);
     if (target === null) {
       return false;
     }

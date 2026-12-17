@@ -322,6 +322,14 @@ describe("ReplayScreen mounted", () => {
       expect(screen.getByRole("button", { name: "Filter red units" }).textContent).toMatch(/^red \(\d+\)$/);
       expect(screen.getByRole("button", { name: "Filter blue units" }).textContent).toMatch(/^blue \(\d+\)$/);
 
+      // Wave DC: 1-click next wreck button skips straight to wreck timestamp (7000ms -> 70%)
+      replay.seek(0);
+      await tick();
+      await fireEvent.click(screen.getByRole("button", { name: "next wreck" }));
+      await tick();
+      expect(replay.cursorMs).toBe(7000);
+      expect(screen.getByLabelText("replay playback progress").textContent).toBe("70% · -0:03");
+
       // Wave CZ: 1-click End button pauses playback and jumps directly to final frame (100%)
       await fireEvent.click(screen.getByRole("button", { name: "jump to end of replay" }));
       await tick();

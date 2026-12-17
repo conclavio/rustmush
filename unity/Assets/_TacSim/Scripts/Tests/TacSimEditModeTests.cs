@@ -10308,6 +10308,16 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, hud.ReplayHud.VisibleClickableEventRowCount, "At 2500ms only the first shot is in the visible feed");
                 // Wave CR: Replay clock readout includes live completion percentage
                 StringAssert.Contains("%)", hud.ReplayHud.ClockText, "Replay clock readout must include completion percentage");
+                // Wave DC: 1-click WRECK >> button & W hotkey jump directly to next wreck timestamp
+                arena.SeekReplayMs(0f);
+                arena.ReplayPlaying = true;
+                Assert.IsTrue(hud.ReplayHud.ClickNextWreckForTests());
+                Assert.IsFalse(arena.ReplayPlaying);
+                Assert.AreEqual(9500f, arena.ReplayCursorMs, 1f);
+                arena.SeekReplayMs(0f);
+                Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.W));
+                Assert.AreEqual(9500f, arena.ReplayCursorMs, 1f);
+
                 // Wave CZ: 1-click END jump pauses playback and seeks straight to match end (100%)
                 arena.ReplayPlaying = true;
                 Assert.IsTrue(hud.ReplayHud.ClickJumpToEndForTests());
@@ -29614,6 +29624,22 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("JAM 42%", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DC: Space Orbital Radar header surfaces friendly outbound torpedo salvo count + TTI
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_out"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 20, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 12 },
+                        { ""id"": ""t_in"", ""x_km"": 9, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                StringAssert.Contains("1 OUT T-12s", hud.Minimap.HeaderText);
+                StringAssert.Contains("1 IN T-5s", hud.Minimap.HeaderText);
             }
             finally
             {

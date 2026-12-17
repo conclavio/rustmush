@@ -570,6 +570,32 @@ namespace TacSim.Arena
             return null;
         }
 
+        /// <summary>
+        /// Wave DC: Finds the next (`delta &gt;= 0`) or previous (`delta &lt; 0`) wreck/kill
+        /// timestamp relative to `cursorMs`, or `null` when none exists in that direction.
+        /// </summary>
+        public static long? FindAdjacentWreckMs(ArenaReplayDocument doc, float cursorMs, int delta)
+        {
+            if (doc == null || doc.Destroyed == null || doc.Destroyed.Count == 0) return null;
+            var times = new List<long>(doc.Destroyed.Count);
+            for (int i = 0; i < doc.Destroyed.Count; i++)
+                times.Add(doc.Destroyed[i].TimeMs);
+            times.Sort();
+            if (delta >= 0)
+            {
+                for (int i = 0; i < times.Count; i++)
+                {
+                    if (times[i] > cursorMs + 1f) return times[i];
+                }
+                return null;
+            }
+            for (int i = times.Count - 1; i >= 0; i--)
+            {
+                if (times[i] < cursorMs - 1f) return times[i];
+            }
+            return null;
+        }
+
         public static string FormatClockText(long ms)
         {
             long s = Math.Max(0L, ms) / 1000L;
