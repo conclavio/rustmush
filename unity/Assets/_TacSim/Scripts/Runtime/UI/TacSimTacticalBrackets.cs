@@ -2215,9 +2215,11 @@ namespace TacSim.UI
                         : " · CLEAR LOS";
                     bool stalePlot = locked != null && locked.AgeMs >= 10000;
                     string staleTag = stalePlot ? $" · STALE {locked.AgeMs / 1000}s!" : string.Empty;
+                    bool staleScan = locked != null && !string.IsNullOrEmpty(locked.ConditionBands) && locked.ConditionAgeMs >= 15000;
+                    string staleScanTag = staleScan ? $" · SCAN {locked.ConditionAgeMs / 1000}s!" : string.Empty;
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = obstructed || stalePlot
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{movTag}{elevTag}{tgtCoverTag}{losTag}{staleTag}{staleScanTag}{objOpticsTag}";
+                    _opticsRangefinderLabel.color = obstructed || stalePlot || staleScan
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
                 }

@@ -163,6 +163,8 @@ namespace TacSim.UI
         private Image _spaceRoll0Bg;
         private Image _spaceRollPos90Bg;
         private Image _spaceRoll180Bg;
+        private Image _spaceAlignProBg;
+        private Image _spaceFlipRetroBg;
         private Image _mobRevBg;
         private Image _mobHalfBg;
         private Image _mobMaxBg;
@@ -328,6 +330,7 @@ namespace TacSim.UI
         }
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
+        public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
@@ -2255,8 +2258,8 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests());
             AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests());
             AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
-            AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests());
-            AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests());
+            _spaceAlignProBg = AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests()).GetComponent<Image>();
+            _spaceFlipRetroBg = AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests()).GetComponent<Image>();
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
             AddSpaceManeuverBtn("LOCK HULK", new Color(0.14f, 0.42f, 0.36f), () => ClickLockNearestDerelictForTests());
             AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
@@ -2773,6 +2776,16 @@ namespace TacSim.UI
             if (_spaceRoll0Bg != null) _spaceRoll0Bg.color = roll0 ? rollActiveCol : new Color(0.16f, 0.26f, 0.36f);
             if (_spaceRollPos90Bg != null) _spaceRollPos90Bg.color = rollPos90 ? rollActiveCol : new Color(0.14f, 0.28f, 0.42f);
             if (_spaceRoll180Bg != null) _spaceRoll180Bg.color = roll180 ? rollActiveCol : new Color(0.14f, 0.26f, 0.40f);
+            int vecAngle = _space.HasProgradeVector && _space.ShipSpeedMps > 0.5f
+                ? TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(_space.ShipYawDeg, _space.ShipPitchDeg, _space.ProgradeBearingDeg, _space.ProgradePitchDeg)
+                : -1;
+            bool proAligned = vecAngle >= 0 && vecAngle <= 15;
+            bool retroAligned = vecAngle >= 165;
+            ActiveSpaceVectorAlignmentSnapshot = proAligned ? "PRO" : (retroAligned ? "RETRO" : string.Empty);
+            if (_spaceAlignProBg != null)
+                _spaceAlignProBg.color = proAligned ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.16f, 0.38f, 0.44f);
+            if (_spaceFlipRetroBg != null)
+                _spaceFlipRetroBg.color = retroAligned ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
 
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotLabel != null)

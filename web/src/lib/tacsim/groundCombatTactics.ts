@@ -2335,6 +2335,10 @@ export function evaluateGroundVisorRangefinder(
       parts.push(`Stale ${Math.round(lockedAgeS)}s`);
       if (tone === "ready") tone = "warn";
     }
+    if (locked?.condition && Number.isFinite(locked.condition.age_ms) && locked.condition.age_ms >= 15_000) {
+      parts.push(`Scan ${Math.floor(locked.condition.age_ms / 1000)}s!`);
+      if (tone === "ready") tone = "warn";
+    }
     rangefinderLabel = parts.join(" · ");
   } else {
     const liveHostiles = frame.contacts.filter(
