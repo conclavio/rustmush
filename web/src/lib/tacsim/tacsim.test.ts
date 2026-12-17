@@ -10386,6 +10386,30 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Intercept" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Match" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Prograde" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Wave FD: Combat Burn controls disable when ship delta-V reaches 0 m/s
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      delta_v_mps: 0,
+      fire: {
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    const sprintBtn = screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement;
+    expect(sprintBtn.disabled).toBe(true);
+    expect(sprintBtn.getAttribute("data-dry-dv")).toBe("true");
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      delta_v_mps: 450,
+      fire: {
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    expect(sprintBtn.disabled).toBe(false);
     deck.unmount();
   });
 
