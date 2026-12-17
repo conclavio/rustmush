@@ -1410,4 +1410,47 @@ describe("groundCombatTactics", () => {
       )?.orderLabel,
     ).toBe("Order: engage B1");
   });
+
+  it("Wave GS: evaluateLockedTargetDossier prefers ready weapons over cycling ones and never resurrects dry/OOR weapons from contact odds", () => {
+    const readySecondary = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "BA",
+        lock_range_m: 240,
+        heat: { heat: 85, max: 100, overheated: false },
+        weapons: [
+          makeWeapon({ id: "cannon", ready: false, ready_in_ms: 3200, percent: 82, heat_per_shot: 20, bands_cm: [15_000, 35_000, 60_000] }),
+          makeWeapon({ id: "coax_laser", ready: true, ready_in_ms: 0, rounds: 0, rounds_max: 0, percent: 65, heat_per_shot: 20, bands_cm: [15_000, 35_000, 50_000] }),
+        ],
+      }),
+    );
+    expect(readySecondary?.bestWeaponId).toBe("coax_laser");
+    expect(readySecondary?.bestWeaponReady).toBe(true);
+    expect(readySecondary?.bestWeaponWouldOverheat).toBe(true);
+
+    const allCycling = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "BA",
+        lock_range_m: 240,
+        weapons: [
+          makeWeapon({ id: "cannon", ready: false, ready_in_ms: 3200, percent: 82, bands_cm: [15_000, 35_000, 60_000] }),
+          makeWeapon({ id: "machine_gun", ready: false, ready_in_ms: 1400, percent: 45, bands_cm: [15_000, 35_000] }),
+        ],
+      }),
+    );
+    expect(allCycling?.bestWeaponId).toBe("cannon");
+    expect(allCycling?.bestWeaponReady).toBe(false);
+    expect(allCycling?.bestWeaponReadyInMs).toBe(3200);
+
+    const allDry = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "BA",
+        lock_range_m: 240,
+        weapons: [
+          makeWeapon({ id: "cannon", ready: true, rounds: 0, rounds_max: 20, percent: 82, bands_cm: [15_000, 35_000, 60_000] }),
+          makeWeapon({ id: "machine_gun", ready: true, rounds: 0, rounds_max: 500, percent: 45, bands_cm: [15_000, 35_000] }),
+        ],
+      }),
+    );
+    expect(allDry?.bestWeaponId).toBeNull();
+  });
 });

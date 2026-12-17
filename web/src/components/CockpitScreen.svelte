@@ -1431,7 +1431,9 @@
                 <span class="dossier-best"
                   >Best: {lockedDossier.bestWeaponId}
                   {lockedDossier.bestWeaponPercent != null ? `${lockedDossier.bestWeaponPercent}%` : ""}
-                  {lockedDossier.bestWeaponRangeLabel ? `(${lockedDossier.bestWeaponRangeLabel})` : ""}</span
+                  {lockedDossier.bestWeaponRangeLabel ? `(${lockedDossier.bestWeaponRangeLabel})` : ""}{#if lockedDossier.bestWeaponReady === false && (lockedDossier.bestWeaponReadyInMs ?? 0) > 0}
+                    {" "}· {(lockedDossier.bestWeaponReadyInMs! / 1000).toFixed(1)}s{:else if lockedDossier.bestWeaponWouldOverheat}
+                    {" "}· Hot{/if}</span
                 >
               {/if}
               {#if lockedDossier.rangeAdvice}
@@ -1490,8 +1492,15 @@
                 <button
                   type="button"
                   class="inline-btn"
-                  title={`FIRE ${lockedDossier.bestWeaponId}`}
-                  disabled={frame.wreck || lockedDossier.readsDead}
+                  class:overheat-risk={lockedDossier.bestWeaponWouldOverheat === true}
+                  data-ready={lockedDossier.bestWeaponReady === false ? "false" : "true"}
+                  data-overheat-risk={lockedDossier.bestWeaponWouldOverheat ? "true" : undefined}
+                  title={lockedDossier.bestWeaponReady === false
+                    ? `${lockedDossier.bestWeaponId} cycling${(lockedDossier.bestWeaponReadyInMs ?? 0) > 0 ? ` (${(lockedDossier.bestWeaponReadyInMs! / 1000).toFixed(1)}s)` : ""}`
+                    : lockedDossier.bestWeaponWouldOverheat
+                      ? `Overheat risk: FIRE ${lockedDossier.bestWeaponId}`
+                      : `FIRE ${lockedDossier.bestWeaponId}`}
+                  disabled={frame.wreck || lockedDossier.readsDead || lockedDossier.bestWeaponReady === false}
                   onclick={() => app.helm(`FIRE ${lockedDossier.bestWeaponId}`)}
                   >Fire {lockedDossier.bestWeaponId}</button
                 >
@@ -1512,8 +1521,14 @@
               <button
                 type="button"
                 class="inline-btn"
-                title="FIRE"
-                disabled={frame.wreck || lockedDossier.readsDead}
+                title={weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0
+                  ? weaponsReadiness.dry === weaponsReadiness.total
+                    ? "All weapons out of ammo"
+                    : "All weapons cycling"
+                  : "FIRE"}
+                disabled={frame.wreck ||
+                  lockedDossier.readsDead ||
+                  (weaponsReadiness !== null && weaponsReadiness.total > 0 && weaponsReadiness.ready === 0)}
                 onclick={() => app.helm("FIRE")}>Fire Locked</button
               >
               <button

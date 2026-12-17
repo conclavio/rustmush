@@ -1071,7 +1071,7 @@
           !(
             frame &&
             frame.weapons.length > 0 &&
-            frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0)
+            frame.weapons.every((w) => !w.ready || (w.rounds_max > 0 && w.rounds <= 0))
           )
         ) {
           tacsimAudio.playRailgunCrack();

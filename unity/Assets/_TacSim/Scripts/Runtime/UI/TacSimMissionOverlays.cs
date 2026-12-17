@@ -563,6 +563,9 @@ namespace TacSim.UI
         public string ActiveArenaStancePresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSquadOrderSnapshot { get; private set; } = string.Empty;
         public string ArenaVolleyButtonLabelSnapshot => _hullVolleyLabel != null ? _hullVolleyLabel.text : string.Empty;
+        public string TargetFireBestButtonLabelSnapshot => _targetFireBestLabel != null ? _targetFireBestLabel.text : string.Empty;
+        public bool IsTargetFireBestInteractable => _targetFireBestBtn != null && _targetFireBestBtn.interactable;
+        public string BoundTargetBestWeaponIdSnapshot => _boundTargetBestWeaponId;
         public bool IsArenaFireMainInteractable => _fireMainBtn != null && _fireMainBtn.interactable;
         public bool IsArenaVolleyInteractable => _hullVolleyBtn != null && _hullVolleyBtn.interactable;
         public bool IsArenaSquadEngageInteractable => _squadEngageBtn != null && _squadEngageBtn.interactable;
@@ -6847,6 +6850,7 @@ namespace TacSim.UI
         private void HandleFireBestLockedTargetClick()
         {
             if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
+            if (_targetFireBestBtn != null && !_targetFireBestBtn.interactable) return;
             if (!string.IsNullOrEmpty(_boundTargetBestWeaponId) &&
                 MushProtocol.TryValidateSafeCommandToken(_boundTargetBestWeaponId, out string safeWpn))
             {
@@ -7007,7 +7011,10 @@ namespace TacSim.UI
             if (bestMatch.Found)
             {
                 string safeBest = MushProtocol.EscapeUnityRichText(bestMatch.WeaponId.ToUpperInvariant());
-                sb.Append($"\n<color=#77EEAA>BEST WPN:</color> <b>{safeBest}</b> {bestMatch.HitPercent}% [{bestMatch.RangeShortBadge}]");
+                string cycleTag = !bestMatch.Ready && bestMatch.ReadyInMs > 0
+                    ? $" <color=#FFCC55>({bestMatch.ReadyInMs / 1000f:0.0}s)</color>"
+                    : (bestMatch.WouldOverheat ? " <color=#FF6655>[HOT]</color>" : string.Empty);
+                sb.Append($"\n<color=#77EEAA>BEST WPN:</color> <b>{safeBest}</b> {bestMatch.HitPercent}% [{bestMatch.RangeShortBadge}]{cycleTag}");
                 if (!string.IsNullOrEmpty(rangeAdviceRich))
                     sb.Append($" {rangeAdviceRich}");
             }
@@ -7029,10 +7036,36 @@ namespace TacSim.UI
             if (_targetInspectText != null)
                 _targetInspectText.text = sb.ToString();
 
+            int tgtWpnTotal = s.Weapons != null ? s.Weapons.Count : 0;
+            int tgtWpnNonDry = 0;
+            if (s.Weapons != null)
+            {
+                for (int wi = 0; wi < s.Weapons.Count; wi++)
+                {
+                    var ww = s.Weapons[wi];
+                    if (ww != null && (ww.RoundsMax <= 0 || ww.Rounds > 0))
+                        tgtWpnNonDry++;
+                }
+            }
+            bool canFireBest = !s.IsWreck && !ct.IsWreck &&
+                (tgtWpnTotal == 0 || (bestMatch.Found && bestMatch.Ready));
             if (_targetFireBestBtn != null)
-                _targetFireBestBtn.interactable = !s.IsWreck && !ct.IsWreck;
+                _targetFireBestBtn.interactable = canFireBest;
             if (_targetFireBestLabel != null)
-                _targetFireBestLabel.text = bestMatch.Found ? "FIRE BEST" : "FIRE";
+            {
+                if (tgtWpnTotal > 0 && tgtWpnNonDry == 0)
+                    _targetFireBestLabel.text = "DRY";
+                else if (bestMatch.Found && !bestMatch.Ready)
+                    _targetFireBestLabel.text = bestMatch.ReadyInMs > 0
+                        ? $"WAIT {bestMatch.ReadyInMs / 1000f:0.0}s"
+                        : "CYCLING";
+                else if (bestMatch.Found)
+                    _targetFireBestLabel.text = bestMatch.WouldOverheat ? "FIRE BEST HOT" : "FIRE BEST";
+                else if (tgtWpnTotal > 0)
+                    _targetFireBestLabel.text = "OOR";
+                else
+                    _targetFireBestLabel.text = "FIRE";
+            }
             var volleyPlan = TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(s, targetRange);
             _boundTargetVolleyCommands = volleyPlan.SafeCommands ?? Array.Empty<string>();
             if (_targetVolleyBtn != null)
