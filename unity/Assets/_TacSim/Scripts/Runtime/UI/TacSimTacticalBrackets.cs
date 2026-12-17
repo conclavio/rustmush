@@ -715,6 +715,9 @@ namespace TacSim.UI
                 string rngStr = _space.ActiveLock != null && _space.ActiveLock.RangeM > 0
                     ? (_space.ActiveLock.RangeM >= 1000 ? $" · {_space.ActiveLock.RangeM / 1000f:0.1} KM" : $" · {_space.ActiveLock.RangeM} M")
                     : string.Empty;
+                string closeStr = _space.TryGetLockedContactClosingSpeedMps(out int closeMps) && Math.Abs(closeMps) >= 5
+                    ? (closeMps > 0 ? $" · +{closeMps} m/s" : $" · {closeMps} m/s")
+                    : string.Empty;
                 string exposedTag = string.Empty;
                 if (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet))
                 {
@@ -726,17 +729,17 @@ namespace TacSim.UI
                 {
                     pipCol = new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}{exposedTag}";
+                    status = $"SPINAL ON BORE{rngStr}{closeStr}{exposedTag}";
                 }
                 else if (offDeg <= 20)
                 {
                     pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}{exposedTag}";
+                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{exposedTag}";
                 }
                 else
                 {
-                    status = $"OFF-BORE {offDeg}°{rngStr}{exposedTag}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{exposedTag}";
                 }
             }
             else
@@ -1897,8 +1900,25 @@ namespace TacSim.UI
                 else
                 {
                     string cover = !string.IsNullOrEmpty(ti.CoverLabel) ? ti.CoverLabel : "OPEN";
-                    _opticsRangefinderLabel.text = $"NO LOCK · TAB TO ACQUIRE · SIGHT {st.SightMeters:0}m · {cover}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = new Color(0.68f, 0.88f, 0.96f);
+                    ArenaContactState nearestHostile = null;
+                    for (int hi = 0; hi < st.Contacts.Count; hi++)
+                    {
+                        var hc = st.Contacts[hi];
+                        if (hc == null || hc.IsWreck || hc.Friendly || string.IsNullOrEmpty(hc.Designator)) continue;
+                        if (nearestHostile == null || hc.RangeM < nearestHostile.RangeM)
+                            nearestHostile = hc;
+                    }
+                    if (nearestHostile != null)
+                    {
+                        string nearClock = TacSim.Arena.TacSimGroundCombatTactics.FormatClockPosition(nearestHostile.BearingDeg, st.HeadingDeg);
+                        _opticsRangefinderLabel.text = $"NO LOCK · NEAREST {nearestHostile.Designator} {nearestHostile.RangeM:0}m ({nearClock}) · TAB · {cover}{objOpticsTag}";
+                        _opticsRangefinderLabel.color = new Color(1.0f, 0.84f, 0.42f);
+                    }
+                    else
+                    {
+                        _opticsRangefinderLabel.text = $"NO LOCK · TAB TO ACQUIRE · SIGHT {st.SightMeters:0}m · {cover}{objOpticsTag}";
+                        _opticsRangefinderLabel.color = new Color(0.68f, 0.88f, 0.96f);
+                    }
                 }
             }
 

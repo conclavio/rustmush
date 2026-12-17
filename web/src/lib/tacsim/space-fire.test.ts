@@ -38,6 +38,7 @@ import {
   formatSpaceEngagementReport,
   formatContactBurnBadge,
   formatMountAtLockEffect,
+  formatMountMeta,
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
@@ -1324,5 +1325,28 @@ describe("space-fire combat tactics", () => {
       commands: ["+helm/heading 12,-3"],
       isTactical: false,
     });
+    // Wave DK: Space reticle live closing velocity (`+140 m/s`) & space mount low-ammo `!` warning
+    expect(
+      evaluateSpaceCenterReticle(
+        dfRearSnap,
+        { bearingDeg: 2, pitchDeg: 0 },
+        { inPdcCount: 0, minTtiS: null },
+        null,
+        140,
+      ),
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · +140 m/s · [Aft]" });
+    expect(
+      formatMountMeta({
+        id: "tubes_1",
+        family: "tubes",
+        state: "ready",
+        readyInMs: 0,
+        mode: null,
+        rounds: 2,
+        roundsMax: 12,
+        damage: null,
+        flightMs: null,
+      }),
+    ).toBe("Tubes · 2/12!");
   });
 });

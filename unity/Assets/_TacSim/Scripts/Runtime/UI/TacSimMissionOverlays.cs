@@ -2296,8 +2296,9 @@ namespace TacSim.UI
             }
             else if (m.Rounds >= 0 && m.RoundsMax > 0)
             {
-                string col = m.Rounds == 0 ? "#FF6666" : (m.Rounds < m.RoundsMax ? "#FFCC66" : "#BBEEFF");
-                magOrMode = $" · <color={col}>{m.Rounds}/{m.RoundsMax}</color>";
+                bool lowMag = m.Rounds > 0 && m.Rounds <= Math.Max(1, m.RoundsMax / 4);
+                string col = m.Rounds == 0 ? "#FF6666" : (lowMag ? "#FF9944" : (m.Rounds < m.RoundsMax ? "#FFCC66" : "#BBEEFF"));
+                magOrMode = $" · <color={col}>{m.Rounds}/{m.RoundsMax}{(lowMag ? "!" : string.Empty)}</color>";
             }
             else if (m.Rounds >= 0)
             {
