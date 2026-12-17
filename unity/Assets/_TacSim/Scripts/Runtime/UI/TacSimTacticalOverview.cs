@@ -32,6 +32,7 @@ namespace TacSim.UI
         public readonly bool IsQuestTarget;
         public readonly int SurfaceCellX;
         public readonly int SurfaceCellY;
+        public readonly int SpectatorRosterIndex;
 
         public OverviewRowEntry(
             string id,
@@ -45,7 +46,8 @@ namespace TacSim.UI
             int surfaceCellX = -1,
             int surfaceCellY = -1,
             bool isQuestTarget = false,
-            bool isDerelict = false)
+            bool isDerelict = false,
+            int spectatorRosterIndex = -1)
         {
             Id = id ?? string.Empty;
             DisplayName = displayName ?? string.Empty;
@@ -59,6 +61,7 @@ namespace TacSim.UI
             IsQuestTarget = isQuestTarget;
             SurfaceCellX = surfaceCellX;
             SurfaceCellY = surfaceCellY;
+            SpectatorRosterIndex = spectatorRosterIndex;
         }
     }
 
@@ -78,6 +81,7 @@ namespace TacSim.UI
         public event Action<int, int> OnSurfaceBeaconDriveClicked; // (siteX, siteY)
         public event Action<string> OnArenaContactLockClicked;     // (designator)
         public event Action<string> OnArenaContactScanClicked;     // (designator)
+        public event Action<int> OnArenaSpectatorUnitSelected;     // (rosterIndex -> SelectReplayFocusUnit)
 
         private const int MaxVisibleRows = 7;
 
@@ -351,6 +355,11 @@ namespace TacSim.UI
             index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].RowBtn != null && _rowPool[index].RowBtn.interactable;
         public bool GetRowSecondaryInteractableForTests(int index) =>
             index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].ActBtn != null && _rowPool[index].ActBtn.interactable;
+        public string HeaderTextSnapshot => _headerText != null ? (_headerText.text ?? string.Empty) : string.Empty;
+        public string GetRowLabelSnapshotForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].Label != null ? (_rowPool[index].Label.text ?? string.Empty) : string.Empty;
+        public string GetRowSecondaryLabelSnapshotForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].ActLabel != null ? (_rowPool[index].ActLabel.text ?? string.Empty) : string.Empty;
 
         public bool LockBestTargetForStage()
         {
@@ -506,6 +515,96 @@ namespace TacSim.UI
                 }
                 case TacSimActiveStage.SimulatorArena:
                 {
+                    if (_arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null)
+                    {
+                        var doc = _arena.ActiveReplayDoc;
+                        var frame = _arena.LatestReplayFrame;
+                        int nRoster = doc.Roster.Count;
+                        int[] unitShots = null;
+                        int[] unitHits = null;
+                        int[] unitKills = null;
+                        if (!_arena.IsLiveObserverActive && nRoster > 0)
+                        {
+                            unitShots = new int[nRoster];
+                            unitHits = new int[nRoster];
+                            unitKills = new int[nRoster];
+                            float curMs = _arena.ReplayCursorMs;
+                            for (int si = 0; si < doc.Shots.Count; si++)
+                            {
+                                var shObj = doc.Shots[si];
+                                if (shObj.TimeMs > curMs) continue;
+                                if (shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster)
+                                {
+                                    unitShots[shObj.ShooterIndex]++;
+                                    if (string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
+                                        unitHits[shObj.ShooterIndex]++;
+                                }
+                            }
+                            for (int wi = 0; wi < doc.Destroyed.Count; wi++)
+                            {
+                                var wObj = doc.Destroyed[wi];
+                                if (wObj.TimeMs > curMs) continue;
+                                int killer = -1;
+                                long bestHitMs = -1;
+                                for (int si = 0; si < doc.Shots.Count; si++)
+                                {
+                                    var shObj = doc.Shots[si];
+                                    if (shObj.TimeMs > wObj.TimeMs) continue;
+                                    if (shObj.TargetIndex == wObj.RosterIndex &&
+                                        string.Equals(shObj.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
+                                        shObj.ShooterIndex >= 0 && shObj.ShooterIndex < nRoster &&
+                                        shObj.TimeMs >= bestHitMs)
+                                    {
+                                        bestHitMs = shObj.TimeMs;
+                                        killer = shObj.ShooterIndex;
+                                    }
+                                }
+                                if (killer >= 0) unitKills[killer]++;
+                            }
+                        }
+
+                        for (int i = 0; i < nRoster; i++)
+                        {
+                            var unit = doc.Roster[i];
+                            if (ActiveFilter == TacticalOverviewFilter.Primary && unit.IsBlue) continue;
+                            if (ActiveFilter == TacticalOverviewFilter.Secondary && !unit.IsBlue) continue;
+
+                            bool focused = i == _arena.ReplayFocusUnitIndex;
+                            bool wrecked = frame != null && i < frame.IsWrecked.Length && frame.IsWrecked[i];
+                            Color col = focused
+                                ? new Color(1.0f, 0.86f, 0.24f)
+                                : (wrecked
+                                    ? new Color(0.56f, 0.54f, 0.58f)
+                                    : (unit.IsBlue ? new Color(0.32f, 0.72f, 1.0f) : new Color(1.0f, 0.36f, 0.30f)));
+                            string badge = focused ? "CAM" : (wrecked ? "WRK" : (unit.IsBlue ? "BLU" : "RED"));
+                            string statsText;
+                            if (unitShots != null)
+                            {
+                                int sCnt = unitShots[i];
+                                int hCnt = unitHits[i];
+                                int kCnt = unitKills[i];
+                                statsText = sCnt > 0 || kCnt > 0
+                                    ? (kCnt > 0 ? $"{hCnt}H/{sCnt}S {kCnt}K" : $"{hCnt}H/{sCnt}S")
+                                    : (wrecked ? "WRECK" : "READY");
+                            }
+                            else
+                            {
+                                statsText = wrecked ? "WRECK" : "LIVE";
+                            }
+                            string label = wrecked ? $"{unit.Callsign} (WRECK)" : unit.Callsign;
+                            _entries.Add(new OverviewRowEntry(
+                                unit.Callsign,
+                                label,
+                                statsText,
+                                i,
+                                badge,
+                                col,
+                                isLocked: focused,
+                                spectatorRosterIndex: i));
+                        }
+                        break;
+                    }
+
                     var st = _arena?.State;
                     if (st == null) break;
                     for (int i = 0; i < st.Contacts.Count; i++)
@@ -569,8 +668,9 @@ namespace TacSim.UI
         private void RefreshStageFilterLabels(TacSimActiveStage stage)
         {
             bool isArena = stage == TacSimActiveStage.SimulatorArena;
+            bool isSpectator = isArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
             bool isSpace = stage == TacSimActiveStage.ShipHelmSeated;
-            bool showBest = isArena || isSpace;
+            bool showBest = (isArena && !isSpectator) || isSpace;
             if (_lockBestBtn != null && _lockBestBtn.gameObject.activeSelf != showBest)
                 _lockBestBtn.gameObject.SetActive(showBest);
             bool bestAvailable = false;
@@ -583,7 +683,7 @@ namespace TacSim.UI
                     !string.IsNullOrEmpty(_space.LockedContactId) &&
                     string.Equals(bestSpaceId, _space.LockedContactId, StringComparison.OrdinalIgnoreCase);
             }
-            else if (isArena && _arena?.State != null)
+            else if (isArena && !isSpectator && _arena?.State != null)
             {
                 string bestArenaDesig = PickBestArenaDesignator();
                 bestAvailable = !string.IsNullOrEmpty(bestArenaDesig);
@@ -605,9 +705,13 @@ namespace TacSim.UI
                     ? (QuestEntryCount > 0
                         ? $"ORE SCANNER ({_entries.Count} · {QuestEntryCount} Q) [T]"
                         : $"ORE SCANNER ({_entries.Count}) [T]")
-                    : (isArena
-                        ? $"ARENA TARGETS ({_entries.Count}) [T]"
-                        : $"ORBITAL OVERVIEW ({_entries.Count}) [T]");
+                    : (isSpectator
+                        ? (_arena.IsLiveObserverActive
+                            ? $"LIVE ROSTER ({_entries.Count}) [T]"
+                            : $"REPLAY ROSTER ({_entries.Count}) [T]")
+                        : (isArena
+                            ? $"ARENA TARGETS ({_entries.Count}) [T]"
+                            : $"ORBITAL OVERVIEW ({_entries.Count}) [T]"));
             }
 
             if (_sortBtnLabel != null)
@@ -616,7 +720,20 @@ namespace TacSim.UI
             if (_filterButtons[3] != null && _filterButtons[3].gameObject.activeSelf != isSpace)
                 _filterButtons[3].gameObject.SetActive(isSpace);
 
-            if (isArena && _arena?.State?.Contacts != null)
+            if (isSpectator)
+            {
+                int totalUnits = _arena.ActiveReplayDoc.Roster.Count;
+                int redUnits = 0, blueUnits = 0;
+                for (int i = 0; i < totalUnits; i++)
+                {
+                    if (_arena.ActiveReplayDoc.Roster[i].IsBlue) blueUnits++;
+                    else redUnits++;
+                }
+                if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalUnits})";
+                if (_filterLabels[1] != null) _filterLabels[1].text = $"RED ({redUnits})";
+                if (_filterLabels[2] != null) _filterLabels[2].text = $"BLUE ({blueUnits})";
+            }
+            else if (isArena && _arena?.State?.Contacts != null)
             {
                 int totalLive = 0, hostileLive = 0, allyLive = 0;
                 var contacts = _arena.State.Contacts;
@@ -686,7 +803,8 @@ namespace TacSim.UI
             VisibleRowCount = shown;
             if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(shown == 0);
 
-            bool arenaWreck = stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
+            bool isSpectator = stage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null;
+            bool arenaWreck = !isSpectator && stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
             bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
                 TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
@@ -722,7 +840,7 @@ namespace TacSim.UI
                         row.ActLabel.text = stage == TacSimActiveStage.PlanetarySurface
                             ? "DRIVE"
                             : (stage == TacSimActiveStage.SimulatorArena
-                                ? "SCAN"
+                                ? (isSpectator ? "FOLLOW" : "SCAN")
                                 : (e.IsRock ? "MATCH" : (e.IsDerelict ? "TOW" : "BEAM")));
                     }
                     row.Root.SetActive(true);
@@ -744,6 +862,11 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.SimulatorArena)
             {
+                if (e.SpectatorRosterIndex >= 0)
+                {
+                    OnArenaSpectatorUnitSelected?.Invoke(e.SpectatorRosterIndex);
+                    return;
+                }
                 if (_arena?.State?.IsWreck == true) return;
                 OnArenaContactLockClicked?.Invoke(e.Id);
             }
@@ -765,6 +888,11 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.SimulatorArena)
             {
+                if (e.SpectatorRosterIndex >= 0)
+                {
+                    OnArenaSpectatorUnitSelected?.Invoke(e.SpectatorRosterIndex);
+                    return;
+                }
                 if (_arena?.State?.IsWreck == true) return;
                 OnArenaContactScanClicked?.Invoke(e.Id);
             }

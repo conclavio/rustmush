@@ -899,6 +899,14 @@ namespace TacSim.Core
                     if (!MushProtocol.TryValidateSafeCommandToken(desig, out string safeDesig)) return;
                     HandleArenaCockpitVerb($"scan {safeDesig}");
                 };
+                Hud.TacticalOverview.OnArenaSpectatorUnitSelected += rosterIdx =>
+                {
+                    if (ArenaStage != null && ArenaStage.IsSpectatorTheaterActive)
+                    {
+                        ArenaStage.SelectReplayFocusUnit(rosterIdx);
+                        Audio?.PlayUiClick();
+                    }
+                };
             }
 
             if (Wayfinder != null)

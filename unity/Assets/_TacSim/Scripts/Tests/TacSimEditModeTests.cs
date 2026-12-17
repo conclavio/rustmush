@@ -33304,5 +33304,50 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGP_SpectatorTacticalOverviewRosterFilterAndFocusSelection()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGPTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.ArenaStage.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 95, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 30000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [ [5000, 0, 1, ""miss""], [10000, 0, 1, ""hit""] ],
+                    ""destroyed"": [ [15000, 1] ]
+                }"));
+                coord.ArenaStage.SeekReplayMs(20000f);
+
+                coord.Hud.TacticalOverview.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("REPLAY ROSTER (2)", coord.Hud.TacticalOverview.HeaderTextSnapshot);
+                Assert.AreEqual("ALL (2)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(0));
+                Assert.AreEqual("RED (1)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(1));
+                Assert.AreEqual("BLUE (1)", coord.Hud.TacticalOverview.GetFilterTabLabelForTests(2));
+                Assert.AreEqual(2, coord.Hud.TacticalOverview.VisibleRowCount);
+                StringAssert.Contains("1H/2S 1K", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(0));
+                StringAssert.Contains("B1 (WRECK)", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(1));
+                Assert.AreEqual("FOLLOW", coord.Hud.TacticalOverview.GetRowSecondaryLabelSnapshotForTests(0));
+
+                // Clicking row 1 switches Replay focus camera to B1 (index 1)
+                Assert.AreEqual(0, coord.ArenaStage.ReplayFocusUnitIndex);
+                Assert.IsTrue(coord.Hud.TacticalOverview.ClickRowByIndex(1));
+                Assert.AreEqual(1, coord.ArenaStage.ReplayFocusUnitIndex, "Clicking spectator overview row must focus that roster unit");
+
+                // Filtering to BLUE shows only B1
+                coord.Hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.Secondary);
+                Assert.AreEqual(1, coord.Hud.TacticalOverview.VisibleRowCount);
+                StringAssert.Contains("B1", coord.Hud.TacticalOverview.GetRowLabelSnapshotForTests(0));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
