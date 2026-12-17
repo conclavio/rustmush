@@ -233,6 +233,7 @@ namespace TacSim.UI
         public float DockingRollBarAngleDeg { get; private set; }
         public bool DockingReticleAllGreen { get; private set; }
         public bool DockingClosureDanger { get; private set; }
+        public bool DockingCollarScrapeDanger { get; private set; }
         public bool IsDockingBrakeButtonVisible => _dockBrakeGo != null && _dockBrakeGo.activeSelf;
         public bool ClickDockingBrakeForTests()
         {
@@ -1692,7 +1693,9 @@ namespace TacSim.UI
             if (_dockRollBarImg != null) _dockRollBarImg.color = gates.RollOk ? green : amber;
 
             bool closureDanger = session.VzMmps > DockingClientSession.GateClosureMaxMmps;
+            bool collarScrapeDanger = closureDanger && session.DzMm <= 1200;
             DockingClosureDanger = closureDanger;
+            DockingCollarScrapeDanger = collarScrapeDanger;
             if (_dockBrakeGo != null && _dockBrakeGo.activeSelf != closureDanger)
                 _dockBrakeGo.SetActive(closureDanger);
             if (_dockClosureFill != null)
@@ -1714,7 +1717,9 @@ namespace TacSim.UI
                     session.VzMmps,
                     session.DzMm);
                 if (closureDanger)
-                    guidance = $"OVER-SPEED! {guidance}";
+                    guidance = collarScrapeDanger
+                        ? $"OVER-SPEED! COLLAR SCRAPE RISK — {guidance}"
+                        : $"OVER-SPEED! {guidance}";
                 string etaPart = (session.DzMm > 0 && session.VzMmps > 10)
                     ? $"  |  ETA {session.DzMm / (float)session.VzMmps:0.0}s"
                     : string.Empty;

@@ -1975,4 +1975,39 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceInterceptAdvisory(snap, 20, false)?.kind).toBe("weak_band");
     expect(evaluateSpaceInterceptAdvisory(snap, 180, true)?.kind).toBe("overshoot");
   });
+
+  it("Wave HF: docking telemetry flags collarScrapeDanger within 1200mm and Space Bridge hotkeys guard blocked spinal/torp & non-threat Alpha Strike", () => {
+    const farOver = evaluateDockingTelemetry({ dx_mm: 0, dy_mm: 0, dz_mm: 2400, vz_mmps: 950 });
+    expect(farOver?.closureDanger).toBe(true);
+    expect(farOver?.collarScrapeDanger).toBe(false);
+
+    const nearOver = evaluateDockingTelemetry({ dx_mm: 0, dy_mm: 0, dz_mm: 900, vz_mmps: 950 });
+    expect(nearOver?.closureDanger).toBe(true);
+    expect(nearOver?.collarScrapeDanger).toBe(true);
+
+    const blockedSnap = decodeSpaceFireFeed({
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "raider_hf",
+        mounts: [
+          { id: "rail_1", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 4, rounds_max: 8 },
+          { id: "tube_1", family: "tubes", state: "down", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+        ],
+      },
+    });
+    expect(resolveSpaceBridgeHotkey("f", blockedSnap, 1, null, false)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("t", blockedSnap, 1, null, false)).toBeNull();
+
+    const readySnap = decodeSpaceFireFeed({
+      delta_v_mps: 200,
+      fire: {
+        lock_id: "hulk_hf",
+        mounts: [
+          { id: "laser_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    expect(resolveSpaceBridgeHotkey("g", readySnap, 1, null, true)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("g", readySnap, 1, null, false)?.commands).toEqual(["+tac/beam hulk_hf"]);
+  });
 });

@@ -973,22 +973,42 @@
       });
       const totalMounts = app.tacsim.spaceFire.mounts.length;
       const readyMounts = app.tacsim.spaceFire.mounts.filter(
-        (m) => m.state === "ready" && m.rounds !== 0,
+        (m) =>
+          m.state === "ready" &&
+          !(m.rounds !== null && m.rounds <= 0) &&
+          !(m.family === "laser" && m.mode === "defense"),
       ).length;
+      const allMountsDown =
+        totalMounts > 0 && app.tacsim.spaceFire.mounts.every((m) => m.state === "down");
+      const allMountsDry =
+        totalMounts > 0 &&
+        !allMountsDown &&
+        app.tacsim.spaceFire.mounts.every(
+          (m) => m.state === "down" || m.state === "empty" || (m.rounds !== null && m.rounds <= 0),
+        );
       slots.push({
         id: "helm.tactical",
         label: `Tactical ${showTacticalStrip ? "▾" : "▸"}`,
         title: "Toggle space tactical fire control strip",
         ariaExpanded: showTacticalStrip,
-        tone: combinedTorpedoThreat.count > 0 ? "danger" : "default",
+        tone:
+          combinedTorpedoThreat.count > 0 || allMountsDown
+            ? "danger"
+            : allMountsDry
+              ? "warn"
+              : "default",
         badge:
           combinedTorpedoThreat.count > 0
             ? combinedTorpedoThreat.minTtiS !== null
               ? `T-${combinedTorpedoThreat.minTtiS}s`
               : `${combinedTorpedoThreat.count} Torp`
-            : totalMounts > 0
-              ? `${readyMounts}/${totalMounts}`
-              : undefined,
+            : allMountsDown
+              ? "Down"
+              : allMountsDry
+                ? "Dry"
+                : totalMounts > 0
+                  ? `${readyMounts}/${totalMounts}`
+                  : undefined,
         cooldownFrac: totalMounts > 0 ? (totalMounts - readyMounts) / totalMounts : 0,
         onTrigger: () => (tacticalExpanded = !tacticalExpanded),
       });
@@ -1780,7 +1800,13 @@
         (lockedOrbitalAim
           ? buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)
           : null);
-      const action = resolveSpaceBridgeHotkey(ev.key, app.tacsim.spaceFire, torpedoSalvoCount, aimCmd);
+      const action = resolveSpaceBridgeHotkey(
+        ev.key,
+        app.tacsim.spaceFire,
+        torpedoSalvoCount,
+        aimCmd,
+        lockedOrbitalNonThreat,
+      );
       if (action && action.commands.length > 0) {
         ev.preventDefault();
         for (const cmd of action.commands) {
@@ -2691,7 +2717,7 @@
                   >
                 {/each}
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/scan")}>Scan</button>
-                {#if (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
+                {#if !lockedOrbitalNonThreat && (app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId) && spaceAlphaStrike.readyOffensiveCount > 0}
                   <button
                     type="button"
                     class="qbtn danger"

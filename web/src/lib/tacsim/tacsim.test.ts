@@ -11820,4 +11820,82 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave HF: Space Bridge suppresses Alpha Strike on locked derelict and badges Tactical action slot Dry/Down", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 785,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 80,
+      pdc_range_km: 15,
+      lock: "hulk_hf",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "hulk_hf", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        lock_id: "hulk_hf",
+        lock: { id: "hulk_hf", label: "Drifter", range_m: 6000, facet: "front" },
+        mounts: [
+          { id: "laser_hf", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    // Locked derelict suppresses crimson Alpha Strike button and g hotkey
+    expect(screen.queryByLabelText("fire alpha strike volley")).toBeNull();
+    onCmd.mockClear();
+    await fireEvent.keyDown(window, { key: "g" });
+    expect(onCmd).not.toHaveBeenCalled();
+
+    // All-dry ordnance badges Tactical action bar slot "Dry" (not "0/1")
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 90,
+      heat_permille: 200,
+      delta_v_mps: 200,
+      emcon: "combat",
+      fire: {
+        mounts: [
+          { id: "tube_hf", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
+        ],
+      },
+    });
+    await tick();
+    const tacBtn = screen.getByRole("button", { name: /Tactical/i });
+    expect(tacBtn.textContent).toContain("Dry");
+    expect(tacBtn.textContent).not.toContain("0/1");
+
+    deck.unmount();
+  });
 });

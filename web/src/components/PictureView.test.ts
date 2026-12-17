@@ -1281,4 +1281,51 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
 
     mounted.unmount();
   });
+
+  it("Wave HF: 6-DOF Docking HUD escalates Over-speed pill with Collar Scrape within 1200mm", async () => {
+    const mounted = mount(fixtureFrame());
+    await settle();
+    mounted.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.hf.1",
+      target_label: "Ceres Cradle 02",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 2400,
+      vx_mmps: 0,
+      vy_mmps: 0,
+      vz_mmps: 950,
+      pitch_mdeg: 0,
+      yaw_mdeg: 0,
+      roll_mdeg: 0,
+      dampeners: true,
+    });
+    await tick();
+    const hudFar = screen.getByLabelText("6-DOF docking alignment telemetry");
+    expect(hudFar.textContent).toContain("Over-speed! Brake (F)");
+    expect(hudFar.textContent).not.toContain("Collar Scrape");
+    expect(hudFar.querySelector("[data-scrape-danger='true']")).toBeNull();
+
+    mounted.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.hf.1",
+      target_label: "Ceres Cradle 02",
+      dx_mm: 0,
+      dy_mm: 0,
+      dz_mm: 900,
+      vx_mmps: 0,
+      vy_mmps: 0,
+      vz_mmps: 950,
+      pitch_mdeg: 0,
+      yaw_mdeg: 0,
+      roll_mdeg: 0,
+      dampeners: true,
+    });
+    await tick();
+    const hudNear = screen.getByLabelText("6-DOF docking alignment telemetry");
+    expect(hudNear.textContent).toContain("Over-speed! Brake (F) · Collar Scrape");
+    expect(hudNear.querySelector("[data-scrape-danger='true']")).not.toBeNull();
+
+    mounted.unmount();
+  });
 });
