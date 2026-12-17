@@ -1235,6 +1235,7 @@ namespace TacSim.Arena
         public bool IsArenaLockBeamActive => _arenaLockBeam != null && _arenaLockBeam.enabled;
         public bool IsArenaRangeRingVisible => _arenaRangeRing != null && _arenaRangeRing.enabled;
         public bool IsWeaponEnvelopeRingVisible => _weaponEnvelopeRing != null && _weaponEnvelopeRing.enabled;
+        public Color WeaponEnvelopeRingColorForTests => _weaponEnvelopeRing != null ? _weaponEnvelopeRing.startColor : Color.clear;
         public bool IsEcmJammerRingVisible => _ecmJammerRing != null && _ecmJammerRing.enabled;
         public bool IsPlayerHeadingLineVisible => _playerHeadingLine != null && _playerHeadingLine.enabled;
         public bool IsPlayerTurretAimLineVisible => _playerTurretAimLine != null && _playerTurretAimLine.enabled;
@@ -4038,13 +4039,22 @@ namespace TacSim.Arena
 
             if (_weaponEnvelopeRing != null)
             {
-                if (ShowArenaTacticalRings && TryGetPrimaryWeaponGunnery(out var primaryWpn) && primaryWpn.MaxRangeM > 15f)
+                var ringWpn = TacSimGroundCombatTactics.PickActiveDisplayWeapon(State.Weapons);
+                if (ringWpn == null || ringWpn.MaxRangeM <= 15f)
+                {
+                    if (TryGetPrimaryWeaponGunnery(out var fallbackWpn) && fallbackWpn.MaxRangeM > 15f)
+                        ringWpn = fallbackWpn;
+                }
+                if (ShowArenaTacticalRings && ringWpn != null && ringWpn.MaxRangeM > 15f)
                 {
                     const int WpnSegs = 40;
-                    float wpnRadiusM = Mathf.Clamp(primaryWpn.MaxRangeM, 18f, 520f);
-                    Color wCol = primaryWpn.Ready
-                        ? new Color(0.45f, 0.94f, 0.56f, 0.30f)
-                        : new Color(0.95f, 0.78f, 0.28f, 0.24f);
+                    float wpnRadiusM = Mathf.Clamp(ringWpn.MaxRangeM, 18f, 520f);
+                    bool ringDry = ringWpn.RoundsMax > 0 && ringWpn.Rounds <= 0;
+                    Color wCol = (ringDry || State.Overheated)
+                        ? new Color(0.94f, 0.28f, 0.24f, 0.24f)
+                        : (ringWpn.Ready
+                            ? new Color(0.45f, 0.94f, 0.56f, 0.30f)
+                            : new Color(0.95f, 0.78f, 0.28f, 0.24f));
                     _weaponEnvelopeRing.startColor = wCol;
                     _weaponEnvelopeRing.endColor = wCol;
                     _weaponEnvelopeRing.positionCount = WpnSegs;

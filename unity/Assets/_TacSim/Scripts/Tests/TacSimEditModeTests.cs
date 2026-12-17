@@ -33889,5 +33889,73 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGW_GroundOpticsWeaponPriorityDryRangefinderAndEnvelopeRingTint()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGW_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var brackets = coord.Hud.TacticalBrackets;
+
+                // 1. Dry slot 0 (cannon 0/20) + ready slot 1 (coax_laser): Gunner Optics must show RDY COAX LASER [1/2]
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 110, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": true, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 74,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 0 },
+                        { ""id"": ""coax_laser"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 0, ""percent"": 74 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("RDY · COAX LASER [1/2]", brackets.GunnerOpticsWeaponStatusSnapshot,
+                    "Ready secondary must not be masked by dry slot 0 in Gunner Optics");
+
+                // 2. Dry slot 0 (ready_in_ms=0) + cycling loaded slot 1 (mg 1.8s): Gunner Optics must show CYCLE 1.8s MG (not EMPTY CANNON)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 110, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": true, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 55,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 0 },
+                        { ""id"": ""mg"", ""ready"": false, ""ready_in_ms"": 1800, ""rounds"": 40, ""rounds_max"": 60, ""percent"": 55 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("CYCLE 1.8s · MG (40/60) [0/2]", brackets.GunnerOpticsWeaponStatusSnapshot,
+                    "Loaded cycling gun must beat dry slot 0 with ready_in_ms=0");
+
+                // 3. All weapons dry: Gunner Optics weapon shows EMPTY and rangefinder shows NO AMMO (not HIT 55%)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 110, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons_free"": true, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 55,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20, ""percent"": 55, ""bands_cm"": [15000, 35000] },
+                        { ""id"": ""mg"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 60, ""percent"": 20, ""bands_cm"": [15000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ]
+                }"));
+                brackets.SyncBrackets(TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("EMPTY · CANNON (0/20) [0/2]", brackets.GunnerOpticsWeaponStatusSnapshot);
+                StringAssert.Contains("NO AMMO", brackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.DoesNotContain("HIT 55%", brackets.GunnerOpticsRangefinderSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

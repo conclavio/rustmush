@@ -1453,4 +1453,60 @@ describe("groundCombatTactics", () => {
     );
     expect(allDry?.bestWeaponId).toBeNull();
   });
+
+  it("Wave GW: evaluateGroundVisorRangefinder prioritizes ready/cycling loaded weapons over dry slots and formats wrecked/all-dry locks cleanly", () => {
+    // 1. Dry missiles (ready_in_ms=0) must NOT mask loaded cycling cannon (2.4s)
+    const cycVisor = evaluateGroundVisorRangefinder(
+      makeFrame({
+        weapons_free: true,
+        weapons: [
+          makeWeapon({ id: "missiles", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 6, percent: 0 }),
+          makeWeapon({ id: "cannon", ready: false, ready_in_ms: 2400, rounds: 10, rounds_max: 20, percent: 72 }),
+        ],
+      }),
+    );
+    expect(cycVisor?.weaponLabel).toBe("Cycle 2.4s · cannon (10/20) [0/2]");
+    expect(cycVisor?.tone).toBe("warn");
+
+    // 2. Two ready loaded weapons -> picks highest-odds ready gun
+    const bestReadyVisor = evaluateGroundVisorRangefinder(
+      makeFrame({
+        weapons_free: true,
+        weapons: [
+          makeWeapon({ id: "machine_gun", ready: true, rounds: 40, rounds_max: 500, percent: 24 }),
+          makeWeapon({ id: "cannon", ready: true, rounds: 14, rounds_max: 20, percent: 81 }),
+        ],
+      }),
+    );
+    expect(bestReadyVisor?.weaponLabel).toBe("Ready · cannon (14/20) [2/2]");
+
+    // 3. All weapons dry -> danger Empty weapon label + No Ammo rangefinder (never stale Hit %)
+    const dryVisor = evaluateGroundVisorRangefinder(
+      makeFrame({
+        weapons_free: true,
+        lock_designator: "BA",
+        lock_range_m: 300,
+        weapons: [
+          makeWeapon({ id: "cannon", ready: true, rounds: 0, rounds_max: 20, percent: 62 }),
+          makeWeapon({ id: "machine_gun", ready: true, rounds: 0, rounds_max: 500, percent: 24 }),
+        ],
+      }),
+    );
+    expect(dryVisor?.tone).toBe("danger");
+    expect(dryVisor?.weaponLabel).toBe("Empty · cannon (0/20) [0/2]");
+    expect(dryVisor?.rangefinderLabel).toContain("No Ammo");
+    expect(dryVisor?.rangefinderLabel).not.toContain("Hit 62%");
+
+    // 4. Locked wrecked contact omits Hit % and prompts Wreck · Tab Next
+    const wreckLockVisor = evaluateGroundVisorRangefinder(
+      makeFrame({
+        weapons_free: true,
+        lock_designator: "BA",
+        lock_range_m: 300,
+        contacts: [{ ...makeFrame().contacts[0]!, reads_dead: true }],
+      }),
+    );
+    expect(wreckLockVisor?.rangefinderLabel).toContain("Wreck · Tab Next");
+    expect(wreckLockVisor?.rangefinderLabel).not.toContain("Hit 62%");
+  });
 });
