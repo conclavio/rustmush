@@ -2256,5 +2256,34 @@ describe("interactive cockpit controls", () => {
     expect(faceBtn.classList.contains("active")).toBe(true);
     expect(faceBtn.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Wave EQ: Squad order buttons highlight the active standing order objective", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["order"] = { squad: "ALPHA", objective: "screen", hold_fire: false, expires_in_ms: 60_000 };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const screenBtn = screen.getByRole("button", { name: "Squad Screen" });
+    const withdrawBtn = screen.getByRole("button", { name: "Squad Withdraw" });
+    const freeBtn = screen.getByRole("button", { name: "Squad Free" });
+    expect(screenBtn.classList.contains("active")).toBe(true);
+    expect(screenBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(withdrawBtn.classList.contains("active")).toBe(false);
+    expect(freeBtn.classList.contains("active")).toBe(false);
+
+    raw["order"] = { squad: "ALPHA", objective: "withdraw", hold_fire: false, expires_in_ms: 45_000 };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screenBtn.classList.contains("active")).toBe(false);
+    expect(withdrawBtn.classList.contains("active")).toBe(true);
+    expect(withdrawBtn.getAttribute("aria-pressed")).toBe("true");
+
+    raw["order"] = null;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(withdrawBtn.classList.contains("active")).toBe(false);
+  });
 });
 

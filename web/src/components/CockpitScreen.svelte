@@ -285,6 +285,11 @@
     const delta = ((((lockedDossier.bearingDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
     return Math.abs(delta) <= 15;
   });
+  const activeSquadOrderObjective = $derived(
+    frame !== null && !frame.wreck && frame.order?.objective
+      ? frame.order.objective.trim().toLowerCase()
+      : null,
+  );
   const activeGroundStance = $derived.by<"ambush" | "assault" | null>(() => {
     if (!frame || frame.wreck) return null;
     if (
@@ -1504,18 +1509,24 @@
         <button
           type="button"
           class="inline-btn"
+          class:active={activeSquadOrderObjective === "engage"}
+          aria-pressed={activeSquadOrderObjective === "engage"}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "ENGAGE")}
           onclick={() => issueSquadOrder("ENGAGE")}>Squad Free</button
         >
         <button
           type="button"
           class="inline-btn"
+          class:active={activeSquadOrderObjective === "hold"}
+          aria-pressed={activeSquadOrderObjective === "hold"}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "HOLD")}
           onclick={() => issueSquadOrder("HOLD")}>Squad Hold</button
         >
         <button
           type="button"
           class="inline-btn"
+          class:active={activeSquadOrderObjective === "screen"}
+          aria-pressed={activeSquadOrderObjective === "screen"}
           title={formatSquadOrderCommand(
             frame.detachment?.all_order_prefill,
             "SCREEN",
@@ -1528,12 +1539,16 @@
         <button
           type="button"
           class="inline-btn"
+          class:active={activeSquadOrderObjective === "withdraw"}
+          aria-pressed={activeSquadOrderObjective === "withdraw"}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "WITHDRAW")}
           onclick={() => issueSquadOrder("WITHDRAW")}>Squad Withdraw</button
         >
         <button
           type="button"
           class="inline-btn"
+          class:active={activeSquadOrderObjective === "support"}
+          aria-pressed={activeSquadOrderObjective === "support"}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "SUPPORT")}
           onclick={() => issueSquadOrder("SUPPORT")}>Squad Support</button
         >

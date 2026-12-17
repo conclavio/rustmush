@@ -165,6 +165,8 @@ namespace TacSim.UI
         private Image _spaceRoll180Bg;
         private Image _spaceAlignProBg;
         private Image _spaceFlipRetroBg;
+        private Image _spaceDoctrineBattleBg;
+        private Image _spaceDoctrineSilentBg;
         private Image _mobRevBg;
         private Image _mobHalfBg;
         private Image _mobMaxBg;
@@ -178,6 +180,12 @@ namespace TacSim.UI
         private Text _mobDriveOffLabel;
         private Image _mobAmbushBg;
         private Image _mobAssaultBg;
+        private Image _squadEngageBg;
+        private Image _squadAdvanceBg;
+        private Image _squadHoldBg;
+        private Image _squadScreenBg;
+        private Image _squadWithdrawBg;
+        private Image _squadSupportBg;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -331,6 +339,7 @@ namespace TacSim.UI
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
+        public string ActiveSpaceDoctrinePresetSnapshot { get; private set; } = string.Empty;
         public bool IsSpaceAimNoseAligned { get; private set; }
         public bool IsSpaceLeadNoseAligned { get; private set; }
         public bool IsArenaFacingLockedTarget { get; private set; }
@@ -338,6 +347,7 @@ namespace TacSim.UI
         public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaStancePresetSnapshot { get; private set; } = string.Empty;
+        public string ActiveArenaSquadOrderSnapshot { get; private set; } = string.Empty;
         public bool ClickSpaceInvertRollForTests()
         {
             if (_space == null) return false;
@@ -2264,6 +2274,8 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
             _spaceAlignProBg = AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests()).GetComponent<Image>();
             _spaceFlipRetroBg = AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests()).GetComponent<Image>();
+            _spaceDoctrineBattleBg = AddSpaceManeuverBtn("BATTLE", new Color(0.50f, 0.18f, 0.18f), () => TriggerSpaceDoctrinePreset("combat_ready")).GetComponent<Image>();
+            _spaceDoctrineSilentBg = AddSpaceManeuverBtn("SILENT", new Color(0.14f, 0.28f, 0.42f), () => TriggerSpaceDoctrinePreset("silent_running")).GetComponent<Image>();
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
             AddSpaceManeuverBtn("LOCK HULK", new Color(0.14f, 0.42f, 0.36f), () => ClickLockNearestDerelictForTests());
             AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
@@ -2790,6 +2802,15 @@ namespace TacSim.UI
                 _spaceAlignProBg.color = proAligned ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.16f, 0.38f, 0.44f);
             if (_spaceFlipRetroBg != null)
                 _spaceFlipRetroBg.color = retroAligned ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
+
+            string emconNorm = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
+            bool battleReadyLive = emconNorm == "combat" && string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+            bool silentRunLive = !battleReadyLive && emconNorm == "ghost" && _space.ThrottlePermille <= 10;
+            ActiveSpaceDoctrinePresetSnapshot = battleReadyLive ? "COMBAT" : (silentRunLive ? "SILENT" : string.Empty);
+            if (_spaceDoctrineBattleBg != null)
+                _spaceDoctrineBattleBg.color = battleReadyLive ? new Color(0.76f, 0.22f, 0.18f) : new Color(0.50f, 0.18f, 0.18f);
+            if (_spaceDoctrineSilentBg != null)
+                _spaceDoctrineSilentBg.color = silentRunLive ? new Color(0.14f, 0.54f, 0.68f) : new Color(0.14f, 0.28f, 0.42f);
 
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotLabel != null)
@@ -4904,15 +4925,16 @@ namespace TacSim.UI
             var sHlg = squadRow.AddComponent<HorizontalLayoutGroup>();
             sHlg.spacing = 5f; sHlg.childControlWidth = true; sHlg.childControlHeight = true; sHlg.childForceExpandWidth = true;
 
-            RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage"));
+            _squadEngageBg = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 6, "SQUAD: ENGAGE", new Color(0.52f, 0.24f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}engage")).GetComponent<Image>();
             _advanceBtn = RegisterOverlayActionSlot(squadRow.transform, _arenaSlotActions, _arenaSlotLabels, 7, "SQUAD: ADVANCE", new Color(0.46f, 0.34f, 0.14f), () =>
             {
                 string advCmd = ResolveSquadAdvanceCommand();
                 if (!string.IsNullOrEmpty(advCmd))
                     OnArenaCockpitVerbRequested?.Invoke(advCmd);
             });
+            _squadAdvanceBg = _advanceBtn.GetComponent<Image>();
             _advanceBtnLabel = _advanceBtn.GetComponentInChildren<Text>();
-            CreateBtn(squadRow.transform, "SQUAD: HOLD", new Color(0.20f, 0.36f, 0.46f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}hold"));
+            _squadHoldBg = CreateBtn(squadRow.transform, "SQUAD: HOLD", new Color(0.20f, 0.36f, 0.46f), () => OnArenaCockpitVerbRequested?.Invoke($"{ResolveSquadAllOrderPrefix()}hold")).GetComponent<Image>();
             CreateBtn(squadRow.transform, "CAM VIEW [V]", new Color(0.28f, 0.28f, 0.46f), () => OnToggleVehicleCameraViewRequested?.Invoke());
             var opticsBtn = CreateBtn(squadRow.transform, "OPTICS 1x [Q]", new Color(0.20f, 0.30f, 0.44f), () => OnCycleArenaOpticsRequested?.Invoke());
             _opticsBtnBg = opticsBtn.GetComponent<Image>();
@@ -4962,13 +4984,13 @@ namespace TacSim.UI
             AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests());
             _mobAmbushBg = AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush")).GetComponent<Image>();
             _mobAssaultBg = AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault")).GetComponent<Image>();
-            AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
+            _squadScreenBg = AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;
                 _arena?.IssueSquadTacticalOrder("SCREEN", hdg.ToString());
-            });
-            AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
-            AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT"));
+            }).GetComponent<Image>();
+            _squadWithdrawBg = AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW")).GetComponent<Image>();
+            _squadSupportBg = AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT")).GetComponent<Image>();
             AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
             var driveHoldBtn = AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
             _mobDriveHoldBg = driveHoldBtn.GetComponent<Image>();
@@ -5458,6 +5480,28 @@ namespace TacSim.UI
                 _mobAmbushBg.color = ambushLive ? new Color(0.16f, 0.50f, 0.68f) : new Color(0.16f, 0.26f, 0.42f);
             if (_mobAssaultBg != null)
                 _mobAssaultBg.color = assaultLive ? new Color(0.74f, 0.24f, 0.18f) : new Color(0.50f, 0.22f, 0.18f);
+
+            string sqObj = (!s.IsWreck && s.StandingOrder != null && !string.IsNullOrWhiteSpace(s.StandingOrder.Objective))
+                ? s.StandingOrder.Objective.Trim().ToLowerInvariant()
+                : string.Empty;
+            bool sqEngage = sqObj == "engage";
+            bool sqAdvance = sqObj == "advance";
+            bool sqHold = sqObj == "hold";
+            bool sqScreen = sqObj == "screen";
+            bool sqWithdraw = sqObj == "withdraw";
+            bool sqSupport = sqObj == "support";
+            ActiveArenaSquadOrderSnapshot = sqEngage ? "ENGAGE"
+                : (sqAdvance ? "ADVANCE"
+                : (sqHold ? "HOLD"
+                : (sqScreen ? "SCREEN"
+                : (sqWithdraw ? "WITHDRAW"
+                : (sqSupport ? "SUPPORT" : string.Empty)))));
+            if (_squadEngageBg != null) _squadEngageBg.color = sqEngage ? new Color(0.76f, 0.28f, 0.16f) : new Color(0.52f, 0.24f, 0.16f);
+            if (_squadAdvanceBg != null) _squadAdvanceBg.color = sqAdvance ? new Color(0.70f, 0.50f, 0.14f) : new Color(0.46f, 0.34f, 0.14f);
+            if (_squadHoldBg != null) _squadHoldBg.color = sqHold ? new Color(0.18f, 0.54f, 0.68f) : new Color(0.20f, 0.36f, 0.46f);
+            if (_squadScreenBg != null) _squadScreenBg.color = sqScreen ? new Color(0.20f, 0.52f, 0.72f) : new Color(0.24f, 0.34f, 0.46f);
+            if (_squadWithdrawBg != null) _squadWithdrawBg.color = sqWithdraw ? new Color(0.72f, 0.40f, 0.16f) : new Color(0.46f, 0.28f, 0.16f);
+            if (_squadSupportBg != null) _squadSupportBg.color = sqSupport ? new Color(0.16f, 0.62f, 0.48f) : new Color(0.20f, 0.40f, 0.36f);
 
             // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
