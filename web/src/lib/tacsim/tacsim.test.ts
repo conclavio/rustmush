@@ -9673,4 +9673,82 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       stage.dispose();
     }
   });
+
+  it("Wave AX: Bridge Visor tactical strip shows prograde alignment, burn G-load, critical alerts + Cut Thrust, and Keys ?", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 771,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.observeSpaceCockpit({
+      emcon: "combat",
+      hull_pct: 24,
+      heat_permille: 920,
+      delta_v_mps: 65,
+      pdc_mode: "AUTO",
+      yaw_deg: 90,
+      pitch_deg: 0,
+      roll_deg: 0,
+      speed_mps: 180,
+      prograde_bearing_deg: 92,
+      prograde_pitch_deg: 0,
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.1, vy_kms: 0, vz_kms: 0 },
+        { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms: -0.05, vy_kms: 0, vz_kms: 0, ax_mps2: 9.81, ay_mps2: 0, az_mps2: 0 },
+      ],
+      torpedoes: [],
+    });
+
+    const sent: string[] = [];
+    const deck = render(TacsimSceneDeck, {
+      props: { app, onCmd: (c: string) => sent.push(c) },
+    });
+    await tick();
+
+    expect(screen.getByLabelText("ship prograde alignment").textContent).toBe("Prograde");
+    const tacStrip = screen.getByLabelText("space fire control and mounts");
+    expect(tacStrip.textContent).toContain("+150 m/s");
+    expect(tacStrip.textContent).toContain("Burn 1.0G");
+
+    const shipAlerts = screen.getByLabelText("critical ship combat alerts");
+    expect(shipAlerts.textContent).toContain("Hull Critical");
+    expect(shipAlerts.textContent).toContain("Thermal Overload");
+    expect(shipAlerts.textContent).toContain("Low Delta-V");
+    await fireEvent.click(screen.getByRole("button", { name: "Cut Thrust (0%)" }));
+    expect(sent).toContain("+helm/thrust 0");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    const spaceKeys = screen.getByLabelText("space combat keyboard shortcuts");
+    expect(spaceKeys.textContent).toContain("Beam");
+    expect(spaceKeys.textContent).toContain("Dampeners");
+    deck.unmount();
+  });
 });

@@ -897,5 +897,40 @@ describe("interactive cockpit controls", () => {
       expect(app.helm).toHaveBeenCalledWith(expect.stringMatching(/^MIND RULE \d+ OFF$/));
     }
   });
+
+  it("Wave AX: surfaces weapon readiness pill, dossier Fire Best/Intercept, Keys help, ECM jamming & Vent macro", async () => {
+    const { cockpit, app } = await seated();
+
+    // Live weapon readiness summary pill in weapons pane
+    const readyPill = screen.getByLabelText("weapon readiness summary");
+    expect(readyPill.textContent).toContain("1/2 ready");
+    expect(readyPill.textContent).toContain("rds");
+
+    // Target dossier 1-click Fire Best & Intercept buttons
+    await fireEvent.click(screen.getByRole("button", { name: "Fire cannon" }));
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE cannon");
+    await fireEvent.click(screen.getByRole("button", { name: "Intercept" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^DRIVE \d+,\d+$/));
+
+    // Collapsible Keys ? controls reference strip
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    expect(screen.getByLabelText("ground combat keyboard controls").textContent).toContain("Cycle Hostile Lock");
+
+    // Critical alerts: ECM jamming + Overheat emergency Vent (Hold + Stop) macro
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      heat: { heat: 96, max: 100, overheated: true },
+      receiver: { budget: 40, budget_max: 100, reach_percent: 40 },
+    });
+    await tick();
+    const alertBar = screen.getByLabelText("critical cockpit alerts");
+    expect(alertBar.textContent).toContain("Sensors Jammed");
+    expect(alertBar.textContent).toContain("40% reach");
+    expect(alertBar.textContent).toContain("Overheated");
+    await fireEvent.click(screen.getByRole("button", { name: "Vent (Hold + Stop)" }));
+    expect(app.helm).toHaveBeenCalledWith("FIRE HOLD");
+    expect(app.helm).toHaveBeenCalledWith("SPEED 0 QUIET");
+  });
 });
 
