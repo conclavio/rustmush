@@ -2306,38 +2306,43 @@ export function evaluateGroundVisorRangefinder(
       }
     }
     if (bestOdds !== null) parts.push(`Hit ${bestOdds}%`);
-    if (locked?.aspect) parts.push(locked.aspect);
-    if (locked?.condition) {
-      const chips = scanChips(locked, frame.scan_tables);
-      const fatalSet = new Set((locked.fatal ?? []).map((f) => f.trim().toLowerCase()));
-      const hasCriticalVital = chips.some(
-        (c) => (c.band === "red" || c.band === "destroyed") && fatalSet.has((c.word ?? "").trim().toLowerCase()),
-      );
-      const bands = (locked.condition.bands ?? "").toLowerCase();
-      if (hasCriticalVital) {
-        parts.push("Vital!");
-      } else if (bands.includes("r") || bands.includes("d")) {
-        parts.push("Crippled");
-      } else if (bands.includes("y")) {
-        parts.push("Scarred");
+    if (locked?.reads_dead === true) {
+      parts.push("Wreck");
+      if (tone === "ready") tone = "warn";
+    } else {
+      if (locked?.aspect) parts.push(locked.aspect);
+      if (locked?.condition) {
+        const chips = scanChips(locked, frame.scan_tables);
+        const fatalSet = new Set((locked.fatal ?? []).map((f) => f.trim().toLowerCase()));
+        const hasCriticalVital = chips.some(
+          (c) => (c.band === "red" || c.band === "destroyed") && fatalSet.has((c.word ?? "").trim().toLowerCase()),
+        );
+        const bands = (locked.condition.bands ?? "").toLowerCase();
+        if (hasCriticalVital) {
+          parts.push("Vital!");
+        } else if (bands.includes("r") || bands.includes("d")) {
+          parts.push("Crippled");
+        } else if (bands.includes("y")) {
+          parts.push("Scarred");
+        }
       }
-    }
-    if (locked?.moving) {
-      parts.push("Moving");
-    }
-    const lockedAgeS = locked
-      ? Math.max(
-          Number.isFinite(locked.age_s) ? locked.age_s : 0,
-          Number.isFinite(locked.age_ms) ? Math.floor(locked.age_ms / 1000) : 0,
-        )
-      : 0;
-    if (locked && lockedAgeS >= 10) {
-      parts.push(`Stale ${Math.round(lockedAgeS)}s`);
-      if (tone === "ready") tone = "warn";
-    }
-    if (locked?.condition && Number.isFinite(locked.condition.age_ms) && locked.condition.age_ms >= 15_000) {
-      parts.push(`Scan ${Math.floor(locked.condition.age_ms / 1000)}s!`);
-      if (tone === "ready") tone = "warn";
+      if (locked?.moving) {
+        parts.push("Moving");
+      }
+      const lockedAgeS = locked
+        ? Math.max(
+            Number.isFinite(locked.age_s) ? locked.age_s : 0,
+            Number.isFinite(locked.age_ms) ? Math.floor(locked.age_ms / 1000) : 0,
+          )
+        : 0;
+      if (locked && lockedAgeS >= 10) {
+        parts.push(`Stale ${Math.round(lockedAgeS)}s`);
+        if (tone === "ready") tone = "warn";
+      }
+      if (locked?.condition && Number.isFinite(locked.condition.age_ms) && locked.condition.age_ms >= 15_000) {
+        parts.push(`Scan ${Math.floor(locked.condition.age_ms / 1000)}s!`);
+        if (tone === "ready") tone = "warn";
+      }
     }
     rangefinderLabel = parts.join(" · ");
   } else {

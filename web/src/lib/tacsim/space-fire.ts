@@ -2815,6 +2815,7 @@ export interface OrbitalRadarPlot {
   ownAccelTip: { x: number; y: number } | null;
   ownBurnG: number | null;
   lockedBlip: { x: number; y: number } | null;
+  lockedInPdc: boolean;
   leadPip: OrbitalBallisticLeadPip | null;
   spinalConePoints: string;
   spinalOnBore: boolean;
@@ -2919,6 +2920,7 @@ export function computeOrbitalRadarPlot(
 
   const blips: OrbitalRadarBlipPlot[] = [];
   let lockedBlip: { x: number; y: number } | null = null;
+  let lockedInPdc = false;
   let leadPip: OrbitalBallisticLeadPip | null = null;
   let pdcAlert = false;
   let hostileCount = 0;
@@ -2997,7 +2999,15 @@ export function computeOrbitalRadarPlot(
       }
     }
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
-    if (locked) lockedBlip = { x, y };
+    if (locked) {
+      lockedBlip = { x, y };
+      if (!isRock && kind !== "friendly" && pdcRangeKm > 0) {
+        const distKm = Math.hypot(dx, dy, dz);
+        if (distKm > 0.001 && distKm <= pdcRangeKm) {
+          lockedInPdc = true;
+        }
+      }
+    }
     let vxPx: number | null = null;
     let vyPx: number | null = null;
     if (!isTorp && !isRock) {
@@ -3219,6 +3229,7 @@ export function computeOrbitalRadarPlot(
     ownAccelTip,
     ownBurnG,
     lockedBlip,
+    lockedInPdc,
     leadPip,
     spinalConePoints,
     spinalOnBore,

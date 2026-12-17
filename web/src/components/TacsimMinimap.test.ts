@@ -216,4 +216,36 @@ describe("TacsimMinimap Orbital Radar", () => {
     await tick();
     expect(screen.getByRole("img", { name: "orbital tactical radar" })).toBeTruthy();
   });
+
+  it("Wave FV: surfaces [In PDC] on orbital radar locked header and aria states on mode/collapse buttons", async () => {
+    render(TacsimMinimap, {
+      props: {
+        stationPack: makePack(),
+        shipTemplate: makeShip(),
+        isAboardShip: true,
+        activeRoomEntry: null,
+        activeShipCompartment: "bridge",
+        orbitalRadarActive: true,
+        orbitalLockId: "raider_pdc",
+        orbitalHolotank: {
+          range_km: 100,
+          pdc_range_km: 15,
+          contacts: [
+            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+            { id: "raider_pdc", label: "Corsair", relation: "hostile", locked: true, x_km: 8, y_km: 6, z_km: 0 },
+          ],
+        },
+        onCmd: vi.fn(),
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("orbital radar locked target").textContent).toContain("Lock Corsair [In PDC]");
+    const modeBtn = screen.getByRole("button", { name: "Toggle orbital radar and deckplan" });
+    const collapseBtn = screen.getByRole("button", { name: "Collapse minimap" });
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(collapseBtn.getAttribute("aria-expanded")).toBe("true");
+    await fireEvent.click(modeBtn);
+    await tick();
+    expect(modeBtn.getAttribute("aria-pressed")).toBe("false");
+  });
 });

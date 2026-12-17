@@ -2942,5 +2942,23 @@ describe("interactive cockpit controls", () => {
     expect(allTab.getAttribute("aria-pressed")).toBe("false");
     expect(sortBtn.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Wave FV: surfaces Wreck in gunner visor rangefinder for dead locked target and aria-expanded on picture toggle", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    raw["wreck"] = false;
+    raw["lock_designator"] = contacts[0]!["designator"];
+    raw["contacts"] = contacts.map((c, idx) =>
+      idx === 0 ? { ...c, reads_dead: true } : c,
+    );
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const rfBar = screen.getByLabelText("gunner visor rangefinder");
+    expect(rfBar.textContent).toContain("Wreck");
+    const picToggle = screen.getByRole("button", { name: /the picture$/i });
+    expect(picToggle.getAttribute("aria-expanded")).toMatch(/^(true|false)$/);
+  });
 });
 

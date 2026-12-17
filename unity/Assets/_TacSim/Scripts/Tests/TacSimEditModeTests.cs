@@ -31933,5 +31933,85 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveFV_TacticalOverviewSpaceDryAndBeamGuardsAndArenaWreckGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveFVOverviewTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var ov = coord.Hud.TacticalOverview;
+
+                // Space: rock MATCH disables on 0 dV, ship BEAM disables when all lasers are blocked/cycling
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_fv"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fv"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""rock_fv"", ""label"": ""Silicate"", ""kind"": ""rock"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 300, ""delta_v_mps"": 0, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fv"",
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""too_hot"", ""mode"": ""offense"" } ]
+                    }
+                }"));
+                ov.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.AreEqual(2, ov.VisibleRowCount);
+                Assert.IsTrue(ov.GetRowPrimaryInteractableForTests(0));
+                Assert.IsFalse(ov.GetRowSecondaryInteractableForTests(0), "Space BEAM action must disable when offensive lasers are blocked");
+                Assert.IsFalse(ov.GetRowSecondaryInteractableForTests(1), "Space rock MATCH action must disable when dV is 0");
+
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 300, ""delta_v_mps"": 250, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fv"",
+                        ""mounts"": [ { ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ]
+                    }
+                }"));
+                ov.SyncOverview(TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(ov.GetRowSecondaryInteractableForTests(0), "Space BEAM action must enable when laser is ready");
+                Assert.IsTrue(ov.GetRowSecondaryInteractableForTests(1), "Space rock MATCH action must enable when dV > 0");
+
+                // Ground: Arena Overview primary LOCK & secondary SCAN disable when own hull is wrecked
+                int arenaLocks = 0;
+                int arenaScans = 0;
+                ov.OnArenaContactLockClicked += _ => arenaLocks++;
+                ov.OnArenaContactScanClicked += _ => arenaScans++;
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 90, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                ov.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.IsTrue(ov.GetRowPrimaryInteractableForTests(0));
+                Assert.IsTrue(ov.GetRowSecondaryInteractableForTests(0));
+
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 90, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                ov.SyncOverview(TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                Assert.IsFalse(ov.GetRowPrimaryInteractableForTests(0), "Arena Overview LOCK row must disable when wrecked");
+                Assert.IsFalse(ov.GetRowSecondaryInteractableForTests(0), "Arena Overview SCAN action must disable when wrecked");
+                ov.ClickRowByIndex(0);
+                ov.ClickRowSecondaryByIndex(0);
+                Assert.AreEqual(0, arenaLocks);
+                Assert.AreEqual(0, arenaScans);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
