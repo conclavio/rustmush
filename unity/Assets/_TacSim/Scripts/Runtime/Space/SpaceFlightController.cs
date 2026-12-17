@@ -445,6 +445,8 @@ namespace TacSim.Space
         private LineRenderer _headingVectorLine;
         private LineRenderer _velocityVectorLine;
         private Transform _velocityProgradeTip;
+        private LineRenderer _burnVectorLine;
+        private Transform _burnVectorTip;
         private LineRenderer _lockTetherLine;
         private Transform _rockScannerRing;
         private MeshRenderer _rockScannerOuterRenderer;
@@ -458,6 +460,7 @@ namespace TacSim.Space
         public Vector3 OwnAccelUnityMps2 { get; private set; }
         public float OwnBurnGLoad { get; private set; }
         public bool IsVelocityVectorVisible => _velocityVectorLine != null && _velocityVectorLine.enabled;
+        public bool IsBurnVectorVisible => _burnVectorLine != null && _burnVectorLine.enabled;
         public bool IsRockScannerRingVisible => _rockScannerRing != null && _rockScannerRing.gameObject.activeSelf;
 
         public void SetTacticalGridVisible(bool visible)
@@ -1301,6 +1304,26 @@ namespace TacSim.Space
             tipGo.SetActive(false);
             _velocityProgradeTip = tipGo.transform;
 
+            var burnGo = new GameObject("OwnshipBurnVector");
+            burnGo.transform.SetParent(_tacticalGridRoot.transform, false);
+            _burnVectorLine = burnGo.AddComponent<LineRenderer>();
+            _burnVectorLine.useWorldSpace = true;
+            _burnVectorLine.positionCount = 2;
+            _burnVectorLine.startWidth = 0.36f;
+            _burnVectorLine.endWidth = 0.16f;
+            _burnVectorLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("OwnBurnMat", new Color(1.0f, 0.56f, 0.22f, 0.90f));
+            _burnVectorLine.enabled = false;
+
+            var bTipGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            bTipGo.name = "BurnVectorTip";
+            bTipGo.transform.SetParent(_tacticalGridRoot.transform, false);
+            bTipGo.transform.localScale = Vector3.one * 1.15f;
+            var bTipCol = bTipGo.GetComponent<Collider>();
+            if (bTipCol != null) { if (Application.isPlaying) Destroy(bTipCol); else DestroyImmediate(bTipCol); }
+            bTipGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive("BurnTipGlow", new Color(1.0f, 0.58f, 0.22f), new Color(1.0f, 0.68f, 0.32f) * 2.2f);
+            bTipGo.SetActive(false);
+            _burnVectorTip = bTipGo.transform;
+
             var rockScanGo = new GameObject("AsteroidSpectralScannerHalo");
             rockScanGo.transform.SetParent(_tacticalGridRoot.transform, false);
             var outerRing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -1398,6 +1421,32 @@ namespace TacSim.Space
                     _velocityVectorLine.enabled = false;
                     if (_velocityProgradeTip != null && _velocityProgradeTip.gameObject.activeSelf)
                         _velocityProgradeTip.gameObject.SetActive(false);
+                }
+            }
+
+            if (_burnVectorLine != null && PlayerShipTransform != null)
+            {
+                float accelMps2 = OwnAccelUnityMps2.magnitude;
+                if (accelMps2 >= 0.5f)
+                {
+                    Vector3 aDir = OwnAccelUnityMps2 / accelMps2;
+                    float aLen = Mathf.Clamp(12f + Mathf.Log(1f + accelMps2) * 14f, 12f, 54f);
+                    Vector3 aStart = PlayerShipTransform.position + aDir * 7f;
+                    Vector3 aEnd = PlayerShipTransform.position + aDir * (7f + aLen);
+                    _burnVectorLine.SetPosition(0, aStart);
+                    _burnVectorLine.SetPosition(1, aEnd);
+                    _burnVectorLine.enabled = true;
+                    if (_burnVectorTip != null)
+                    {
+                        _burnVectorTip.position = aEnd;
+                        if (!_burnVectorTip.gameObject.activeSelf) _burnVectorTip.gameObject.SetActive(true);
+                    }
+                }
+                else
+                {
+                    _burnVectorLine.enabled = false;
+                    if (_burnVectorTip != null && _burnVectorTip.gameObject.activeSelf)
+                        _burnVectorTip.gameObject.SetActive(false);
                 }
             }
 
@@ -1646,6 +1695,8 @@ namespace TacSim.Space
             OwnVelocityUnityMps = Vector3.zero;
             OwnAccelUnityMps2 = Vector3.zero;
             OwnBurnGLoad = 0f;
+            if (_burnVectorLine != null) _burnVectorLine.enabled = false;
+            if (_burnVectorTip != null) _burnVectorTip.gameObject.SetActive(false);
             _torpProgress = -1f;
             if (_activeTorpedoVisual != null)
                 _activeTorpedoVisual.gameObject.SetActive(false);

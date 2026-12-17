@@ -3602,6 +3602,9 @@ export class TacsimStage3D {
     let obsVx = 0;
     let obsVy = 0;
     let obsVz = 0;
+    let obsAx = 0;
+    let obsAy = 0;
+    let obsAz = 0;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
       const rec = c as Record<string, unknown>;
@@ -3612,6 +3615,9 @@ export class TacsimStage3D {
         obsVx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
         obsVy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
         obsVz = typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0;
+        obsAx = typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;
+        obsAy = typeof rec["ay_mps2"] === "number" && Number.isFinite(rec["ay_mps2"]) ? rec["ay_mps2"] : 0;
+        obsAz = typeof rec["az_mps2"] === "number" && Number.isFinite(rec["az_mps2"]) ? rec["az_mps2"] : 0;
         break;
       }
     }
@@ -3632,6 +3638,23 @@ export class TacsimStage3D {
       );
       ownVelMesh.userData["holoKind"] = "self_velocity_vector";
       this.holotankContactsGroup.add(ownVelMesh);
+    }
+
+    const obsAccelMps2 = Math.hypot(obsAx, obsAz, obsAy);
+    if (obsAccelMps2 >= 0.5) {
+      const burnLen = Math.min(0.28, Math.max(0.08, Math.log10(1 + obsAccelMps2) * 0.14));
+      const ax = obsAx / obsAccelMps2;
+      const ay = obsAz / obsAccelMps2;
+      const az = obsAy / obsAccelMps2;
+      const ownBurnMesh = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0xfb923c));
+      ownBurnMesh.scale.set(0.85, burnLen, 0.85);
+      ownBurnMesh.position.set(ax * burnLen * 0.5, ay * burnLen * 0.5, az * burnLen * 0.5);
+      ownBurnMesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(ax, ay, az),
+      );
+      ownBurnMesh.userData["holoKind"] = "self_burn_vector";
+      this.holotankContactsGroup.add(ownBurnMesh);
     }
 
     const rawRange = typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"]) ? obj["range_km"] : 1000;

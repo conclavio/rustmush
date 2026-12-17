@@ -1330,5 +1330,12 @@ namespace TacSim.Arena
             if (parts.Count == 0) return string.Empty;
             return $"<color=#99CCEE>ODDS:</color> {string.Join(" · ", parts)}";
         }
+
+        public static string FormatClockPosition(double bearingDeg, double headingDeg)
+        {
+            double delta = ((bearingDeg - headingDeg) % 360.0 + 360.0) % 360.0;
+            int hour = ((int)Math.Round(delta / 30.0)) % 12;
+            return $"{(hour == 0 ? 12 : hour)} O'CLOCK";
+        }
     }
 }

@@ -2373,3 +2373,13 @@ export function summarizeLockedWeaponOdds(
   }
   return out;
 }
+
+/**
+ * Formats a contact's bearing relative to own hull heading as an intuitive 12-hour clock callout
+ * (`12 o'clock` dead ahead, `3 o'clock` starboard, `6 o'clock` astern, `9 o'clock` port).
+ */
+export function formatClockPosition(bearingDeg: number, headingDeg: number): string {
+  const delta = (((bearingDeg - headingDeg) % 360) + 360) % 360;
+  const hour = Math.round(delta / 30) % 12;
+  return `${hour === 0 ? 12 : hour} o'clock`;
+}

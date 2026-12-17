@@ -32,6 +32,7 @@ import {
   evaluateWeaponFit,
   extractIncomingHullImpact,
   filterAndSortContactRows,
+  formatClockPosition,
   formatGroundWreckDebriefSummary,
   formatMatchModeBadge,
   formatOddsFloorBadge,
@@ -1172,5 +1173,12 @@ describe("groundCombatTactics", () => {
       { id: "cannon", percent: 74, ready: true, tone: "high" },
       { id: "mg", percent: 42, ready: false, tone: "mid" },
     ]);
+
+    // Wave CT: Relative clock-face bearing callouts (`12 o'clock` / `3 o'clock` / `6 o'clock` / `9 o'clock`)
+    expect(formatClockPosition(90, 90)).toBe("12 o'clock");
+    expect(formatClockPosition(180, 90)).toBe("3 o'clock");
+    expect(formatClockPosition(270, 90)).toBe("6 o'clock");
+    expect(formatClockPosition(0, 90)).toBe("9 o'clock");
+    expect(formatClockPosition(355, 0)).toBe("12 o'clock");
   });
 });

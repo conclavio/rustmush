@@ -99,6 +99,7 @@
   import {
     evaluateGroundVisorRangefinder,
     extractGroundVisorCombatFeedback,
+    formatClockPosition,
   } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
 
@@ -275,6 +276,12 @@
   const visorRangefinder = $derived(
     spaceMode === null ? evaluateGroundVisorRangefinder(frame) : null,
   );
+  const visorClockPosition = $derived.by(() => {
+    if (spaceMode !== null || frame === null || !frame.lock_designator) return null;
+    const locked = frame.contacts.find((c) => c.designator === frame.lock_designator);
+    if (!locked || !Number.isFinite(locked.bearing_deg)) return null;
+    return formatClockPosition(locked.bearing_deg, frame.heading_deg);
+  });
   const visorCombatFeedback = $derived(
     spaceMode === null && frame !== null ? extractGroundVisorCombatFeedback(frame.notices) : null,
   );
@@ -1720,6 +1727,10 @@
           <span class="visor-rf-wpn">{visorRangefinder.weaponLabel}</span>
           <span class="visor-rf-sep" aria-hidden="true">·</span>
           <span class="visor-rf-lock">{visorRangefinder.rangefinderLabel}</span>
+          {#if visorClockPosition}
+            <span class="visor-rf-sep" aria-hidden="true">·</span>
+            <span class="visor-rf-clock" aria-label="visor target clock bearing">{visorClockPosition}</span>
+          {/if}
         </div>
       {/if}
       {#if !drawnHere}
@@ -2095,6 +2106,11 @@
 
   .visor-rf-sep {
     opacity: 0.45;
+  }
+
+  .visor-rf-clock {
+    color: #fde68a;
+    font-weight: 700;
   }
 
   .visor-damage-flash {
