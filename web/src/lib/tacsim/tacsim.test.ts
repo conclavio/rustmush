@@ -9905,6 +9905,40 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+helm/burn 0,0,5 10");
     await fireEvent.click(screen.getByRole("button", { name: "Evade Down" }));
     expect(sent).toContain("+helm/burn 0,0,-5 10");
+
+    // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "tube_port", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 12 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("6/12");
+    const launchTorpBtn = screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement;
+    expect(launchTorpBtn.disabled).toBe(false);
+    expect(launchTorpBtn.getAttribute("data-dry")).toBe("false");
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "tube_port", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 12 },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("Dry");
+    expect(launchTorpBtn.disabled).toBe(true);
+    expect(launchTorpBtn.getAttribute("data-dry")).toBe("true");
     deck.unmount();
   });
 

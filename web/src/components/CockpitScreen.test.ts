@@ -1970,5 +1970,40 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.queryByLabelText("visor hull posture")).toBeNull();
   });
+
+  it("Wave EE: Gunner Visor displays locked target terrain cover and hides open ground", async () => {
+    const { cockpit } = await seated();
+    const map = json("arena_map.json");
+    map["origin_cell"] = [0, 0];
+    map["width"] = 4;
+    map["height"] = 4;
+    map["legend"] = [
+      [".", "Open ground"],
+      ["#", "Woods"],
+    ];
+    map["rows"] = [
+      [[".", 4]],
+      [[".", 4]],
+      [[".", 2], ["#", 1], [".", 1]],
+      [[".", 4]],
+    ];
+    cockpit.applyMap(map);
+
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["cell"] = [0, 2];
+    raw["lock_designator"] = desig;
+    contacts[0]!["cell"] = [2, 2];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor target terrain cover").textContent).toBe("Tgt Woods");
+
+    contacts[0]!["cell"] = [3, 2];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.queryByLabelText("visor target terrain cover")).toBeNull();
+  });
 });
 

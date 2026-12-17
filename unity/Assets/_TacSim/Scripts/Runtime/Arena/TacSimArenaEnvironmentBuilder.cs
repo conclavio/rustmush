@@ -35,6 +35,9 @@ namespace TacSim.Arena
         public bool HasCover;
         public float OwnElevationM;
         public bool HasTargetSample;
+        public TerrainCellClass TargetCellClass;
+        public string TargetCoverLabel;     // "HEAVY WOODS" | "WOODS COVER" | "WALL COVER" | "ROCK COVER" | "ROAD" | "WATER" | "OPEN"
+        public bool TargetHasCover;
         public float ElevationDeltaM;       // ownElev - targetElev (+ = high ground)
         public string ElevationAdvantage;   // "HIGH GROUND" | "LOW GROUND" | "LEVEL"
         public bool IsLineOfSightObstructed;
@@ -205,6 +208,39 @@ namespace TacSim.Arena
             };
         }
 
+        public static string ClassifyTerrainCover(TerrainCellClass cls, out bool hasCover)
+        {
+            switch (cls)
+            {
+                case TerrainCellClass.WoodsHeavy:
+                    hasCover = true;
+                    return "HEAVY WOODS";
+                case TerrainCellClass.WoodsLight:
+                    hasCover = true;
+                    return "WOODS COVER";
+                case TerrainCellClass.Wall:
+                case TerrainCellClass.Door:
+                case TerrainCellClass.Platform:
+                    hasCover = true;
+                    return "WALL COVER";
+                case TerrainCellClass.Rock:
+                case TerrainCellClass.Rubble:
+                    hasCover = true;
+                    return "ROCK COVER";
+                case TerrainCellClass.Road:
+                case TerrainCellClass.Paved:
+                    hasCover = false;
+                    return "ROAD";
+                case TerrainCellClass.Water:
+                case TerrainCellClass.WaterDeep:
+                    hasCover = false;
+                    return "WATER";
+                default:
+                    hasCover = false;
+                    return "OPEN";
+            }
+        }
+
         public static ArenaTerrainTacticalSample EvaluateUnitTerrainContext(
             DecodedTerrainGrid grid,
             float ownLocalX,
@@ -218,6 +254,8 @@ namespace TacSim.Arena
             {
                 OwnCellClass = TerrainCellClass.Ground,
                 CoverLabel = "OPEN",
+                TargetCellClass = TerrainCellClass.Ground,
+                TargetCoverLabel = "OPEN",
                 ElevationAdvantage = "LEVEL",
                 LineOfSightStatus = "CLEAR"
             };
@@ -230,48 +268,19 @@ namespace TacSim.Arena
             TerrainCellClass cls = grid.GetCellClass(gx, gy);
             res.OwnCellClass = cls;
             res.OwnElevationM = grid.SampleElevationMeters(ownLocalX, ownLocalZ);
-
-            switch (cls)
-            {
-                case TerrainCellClass.WoodsHeavy:
-                    res.CoverLabel = "HEAVY WOODS";
-                    res.HasCover = true;
-                    break;
-                case TerrainCellClass.WoodsLight:
-                    res.CoverLabel = "WOODS COVER";
-                    res.HasCover = true;
-                    break;
-                case TerrainCellClass.Wall:
-                case TerrainCellClass.Door:
-                case TerrainCellClass.Platform:
-                    res.CoverLabel = "WALL COVER";
-                    res.HasCover = true;
-                    break;
-                case TerrainCellClass.Rock:
-                case TerrainCellClass.Rubble:
-                    res.CoverLabel = "ROCK COVER";
-                    res.HasCover = true;
-                    break;
-                case TerrainCellClass.Road:
-                case TerrainCellClass.Paved:
-                    res.CoverLabel = "ROAD";
-                    res.HasCover = false;
-                    break;
-                case TerrainCellClass.Water:
-                case TerrainCellClass.WaterDeep:
-                    res.CoverLabel = "WATER";
-                    res.HasCover = false;
-                    break;
-                default:
-                    res.CoverLabel = "OPEN";
-                    res.HasCover = false;
-                    break;
-            }
+            res.CoverLabel = ClassifyTerrainCover(cls, out bool ownHasCover);
+            res.HasCover = ownHasCover;
 
             if (!hasTarget)
                 return res;
 
             res.HasTargetSample = true;
+            int tgx = Mathf.Clamp(Mathf.FloorToInt(targetLocalX / cellSize), 0, grid.Width - 1);
+            int tgy = Mathf.Clamp(Mathf.FloorToInt(targetLocalZ / cellSize), 0, grid.Height - 1);
+            TerrainCellClass tgtCls = grid.GetCellClass(tgx, tgy);
+            res.TargetCellClass = tgtCls;
+            res.TargetCoverLabel = ClassifyTerrainCover(tgtCls, out bool tgtHasCover);
+            res.TargetHasCover = tgtHasCover;
             float tgtElev = grid.SampleElevationMeters(targetLocalX, targetLocalZ);
             res.ElevationDeltaM = res.OwnElevationM - tgtElev;
             if (res.ElevationDeltaM >= 3.0f) res.ElevationAdvantage = "HIGH GROUND";

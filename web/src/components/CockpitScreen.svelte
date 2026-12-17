@@ -1067,6 +1067,9 @@
         {prefill}
         combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
         terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
+        targetTerrainCover={terrainTactics.targetTerrain && terrainTactics.targetTerrain.coverTone !== "open"
+          ? terrainTactics.targetTerrain.name
+          : null}
         forceBalance={groundForceBalance
           ? {
               text: `${groundForceBalance.ownSide}v${groundForceBalance.hostileSide}`,

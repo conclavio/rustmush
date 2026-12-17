@@ -87,6 +87,7 @@
     summarizeSpaceCombatEvents,
     summarizeSpaceCombatReadiness,
     summarizeSpaceForces,
+    summarizeTorpedoInventory,
     type OrbitalContactFilter,
     type OrbitalContactSort,
   } from "$lib/tacsim/space-fire";
@@ -1322,6 +1323,9 @@
   const spaceCombatReadiness = $derived(
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
+  const spaceTorpedoInventory = $derived(
+    summarizeTorpedoInventory(app.tacsim.spaceFire.mounts),
+  );
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2391,6 +2395,11 @@
                   <button
                     type="button"
                     class="qbtn danger"
+                    disabled={spaceTorpedoInventory.isDry}
+                    data-dry={spaceTorpedoInventory.isDry ? "true" : "false"}
+                    title={spaceTorpedoInventory.isDry
+                      ? "Torpedo magazines are dry"
+                      : `Launch x${torpedoSalvoCount} torpedo salvo`}
                     onclick={() =>
                       sendTacCmd(
                         buildTorpedoSalvoCommand(
@@ -2399,6 +2408,14 @@
                         ),
                       )}>Launch Torpedo</button
                   >
+                  {#if spaceTorpedoInventory.badgeLabel}
+                    <span
+                      class="torp-mag-badge"
+                      class:dry={spaceTorpedoInventory.isDry}
+                      class:low={spaceTorpedoInventory.isLow}
+                      aria-label="torpedo magazine rounds">{spaceTorpedoInventory.badgeLabel}</span
+                    >
+                  {/if}
                 </div>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button>
                 <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button>
@@ -4088,6 +4105,29 @@
     display: inline-flex;
     align-items: center;
     gap: 0.16rem;
+  }
+
+  .torp-mag-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.1rem 0.34rem;
+    border-radius: 4px;
+    background: rgba(14, 116, 144, 0.25);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #bae6fd;
+  }
+
+  .torp-mag-badge.low {
+    background: rgba(146, 64, 14, 0.35);
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+  }
+
+  .torp-mag-badge.dry {
+    background: rgba(127, 29, 29, 0.45);
+    border-color: rgba(248, 113, 113, 0.65);
+    color: #fecaca;
   }
 
   .qbtn.active {

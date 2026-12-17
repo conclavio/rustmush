@@ -1391,6 +1391,71 @@ namespace TacSim.Space
             if (norm == "combat") return "ghost";
             return "combat";
         }
+
+        public struct SpaceTorpedoInventorySummary
+        {
+            public bool HasTubes;
+            public int TubeCount;
+            public int ReadyTubeCount;
+            public bool HasMagazineCount;
+            public int TotalRounds;
+            public int TotalRoundsMax;
+            public bool IsDry;
+            public bool IsLow;
+        }
+
+        public static SpaceTorpedoInventorySummary SummarizeTorpedoInventory(IReadOnlyList<SpaceMountTelemetry> mounts)
+        {
+            var res = new SpaceTorpedoInventorySummary();
+            if (mounts == null || mounts.Count == 0)
+                return res;
+
+            int emptyTubes = 0;
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null || !string.Equals(m.Family, "tubes", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                res.HasTubes = true;
+                res.TubeCount++;
+                if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
+                    res.ReadyTubeCount++;
+                if (string.Equals(m.State, "empty", StringComparison.OrdinalIgnoreCase))
+                    emptyTubes++;
+                if (m.Rounds >= 0)
+                {
+                    res.HasMagazineCount = true;
+                    res.TotalRounds += m.Rounds;
+                }
+                if (m.RoundsMax > 0)
+                    res.TotalRoundsMax += m.RoundsMax;
+            }
+
+            if (!res.HasTubes)
+                return res;
+
+            res.IsDry = (res.HasMagazineCount && res.TotalRounds == 0)
+                || (!res.HasMagazineCount && emptyTubes == res.TubeCount);
+            res.IsLow = !res.IsDry
+                && res.HasMagazineCount
+                && res.TotalRoundsMax > 0
+                && res.TotalRounds * 4 <= res.TotalRoundsMax;
+            return res;
+        }
+
+        public static string FormatSalvoToggleLabel(int salvoCount, SpaceTorpedoInventorySummary inv)
+        {
+            int cnt = Math.Max(1, salvoCount);
+            if (!inv.HasTubes)
+                return $"SALVO x{cnt}";
+            if (inv.IsDry)
+                return $"SALVO x{cnt} (DRY)";
+            if (inv.HasMagazineCount)
+                return inv.TotalRoundsMax > 0
+                    ? $"SALVO x{cnt} ({inv.TotalRounds}/{inv.TotalRoundsMax})"
+                    : $"SALVO x{cnt} ({inv.TotalRounds})";
+            return $"SALVO x{cnt}";
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo
