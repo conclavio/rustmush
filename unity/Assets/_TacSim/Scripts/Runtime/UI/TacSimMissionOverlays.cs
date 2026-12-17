@@ -162,6 +162,7 @@ namespace TacSim.UI
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
         private Text _spaceSalvoToggleLabel;
+        private Text _spaceBeamSlotLabel;
         private Text _spaceRailgunSlotLabel;
         private Text _spaceTorpedoSlotLabel;
         private Text _spaceLaserOffSlotLabel;
@@ -213,6 +214,7 @@ namespace TacSim.UI
 
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public string SpaceSalvoToggleLabelSnapshot => _spaceSalvoToggleLabel != null ? _spaceSalvoToggleLabel.text : string.Empty;
+        public string SpaceBeamSlotLabelSnapshot => _spaceBeamSlotLabel != null ? _spaceBeamSlotLabel.text : string.Empty;
         public string SpaceRailgunSlotLabelSnapshot => _spaceRailgunSlotLabel != null ? _spaceRailgunSlotLabel.text : string.Empty;
         public string SpaceTorpedoSlotLabelSnapshot => _spaceTorpedoSlotLabel != null ? _spaceTorpedoSlotLabel.text : string.Empty;
         public string SpaceLaserOffenseSlotLabelSnapshot => _spaceLaserOffSlotLabel != null ? _spaceLaserOffSlotLabel.text : string.Empty;
@@ -834,6 +836,8 @@ namespace TacSim.UI
         private Button _targetFaceBtn;
         private Button _targetInterceptBtn;
         private Button _targetEngageBtn;
+        private Button _targetNextHostileBtn;
+        private Text _targetNextHostileLabel;
         private RawImage _targetArmorDollImg;
         private Texture2D _targetArmorDollTex;
         private Color32[] _targetArmorDollPixels;
@@ -915,6 +919,13 @@ namespace TacSim.UI
         {
             if (_targetInterceptBtn == null || !_targetInterceptBtn.interactable) return false;
             HandleInterceptLockedTargetClick();
+            return true;
+        }
+        public string TargetNextHostileButtonLabelSnapshot => _targetNextHostileLabel != null ? _targetNextHostileLabel.text : string.Empty;
+        public bool ClickTargetNextHostileForTests()
+        {
+            if (_targetNextHostileBtn == null || !_targetNextHostileBtn.interactable) return false;
+            HandleNextHostileFromTargetCardClick();
             return true;
         }
         public bool ClickSquadEngageLockedForTests()
@@ -1612,7 +1623,7 @@ namespace TacSim.UI
             CreateStancePill(rowTac.transform, "Space Helm", new Color(0.18f, 0.42f, 0.72f, 0.96f), new Color(0.92f, 0.97f, 1f));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 1, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 2, "TAC STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+tac/status"));
-            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam"));
+            _spaceBeamSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam")).GetComponentInChildren<Text>();
             _spaceRailgunSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 4, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun")).GetComponentInChildren<Text>();
             _spaceTorpedoSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp")).GetComponentInChildren<Text>();
             _spaceLaserOffSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 6, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense")).GetComponentInChildren<Text>();
@@ -2659,6 +2670,13 @@ namespace TacSim.UI
                 {
                     _spaceBandDiagramText.text = "<color=#667B90>F L R A T</color>  NO LOCK";
                 }
+            }
+            var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
+            if (_spaceBeamSlotLabel != null)
+            {
+                _spaceBeamSlotLabel.text = beamReadiness.TotalLasers > 0 && !string.IsNullOrEmpty(beamReadiness.BadgeLabel)
+                    ? $"[3] BEAM ({beamReadiness.BadgeLabel})"
+                    : "[3] FIRE BEAM";
             }
             var laserPosture = TacSimSpaceCombatTactics.SummarizeLaserPosture(mounts);
             if (_spaceLaserOffSlotLabel != null)
@@ -4630,6 +4648,11 @@ namespace TacSim.UI
             var engageBtnLbl = _targetEngageBtn.GetComponentInChildren<Text>();
             if (engageBtnLbl != null) engageBtnLbl.fontSize = 10;
 
+            _targetNextHostileBtn = CreateBtn(tgtActionsRow.transform, "NEXT", new Color(0.22f, 0.36f, 0.48f), HandleNextHostileFromTargetCardClick);
+            _targetNextHostileLabel = _targetNextHostileBtn.GetComponentInChildren<Text>();
+            if (_targetNextHostileLabel != null) _targetNextHostileLabel.fontSize = 9;
+            _targetNextHostileBtn.interactable = false;
+
             var tgtDollFrame = CreatePanel(_targetInspectCard.transform, "TargetArmorDollFrame", new Vector2(0.65f, 0f), new Vector2(1f, 1f), new Vector2(2f, 8f), new Vector2(-10f, -8f), new Color(0.02f, 0.04f, 0.08f, 0.96f));
             var tgtDollGo = new GameObject("TargetArmorDollImg", typeof(RectTransform), typeof(RawImage));
             tgtDollGo.transform.SetParent(tgtDollFrame.transform, false);
@@ -5780,6 +5803,18 @@ namespace TacSim.UI
             _arena?.EngageLockedTargetWithSquad();
         }
 
+        private void HandleNextHostileFromTargetCardClick()
+        {
+            if (_arena == null) return;
+            if (!_arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int total) ||
+                total <= 1 ||
+                !MushProtocol.TryValidateSafeCommandToken(nextDesig, out string safeNext))
+            {
+                return;
+            }
+            OnArenaCockpitVerbRequested?.Invoke($"lock {safeNext}");
+        }
+
         private void UpdateTargetInspectionCard(ArenaCockpitState s)
         {
             if (_targetInspectCard == null) return;
@@ -5913,6 +5948,16 @@ namespace TacSim.UI
                 _targetInterceptBtn.interactable = !s.IsWreck && !s.Immobile && !ct.IsWreck;
             if (_targetEngageBtn != null)
                 _targetEngageBtn.interactable = !ct.IsWreck;
+            if (_targetNextHostileBtn != null)
+            {
+                bool hasNext = _arena.TryCycleHostileDesignator(+1, out string nextDesig, out _, out int totalHostiles) &&
+                    totalHostiles > 1 &&
+                    !string.IsNullOrEmpty(nextDesig) &&
+                    !string.Equals(nextDesig, ct.Designator, StringComparison.OrdinalIgnoreCase);
+                _targetNextHostileBtn.interactable = hasNext;
+                if (_targetNextHostileLabel != null)
+                    _targetNextHostileLabel.text = hasNext ? $"NEXT {nextDesig.ToUpperInvariant()}" : "NEXT";
+            }
 
             if (_targetArmorDollImg != null)
             {

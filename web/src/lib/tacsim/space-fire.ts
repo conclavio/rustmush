@@ -3765,3 +3765,110 @@ export function summarizePointDefenseInventory(
     badgeLabel,
   };
 }
+
+export interface SpaceBeamReadinessSummary {
+  totalLasers: number;
+  offenseLasers: number;
+  readyOffenseCount: number;
+  hotOffenseCount: number;
+  minCycleMs: number;
+  isBlocked: boolean;
+  tone: "ready" | "cycling" | "warn" | "danger";
+  badgeLabel: string | null;
+}
+
+/** Summarizes offensive dual-mode beam laser readiness (ready count, cycling countdown, hot, or defense-only). */
+export function summarizeBeamReadiness(
+  mounts: readonly SpaceMountRow[],
+): SpaceBeamReadinessSummary {
+  let totalLasers = 0;
+  let offenseLasers = 0;
+  let readyOffenseCount = 0;
+  let hotOffenseCount = 0;
+  let minCycle = Number.POSITIVE_INFINITY;
+
+  for (const m of mounts) {
+    if (m.family !== "laser") continue;
+    totalLasers += 1;
+    if (m.mode === "defense") continue;
+    offenseLasers += 1;
+    if (m.state === "ready") readyOffenseCount += 1;
+    else if (m.state === "too_hot") hotOffenseCount += 1;
+    else if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycle) {
+      minCycle = m.readyInMs;
+    }
+  }
+
+  if (totalLasers === 0) {
+    return {
+      totalLasers: 0,
+      offenseLasers: 0,
+      readyOffenseCount: 0,
+      hotOffenseCount: 0,
+      minCycleMs: 0,
+      isBlocked: false,
+      tone: "ready",
+      badgeLabel: null,
+    };
+  }
+
+  const minCycleMs = Number.isFinite(minCycle) ? minCycle : 0;
+  if (offenseLasers === 0) {
+    return {
+      totalLasers,
+      offenseLasers,
+      readyOffenseCount,
+      hotOffenseCount,
+      minCycleMs,
+      isBlocked: true,
+      tone: "warn",
+      badgeLabel: "Def Only",
+    };
+  }
+  if (readyOffenseCount > 0) {
+    return {
+      totalLasers,
+      offenseLasers,
+      readyOffenseCount,
+      hotOffenseCount,
+      minCycleMs,
+      isBlocked: false,
+      tone: "ready",
+      badgeLabel: `${readyOffenseCount} Rdy`,
+    };
+  }
+  if (minCycleMs > 0) {
+    return {
+      totalLasers,
+      offenseLasers,
+      readyOffenseCount,
+      hotOffenseCount,
+      minCycleMs,
+      isBlocked: false,
+      tone: "cycling",
+      badgeLabel: `${(minCycleMs / 1000).toFixed(1)}s`,
+    };
+  }
+  if (hotOffenseCount > 0) {
+    return {
+      totalLasers,
+      offenseLasers,
+      readyOffenseCount,
+      hotOffenseCount,
+      minCycleMs,
+      isBlocked: true,
+      tone: "danger",
+      badgeLabel: "Hot",
+    };
+  }
+  return {
+    totalLasers,
+    offenseLasers,
+    readyOffenseCount,
+    hotOffenseCount,
+    minCycleMs,
+    isBlocked: true,
+    tone: "danger",
+    badgeLabel: "Down",
+  };
+}

@@ -10042,6 +10042,39 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.getByLabelText("point defense ammo").textContent).toBe("Dry");
+
+    // Wave EI: Beam laser live offense readiness badge beside Fire Beam
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "laser_s", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    await tick();
+    const beamBadge = screen.getByLabelText("beam laser readiness");
+    expect(beamBadge.textContent).toBe("2 Rdy");
+    expect(beamBadge.getAttribute("data-tone")).toBe("ready");
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("beam laser readiness").textContent).toBe("Def Only");
+    expect(screen.getByLabelText("beam laser readiness").getAttribute("data-tone")).toBe("warn");
     deck.unmount();
   });
 

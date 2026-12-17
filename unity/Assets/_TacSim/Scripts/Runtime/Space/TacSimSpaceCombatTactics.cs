@@ -1603,6 +1603,72 @@ namespace TacSim.Space
                     : string.Empty);
             return res;
         }
+
+        public struct SpaceBeamReadinessSummary
+        {
+            public int TotalLasers;
+            public int OffenseLasers;
+            public int ReadyOffenseCount;
+            public int HotOffenseCount;
+            public int MinCycleMs;
+            public bool IsBlocked;
+            public string BadgeLabel;
+        }
+
+        public static SpaceBeamReadinessSummary SummarizeBeamReadiness(IReadOnlyList<SpaceMountTelemetry> mounts)
+        {
+            var res = new SpaceBeamReadinessSummary { BadgeLabel = string.Empty };
+            if (mounts == null || mounts.Count == 0)
+                return res;
+
+            int minCycle = int.MaxValue;
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null || !string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                res.TotalLasers++;
+                if (string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                res.OffenseLasers++;
+                string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                if (st == "ready")
+                    res.ReadyOffenseCount++;
+                else if (st == "too_hot")
+                    res.HotOffenseCount++;
+                else if (st == "cycling" && m.ReadyInMs > 0 && m.ReadyInMs < minCycle)
+                    minCycle = m.ReadyInMs;
+            }
+
+            if (res.TotalLasers <= 0)
+                return res;
+
+            res.MinCycleMs = minCycle < int.MaxValue ? minCycle : 0;
+            if (res.OffenseLasers == 0)
+            {
+                res.IsBlocked = true;
+                res.BadgeLabel = "DEF ONLY";
+            }
+            else if (res.ReadyOffenseCount > 0)
+            {
+                res.BadgeLabel = $"{res.ReadyOffenseCount} RDY";
+            }
+            else if (res.MinCycleMs > 0)
+            {
+                res.BadgeLabel = $"{res.MinCycleMs / 1000f:0.0}s";
+            }
+            else if (res.HotOffenseCount > 0)
+            {
+                res.IsBlocked = true;
+                res.BadgeLabel = "HOT";
+            }
+            else
+            {
+                res.IsBlocked = true;
+                res.BadgeLabel = "DOWN";
+            }
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

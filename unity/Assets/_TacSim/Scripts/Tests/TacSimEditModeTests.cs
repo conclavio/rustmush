@@ -30418,6 +30418,71 @@ namespace TacSim.Tests
                 StringAssert.Contains("COVER: <color=#FBBF24><b>HEAVY WOODS</b></color>", hud.Overlays.ArenaTargetInspectSnapshot);
                 StringAssert.Contains("LOS: <color=#FF7755><b>RIDGE</b></color>", hud.Overlays.ArenaTargetInspectSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EI: Space Beam live offense readiness on [3] BEAM slot & Ground Target Inspection Card NEXT B2 cycle button
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ei"",
+                        ""lock"": { ""id"": ""raider_ei"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" },
+                            { ""id"": ""laser_s"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[3] BEAM (2 RDY)", hud.Overlays.SpaceBeamSlotLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ei"",
+                        ""lock"": { ""id"": ""raider_ei"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[3] BEAM (DEF ONLY)", hud.Overlays.SpaceBeamSlotLabelSnapshot);
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ei"",
+                        ""lock"": { ""id"": ""raider_ei"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""cycling"", ""ready_in_ms"": 2400, ""mode"": ""offense"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[3] BEAM (2.4s)", hud.Overlays.SpaceBeamSlotLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false },
+                        { ""designator"": ""B2"", ""cell"": [12, 6], ""bearing_deg"": 110, ""range_m"": 210, ""friendly"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("NEXT B2", hud.Overlays.TargetNextHostileButtonLabelSnapshot);
+                string eiLockCmd = string.Empty;
+                System.Action<string> eiHandler = c => eiLockCmd = c;
+                hud.Overlays.OnArenaCockpitVerbRequested += eiHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickTargetNextHostileForTests());
+                    Assert.AreEqual("lock B2", eiLockCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnArenaCockpitVerbRequested -= eiHandler;
+                }
+                arena.ResetSessionState();
             }
             finally
             {
