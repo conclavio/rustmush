@@ -3543,6 +3543,15 @@ export class TacsimStage3D {
       return m;
     };
 
+    const addDropStem = (parent: THREE.Mesh, r: number, y: number, hex: number): void => {
+      if (Math.abs(y) <= 0.025 || r <= 0) return;
+      const stem = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(hex));
+      stem.scale.set(0.42 / r, Math.abs(y) / r, 0.42 / r);
+      stem.position.set(0, (-y * 0.5) / r, 0);
+      stem.userData["holoKind"] = "ecliptic_drop_stem";
+      parent.add(stem);
+    };
+
     const renderCorridorTransitArc = (): void => {
       if (!voyageTransit) return;
       const pct = Math.round(clampedProg * 100);
@@ -3678,7 +3687,9 @@ export class TacsimStage3D {
       const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
         const isFriendlyTorp = rel === "friend" || rel === "friendly" || rel === "own" || rel === "ally";
-        addBlip(x, y, z, 0.036, isFriendlyTorp ? 0x38bdf8 : 0xff6622, "torpedo");
+        const torpHex = isFriendlyTorp ? 0x38bdf8 : 0xff6622;
+        const tMesh = addBlip(x, y, z, 0.036, torpHex, "torpedo");
+        addDropStem(tMesh, 0.036, y, torpHex);
         if (!isFriendlyTorp && pdcRangeKm > 0 && Math.hypot(cx - obsX, cy - obsY, cz - obsZ) <= pdcRangeKm) {
           pdcIntrusion = true;
         }
@@ -3693,7 +3704,9 @@ export class TacsimStage3D {
               : rel === "hostile"
                 ? 0xff5544
                 : 0x55ccff;
-        addBlip(x, y, z, isLocked ? 0.058 : 0.045, col, "contact");
+        const blipR = isLocked ? 0.058 : 0.045;
+        const cMesh = addBlip(x, y, z, blipR, col, "contact");
+        addDropStem(cMesh, blipR, y, col);
         if (kind !== "asteroid" && kind !== "rock") {
           const cvx =
             typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
@@ -3823,7 +3836,9 @@ export class TacsimStage3D {
           (rec["target_y_km"] as number) - obsY,
           ttz - obsZ,
         ) > 1.0;
-      addBlip(x, y, z, 0.036, isOutboundTorp ? 0x38bdf8 : 0xff6622, "torpedo");
+      const torpHex = isOutboundTorp ? 0x38bdf8 : 0xff6622;
+      const tMesh = addBlip(x, y, z, 0.036, torpHex, "torpedo");
+      addDropStem(tMesh, 0.036, y, torpHex);
       if (!isOutboundTorp && pdcRangeKm > 0 && Math.hypot(tx - obsX, ty - obsY, tz - obsZ) <= pdcRangeKm) {
         pdcIntrusion = true;
       }

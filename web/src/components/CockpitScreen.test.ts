@@ -1361,6 +1361,29 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect(screen.getByLabelText("relative arc for B9").textContent).toBe("Port 60°");
+
+    // Wave CG: Live detachment roster composition summary pill in squad tactics bar
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      detachment: {
+        id: "42",
+        revision: "7",
+        term: "3",
+        leader_slot: 1,
+        all_order_prefill: "ORDER DT:42:7:3 ALL ",
+        my_order: null,
+        wilco_command: null,
+        negative_command: null,
+        slots: [
+          { slot: 1, callsign: "R1", pilot: "Ada", controller: "player", order_prefill: "ORDER DT:42:7:3 1 " },
+          { slot: 2, callsign: "R2", pilot: null, controller: "automated", order_prefill: "ORDER DT:42:7:3 2 " },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("detachment roster summary").textContent).toBe(
+      "Squad 2 (1P/1AI) · Leader R1",
+    );
   });
 });
 

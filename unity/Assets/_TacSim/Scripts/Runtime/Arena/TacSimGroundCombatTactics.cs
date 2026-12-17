@@ -1202,5 +1202,32 @@ namespace TacSim.Arena
                 sb.Append($" >={w.ArmedMinRangeM}m");
             return $"<color=#77DDFF>[{sb}]</color>";
         }
+
+        public static string FormatDetachmentRosterSummary(ArenaDetachmentState det)
+        {
+            if (det == null || det.Slots == null || det.Slots.Count == 0) return string.Empty;
+            int players = 0;
+            int npcs = 0;
+            int bots = 0;
+            string leaderCs = string.Empty;
+            for (int i = 0; i < det.Slots.Count; i++)
+            {
+                var s = det.Slots[i];
+                if (s == null) continue;
+                string ctrl = (s.Controller ?? string.Empty).Trim().ToLowerInvariant();
+                if (ctrl == "player") players++;
+                else if (ctrl == "npc") npcs++;
+                else bots++;
+                if (det.LeaderSlot.HasValue && s.Slot == det.LeaderSlot.Value)
+                    leaderCs = s.Callsign ?? string.Empty;
+            }
+            var mix = new List<string>(3);
+            if (players > 0) mix.Add($"{players}P");
+            if (npcs > 0) mix.Add($"{npcs}NPC");
+            if (bots > 0) mix.Add($"{bots}AI");
+            string mixPart = mix.Count > 0 ? $" ({string.Join("/", mix)})" : string.Empty;
+            string ldrPart = !string.IsNullOrEmpty(leaderCs) ? $" · LDR {leaderCs.ToUpperInvariant()}" : string.Empty;
+            return $"SQUAD {det.Slots.Count}{mixPart}{ldrPart}";
+        }
     }
 }

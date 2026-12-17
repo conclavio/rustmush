@@ -792,6 +792,7 @@ namespace TacSim.UI
         public bool IsLobbyModalOpen => _arenaLobbyModal != null && _arenaLobbyModal.activeSelf;
         public bool IsSpaceFireCardVisible => _spaceFireCard != null && _spaceFireCard.activeSelf;
         public bool IsDetachmentBarVisible => _detachmentBar != null && _detachmentBar.activeSelf;
+        public string DetachmentRosterSnapshot { get; private set; } = string.Empty;
         public bool IsTargetInspectCardVisible => _targetInspectCard != null && _targetInspectCard.activeSelf;
         public string TargetInspectSummarySnapshot => _targetInspectText != null ? _targetInspectText.text : string.Empty;
         public Texture2D TargetArmorDollTexture => _targetArmorDollTex;
@@ -1046,6 +1047,7 @@ namespace TacSim.UI
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
             if (_arenaBattleHudRoot != null) _arenaBattleHudRoot.SetActive(false);
             if (_detachmentBar != null) _detachmentBar.SetActive(false);
+            DetachmentRosterSnapshot = string.Empty;
             if (_targetInspectCard != null) _targetInspectCard.SetActive(false);
             if (_mindStrip != null) _mindStrip.SetActive(false);
             if (_combatFeedPanel != null) _combatFeedPanel.SetActive(false);
@@ -5730,6 +5732,7 @@ namespace TacSim.UI
 
             if (det == null && !invalid)
             {
+                DetachmentRosterSnapshot = string.Empty;
                 if (_detachmentBar.activeSelf) _detachmentBar.SetActive(false);
                 return;
             }
@@ -5738,6 +5741,7 @@ namespace TacSim.UI
 
             if (invalid || det == null)
             {
+                DetachmentRosterSnapshot = string.Empty;
                 if (_detachmentInvalidText != null) _detachmentInvalidText.gameObject.SetActive(true);
                 if (_detachmentOrderRow != null) _detachmentOrderRow.SetActive(false);
                 for (int i = 0; i < _detachmentSlotPool.Count; i++)
@@ -5783,12 +5787,19 @@ namespace TacSim.UI
             }
 
             // 2. Pooled Slot Prefill Buttons: index 0 = [ALL], index 1..N = detachment slots
+            string rosterSummary = TacSimGroundCombatTactics.FormatDetachmentRosterSummary(det);
+            DetachmentRosterSnapshot = rosterSummary;
             int shown = 0;
             if (_detachmentSlotPool.Count > 0)
             {
                 var allBtn = _detachmentSlotPool[0];
                 allBtn.BoundPrefill = det.AllOrderPrefill;
-                if (allBtn.Label != null) allBtn.Label.text = $"ALL [DT:{det.Id}]";
+                if (allBtn.Label != null)
+                {
+                    allBtn.Label.text = string.IsNullOrEmpty(rosterSummary)
+                        ? $"ALL [DT:{det.Id}]"
+                        : $"ALL · {rosterSummary}";
+                }
                 if (allBtn.Background != null) allBtn.Background.color = new Color(0.24f, 0.36f, 0.52f);
                 if (allBtn.Root != null && !allBtn.Root.activeSelf) allBtn.Root.SetActive(true);
                 shown = 1;

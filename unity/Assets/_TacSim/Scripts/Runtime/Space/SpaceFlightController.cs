@@ -446,6 +446,7 @@ namespace TacSim.Space
         private readonly List<LineRenderer> _dropLinePool = new List<LineRenderer>(MaxDropLines);
         public bool IsTacticalGridVisible => _tacticalGridRoot != null && _tacticalGridRoot.activeSelf;
         public int ActiveDropLineCount { get; private set; }
+        public int ActiveTorpedoDropLineCount { get; private set; }
         public bool HasActiveLockTether => _lockTetherLine != null && _lockTetherLine.enabled;
         public Vector3 OwnVelocityUnityMps { get; private set; }
         public bool IsVelocityVectorVisible => _velocityVectorLine != null && _velocityVectorLine.enabled;
@@ -1212,6 +1213,7 @@ namespace TacSim.Space
         {
             _dropLinePool.Clear();
             ActiveDropLineCount = 0;
+            ActiveTorpedoDropLineCount = 0;
 
             _tacticalGridRoot = new GameObject("OrbitalTacticalHoloGrid");
             _tacticalGridRoot.transform.SetParent(transform, false);
@@ -1413,18 +1415,57 @@ namespace TacSim.Space
             }
 
             int usedDrops = 0;
+            int torpDrops = 0;
             float planeY = OrbitalStageOrigin.y + TacticalPlaneOffsetY;
+            Material dropHostileMat = UrpMaterialFactory.GetHologramUnlit("ContactDropHostileMat", new Color(1.0f, 0.36f, 0.32f, 0.52f));
+            Material dropFriendlyMat = UrpMaterialFactory.GetHologramUnlit("ContactDropFriendlyMat", new Color(0.28f, 0.92f, 0.68f, 0.46f));
+            Material dropRockMat = UrpMaterialFactory.GetHologramUnlit("ContactDropRockMat", new Color(1.0f, 0.80f, 0.30f, 0.44f));
+            Material dropNeutralMat = UrpMaterialFactory.GetHologramUnlit("ContactDropLineMat", new Color(0.32f, 0.85f, 0.98f, 0.38f));
+            Material dropTorpMat = UrpMaterialFactory.GetHologramUnlit("ContactDropTorpMat", new Color(1.0f, 0.48f, 0.22f, 0.58f));
+
             foreach (var kv in _namedOrbitalTargets)
             {
                 if (usedDrops >= _dropLinePool.Count) break;
                 if (kv.Value == null) continue;
                 Vector3 p = kv.Value.position;
                 var dlr = _dropLinePool[usedDrops++];
+                Material chosen = dropNeutralMat;
+                if (_knownRockIds.Contains(kv.Key))
+                {
+                    chosen = dropRockMat;
+                }
+                else
+                {
+                    for (int bi = 0; bi < _radarBlips.Count; bi++)
+                    {
+                        var bl = _radarBlips[bi];
+                        if (!bl.IsTorpedo && string.Equals(bl.Id, kv.Key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (bl.IsLocked || bl.IsHostile) chosen = dropHostileMat;
+                            else if (bl.IsDerelict || bl.IsFriendly) chosen = dropFriendlyMat;
+                            break;
+                        }
+                    }
+                }
+                dlr.sharedMaterial = chosen;
                 dlr.SetPosition(0, p);
                 dlr.SetPosition(1, new Vector3(p.x, planeY, p.z));
                 dlr.enabled = true;
             }
+            foreach (var kv in _liveTorpedoMarkers)
+            {
+                if (usedDrops >= _dropLinePool.Count) break;
+                if (kv.Value == null) continue;
+                Vector3 p = kv.Value.position;
+                var dlr = _dropLinePool[usedDrops++];
+                dlr.sharedMaterial = dropTorpMat;
+                dlr.SetPosition(0, p);
+                dlr.SetPosition(1, new Vector3(p.x, planeY, p.z));
+                dlr.enabled = true;
+                torpDrops++;
+            }
             ActiveDropLineCount = usedDrops;
+            ActiveTorpedoDropLineCount = torpDrops;
             for (int i = usedDrops; i < _dropLinePool.Count; i++)
                 _dropLinePool[i].enabled = false;
 

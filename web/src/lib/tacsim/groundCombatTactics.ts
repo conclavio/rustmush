@@ -2003,3 +2003,32 @@ export function formatWeaponArmedSpec(
   }
   return parts.join(" · ");
 }
+
+/**
+ * Formats a concise squad roster composition pill (`Squad 3 (1P/2AI) · Leader R1`)
+ * strictly from the server-projected `frame.detachment` table.
+ */
+export function summarizeDetachmentRoster(
+  detachment: CockpitFrame["detachment"],
+): string | null {
+  if (!detachment || detachment.slots.length === 0) return null;
+  let players = 0;
+  let npcs = 0;
+  let bots = 0;
+  let leaderCallsign: string | null = null;
+  for (const s of detachment.slots) {
+    if (s.controller === "player") players += 1;
+    else if (s.controller === "npc") npcs += 1;
+    else bots += 1;
+    if (detachment.leader_slot !== null && s.slot === detachment.leader_slot) {
+      leaderCallsign = s.callsign;
+    }
+  }
+  const mix: string[] = [];
+  if (players > 0) mix.push(`${players}P`);
+  if (npcs > 0) mix.push(`${npcs}NPC`);
+  if (bots > 0) mix.push(`${bots}AI`);
+  const mixPart = mix.length > 0 ? ` (${mix.join("/")})` : "";
+  const leaderPart = leaderCallsign ? ` · Leader ${leaderCallsign}` : "";
+  return `Squad ${detachment.slots.length}${mixPart}${leaderPart}`;
+}
