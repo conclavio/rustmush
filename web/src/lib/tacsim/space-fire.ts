@@ -665,19 +665,16 @@ export function formatMountMeta(m: SpaceMountRow): string {
 }
 
 export function formatMountStateLabel(m: SpaceMountRow): string {
+  if (m.state === "down") return "Down";
+  if (m.state === "empty" || (m.rounds !== null && m.rounds <= 0)) return "Empty";
   switch (m.state) {
     case "cycling":
       return `Cycling ${(m.readyInMs / 1000).toFixed(1)}s`;
-    case "empty":
-      return "Empty";
     case "too_hot":
       return "Too Hot";
     case "past_reach":
       return "Past Reach";
-    case "down":
-      return "Down";
     case "ready":
-      if (m.rounds !== null && m.rounds <= 0) return "Empty";
       return m.mode === "defense" ? "Defense Screen" : "Ready";
   }
 }
@@ -1668,7 +1665,7 @@ export function summarizeSpaceCombatReadiness(mounts: readonly SpaceMountRow[]):
       defenseLasers += 1;
     } else if (m.state === "ready" && (m.rounds === null || m.rounds > 0)) {
       readyOffense += 1;
-    } else if (m.state === "cycling" && m.readyInMs > 0) {
+    } else if (m.state === "cycling" && (m.rounds === null || m.rounds > 0) && m.readyInMs > 0) {
       if (minCycleMs === null || m.readyInMs < minCycleMs) {
         minCycleMs = m.readyInMs;
       }
@@ -2200,7 +2197,11 @@ export function computeMountCooldownPct(
   mount: SpaceMountRow,
   referenceCycleMs?: number,
 ): number | null {
-  if (mount.state !== "cycling" || mount.readyInMs <= 0) {
+  if (
+    (mount.rounds !== null && mount.rounds <= 0) ||
+    mount.state !== "cycling" ||
+    mount.readyInMs <= 0
+  ) {
     return null;
   }
   const baseMs =
