@@ -1834,6 +1834,9 @@
           {#if visorVitals.postureLabel}
             <span class="vv-item vv-posture" aria-label="visor hull posture">{visorVitals.postureLabel}</span>
           {/if}
+          {#if visorVitals.modeLabel}
+            <span class="vv-item vv-mode" aria-label="visor match mode">{visorVitals.modeLabel}</span>
+          {/if}
           {#if visorVitals.unidLabel}
             <span class="vv-item vv-unid" aria-label="visor unidentified contact">{visorVitals.unidLabel}</span>
           {/if}
@@ -2436,6 +2439,11 @@
 
   .vv-unid {
     color: #38bdf8;
+    font-weight: 700;
+  }
+
+  .vv-mode {
+    color: #fde047;
     font-weight: 700;
   }
 </style>

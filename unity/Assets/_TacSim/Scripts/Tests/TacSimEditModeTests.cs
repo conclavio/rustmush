@@ -30607,6 +30607,42 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("ASSAULT", hud.Overlays.ActiveArenaStancePresetSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EN: Space 3D Pitch +/-10, Brake -5, Evade Stbd controls & Ground Optics Hold Score / Range mode badge
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 45, ""pitch_deg"": 10,
+                    ""fire"": { ""lock_id"": ""raider_en"", ""lock"": { ""id"": ""raider_en"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                var enCmds = new System.Collections.Generic.List<string>();
+                System.Action<string> enHandler = c => enCmds.Add(c);
+                hud.Overlays.OnCommandRequested += enHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpacePitchUpForTests());
+                    Assert.IsTrue(hud.Overlays.ClickSpacePitchDownForTests());
+                    Assert.IsTrue(hud.Overlays.ClickSpaceBrakeBurnForTests());
+                    Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
+                    CollectionAssert.Contains(enCmds, "+helm/heading 45,20");
+                    CollectionAssert.Contains(enCmds, "+helm/heading 45,0");
+                    CollectionAssert.Contains(enCmds, "+helm/burn -5,0,0 10");
+                    CollectionAssert.Contains(enCmds, "+helm/burn 0,-5,0 10");
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= enHandler;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""hold"", ""hold_score"": 45, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online""
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("HOLD 45", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""range"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online""
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("RANGE", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

@@ -350,6 +350,34 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 0, -5, 10));
             return true;
         }
+        public bool ClickSpacePitchDownForTests()
+        {
+            if (_space == null) return false;
+            int yaw = Mathf.RoundToInt(_space.ShipYawDeg);
+            int pitch = Mathf.RoundToInt(_space.ShipPitchDeg) - 10;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
+            return true;
+        }
+        public bool ClickSpacePitchUpForTests()
+        {
+            if (_space == null) return false;
+            int yaw = Mathf.RoundToInt(_space.ShipYawDeg);
+            int pitch = Mathf.RoundToInt(_space.ShipPitchDeg) + 10;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
+            return true;
+        }
+        public bool ClickSpaceBrakeBurnForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(-5, 0, 0, 10));
+            return true;
+        }
+        public bool ClickSpaceEvadeStbdForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, -5, 0, 10));
+            return true;
+        }
 
         public bool ClickSpaceCutThrustForTests()
         {
@@ -2217,9 +2245,13 @@ namespace TacSim.UI
                 int pitch = _space != null ? Mathf.RoundToInt(_space.ShipPitchDeg) : 0;
                 OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(yaw, pitch));
             });
+            AddSpaceManeuverBtn("PIT -10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchDownForTests());
+            AddSpaceManeuverBtn("PIT +10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchUpForTests());
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
+            AddSpaceManeuverBtn("BRK -5", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests());
             _spaceManeuverCutThrustLabel = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests()).GetComponentInChildren<Text>();
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            AddSpaceManeuverBtn("EVD STB", new Color(0.36f, 0.28f, 0.14f), () => ClickSpaceEvadeStbdForTests());
             AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests());
             AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests());
             AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
