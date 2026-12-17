@@ -276,6 +276,17 @@
   const scorecard = $derived(
     !live && doc !== null ? computeReplayScorecard(doc, app.replay.cursorMs) : null,
   );
+  const liveTeamTally = $derived.by(() => {
+    if (!live || observer === null) return null;
+    let redAlive = 0;
+    let blueAlive = 0;
+    for (const u of observer.units) {
+      if (u.flags.includes("w")) continue;
+      if (u.team === "red") redAlive += 1;
+      else blueAlive += 1;
+    }
+    return { redAlive, blueAlive };
+  });
   const focusUnitBadge = $derived(
     !live && doc !== null && scorecard !== null
       ? formatReplayFocusUnitBadge(doc, scorecard, app.replay.focus, app.replay.cursorMs)
@@ -602,7 +613,13 @@
       {/if}
       <p class="label">{view.label}</p>
       {#if live}
-        <p class="clock">{view.clock}</p>
+        <p class="clock">
+          {view.clock}{#if liveTeamTally && observer}
+            <span class="sc-live-tally" aria-label="live observer team tally"
+              > · Red {liveTeamTally.redAlive} vs Blue {liveTeamTally.blueAlive} · In flight: {observer.in_flight}</span
+            >
+          {/if}
+        </p>
       {:else}
         <div class="scrub">
           <button

@@ -393,6 +393,9 @@ describe("ReplayScreen mounted live", () => {
     const body = document.body.textContent ?? "";
     expect(body).toContain("Watching 7 — 1:30 (live)");
     expect(body).toContain("Live: the arena's own positions, at most once an arena second.");
+    expect(screen.getByLabelText("live observer team tally").textContent).toContain(
+      "Red 1 vs Blue 1 · In flight: 2",
+    );
     expect(document.querySelector('input[type="range"]')).toBeNull();
     expect(screen.queryByRole("button", { name: "play" })).toBeNull();
     expect(document.querySelector("canvas")).not.toBeNull();

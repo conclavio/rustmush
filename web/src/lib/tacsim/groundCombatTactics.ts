@@ -2455,6 +2455,8 @@ export interface GroundVisorOwnVitals {
   blocked?: boolean;
   orderLabel?: string;
   pendingDetOrder?: boolean;
+  mindLabel?: string;
+  mindRom?: boolean;
   throttleLabel: string;
 }
 
@@ -2519,6 +2521,15 @@ export function evaluateGroundVisorOwnVitals(
     det.my_order !== null &&
     det.my_order.response === null &&
     (Boolean(det.wilco_command) || Boolean(det.negative_command));
+  const mindStatus = evaluateGroundMindStatus(frame.mind);
+  const mindLabel = mindStatus
+    ? mindStatus.romFallback
+      ? "Mind: ROM"
+      : mindStatus.activeProfile
+        ? `Mind: ${mindStatus.activeProfile}`
+        : undefined
+    : undefined;
+  const mindRom = mindStatus?.romFallback === true;
   return {
     hullPct,
     hullTone,
@@ -2532,6 +2543,8 @@ export function evaluateGroundVisorOwnVitals(
     ...(blocked ? { blocked: true } : {}),
     ...(orderLabel ? { orderLabel } : {}),
     ...(pendingDetOrder ? { pendingDetOrder: true } : {}),
+    ...(mindLabel ? { mindLabel } : {}),
+    ...(mindRom ? { mindRom: true } : {}),
     throttleLabel: throttle.label,
   };
 }

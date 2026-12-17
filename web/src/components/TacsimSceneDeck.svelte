@@ -1410,6 +1410,7 @@
       spaceBurnEndurance?.gLoad ?? null,
       lockedOrbitalClosingMps,
       lockedOrbitalDeltaZKm,
+      lockedOrbitalBurnBadge,
     ),
   );
   const lockedClosureEta = $derived.by(() => {

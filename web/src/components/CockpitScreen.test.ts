@@ -1901,5 +1901,37 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor pending detachment order").textContent).toBe("Ack Order [y/N]");
   });
+
+  it("Wave EB: Gunner Visor displays active sealed mind profile and warns on ROM fallback", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["mind"] = {
+      name: "Aegis",
+      class: "II",
+      active: 0,
+      profiles: ["Assault", "Defend"],
+      next_switch_ms: null,
+      off: false,
+    };
+    cockpit.applyFrame(raw);
+    await tick();
+    const profPill = screen.getByLabelText("visor mind profile");
+    expect(profPill.textContent).toBe("Mind: Assault");
+    expect(profPill.getAttribute("data-tone")).toBeNull();
+
+    raw["mind"] = {
+      name: "Aegis",
+      class: "0",
+      active: 0,
+      profiles: ["Assault"],
+      next_switch_ms: null,
+      off: true,
+    };
+    cockpit.applyFrame(raw);
+    await tick();
+    const romPill = screen.getByLabelText("visor mind profile");
+    expect(romPill.textContent).toBe("Mind: ROM");
+    expect(romPill.getAttribute("data-tone")).toBe("warn");
+  });
 });
 

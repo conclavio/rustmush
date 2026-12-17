@@ -743,6 +743,9 @@ namespace TacSim.UI
                     if (!string.IsNullOrEmpty(altCompact))
                         altStr = $" · {altCompact}";
                 }
+                string burnStr = _space.TryGetLockedContactBurnAccelMps2(out float lkBurn)
+                    ? $" · {TacSim.Space.TacSimSpaceCombatTactics.FormatContactBurnCompact(lkBurn)}"
+                    : string.Empty;
                 string exposedTag = string.Empty;
                 if (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet))
                 {
@@ -792,13 +795,13 @@ namespace TacSim.UI
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}{closeStr}{altStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"SPINAL ON BORE{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else if (offDeg <= 20)
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{altStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
                 else
                 {
@@ -812,7 +815,7 @@ namespace TacSim.UI
                         pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                         txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                     }
-                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{altStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{altStr}{burnStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{dvTag}{emconTag}";
                 }
             }
             else
@@ -1946,6 +1949,19 @@ namespace TacSim.UI
                 if (TacSimGroundCombatTactics.HasPendingDetachmentOrder(st.Detachment))
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFAA44><b>ACK ORDER [Y/N]</b></color>";
+                }
+                if (st.Mind != null)
+                {
+                    bool mindRom = st.Mind.IsOff || string.Equals((st.Mind.ClassWord ?? string.Empty).Trim(), "0", StringComparison.Ordinal);
+                    if (mindRom)
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>MIND: ROM</b></color>";
+                    }
+                    else if (!string.IsNullOrEmpty(st.Mind.ActiveProfileName))
+                    {
+                        string profUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.Mind.ActiveProfileName.Trim().ToUpperInvariant());
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>MIND: {profUp}</b></color>";
+                    }
                 }
                 if (st.Contacts != null && st.Contacts.Count > 0)
                 {

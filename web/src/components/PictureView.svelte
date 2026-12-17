@@ -1811,6 +1811,13 @@
               aria-label="visor pending detachment order">Ack Order [y/N]</span
             >
           {/if}
+          {#if visorVitals.mindLabel}
+            <span
+              class="vv-item vv-mind"
+              data-tone={visorVitals.mindRom ? "warn" : undefined}
+              aria-label="visor mind profile">{visorVitals.mindLabel}</span
+            >
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}
