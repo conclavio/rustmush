@@ -942,6 +942,9 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("ground objective telemetry").textContent).toBe("Obj A: 100m @ 090°");
     await fireEvent.click(screen.getByRole("button", { name: "Drive Obj" }));
     expect(app.helm).toHaveBeenLastCalledWith("DRIVE A");
+
+    // Wave AZ: Live observer-safe sensor force tally pill
+    expect(screen.getByLabelText("sensor force tally").textContent).toContain("Sensors:");
   });
 });
 

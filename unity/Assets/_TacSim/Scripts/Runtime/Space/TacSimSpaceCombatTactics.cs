@@ -609,6 +609,36 @@ namespace TacSim.Space
             return true;
         }
 
+        public static string FormatSpinalAlignmentRich(
+            float shipYawDeg,
+            float shipPitchDeg,
+            int targetBearingDeg,
+            int targetPitchDeg)
+        {
+            int angle = ComputeProgradeAngleDeg(shipYawDeg, shipPitchDeg, targetBearingDeg, targetPitchDeg);
+            if (angle <= 5)
+                return "<color=#55FF99><b>SPINAL ALIGNED</b></color>";
+            if (angle <= 20)
+                return $"<color=#FFCC55><b>SLEW {angle}°</b></color>";
+            return $"<color=#99CCEE>OFF-TGT {angle}°</color>";
+        }
+
+        public static string FormatClosureEtaCompact(double rangeMeters, int closingMps)
+        {
+            if (double.IsNaN(rangeMeters) || double.IsInfinity(rangeMeters) || rangeMeters <= 0.0 || closingMps < 10)
+                return string.Empty;
+            int secs = (int)Math.Round(rangeMeters / closingMps);
+            if (secs <= 0 || secs > 999)
+                return string.Empty;
+            if (secs >= 60)
+            {
+                int m = secs / 60;
+                int rem = secs % 60;
+                return $"T-{m}m {rem:00}s";
+            }
+            return $"T-{secs}s";
+        }
+
         public struct SpaceCombatAlertItem
         {
             public string Id;

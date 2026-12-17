@@ -9735,7 +9735,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("ship prograde alignment").textContent).toBe("Prograde");
     const tacStrip = screen.getByLabelText("space fire control and mounts");
     expect(tacStrip.textContent).toContain("+150 m/s");
+    expect(tacStrip.textContent).toContain("T-1m 33s");
     expect(tacStrip.textContent).toContain("Burn 1.0G");
+    expect(screen.getByLabelText("spinal target alignment").textContent).toBe("Off-Target 90°");
     await fireEvent.click(screen.getByRole("button", { name: /Aim Nose \(000° \+0°\)/ }));
     expect(sent).toContain("+helm/heading 0,0");
 

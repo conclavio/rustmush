@@ -44,6 +44,7 @@
     buildSalvageTowCommand,
     buildTorpedoSalvoCommand,
     classifyProgradeAlignment,
+    classifySpinalAlignment,
     computeMountCooldownPct,
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
@@ -53,6 +54,7 @@
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
     formatClosingSpeedBadge,
+    formatClosureEtaBadge,
     formatContactBurnBadge,
     formatHeldLockSummary,
     formatMountAtLockEffect,
@@ -1284,6 +1286,24 @@
     }
     return null;
   });
+  const lockedSpinalAlignment = $derived(
+    lockedOrbitalAim
+      ? classifySpinalAlignment(
+          app.tacsim.spaceFire,
+          lockedOrbitalAim.bearingDeg,
+          lockedOrbitalAim.pitchDeg,
+        )
+      : null,
+  );
+  const lockedClosureEta = $derived.by(() => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    const rangeM =
+      app.tacsim.spaceFire.lock?.rangeM ??
+      (typeof match?.rangeKm === "number" ? match.rangeKm * 1000 : null);
+    return formatClosureEtaBadge(rangeM, match?.closingMps);
+  });
 
   function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
     if (reset) {
@@ -1943,8 +1963,16 @@
 
             <div class="visor-lock-row">
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
-                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
+                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{#if lockedClosureEta} ({lockedClosureEta}){/if}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
               </span>
+              {#if lockedSpinalAlignment}
+                <span
+                  class="spinal-pill"
+                  class:aligned={lockedSpinalAlignment.aligned}
+                  class:near={lockedSpinalAlignment.near}
+                  aria-label="spinal target alignment">{lockedSpinalAlignment.label}</span
+                >
+              {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
                   >{spaceCombatReadiness.summary}</span
@@ -3120,6 +3148,29 @@
     background: #0a2018;
     color: #86efac;
     font-weight: 600;
+  }
+
+  .spinal-pill {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    padding: 0.12rem 0.48rem;
+    border-radius: 6px;
+    border: 1px solid #2b4a68;
+    background: #0e1d30;
+    color: #9ec0dd;
+    font-weight: 600;
+  }
+
+  .spinal-pill.aligned {
+    border-color: #10b981;
+    background: #0a261c;
+    color: #86efac;
+  }
+
+  .spinal-pill.near {
+    border-color: #f59e0b;
+    background: #271b08;
+    color: #fde68a;
   }
 
   .space-keys-strip {

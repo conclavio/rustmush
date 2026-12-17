@@ -892,6 +892,75 @@ export function computeBearingPitchDeg(
   return { bearingDeg, pitchDeg };
 }
 
+export interface SpinalTargetAlignment {
+  aligned: boolean;
+  near: boolean;
+  angleDeg: number;
+  label: string;
+}
+
+/**
+ * Measures 3D angular offset between ship nose (`yawDeg`, `pitchDeg`) and locked target
+ * bearing/pitch for spinal railgun bore-sight alignment (`<= 5°` aligned).
+ */
+export function classifySpinalAlignment(
+  snap: SpaceFireSnapshot,
+  targetBearingDeg: number | null | undefined,
+  targetPitchDeg: number | null | undefined,
+): SpinalTargetAlignment | null {
+  if (
+    snap.yawDeg === null ||
+    snap.pitchDeg === null ||
+    typeof targetBearingDeg !== "number" ||
+    typeof targetPitchDeg !== "number" ||
+    !Number.isFinite(targetBearingDeg) ||
+    !Number.isFinite(targetPitchDeg)
+  ) {
+    return null;
+  }
+  const angleDeg = computeProgradeAngleDeg(
+    snap.yawDeg,
+    snap.pitchDeg,
+    targetBearingDeg,
+    targetPitchDeg,
+  );
+  if (angleDeg <= 5) {
+    return { aligned: true, near: false, angleDeg, label: "Spinal Aligned" };
+  }
+  if (angleDeg <= 20) {
+    return { aligned: false, near: true, angleDeg, label: `Slew ${angleDeg}°` };
+  }
+  return { aligned: false, near: false, angleDeg, label: `Off-Target ${angleDeg}°` };
+}
+
+/**
+ * Formats estimated time to range closure (`T-45s` or `T-1m 20s`) when actively closing
+ * (`closingMps >= 10` and `eta <= 999s`), or `null` otherwise.
+ */
+export function formatClosureEtaBadge(
+  rangeMeters: number | null | undefined,
+  closingMps: number | null | undefined,
+): string | null {
+  if (
+    typeof rangeMeters !== "number" ||
+    typeof closingMps !== "number" ||
+    !Number.isFinite(rangeMeters) ||
+    !Number.isFinite(closingMps) ||
+    rangeMeters <= 0 ||
+    closingMps < 10
+  ) {
+    return null;
+  }
+  const secs = Math.round(rangeMeters / closingMps);
+  if (secs <= 0 || secs > 999) return null;
+  if (secs >= 60) {
+    const m = Math.floor(secs / 60);
+    const rem = secs % 60;
+    return `T-${m}m ${String(rem).padStart(2, "0")}s`;
+  }
+  return `T-${secs}s`;
+}
+
 /**
  * Extracts clickable orbital ship & rock contacts together with live torpedo count
  * from a `space.holotank` keyframe for the Space Combat Fire Control deck.

@@ -10,6 +10,7 @@ import {
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
   classifyProgradeAlignment,
+  classifySpinalAlignment,
   computeBearingPitchDeg,
   computeClosingSpeedMps,
   computeMountCooldownPct,
@@ -23,6 +24,7 @@ import {
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
   formatClosingSpeedBadge,
+  formatClosureEtaBadge,
   formatContactBurnBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
@@ -487,5 +489,25 @@ describe("space-fire combat tactics", () => {
     });
     expect(aimHolo.contacts[0]?.bearingDeg).toBe(45);
     expect(aimHolo.contacts[0]?.pitchDeg).toBe(0);
+
+    const noseSnap = decodeSpaceFireFeed({ emcon: "combat", yaw_deg: 44, pitch_deg: 1 });
+    expect(classifySpinalAlignment(noseSnap, 45, 0)).toEqual({
+      aligned: true,
+      near: false,
+      angleDeg: 1,
+      label: "Spinal Aligned",
+    });
+    expect(classifySpinalAlignment(noseSnap, 58, 0)).toEqual({
+      aligned: false,
+      near: true,
+      angleDeg: 14,
+      label: "Slew 14°",
+    });
+    expect(classifySpinalAlignment(noseSnap, 180, 0)?.label).toBe("Off-Target 136°");
+
+    expect(formatClosureEtaBadge(4500, 100)).toBe("T-45s");
+    expect(formatClosureEtaBadge(14000, 150)).toBe("T-1m 33s");
+    expect(formatClosureEtaBadge(14000, -50)).toBeNull();
+    expect(formatClosureEtaBadge(500000, 50)).toBeNull();
   });
 });
