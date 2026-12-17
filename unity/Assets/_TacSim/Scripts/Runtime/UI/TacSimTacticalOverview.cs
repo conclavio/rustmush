@@ -581,6 +581,23 @@ namespace TacSim.UI
                 if (_filterLabels[1] != null) _filterLabels[1].text = $"SHIPS ({shipCount})";
                 if (_filterLabels[2] != null) _filterLabels[2].text = $"ROCKS ({rockCount})";
             }
+            else if (stage == TacSimActiveStage.PlanetarySurface && _surface != null)
+            {
+                int totalOre = 0, richOre = 0, stdOre = 0;
+                var beacons = _surface.OreBeacons;
+                if (beacons != null)
+                {
+                    for (int i = 0; i < beacons.Count; i++)
+                    {
+                        totalOre++;
+                        if (beacons[i].IsRich || beacons[i].IsQuestTarget) richOre++;
+                        if (!beacons[i].IsRich) stdOre++;
+                    }
+                }
+                if (_filterLabels[0] != null) _filterLabels[0].text = $"ALL ({totalOre})";
+                if (_filterLabels[1] != null) _filterLabels[1].text = $"RICH ({richOre})";
+                if (_filterLabels[2] != null) _filterLabels[2].text = $"STD ({stdOre})";
+            }
             else
             {
                 if (_filterLabels[0] != null) _filterLabels[0].text = "ALL";
