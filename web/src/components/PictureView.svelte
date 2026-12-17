@@ -97,6 +97,7 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
   import {
+    evaluateGroundVisorArmorQuads,
     evaluateGroundVisorObjective,
     evaluateGroundVisorOwnVitals,
     evaluateGroundVisorRangefinder,
@@ -281,6 +282,9 @@
   );
   const visorVitals = $derived(
     spaceMode === null ? evaluateGroundVisorOwnVitals(frame) : null,
+  );
+  const visorArmorQuads = $derived(
+    spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections) : [],
   );
   const visorObjective = $derived(
     spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
@@ -1735,6 +1739,13 @@
           {#if visorVitals.hullPct !== null}
             <span class="vv-item" data-tone={visorVitals.hullTone}>Hull {visorVitals.hullPct}%</span>
           {/if}
+          {#if visorArmorQuads.length > 0}
+            <span class="vv-quads" aria-label="visor directional armor">
+              {#each visorArmorQuads as q (q.code)}
+                <span class="vv-quad" data-tone={q.tone}>{q.code}{q.pct}</span>
+              {/each}
+            </span>
+          {/if}
           {#if visorVitals.weakFacetLabel}
             <span
               class="vv-item vv-weak"
@@ -2211,6 +2222,28 @@
 
   .vv-spd {
     color: #93c5fd;
+  }
+
+  .vv-quads {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    padding: 0 0.25rem;
+    border-left: 1px solid rgba(148, 163, 184, 0.28);
+    border-right: 1px solid rgba(148, 163, 184, 0.28);
+  }
+
+  .vv-quad[data-tone="ok"] {
+    color: #6ee7b7;
+  }
+
+  .vv-quad[data-tone="warn"] {
+    color: #fde68a;
+  }
+
+  .vv-quad[data-tone="danger"] {
+    color: #fca5a5;
+    font-weight: 700;
   }
 
   .visor-obj-pill {

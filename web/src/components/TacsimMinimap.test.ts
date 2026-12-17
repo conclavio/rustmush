@@ -69,6 +69,7 @@ describe("TacsimMinimap Orbital Radar", () => {
         activeShipCompartment: "bridge",
         orbitalRadarActive: true,
         orbitalLockId: "raider_1",
+        orbitalLockFacet: "rear",
         orbitalYawDeg: 45,
         orbitalLeadFlightMs: 6000,
         orbitalHolotank: {
@@ -148,6 +149,8 @@ describe("TacsimMinimap Orbital Radar", () => {
     const spinalCone = document.querySelector(".mm-spinal-cone");
     expect(spinalCone).not.toBeNull();
     expect(spinalCone?.getAttribute("data-on-bore")).toBe("false");
+    // Wave DE: Locked orbital radar blip displays strike-band tag (`[Aft]`)
+    expect(document.querySelector(".mm-blip-lbl.locked")?.textContent).toBe("Corsair [Aft]");
     // Wave CR: Non-coplanar contact (z_km: 8) renders above-ecliptic ▲ indicator on orbital radar
     const altTag = document.querySelector('.mm-blip-alt[data-alt="above"]');
     expect(altTag?.textContent).toBe("▲");

@@ -2478,3 +2478,47 @@ export function evaluateGroundVisorObjective(
   const clock = formatClockPosition(tel.bearingDeg, frame.heading_deg);
   return { onObjective: false, label: `${tel.label} · ${tel.rangeM}m · ${clock}` };
 }
+
+export interface GroundVisorArmorQuad {
+  code: "F" | "L" | "R" | "A";
+  pct: number;
+  tone: "ok" | "warn" | "danger";
+}
+
+/**
+ * Aggregates own armor facets across all sections into a compact 4-quadrant (`F`/`L`/`R`/`A`)
+ * directional armor strip for the Web first-person Gunner Visor (parity with Unity's 4-quadrant HUD).
+ */
+export function evaluateGroundVisorArmorQuads(
+  sections: readonly CockpitSection[],
+): GroundVisorArmorQuad[] {
+  const buckets: Record<"F" | "L" | "R" | "A", { cur: number; max: number }> = {
+    F: { cur: 0, max: 0 },
+    L: { cur: 0, max: 0 },
+    R: { cur: 0, max: 0 },
+    A: { cur: 0, max: 0 },
+  };
+  for (const sec of sections) {
+    for (const f of sec.facets) {
+      if (f.armor_max <= 0) continue;
+      const id = f.id.toLowerCase();
+      let key: "F" | "L" | "R" | "A" | null = null;
+      if (id.includes("front") || id.includes("fore") || id.includes("bow")) key = "F";
+      else if (id.includes("left") || id.includes("port")) key = "L";
+      else if (id.includes("right") || id.includes("stbd") || id.includes("starboard")) key = "R";
+      else if (id.includes("rear") || id.includes("back") || id.includes("aft")) key = "A";
+      if (!key) continue;
+      buckets[key].cur += Math.max(0, f.armor);
+      buckets[key].max += f.armor_max;
+    }
+  }
+  const out: GroundVisorArmorQuad[] = [];
+  for (const code of ["F", "L", "R", "A"] as const) {
+    const b = buckets[code];
+    if (b.max <= 0) continue;
+    const pct = Math.max(0, Math.min(100, Math.round((b.cur / b.max) * 100)));
+    const tone: GroundVisorArmorQuad["tone"] = pct >= 70 ? "ok" : pct >= 35 ? "warn" : "danger";
+    out.push({ code, pct, tone });
+  }
+  return out;
+}

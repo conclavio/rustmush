@@ -1709,6 +1709,21 @@ export function evaluateSpaceBandDiagram(activeFacet: string | null): SpaceBandD
   }));
 }
 
+/**
+ * Formats an authoritative target strike band (`front`/`rear`/`left`/`right`/`top`) into a
+ * concise orbital radar badge (`Bow`/`Aft`/`Port`/`Stbd`/`Top`), or `null` when unknown.
+ */
+export function formatSpaceStrikeBandTag(facet: string | null | undefined): string | null {
+  const norm = (facet ?? "").trim().toLowerCase();
+  if (!norm) return null;
+  if (norm === "rear" || norm === "aft") return "Aft";
+  if (norm === "front" || norm === "bow") return "Bow";
+  if (norm === "left" || norm === "port") return "Port";
+  if (norm === "right" || norm === "starboard" || norm === "stbd") return "Stbd";
+  if (norm === "top" || norm === "dorsal") return "Top";
+  return null;
+}
+
 export type SpaceCombatEventKind =
   | "beam"
   | "railgun"
