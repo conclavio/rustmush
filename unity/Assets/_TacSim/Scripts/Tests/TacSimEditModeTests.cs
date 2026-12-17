@@ -29136,6 +29136,58 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("KILL SHOT: TURRET CRITICAL!", hud.Overlays.TargetInspectSummarySnapshot);
+
+                // Wave CI: Unity Space Center Flight Reticle telemetry (`SPINAL ON BORE` / `INCOMING TORP`) & Arena 3D enemy `[VITAL!]` / `UNID` brackets
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                try
+                {
+                    arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                        ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                        ""lock_designator"": ""B1"",
+                        ""scan_tables"": [[""hull"", ""turret"", ""drive""]],
+                        ""contacts"": [
+                            { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30, ""health"": ""crippled"", ""fatal"": [""turret""], ""condition"": { ""table"": 0, ""bands"": ""grg"", ""age_ms"": 1000 } },
+                            { ""designator"": ""?2"", ""class"": ""unknown"", ""party"": ""?"", ""relation"": ""unknown"", ""cell"": [20, 24], ""range_m"": 240, ""bearing_deg"": 60 }
+                        ]
+                    }"));
+                    hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                    var arenaTags = new System.Collections.Generic.List<string>();
+                    var arenaSubs = new System.Collections.Generic.List<string>();
+                    for (int bi = 0; bi < hud.TacticalBrackets.ActiveBracketCount; bi++)
+                    {
+                        arenaTags.Add(hud.TacticalBrackets.GetActiveBracketTagSnapshot(bi));
+                        arenaSubs.Add(hud.TacticalBrackets.GetActiveBracketSubSnapshot(bi));
+                    }
+                    Assert.IsTrue(arenaTags.Exists(t => t.Contains("UNID")), "Unidentified ground contact must show UNID 3D bracket");
+                    Assert.IsTrue(arenaSubs.Exists(s => s.Contains("VITAL!")), "Scanned target with critical fatal section must show VITAL! on 3D bracket");
+
+                    arena.ExitArena();
+                    space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                        ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_ci"",
+                        ""contacts"": [
+                            { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                            { ""id"": ""raider_ci"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                        ]
+                    }"));
+                    space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                        ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120,
+                        ""fire"": { ""lock_id"": ""raider_ci"", ""lock"": { ""id"": ""raider_ci"", ""label"": ""Corsair"", ""range_m"": 12000, ""facet"": ""front"" } }
+                    }"));
+                    hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                    StringAssert.Contains("SPINAL ON BORE", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                    space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                        ""range_km"": 100, ""pdc_range_km"": 15,
+                        ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
+                        ""torpedoes"": [{ ""id"": ""t_ci"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 4 }]
+                    }"));
+                    hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                    StringAssert.Contains("INCOMING TORP (T-4s)!", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                }
+                finally
+                {
+                    hud.TacticalBrackets.ScreenProjectionOverrideForTests = null;
+                }
             }
             finally
             {

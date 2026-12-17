@@ -6,6 +6,7 @@ import {
   buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
   classifyContactRowMeta,
+  computeGroundCompassTape,
   computeSpeedPresets,
   evaluateClosestThreatAdvisory,
   evaluateCrippledFinishOpportunity,
@@ -1032,5 +1033,14 @@ describe("groundCombatTactics", () => {
       }),
     ).toBe("Squad 3 (1P/1NPC/1AI) · Leader R1");
     expect(summarizeDetachmentRoster(null)).toBeNull();
+
+    // Wave CI: Ground Combat live ±90° heading compass tape with locked target & objective markers
+    const tape = computeGroundCompassTape(90, 120, 270);
+    expect(tape.headingDeg).toBe(90);
+    expect(tape.headingWord).toBe("E");
+    expect(tape.ticks.map((t) => t.label)).toContain("E");
+    expect(tape.lockedMarker?.deltaDeg).toBe(30);
+    expect(tape.lockedMarker?.clamped).toBe(false);
+    expect(tape.objectiveMarker?.clamped).toBe(true);
   });
 });

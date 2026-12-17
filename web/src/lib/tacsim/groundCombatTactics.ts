@@ -2042,3 +2042,89 @@ export function summarizeDetachmentRoster(
   const leaderPart = leaderCallsign ? ` · Leader ${leaderCallsign}` : "";
   return `Squad ${detachment.slots.length}${mixPart}${leaderPart}`;
 }
+
+export interface GroundCompassTick {
+  label: string;
+  deg: number;
+  leftPct: number;
+  cardinal: boolean;
+}
+
+export interface GroundCompassMarker {
+  bearingDeg: number;
+  deltaDeg: number;
+  leftPct: number;
+  clamped: boolean;
+}
+
+export interface GroundCompassTape {
+  headingDeg: number;
+  headingWord: string;
+  ticks: GroundCompassTick[];
+  lockedMarker: GroundCompassMarker | null;
+  objectiveMarker: GroundCompassMarker | null;
+}
+
+const COMPASS_POINTS: ReadonlyArray<readonly [string, number, boolean]> = [
+  ["N", 0, true],
+  ["NE", 45, false],
+  ["E", 90, true],
+  ["SE", 135, false],
+  ["S", 180, true],
+  ["SW", 225, false],
+  ["W", 270, true],
+  ["NW", 315, false],
+];
+
+function shortestSignedDeg(targetDeg: number, headingDeg: number): number {
+  return ((((targetDeg - headingDeg + 540) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Projects a ±90° live tactical heading compass strip (`0..100%`) with 8 compass points
+ * plus clamped bearing markers for the locked target and active capture objective.
+ */
+export function computeGroundCompassTape(
+  headingDeg: number,
+  lockedBearingDeg: number | null = null,
+  objectiveBearingDeg: number | null = null,
+): GroundCompassTape {
+  const hdg = Number.isFinite(headingDeg) ? (((Math.round(headingDeg) % 360) + 360) % 360) : 0;
+  const wordIdx = Math.round(hdg / 45) % 8;
+  const headingWord = COMPASS_POINTS[wordIdx]?.[0] ?? "N";
+
+  const ticks: GroundCompassTick[] = [];
+  for (const [label, deg, cardinal] of COMPASS_POINTS) {
+    const delta = shortestSignedDeg(deg, hdg);
+    if (Math.abs(delta) <= 88) {
+      ticks.push({
+        label,
+        deg,
+        leftPct: Number((50 + (delta / 90) * 48).toFixed(1)),
+        cardinal,
+      });
+    }
+  }
+
+  const projectMarker = (bearing: number | null): GroundCompassMarker | null => {
+    if (bearing === null || !Number.isFinite(bearing)) return null;
+    const normB = ((Math.round(bearing) % 360) + 360) % 360;
+    const delta = Math.round(shortestSignedDeg(normB, hdg));
+    const clamped = Math.abs(delta) > 85;
+    const clampedDelta = Math.max(-85, Math.min(85, delta));
+    return {
+      bearingDeg: normB,
+      deltaDeg: delta,
+      leftPct: Number((50 + (clampedDelta / 90) * 48).toFixed(1)),
+      clamped,
+    };
+  };
+
+  return {
+    headingDeg: hdg,
+    headingWord,
+    ticks,
+    lockedMarker: projectMarker(lockedBearingDeg),
+    objectiveMarker: projectMarker(objectiveBearingDeg),
+  };
+}
