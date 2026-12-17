@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeSpeedPresets,
   evaluateLockedTargetDossier,
+  evaluateTerrainTactics,
   evaluateThermalTelemetry,
   evaluateWeaponFit,
+  formatSquadOrderCommand,
+  sampleArenaTerrainAt,
   summarizeCombatEvents,
 } from "./groundCombatTactics";
-import type { CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
+import type { ArenaMap, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
 
 function makeWeapon(overrides: Partial<CockpitWeapon> = {}): CockpitWeapon {
   return {
@@ -199,5 +203,58 @@ describe("groundCombatTactics", () => {
     expect(events.map((e) => e.tone)).toEqual(["kill", "incoming", "hit"]);
     expect(events[0]?.summary).toBe("BA destroyed");
     expect(events[1]?.summary).toBe("Struck (hull)");
+  });
+
+  it("computes speed presets, formats squad orders, and samples RLE arena terrain cover", () => {
+    const presets = computeSpeedPresets(60, 20);
+    expect(presets.map((p) => p.kph)).toEqual([-20, 30, 45, 60]);
+
+    expect(formatSquadOrderCommand(null, "SCREEN", 135)).toBe("ORDER ALL SCREEN 135");
+    expect(formatSquadOrderCommand("ORDER DT:7:8:9 ALL ", "WITHDRAW")).toBe(
+      "ORDER DT:7:8:9 ALL WITHDRAW",
+    );
+
+    const map: ArenaMap = {
+      seated: true,
+      match: 42,
+      surface: "proving_ground",
+      cell_cm: 1000,
+      width: 10,
+      height: 2,
+      origin_cell: [10, 10],
+      rows: [
+        [
+          ["T", 4],
+          [".", 6],
+        ],
+        [
+          ["~", 2],
+          ["^", 8],
+        ],
+      ],
+      legend: [
+        ["T", "Woods"],
+        [".", "Open"],
+        ["~", "Water"],
+        ["^", "Ridge"],
+      ],
+      spots: [],
+    };
+    const selfCell = sampleArenaTerrainAt(map, [12, 10]);
+    expect(selfCell).toEqual({ glyph: "T", name: "Woods", coverTone: "cover" });
+
+    const frame = makeFrame({
+      cell: [12, 10],
+      contacts: [
+        {
+          ...makeFrame().contacts[0]!,
+          cell: [15, 11],
+        },
+      ],
+    });
+    const terrain = evaluateTerrainTactics(map, frame);
+    expect(terrain.selfTerrain?.name).toBe("Woods");
+    expect(terrain.targetDesignator).toBe("BA");
+    expect(terrain.targetTerrain).toEqual({ glyph: "^", name: "Ridge", coverTone: "rough" });
   });
 });

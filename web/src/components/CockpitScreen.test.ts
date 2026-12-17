@@ -850,5 +850,30 @@ describe("interactive cockpit controls", () => {
     const events = screen.getByLabelText("combat event flash");
     expect(events.textContent).toContain("BA");
   });
+
+  it("Wave Y: sends speed presets, cardinal headings, terrain intel, squad orders, and hull posture", async () => {
+    const { app } = await seated();
+
+    // Speed preset & compass heading buttons
+    await fireEvent.click(screen.getByRole("button", { name: "50%" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^SPEED \d+ QUIET$/));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Heading East" }));
+    expect(app.helm).toHaveBeenLastCalledWith("HEADING 90 QUIET");
+
+    // Terrain cover telemetry renders from arena.map
+    const terrain = screen.getByLabelText("terrain cover telemetry");
+    expect(terrain.textContent).toContain("Ground:");
+
+    // Squad tactical orders & mind hull posture
+    await fireEvent.click(screen.getByRole("button", { name: "Squad Withdraw" }));
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL WITHDRAW");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Squad Screen" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^ORDER ALL SCREEN \d+$/));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Guard" }));
+    expect(app.helm).toHaveBeenLastCalledWith("MIND POSTURE guard");
+  });
 });
 

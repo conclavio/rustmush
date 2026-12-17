@@ -7,6 +7,7 @@
 
 import {
   scanChips,
+  type ArenaMap,
   type CockpitContact,
   type CockpitFrame,
   type CockpitHeat,
@@ -81,6 +82,170 @@ export interface CombatEventBadge {
   tone: CombatEventTone;
   tag: string;
   summary: string;
+}
+
+export interface SpeedPreset {
+  id: string;
+  label: string;
+  kph: number;
+}
+
+export type TerrainCoverTone = "cover" | "rough" | "open" | "hazard";
+
+export interface TerrainCellIntel {
+  glyph: string;
+  name: string;
+  coverTone: TerrainCoverTone;
+}
+
+export interface TerrainTacticsSummary {
+  selfTerrain: TerrainCellIntel | null;
+  targetDesignator: string | null;
+  targetTerrain: TerrainCellIntel | null;
+}
+
+/**
+ * Computes tactical speed presets from the frame's forward & reverse ceilings.
+ */
+export function computeSpeedPresets(maxKph: number, reverseKph: number): SpeedPreset[] {
+  const safeMax = Math.max(0, Math.round(maxKph));
+  const safeRev = Math.abs(Math.round(reverseKph));
+  const out: SpeedPreset[] = [];
+  if (safeRev > 0) {
+    out.push({ id: "rev", label: `Rev -${safeRev}`, kph: -safeRev });
+  }
+  if (safeMax >= 10) {
+    out.push({ id: "half", label: "50%", kph: Math.max(5, Math.round(safeMax * 0.5)) });
+    out.push({ id: "cruise", label: "75%", kph: Math.max(5, Math.round(safeMax * 0.75)) });
+  }
+  if (safeMax > 0) {
+    out.push({ id: "max", label: `Max ${safeMax}`, kph: safeMax });
+  }
+  return out;
+}
+
+/**
+ * Formats an authoritative `ORDER` command using detachment prefill when present,
+ * falling back to `ORDER ALL `.
+ */
+export function formatSquadOrderCommand(
+  allOrderPrefill: string | null | undefined,
+  objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "RELEASE",
+  arg?: string | number | null,
+): string {
+  const prefix =
+    typeof allOrderPrefill === "string" && allOrderPrefill.trim().length > 0
+      ? allOrderPrefill.endsWith(" ")
+        ? allOrderPrefill
+        : `${allOrderPrefill} `
+      : "ORDER ALL ";
+  const suffix =
+    arg !== undefined && arg !== null && String(arg).trim().length > 0
+      ? ` ${String(arg).trim()}`
+      : "";
+  return `${prefix}${objective}${suffix}`;
+}
+
+function classifyTerrainTone(glyph: string, name: string): TerrainCoverTone {
+  const low = name.toLowerCase();
+  if (
+    low.includes("water") ||
+    low.includes("lava") ||
+    low.includes("hazard") ||
+    low.includes("chasm") ||
+    low.includes("void") ||
+    glyph === "~"
+  ) {
+    return "hazard";
+  }
+  if (
+    low.includes("wood") ||
+    low.includes("forest") ||
+    low.includes("wall") ||
+    low.includes("building") ||
+    low.includes("cover") ||
+    low.includes("fort") ||
+    low.includes("trench") ||
+    low.includes("bunker") ||
+    glyph === "#" ||
+    glyph === "T" ||
+    glyph === "%"
+  ) {
+    return "cover";
+  }
+  if (
+    low.includes("rubble") ||
+    low.includes("rough") ||
+    low.includes("rock") ||
+    low.includes("crater") ||
+    low.includes("ridge") ||
+    low.includes("hill") ||
+    low.includes("sand") ||
+    glyph === "^" ||
+    glyph === ":" ||
+    glyph === "x"
+  ) {
+    return "rough";
+  }
+  return "open";
+}
+
+/**
+ * RLE-decodes a single cell from `arena.map` (row 0 = south edge) and maps its
+ * glyph via `map.legend`. Strictly observer-rule pure.
+ */
+export function sampleArenaTerrainAt(
+  map: ArenaMap | null,
+  cell: [number, number] | null,
+): TerrainCellIntel | null {
+  if (map === null || cell === null) return null;
+  const localX = cell[0] - map.origin_cell[0];
+  const localY = cell[1] - map.origin_cell[1];
+  if (localX < 0 || localY < 0 || localY >= map.rows.length || localX >= map.width) {
+    return null;
+  }
+  const row = map.rows[localY];
+  if (!row) return null;
+  let col = 0;
+  let glyph: string | null = null;
+  for (const [g, count] of row) {
+    if (localX < col + count) {
+      glyph = g;
+      break;
+    }
+    col += count;
+  }
+  if (glyph === null) return null;
+  const legendEntry = map.legend.find(([g]) => g === glyph);
+  const name = legendEntry?.[1]?.trim() || (glyph === "." ? "Open ground" : `Terrain (${glyph})`);
+  return {
+    glyph,
+    name,
+    coverTone: classifyTerrainTone(glyph, name),
+  };
+}
+
+/**
+ * Evaluates terrain cover at the pilot's cell and the currently locked contact's
+ * plotted cell (when known) purely from `arena.map` + `arena.cockpit`.
+ */
+export function evaluateTerrainTactics(
+  map: ArenaMap | null,
+  frame: CockpitFrame | null,
+): TerrainTacticsSummary {
+  if (map === null || frame === null) {
+    return { selfTerrain: null, targetDesignator: null, targetTerrain: null };
+  }
+  const selfTerrain = sampleArenaTerrainAt(map, frame.cell);
+  const locked = frame.lock_designator
+    ? frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null
+    : null;
+  const targetTerrain = locked ? sampleArenaTerrainAt(map, locked.cell) : null;
+  return {
+    selfTerrain,
+    targetDesignator: locked?.designator ?? null,
+    targetTerrain,
+  };
 }
 
 /**
