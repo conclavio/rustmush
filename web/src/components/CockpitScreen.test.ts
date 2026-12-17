@@ -956,6 +956,15 @@ describe("interactive cockpit controls", () => {
     expect(document.querySelector(".dossier-range-advice")?.textContent).toMatch(/Range Optimal|Close \d+m/);
     await fireEvent.click(screen.getByRole("button", { name: "Break" }));
     expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
+
+    // Wave BC: 1-click Ambush & Assault ground stance presets
+    await fireEvent.click(screen.getByRole("button", { name: "Ambush" }));
+    expect(app.helm).toHaveBeenCalledWith("EMCON off");
+    expect(app.helm).toHaveBeenCalledWith("FIRE HOLD");
+    expect(app.helm).toHaveBeenCalledWith("SPEED 0 QUIET");
+    await fireEvent.click(screen.getByRole("button", { name: "Assault" }));
+    expect(app.helm).toHaveBeenCalledWith("EMCON on");
+    expect(app.helm).toHaveBeenCalledWith("FIRE FREE");
   });
 });
 

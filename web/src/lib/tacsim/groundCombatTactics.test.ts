@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildGroundStancePresetCommands,
   buildSimAiClassCommand,
   buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
@@ -417,5 +418,12 @@ describe("groundCombatTactics", () => {
     );
     expect(farDossier?.rangeAdvice).toBe("Close 130m");
     expect(farDossier?.rangeAdviceTone).toBe("close");
+
+    expect(buildGroundStancePresetCommands("ambush")).toEqual([
+      "EMCON off",
+      "FIRE HOLD",
+      "SPEED 0 QUIET",
+    ]);
+    expect(buildGroundStancePresetCommands("assault")).toEqual(["EMCON on", "FIRE FREE"]);
   });
 });

@@ -731,5 +731,15 @@ namespace TacSim.Space
 
             return alerts;
         }
+
+        public static string[] BuildSpaceDoctrinePresetCommands(string preset)
+        {
+            string norm = (preset ?? string.Empty).Trim().ToLowerInvariant();
+            if (norm == "silent_running" || norm == "silent" || norm == "ghost")
+            {
+                return new[] { "+helm/emcon ghost", "+helm/thrust 0" };
+            }
+            return new[] { "+helm/emcon combat", "+tac/pdc auto", "+tac/scan" };
+        }
     }
 }

@@ -1049,3 +1049,16 @@ export function summarizeSensorForces(
     summary: `Sensors: ${parts.join(" · ")}`,
   };
 }
+
+export type GroundStancePreset = "ambush" | "assault";
+
+/**
+ * Returns the ordered authoritative arena cockpit commands for a 1-click ground
+ * tactical stance switch (`ambush` silences ECM/fire/drive; `assault` activates ECM + weapons free).
+ */
+export function buildGroundStancePresetCommands(preset: GroundStancePreset): string[] {
+  if (preset === "ambush") {
+    return ["EMCON off", "FIRE HOLD", "SPEED 0 QUIET"];
+  }
+  return ["EMCON on", "FIRE FREE"];
+}

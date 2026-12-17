@@ -8,6 +8,7 @@ import {
   buildMountPrimaryCommand,
   buildRollManeuverCommand,
   buildSalvageTowCommand,
+  buildSpaceDoctrinePresetCommands,
   buildTorpedoSalvoCommand,
   classifyProgradeAlignment,
   classifySpinalAlignment,
@@ -556,5 +557,15 @@ describe("space-fire combat tactics", () => {
         ],
       ),
     ).toEqual({ count: 2, minTtiS: 7, imminent: true });
+
+    expect(buildSpaceDoctrinePresetCommands("combat_ready")).toEqual([
+      "+helm/emcon combat",
+      "+tac/pdc auto",
+      "+tac/scan",
+    ]);
+    expect(buildSpaceDoctrinePresetCommands("silent_running")).toEqual([
+      "+helm/emcon ghost",
+      "+helm/thrust 0",
+    ]);
   });
 });

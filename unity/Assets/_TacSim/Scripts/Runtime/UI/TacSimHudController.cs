@@ -1740,6 +1740,17 @@ namespace TacSim.UI
             AddOpsCtrlBtn("PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 0.98f);
             AddOpsCtrlBtn("RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.80f);
             AddOpsCtrlBtn("INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 0.98f);
+            AddOpsCtrlBtn("MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.78f);
+            AddOpsCtrlBtn("BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
+            {
+                foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
+                    OnCommandSubmitted?.Invoke(cmd);
+            }, 0.84f);
+            AddOpsCtrlBtn("SILENT", new Color(0.16f, 0.24f, 0.42f), () =>
+            {
+                foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("silent_running"))
+                    OnCommandSubmitted?.Invoke(cmd);
+            }, 0.82f);
             AddOpsCtrlBtn("SCAN", new Color(0.16f, 0.44f, 0.34f), () => OnCommandSubmitted?.Invoke("+tac/scan"), 0.74f);
             var holoBtn = AddOpsCtrlBtn("HOLO: AUTO", new Color(0.18f, 0.36f, 0.56f), () => OnCommandSubmitted?.Invoke("ui:cycle_holo"), 1.08f);
             _holoModeBtnLabel = holoBtn.GetComponentInChildren<Text>();

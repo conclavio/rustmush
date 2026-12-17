@@ -66,6 +66,7 @@
   import { lookFor } from "$lib/look";
   import { detachmentLines } from "$lib/detachment";
   import {
+    buildGroundStancePresetCommands,
     computeSpeedPresets,
     evaluateGroundCombatAlerts,
     evaluateLockedTargetDossier,
@@ -1141,6 +1142,31 @@
           >
         </div>
       {/if}
+      <div class="tactics-group" aria-label="ground stance presets">
+        <span class="tactics-lbl">Stance</span>
+        <button
+          type="button"
+          class="inline-btn"
+          title="Silent Emcon + Hold Fire + Full Stop"
+          disabled={frame.wreck}
+          onclick={() => {
+            for (const cmd of buildGroundStancePresetCommands("ambush")) {
+              app.helm(cmd);
+            }
+          }}>Ambush</button
+        >
+        <button
+          type="button"
+          class="inline-btn"
+          title="Active ECM + Weapons Free"
+          disabled={frame.wreck}
+          onclick={() => {
+            for (const cmd of buildGroundStancePresetCommands("assault")) {
+              app.helm(cmd);
+            }
+          }}>Assault</button
+        >
+      </div>
       {#if objectiveTelemetry}
         <span
           class="objective-pill"

@@ -1819,3 +1819,16 @@ export function summarizeCombinedTorpedoThreat(
     imminent: count > 0 && minTtiS !== null && minTtiS <= 10,
   };
 }
+
+export type SpaceDoctrinePreset = "combat_ready" | "silent_running";
+
+/**
+ * Returns the ordered authoritative `+helm/*` and `+tac/*` command sequence for a
+ * 1-click Space Ship-to-Ship tactical doctrine preset.
+ */
+export function buildSpaceDoctrinePresetCommands(preset: SpaceDoctrinePreset): string[] {
+  if (preset === "silent_running") {
+    return ["+helm/emcon ghost", "+helm/thrust 0"];
+  }
+  return ["+helm/emcon combat", "+tac/pdc auto", "+tac/scan"];
+}
