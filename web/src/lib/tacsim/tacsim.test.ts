@@ -11050,4 +11050,83 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(extractBtn?.disabled).toBe(false);
     deck.unmount();
   });
+
+  it("Wave GI: Space Bridge firing solution and intercept advisory CTAs disable at 0 dV while Switch Offense remains active", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 775,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.25, vy_kms: 0, vz_kms: 0 },
+        { id: "raider_gi", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 30, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+      ],
+    });
+    // Past reach + high closing overshoot + 0 m/s dV -> Close Intercept & Match Velocity both disabled
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      thrust_permille: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gi",
+        lock: { id: "raider_gi", label: "Corsair", range_m: 30_000, facet: "front" },
+        mounts: [
+          { id: "laser_port", family: "laser", state: "past_reach", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    const closeBtn = screen.getByRole("button", { name: "Close Intercept" }) as HTMLButtonElement;
+    expect(closeBtn.disabled).toBe(true);
+    expect(closeBtn.getAttribute("data-dry-dv")).toBe("true");
+    const matchBtn = screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement;
+    expect(matchBtn.disabled).toBe(true);
+    expect(matchBtn.getAttribute("data-dry-dv")).toBe("true");
+
+    // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      thrust_permille: 0,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_gi",
+        lock: { id: "raider_gi", label: "Corsair", range_m: 30_000, facet: "front" },
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
+        ],
+      },
+    });
+    await tick();
+    const switchBtn = screen.getByRole("button", { name: "Switch Offense" }) as HTMLButtonElement;
+    expect(switchBtn.disabled).toBe(false);
+    deck.unmount();
+  });
 });
