@@ -1362,6 +1362,15 @@
     }
     return null;
   });
+  const isSpaceAttitudeZero = $derived.by(() => {
+    const yaw = app.tacsim.spaceFire.yawDeg;
+    const pitch = app.tacsim.spaceFire.pitchDeg;
+    if (yaw === null || pitch === null || !Number.isFinite(yaw) || !Number.isFinite(pitch)) {
+      return false;
+    }
+    const yDelta = ((((yaw % 360) + 540) % 360) - 180);
+    return Math.abs(yDelta) <= 5 && Math.abs(pitch) <= 5;
+  });
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2706,7 +2715,13 @@
                 <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(15, 0)}>Yaw +15°</button>
                 <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, -10)}>Pitch -10°</button>
                 <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, 10)}>Pitch +10°</button>
-                <button type="button" class="qbtn" onclick={() => slewSpaceAttitude(0, 0, true)}>Zero</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={isSpaceAttitudeZero}
+                  aria-pressed={isSpaceAttitudeZero}
+                  onclick={() => slewSpaceAttitude(0, 0, true)}>Zero</button
+                >
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Combat Burn</span>

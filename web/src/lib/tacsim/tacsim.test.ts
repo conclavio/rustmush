@@ -10130,6 +10130,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rollNeg.classList.contains("active")).toBe(true);
     expect(rollNeg.getAttribute("aria-pressed")).toBe("true");
     expect(levelBtn.classList.contains("active")).toBe(false);
+
+    // Wave EN: Space Spinal Slew Zero button highlights when attitude is aligned to (0°, 0°)
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      yaw_deg: 358,
+      pitch_deg: 2,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const zeroBtn = screen.getByRole("button", { name: "Zero" });
+    expect(zeroBtn.classList.contains("active")).toBe(true);
+    expect(zeroBtn.getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   });
 

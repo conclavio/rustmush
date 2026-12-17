@@ -2468,6 +2468,7 @@ export interface GroundVisorOwnVitals {
   motorLabel?: string;
   motorTone?: "ok" | "danger";
   postureLabel?: string;
+  modeLabel?: string;
   throttleLabel: string;
 }
 
@@ -2562,6 +2563,15 @@ export function evaluateGroundVisorOwnVitals(
     motorStatus && (motorStatus.posture === "hold" || motorStatus.posture === "guard")
       ? (motorStatus.postureLabel ?? undefined)
       : undefined;
+  const modeLow = (frame.mode ?? "").trim().toLowerCase();
+  const modeLabel =
+    modeLow === "hold"
+      ? typeof frame.hold_score === "number" && frame.hold_score > 0
+        ? `Hold ${Math.round(frame.hold_score)}`
+        : "Hold"
+      : modeLow === "range"
+        ? "Range"
+        : undefined;
   return {
     hullPct,
     hullTone,
@@ -2581,6 +2591,7 @@ export function evaluateGroundVisorOwnVitals(
     ...(mindRom ? { mindRom: true } : {}),
     ...(motorLabel ? { motorLabel, motorTone } : {}),
     ...(postureLabel ? { postureLabel } : {}),
+    ...(modeLabel ? { modeLabel } : {}),
     throttleLabel: throttle.label,
   };
 }

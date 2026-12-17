@@ -2188,5 +2188,26 @@ describe("interactive cockpit controls", () => {
     expect(assaultBtn.classList.contains("active")).toBe(true);
     expect(assaultBtn.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Wave EN: Gunner Visor displays Hold score and Range mode badges while hiding default Skirmish", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["mode"] = "hold";
+    raw["hold_score"] = 45;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor match mode").textContent).toBe("Hold 45");
+
+    raw["mode"] = "range";
+    delete raw["hold_score"];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor match mode").textContent).toBe("Range");
+
+    raw["mode"] = "skirmish";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.queryByLabelText("visor match mode")).toBeNull();
+  });
 });
 

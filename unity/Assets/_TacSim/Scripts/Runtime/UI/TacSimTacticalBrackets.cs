@@ -2057,6 +2057,16 @@ namespace TacSim.UI
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A7F3D0><b>POSTURE: {posLow.ToUpperInvariant()}</b></color>";
                 }
+                string modeLow = (st.Mode ?? string.Empty).Trim().ToLowerInvariant();
+                if (modeLow == "hold")
+                {
+                    string holdTxt = st.HoldControlScore > 0 ? $"HOLD {st.HoldControlScore}" : "HOLD";
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>{holdTxt}</b></color>";
+                }
+                else if (modeLow == "range")
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>RANGE</b></color>";
+                }
                 if (st.Contacts != null && st.Contacts.Count > 0)
                 {
                     int liveAllies = 0;
