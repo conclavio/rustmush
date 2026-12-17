@@ -11129,4 +11129,66 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(switchBtn.disabled).toBe(false);
     deck.unmount();
   });
+
+  it("Wave GJ: Space naval impact triggers hit/kill hitmarker & 3D impact burst, and critical alert Cut Thrust disables at 0% throttle", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 776,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 92,
+      heat_permille: 200,
+      delta_v_mps: 0,
+      thrust_permille: 0,
+      emcon: "combat",
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
+    await tick();
+
+    // Critical alert bar Cut Thrust (0%) disables when throttle is already 0%
+    const cutBtn = screen.getByRole("button", { name: "Cut Thrust (0%)" }) as HTMLButtonElement;
+    expect(cutBtn.disabled).toBe(true);
+
+    // Direct naval impact sets impact pulse and displays hitmarker
+    app.tacsim.observeSys("Slug impact on Corsair — 180 hull damage.");
+    await tick();
+    expect(app.tacsim.lastSpaceCombatPulse?.kind).toBe("impact");
+    expect(app.tacsim.lastSpaceCombatPulse?.isKill).toBe(false);
+    const hitEl = screen.getByLabelText("space naval impact hitmarker");
+    expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
+
+    // Kill/disabled naval impact upgrades hitmarker to kill
+    app.tacsim.observeSys("Torpedo impact on Corsair — hull disabled and derelict.");
+    await tick();
+    expect(app.tacsim.lastSpaceCombatPulse?.kind).toBe("impact");
+    expect(app.tacsim.lastSpaceCombatPulse?.isKill).toBe(true);
+    expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
+
+    deck.unmount();
+  });
 });

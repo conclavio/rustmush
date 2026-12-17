@@ -546,12 +546,19 @@ namespace TacSim.Space
         private LineRenderer _pdcDefenseRing;
         private Transform _activeBeamEndGlow;
         private Transform _activeTorpedoVisual;
+        private Transform _navalImpactBurst;
+        private MeshRenderer _navalImpactBurstRenderer;
         private Vector3 _torpStart;
         private Vector3 _torpEnd;
         private float _torpProgress = -1f;
         private float _beamExpireTime;
         private float _pdcFlashExpireTime;
+        private float _navalImpactExpireTime;
+        private float _navalImpactDurationSec = 0.85f;
         private bool _droneSortieActive;
+
+        public bool IsNavalImpactBurstActive => _navalImpactBurst != null && _navalImpactBurst.gameObject.activeSelf;
+        public bool LastNavalImpactWasKill { get; private set; }
 
         public bool IsPdcDefenseRingActive => _pdcDefenseRing != null && _pdcDefenseRing.enabled;
         public bool IsPdcDefenseRingAlert => _pdcDefenseRing != null && _pdcDefenseRing.enabled && IncomingTorpedoesInPdcRange > 0;
@@ -873,6 +880,23 @@ namespace TacSim.Space
             torpGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive("TorpFlare", new Color(1f, 0.45f, 0.15f), new Color(1f, 0.55f, 0.2f) * 2.8f);
             _activeTorpedoVisual = torpGo.transform;
             _activeTorpedoVisual.gameObject.SetActive(false);
+
+            var burstGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            burstGo.name = "NavalImpactBurst";
+            burstGo.transform.SetParent(transform, false);
+            burstGo.transform.localScale = Vector3.one * 3.4f;
+            var bc = burstGo.GetComponent<Collider>();
+            if (bc != null) { if (Application.isPlaying) Destroy(bc); else DestroyImmediate(bc); }
+            _navalImpactBurstRenderer = burstGo.GetComponent<MeshRenderer>();
+            if (_navalImpactBurstRenderer != null)
+            {
+                _navalImpactBurstRenderer.sharedMaterial = UrpMaterialFactory.GetEmissive(
+                    "NavalImpactPlasma",
+                    new Color(1f, 0.56f, 0.16f),
+                    new Color(1f, 0.64f, 0.22f) * 3.2f);
+            }
+            _navalImpactBurst = burstGo.transform;
+            _navalImpactBurst.gameObject.SetActive(false);
 
             var pdcRingGo = new GameObject("PdcDefenseScreenRing");
             pdcRingGo.transform.SetParent(transform, false);
@@ -1849,6 +1873,10 @@ namespace TacSim.Space
             _torpProgress = -1f;
             if (_activeTorpedoVisual != null)
                 _activeTorpedoVisual.gameObject.SetActive(false);
+            _navalImpactExpireTime = 0f;
+            LastNavalImpactWasKill = false;
+            if (_navalImpactBurst != null)
+                _navalImpactBurst.gameObject.SetActive(false);
 
             if (_contactsContainer != null)
             {
@@ -2677,6 +2705,32 @@ namespace TacSim.Space
                 return;
             }
 
+            if (wk.Contains("impact") || wk.Contains("kill"))
+            {
+                bool isKill = wk.Contains("kill");
+                string impactKey = !string.IsNullOrWhiteSpace(targetDesignator) ? targetDesignator : LockedContactId;
+                Transform impactTarget = ResolveExactTarget(impactKey);
+                Vector3 burstPos = impactTarget != null
+                    ? impactTarget.position
+                    : (PlayerShipTransform != null ? PlayerShipTransform.position + PlayerShipTransform.forward * 48f : Vector3.zero);
+                LastNavalImpactWasKill = isKill;
+                _navalImpactDurationSec = isKill ? 1.45f : 0.85f;
+                _navalImpactExpireTime = Time.time + _navalImpactDurationSec;
+                if (_navalImpactBurst != null)
+                {
+                    _navalImpactBurst.position = burstPos;
+                    _navalImpactBurst.localScale = Vector3.one * (isKill ? 4.8f : 3.2f);
+                    if (_navalImpactBurstRenderer != null)
+                    {
+                        _navalImpactBurstRenderer.sharedMaterial = isKill
+                            ? UrpMaterialFactory.GetEmissive("NavalKillSupernova", new Color(1f, 0.92f, 0.52f), new Color(1f, 0.86f, 0.36f) * 4.2f)
+                            : UrpMaterialFactory.GetEmissive("NavalImpactPlasma", new Color(1f, 0.56f, 0.16f), new Color(1f, 0.64f, 0.22f) * 3.2f);
+                    }
+                    _navalImpactBurst.gameObject.SetActive(true);
+                }
+                return;
+            }
+
             string tgtKey = !string.IsNullOrWhiteSpace(targetDesignator) ? targetDesignator : LockedContactId;
             Transform target = ResolveExactTarget(tgtKey);
             if (target == null || PlayerShipTransform == null) return;
@@ -3498,6 +3552,21 @@ namespace TacSim.Space
             if (_activeBeamRenderer != null && _activeBeamRenderer.enabled && Time.time > _beamExpireTime)
             {
                 _activeBeamRenderer.enabled = false;
+            }
+
+            if (_navalImpactBurst != null && _navalImpactBurst.gameObject.activeSelf)
+            {
+                if (Time.time <= _navalImpactExpireTime)
+                {
+                    float dur = Mathf.Max(0.1f, _navalImpactDurationSec);
+                    float remain = Mathf.Clamp01((_navalImpactExpireTime - Time.time) / dur);
+                    float baseScale = LastNavalImpactWasKill ? 4.8f : 3.2f;
+                    _navalImpactBurst.localScale = Vector3.one * (baseScale * (1.0f + (1.0f - remain) * 1.85f));
+                }
+                else
+                {
+                    _navalImpactBurst.gameObject.SetActive(false);
+                }
             }
 
             SyncPdcDefenseRingVisual(Time.deltaTime);

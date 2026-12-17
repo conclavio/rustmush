@@ -32993,5 +32993,59 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGJ_NavalImpactBurstVfxAndSpaceCombatHitmarkers()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGJTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""lock"": ""raider_gj"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gj"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+
+                Assert.IsFalse(coord.SpaceStage.IsNavalImpactBurstActive);
+                Assert.IsFalse(coord.Hud.TacticalBrackets.IsHitmarkerVisible);
+
+                // Direct naval impact triggers 3D plasma burst + Hit center hitmarker
+                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "impact",
+                    Summary = "Railgun slug strikes Corsair hull plating",
+                    TargetId = "raider_gj",
+                });
+                Assert.IsTrue(coord.SpaceStage.IsNavalImpactBurstActive, "Direct naval impact must activate 3D impact burst");
+                Assert.IsFalse(coord.SpaceStage.LastNavalImpactWasKill);
+                Assert.IsTrue(coord.Hud.TacticalBrackets.IsHitmarkerVisible, "Direct naval impact must trigger HUD center hitmarker");
+                Assert.AreEqual(TacSim.UI.ArenaHitmarkerKind.Hit, coord.Hud.TacticalBrackets.ActiveHitmarkerKind);
+
+                // Kill/disabled naval impact escalates to supernova burst + Kill center hitmarker
+                coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
+                {
+                    Kind = "impact",
+                    Summary = "Corsair drive disabled — target hulk derelict",
+                    TargetId = "raider_gj",
+                });
+                Assert.IsTrue(coord.SpaceStage.IsNavalImpactBurstActive);
+                Assert.IsTrue(coord.SpaceStage.LastNavalImpactWasKill, "Disabled/derelict impact must flag LastNavalImpactWasKill");
+                Assert.AreEqual(TacSim.UI.ArenaHitmarkerKind.Kill, coord.Hud.TacticalBrackets.ActiveHitmarkerKind);
+
+                // ResetSessionState clears naval impact burst cleanly
+                coord.SpaceStage.ResetSessionState();
+                Assert.IsFalse(coord.SpaceStage.IsNavalImpactBurstActive, "ResetSessionState must hide naval impact burst");
+                Assert.IsFalse(coord.SpaceStage.LastNavalImpactWasKill);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -1145,8 +1145,11 @@ export class TacsimStage3D {
   private orbitalPlumeMesh: THREE.Mesh | null = null;
   private orbitalWeaponBeamMesh: THREE.Mesh | null = null;
   private orbitalPdcRingMesh: THREE.Mesh | null = null;
+  private orbitalImpactBurstMesh: THREE.Mesh | null = null;
   private orbitalWeaponPulseRemainingSec = 0;
   private orbitalPdcPulseRemainingSec = 0;
+  private orbitalImpactPulseRemainingSec = 0;
+  private orbitalImpactPulseIsKill = false;
   private orbitalStationGroup: THREE.Group | null = null;
   private orbitalStationRing: THREE.Group | null = null;
   private orbitalApproachStationGroup: THREE.Group | null = null;
@@ -4339,6 +4342,17 @@ export class TacsimStage3D {
     ship.add(pdcRing);
     this.orbitalPdcRingMesh = pdcRing;
 
+    const impactBurstMat = new THREE.MeshBasicMaterial({
+      color: 0xff8a2a,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const impactBurst = new THREE.Mesh(new THREE.SphereGeometry(2.6, 16, 12), impactBurstMat);
+    impactBurst.position.set(0, 0.4, 42);
+    impactBurst.visible = false;
+    ship.add(impactBurst);
+    this.orbitalImpactBurstMesh = impactBurst;
+
     this.orbitalShipGroup = ship;
     this.orbitalRoot.add(ship);
 
@@ -4558,6 +4572,18 @@ export class TacsimStage3D {
         this.orbitalPdcRingMesh.rotation.z += dt * 2.4;
         const mat = this.orbitalPdcRingMesh.material as THREE.MeshBasicMaterial;
         mat.opacity = Math.min(0.75, this.orbitalPdcPulseRemainingSec * 0.7);
+      }
+    }
+    if (this.orbitalImpactPulseRemainingSec > 0) {
+      this.orbitalImpactPulseRemainingSec = Math.max(0, this.orbitalImpactPulseRemainingSec - dt);
+      if (this.orbitalImpactBurstMesh) {
+        this.orbitalImpactBurstMesh.visible = this.orbitalImpactPulseRemainingSec > 0;
+        const dur = this.orbitalImpactPulseIsKill ? 1.4 : 0.85;
+        const remain = Math.max(0, Math.min(1, this.orbitalImpactPulseRemainingSec / dur));
+        const baseScale = this.orbitalImpactPulseIsKill ? 1.45 : 1.0;
+        this.orbitalImpactBurstMesh.scale.setScalar(baseScale * (1.0 + (1.0 - remain) * 1.8));
+        const mat = this.orbitalImpactBurstMesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.min(0.95, remain * 1.15);
       }
     }
 
@@ -5394,12 +5420,24 @@ export class TacsimStage3D {
     }
   };
 
-  /** Triggers a brief 3D weapon beam, railgun streak, torpedo flare, or PDC shield ring on the orbital stage. */
-  triggerOrbitalWeaponPulse(kind: "beam" | "railgun" | "torpedo" | "pdc"): void {
+  /** Triggers a brief 3D weapon beam, railgun streak, torpedo flare, PDC shield ring, or impact plasma burst on the orbital stage. */
+  triggerOrbitalWeaponPulse(kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact", isKill = false): void {
     if (kind === "pdc") {
       this.orbitalPdcPulseRemainingSec = 1.4;
       if (this.orbitalPdcRingMesh) {
         this.orbitalPdcRingMesh.visible = true;
+      }
+      return;
+    }
+    if (kind === "impact") {
+      this.orbitalImpactPulseIsKill = isKill;
+      this.orbitalImpactPulseRemainingSec = isKill ? 1.4 : 0.85;
+      if (this.orbitalImpactBurstMesh) {
+        const mat = this.orbitalImpactBurstMesh.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(isKill ? 0xffdf5a : 0xff7a22);
+        mat.opacity = 0.95;
+        this.orbitalImpactBurstMesh.scale.setScalar(isKill ? 1.45 : 1.0);
+        this.orbitalImpactBurstMesh.visible = true;
       }
       return;
     }
