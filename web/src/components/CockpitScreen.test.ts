@@ -1609,5 +1609,19 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor ew jamming status").textContent).toBe("Jammed 42%");
   });
+
+  it("Wave DD: Gunner Visor displays standing mind rules count and Hold Fire posture badge", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["weapons_free"] = false;
+    raw["rules"] = [
+      { slot: 1, rule: { action: "lock" } },
+      { slot: 2, rule: { action: "fire" } },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor hold fire status").textContent).toBe("Hold Fire");
+    expect(screen.getByLabelText("visor standing rules count").textContent).toBe("2 Rules");
+  });
 });
 

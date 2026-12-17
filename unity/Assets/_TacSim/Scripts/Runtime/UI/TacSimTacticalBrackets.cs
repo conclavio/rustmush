@@ -1778,6 +1778,11 @@ namespace TacSim.UI
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#66EEFF><b>ECM ON</b></color>";
                 }
+                if (st.Rules != null && st.Rules.Count > 0)
+                {
+                    string rWord = st.Rules.Count == 1 ? "RULE" : "RULES";
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#A5F3FC><b>{st.Rules.Count} {rWord}</b></color>";
+                }
             }
 
             if (_opticsWeaponStatusLabel != null)

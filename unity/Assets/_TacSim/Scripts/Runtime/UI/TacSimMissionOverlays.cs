@@ -306,6 +306,17 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+helm/dock {safeId}");
             return true;
         }
+        public bool ClickSpaceApproachLockForTests()
+        {
+            if (_space == null) return false;
+            string targetId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
+            if (string.IsNullOrEmpty(targetId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
+                targetId = dId;
+            if (string.IsNullOrEmpty(targetId) || !MushProtocol.TryValidateSafeCommandToken(targetId, out string safeId))
+                return false;
+            OnCommandRequested?.Invoke($"+helm/approach {safeId}");
+            return true;
+        }
         public bool ClickSpaceMatchLockForTests()
         {
             if (_space == null) return false;
@@ -2097,6 +2108,7 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             });
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
+            AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
             AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
@@ -2416,7 +2428,8 @@ namespace TacSim.UI
                     if (_spaceVitalsText != null)
                     {
                         string vitalsBase = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
-                        string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps);
+                        float ownSpeedMps = _space.ShipSpeedMps > 0.5f ? _space.ShipSpeedMps : _space.OwnVelocityUnityMps.magnitude;
+                        string burnEndurance = TacSimSpaceCombatTactics.FormatOwnBurnEnduranceRich(_space.OwnAccelUnityMps2.magnitude, _space.DeltaVMps, ownSpeedMps);
                         if (!string.IsNullOrEmpty(burnEndurance))
                             vitalsBase = $"{vitalsBase}  ·  {burnEndurance}";
                         string bodyRef = TacSimSpaceCombatTactics.FormatNearestCanopyBodyBadge(_space.CanopyBodies);

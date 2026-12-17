@@ -1752,6 +1752,16 @@
               aria-label="visor ew jamming status">{visorVitals.ewLabel}</span
             >
           {/if}
+          {#if visorVitals.holdFire}
+            <span class="vv-item vv-hold" data-tone="warn" aria-label="visor hold fire status"
+              >Hold Fire</span
+            >
+          {/if}
+          {#if visorVitals.rulesLabel}
+            <span class="vv-item vv-rules" data-tone="ok" aria-label="visor standing rules count"
+              >{visorVitals.rulesLabel}</span
+            >
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}

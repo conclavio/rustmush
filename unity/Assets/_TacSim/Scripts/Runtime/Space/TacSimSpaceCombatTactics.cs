@@ -1363,19 +1363,23 @@ namespace TacSim.Space
             return true;
         }
 
-        public static string FormatOwnBurnEnduranceRich(float accelMps2, int deltaVMps)
+        public static string FormatOwnBurnEnduranceRich(float accelMps2, int deltaVMps, float speedMps = 0f)
         {
             if (float.IsNaN(accelMps2) || float.IsInfinity(accelMps2) || accelMps2 < 0.5f)
                 return string.Empty;
             float gLoad = accelMps2 / 9.80665f;
+            bool hasStop = !float.IsNaN(speedMps) && !float.IsInfinity(speedMps) && speedMps >= 20f;
+            int stopSec = hasStop ? Math.Max(1, (int)Math.Round(speedMps / accelMps2)) : 0;
+            string stopPart = hasStop ? $" · STOP ~{stopSec}s" : string.Empty;
             if (deltaVMps > 0)
             {
                 int burnSec = Math.Max(1, (int)Math.Round(deltaVMps / accelMps2));
-                string col = burnSec <= 15 ? "#FF7744" : "#FFBB55";
-                string bang = burnSec <= 15 ? "!" : string.Empty;
-                return $"<color={col}><b>BURN {gLoad:0.0}G ({burnSec}s dV{bang})</b></color>";
+                bool low = burnSec <= 15 || (hasStop && speedMps > deltaVMps);
+                string col = low ? "#FF7744" : "#FFBB55";
+                string bang = low ? "!" : string.Empty;
+                return $"<color={col}><b>BURN {gLoad:0.0}G ({burnSec}s dV{bang}){stopPart}</b></color>";
             }
-            return $"<color=#FFBB55><b>BURN {gLoad:0.0}G</b></color>";
+            return $"<color=#FFBB55><b>BURN {gLoad:0.0}G{stopPart}</b></color>";
         }
     }
 

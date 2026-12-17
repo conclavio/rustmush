@@ -2374,16 +2374,19 @@ namespace TacSim.Arena
                     var r = rulesArr[i];
                     if (r == null || !r.IsObject) continue;
                     int slot = r.Int("slot", 0);
-                    string action = r.Str("action", string.Empty);
+                    var ruleObj = r["rule"] != null && r["rule"].IsObject ? r["rule"] : r;
+                    string action = ruleObj.Str("action", string.Empty);
+                    if (string.Equals(action, "hold_fire", StringComparison.OrdinalIgnoreCase))
+                        action = "hold";
                     if (slot > 0 && !string.IsNullOrEmpty(action))
                     {
                         State.Rules.Add(new ArenaStandingRule
                         {
                             Slot = slot,
                             Action = action,
-                            Weapon = r["weapon"].IsNull ? string.Empty : r.Str("weapon", string.Empty),
-                            Target = r["target"].IsNull ? string.Empty : r.Str("target", string.Empty),
-                            MinPercent = r.Int("percent", 0)
+                            Weapon = ruleObj["weapon"].IsNull ? string.Empty : ruleObj.Str("weapon", string.Empty),
+                            Target = ruleObj["target"].IsNull ? string.Empty : ruleObj.Str("target", string.Empty),
+                            MinPercent = ruleObj.Int("percent", 0)
                         });
                     }
                 }

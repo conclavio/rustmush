@@ -2392,13 +2392,15 @@ export interface GroundVisorOwnVitals {
   heatTone: "ok" | "warn" | "danger";
   ewLabel: string | null;
   ewTone: "ok" | "warn" | "danger";
+  holdFire: boolean;
+  rulesLabel: string | null;
   throttleLabel: string;
 }
 
 /**
  * Evaluates compact own-hull vitals (integrity %, weakest damaged armor facing, thermal load,
- * electronic warfare / receiver jamming state, and throttle gear) for the Web first-person
- * Gunner Visor corner strip so pilots stay heads-up during target tracking.
+ * electronic warfare / receiver jamming state, fire posture / standing mind rules, and throttle gear)
+ * for the Web first-person Gunner Visor corner strip so pilots stay heads-up during target tracking.
  */
 export function evaluateGroundVisorOwnVitals(
   frame: CockpitFrame | null,
@@ -2432,6 +2434,9 @@ export function evaluateGroundVisorOwnVitals(
     ewLabel = "ECM On";
     ewTone = "ok";
   }
+  const holdFire = frame.weapons_free === false;
+  const ruleCount = Array.isArray(frame.rules) ? frame.rules.length : 0;
+  const rulesLabel = ruleCount > 0 ? `${ruleCount} ${ruleCount === 1 ? "Rule" : "Rules"}` : null;
   const throttle = evaluateGroundThrottleGauge(
     frame.speed_kph,
     frame.max_speed_kph ?? 60,
@@ -2446,6 +2451,8 @@ export function evaluateGroundVisorOwnVitals(
     heatTone,
     ewLabel,
     ewTone,
+    holdFire,
+    rulesLabel,
     throttleLabel: throttle.label,
   };
 }

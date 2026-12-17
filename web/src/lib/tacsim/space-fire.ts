@@ -3257,13 +3257,15 @@ export function formatAltitudeDeltaBadge(deltaZKm: number | null | undefined): s
 export interface SpaceBurnEndurance {
   gLoad: number;
   burnSec: number | null;
+  stopSec?: number;
   low: boolean;
   label: string;
 }
 
 /**
- * Computes live own-ship thrust G-load and remaining reaction-mass burn endurance (`dV / accel`)
- * from authoritative `space.holotank` own acceleration (`ax/ay/az`) and `space.cockpit` `delta_v_mps`.
+ * Computes live own-ship thrust G-load, remaining reaction-mass burn endurance (`dV / accel`),
+ * and retro-stop time estimate (`speed / accel` when moving >= 20 m/s) from authoritative
+ * `space.holotank` own acceleration (`ax/ay/az`), velocity (`vx/vy/vz`), and `space.cockpit` `delta_v_mps`.
  */
 export function evaluateSpaceBurnEndurance(
   holotankData: unknown,
@@ -3275,6 +3277,9 @@ export function evaluateSpaceBurnEndurance(
   let ax = 0;
   let ay = 0;
   let az = 0;
+  let vx = 0;
+  let vy = 0;
+  let vz = 0;
   let found = false;
   for (const raw of contactsArr) {
     const rec = asObj(raw);
@@ -3282,6 +3287,9 @@ export function evaluateSpaceBurnEndurance(
       ax = typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;
       ay = typeof rec["ay_mps2"] === "number" && Number.isFinite(rec["ay_mps2"]) ? rec["ay_mps2"] : 0;
       az = typeof rec["az_mps2"] === "number" && Number.isFinite(rec["az_mps2"]) ? rec["az_mps2"] : 0;
+      vx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
+      vy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
+      vz = typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0;
       found = true;
       break;
     }
@@ -3290,20 +3298,25 @@ export function evaluateSpaceBurnEndurance(
   const accel = Math.hypot(ax, ay, az);
   if (accel < 0.5) return null;
   const gLoad = Number((accel / 9.80665).toFixed(1));
+  const speedMps = Math.hypot(vx, vy, vz) * 1000;
+  const stopSec = speedMps >= 20 ? Math.max(1, Math.round(speedMps / accel)) : null;
+  const stopPart = stopSec !== null ? ` · Stop ~${stopSec}s` : "";
   if (typeof deltaVMps === "number" && Number.isFinite(deltaVMps) && deltaVMps > 0) {
     const burnSec = Math.max(1, Math.round(deltaVMps / accel));
-    const low = burnSec <= 15;
+    const low = burnSec <= 15 || (stopSec !== null && speedMps > deltaVMps);
     return {
       gLoad,
       burnSec,
+      ...(stopSec !== null ? { stopSec } : {}),
       low,
-      label: `Burn ${gLoad.toFixed(1)}G · ${burnSec}s dV`,
+      label: `Burn ${gLoad.toFixed(1)}G · ${burnSec}s dV${stopPart}`,
     };
   }
   return {
     gLoad,
     burnSec: null,
+    ...(stopSec !== null ? { stopSec } : {}),
     low: false,
-    label: `Burn ${gLoad.toFixed(1)}G`,
+    label: `Burn ${gLoad.toFixed(1)}G${stopPart}`,
   };
 }
