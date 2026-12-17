@@ -2714,6 +2714,15 @@ export interface OrbitalRadarBlipPlot {
   command: string | null;
 }
 
+export interface OrbitalBallisticLeadPip {
+  x: number;
+  y: number;
+  bearingDeg: number;
+  pitchDeg: number;
+  flightSec: number;
+  command: string;
+}
+
 export interface OrbitalRadarPlot {
   rangeKm: number;
   pdcRangeKm: number;
@@ -2726,21 +2735,39 @@ export interface OrbitalRadarPlot {
   ownAccelTip: { x: number; y: number } | null;
   ownBurnG: number | null;
   lockedBlip: { x: number; y: number } | null;
+  leadPip: OrbitalBallisticLeadPip | null;
   spinalConePoints: string;
   spinalOnBore: boolean;
   blips: OrbitalRadarBlipPlot[];
 }
 
+/** Returns the shortest positive ballistic slug/salvo flight time (ms) among mounts (preferring ready mounts). */
+export function pickBestBallisticFlightMs(
+  mounts: readonly SpaceMountRow[] | null | undefined,
+): number | null {
+  if (!mounts || mounts.length === 0) return null;
+  let bestReady: number | null = null;
+  let bestAny: number | null = null;
+  for (const m of mounts) {
+    if (typeof m.flightMs !== "number" || !Number.isFinite(m.flightMs) || m.flightMs <= 0) continue;
+    if (bestAny === null || m.flightMs < bestAny) bestAny = m.flightMs;
+    const ready = m.state === "ready" && (m.roundsMax === null || m.roundsMax <= 0 || (m.rounds ?? 0) > 0);
+    if (ready && (bestReady === null || m.flightMs < bestReady)) bestReady = m.flightMs;
+  }
+  return bestReady ?? bestAny;
+}
+
 /**
  * Projects live `space.holotank` contacts, asteroids, PDC envelope, relative velocity vectors,
- * and inbound/outbound torpedoes into a 180x180 SVG orbital tactical radar plot centered on
- * the player's hull with optional zoom magnification (`0.5x`–`4x`).
+ * ballistic railgun lead pip, and inbound/outbound torpedoes into a 180x180 SVG orbital tactical
+ * radar plot centered on the player's hull with optional zoom magnification (`0.5x`–`4x`).
  */
 export function computeOrbitalRadarPlot(
   holotankData: unknown,
   lockId?: string | null,
   shipYawDeg?: number | null,
   zoom = 1,
+  leadFlightMs?: number | null,
 ): OrbitalRadarPlot | null {
   const root = asObj(holotankData);
   if (!root || root["refused"] === true || root["closed"] === true) return null;
@@ -2770,6 +2797,7 @@ export function computeOrbitalRadarPlot(
   let obsZ = 0;
   let obsVx = 0;
   let obsVy = 0;
+  let obsVz = 0;
   let obsAx = 0;
   let obsAy = 0;
   let obsAz = 0;
@@ -2781,6 +2809,7 @@ export function computeOrbitalRadarPlot(
       obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
       obsVx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
       obsVy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
+      obsVz = typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0;
       obsAx = typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;
       obsAy = typeof rec["ay_mps2"] === "number" && Number.isFinite(rec["ay_mps2"]) ? rec["ay_mps2"] : 0;
       obsAz = typeof rec["az_mps2"] === "number" && Number.isFinite(rec["az_mps2"]) ? rec["az_mps2"] : 0;
@@ -2810,6 +2839,7 @@ export function computeOrbitalRadarPlot(
 
   const blips: OrbitalRadarBlipPlot[] = [];
   let lockedBlip: { x: number; y: number } | null = null;
+  let leadPip: OrbitalBallisticLeadPip | null = null;
   let pdcAlert = false;
   let incomingTorpedoCount = 0;
   let minIncomingTorpedoTtiS: number | null = null;
@@ -2875,11 +2905,40 @@ export function computeOrbitalRadarPlot(
     if (!isTorp && !isRock) {
       const rvx = (typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0) - obsVx;
       const rvy = (typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0) - obsVy;
+      const rvz = (typeof rec["vz_kms"] === "number" && Number.isFinite(rec["vz_kms"]) ? rec["vz_kms"] : 0) - obsVz;
       const vMag = Math.hypot(rvx, rvy);
       if (vMag > 0.005) {
         const lenPx = Math.min(16, Math.max(6, Math.log10(1 + vMag * 20) * 11));
         vxPx = Number((x + (rvy / vMag) * lenPx).toFixed(1));
         vyPx = Number((y - (rvx / vMag) * lenPx).toFixed(1));
+      }
+      if (
+        locked &&
+        typeof leadFlightMs === "number" &&
+        Number.isFinite(leadFlightMs) &&
+        leadFlightMs > 0
+      ) {
+        const tSec = Math.max(0.1, Math.min(60, leadFlightMs / 1000));
+        const shiftX = rvx * tSec;
+        const shiftY = rvy * tSec;
+        const shiftZ = rvz * tSec;
+        if (Math.hypot(shiftX, shiftY, shiftZ) >= 0.3) {
+          const leadXKm = dx + shiftX;
+          const leadYKm = dy + shiftY;
+          const leadZKm = dz + shiftZ;
+          const [lx, ly] = project(leadXKm, leadYKm);
+          const aim = computeBearingPitchDeg(leadXKm, leadYKm, leadZKm);
+          if (aim) {
+            leadPip = {
+              x: lx,
+              y: ly,
+              bearingDeg: aim.bearingDeg,
+              pitchDeg: aim.pitchDeg,
+              flightSec: Number(tSec.toFixed(1)),
+              command: buildAttitudeSlewCommand(aim.bearingDeg, aim.pitchDeg),
+            };
+          }
+        }
       }
     }
     seenIds.add(id.toLowerCase());
@@ -3049,6 +3108,7 @@ export function computeOrbitalRadarPlot(
     ownAccelTip,
     ownBurnG,
     lockedBlip,
+    leadPip,
     spinalConePoints,
     spinalOnBore,
     blips,

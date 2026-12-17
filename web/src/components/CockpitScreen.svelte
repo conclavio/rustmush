@@ -1572,6 +1572,16 @@
           onclick={() => app.helm(`LOCK ${closestThreat.designator}`)}
           >{closestThreat.label}</button
         >
+        {#if !frame.wreck && Math.abs(closestThreat.relativeDeg) >= 60}
+          <button
+            type="button"
+            class="inline-btn face-threat-btn"
+            title={`HEADING ${closestThreat.bearingDeg} QUIET`}
+            aria-label="turn front armor toward closest threat"
+            onclick={() => app.helm(`HEADING ${closestThreat.bearingDeg} QUIET`)}
+            >Face {closestThreat.designator}</button
+          >
+        {/if}
       {/if}
       {#if exposedRearOpp}
         <button

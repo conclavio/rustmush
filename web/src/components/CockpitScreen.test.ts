@@ -1544,5 +1544,20 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("locked target clock bearing").textContent).toMatch(/^\d+ o'clock$/);
     expect(screen.getByLabelText("visor target clock bearing").textContent).toMatch(/^\d+ o'clock$/);
   });
+
+  it("Wave CU: Flanked closest threat exposes 1-click Face button emitting HEADING QUIET", async () => {
+    const { app, cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    contacts[0]!["bearing_deg"] = 225;
+    contacts[0]!["relative_deg"] = 135;
+    contacts[0]!["range_m"] = 90;
+    cockpit.applyFrame(raw);
+    await tick();
+    const faceBtn = screen.getByRole("button", { name: "turn front armor toward closest threat" });
+    expect(faceBtn.textContent).toContain(`Face ${String(contacts[0]!["designator"])}`);
+    await fireEvent.click(faceBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("HEADING 225 QUIET");
+  });
 });
 

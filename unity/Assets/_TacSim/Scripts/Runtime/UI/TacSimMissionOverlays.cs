@@ -660,6 +660,9 @@ namespace TacSim.UI
         private readonly List<ArenaContactState> _sortedContactsScratch = new List<ArenaContactState>(24);
         private Button _lockBestHostileBtn;
         private Text _lockBestHostileBtnLabel;
+        private Button _faceThreatBtn;
+        private Text _faceThreatBtnLabel;
+        private int _boundFaceThreatBearing = -1;
         private Button _arenaContactFilterBtn;
         private Text _arenaContactFilterLabel;
         private int _arenaContactFilterMode; // 0 = All, 1 = Hostiles, 2 = Allies
@@ -759,6 +762,15 @@ namespace TacSim.UI
             if (!threat.Found || !MushProtocol.TryValidateSafeCommandToken(threat.Designator, out string safeDesig))
                 return false;
             OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
+            return true;
+        }
+        public string FaceThreatButtonLabelSnapshot => _faceThreatBtnLabel != null ? _faceThreatBtnLabel.text : string.Empty;
+        public bool ClickFaceClosestThreatForTests()
+        {
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
+            var threat = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(_arena.State.Contacts, _arena.State.HeadingDeg);
+            if (!threat.Found) return false;
+            OnArenaCockpitVerbRequested?.Invoke($"HEADING {threat.BearingDeg} QUIET");
             return true;
         }
         public bool ClickLockExposedRearTargetForTests()
@@ -4317,10 +4329,20 @@ namespace TacSim.UI
             if (_arenaContactFilterLabel != null) _arenaContactFilterLabel.fontSize = 10;
 
             _lockBestHostileBtn = CreateBtn(tacCard.transform, "NO HOSTILES", new Color(0.58f, 0.22f, 0.16f), () => HandleLockBestHostileClick());
-            SetRect(_lockBestHostileBtn.GetComponent<RectTransform>(), new Vector2(0.51f, 1f), new Vector2(1f, 1f), new Vector2(2f, -28f), new Vector2(-8f, -4f));
+            SetRect(_lockBestHostileBtn.GetComponent<RectTransform>(), new Vector2(0.51f, 1f), new Vector2(0.77f, 1f), new Vector2(2f, -28f), new Vector2(-2f, -4f));
             _lockBestHostileBtnLabel = _lockBestHostileBtn.GetComponentInChildren<Text>();
-            if (_lockBestHostileBtnLabel != null) _lockBestHostileBtnLabel.fontSize = 10;
+            if (_lockBestHostileBtnLabel != null) _lockBestHostileBtnLabel.fontSize = 9;
             _lockBestHostileBtn.interactable = false;
+
+            _faceThreatBtn = CreateBtn(tacCard.transform, "FACE FOE", new Color(0.42f, 0.30f, 0.12f), () =>
+            {
+                if (_boundFaceThreatBearing >= 0 && _arena != null && _arena.State != null && !_arena.State.IsWreck)
+                    OnArenaCockpitVerbRequested?.Invoke($"HEADING {_boundFaceThreatBearing} QUIET");
+            });
+            SetRect(_faceThreatBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(1f, 1f), new Vector2(2f, -28f), new Vector2(-8f, -4f));
+            _faceThreatBtnLabel = _faceThreatBtn.GetComponentInChildren<Text>();
+            if (_faceThreatBtnLabel != null) _faceThreatBtnLabel.fontSize = 9;
+            _faceThreatBtn.interactable = false;
 
             var spotsBar = CreatePanel(tacCard.transform, "KeySpotsDriveBar", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -62f), new Vector2(-8f, -32f), Color.clear);
             var spHlg = spotsBar.AddComponent<HorizontalLayoutGroup>();
@@ -6096,6 +6118,13 @@ namespace TacSim.UI
                     ? (bestHostile.HitOddsPct > 0 ? $"BEST: {bestHostile.Designator} ({bestHostile.HitOddsPct}%)" : $"BEST: {bestHostile.Designator}")
                     : "NO HOSTILES";
             }
+
+            var closestFoe = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(s.Contacts, s.HeadingDeg);
+            _boundFaceThreatBearing = closestFoe.Found ? closestFoe.BearingDeg : -1;
+            if (_faceThreatBtn != null)
+                _faceThreatBtn.interactable = closestFoe.Found && !s.IsWreck;
+            if (_faceThreatBtnLabel != null)
+                _faceThreatBtnLabel.text = closestFoe.Found ? $"FACE {closestFoe.Designator}" : "FACE FOE";
 
             int shown = 0;
             for (int idx = 0; idx < _sortedContactsScratch.Count && shown < _contactRowPool.Count; idx++)

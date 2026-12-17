@@ -173,6 +173,25 @@ namespace TacSim.Space
         public string LockedContactId { get; private set; } = string.Empty;
         public string LockTetherState { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
+        public int BestBallisticFlightMs
+        {
+            get
+            {
+                int bestReady = int.MaxValue;
+                int bestAny = int.MaxValue;
+                for (int i = 0; i < _fireMounts.Count; i++)
+                {
+                    var m = _fireMounts[i];
+                    if (m == null || m.FlightMsAtLock <= 0) continue;
+                    if (m.FlightMsAtLock < bestAny) bestAny = m.FlightMsAtLock;
+                    bool ready = string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase) &&
+                                 (m.RoundsMax <= 0 || m.Rounds > 0);
+                    if (ready && m.FlightMsAtLock < bestReady) bestReady = m.FlightMsAtLock;
+                }
+                if (bestReady < int.MaxValue) return bestReady;
+                return bestAny < int.MaxValue ? bestAny : 0;
+            }
+        }
         public SpaceLockTelemetry ActiveLock { get; private set; }
         public IReadOnlyList<OrbitalRadarBlip> RadarBlips => _radarBlips;
         public double RadarRangeKm { get; private set; } = 1000.0;
