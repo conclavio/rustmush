@@ -2187,11 +2187,19 @@
             <button
               type="button"
               class="inline-btn volley-btn"
+              class:ready-volley={!frame.wreck && (weaponsReadiness?.ready ?? 0) > 0}
               class:overheat-risk={thermalTelemetry?.volleyWouldOverheat}
+              data-ready-count={weaponsReadiness?.ready ?? 0}
               data-overheat-risk={thermalTelemetry?.volleyWouldOverheat ? "true" : undefined}
+              disabled={frame.wreck ||
+                (weaponsReadiness !== null &&
+                  weaponsReadiness.total > 0 &&
+                  weaponsReadiness.ready === 0)}
               title={thermalTelemetry?.volleyWouldOverheat
                 ? `Overheat risk (+${thermalTelemetry.readyVolleyHeat} heat): FIRE ALL`
-                : "FIRE ALL"}
+                : weaponsReadiness && weaponsReadiness.total > 0
+                  ? `FIRE ALL (${weaponsReadiness.ready}/${weaponsReadiness.total} ready)`
+                  : "FIRE ALL"}
               onclick={() => app.helm("FIRE ALL")}>Volley</button
             >
             {#if weaponsReadiness}

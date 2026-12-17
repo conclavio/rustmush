@@ -478,6 +478,9 @@ namespace TacSim.UI
         public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaStancePresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSquadOrderSnapshot { get; private set; } = string.Empty;
+        public string ArenaVolleyButtonLabelSnapshot => _hullVolleyLabel != null ? _hullVolleyLabel.text : string.Empty;
+        public bool IsArenaVolleyInteractable => _hullVolleyBtn != null && _hullVolleyBtn.interactable;
+        public bool IsArenaVolleyOverheatRisk { get; private set; }
         public bool ClickSpaceInvertRollForTests()
         {
             if (_space == null) return false;
@@ -972,6 +975,9 @@ namespace TacSim.UI
         private Color32[] _arenaArmorDollPixels;
         private string _lastArmorDollSignature = string.Empty;
         private Text _fireBtnLabel;
+        private Button _hullVolleyBtn;
+        private Image _hullVolleyBg;
+        private Text _hullVolleyLabel;
         private Button _emconBtn;
         private Text _emconBtnLabel;
         private Image _opticsBtnBg;
@@ -2885,6 +2891,16 @@ namespace TacSim.UI
                         {
                             int thermalMargin = Mathf.Max(0, 100 - Mathf.RoundToInt(_space.HeatPermille / 10f));
                             vitalsBase = $"{vitalsBase}  ·  <color=#FFAA44><b>THERMAL {thermalMargin}% LEFT</b></color>";
+                        }
+                        if (_space.IncomingTorpedoCount > 0)
+                        {
+                            string inTti = _space.MinTorpedoTtiSeconds >= 0 ? $" ({_space.MinTorpedoTtiSeconds}s)" : string.Empty;
+                            vitalsBase = $"{vitalsBase}  ·  <color=#FF5544><b>IN {_space.IncomingTorpedoCount} TORP{inTti}</b></color>";
+                        }
+                        if (_space.OutboundTorpedoCount > 0)
+                        {
+                            string outTti = _space.MinOutboundTorpedoTtiSeconds >= 0 ? $" ({_space.MinOutboundTorpedoTtiSeconds}s)" : string.Empty;
+                            vitalsBase = $"{vitalsBase}  ·  <color=#38BDF8><b>OUT {_space.OutboundTorpedoCount}{outTti}</b></color>";
                         }
                         string bodyRef = TacSimSpaceCombatTactics.FormatNearestCanopyBodyBadge(_space.CanopyBodies);
                         string vitalsWithBody = !string.IsNullOrEmpty(bodyRef)
@@ -5150,8 +5166,10 @@ namespace TacSim.UI
             SetRect(fireBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.16f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
             _fireBtnLabel = fireBtn.GetComponentInChildren<Text>();
 
-            var volleyBtn = CreateBtn(hullCard.transform, "VOLLEY [G]", new Color(0.54f, 0.26f, 0.14f), () => OnArenaCockpitVerbRequested?.Invoke("fire all"));
-            SetRect(volleyBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(1f, 0.16f), new Vector2(4f, 8f), new Vector2(-10f, -2f));
+            _hullVolleyBtn = CreateBtn(hullCard.transform, "VOLLEY [G]", new Color(0.54f, 0.26f, 0.14f), () => OnArenaCockpitVerbRequested?.Invoke("fire all"));
+            _hullVolleyBg = _hullVolleyBtn.GetComponent<Image>();
+            _hullVolleyLabel = _hullVolleyBtn.GetComponentInChildren<Text>();
+            SetRect(_hullVolleyBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(1f, 0.16f), new Vector2(4f, 8f), new Vector2(-10f, -2f));
 
             // Anchored strictly between CommsDrawer (x=14..436) and OwnPlatformCard (x=-430..-16) so zero overlap on any aspect ratio.
             var squadBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaSquadOrderBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-446f, 108f), new Color(0.04f, 0.08f, 0.14f, 0.94f));
@@ -6616,6 +6634,40 @@ namespace TacSim.UI
                 _autoFireOddsBg.color = autoFireOn ? new Color(0.64f, 0.34f, 0.14f) : new Color(0.20f, 0.28f, 0.38f);
             if (_autoFireOddsLabel != null)
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
+
+            int wpnTotal = s.Weapons != null ? s.Weapons.Count : 0;
+            int wpnReady = 0;
+            int readyVolleyHeat = 0;
+            if (s.Weapons != null)
+            {
+                for (int wi = 0; wi < s.Weapons.Count; wi++)
+                {
+                    var ww = s.Weapons[wi];
+                    if (ww == null) continue;
+                    bool dry = ww.RoundsMax > 0 && ww.Rounds <= 0;
+                    if (ww.Ready && !dry)
+                    {
+                        wpnReady++;
+                        readyVolleyHeat += Mathf.Max(0, ww.HeatPerShot);
+                    }
+                }
+            }
+            bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
+            IsArenaVolleyOverheatRisk = volleyHot;
+            if (_hullVolleyBtn != null)
+                _hullVolleyBtn.interactable = !s.IsWreck && (wpnTotal == 0 || wpnReady > 0);
+            if (_hullVolleyLabel != null)
+            {
+                _hullVolleyLabel.text = wpnTotal > 0
+                    ? (volleyHot ? $"VOLLEY {wpnReady}/{wpnTotal} HOT [G]" : $"VOLLEY {wpnReady}/{wpnTotal} [G]")
+                    : "VOLLEY [G]";
+            }
+            if (_hullVolleyBg != null)
+            {
+                _hullVolleyBg.color = volleyHot
+                    ? new Color(0.76f, 0.18f, 0.16f)
+                    : (wpnReady > 0 ? new Color(0.58f, 0.30f, 0.14f) : new Color(0.24f, 0.20f, 0.20f));
+            }
 
             bool hasLock = !string.IsNullOrEmpty(s.LockedDesignator);
             float? lockRangeForSlot = null;

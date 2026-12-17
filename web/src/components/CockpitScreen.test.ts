@@ -2443,5 +2443,28 @@ describe("interactive cockpit controls", () => {
     expect(negBtn.classList.contains("active")).toBe(false);
     expect(negBtn.disabled).toBe(false);
   });
+
+  it("Wave EX: Volley button tracks data-ready-count and disables when zero weapons are ready", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const wpns = raw["weapons"] as Array<Record<string, unknown>>;
+    raw["wreck"] = false;
+    raw["weapons"] = wpns.map((w, idx) => ({
+      ...w,
+      ready: idx === 0,
+      ready_in_ms: idx === 0 ? 0 : 3000,
+    }));
+    cockpit.applyFrame(raw);
+    await tick();
+    const volleyBtn = screen.getByRole("button", { name: "Volley" }) as HTMLButtonElement;
+    expect(volleyBtn.getAttribute("data-ready-count")).toBe("1");
+    expect(volleyBtn.disabled).toBe(false);
+
+    raw["weapons"] = wpns.map((w) => ({ ...w, ready: false, ready_in_ms: 4000 }));
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(volleyBtn.getAttribute("data-ready-count")).toBe("0");
+    expect(volleyBtn.disabled).toBe(true);
+  });
 });
 
