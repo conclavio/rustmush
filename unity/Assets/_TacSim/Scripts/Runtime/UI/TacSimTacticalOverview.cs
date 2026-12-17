@@ -387,7 +387,12 @@ namespace TacSim.UI
                         if (ActiveFilter == TacticalOverviewFilter.Primary && b.IsRock) continue;
                         if (ActiveFilter == TacticalOverviewFilter.Secondary && !b.IsRock) continue;
 
-                        string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.1}km" : $"{b.RangeKm * 1000.0:0}m";
+                        string distStr = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.0}km" : $"{b.RangeKm * 1000.0:0}m";
+                        if (!b.IsRock && b.HasBearingPitch)
+                        {
+                            string pitTag = b.PitchDeg != 0 ? $" {(b.PitchDeg > 0 ? "+" : "")}{b.PitchDeg}°" : string.Empty;
+                            distStr = $"{distStr} {b.BearingDeg:000}°{pitTag}";
+                        }
                         if (!b.IsRock && b.HasClosingSpeed && b.ClosingMps != 0)
                         {
                             distStr = b.ClosingMps > 0 ? $"{distStr} +{b.ClosingMps}m/s" : $"{distStr} {b.ClosingMps}m/s";
@@ -502,12 +507,13 @@ namespace TacSim.UI
                         string arcTag = !string.IsNullOrEmpty(arcWord) && !string.Equals(arcWord, "AHEAD", StringComparison.Ordinal)
                             ? $" [{arcWord}]"
                             : string.Empty;
+                        string staleTag = ct.AgeMs >= 10000 ? $" [STALE {ct.AgeMs / 1000}s]" : string.Empty;
                         float sortKey = _sortArenaByOdds
                             ? (ct.Friendly ? 10000f + ct.RangeM : (1000f - ct.HitOddsPct * 10f) + ct.RangeM * 0.001f)
                             : ct.RangeM;
                         _entries.Add(new OverviewRowEntry(
                             ct.Designator,
-                            $"{ct.Designator} {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}{arcTag}{aspectTag}{dmgTag}{moveDot}",
+                            $"{ct.Designator} {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}{arcTag}{aspectTag}{dmgTag}{moveDot}{staleTag}",
                             $"{ct.RangeM:0}m",
                             sortKey,
                             isLocked ? "LOCK" : oddsTag,

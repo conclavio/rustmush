@@ -2391,6 +2391,8 @@ export interface LockedWeaponOddsItem {
   percent: number;
   ready: boolean;
   tone: "high" | "mid" | "low";
+  outOfAmmo?: boolean;
+  cooldownLabel?: string;
 }
 
 /**
@@ -2413,11 +2415,18 @@ export function summarizeLockedWeaponOdds(
     const pct = oddsByWpn.get(w.id) ?? (w.percent !== null && Number.isFinite(w.percent) ? w.percent : null);
     if (pct === null || pct <= 0) continue;
     const tone: LockedWeaponOddsItem["tone"] = pct >= 65 ? "high" : pct >= 40 ? "mid" : "low";
+    const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
+    const ready = w.ready && !outOfAmmo;
+    const cooldownLabel = !outOfAmmo && !w.ready && w.ready_in_ms > 0
+      ? `${(w.ready_in_ms / 1000).toFixed(1)}s`
+      : undefined;
     out.push({
       id: w.id,
       percent: Math.round(pct),
-      ready: w.ready && (w.rounds_max <= 0 || w.rounds > 0),
+      ready,
       tone,
+      ...(outOfAmmo ? { outOfAmmo: true } : {}),
+      ...(cooldownLabel ? { cooldownLabel } : {}),
     });
   }
   return out;

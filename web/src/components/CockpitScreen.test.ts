@@ -1843,5 +1843,24 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(volleyBtn.getAttribute("data-overheat-risk")).toBeNull();
   });
+
+  it("Wave DY: Target Dossier weapon odds chips display cycle countdown and disable Dry weapons", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const wpns = raw["weapons"] as Array<Record<string, unknown>>;
+    expect(wpns.length).toBeGreaterThanOrEqual(2);
+    raw["weapons"] = [
+      { ...wpns[0]!, id: "cannon", ready: false, ready_in_ms: 2400, rounds: 5, rounds_max: 10, percent: 72 },
+      { ...wpns[1]!, id: "machine_gun", ready: true, ready_in_ms: 0, rounds: 0, rounds_max: 20, percent: 45 },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const oddsRow = screen.getByLabelText("locked target weapon odds");
+    expect(oddsRow.textContent).toContain("2.4s");
+    expect(oddsRow.textContent).toContain("Dry");
+    const dryBtn = screen.getByRole("button", { name: "machine_gun 21%" }) as HTMLButtonElement;
+    expect(dryBtn.disabled).toBe(true);
+    expect(dryBtn.getAttribute("data-dry")).toBe("true");
+  });
 });
 
