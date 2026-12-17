@@ -29551,6 +29551,22 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
                 StringAssert.Contains("WEAK REAR 18%", hud.TacticalBrackets.ArenaArmorSummarySnapshot);
+
+                // Wave CY: Space Orbital Radar concentric ring scale overlay & Ground Optics Objective range/clock readout
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("RINGS 35/70/100 KM", hud.Minimap.SpaceRadarRingsScaleSnapshot);
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.AreEqual(string.Empty, hud.Minimap.SpaceRadarRingsScaleSnapshot, "Space radar ring scale must hide outside SpaceHelmSeated");
+
+                arena.BuildArenaTerrain(null, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""cell"": [10, 10], ""heading_deg"": 0,
+                    ""objective"": { ""letter"": ""B"", ""cell"": [24, 10], ""radius_cells"": 3 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("OBJ B ", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+                StringAssert.Contains("O'CLOCK)", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {

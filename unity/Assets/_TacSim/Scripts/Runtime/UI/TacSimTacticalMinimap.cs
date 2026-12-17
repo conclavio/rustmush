@@ -40,6 +40,7 @@ namespace TacSim.UI
         public int InspectedStationFloor { get; private set; }
         public string HeaderText => _headerText != null ? _headerText.text : string.Empty;
         public Color HeaderColor => _headerText != null ? _headerText.color : Color.clear;
+        public string SpaceRadarRingsScaleSnapshot => _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf ? (_spaceRangeRingsText.text ?? string.Empty) : string.Empty;
         public int LastArenaMinimapContactBlipCount => _arenaContactHits.Count;
         public int LastReplayMinimapUnitCount => _replayUnitHits.Count;
         public bool LastArenaMinimapHasSensorRing { get; private set; }
@@ -105,6 +106,7 @@ namespace TacSim.UI
         private RectTransform _rootRect;
         private GameObject _bodyContainer;
         private Text _headerText;
+        private Text _spaceRangeRingsText;
         private Text _collapseBtnLabel;
         private RawImage _mapImage;
         private RectTransform _mapRect;
@@ -209,6 +211,12 @@ namespace TacSim.UI
             // North compass badge at top-center of map
             var northLbl = CreateText(mapGo.transform, "N", 10, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.95f, 0.85f, 0.45f));
             SetRect(northLbl.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-10f, -15f), new Vector2(10f, -1f));
+
+            // Space Orbital Radar concentric ring scale readout at bottom-left
+            _spaceRangeRingsText = CreateText(mapGo.transform, string.Empty, 8, FontStyle.Normal, TextAnchor.LowerLeft, new Color(0.58f, 0.76f, 0.90f));
+            _spaceRangeRingsText.raycastTarget = false;
+            SetRect(_spaceRangeRingsText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(4f, 2f), new Vector2(-4f, 14f));
+            _spaceRangeRingsText.gameObject.SetActive(false);
 
             // Micro control footer
             var footer = CreatePanel(_bodyContainer.transform, "MinimapFooter", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 3f), new Vector2(-6f, 25f), Color.clear);
@@ -359,6 +367,8 @@ namespace TacSim.UI
 
             if (stage != TacSimActiveStage.StationWalk && stage != TacSimActiveStage.ShipInteriorWalk)
                 HideStationRoomLabels();
+            if (stage != TacSimActiveStage.ShipHelmSeated && _spaceRangeRingsText != null && _spaceRangeRingsText.gameObject.activeSelf)
+                _spaceRangeRingsText.gameObject.SetActive(false);
 
             switch (stage)
             {
@@ -1148,6 +1158,15 @@ namespace TacSim.UI
             LastSpaceMinimapHasLeadPip = false;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
+            if (_spaceRangeRingsText != null)
+            {
+                int r1 = Math.Max(1, Mathf.RoundToInt((float)(rangeKm * (0.16 / 0.46))));
+                int r2 = Math.Max(1, Mathf.RoundToInt((float)(rangeKm * (0.32 / 0.46))));
+                int r3 = Math.Max(1, Mathf.RoundToInt((float)rangeKm));
+                _spaceRangeRingsText.text = $"RINGS {r1}/{r2}/{r3} KM";
+                if (!_spaceRangeRingsText.gameObject.activeSelf)
+                    _spaceRangeRingsText.gameObject.SetActive(true);
+            }
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             if (_headerText != null)
             {
