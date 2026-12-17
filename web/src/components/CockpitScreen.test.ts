@@ -2121,5 +2121,26 @@ describe("interactive cockpit controls", () => {
     expect(activeBtns[0]!.classList.contains("active")).toBe(true);
     expect(activeBtns[0]!.getAttribute("title")).toBe("SPEED 30 QUIET");
   });
+
+  it("Wave EK: Ground cardinal heading buttons highlight the aligned compass quadrant across 0/360 wrap", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["heading_deg"] = 355;
+    cockpit.applyFrame(raw);
+    await tick();
+    const northBtn = screen.getByRole("button", { name: "Heading North" });
+    const eastBtn = screen.getByRole("button", { name: "Heading East" });
+    expect(northBtn.classList.contains("active")).toBe(true);
+    expect(northBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(eastBtn.classList.contains("active")).toBe(false);
+
+    raw["heading_deg"] = 94;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(northBtn.classList.contains("active")).toBe(false);
+    expect(eastBtn.classList.contains("active")).toBe(true);
+    expect(eastBtn.getAttribute("aria-pressed")).toBe("true");
+  });
 });
 

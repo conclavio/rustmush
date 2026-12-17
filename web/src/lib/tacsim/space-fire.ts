@@ -3500,6 +3500,7 @@ export interface SpaceTorpedoInventorySummary {
   totalRoundsMax: number | null;
   isDry: boolean;
   isLow: boolean;
+  statusSuffix: string | null;
   badgeLabel: string | null;
 }
 
@@ -3510,6 +3511,9 @@ export function summarizeTorpedoInventory(
   let tubeCount = 0;
   let readyTubeCount = 0;
   let emptyTubeCount = 0;
+  let hotTubeCount = 0;
+  let farTubeCount = 0;
+  let minCycle = Number.POSITIVE_INFINITY;
   let hasRounds = false;
   let totalRounds = 0;
   let totalRoundsMax = 0;
@@ -3518,7 +3522,12 @@ export function summarizeTorpedoInventory(
     if (m.family !== "tubes") continue;
     tubeCount += 1;
     if (m.state === "ready") readyTubeCount += 1;
-    if (m.state === "empty") emptyTubeCount += 1;
+    else if (m.state === "empty") emptyTubeCount += 1;
+    else if (m.state === "too_hot") hotTubeCount += 1;
+    else if (m.state === "past_reach") farTubeCount += 1;
+    else if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycle) {
+      minCycle = m.readyInMs;
+    }
     if (m.rounds !== null && Number.isFinite(m.rounds)) {
       hasRounds = true;
       totalRounds += Math.max(0, Math.round(m.rounds));
@@ -3537,6 +3546,7 @@ export function summarizeTorpedoInventory(
       totalRoundsMax: null,
       isDry: false,
       isLow: false,
+      statusSuffix: null,
       badgeLabel: null,
     };
   }
@@ -3548,13 +3558,26 @@ export function summarizeTorpedoInventory(
     (roundsOut === null && emptyTubeCount === tubeCount);
   const isLow =
     !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
-  const badgeLabel = isDry
-    ? "Dry"
-    : roundsOut !== null
+  let statusSuffix: string | null = null;
+  if (!isDry && readyTubeCount === 0) {
+    if (Number.isFinite(minCycle)) statusSuffix = `${(minCycle / 1000).toFixed(1)}s`;
+    else if (hotTubeCount > 0) statusSuffix = "Hot";
+    else if (farTubeCount > 0) statusSuffix = "Far";
+    else statusSuffix = "Down";
+  }
+  const baseMag =
+    roundsOut !== null
       ? maxOut !== null
         ? `${roundsOut}/${maxOut}`
         : `${roundsOut}`
       : null;
+  const badgeLabel = isDry
+    ? "Dry"
+    : baseMag !== null
+      ? statusSuffix !== null
+        ? `${baseMag} · ${statusSuffix}`
+        : baseMag
+      : statusSuffix;
 
   return {
     hasTubes: true,
@@ -3564,6 +3587,7 @@ export function summarizeTorpedoInventory(
     totalRoundsMax: maxOut,
     isDry,
     isLow,
+    statusSuffix,
     badgeLabel,
   };
 }
@@ -3625,10 +3649,12 @@ export function summarizeLaserPosture(
 export interface SpaceSpinalInventorySummary {
   hasSpinal: boolean;
   mountCount: number;
+  readyMountCount: number;
   totalRounds: number | null;
   totalRoundsMax: number | null;
   isDry: boolean;
   isLow: boolean;
+  statusSuffix: string | null;
   badgeLabel: string | null;
 }
 
@@ -3637,7 +3663,11 @@ export function summarizeSpinalInventory(
   mounts: readonly SpaceMountRow[],
 ): SpaceSpinalInventorySummary {
   let mountCount = 0;
+  let readyMountCount = 0;
   let emptyCount = 0;
+  let hotCount = 0;
+  let farCount = 0;
+  let minCycle = Number.POSITIVE_INFINITY;
   let hasRounds = false;
   let totalRounds = 0;
   let totalRoundsMax = 0;
@@ -3645,7 +3675,13 @@ export function summarizeSpinalInventory(
   for (const m of mounts) {
     if (m.family !== "spinal") continue;
     mountCount += 1;
-    if (m.state === "empty") emptyCount += 1;
+    if (m.state === "ready") readyMountCount += 1;
+    else if (m.state === "empty") emptyCount += 1;
+    else if (m.state === "too_hot") hotCount += 1;
+    else if (m.state === "past_reach") farCount += 1;
+    else if (m.state === "cycling" && m.readyInMs > 0 && m.readyInMs < minCycle) {
+      minCycle = m.readyInMs;
+    }
     if (m.rounds !== null && Number.isFinite(m.rounds)) {
       hasRounds = true;
       totalRounds += Math.max(0, Math.round(m.rounds));
@@ -3659,10 +3695,12 @@ export function summarizeSpinalInventory(
     return {
       hasSpinal: false,
       mountCount: 0,
+      readyMountCount: 0,
       totalRounds: null,
       totalRoundsMax: null,
       isDry: false,
       isLow: false,
+      statusSuffix: null,
       badgeLabel: null,
     };
   }
@@ -3674,21 +3712,36 @@ export function summarizeSpinalInventory(
     (roundsOut === null && emptyCount === mountCount);
   const isLow =
     !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
-  const badgeLabel = isDry
-    ? "Dry"
-    : roundsOut !== null
+  let statusSuffix: string | null = null;
+  if (!isDry && readyMountCount === 0) {
+    if (Number.isFinite(minCycle)) statusSuffix = `${(minCycle / 1000).toFixed(1)}s`;
+    else if (hotCount > 0) statusSuffix = "Hot";
+    else if (farCount > 0) statusSuffix = "Far";
+    else statusSuffix = "Down";
+  }
+  const baseMag =
+    roundsOut !== null
       ? maxOut !== null
         ? `${roundsOut}/${maxOut}`
         : `${roundsOut}`
       : null;
+  const badgeLabel = isDry
+    ? "Dry"
+    : baseMag !== null
+      ? statusSuffix !== null
+        ? `${baseMag} · ${statusSuffix}`
+        : baseMag
+      : statusSuffix;
 
   return {
     hasSpinal: true,
     mountCount,
+    readyMountCount,
     totalRounds: roundsOut,
     totalRoundsMax: maxOut,
     isDry,
     isLow,
+    statusSuffix,
     badgeLabel,
   };
 }

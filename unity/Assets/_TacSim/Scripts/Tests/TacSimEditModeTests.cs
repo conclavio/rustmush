@@ -30519,6 +30519,37 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("MAX", hud.Overlays.ActiveArenaSpeedPresetSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EK: Space Railgun/Torpedo cycling/hot/far status suffixes & Ground Mobility Bar cardinal heading highlights
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ek"",
+                        ""lock"": { ""id"": ""raider_ek"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""rail_spine"", ""family"": ""spinal"", ""state"": ""cycling"", ""ready_in_ms"": 2200, ""rounds"": 4, ""rounds_max"": 8 },
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""cycling"", ""ready_in_ms"": 3500, ""rounds"": 6, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[4] RAILGUN (4/8 · 2.2s)", hud.Overlays.SpaceRailgunSlotLabelSnapshot);
+                Assert.AreEqual("[5] TORPEDO (6/12 · 3.5s)", hud.Overlays.SpaceTorpedoSlotLabelSnapshot);
+                Assert.AreEqual("SALVO x2 (6/12 · 3.5s)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 356
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("N", hud.Overlays.ActiveArenaHeadingPresetSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 95
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("E", hud.Overlays.ActiveArenaHeadingPresetSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

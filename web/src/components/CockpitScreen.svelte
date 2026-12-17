@@ -1856,38 +1856,26 @@
                 >
               {/each}
               <span class="preset-sep" aria-hidden="true">|</span>
-              <button
-                type="button"
-                class="inline-btn"
-                aria-label="Heading North"
-                title="HEADING 0 QUIET"
-                disabled={frame.wreck}
-                onclick={() => steerHeading(0)}>N</button
-              >
-              <button
-                type="button"
-                class="inline-btn"
-                aria-label="Heading East"
-                title="HEADING 90 QUIET"
-                disabled={frame.wreck}
-                onclick={() => steerHeading(90)}>E</button
-              >
-              <button
-                type="button"
-                class="inline-btn"
-                aria-label="Heading South"
-                title="HEADING 180 QUIET"
-                disabled={frame.wreck}
-                onclick={() => steerHeading(180)}>S</button
-              >
-              <button
-                type="button"
-                class="inline-btn"
-                aria-label="Heading West"
-                title="HEADING 270 QUIET"
-                disabled={frame.wreck}
-                onclick={() => steerHeading(270)}>W</button
-              >
+              {#each [
+                { label: "N", aria: "Heading North", deg: 0 },
+                { label: "E", aria: "Heading East", deg: 90 },
+                { label: "S", aria: "Heading South", deg: 180 },
+                { label: "W", aria: "Heading West", deg: 270 },
+              ] as card (card.deg)}
+                {@const isHdgActive =
+                  !frame.wreck &&
+                  Math.abs(((((frame.heading_deg - card.deg) % 360) + 540) % 360) - 180) <= 15}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  class:active={isHdgActive}
+                  aria-pressed={isHdgActive}
+                  aria-label={card.aria}
+                  title={`HEADING ${card.deg} QUIET`}
+                  disabled={frame.wreck}
+                  onclick={() => steerHeading(card.deg)}>{card.label}</button
+                >
+              {/each}
               <span class="preset-sep" aria-hidden="true">|</span>
               <button
                 type="button"

@@ -1402,15 +1402,19 @@ namespace TacSim.Space
             public int TotalRoundsMax;
             public bool IsDry;
             public bool IsLow;
+            public string StatusSuffix;
         }
 
         public static SpaceTorpedoInventorySummary SummarizeTorpedoInventory(IReadOnlyList<SpaceMountTelemetry> mounts)
         {
-            var res = new SpaceTorpedoInventorySummary();
+            var res = new SpaceTorpedoInventorySummary { StatusSuffix = string.Empty };
             if (mounts == null || mounts.Count == 0)
                 return res;
 
             int emptyTubes = 0;
+            int hotTubes = 0;
+            int farTubes = 0;
+            int minCycle = int.MaxValue;
             for (int i = 0; i < mounts.Count; i++)
             {
                 var m = mounts[i];
@@ -1418,10 +1422,17 @@ namespace TacSim.Space
                     continue;
                 res.HasTubes = true;
                 res.TubeCount++;
-                if (string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase))
+                string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                if (st == "ready")
                     res.ReadyTubeCount++;
-                if (string.Equals(m.State, "empty", StringComparison.OrdinalIgnoreCase))
+                else if (st == "empty")
                     emptyTubes++;
+                else if (st == "too_hot")
+                    hotTubes++;
+                else if (st == "past_reach")
+                    farTubes++;
+                else if (st == "cycling" && m.ReadyInMs > 0 && m.ReadyInMs < minCycle)
+                    minCycle = m.ReadyInMs;
                 if (m.Rounds >= 0)
                 {
                     res.HasMagazineCount = true;
@@ -1440,6 +1451,13 @@ namespace TacSim.Space
                 && res.HasMagazineCount
                 && res.TotalRoundsMax > 0
                 && res.TotalRounds * 4 <= res.TotalRoundsMax;
+            if (!res.IsDry && res.ReadyTubeCount == 0)
+            {
+                if (minCycle < int.MaxValue) res.StatusSuffix = $"{minCycle / 1000f:0.0}s";
+                else if (hotTubes > 0) res.StatusSuffix = "HOT";
+                else if (farTubes > 0) res.StatusSuffix = "FAR";
+                else res.StatusSuffix = "DOWN";
+            }
             return res;
         }
 
@@ -1450,10 +1468,14 @@ namespace TacSim.Space
                 return $"SALVO x{cnt}";
             if (inv.IsDry)
                 return $"SALVO x{cnt} (DRY)";
+            string suffix = !string.IsNullOrEmpty(inv.StatusSuffix) ? $" · {inv.StatusSuffix}" : string.Empty;
             if (inv.HasMagazineCount)
-                return inv.TotalRoundsMax > 0
-                    ? $"SALVO x{cnt} ({inv.TotalRounds}/{inv.TotalRoundsMax})"
-                    : $"SALVO x{cnt} ({inv.TotalRounds})";
+            {
+                string mag = inv.TotalRoundsMax > 0 ? $"{inv.TotalRounds}/{inv.TotalRoundsMax}" : $"{inv.TotalRounds}";
+                return $"SALVO x{cnt} ({mag}{suffix})";
+            }
+            if (!string.IsNullOrEmpty(inv.StatusSuffix))
+                return $"SALVO x{cnt} ({inv.StatusSuffix})";
             return $"SALVO x{cnt}";
         }
 
@@ -1500,21 +1522,26 @@ namespace TacSim.Space
         {
             public bool HasSpinal;
             public int MountCount;
+            public int ReadyMountCount;
             public bool HasMagazineCount;
             public int TotalRounds;
             public int TotalRoundsMax;
             public bool IsDry;
             public bool IsLow;
+            public string StatusSuffix;
             public string BadgeLabel;
         }
 
         public static SpaceSpinalInventorySummary SummarizeSpinalInventory(IReadOnlyList<SpaceMountTelemetry> mounts)
         {
-            var res = new SpaceSpinalInventorySummary { BadgeLabel = string.Empty };
+            var res = new SpaceSpinalInventorySummary { StatusSuffix = string.Empty, BadgeLabel = string.Empty };
             if (mounts == null || mounts.Count == 0)
                 return res;
 
             int emptyCount = 0;
+            int hotCount = 0;
+            int farCount = 0;
+            int minCycle = int.MaxValue;
             for (int i = 0; i < mounts.Count; i++)
             {
                 var m = mounts[i];
@@ -1522,8 +1549,17 @@ namespace TacSim.Space
                     continue;
                 res.HasSpinal = true;
                 res.MountCount++;
-                if (string.Equals(m.State, "empty", StringComparison.OrdinalIgnoreCase))
+                string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                if (st == "ready")
+                    res.ReadyMountCount++;
+                else if (st == "empty")
                     emptyCount++;
+                else if (st == "too_hot")
+                    hotCount++;
+                else if (st == "past_reach")
+                    farCount++;
+                else if (st == "cycling" && m.ReadyInMs > 0 && m.ReadyInMs < minCycle)
+                    minCycle = m.ReadyInMs;
                 if (m.Rounds >= 0)
                 {
                     res.HasMagazineCount = true;
@@ -1542,11 +1578,26 @@ namespace TacSim.Space
                 && res.HasMagazineCount
                 && res.TotalRoundsMax > 0
                 && res.TotalRounds * 4 <= res.TotalRoundsMax;
-            res.BadgeLabel = res.IsDry
-                ? "DRY"
-                : (res.HasMagazineCount
-                    ? (res.TotalRoundsMax > 0 ? $"{res.TotalRounds}/{res.TotalRoundsMax}" : $"{res.TotalRounds}")
-                    : string.Empty);
+            if (!res.IsDry && res.ReadyMountCount == 0)
+            {
+                if (minCycle < int.MaxValue) res.StatusSuffix = $"{minCycle / 1000f:0.0}s";
+                else if (hotCount > 0) res.StatusSuffix = "HOT";
+                else if (farCount > 0) res.StatusSuffix = "FAR";
+                else res.StatusSuffix = "DOWN";
+            }
+            if (res.IsDry)
+            {
+                res.BadgeLabel = "DRY";
+            }
+            else if (res.HasMagazineCount)
+            {
+                string mag = res.TotalRoundsMax > 0 ? $"{res.TotalRounds}/{res.TotalRoundsMax}" : $"{res.TotalRounds}";
+                res.BadgeLabel = !string.IsNullOrEmpty(res.StatusSuffix) ? $"{mag} · {res.StatusSuffix}" : mag;
+            }
+            else
+            {
+                res.BadgeLabel = res.StatusSuffix;
+            }
             return res;
         }
 
