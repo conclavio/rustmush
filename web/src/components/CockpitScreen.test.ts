@@ -2104,5 +2104,22 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(prevBtn);
     expect(app.helm).toHaveBeenCalledWith("LOCK B3");
   });
+
+  it("Wave EJ: Ground speed preset buttons highlight the currently active speed notch", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["max_speed_kph"] = 60;
+    raw["reverse_kph"] = 20;
+    raw["speed_kph"] = 30;
+    raw["immobile"] = false;
+    raw["wreck"] = false;
+    cockpit.applyFrame(raw);
+    await tick();
+    const presetsGroup = screen.getByLabelText("mobility and heading presets");
+    const activeBtns = Array.from(presetsGroup.querySelectorAll('button[aria-pressed="true"]'));
+    expect(activeBtns.length).toBe(1);
+    expect(activeBtns[0]!.classList.contains("active")).toBe(true);
+    expect(activeBtns[0]!.getAttribute("title")).toBe("SPEED 30 QUIET");
+  });
 });
 

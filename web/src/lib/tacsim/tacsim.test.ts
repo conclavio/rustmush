@@ -10075,6 +10075,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByLabelText("beam laser readiness").textContent).toBe("Def Only");
     expect(screen.getByLabelText("beam laser readiness").getAttribute("data-tone")).toBe("warn");
+
+    // Wave EJ: Space thrust preset buttons highlight active live throttle notch
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      thrust_permille: 750,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const btn75 = screen.getByRole("button", { name: "75%" });
+    const btn0 = screen.getByRole("button", { name: "0%" });
+    expect(btn75.classList.contains("active")).toBe(true);
+    expect(btn75.getAttribute("aria-pressed")).toBe("true");
+    expect(btn0.classList.contains("active")).toBe(false);
     deck.unmount();
   });
 

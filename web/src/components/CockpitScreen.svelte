@@ -1841,9 +1841,15 @@
             {/if}
             <div class="mobility-presets" aria-label="mobility and heading presets">
               {#each speedPresets as preset (preset.id)}
+                {@const isPresetActive =
+                  !frame.wreck &&
+                  !frame.immobile &&
+                  Math.abs(currentSliderKph - preset.kph) <= 2}
                 <button
                   type="button"
                   class="inline-btn"
+                  class:active={isPresetActive}
+                  aria-pressed={isPresetActive}
                   title={`SPEED ${preset.kph} QUIET`}
                   disabled={frame.wreck || frame.immobile}
                   onclick={() => applySpeedPreset(preset.kph)}>{preset.label}</button
