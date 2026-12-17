@@ -9899,6 +9899,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.getByLabelText("space fire control and mounts").textContent).toContain("▲8.0k");
+
+    // Wave DY: 3D vertical evasion burn buttons emit Z-axis combat burns
+    await fireEvent.click(screen.getByRole("button", { name: "Evade Up" }));
+    expect(sent).toContain("+helm/burn 0,0,5 10");
+    await fireEvent.click(screen.getByRole("button", { name: "Evade Down" }));
+    expect(sent).toContain("+helm/burn 0,0,-5 10");
     deck.unmount();
   });
 

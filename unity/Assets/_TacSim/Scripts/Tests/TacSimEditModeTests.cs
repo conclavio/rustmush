@@ -30096,6 +30096,19 @@ namespace TacSim.Tests
                 }
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("LOCK CORSAIR", hud.Minimap.HeaderText);
+
+                // Wave DY: Tactical Overview fixes :0.0 km format, appends 3D bearing/pitch for space & [STALE Xs] for ground
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("20.4km", hud.TacticalOverview.FirstRowDistanceText);
+                StringAssert.Contains("090° +11°", hud.TacticalOverview.FirstRowDistanceText);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""heading_deg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0, ""age_ms"": 16000 }
+                    ]
+                }"));
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
+                StringAssert.Contains("[STALE 16s]", hud.TacticalOverview.FirstRowDisplayName);
             }
             finally
             {

@@ -2587,6 +2587,8 @@
                 <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(-5, 0, 0, 10))}>Brake -5</button>
                 <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Port</button>
                 <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, -5, 0, 10))}>Evade Stbd</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 0, 5, 10))}>Evade Up</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 0, -5, 10))}>Evade Down</button>
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Salvage</span>

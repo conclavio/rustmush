@@ -1296,10 +1296,13 @@
                     type="button"
                     class="wpn-odds-chip"
                     class:ready={wo.ready}
+                    class:dry={wo.outOfAmmo === true}
                     data-tone={wo.tone}
+                    data-dry={wo.outOfAmmo ? "true" : undefined}
                     title={`FIRE ${wo.id}`}
-                    disabled={frame.wreck || lockedDossier.readsDead}
-                    onclick={() => app.helm(`FIRE ${wo.id}`)}>{wo.id} {wo.percent}%</button
+                    disabled={frame.wreck || lockedDossier.readsDead || wo.outOfAmmo === true}
+                    onclick={() => app.helm(`FIRE ${wo.id}`)}
+                    >{wo.id} {wo.percent}%{#if wo.outOfAmmo}<span class="wpn-odds-meta" aria-hidden="true"> · Dry</span>{:else if wo.cooldownLabel}<span class="wpn-odds-meta" aria-hidden="true"> · {wo.cooldownLabel}</span>{/if}</button
                   >
                 {/each}
               </div>
