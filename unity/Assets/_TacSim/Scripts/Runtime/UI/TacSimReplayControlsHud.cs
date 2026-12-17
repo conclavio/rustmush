@@ -107,6 +107,7 @@ namespace TacSim.UI
         private int _lastTopGunIdx = -1;
         private float _copiedAarUntil;
         private readonly Image[] _teamFilterBtnImages = new Image[3];
+        private readonly Text[] _teamFilterBtnLabels = new Text[3];
         private ReplayRosterTeamFilter _teamFilter = ReplayRosterTeamFilter.All;
         private ReplayEventFilter _eventFilter = ReplayEventFilter.All;
         private Button _eventFilterBtn;
@@ -123,6 +124,10 @@ namespace TacSim.UI
 
         public bool IsVisible => _root != null && _root.activeSelf;
         public ReplayRosterTeamFilter ActiveRosterTeamFilter => _teamFilter;
+        public string GetTeamFilterButtonLabelForTests(int index) =>
+            index >= 0 && index < _teamFilterBtnLabels.Length && _teamFilterBtnLabels[index] != null
+                ? (_teamFilterBtnLabels[index].text ?? string.Empty)
+                : string.Empty;
         public ReplayEventFilter ActiveEventFilter => _eventFilter;
         public string EventFilterButtonSnapshot => _eventFilterBtnLabel != null ? _eventFilterBtnLabel.text : string.Empty;
         public void CycleEventFilter()
@@ -255,8 +260,9 @@ namespace TacSim.UI
                 var captured = (ReplayRosterTeamFilter)f;
                 var fb = CreateBtn(filterRow.transform, filterLabels[f], new Color(0.14f, 0.24f, 0.34f), () => SetRosterTeamFilter(captured));
                 var fl = fb.GetComponentInChildren<Text>();
-                if (fl != null) fl.fontSize = 10;
+                if (fl != null) fl.fontSize = 9;
                 _teamFilterBtnImages[f] = fb.GetComponent<Image>();
+                _teamFilterBtnLabels[f] = fl;
             }
             UpdateTeamFilterPillVisuals();
 
@@ -812,6 +818,19 @@ namespace TacSim.UI
         {
             int shown = 0;
             int total = doc != null ? doc.Roster.Count : 0;
+            int redCount = 0;
+            int blueCount = 0;
+            if (doc != null)
+            {
+                for (int ri = 0; ri < doc.Roster.Count; ri++)
+                {
+                    if (doc.Roster[ri].IsBlue) blueCount++;
+                    else redCount++;
+                }
+            }
+            if (_teamFilterBtnLabels[0] != null) _teamFilterBtnLabels[0].text = $"ALL ({total})";
+            if (_teamFilterBtnLabels[1] != null) _teamFilterBtnLabels[1].text = $"RED ({redCount})";
+            if (_teamFilterBtnLabels[2] != null) _teamFilterBtnLabels[2].text = $"BLUE ({blueCount})";
             for (int i = 0; i < total && shown < _rosterPool.Count; i++)
             {
                 var r = doc.Roster[i];

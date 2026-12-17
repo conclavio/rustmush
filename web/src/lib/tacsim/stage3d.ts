@@ -1570,6 +1570,7 @@ export class TacsimStage3D {
     stowageCargoKg: number;
     holotankData: unknown;
     holotankLockSolution?: string | null;
+    holotankLeadFlightMs?: number | null;
     voyageTransit?: {
       origin: string | null;
       destination: string;
@@ -1604,6 +1605,7 @@ export class TacsimStage3D {
       stowageCargoKg,
       holotankData,
       holotankLockSolution,
+      holotankLeadFlightMs,
       voyageTransit,
       orbitalMode,
     } = params;
@@ -1765,7 +1767,12 @@ export class TacsimStage3D {
           : "Outer Airlock Sealed (Under Way)";
       }
       this.updateCargoFill(Math.round(stowageCargoKg / 1000));
-      this.updateHolotank(holotankData, voyageTransit ?? null, holotankLockSolution ?? null);
+      this.updateHolotank(
+        holotankData,
+        voyageTransit ?? null,
+        holotankLockSolution ?? null,
+        holotankLeadFlightMs ?? null,
+      );
     } else if (!isAboardShip && serverStationRoomEntry) {
       this.bridgeHoloZoomLevel = 0;
       const serverRoomChanged = serverStationRoomEntry !== prevServerRoom;
@@ -3511,12 +3518,13 @@ export class TacsimStage3D {
     holoFeed: unknown,
     voyageTransit: { origin: string | null; destination: string; progress01: number } | null = null,
     lockSolutionKind: string | null = null,
+    leadFlightMs: number | null = null,
   ): void {
     if (!this.holotankContactsGroup) return;
     const clampedProg = voyageTransit
       ? Math.max(0, Math.min(1, Number.isFinite(voyageTransit.progress01) ? voyageTransit.progress01 : 0))
       : 0;
-    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}`;
+    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}|${leadFlightMs ?? ""}`;
     if (holoFeed === this.lastHolotankFeed && transitKey === this.lastHolotankTransitKey) {
       return;
     }
@@ -3533,7 +3541,16 @@ export class TacsimStage3D {
       z: number,
       r: number,
       hex: number,
-      kind: "self" | "contact" | "torpedo" | "transit_origin" | "transit_dest" | "transit_arc" | "transit_flip" | "transit_self",
+      kind:
+        | "self"
+        | "contact"
+        | "torpedo"
+        | "ballistic_lead_pip"
+        | "transit_origin"
+        | "transit_dest"
+        | "transit_arc"
+        | "transit_flip"
+        | "transit_self",
     ): THREE.Mesh => {
       const m = new THREE.Mesh(this.holoBlipGeo, this.getOrCreateHoloMat(hex));
       m.scale.setScalar(r);
@@ -3759,6 +3776,45 @@ export class TacsimStage3D {
             );
             velMesh.userData["holoKind"] = "velocity_vector";
             this.holotankContactsGroup!.add(velMesh);
+          }
+          if (
+            isLocked &&
+            typeof leadFlightMs === "number" &&
+            Number.isFinite(leadFlightMs) &&
+            leadFlightMs > 0
+          ) {
+            const tSec = Math.max(0.1, Math.min(60, leadFlightMs / 1000));
+            const sdx = rvx * tSec;
+            const sdy = rvy * tSec;
+            const sdz = rvz * tSec;
+            if (Math.hypot(sdx, sdy, sdz) >= 0.3) {
+              let lx = ((cx - obsX + sdx) / rangeKm) * 0.65;
+              let lz = ((cy - obsY + sdz) / rangeKm) * 0.65;
+              let ly = ((cz - obsZ + sdy) / rangeKm) * 0.45;
+              const lHorizR = Math.hypot(lx, lz);
+              if (lHorizR > 0.72) {
+                const ls = 0.72 / lHorizR;
+                lx *= ls;
+                lz *= ls;
+              }
+              ly = Math.max(-0.45, Math.min(0.45, ly));
+              addBlip(lx, ly, lz, 0.036, 0xfde047, "ballistic_lead_pip");
+              const ldx = lx - x;
+              const ldy = ly - y;
+              const ldz = lz - z;
+              const lDist = Math.hypot(ldx, ldy, ldz);
+              if (lDist > 0.01) {
+                const leadLine = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0x6ee7b7));
+                leadLine.scale.set(0.5, lDist, 0.5);
+                leadLine.position.set(x + ldx * 0.5, y + ldy * 0.5, z + ldz * 0.5);
+                leadLine.quaternion.setFromUnitVectors(
+                  new THREE.Vector3(0, 1, 0),
+                  new THREE.Vector3(ldx / lDist, ldy / lDist, ldz / lDist),
+                );
+                leadLine.userData["holoKind"] = "ballistic_lead_line";
+                this.holotankContactsGroup!.add(leadLine);
+              }
+            }
           }
           const cax =
             typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;

@@ -498,6 +498,8 @@ namespace TacSim.Space
         private LineRenderer _burnVectorLine;
         private Transform _burnVectorTip;
         private LineRenderer _lockTetherLine;
+        private LineRenderer _ballisticLeadLine;
+        private Transform _ballisticLeadPip;
         private Transform _rockScannerRing;
         private MeshRenderer _rockScannerOuterRenderer;
         private MeshRenderer _rockScannerInnerRenderer;
@@ -511,6 +513,7 @@ namespace TacSim.Space
         public float OwnBurnGLoad { get; private set; }
         public bool IsVelocityVectorVisible => _velocityVectorLine != null && _velocityVectorLine.enabled;
         public bool IsBurnVectorVisible => _burnVectorLine != null && _burnVectorLine.enabled;
+        public bool IsBallisticLeadPipVisible => _ballisticLeadPip != null && _ballisticLeadPip.gameObject.activeSelf;
         public bool IsRockScannerRingVisible => _rockScannerRing != null && _rockScannerRing.gameObject.activeSelf;
 
         public void SetTacticalGridVisible(bool visible)
@@ -1406,6 +1409,26 @@ namespace TacSim.Space
             _lockTetherLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("LockTetherMat", new Color(1.0f, 0.40f, 0.24f, 0.75f));
             _lockTetherLine.enabled = false;
 
+            var leadLineGo = new GameObject("BallisticLeadVector");
+            leadLineGo.transform.SetParent(_tacticalGridRoot.transform, false);
+            _ballisticLeadLine = leadLineGo.AddComponent<LineRenderer>();
+            _ballisticLeadLine.useWorldSpace = true;
+            _ballisticLeadLine.positionCount = 2;
+            _ballisticLeadLine.startWidth = 0.26f;
+            _ballisticLeadLine.endWidth = 0.20f;
+            _ballisticLeadLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("BallisticLeadLineMat", new Color(0.45f, 0.96f, 0.72f, 0.90f));
+            _ballisticLeadLine.enabled = false;
+
+            var leadPipGo = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            leadPipGo.name = "BallisticLeadPip";
+            leadPipGo.transform.SetParent(_tacticalGridRoot.transform, false);
+            leadPipGo.transform.localScale = Vector3.one * 2.2f;
+            var leadCol = leadPipGo.GetComponent<Collider>();
+            if (leadCol != null) { if (Application.isPlaying) Destroy(leadCol); else DestroyImmediate(leadCol); }
+            leadPipGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive("BallisticLeadPipGlow", new Color(0.98f, 0.86f, 0.24f), new Color(1.0f, 0.90f, 0.35f) * 2.4f);
+            leadPipGo.SetActive(false);
+            _ballisticLeadPip = leadPipGo.transform;
+
             Material dropMat = UrpMaterialFactory.GetHologramUnlit("ContactDropLineMat", new Color(0.32f, 0.85f, 0.98f, 0.38f));
             for (int i = 0; i < MaxDropLines; i++)
             {
@@ -1657,6 +1680,52 @@ namespace TacSim.Space
             }
 
             SyncPdcDefenseRingVisual(0f);
+
+            if (_ballisticLeadLine != null && _ballisticLeadPip != null)
+            {
+                bool showLead = false;
+                int flightMs = BestBallisticFlightMs;
+                string lid = !string.IsNullOrEmpty(LockedContactId)
+                    ? LockedContactId
+                    : (ActiveLock != null ? ActiveLock.ShipId : string.Empty);
+                if (flightMs > 0)
+                {
+                    for (int i = 0; i < _radarBlips.Count; i++)
+                    {
+                        var b = _radarBlips[i];
+                        if (b.IsRock || b.IsTorpedo) continue;
+                        bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
+                        if (!isTarget) continue;
+                        if (TryGetTargetPosition(b.Id, out Vector3 targetPos) &&
+                            TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
+                                b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
+                                b.RelVelXKmS, b.RelVelYKmS, 0.0,
+                                flightMs,
+                                out double leadXKm, out double leadYKm, out double leadZKm,
+                                out _, out _))
+                        {
+                            double distKm = Math.Sqrt(leadXKm * leadXKm + leadYKm * leadYKm + leadZKm * leadZKm);
+                            float stageR = distKm > 1e-4 ? Mathf.Clamp(22f + (float)(Math.Log10(1.0 + distKm) * 58.0), 22f, 220f) : 48f;
+                            Vector3 leadDir = distKm > 1e-4
+                                ? new Vector3((float)(leadYKm / distKm), (float)(leadZKm / distKm), (float)(leadXKm / distKm))
+                                : Vector3.forward;
+                            Vector3 leadPos = OrbitalStageOrigin + leadDir * stageR;
+                            _ballisticLeadLine.SetPosition(0, targetPos);
+                            _ballisticLeadLine.SetPosition(1, leadPos);
+                            _ballisticLeadLine.enabled = true;
+                            _ballisticLeadPip.position = leadPos;
+                            if (!_ballisticLeadPip.gameObject.activeSelf) _ballisticLeadPip.gameObject.SetActive(true);
+                            showLead = true;
+                        }
+                        break;
+                    }
+                }
+                if (!showLead)
+                {
+                    _ballisticLeadLine.enabled = false;
+                    if (_ballisticLeadPip.gameObject.activeSelf) _ballisticLeadPip.gameObject.SetActive(false);
+                }
+            }
         }
 
         private void SyncPdcDefenseRingVisual(float deltaTime)
@@ -1747,6 +1816,8 @@ namespace TacSim.Space
             OwnBurnGLoad = 0f;
             if (_burnVectorLine != null) _burnVectorLine.enabled = false;
             if (_burnVectorTip != null) _burnVectorTip.gameObject.SetActive(false);
+            if (_ballisticLeadLine != null) _ballisticLeadLine.enabled = false;
+            if (_ballisticLeadPip != null) _ballisticLeadPip.gameObject.SetActive(false);
             _torpProgress = -1f;
             if (_activeTorpedoVisual != null)
                 _activeTorpedoVisual.gameObject.SetActive(false);

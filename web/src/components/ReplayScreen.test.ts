@@ -316,6 +316,11 @@ describe("ReplayScreen mounted", () => {
       await fireEvent.click(topGunBtn);
       await tick();
       expect(topGunBtn.classList.contains("following")).toBe(true);
+
+      // Wave CW: Replay roster team filter buttons surface live unit counts
+      expect(screen.getByRole("button", { name: "Filter all units" }).textContent).toMatch(/^all \(\d+\)$/);
+      expect(screen.getByRole("button", { name: "Filter red units" }).textContent).toMatch(/^red \(\d+\)$/);
+      expect(screen.getByRole("button", { name: "Filter blue units" }).textContent).toMatch(/^blue \(\d+\)$/);
     } finally {
       vi.useRealTimers();
     }
