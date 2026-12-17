@@ -283,6 +283,13 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
         }
+        public bool ClickLockNearestDerelictForTests()
+        {
+            if (_space == null || !_space.TryGetNearestDerelictContact(out string dId, out _, out _)) return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(dId, out string safeId)) return false;
+            OnCommandRequested?.Invoke($"+tac/lock {safeId}");
+            return true;
+        }
         public bool ClickTorpedoEvadeForTests()
         {
             if (_spaceTorpedoAlertBar == null || !_spaceTorpedoAlertBar.activeSelf) return false;
@@ -2127,6 +2134,7 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests());
             AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests());
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
+            AddSpaceManeuverBtn("LOCK HULK", new Color(0.14f, 0.42f, 0.36f), () => ClickLockNearestDerelictForTests());
             AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
             AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());

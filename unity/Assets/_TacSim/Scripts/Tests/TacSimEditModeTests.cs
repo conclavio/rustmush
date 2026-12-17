@@ -29900,6 +29900,38 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("BLOCKED", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DQ: Space reticle canonical GHOST/PASSIVE EMCON, 1-click LOCK HULK (`+tac/lock <derelict>`), & Ground Optics ECM OFF
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_dq"", ""label"": ""Dray Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 45, ""pitch_deg"": 0, ""speed_mps"": 120, ""emcon"": ""ghost""
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("· GHOST", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                string dqCmd = string.Empty;
+                System.Action<string> dqHandler = c => dqCmd = c;
+                hud.Overlays.OnCommandRequested += dqHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickLockNearestDerelictForTests());
+                    Assert.AreEqual("+tac/lock hulk_dq", dqCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= dqHandler;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"", ""ecm"": ""off""
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("ECM OFF", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

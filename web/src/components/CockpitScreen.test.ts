@@ -1727,5 +1727,14 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText("visor path blocked").textContent).toBe("Blocked");
   });
+
+  it("Wave DQ: Gunner Visor renders ECM Off warning pill when jamming pod is silenced", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["ecm"] = "off";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor ew jamming status").textContent).toBe("ECM Off");
+  });
 });
 

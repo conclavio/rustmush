@@ -2481,6 +2481,9 @@ export function evaluateGroundVisorOwnVitals(
   } else if (frame.ecm === "on") {
     ewLabel = "ECM On";
     ewTone = "ok";
+  } else if (frame.ecm === "off") {
+    ewLabel = "ECM Off";
+    ewTone = "warn";
   }
   const holdFire = frame.weapons_free === false;
   const ruleCount = Array.isArray(frame.rules) ? frame.rules.length : 0;
