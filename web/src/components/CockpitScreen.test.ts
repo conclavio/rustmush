@@ -2413,5 +2413,35 @@ describe("interactive cockpit controls", () => {
     expect(angleBtn.classList.contains("active")).toBe(false);
     expect(angleBtn.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave EW: Detachment WILCO/NEGATIVE buttons reflect acknowledged response with active & disabled state", async () => {
+    const { cockpit } = await seated();
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      detachment: {
+        id: "7",
+        revision: "8",
+        term: "9",
+        leader_slot: 2,
+        slots: [
+          { slot: 1, callsign: "RA", pilot: null, controller: "automated", order_prefill: "ORDER DT:7:8:9 1 " },
+          { slot: 2, callsign: "RB", pilot: "Aster", controller: "player", order_prefill: "ORDER DT:7:8:9 2 " },
+        ],
+        all_order_prefill: "ORDER DT:7:8:9 ALL ",
+        my_order: { sequence: "10", from: "Aster", objective: "hold", response: "wilco" },
+        wilco_command: "WILCO DT:7:8 10",
+        negative_command: "NEGATIVE DT:7:8 10",
+      },
+    });
+    await tick();
+
+    const wilcoBtn = screen.getByRole("button", { name: "WILCO" }) as HTMLButtonElement;
+    const negBtn = screen.getByRole("button", { name: "NEGATIVE" }) as HTMLButtonElement;
+    expect(wilcoBtn.classList.contains("active")).toBe(true);
+    expect(wilcoBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(wilcoBtn.disabled).toBe(true);
+    expect(negBtn.classList.contains("active")).toBe(false);
+    expect(negBtn.disabled).toBe(false);
+  });
 });
 

@@ -1877,10 +1877,22 @@
               <button type="button" onclick={() => prefill(slot.order_prefill)}>Order {slot.slot}</button>
             {/each}
             {#if frame.detachment.wilco_command}
-              <button type="button" onclick={() => app.helm(frame!.detachment!.wilco_command!)}>WILCO</button>
+              <button
+                type="button"
+                class:active={frame.detachment.my_order?.response === "wilco"}
+                aria-pressed={frame.detachment.my_order?.response === "wilco"}
+                disabled={frame.detachment.my_order?.response === "wilco"}
+                onclick={() => app.helm(frame!.detachment!.wilco_command!)}>WILCO</button
+              >
             {/if}
             {#if frame.detachment.negative_command}
-              <button type="button" onclick={() => app.helm(frame!.detachment!.negative_command!)}>NEGATIVE</button>
+              <button
+                type="button"
+                class:active={frame.detachment.my_order?.response === "negative"}
+                aria-pressed={frame.detachment.my_order?.response === "negative"}
+                disabled={frame.detachment.my_order?.response === "negative"}
+                onclick={() => app.helm(frame!.detachment!.negative_command!)}>NEGATIVE</button
+              >
             {/if}
           </div>
         </section>

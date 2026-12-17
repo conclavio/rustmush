@@ -175,6 +175,7 @@ namespace TacSim.UI
         private string _spaceGuidanceMode = string.Empty;
         private string _spaceTowTarget = string.Empty;
         private string _spaceAutopilotDest = string.Empty;
+        private string _spaceBridgeSeat = string.Empty;
         private bool _spaceDecoupled;
         private Image _mobRevBg;
         private Image _mobHalfBg;
@@ -358,6 +359,7 @@ namespace TacSim.UI
         public string ActiveSpaceGuidanceModeSnapshot => _spaceGuidanceMode;
         public string ActiveSpaceTowTargetSnapshot => _spaceTowTarget;
         public string ActiveSpaceAutopilotDestSnapshot => _spaceAutopilotDest;
+        public string ActiveSpaceBridgeSeatSnapshot => _spaceBridgeSeat;
         public string SpaceTowButtonLabelSnapshot => _spaceTowLabel != null ? _spaceTowLabel.text : string.Empty;
         public bool IsSpaceDecoupledSnapshot => _spaceDecoupled;
         public string SpaceDecoupleButtonLabelSnapshot => _spaceDecoupleLabel != null ? _spaceDecoupleLabel.text : string.Empty;
@@ -415,6 +417,29 @@ namespace TacSim.UI
                 {
                     _spaceTowTarget = string.Empty;
                     changed = true;
+                }
+            }
+            else if (low.Contains("vacate your bridge station"))
+            {
+                if (!string.IsNullOrEmpty(_spaceBridgeSeat))
+                {
+                    _spaceBridgeSeat = string.Empty;
+                    changed = true;
+                }
+            }
+            else if (low.Contains(" now holds `"))
+            {
+                int bt1 = trimmed.IndexOf('`');
+                int bt2 = bt1 >= 0 ? trimmed.IndexOf('`', bt1 + 1) : -1;
+                if (bt2 > bt1 + 1)
+                {
+                    string seat = trimmed.Substring(bt1 + 1, bt2 - bt1 - 1).Trim().ToLowerInvariant();
+                    if (seat == "command" || seat == "helm" || seat == "tactical" ||
+                        seat == "ew" || seat == "engineering" || seat == "flight_ops")
+                    {
+                        _spaceBridgeSeat = seat.ToUpperInvariant();
+                        changed = true;
+                    }
                 }
             }
             else if (low.Contains("docked at ") || low.Contains("docks at ") || low.Contains("settled on the pad"))
@@ -963,7 +988,9 @@ namespace TacSim.UI
         private GameObject _detachmentOrderRow;
         private Text _detachmentOrderText;
         private Button _detachmentWilcoBtn;
+        private Image _detachmentWilcoBg;
         private Button _detachmentNegativeBtn;
+        private Image _detachmentNegativeBg;
         private Text _detachmentInvalidText;
 
         private sealed class PooledDetachmentSlotButton
@@ -1225,6 +1252,7 @@ namespace TacSim.UI
         public bool IsSpaceFireCardVisible => _spaceFireCard != null && _spaceFireCard.activeSelf;
         public bool IsDetachmentBarVisible => _detachmentBar != null && _detachmentBar.activeSelf;
         public string DetachmentRosterSnapshot { get; private set; } = string.Empty;
+        public string DetachmentAckStateSnapshot { get; private set; } = string.Empty;
         public bool IsTargetInspectCardVisible => _targetInspectCard != null && _targetInspectCard.activeSelf;
         public string TargetInspectSummarySnapshot => _targetInspectText != null ? _targetInspectText.text : string.Empty;
         public Texture2D TargetArmorDollTexture => _targetArmorDollTex;
@@ -1504,6 +1532,7 @@ namespace TacSim.UI
             _spaceGuidanceMode = string.Empty;
             _spaceTowTarget = string.Empty;
             _spaceAutopilotDest = string.Empty;
+            _spaceBridgeSeat = string.Empty;
             _spaceDecoupled = false;
             if (_spaceDecoupleBg != null) _spaceDecoupleBg.color = new Color(0.20f, 0.30f, 0.44f);
             if (_spaceDecoupleLabel != null) _spaceDecoupleLabel.text = "DECOUPLE";
@@ -2834,7 +2863,10 @@ namespace TacSim.UI
                 string apPart = !string.IsNullOrEmpty(_spaceAutopilotDest)
                     ? $"  ·  <color=#88EEFF><b>AP: {MushProtocol.EscapeUnityRichText(_spaceAutopilotDest)}</b></color>"
                     : string.Empty;
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{apPart}{towPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
+                string seatPart = !string.IsNullOrEmpty(_spaceBridgeSeat)
+                    ? $"  ·  <color=#99DDFF><b>SEAT: {MushProtocol.EscapeUnityRichText(_spaceBridgeSeat)}</b></color>"
+                    : string.Empty;
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{apPart}{seatPart}{towPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -5231,9 +5263,11 @@ namespace TacSim.UI
             SetRect(_detachmentOrderText.rectTransform, new Vector2(0f, 0f), new Vector2(0.72f, 1f), new Vector2(8f, 0f), new Vector2(-4f, 0f));
 
             _detachmentWilcoBtn = CreateBtn(_detachmentOrderRow.transform, "WILCO", new Color(0.14f, 0.48f, 0.30f), DispatchDetachmentWilco);
+            _detachmentWilcoBg = _detachmentWilcoBtn.GetComponent<Image>();
             SetRect(_detachmentWilcoBtn.GetComponent<RectTransform>(), new Vector2(0.73f, 0f), new Vector2(0.86f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
 
             _detachmentNegativeBtn = CreateBtn(_detachmentOrderRow.transform, "NEGATIVE", new Color(0.54f, 0.18f, 0.18f), DispatchDetachmentNegative);
+            _detachmentNegativeBg = _detachmentNegativeBtn.GetComponent<Image>();
             SetRect(_detachmentNegativeBtn.GetComponent<RectTransform>(), new Vector2(0.86f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
             _detachmentOrderRow.SetActive(false);
 
@@ -6773,6 +6807,17 @@ namespace TacSim.UI
                         _detachmentWilcoBtn.interactable = !string.IsNullOrEmpty(det.WilcoCommand) && det.MyOrder.Response != "wilco";
                     if (_detachmentNegativeBtn != null)
                         _detachmentNegativeBtn.interactable = !string.IsNullOrEmpty(det.NegativeCommand) && det.MyOrder.Response != "negative";
+                    bool isWilco = det.MyOrder.Response == "wilco";
+                    bool isNeg = det.MyOrder.Response == "negative";
+                    DetachmentAckStateSnapshot = isWilco ? "WILCO" : (isNeg ? "NEGATIVE" : "PENDING");
+                    if (_detachmentWilcoBg != null)
+                        _detachmentWilcoBg.color = isWilco ? new Color(0.16f, 0.66f, 0.42f) : new Color(0.14f, 0.48f, 0.30f);
+                    if (_detachmentNegativeBg != null)
+                        _detachmentNegativeBg.color = isNeg ? new Color(0.76f, 0.22f, 0.20f) : new Color(0.54f, 0.18f, 0.18f);
+                }
+                else
+                {
+                    DetachmentAckStateSnapshot = string.Empty;
                 }
             }
 
