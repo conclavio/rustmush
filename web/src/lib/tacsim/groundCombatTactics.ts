@@ -1073,3 +1073,74 @@ export function buildGroundStancePresetCommands(preset: GroundStancePreset): str
   }
   return ["EMCON on", "FIRE FREE"];
 }
+
+export interface GroundVolleyPlan {
+  safeCommands: string[];
+  allCommands: string[];
+  safeCount: number;
+  totalCount: number;
+  wouldOverheat: boolean;
+  label: string;
+}
+
+/**
+ * Computes a thermally-safe coordinated volley of ready, loaded, in-range ground weapons
+ * against the currently locked live target (`FIRE <weaponId>`), prioritizing highest hit odds
+ * and respecting the reactor heat ceiling so a 1-click volley never accidentally overheats.
+ */
+export function evaluateGroundVolleyPlan(
+  frame: CockpitFrame | null | undefined,
+): GroundVolleyPlan | null {
+  if (!frame || frame.wreck || !frame.lock_designator) {
+    return null;
+  }
+  const contact = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
+  if (contact && contact.reads_dead === true) {
+    return null;
+  }
+  const rangeM = frame.lock_range_m ?? contact?.range_m ?? null;
+
+  const eligible: { id: string; hitPct: number; heat: number }[] = [];
+  for (const w of frame.weapons) {
+    if (!w.ready) continue;
+    const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
+    if (outOfAmmo) continue;
+    const fit = evaluateWeaponFit(w, rangeM, frame.heat);
+    if (fit.rangeFit === "out_of_range") continue;
+    const oddsEntry = contact?.odds.find((o) => o.weapon === w.id);
+    const hitPct = w.percent ?? oddsEntry?.percent ?? 0;
+    eligible.push({ id: w.id, hitPct, heat: Math.max(0, w.heat_per_shot) });
+  }
+  if (eligible.length === 0) return null;
+
+  eligible.sort((a, b) => b.hitPct - a.hitPct);
+  const allCommands = eligible.map((e) => `FIRE ${e.id}`);
+
+  const safeCommands: string[] = [];
+  let runningHeat = frame.heat?.heat ?? 0;
+  const maxHeat = frame.heat?.max ?? 0;
+  const overheated = frame.heat?.overheated ?? false;
+  for (const e of eligible) {
+    if (e.heat <= 0 || maxHeat <= 0) {
+      safeCommands.push(`FIRE ${e.id}`);
+    } else if (!overheated && runningHeat + e.heat < maxHeat) {
+      runningHeat += e.heat;
+      safeCommands.push(`FIRE ${e.id}`);
+    }
+  }
+  if (safeCommands.length === 0) return null;
+
+  const wouldOverheat = safeCommands.length < allCommands.length;
+  const label = wouldOverheat
+    ? `Safe Volley (${safeCommands.length}/${allCommands.length})`
+    : `Volley (${safeCommands.length})`;
+
+  return {
+    safeCommands,
+    allCommands,
+    safeCount: safeCommands.length,
+    totalCount: allCommands.length,
+    wouldOverheat,
+    label,
+  };
+}

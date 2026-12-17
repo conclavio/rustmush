@@ -28379,6 +28379,33 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("STALE PLOT 14s", hud.Overlays.ArenaTargetInspectSnapshot);
 
+                // Wave BF: Space Flip Retrograde slew + bubble title & Ground thermally-safe coordinated Volley
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""title"": ""Ceres Outer Lane"", ""range_km"": 100, ""contacts"": [] }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""callsign"": ""Phoenix"", ""speed_mps"": 140, ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 15 }"));
+                Assert.AreEqual("Ceres Outer Lane", space.BubbleTitle);
+                Assert.AreEqual("Phoenix", space.ShipCallsign);
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.ClickFlipRetrogradeForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/heading 225,-15" }, emittedSpaceCmds);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heat"": { ""heat"": 70, ""max"": 100, ""overheated"": false },
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 200, ""lock_percent"": 82,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 12, ""rounds_max"": 20, ""percent"": 82, ""heat_per_shot"": 20, ""bands_cm"": [15000, 35000, 60000] },
+                        { ""id"": ""laser"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 0, ""percent"": 76, ""heat_per_shot"": 25, ""bands_cm"": [15000, 35000, 60000] },
+                        { ""id"": ""coax"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 200, ""rounds_max"": 500, ""percent"": 60, ""heat_per_shot"": 0, ""bands_cm"": [15000, 30000] }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 200, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickVolleyLockedTargetForTests());
+                CollectionAssert.AreEqual(new[] { "fire cannon", "fire coax" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

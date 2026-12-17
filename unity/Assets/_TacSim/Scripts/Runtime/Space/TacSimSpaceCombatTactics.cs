@@ -801,5 +801,20 @@ namespace TacSim.Space
                 ButtonLabel = label
             };
         }
+
+        public static string BuildProgradeSlewCommand(
+            float progradeBearingDeg,
+            float progradePitchDeg,
+            bool retrograde)
+        {
+            int bearing = (((int)Math.Round(progradeBearingDeg) % 360) + 360) % 360;
+            int pitch = Math.Max(-90, Math.Min(90, (int)Math.Round(progradePitchDeg)));
+            if (retrograde)
+            {
+                bearing = (bearing + 180) % 360;
+                pitch = -pitch;
+            }
+            return BuildAttitudeSlewCommand(bearing, pitch);
+        }
     }
 }

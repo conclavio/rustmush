@@ -207,6 +207,13 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke(alpha.Commands[i]);
             return true;
         }
+        public bool ClickFlipRetrogradeForTests()
+        {
+            if (_space == null || !_space.HasProgradeVector || _space.ShipSpeedMps < 5f) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(
+                _space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
+            return true;
+        }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
@@ -556,7 +563,10 @@ namespace TacSim.UI
         private Text _targetInspectText;
         private Button _targetFireBestBtn;
         private Text _targetFireBestLabel;
+        private Button _targetVolleyBtn;
+        private Text _targetVolleyLabel;
         private string _boundTargetBestWeaponId = string.Empty;
+        private string[] _boundTargetVolleyCommands = Array.Empty<string>();
         private Button _targetScanBtn;
         private Button _targetFaceBtn;
         private Button _targetInterceptBtn;
@@ -572,6 +582,12 @@ namespace TacSim.UI
         {
             if (_targetFireBestBtn == null || !_targetFireBestBtn.interactable) return false;
             HandleFireBestLockedTargetClick();
+            return true;
+        }
+        public bool ClickVolleyLockedTargetForTests()
+        {
+            if (_targetVolleyBtn == null || !_targetVolleyBtn.interactable) return false;
+            HandleVolleyLockedTargetClick();
             return true;
         }
         public bool ClickFaceLockedTargetForTests()
@@ -868,6 +884,7 @@ namespace TacSim.UI
             if (_orbitalQuestStrip != null) _orbitalQuestStrip.SetActive(false);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
             _boundTargetBestWeaponId = string.Empty;
+            _boundTargetVolleyCommands = Array.Empty<string>();
             _spacePicketAlertActive = false;
             if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);
             if (_spaceCriticalAlertBar != null) _spaceCriticalAlertBar.SetActive(false);
@@ -1756,6 +1773,11 @@ namespace TacSim.UI
             });
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () =>
+            {
+                if (_space != null && _space.HasProgradeVector)
+                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
+            });
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
             {
                 string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
@@ -2000,7 +2022,10 @@ namespace TacSim.UI
                 string outTorpPart = _space.OutboundTorpedoCount > 0
                     ? $"  ·  <color=#38BDF8><b>OUTBOUND ({_space.OutboundTorpedoCount}){(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
                     : string.Empty;
-                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{outTorpPart}";
+                string sectorPrefix = !string.IsNullOrEmpty(_space.BubbleTitle)
+                    ? $"{MushProtocol.EscapeUnityRichText(_space.BubbleTitle.ToUpperInvariant())}  ·  "
+                    : "FIRE CONTROL  ·  ";
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -3952,6 +3977,10 @@ namespace TacSim.UI
             _targetFireBestLabel = _targetFireBestBtn.GetComponentInChildren<Text>();
             if (_targetFireBestLabel != null) _targetFireBestLabel.fontSize = 9;
 
+            _targetVolleyBtn = CreateBtn(tgtActionsRow.transform, "VOLLEY", new Color(0.56f, 0.22f, 0.12f), HandleVolleyLockedTargetClick);
+            _targetVolleyLabel = _targetVolleyBtn.GetComponentInChildren<Text>();
+            if (_targetVolleyLabel != null) _targetVolleyLabel.fontSize = 9;
+
             _targetScanBtn = CreateBtn(tgtActionsRow.transform, "SCAN", new Color(0.14f, 0.42f, 0.56f), HandleScanLockedTargetClick);
             var scanBtnLbl = _targetScanBtn.GetComponentInChildren<Text>();
             if (scanBtnLbl != null) scanBtnLbl.fontSize = 10;
@@ -4996,6 +5025,16 @@ namespace TacSim.UI
             }
         }
 
+        private void HandleVolleyLockedTargetClick()
+        {
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
+            if (_boundTargetVolleyCommands != null && _boundTargetVolleyCommands.Length > 0)
+            {
+                for (int i = 0; i < _boundTargetVolleyCommands.Length; i++)
+                    OnArenaCockpitVerbRequested?.Invoke(_boundTargetVolleyCommands[i]);
+            }
+        }
+
         private void HandleScanLockedTargetClick()
         {
             if (_arena == null || _arena.State == null) return;
@@ -5114,6 +5153,12 @@ namespace TacSim.UI
                 _targetFireBestBtn.interactable = !s.IsWreck && !ct.IsWreck;
             if (_targetFireBestLabel != null)
                 _targetFireBestLabel.text = bestMatch.Found ? "FIRE BEST" : "FIRE";
+            var volleyPlan = TacSimGroundCombatTactics.EvaluateGroundVolleyPlan(s, targetRange);
+            _boundTargetVolleyCommands = volleyPlan.SafeCommands ?? Array.Empty<string>();
+            if (_targetVolleyBtn != null)
+                _targetVolleyBtn.interactable = !s.IsWreck && !ct.IsWreck && volleyPlan.SafeCount > 0;
+            if (_targetVolleyLabel != null)
+                _targetVolleyLabel.text = volleyPlan.SafeCount > 0 ? volleyPlan.ButtonLabel : "VOLLEY";
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !ct.IsWreck;
             if (_targetFaceBtn != null)

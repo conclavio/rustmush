@@ -6,6 +6,7 @@ import {
   buildLaserModeToggleCommand,
   buildMineContestCommand,
   buildMountPrimaryCommand,
+  buildProgradeSlewCommand,
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildSpaceDoctrinePresetCommands,
@@ -632,5 +633,26 @@ describe("space-fire combat tactics", () => {
       "+helm/emcon ghost",
       "+helm/thrust 0",
     ]);
+
+    // Wave BF: 1-click Prograde/Retrograde attitude slew & bubble sector title / callsign
+    const retroSnap = decodeSpaceFireFeed({
+      callsign: "Phoenix",
+      emcon: "combat",
+      speed_mps: 140,
+      prograde_bearing_deg: 45,
+      prograde_pitch_deg: 15,
+    });
+    expect(retroSnap.callsign).toBe("Phoenix");
+    expect(buildProgradeSlewCommand(retroSnap, false)).toBe("+helm/heading 45,15");
+    expect(buildProgradeSlewCommand(retroSnap, true)).toBe("+helm/heading 225,-15");
+    expect(
+      buildProgradeSlewCommand(
+        decodeSpaceFireFeed({ speed_mps: 2, prograde_bearing_deg: 45, prograde_pitch_deg: 0 }),
+        true,
+      ),
+    ).toBeNull();
+    expect(extractOrbitalHolotankSummary({ title: "Ceres Outer Lane", contacts: [] }).bubbleTitle).toBe(
+      "Ceres Outer Lane",
+    );
   });
 });
