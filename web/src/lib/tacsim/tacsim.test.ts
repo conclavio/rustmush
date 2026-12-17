@@ -10106,6 +10106,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("4/8 · 2.2s");
     expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("6/12 · 3.5s");
+
+    // Wave EL: Space Fire Control header surfaces live asteroid-belt mining laser & drone sortie telemetry
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      mining: { matched_rock: "R1", active_drones: 2, laser: { rock: "R1" } },
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    expect(screen.getByLabelText("space mining telemetry").textContent).toBe("Laser R1 · 2 Drones");
     deck.unmount();
   });
 

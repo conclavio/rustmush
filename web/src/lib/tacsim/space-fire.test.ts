@@ -36,6 +36,7 @@ import {
   formatClosingSpeedBadge,
   formatClosureEtaBadge,
   formatSpaceEngagementReport,
+  formatSpaceMiningTelemetryBadge,
   formatContactBurnBadge,
   formatMountAtLockEffect,
   formatMountMeta,
@@ -1588,5 +1589,17 @@ describe("space-fire combat tactics", () => {
         { id: "rail_spine", family: "spinal", state: "past_reach", readyInMs: 0, mode: null, rounds: 4, roundsMax: 8, damage: null, flightMs: null },
       ]),
     ).toMatchObject({ statusSuffix: "Far", badgeLabel: "4/8 · Far" });
+
+    // Wave EL: Asteroid-belt mining telemetry badge for Space Fire Control header
+    expect(formatSpaceMiningTelemetryBadge(null)).toBeNull();
+    expect(
+      formatSpaceMiningTelemetryBadge({ matchedRock: "R1", approachingRock: null, activeDrones: 2, laserRock: "R1" }),
+    ).toBe("Laser R1 · 2 Drones");
+    expect(
+      formatSpaceMiningTelemetryBadge({ matchedRock: "R2", approachingRock: null, activeDrones: 0, laserRock: null }),
+    ).toBe("Matched R2");
+    expect(
+      formatSpaceMiningTelemetryBadge({ matchedRock: null, approachingRock: "R3", activeDrones: 1, laserRock: null }),
+    ).toBe("Approach R3 · 1 Drone");
   });
 });

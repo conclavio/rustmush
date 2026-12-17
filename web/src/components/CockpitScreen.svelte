@@ -270,6 +270,16 @@
   const groundMotorStatus = $derived(
     frame ? evaluateGroundMotorStatus(frame.motor, frame.posture) : null,
   );
+  const isMotorDriveLive = $derived(
+    frame !== null &&
+      !frame.wreck &&
+      frame.motor != null &&
+      frame.motor.outcome === null &&
+      Boolean(frame.motor.goal),
+  );
+  const isDriveHoldLive = $derived(
+    isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
+  );
   const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
   const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
   const ownHullIntegrityPct = $derived(computeOwnHullIntegrityPct(frame?.sections));
@@ -1880,6 +1890,8 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:active={isDriveHoldLive}
+                aria-pressed={isDriveHoldLive}
                 title="DRIVE HOLD"
                 disabled={frame.wreck}
                 onclick={() => app.helm("DRIVE HOLD")}>Drive Hold</button
@@ -1887,6 +1899,8 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:active={isMotorDriveLive && !isDriveHoldLive}
+                data-driving={isMotorDriveLive ? "true" : "false"}
                 title="DRIVE OFF"
                 disabled={frame.wreck}
                 onclick={() => app.helm("DRIVE OFF")}>Drive Off</button

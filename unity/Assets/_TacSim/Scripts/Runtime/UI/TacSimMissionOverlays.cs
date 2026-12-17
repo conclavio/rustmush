@@ -166,6 +166,10 @@ namespace TacSim.UI
         private Image _mobHdgEBg;
         private Image _mobHdgSBg;
         private Image _mobHdgWBg;
+        private Image _mobDriveHoldBg;
+        private Text _mobDriveHoldLabel;
+        private Image _mobDriveOffBg;
+        private Text _mobDriveOffLabel;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -319,6 +323,7 @@ namespace TacSim.UI
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
         public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
+        public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
         public bool ClickSpaceEvadeUpForTests()
         {
             if (_space == null) return false;
@@ -2538,7 +2543,15 @@ namespace TacSim.UI
                     string emCol = string.Equals(emconRaw, "combat", StringComparison.OrdinalIgnoreCase) ? "#FFAA55" : "#93C5FD";
                     emconPart = $"  ·  <color={emCol}><b>EMCON: {emUp}</b></color>";
                 }
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{emconPart}{forcePart}{salvagePart}{outTorpPart}";
+                string miningRaw = _space.HasClusterMiningTelemetry
+                    ? TacSimSpaceCombatTactics.FormatSpaceMiningBadgeRich(
+                        _space.AuthoritativeMatchedRockId,
+                        _space.AuthoritativeApproachingRockId,
+                        _space.AuthoritativeMiningLaserRockId,
+                        _space.AuthoritativeActiveDroneCount)
+                    : string.Empty;
+                string miningPart = !string.IsNullOrEmpty(miningRaw) ? $"  ·  {miningRaw}" : string.Empty;
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -4868,8 +4881,12 @@ namespace TacSim.UI
             AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
             AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT"));
             AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
-            AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
-            AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
+            var driveHoldBtn = AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
+            _mobDriveHoldBg = driveHoldBtn.GetComponent<Image>();
+            _mobDriveHoldLabel = driveHoldBtn.GetComponentInChildren<Text>();
+            var driveOffBtn = AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
+            _mobDriveOffBg = driveOffBtn.GetComponent<Image>();
+            _mobDriveOffLabel = driveOffBtn.GetComponentInChildren<Text>();
 
             // Detachment Command Deck (stacked cleanly above ArenaMobilityBar, visible only when server projects `detachment`)
             _detachmentBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaDetachmentBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 146f), new Vector2(-446f, 216f), new Color(0.03f, 0.07f, 0.13f, 0.94f));
@@ -5329,6 +5346,21 @@ namespace TacSim.UI
             if (_mobHdgEBg != null) _mobHdgEBg.color = hdgE ? hdgActiveCol : hdgIdleCol;
             if (_mobHdgSBg != null) _mobHdgSBg.color = hdgS ? hdgActiveCol : hdgIdleCol;
             if (_mobHdgWBg != null) _mobHdgWBg.color = hdgW ? hdgActiveCol : hdgIdleCol;
+
+            bool motorLive = !s.IsWreck && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
+            bool driveHoldLive = motorLive && string.Equals(s.MotorGoal.Trim(), "hold", StringComparison.OrdinalIgnoreCase);
+            bool driveNavLive = motorLive && !driveHoldLive;
+            ActiveArenaDriveHoldSnapshot = driveHoldLive
+                ? "HOLDING"
+                : (driveNavLive ? $"DRIVING:{s.MotorGoal.Trim().ToUpperInvariant()}" : string.Empty);
+            if (_mobDriveHoldBg != null)
+                _mobDriveHoldBg.color = driveHoldLive ? new Color(0.14f, 0.56f, 0.52f) : new Color(0.18f, 0.34f, 0.42f);
+            if (_mobDriveHoldLabel != null)
+                _mobDriveHoldLabel.text = driveHoldLive ? "HOLDING" : "DRIVE HOLD";
+            if (_mobDriveOffBg != null)
+                _mobDriveOffBg.color = driveNavLive ? new Color(0.56f, 0.30f, 0.14f) : new Color(0.34f, 0.24f, 0.22f);
+            if (_mobDriveOffLabel != null)
+                _mobDriveOffLabel.text = driveNavLive ? $"DRV OFF ({s.MotorGoal.Trim().ToUpperInvariant()})" : "DRIVE OFF";
 
             // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;

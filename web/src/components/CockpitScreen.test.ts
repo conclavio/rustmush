@@ -2142,5 +2142,27 @@ describe("interactive cockpit controls", () => {
     expect(eastBtn.classList.contains("active")).toBe(true);
     expect(eastBtn.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("Wave EL: Ground Drive Hold and Drive Off buttons reflect active autopilot hold vs waypoint navigation", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["motor"] = { goal: "hold", outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+    const holdBtn = screen.getByRole("button", { name: "Drive Hold" });
+    const offBtn = screen.getByRole("button", { name: "Drive Off" });
+    expect(holdBtn.classList.contains("active")).toBe(true);
+    expect(holdBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(offBtn.getAttribute("data-driving")).toBe("true");
+    expect(offBtn.classList.contains("active")).toBe(false);
+
+    raw["motor"] = { goal: "B", outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(holdBtn.classList.contains("active")).toBe(false);
+    expect(offBtn.classList.contains("active")).toBe(true);
+    expect(offBtn.getAttribute("data-driving")).toBe("true");
+  });
 });
 

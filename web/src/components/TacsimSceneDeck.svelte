@@ -73,6 +73,7 @@
     formatMountStateLabel,
     formatNearestCanopyBodyBadge,
     formatSpaceAttitudeBadge,
+    formatSpaceMiningTelemetryBadge,
     getActivePicketAlert,
     nextSpaceEmconPosture,
     orbitalTargetCommand,
@@ -1342,6 +1343,9 @@
   const spacePdcInventory = $derived(
     summarizePointDefenseInventory(app.tacsim.spaceFire.mounts),
   );
+  const spaceMiningBadge = $derived(
+    formatSpaceMiningTelemetryBadge(app.tacsim.spaceFire.mining),
+  );
   const activeSpaceThrustPreset = $derived.by(() => {
     const tp = app.tacsim.spaceFire.thrustPermille;
     for (const preset of [0, 250, 500, 750, 1000] as const) {
@@ -2373,6 +2377,11 @@
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
                   >{spaceCombatReadiness.summary}</span
+                >
+              {/if}
+              {#if spaceMiningBadge}
+                <span class="mining-telemetry-pill" aria-label="space mining telemetry"
+                  >{spaceMiningBadge}</span
                 >
               {/if}
               {#if app.tacsim.spaceFire.lock}
@@ -4224,6 +4233,17 @@
     background: rgba(30, 58, 138, 0.32);
     border: 1px solid rgba(96, 165, 250, 0.45);
     color: #bfdbfe;
+  }
+
+  .mining-telemetry-pill {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(6, 78, 59, 0.38);
+    border: 1px solid rgba(52, 211, 153, 0.52);
+    color: #6ee7b7;
   }
 
   .beam-state-badge {
