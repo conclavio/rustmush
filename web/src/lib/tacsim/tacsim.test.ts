@@ -9939,6 +9939,44 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("Dry");
     expect(launchTorpBtn.disabled).toBe(true);
     expect(launchTorpBtn.getAttribute("data-dry")).toBe("true");
+
+    // Wave EF: Dual-mode laser split badge and active mode button highlights
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "laser_s", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+          { id: "laser_d", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("dual-mode laser allocation").textContent).toBe("2 Off / 1 Def");
+    expect(screen.getByRole("button", { name: "Auto Point Defense" }).classList.contains("active")).toBe(true);
+    expect(screen.getByRole("button", { name: "Laser Offense" }).classList.contains("active")).toBe(false);
+    expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(false);
+
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "MAN",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("dual-mode laser allocation").textContent).toBe("1 Def");
+    expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(true);
+    expect(screen.getByRole("button", { name: "Auto Point Defense" }).classList.contains("active")).toBe(false);
     deck.unmount();
   });
 

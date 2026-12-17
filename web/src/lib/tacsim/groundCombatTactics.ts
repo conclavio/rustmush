@@ -2325,8 +2325,14 @@ export function evaluateGroundVisorRangefinder(
     if (locked?.moving) {
       parts.push("Moving");
     }
-    if (locked && Number.isFinite(locked.age_s) && locked.age_s >= 10) {
-      parts.push(`Stale ${Math.round(locked.age_s)}s`);
+    const lockedAgeS = locked
+      ? Math.max(
+          Number.isFinite(locked.age_s) ? locked.age_s : 0,
+          Number.isFinite(locked.age_ms) ? Math.floor(locked.age_ms / 1000) : 0,
+        )
+      : 0;
+    if (locked && lockedAgeS >= 10) {
+      parts.push(`Stale ${Math.round(lockedAgeS)}s`);
       if (tone === "ready") tone = "warn";
     }
     rangefinderLabel = parts.join(" · ");

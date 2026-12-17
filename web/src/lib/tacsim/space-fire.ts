@@ -3567,3 +3567,57 @@ export function summarizeTorpedoInventory(
     badgeLabel,
   };
 }
+
+export interface SpaceLaserPostureSummary {
+  totalLasers: number;
+  offenseCount: number;
+  defenseCount: number;
+  allOffense: boolean;
+  allDefense: boolean;
+  badgeLabel: string | null;
+}
+
+/** Summarizes dual-mode laser allocation (`offense` vs `defense`) for Fire Control controls. */
+export function summarizeLaserPosture(
+  mounts: readonly SpaceMountRow[],
+): SpaceLaserPostureSummary {
+  let totalLasers = 0;
+  let offenseCount = 0;
+  let defenseCount = 0;
+
+  for (const m of mounts) {
+    if (m.family !== "laser") continue;
+    totalLasers += 1;
+    if (m.mode === "defense") defenseCount += 1;
+    else offenseCount += 1;
+  }
+
+  if (totalLasers === 0) {
+    return {
+      totalLasers: 0,
+      offenseCount: 0,
+      defenseCount: 0,
+      allOffense: false,
+      allDefense: false,
+      badgeLabel: null,
+    };
+  }
+
+  const allOffense = offenseCount === totalLasers;
+  const allDefense = defenseCount === totalLasers;
+  const badgeLabel =
+    offenseCount > 0 && defenseCount > 0
+      ? `${offenseCount} Off / ${defenseCount} Def`
+      : allDefense
+        ? `${defenseCount} Def`
+        : `${offenseCount} Off`;
+
+  return {
+    totalLasers,
+    offenseCount,
+    defenseCount,
+    allOffense,
+    allDefense,
+    badgeLabel,
+  };
+}

@@ -51,6 +51,7 @@ import {
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
+  summarizeLaserPosture,
   summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
@@ -1492,5 +1493,20 @@ describe("space-fire combat tactics", () => {
         { id: "tube_p", family: "tubes", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 12, damage: null, flightMs: null },
       ]),
     ).toMatchObject({ isDry: true, isLow: false, badgeLabel: "Dry" });
+
+    // Wave EF: Dual-mode laser posture split summary
+    expect(summarizeLaserPosture([])).toMatchObject({ totalLasers: 0, badgeLabel: null });
+    expect(
+      summarizeLaserPosture([
+        { id: "laser_p", family: "laser", state: "ready", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+        { id: "laser_s", family: "laser", state: "ready", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+        { id: "laser_d", family: "laser", state: "ready", readyInMs: 0, mode: "defense", rounds: null, roundsMax: null, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ totalLasers: 3, offenseCount: 2, defenseCount: 1, allOffense: false, allDefense: false, badgeLabel: "2 Off / 1 Def" });
+    expect(
+      summarizeLaserPosture([
+        { id: "laser_p", family: "laser", state: "ready", readyInMs: 0, mode: "defense", rounds: null, roundsMax: null, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ allOffense: false, allDefense: true, badgeLabel: "1 Def" });
   });
 });

@@ -2005,5 +2005,21 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.queryByLabelText("visor target terrain cover")).toBeNull();
   });
+
+  it("Wave EF: Gunner Visor warns Stale Xs when locked contact reports age_ms >= 10000 even if age_s is 0", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["lock_designator"] = desig;
+    contacts[0]!["age_s"] = 0;
+    contacts[0]!["age_ms"] = 14_000;
+    cockpit.applyFrame(raw);
+    await tick();
+    const rfBar = screen.getByLabelText("gunner visor rangefinder");
+    expect(rfBar.textContent).toContain("Stale 14s");
+    expect(rfBar.getAttribute("data-tone")).toBe("warn");
+  });
 });
 

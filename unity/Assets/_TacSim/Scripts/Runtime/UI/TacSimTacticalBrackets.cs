@@ -34,6 +34,8 @@ namespace TacSim.UI
         public event Action<string> OnArenaBracketClicked;         // (designator)
         public event Action<int> OnReplayBracketClicked;           // (rosterIndex)
         public event Action OnDockAbortClicked;
+        public event Action OnDockDampenersToggleClicked;
+        public event Action OnDockAssistToggleClicked;
         public Func<Vector3, Vector3> ScreenProjectionOverrideForTests;
 
         private Vector3 ProjectToScreen(Camera cam, Vector3 worldPos) =>
@@ -148,6 +150,10 @@ namespace TacSim.UI
         private Image _dockRollBarImg;
         private Image _dockClosureFill;
         private Text _dockStatusText;
+        private Image _dockDampImg;
+        private Text _dockDampText;
+        private Image _dockAssistImg;
+        private Text _dockAssistText;
 
         private SpaceFlightController _space;
         private SurfaceMiningController _surface;
@@ -178,11 +184,27 @@ namespace TacSim.UI
         public string SpaceQuestBannerSnapshot => _spaceQuestBannerText != null ? _spaceQuestBannerText.text : string.Empty;
         public string SpaceReticleStatusSnapshot => _spaceReticleStatusText != null ? _spaceReticleStatusText.text : string.Empty;
         public string DockingReticleStatusSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
+        public string DockDampenersButtonLabelSnapshot => _dockDampText != null ? _dockDampText.text : string.Empty;
+        public string DockAssistButtonLabelSnapshot => _dockAssistText != null ? _dockAssistText.text : string.Empty;
         public bool IsDockingReticleVisible => _dockingReticleWidget != null && _dockingReticleWidget.activeSelf;
         public bool ClickDockAbortForTests()
         {
             if (!IsDockingReticleVisible) return false;
             OnDockAbortClicked?.Invoke();
+            return true;
+        }
+        public bool ClickDockDampenersForTests()
+        {
+            if (!IsDockingReticleVisible) return false;
+            _space?.ProcessDockingHotkeys(true, false, false);
+            OnDockDampenersToggleClicked?.Invoke();
+            return true;
+        }
+        public bool ClickDockAssistForTests()
+        {
+            if (!IsDockingReticleVisible) return false;
+            _space?.ProcessDockingHotkeys(false, true, false);
+            OnDockAssistToggleClicked?.Invoke();
             return true;
         }
 
@@ -1437,11 +1459,35 @@ namespace TacSim.UI
             _dockStatusText = CreateText(_dockingReticleWidget.transform, "6-DOF COLLAR ALIGNMENT  |  0/5 GATES", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 0.95f, 1f));
             SetRect(_dockStatusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-210f, -38f), new Vector2(210f, -4f));
 
-            var abortGo = CreatePanel(_dockingReticleWidget.transform, "DockAbortButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-74f, -64f), new Vector2(74f, -42f), new Color(0.56f, 0.14f, 0.16f, 0.94f));
+            var dampGo = CreatePanel(_dockingReticleWidget.transform, "DockDampButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-218f, -64f), new Vector2(-78f, -42f), new Color(0.14f, 0.36f, 0.44f, 0.94f));
+            _dockDampImg = dampGo.GetComponent<Image>();
+            var dampBtn = dampGo.AddComponent<Button>();
+            dampBtn.targetGraphic = _dockDampImg;
+            dampBtn.onClick.AddListener(() =>
+            {
+                _space?.ProcessDockingHotkeys(true, false, false);
+                OnDockDampenersToggleClicked?.Invoke();
+            });
+            _dockDampText = CreateText(dampGo.transform, "DAMP: COUPLED [X]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.97f, 1f));
+            SetRect(_dockDampText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            var assistGo = CreatePanel(_dockingReticleWidget.transform, "DockAssistButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-72f, -64f), new Vector2(68f, -42f), new Color(0.18f, 0.28f, 0.38f, 0.94f));
+            _dockAssistImg = assistGo.GetComponent<Image>();
+            var assistBtn = assistGo.AddComponent<Button>();
+            assistBtn.targetGraphic = _dockAssistImg;
+            assistBtn.onClick.AddListener(() =>
+            {
+                _space?.ProcessDockingHotkeys(false, true, false);
+                OnDockAssistToggleClicked?.Invoke();
+            });
+            _dockAssistText = CreateText(assistGo.transform, "ASSIST: OFF [G]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.88f, 0.96f, 1f));
+            SetRect(_dockAssistText.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+
+            var abortGo = CreatePanel(_dockingReticleWidget.transform, "DockAbortButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(74f, -64f), new Vector2(218f, -42f), new Color(0.56f, 0.14f, 0.16f, 0.94f));
             var abortBtn = abortGo.AddComponent<Button>();
             abortBtn.targetGraphic = abortGo.GetComponent<Image>();
             abortBtn.onClick.AddListener(() => OnDockAbortClicked?.Invoke());
-            var abortTxt = CreateText(abortGo.transform, "ABORT DOCK [BKSP]", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.90f));
+            var abortTxt = CreateText(abortGo.transform, "ABORT DOCK [BKSP]", 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.90f));
             SetRect(abortTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _dockingReticleWidget.SetActive(false);
@@ -1502,13 +1548,29 @@ namespace TacSim.UI
                     session.DzMm);
                 if (closureDanger)
                     guidance = $"OVER-SPEED! {guidance}";
+                string etaPart = (session.DzMm > 0 && session.VzMmps > 10)
+                    ? $"  |  ETA {session.DzMm / (float)session.VzMmps:0.0}s"
+                    : string.Empty;
                 string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";
                 _dockStatusText.text =
-                    $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
+                    $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s{etaPart}  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
                 _dockStatusText.color = closureDanger
                     ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
                     : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));
             }
+            if (_dockDampText != null)
+                _dockDampText.text = session.DampenersOn ? "DAMP: COUPLED [X]" : "DAMP: FREE [X]";
+            if (_dockDampImg != null)
+                _dockDampImg.color = session.DampenersOn
+                    ? new Color(0.14f, 0.38f, 0.46f, 0.94f)
+                    : new Color(0.52f, 0.32f, 0.10f, 0.94f);
+            bool assistOn = _space != null && _space.GuidanceAssistEnabled;
+            if (_dockAssistText != null)
+                _dockAssistText.text = assistOn ? "ASSIST: ON [G]" : "ASSIST: OFF [G]";
+            if (_dockAssistImg != null)
+                _dockAssistImg.color = assistOn
+                    ? new Color(0.14f, 0.46f, 0.28f, 0.94f)
+                    : new Color(0.18f, 0.28f, 0.38f, 0.94f);
         }
 
         private void BuildSurfaceCompassStrip(Transform parent)
