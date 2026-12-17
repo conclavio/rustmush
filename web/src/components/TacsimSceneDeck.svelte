@@ -54,6 +54,7 @@
     formatMountAtLockEffect,
     formatMountMeta,
     formatMountStateLabel,
+    getActivePicketAlert,
     orbitalTargetCommand,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
@@ -1261,6 +1262,7 @@
     onCmd(buildAttitudeSlewCommand(spaceSlewYawDeg, spaceSlewPitchDeg));
   }
   const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
+  const activePicketAlert = $derived(getActivePicketAlert(app.tacsim.spaceCombatEvents));
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;
@@ -1794,6 +1796,23 @@
 
         {#if showTacticalStrip}
           <div class="visor-tac-strip" aria-label="space fire control and mounts">
+            {#if activePicketAlert}
+              <div class="picket-alert-bar" role="status" aria-label="customs picket hail alert">
+                <span class="picket-alert-label">Customs Picket · {activePicketAlert.summary}</span>
+                <div class="visor-btns">
+                  <button type="button" class="qbtn" onclick={() => onCmd("+helm/thrust 0")}
+                    >Heave To (0%)</button
+                  >
+                  <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}
+                    >Submit Inspection</button
+                  >
+                  <button type="button" class="qbtn danger" onclick={() => onCmd("+helm/run")}
+                    >Run Picket</button
+                  >
+                </div>
+              </div>
+            {/if}
+
             {#if orbitalHolotankSummary.liveTorpedoCount > 0}
               <div
                 class="torpedo-alert-bar"
@@ -3108,6 +3127,22 @@
     border-color: #ef4444;
     background: rgba(185, 28, 28, 0.56);
     color: #ffffff;
+  }
+
+  .picket-alert-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.22rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid #f59e0b;
+    background: rgba(120, 53, 15, 0.42);
+    color: #fde68a;
+    font-family: var(--font-mono);
+    font-size: 0.73rem;
+    font-weight: 700;
   }
 
   .space-vitals-bar {

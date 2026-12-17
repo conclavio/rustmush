@@ -17,6 +17,7 @@ import {
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
+  getActivePicketAlert,
   parseSpaceCombatEvent,
   pickNearestHostileOrbitalContact,
   summarizeSpaceCombatReadiness,
@@ -344,5 +345,13 @@ describe("space-fire combat tactics", () => {
     expect(holoSummary.pdcRangeKm).toBe(18.5);
     expect(holoSummary.derelictCount).toBe(1);
     expect(holoSummary.contacts[0]?.isDerelict).toBe(true);
+
+    const hailEv = parseSpaceCombatEvent("Customs picket corvette hails: heave to for inspection.", 1);
+    expect(hailEv?.kind).toBe("picket");
+    expect(hailEv?.picketActive).toBe(true);
+    expect(getActivePicketAlert(hailEv ? [hailEv] : [])?.seq).toBe(1);
+    const clearEv = parseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", 2);
+    expect(clearEv?.picketActive).toBe(false);
+    expect(getActivePicketAlert([hailEv!, clearEv!])).toBeNull();
   });
 });
