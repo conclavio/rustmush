@@ -1377,7 +1377,7 @@
         onclick={toggleAudio}>{audioMuted ? "Sfx Off" : "Sfx On"}</button
       >
     {/if}
-    <button type="button" class="toggle" onclick={toggle}>
+    <button type="button" class="toggle" aria-expanded={wanted} onclick={toggle}>
       {wanted ? "Hide the picture" : "Show the picture"}
     </button>
   </header>

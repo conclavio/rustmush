@@ -347,6 +347,10 @@ namespace TacSim.UI
             (index >= 0 && index < _filterLabels.Length && _filterLabels[index] != null)
                 ? (_filterLabels[index].text ?? string.Empty)
                 : string.Empty;
+        public bool GetRowPrimaryInteractableForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].RowBtn != null && _rowPool[index].RowBtn.interactable;
+        public bool GetRowSecondaryInteractableForTests(int index) =>
+            index >= 0 && index < VisibleRowCount && index < _rowPool.Count && _rowPool[index].ActBtn != null && _rowPool[index].ActBtn.interactable;
 
         public bool LockBestTargetForStage()
         {
@@ -682,6 +686,11 @@ namespace TacSim.UI
             VisibleRowCount = shown;
             if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(shown == 0);
 
+            bool arenaWreck = stage == TacSimActiveStage.SimulatorArena && _arena?.State?.IsWreck == true;
+            bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
+            bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
+                TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
+
             for (int i = 0; i < _rowPool.Count; i++)
             {
                 var row = _rowPool[i];
@@ -696,6 +705,18 @@ namespace TacSim.UI
                             : new Color(0.06f, 0.12f, 0.19f, 0.92f));
                     string hex = ToHexRgb(e.AccentColor);
                     row.Label.text = $"<color=#{hex}>[{e.Badge}]</color> {MushProtocol.EscapeUnityRichText(e.DisplayName)}  <color=#88BBDD>{e.DistanceText}</color>";
+                    if (row.RowBtn != null)
+                        row.RowBtn.interactable = !arenaWreck;
+                    if (row.ActBtn != null)
+                    {
+                        bool secOk = !arenaWreck;
+                        if (stage == TacSimActiveStage.ShipHelmSeated)
+                        {
+                            if (e.IsRock) secOk = !spaceDryDv;
+                            else if (!e.IsDerelict) secOk = !spaceBeamBlocked;
+                        }
+                        row.ActBtn.interactable = secOk;
+                    }
                     if (row.ActLabel != null)
                     {
                         row.ActLabel.text = stage == TacSimActiveStage.PlanetarySurface
@@ -723,6 +744,7 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.SimulatorArena)
             {
+                if (_arena?.State?.IsWreck == true) return;
                 OnArenaContactLockClicked?.Invoke(e.Id);
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
@@ -741,10 +763,13 @@ namespace TacSim.UI
             }
             else if (_activeStage == TacSimActiveStage.SimulatorArena)
             {
+                if (_arena?.State?.IsWreck == true) return;
                 OnArenaContactScanClicked?.Invoke(e.Id);
             }
             else if (_activeStage == TacSimActiveStage.ShipHelmSeated)
             {
+                if (e.IsRock && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0) return;
+                if (!e.IsRock && !e.IsDerelict && _space != null && TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked) return;
                 if (e.IsDerelict && OnSpaceDerelictTowClicked != null)
                     OnSpaceDerelictTowClicked.Invoke(e.Id);
                 else

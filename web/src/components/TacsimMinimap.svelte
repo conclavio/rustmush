@@ -210,7 +210,7 @@
           {@const lockedBlipMeta = orbitalRadarPlot.blips.find((b) => b.locked)}
           {#if lockedBlipMeta}
             <span class="mm-lock-hdr" aria-label="orbital radar locked target"
-              >· Lock {lockedBlipMeta.label}</span
+              >· Lock {lockedBlipMeta.label}{orbitalRadarPlot.lockedInPdc ? " [In PDC]" : ""}</span
             >
           {/if}
         {/if}{#if orbitalRadarPlot.outgoingTorpedoCount > 0}
@@ -262,6 +262,7 @@
         <button
           type="button"
           class="mm-btn mm-mode-btn"
+          aria-pressed={showOrbitalRadar}
           title={showOrbitalRadar ? "Switch to ship deckplan" : "Switch to orbital radar"}
           aria-label="Toggle orbital radar and deckplan"
           onclick={() => (radarModeOverride = showOrbitalRadar ? "deck" : "radar")}
@@ -292,6 +293,7 @@
       <button
         type="button"
         class="mm-btn"
+        aria-expanded={!collapsed}
         title={collapsed ? "Expand minimap" : "Collapse minimap"}
         aria-label={collapsed ? "Expand minimap" : "Collapse minimap"}
         onclick={() => (collapsed = !collapsed)}
