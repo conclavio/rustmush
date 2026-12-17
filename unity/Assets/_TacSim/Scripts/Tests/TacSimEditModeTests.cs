@@ -32217,5 +32217,81 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveFZ_ArenaHotkeysDryWreckImmobileAndDockingOverSpeedInputGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveFZGuardTest");
+            try
+            {
+                var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
+                var space = rootGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                var emitted = new List<string>();
+                arena.OnLiveCockpitVerbRequested += emitted.Add;
+                int camToggles = 0;
+                int opticsCycles = 0;
+                arena.OnToggleCameraViewRequested += () => camToggles++;
+                arena.OnCycleOpticsZoomRequested += () => opticsCycles++;
+
+                // 1. Arena wrecked: blocks combat/helm hotkeys while keeping camera V and optics Q active
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 94, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""ecm"": ""on"",
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": true, ""rounds"": 8, ""rounds_max"": 12 } ]
+                }"));
+                emitted.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.F));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.N));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.M));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Z));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.L));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Alpha1));
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Alpha0));
+                Assert.AreEqual(0, emitted.Count);
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.V), "Camera toggle V must stay active when wrecked");
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Q), "Optics toggle Q must stay active when wrecked");
+                Assert.AreEqual(1, camToggles);
+                Assert.AreEqual(1, opticsCycles);
+
+                // 2. Arena immobile + all weapons dry: throttle keys & dry fire/volley blocked, scan/fire-gate still work
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 94, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": true,
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 12 } ]
+                }"));
+                emitted.Clear();
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Space), "Space fire must block when all weapons are dry");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.G), "G volley must block when all weapons are dry");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Alpha1), "Throttle slow must block when immobile");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Alpha4), "Throttle full must block when immobile");
+                Assert.IsFalse(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.Alpha0), "Speed 0 must block when immobile");
+                Assert.IsTrue(arena.HandleArenaCombatHotkey(UnityEngine.KeyCode.N), "Scan N must stay active when immobile");
+                CollectionAssert.AreEqual(new[] { "scan" }, emitted);
+
+                // 3. Space 6-DOF docking over-speed guard clamps positive ClosurePulse while preserving reverse braking & lateral RCS
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.fz.1"", ""target_label"": ""Ceres Bay 1"",
+                    ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 950
+                }"));
+                var clamped = space.SanitizePilotDockingInput(new TacSim.Space.DockingControlInput { ClosurePulse = 1, TransX = 1 });
+                Assert.AreEqual(0, clamped.ClosurePulse, "Positive ClosurePulse must clamp to 0 when VzMmps > GateClosureMaxMmps");
+                Assert.AreEqual(1, clamped.TransX, "Lateral RCS must remain responsive while over-speed");
+                var braking = space.SanitizePilotDockingInput(new TacSim.Space.DockingControlInput { ClosurePulse = -1 });
+                Assert.AreEqual(-1, braking.ClosurePulse, "Reverse braking ClosurePulse must remain allowed when over-speed");
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.fz.2"", ""target_label"": ""Ceres Bay 1"",
+                    ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 250
+                }"));
+                var safeFwd = space.SanitizePilotDockingInput(new TacSim.Space.DockingControlInput { ClosurePulse = 1 });
+                Assert.AreEqual(1, safeFwd.ClosurePulse, "Positive ClosurePulse must pass through when within safe gate speed");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
