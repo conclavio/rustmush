@@ -167,6 +167,10 @@ namespace TacSim.UI
         private Image _spaceFlipRetroBg;
         private Image _spaceDoctrineBattleBg;
         private Image _spaceDoctrineSilentBg;
+        private Image _spaceDecoupleBg;
+        private Text _spaceDecoupleLabel;
+        private string _spaceGuidanceMode = string.Empty;
+        private bool _spaceDecoupled;
         private Image _mobRevBg;
         private Image _mobHalfBg;
         private Image _mobMaxBg;
@@ -342,6 +346,50 @@ namespace TacSim.UI
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceDoctrinePresetSnapshot { get; private set; } = string.Empty;
+        public string ActiveSpaceGuidanceModeSnapshot => _spaceGuidanceMode;
+        public bool IsSpaceDecoupledSnapshot => _spaceDecoupled;
+        public string SpaceDecoupleButtonLabelSnapshot => _spaceDecoupleLabel != null ? _spaceDecoupleLabel.text : string.Empty;
+        public bool IsAutoFireOddsArmedHighlight { get; private set; }
+        public void ObserveSpaceSysLine(string plainLine)
+        {
+            if (string.IsNullOrWhiteSpace(plainLine)) return;
+            string trimmed = plainLine.Trim();
+            string low = trimmed.ToLowerInvariant();
+            bool changed = false;
+            const string guidPrefix = "helm guidance mode set:";
+            if (low.StartsWith(guidPrefix, StringComparison.Ordinal))
+            {
+                string rest = trimmed.Substring(guidPrefix.Length).Trim().TrimEnd('.').Trim('`', '\'', '"', ' ');
+                if (!string.IsNullOrEmpty(rest))
+                {
+                    _spaceGuidanceMode = rest.ToUpperInvariant();
+                    changed = true;
+                }
+            }
+            else if (low.StartsWith("decoupled from corridor leg", StringComparison.Ordinal) ||
+                     low.Contains("already decoupled in free flight"))
+            {
+                _spaceDecoupled = true;
+                changed = true;
+            }
+            else if (low.Contains("docked at ") || low.Contains("docks at ") || low.Contains("settled on the pad"))
+            {
+                if (_spaceDecoupled || !string.IsNullOrEmpty(_spaceGuidanceMode))
+                {
+                    _spaceDecoupled = false;
+                    _spaceGuidanceMode = string.Empty;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                if (_spaceDecoupleBg != null)
+                    _spaceDecoupleBg.color = _spaceDecoupled ? new Color(0.14f, 0.56f, 0.56f) : new Color(0.20f, 0.30f, 0.44f);
+                if (_spaceDecoupleLabel != null)
+                    _spaceDecoupleLabel.text = _spaceDecoupled ? "DECOUPLED" : "DECOUPLE";
+                RefreshSpaceFireCard();
+            }
+        }
         public bool IsSpaceAimNoseAligned { get; private set; }
         public bool IsSpaceLeadNoseAligned { get; private set; }
         public bool IsArenaFacingLockedTarget { get; private set; }
@@ -930,6 +978,7 @@ namespace TacSim.UI
         private Image _autoFireRuleBg;
         private Text _autoFireRuleLabel;
         private Button _autoFireOddsBtn;
+        private Image _autoFireOddsBg;
         private Text _autoFireOddsLabel;
         private int _autoFireOddsPct = 60;
         private static readonly int[] AutoFireOddsPresets = { 40, 60, 80 };
@@ -1397,6 +1446,10 @@ namespace TacSim.UI
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
+            _spaceGuidanceMode = string.Empty;
+            _spaceDecoupled = false;
+            if (_spaceDecoupleBg != null) _spaceDecoupleBg.color = new Color(0.20f, 0.30f, 0.44f);
+            if (_spaceDecoupleLabel != null) _spaceDecoupleLabel.text = "DECOUPLE";
             _spaceLogFilter = "all";
             RefreshSpaceLogFilterVisuals();
             _arenaCombatFeedFilter = "all";
@@ -2348,7 +2401,9 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("EVD STB", new Color(0.36f, 0.28f, 0.14f), () => ClickSpaceEvadeStbdForTests());
             AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests());
             AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests());
-            AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
+            var decoupleBtn = AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
+            _spaceDecoupleBg = decoupleBtn.GetComponent<Image>();
+            _spaceDecoupleLabel = decoupleBtn.GetComponentInChildren<Text>();
             _spaceAlignProBg = AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests()).GetComponent<Image>();
             _spaceFlipRetroBg = AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests()).GetComponent<Image>();
             _spaceDoctrineBattleBg = AddSpaceManeuverBtn("BATTLE", new Color(0.50f, 0.18f, 0.18f), () => TriggerSpaceDoctrinePreset("combat_ready")).GetComponent<Image>();
@@ -2708,7 +2763,10 @@ namespace TacSim.UI
                         _space.AuthoritativeActiveDroneCount)
                     : string.Empty;
                 string miningPart = !string.IsNullOrEmpty(miningRaw) ? $"  ·  {miningRaw}" : string.Empty;
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
+                string guidPart = !string.IsNullOrEmpty(_spaceGuidanceMode)
+                    ? $"  ·  <color=#66EEFF><b>GUID: {MushProtocol.EscapeUnityRichText(_spaceGuidanceMode)}</b></color>"
+                    : string.Empty;
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{guidPart}{emconPart}{forcePart}{salvagePart}{miningPart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -4953,6 +5011,7 @@ namespace TacSim.UI
             if (_autoFireRuleLabel != null) _autoFireRuleLabel.fontSize = 10;
 
             _autoFireOddsBtn = CreateBtn(autoRulesRow.transform, "ODDS >= 60%", new Color(0.20f, 0.28f, 0.38f), CycleAutoFireOddsPreset);
+            _autoFireOddsBg = _autoFireOddsBtn.GetComponent<Image>();
             _autoFireOddsLabel = _autoFireOddsBtn.GetComponentInChildren<Text>();
             if (_autoFireOddsLabel != null) _autoFireOddsLabel.fontSize = 10;
 
@@ -6410,6 +6469,21 @@ namespace TacSim.UI
             if (_autoFireRuleBg != null)
                 _autoFireRuleBg.color = autoFireOn ? new Color(0.64f, 0.30f, 0.14f) : new Color(0.14f, 0.24f, 0.34f);
 
+            if (autoFireOn && s.Rules != null)
+            {
+                for (int rIdx = 0; rIdx < s.Rules.Count; rIdx++)
+                {
+                    var rr = s.Rules[rIdx];
+                    if (rr != null && string.Equals(rr.Action, "fire", StringComparison.OrdinalIgnoreCase) && rr.MinPercent > 0)
+                    {
+                        _autoFireOddsPct = rr.MinPercent;
+                        break;
+                    }
+                }
+            }
+            IsAutoFireOddsArmedHighlight = autoFireOn;
+            if (_autoFireOddsBg != null)
+                _autoFireOddsBg.color = autoFireOn ? new Color(0.64f, 0.34f, 0.14f) : new Color(0.20f, 0.28f, 0.38f);
             if (_autoFireOddsLabel != null)
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
 

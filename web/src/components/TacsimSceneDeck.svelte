@@ -2667,11 +2667,20 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={app.tacsim.spaceGuidanceMode === gmode}
+                    aria-pressed={app.tacsim.spaceGuidanceMode === gmode}
                     onclick={() => onCmd(`+helm/guidance ${gmode}`)}
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
                 {/each}
-                <button type="button" class="qbtn" onclick={() => onCmd("+helm/decouple")}>Decouple</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={app.tacsim.spaceDecoupled}
+                  aria-pressed={app.tacsim.spaceDecoupled}
+                  onclick={() => onCmd("+helm/decouple")}
+                  >{app.tacsim.spaceDecoupled ? "Decoupled" : "Decouple"}</button
+                >
               </div>
               <div class="bridge-group" aria-label="space doctrine presets">
                 <span class="bridge-lbl">Doctrine</span>

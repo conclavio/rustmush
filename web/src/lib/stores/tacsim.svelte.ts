@@ -312,6 +312,9 @@ export class TacsimPortStore {
   spaceFire = $state<SpaceFireSnapshot>(emptySpaceFireSnapshot());
   /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
+  /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
+  spaceGuidanceMode = $state<string | null>(null);
+  spaceDecoupled = $state(false);
   lastSpaceCombatPulse = $state<{ seq: number; kind: "beam" | "railgun" | "torpedo" | "pdc" } | null>(null);
   #spaceCombatSeq = 0;
 
@@ -517,6 +520,8 @@ export class TacsimPortStore {
     this.trade = emptyPortTradeSnapshot();
     this.spaceFire = emptySpaceFireSnapshot();
     this.spaceCombatEvents = [];
+    this.spaceGuidanceMode = null;
+    this.spaceDecoupled = false;
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
     this.actorSpeech = {};
@@ -835,9 +840,19 @@ export class TacsimPortStore {
         },
       };
       this.#handleVoyageTransition(prevDocked, false, prevHasVoyage, true, true);
-    } else if (/(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)/i.test(trimmed) && this.trade.voyage !== null) {
-      this.trade = { ...this.trade, hullDocked: true, voyage: null };
-      this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
+    } else if (/(?:\bdocked\s+at\s+|\bdocks\s+at\s+|:\s*docked\s+|\bsettled(?:\s+on\s+the\s+pad)?\s+at\s+)/i.test(trimmed)) {
+      if (this.trade.voyage !== null) {
+        this.trade = { ...this.trade, hullDocked: true, voyage: null };
+        this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
+      }
+      this.spaceDecoupled = false;
+      this.spaceGuidanceMode = null;
+    }
+    const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
+    if (guidMatch?.[1]) {
+      this.spaceGuidanceMode = guidMatch[1].toLowerCase();
+    } else if (/^decoupled from corridor leg\b|already decoupled in free flight/i.test(trimmed)) {
+      this.spaceDecoupled = true;
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) {

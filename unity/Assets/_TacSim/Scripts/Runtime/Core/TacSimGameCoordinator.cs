@@ -5608,6 +5608,7 @@ namespace TacSim.Core
                     }
                 }
 
+                Hud?.Overlays?.ObserveSpaceSysLine(plainLine);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     Hud?.Overlays?.AppendSpaceCombatEvent(spaceEv);

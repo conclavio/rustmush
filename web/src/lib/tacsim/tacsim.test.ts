@@ -10227,6 +10227,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(pdcFilterBtn.classList.contains("active")).toBe(true);
     expect(feedEl.textContent).toContain("PDC auto-intercepted");
     expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
+
+    // Wave ES: Space Guidance mode & Decoupled free-flight state highlights from live Sys confirmations
+    app.tacsim.observeSys("Helm guidance mode set: `intercept`.");
+    app.tacsim.observeSys(
+      "Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.",
+    );
+    await tick();
+    const interceptBtn = screen.getByRole("button", { name: "Intercept" });
+    const decoupledBtn = screen.getByRole("button", { name: "Decoupled" });
+    expect(interceptBtn.classList.contains("active")).toBe(true);
+    expect(interceptBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(decoupledBtn.classList.contains("active")).toBe(true);
+    expect(decoupledBtn.getAttribute("aria-pressed")).toBe("true");
+    app.tacsim.observeSys("Phoenix docked at Ceres Freeport.");
+    await tick();
+    expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
+    expect(interceptBtn.classList.contains("active")).toBe(false);
     deck.unmount();
   });
 

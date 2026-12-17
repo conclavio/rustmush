@@ -2322,5 +2322,26 @@ describe("interactive cockpit controls", () => {
     expect(flash.textContent).toContain("B1 (hull)");
     expect(flash.textContent).not.toContain("Struck (turret)");
   });
+
+  it("Wave ES: Weapons-free quick odds presets (40%/60%/80%) arm matching FIRE rule and highlight active preset", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json");
+    cockpit.applyFrame(raw);
+    await tick();
+    const helmSpy = vi.spyOn(app, "helm");
+
+    const presetGroup = screen.getByRole("group", { name: "weapons free odds presets" });
+    const btn60 = Array.from(presetGroup.querySelectorAll("button")).find((b) => b.textContent === "60%")!;
+    const btn80 = Array.from(presetGroup.querySelectorAll("button")).find((b) => b.textContent === "80%")!;
+    expect(btn60.classList.contains("active")).toBe(true);
+    expect(btn80.classList.contains("active")).toBe(false);
+
+    await fireEvent.click(btn80);
+    await tick();
+    expect(helmSpy).toHaveBeenLastCalledWith("FIRE ALL WHEN odds >= 80");
+    expect(btn80.classList.contains("active")).toBe(true);
+    expect(btn80.getAttribute("aria-pressed")).toBe("true");
+    expect(btn60.classList.contains("active")).toBe(false);
+  });
 });
 
