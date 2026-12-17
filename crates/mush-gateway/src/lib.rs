@@ -1695,10 +1695,30 @@ fn cause_to_kind(cause: DetachCause) -> DisconnectKind {
     }
 }
 
-/// Resolve `char` to its live session and close every connection, reporting
-/// each resulting `ConnDown` back to the server as inbound so the world runs
-/// the per-connection announce + last-connection disconnect (the server side of
-/// `@boot` in split mode). Dropping the returned handles closes the transports.
+/// Resolve `char` to its session and close it (the gateway side of `@boot` in
+/// split mode), reporting each connection it closed back to the server as a
+/// `ConnDown`. Dropping the returned handles closes the transports.
+///
+/// The server has already ended the boot in the world from its own record
+/// (`run_local_staff_ops`), so these reports settle the books and decide
+/// nothing there: the link registry releases each connection, and this
+/// gateway's lifecycle custody releases its slot.
+///
+/// A booted session may have no live connection left: the player was
+/// link-dead already, or the transport ended itself on the boot's Disconnect
+/// and detached as `Lost` before this frame was read (docs/flaky-tests.md row
+/// 24). Closing it drops the session its link-dead reaper was armed for, so
+/// the `SessionGone` that reaper owed is said here. Without it the actor's
+/// expiry slot in the lifecycle custody is held until they log in again, and
+/// the server's link keeps a `SessionGone` debt it pays only when the link
+/// ends.
+///
+/// One order is not settled by it: a transport that has detached and not yet
+/// queued its `ConnDown(Lost)` (two statements of another task, in
+/// `GameBridge::disconnect_with`) queues it behind this `SessionGone`, and
+/// the slot that frame opens then waits for the actor's next login as it did
+/// before. Only this gateway's slot count is touched by that; the world is
+/// not, which is why the server does not wait for these frames.
 fn close_char_sessions(
     sessions: &Arc<SessionManager>,
     to_server_tx: &ToServerTx,
@@ -1711,7 +1731,11 @@ fn close_char_sessions(
     };
     match cause {
         DetachCause::Booted => {
-            for handle in sessions.close_session(sess) {
+            let handles = sessions.close_session(sess);
+            if handles.is_empty() {
+                let _ = to_server_tx.send(ToServer::Inbound(WireInbound::SessionGone { actor }));
+            }
+            for handle in handles {
                 let _ = to_server_tx.send(ToServer::Inbound(WireInbound::ConnDown {
                     conn: handle.id.0,
                     actor,
@@ -3936,6 +3960,200 @@ mod tests {
             lifecycle.lock().unwrap().obligations(),
             0,
             "SessionGone releases the delayed lifecycle obligation"
+        );
+    }
+
+    /// One SSH connection attached for `actor`, with its lifecycle custody
+    /// live as a `ConnUp` leaves it. The receiver is the transport's queue.
+    fn one_live_ssh_conn(
+        sessions: &SessionManager,
+        lifecycle: &Mutex<LifecycleCustody>,
+        conn: u64,
+        actor: ObjId,
+    ) -> (mush_session::SessId, mpsc::Receiver<Arc<OutputEvent>>) {
+        let (tx, rx) = mpsc::channel::<Arc<OutputEvent>>(8);
+        let handle = ConnectionHandle::new(ConnId(conn), addr(1), ansi_caps(false), tx);
+        let (sess, _) = sessions.attach(handle, char_key(actor), "alice".to_string());
+        lifecycle.lock().unwrap().connections.insert(
+            conn,
+            ConnectionCustody {
+                actor,
+                phase: LifecyclePhase::Live,
+                restore_linkdead_on_cancel: false,
+            },
+        );
+        (sess, rx)
+    }
+
+    /// The transport's own teardown, as `GameBridge::disconnect_with` runs it
+    /// when a pump ends: detach as `Lost`, then say so.
+    fn transport_detaches_as_lost(
+        sessions: &SessionManager,
+        to_server_tx: &ToServerTx,
+        conn: u64,
+        actor: ObjId,
+    ) {
+        assert!(matches!(
+            sessions.detach(ConnId(conn), DetachReason::Lost),
+            Some(DetachOutcome::Linkdead { .. })
+        ));
+        assert!(to_server_tx.send(ToServer::Inbound(WireInbound::ConnDown {
+            conn,
+            actor,
+            reason: DisconnectKind::Lost,
+        })));
+    }
+
+    fn drain(rx: &mut mpsc::UnboundedReceiver<ToServer>) -> Vec<ToServer> {
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    /// `@boot` in split mode when the booted transport moved first
+    /// (docs/flaky-tests.md row 24). The SSH pump ends on the boot's
+    /// Disconnect on its own task and detaches as `Lost`; if that lands before
+    /// the gateway reads the server's `CloseSession`, the session is link-dead
+    /// and holds no connection when the boot closes it.
+    ///
+    /// The gateway then has no `ConnDown(Boot)` to report: `Lost` is all the
+    /// server hears for the connection, which is why the server ends a boot
+    /// from its own record. What the gateway does owe is the `SessionGone` of
+    /// the session it just dropped. Before the fix it said nothing: the
+    /// reaper armed for the session found none, and the actor's expiry slot
+    /// was held until they logged in again.
+    #[tokio::test]
+    async fn a_boot_of_a_session_whose_transport_detached_first_reports_session_gone() {
+        let sessions = Arc::new(SessionManager::new());
+        let actor = ObjId(7);
+        let (to_server_raw, mut to_server_rx) = mpsc::unbounded_channel::<ToServer>();
+        let (to_server_tx, _metrics, lifecycle) = test_tx(to_server_raw, 4, 0);
+        let (sess, _transport) = one_live_ssh_conn(&sessions, &lifecycle, 1, actor);
+
+        transport_detaches_as_lost(&sessions, &to_server_tx, 1, actor);
+        assert!(
+            sessions.is_linkdead(sess),
+            "the transport left it link-dead"
+        );
+        assert_eq!(
+            lifecycle.lock().unwrap().obligations(),
+            1,
+            "the lost connection's slot became the session's expiry slot"
+        );
+
+        close_char_sessions(
+            &sessions,
+            &to_server_tx,
+            u64::from(actor.0),
+            DetachCause::Booted,
+        );
+
+        assert!(
+            sessions.session_of_char(char_key(actor)).is_none(),
+            "a boot closes the session: there is nothing left to resume"
+        );
+        let sent = drain(&mut to_server_rx);
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [
+                    ToServer::Inbound(WireInbound::ConnDown {
+                        conn: 1,
+                        actor: down,
+                        reason: DisconnectKind::Lost,
+                    }),
+                    ToServer::Inbound(WireInbound::SessionGone { actor: gone }),
+                ] if *down == actor && *gone == actor
+            ),
+            "the transport's own Lost, then the dropped session's SessionGone, and no \
+             ConnDown(Boot) for a connection the boot did not close: {sent:?}"
+        );
+        assert_eq!(
+            lifecycle.lock().unwrap().obligations(),
+            0,
+            "the SessionGone releases the expiry slot"
+        );
+        assert!(
+            sessions
+                .take_expired(Instant::now() + Duration::from_secs(3600))
+                .is_empty(),
+            "no session is left for the reaper to expire"
+        );
+    }
+
+    /// The ordinary boot, pinned beside the raced one: a session with a live
+    /// connection reports that connection as `ConnDown(Boot)` and says no
+    /// `SessionGone` (the last clean `ConnDown` is the whole disconnect).
+    #[tokio::test]
+    async fn a_boot_of_a_live_session_reports_each_connection_and_no_session_gone() {
+        let sessions = Arc::new(SessionManager::new());
+        let actor = ObjId(7);
+        let (to_server_raw, mut to_server_rx) = mpsc::unbounded_channel::<ToServer>();
+        let (to_server_tx, _metrics, lifecycle) = test_tx(to_server_raw, 4, 0);
+        let (_sess, mut transport) = one_live_ssh_conn(&sessions, &lifecycle, 1, actor);
+
+        close_char_sessions(
+            &sessions,
+            &to_server_tx,
+            u64::from(actor.0),
+            DetachCause::Booted,
+        );
+
+        assert!(sessions.session_of_char(char_key(actor)).is_none());
+        let sent = drain(&mut to_server_rx);
+        assert!(
+            matches!(
+                sent.as_slice(),
+                [ToServer::Inbound(WireInbound::ConnDown {
+                    conn: 1,
+                    actor: down,
+                    reason: DisconnectKind::Boot,
+                })] if *down == actor
+            ),
+            "one ConnDown(Boot) and nothing else: {sent:?}"
+        );
+        assert_eq!(lifecycle.lock().unwrap().obligations(), 0);
+        assert!(
+            matches!(
+                transport.try_recv(),
+                Err(mpsc::error::TryRecvError::Disconnected)
+            ),
+            "the handle was dropped, which is what closes the transport"
+        );
+    }
+
+    /// What a boot must not change: a transport that ended on a Disconnect
+    /// for any other reason (a gateway drain, a slow-client close) leaves its
+    /// session link-dead for a resume, and a slow-client `CloseSession` for a
+    /// session that is already link-dead closes nothing and reports nothing.
+    #[tokio::test]
+    async fn a_slow_client_close_of_a_link_dead_session_leaves_it_to_resume() {
+        let sessions = Arc::new(SessionManager::new());
+        let actor = ObjId(7);
+        let (to_server_raw, mut to_server_rx) = mpsc::unbounded_channel::<ToServer>();
+        let (to_server_tx, _metrics, lifecycle) = test_tx(to_server_raw, 4, 0);
+        let (sess, _transport) = one_live_ssh_conn(&sessions, &lifecycle, 1, actor);
+
+        transport_detaches_as_lost(&sessions, &to_server_tx, 1, actor);
+        drop(drain(&mut to_server_rx));
+
+        close_char_sessions(
+            &sessions,
+            &to_server_tx,
+            u64::from(actor.0),
+            DetachCause::SlowClient,
+        );
+
+        assert_eq!(
+            sessions.session_of_char(char_key(actor)),
+            Some(sess),
+            "the link-dead session is still there to resume"
+        );
+        assert!(sessions.is_linkdead(sess));
+        let sent = drain(&mut to_server_rx);
+        assert!(sent.is_empty(), "nothing is reported: {sent:?}");
+        assert_eq!(
+            lifecycle.lock().unwrap().obligations(),
+            1,
+            "its expiry slot is still owed, to the reaper"
         );
     }
 

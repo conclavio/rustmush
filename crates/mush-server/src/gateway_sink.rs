@@ -85,8 +85,10 @@ pub trait GatewaySink: Send + Sync {
     fn is_socket(&self) -> bool;
 
     /// Fire-and-forget `@boot` in split mode: the gateway resolves `char` to its
-    /// connections, drops them, and reports each `ConnDown` back as inbound. A
-    /// no-op on the in-process sink (which walks the manager directly via
+    /// connections, drops them, and reports each `ConnDown` back as inbound.
+    /// The world task ends the boot from the engine's own record and does not
+    /// wait for, or depend on, that report. A no-op on the in-process sink
+    /// (which walks the manager directly via
     /// [`close_char_connections`](GatewaySink::close_char_connections)).
     fn close_session(&self, char: u64, cause: DetachCause);
 

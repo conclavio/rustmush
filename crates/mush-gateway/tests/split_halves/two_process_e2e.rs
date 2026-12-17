@@ -165,7 +165,8 @@ async fn two_process_connect_play_boot_disconnect() {
     god.send_line("@boot Alice").await;
     // The staff op really ran server-side (confirmation) AND the gateway closed
     // Alice's connection in response to the fire-and-forget CloseSession.
-    god.expect_after(after_boot, "@boot: Alice booted.").await;
+    god.expect_after(after_boot, "@boot: Alice booted (1 connection).")
+        .await;
     alice.expect_close().await;
     // Prove the world loop kept running right after the fire-and-forget boot:
     // God's own say still round-trips through the server and back.

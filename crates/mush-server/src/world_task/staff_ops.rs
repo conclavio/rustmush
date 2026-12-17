@@ -58,58 +58,47 @@ pub(super) fn run_local_staff_ops(
                     .world
                     .get(target)
                     .map_or_else(|| target.to_string(), |o| o.name.clone());
-                // Split mode (M16b): the forked server holds no `SessionManager`,
-                // so it cannot walk `char`'s connections. Emit a fire-and-forget
-                // `ToGateway::CloseSession` — the gateway resolves the char to
-                // its live connections, drops them, and reports each resulting
-                // `ConnDown(Boot)` back as inbound, which the world then steps
-                // exactly as the in-process loop below does. The world loop
-                // never blocks on a reply (D4). The target's Disconnect message
-                // was already delivered as a normal `Deliver` frame ahead of
-                // this, so socket FIFO ordering preserves "message then close".
+                // Close the transports. In process the world task walks the
+                // session itself: every connection handle comes back, and
+                // dropping it closes the transport once its queue drains.
+                // Split (M16b), the forked server holds no `SessionManager`,
+                // so it tells every gateway to close the session with a
+                // fire-and-forget `ToGateway::CloseSession`; the world loop
+                // never blocks on a reply (D4). The handler's Disconnect event
+                // was delivered ahead of this op in both modes (a normal
+                // `Deliver` frame, in socket FIFO order, when split), so the
+                // target saw the message before the close.
+                let mut booted = 0u32;
                 if gateway.is_socket() {
                     gateway.close_session(u64::from(target.0), mush_ipc::DetachCause::Booted);
-                    out.info(actor, format!("@boot: {name} booted."));
-                    continue;
+                } else {
+                    for conn in gateway.close_char_connections(u64::from(target.0)) {
+                        booted += 1;
+                        engine.step(
+                            Inbound::ConnDown {
+                                conn,
+                                actor: target,
+                                reason: DisconnectKind::Boot,
+                            },
+                            out,
+                            fx,
+                        );
+                    }
                 }
-                // Close the whole session: every connection handle comes
-                // back so each ConnDown(Boot) can be fed to the engine
-                // (announce + world-side disconnect on the last one).
-                // The handler's Disconnect event was already delivered, so
-                // the target saw the message; dropping the handles closes
-                // the transports once their queues drain.
-                //
-                // M16b (unrouted boundary crossing): `session_of_char` +
-                // `close_session` read and mutate gateway-owned session state.
-                // This becomes a `ToGateway::CloseSession{char,
-                // DetachCause::Booted}`; the gateway closes the transports and
-                // reports each resulting `ConnDown(Boot)` back as a
-                // `ToServer::Inbound`, which the world steps exactly as the
-                // loop below does. Kept direct in M16a (shared manager →
-                // behaviour-identical).
-                let mut booted = 0u32;
-                for conn in gateway.close_char_connections(u64::from(target.0)) {
-                    booted += 1;
-                    engine.step(
-                        Inbound::ConnDown {
-                            conn,
-                            actor: target,
-                            reason: DisconnectKind::Boot,
-                        },
-                        out,
-                        fx,
-                    );
-                }
-                // A transport ends itself on the Disconnect it was just sent,
-                // on its own task, and may have detached before the walk
-                // above: the session layer then hands back nothing for it,
-                // while the engine still counts it (its own `ConnDown` is in
-                // the inbox behind this op, as `Lost`). Left to that frame,
-                // the boot answered "had no live connections", its
-                // `SessionGone` was ignored as stale, and the target went
-                // link-dead with no session left to expire. So every
-                // connection the engine still holds for the target ends here,
-                // as the boot it is; the transport's own frame then names a
+                // What the boot ends in the world is decided here, from the
+                // engine's own record, and never from what the session layer
+                // reports back. A transport ends itself on the Disconnect it
+                // was just sent, on its own task, and may have detached as
+                // `Lost` before its session was closed: the in-process walk
+                // above then hands back nothing for it, and a gateway that
+                // closes a session with no live connection reports no
+                // `ConnDown(Boot)` at all. Left to those reports the target
+                // went link-dead on the transport's own `ConnDown(Lost)`, with
+                // the session already dropped and so no grace to end it
+                // (docs/flaky-tests.md row 24). So every connection the engine
+                // still holds for the target ends here, as the boot it is, in
+                // both modes; a frame that arrives later for one of them (the
+                // transport's `Lost`, or a gateway's `Boot`) names a
                 // connection the engine no longer tracks and is ignored.
                 for conn in engine.connection_ids_of(target) {
                     booted += 1;

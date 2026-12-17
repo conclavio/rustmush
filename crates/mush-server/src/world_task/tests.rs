@@ -5077,6 +5077,269 @@ fn a_boot_ends_a_connection_whose_transport_detached_first() {
     assert!(!engine.world.is_connected(nick));
 }
 
+/// The forked server's gateway seam, for `@boot`: a socket, so the world
+/// task holds no session to walk and can only ask the gateway to close one.
+/// It records each `CloseSession` it was handed and answers nothing, as the
+/// fire-and-forget frame does.
+#[derive(Default)]
+struct SplitGateway {
+    closed: Mutex<Vec<(u64, mush_ipc::DetachCause)>>,
+}
+
+impl GatewaySink for SplitGateway {
+    fn transmit(&self, _sends: Vec<(SendTarget, Arc<OutputEvent>)>) {}
+
+    fn set_flood_exempt(&self, _char: u64, _exempt: bool) {}
+
+    fn is_socket(&self) -> bool {
+        true
+    }
+
+    fn close_session(&self, char: u64, cause: mush_ipc::DetachCause) {
+        self.closed.lock().unwrap().push((char, cause));
+    }
+
+    fn close_web_sessions(
+        &self,
+        _chars: Vec<u64>,
+        _notice: Option<OutputEvent>,
+        _cause: mush_ipc::DetachCause,
+    ) {
+    }
+
+    fn close_char_connections(&self, _char: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
+    fn structured_conns_of(&self, _chars: &[u64]) -> Vec<(u64, u64)> {
+        Vec::new()
+    }
+
+    fn detach_conn_local(&self, _conn: u64) {}
+
+    fn session_counts(&self) -> (i64, i64) {
+        (0, 0)
+    }
+}
+
+/// Nick, in Limbo, playing on one connection of a split server.
+fn a_player_on_one_connection(conn: u64) -> (Engine, ObjId) {
+    let mut engine = Engine::new(World::new_minimal(), Registry::new());
+    let nick = engine
+        .world
+        .create(mush_core::ObjKind::Player, "Nick", GOD, Some(LIMBO))
+        .expect("a player to boot");
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    engine.step(
+        Inbound::ConnUp {
+            conn,
+            actor: nick,
+            caps_structured: false,
+            from_linkdead: false,
+        },
+        &mut out,
+        &mut fx,
+    );
+    assert_eq!(engine.connection_ids_of(nick), vec![conn]);
+    (engine, nick)
+}
+
+/// God's `@boot Nick`, as the world task runs the queued op on a split
+/// server. Answers every line the op said, to anyone.
+fn boot_on_a_split_server(
+    engine: &mut Engine,
+    gateway: &Arc<SplitGateway>,
+    nick: ObjId,
+) -> Vec<String> {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    let sink: Gateway = Arc::clone(gateway) as Gateway;
+    run_local_staff_ops(
+        engine,
+        &sink,
+        &StoreHealth::new(),
+        0,
+        vec![StaffOp {
+            actor: GOD,
+            kind: StaffOpKind::Boot {
+                target: nick,
+                message: "behave".to_owned(),
+            },
+        }],
+        &mut out,
+        &mut fx,
+        None,
+        &Metrics::new(),
+    );
+    lines_said(&out)
+}
+
+fn lines_said(out: &Outbox) -> Vec<String> {
+    out.events()
+        .iter()
+        .map(|(_, event)| match event {
+            OutputEvent::Sys(text) => text.to_plain_text(),
+            OutputEvent::Narrative { text, .. } => text.to_plain_text(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+/// What a gateway sent back, stepped as the world task steps it.
+fn a_late_frame_says(engine: &mut Engine, frame: Inbound) -> Vec<String> {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    engine.step(frame, &mut out, &mut fx);
+    lines_said(&out)
+}
+
+/// `@boot` on a split server when the target's transport moved first
+/// (docs/flaky-tests.md row 24), the production shape of the race the
+/// single-process test above pins.
+///
+/// The gateway's SSH pump ends on the boot's Disconnect on its own task and
+/// detaches as `Lost`. If that lands before the gateway reads the server's
+/// `CloseSession`, the gateway closes a session that holds no connection and
+/// has no `ConnDown(Boot)` to report: the transport's `ConnDown(Lost)` is all
+/// the server hears (mush-gateway's
+/// `a_boot_of_a_session_whose_transport_detached_first_reports_session_gone`
+/// pins those frames).
+///
+/// The boot must still be the boot. Before the fix the split op changed
+/// nothing in the world and left it all to the gateway's report, so that
+/// `Lost` announced `has gone link-dead.` and the target stayed connected
+/// with no session left anywhere to expire.
+#[test]
+fn a_split_boot_ends_a_connection_whose_transport_detached_first() {
+    let (mut engine, nick) = a_player_on_one_connection(7);
+    let gateway = Arc::new(SplitGateway::default());
+
+    let said = boot_on_a_split_server(&mut engine, &gateway, nick);
+
+    assert_eq!(
+        *gateway.closed.lock().unwrap(),
+        vec![(u64::from(nick.0), mush_ipc::DetachCause::Booted)],
+        "the gateway is still told to close the session: that is what closes the transports"
+    );
+    assert!(
+        said.iter().any(|line| line.contains("has disconnected.")),
+        "a boot is a clean disconnect, said by the op itself: {said:?}"
+    );
+    assert_eq!(engine.connections_of(nick), 0);
+    assert!(!engine.world.is_connected(nick), "{said:?}");
+    assert!(
+        said.iter()
+            .any(|line| line == "@boot: Nick booted (1 connection)."),
+        "the boot names the connection it ended, from the engine's own record: {said:?}"
+    );
+
+    // The raced gateway's whole report: the transport's own frame and the
+    // dropped session's `SessionGone`. They are queued by two tasks, so the
+    // world may step them in either order, and neither order says anything.
+    // (`SessionGone` first is the order that could not be repaired on the
+    // gateway side: an engine still counting the connection ignores it as
+    // stale, then goes link-dead on the `Lost`.)
+    let lost = Inbound::ConnDown {
+        conn: 7,
+        actor: nick,
+        reason: DisconnectKind::Lost,
+    };
+    let gone = Inbound::SessionGone { actor: nick };
+    for report in [[lost.clone(), gone.clone()], [gone, lost]] {
+        let (mut engine, nick) = a_player_on_one_connection(7);
+        drop(boot_on_a_split_server(&mut engine, &gateway, nick));
+        for frame in report {
+            let label = format!("{frame:?}");
+            let late = a_late_frame_says(&mut engine, frame);
+            assert!(
+                late.is_empty(),
+                "a frame the boot has already answered says nothing, and above all not \
+                 `has gone link-dead.`; {label} said {late:?}"
+            );
+            assert!(!engine.world.is_connected(nick), "after {label}");
+        }
+    }
+}
+
+/// The same boot with the gateway's frames in the unraced order: it closed a
+/// live connection and reports it as `ConnDown(Boot)`. The world has already
+/// ended that connection, so the report announces nothing a second time.
+#[test]
+fn a_split_boot_is_announced_once_when_the_gateway_reports_it_too() {
+    let (mut engine, nick) = a_player_on_one_connection(7);
+    let gateway = Arc::new(SplitGateway::default());
+
+    let said = boot_on_a_split_server(&mut engine, &gateway, nick);
+    assert_eq!(
+        said.iter()
+            .filter(|line| line.contains("has disconnected."))
+            .count(),
+        1,
+        "{said:?}"
+    );
+
+    let late = a_late_frame_says(
+        &mut engine,
+        Inbound::ConnDown {
+            conn: 7,
+            actor: nick,
+            reason: DisconnectKind::Boot,
+        },
+    );
+    assert!(late.is_empty(), "the gateway's own report: {late:?}");
+    assert!(!engine.world.is_connected(nick));
+}
+
+/// `@boot` on a split server of a player who is already link-dead. This is
+/// the state the race leaves behind, reached with no race at all: a dropped
+/// link, then a boot inside the grace.
+///
+/// The gateway closes the link-dead session, which holds no connection, so it
+/// reports no `ConnDown`. Before the fix nothing ended the link-dead state:
+/// the op left the world alone, and the session the grace would have expired
+/// was gone. The op now clears it as the single-process op always has.
+#[test]
+fn a_split_boot_of_a_link_dead_player_ends_the_link_dead_state() {
+    let (mut engine, nick) = a_player_on_one_connection(7);
+    let gone = a_late_frame_says(
+        &mut engine,
+        Inbound::ConnDown {
+            conn: 7,
+            actor: nick,
+            reason: DisconnectKind::Lost,
+        },
+    );
+    assert!(
+        gone.iter().any(|line| line.contains("has gone link-dead.")),
+        "{gone:?}"
+    );
+    assert!(
+        engine.world.is_connected(nick),
+        "link-dead is still connected"
+    );
+    let gateway = Arc::new(SplitGateway::default());
+
+    let said = boot_on_a_split_server(&mut engine, &gateway, nick);
+
+    assert_eq!(
+        *gateway.closed.lock().unwrap(),
+        vec![(u64::from(nick.0), mush_ipc::DetachCause::Booted)],
+        "the gateway is told to close the link-dead session"
+    );
+    assert!(
+        said.iter()
+            .any(|line| line == "@boot: Nick had no live connections; session cleared."),
+        "{said:?}"
+    );
+    assert!(
+        said.iter().any(|line| line.contains("has disconnected.")),
+        "the boot ends the link-dead state: {said:?}"
+    );
+    assert!(!engine.world.is_connected(nick), "{said:?}");
+
+    // The gateway's `SessionGone` for the session it dropped changes nothing.
+    let late = a_late_frame_says(&mut engine, Inbound::SessionGone { actor: nick });
+    assert!(late.is_empty(), "{late:?}");
+}
+
 #[test]
 fn writer_mailbox_coalesces_without_losing_mandatory_facts() {
     let (tx, mut rx) = writer_signal_channel();
