@@ -2044,6 +2044,26 @@
                 {/if}
               </div>
             {/if}
+            {#if frame.receiver !== null}
+              {@const rcvrPct = Math.max(0, Math.min(100, frame.receiver.reach_percent))}
+              {@const rcvrTone = rcvrPct < 50 ? "critical" : "warn"}
+              <div
+                class="receiver-jam-banner"
+                data-tone={rcvrTone}
+                role="status"
+                aria-label="sensor receiver jamming"
+              >
+                <div class="receiver-jam-head">
+                  <span class="receiver-jam-lbl">Receiver Jammed · {rcvrPct}% reach</span>
+                  <span class="receiver-jam-budget"
+                    >{frame.receiver.budget}/{frame.receiver.budget_max}</span
+                  >
+                </div>
+                <div class="receiver-jam-track" aria-hidden="true">
+                  <div class="receiver-jam-fill" style="width: {rcvrPct}%"></div>
+                </div>
+              </div>
+            {/if}
             {#if thermalTelemetry}
               <div class="thermal-meter" data-tone={thermalTelemetry.tone} aria-label="thermal telemetry">
                 <div class="thermal-track">
@@ -3706,6 +3726,49 @@
     margin: 0.18rem 0 0.25rem;
     font-family: var(--font-mono);
     font-size: 0.71rem;
+  }
+
+  .receiver-jam-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.16rem;
+    margin: 0.18rem 0 0.24rem;
+    padding: 0.24rem 0.42rem;
+    border-radius: 5px;
+    border: 1px solid #d97706;
+    background: rgba(120, 53, 15, 0.22);
+    color: #fde68a;
+    font-family: var(--font-mono);
+    font-size: 0.71rem;
+  }
+
+  .receiver-jam-banner[data-tone="critical"] {
+    border-color: #ef4444;
+    background: rgba(127, 29, 29, 0.3);
+    color: #fecaca;
+  }
+
+  .receiver-jam-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-weight: 700;
+  }
+
+  .receiver-jam-track {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.7);
+    overflow: hidden;
+  }
+
+  .receiver-jam-fill {
+    height: 100%;
+    background: #fbbf24;
+  }
+
+  .receiver-jam-banner[data-tone="critical"] .receiver-jam-fill {
+    background: #f87171;
   }
 
   .thermal-track {

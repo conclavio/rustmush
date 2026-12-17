@@ -31170,6 +31170,49 @@ namespace TacSim.Tests
                 StringAssert.Contains("[BEST]", hud.Overlays.ArenaWeaponReadoutSnapshot);
                 StringAssert.Contains("★", hud.Overlays.GetWeaponSlotLabelForTests(1));
                 arena.ResetSessionState();
+
+                // Wave FC: Space maneuver/salvage disable guards & Ground ECM sensor receiver jamming banner
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""lock"": null, ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ] }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""emcon"": ""standard"", ""fire"": { ""lock_id"": null, ""lock"": null, ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] } }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceLockFoeInteractable, "No hostiles must disable LOCK FOE");
+                Assert.IsFalse(hud.Overlays.IsSpaceLockHulkInteractable, "No derelicts must disable LOCK HULK");
+                Assert.IsFalse(hud.Overlays.IsSpaceApproachInteractable, "No lock/derelict must disable APPROACH");
+                Assert.IsFalse(hud.Overlays.IsSpaceMatchInteractable, "No lock/derelict must disable MATCH TGT");
+                Assert.IsFalse(hud.Overlays.IsSpaceDockInteractable, "No lock/derelict must disable DOCK TGT");
+                Assert.IsFalse(hud.Overlays.IsSpaceTowInteractable, "No lock/derelict must disable TOW");
+                Assert.IsFalse(hud.Overlays.IsSpaceRelTowInteractable, "No active tow must disable REL TOW");
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fc"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_fc"", ""label"": ""Wreck"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line locked to disabled derelict #42 (`hulk_fc`).");
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceLockFoeInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceLockHulkInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceApproachInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceDockInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceRelTowInteractable);
+                hud.Overlays.ObserveSpaceSysLine("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""receiver"": { ""budget"": 14, ""budget_max"": 40, ""reach_percent"": 35 }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("RCVR 35% (14/40)", hud.Overlays.ArenaReceiverJammingSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""receiver"": null
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual(string.Empty, hud.Overlays.ArenaReceiverJammingSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {
