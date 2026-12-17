@@ -244,7 +244,9 @@ namespace TacSim.UI
         private Button _spaceSlewLockBtn;
         private string _boundSpaceSlewLockCmd = string.Empty;
         private Button _spaceLockFoeBtn;
+        private Image _spaceLockFoeBg;
         private Button _spaceLockHulkBtn;
+        private Image _spaceLockHulkBg;
         private Button _spaceApproachBtn;
         private Button _spaceMatchBtn;
         private Button _spaceDockBtn;
@@ -297,6 +299,8 @@ namespace TacSim.UI
         public string SpacePdcAutoSlotLabelSnapshot => _spacePdcAutoSlotLabel != null ? _spacePdcAutoSlotLabel.text : string.Empty;
         public bool IsSpaceLaserModeSlotsInteractable => _spaceLaserOffSlotBtn != null && _spaceLaserOffSlotBtn.interactable;
         public string ActiveSpaceLaserPostureSnapshot { get; private set; } = string.Empty;
+        public bool IsSpaceNearestFoeLockedSnapshot { get; private set; }
+        public bool IsSpaceNearestHulkLockedSnapshot { get; private set; }
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
         public bool IsSpaceTorpDefInteractable => _spaceTorpDefBtn != null && _spaceTorpDefBtn.interactable;
         public bool IsSpaceTorpEvadeInteractable => _spaceTorpEvadeBtn != null && _spaceTorpEvadeBtn.interactable;
@@ -1690,6 +1694,8 @@ namespace TacSim.UI
             _boundTargetVolleyCommands = Array.Empty<string>();
             _spacePicketAlertActive = false;
             IsSpaceLockInPdcRangeSnapshot = false;
+            IsSpaceNearestFoeLockedSnapshot = false;
+            IsSpaceNearestHulkLockedSnapshot = false;
             IsArenaAllStopActiveSnapshot = false;
             IsArenaInterceptingLockedTarget = false;
             ArenaBestWeaponSlotIdSnapshot = string.Empty;
@@ -2694,7 +2700,9 @@ namespace TacSim.UI
             _spaceDoctrineBattleBg = AddSpaceManeuverBtn("BATTLE", new Color(0.50f, 0.18f, 0.18f), () => TriggerSpaceDoctrinePreset("combat_ready")).GetComponent<Image>();
             _spaceDoctrineSilentBg = AddSpaceManeuverBtn("SILENT", new Color(0.14f, 0.28f, 0.42f), () => TriggerSpaceDoctrinePreset("silent_running")).GetComponent<Image>();
             _spaceLockFoeBtn = AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
+            _spaceLockFoeBg = _spaceLockFoeBtn.GetComponent<Image>();
             _spaceLockHulkBtn = AddSpaceManeuverBtn("LOCK HULK", new Color(0.14f, 0.42f, 0.36f), () => ClickLockNearestDerelictForTests());
+            _spaceLockHulkBg = _spaceLockHulkBtn.GetComponent<Image>();
             _spaceApproachBtn = AddSpaceManeuverBtn("APPROACH", new Color(0.16f, 0.38f, 0.46f), () => ClickSpaceApproachLockForTests());
             _spaceMatchBtn = AddSpaceManeuverBtn("MATCH TGT", new Color(0.18f, 0.36f, 0.48f), () => ClickSpaceMatchLockForTests());
             _spaceDockBtn = AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
@@ -3434,11 +3442,21 @@ namespace TacSim.UI
                     _spaceNextHostileLabel.text = hasNextFoe ? $"NEXT {shortNext.ToUpperInvariant()}" : "NEXT FOE";
                 }
             }
-            bool hasAnyHostileContact = _space.TryGetNearestHostileContactId(out _);
-            bool hasAnyDerelictContact = _space.TryGetNearestDerelictContact(out _, out _, out _);
+            bool hasAnyHostileContact = _space.TryGetNearestHostileContactId(out string nearestHostileId);
+            bool hasAnyDerelictContact = _space.TryGetNearestDerelictContact(out string nearestDerelictId, out _, out _);
             bool hasManeuverTarget = hasLock || hasAnyDerelictContact;
+            bool nearestFoeLocked = hasAnyHostileContact && !string.IsNullOrEmpty(activeLockId) &&
+                string.Equals(nearestHostileId, activeLockId, StringComparison.OrdinalIgnoreCase);
+            bool nearestHulkLocked = hasAnyDerelictContact && !string.IsNullOrEmpty(activeLockId) &&
+                string.Equals(nearestDerelictId, activeLockId, StringComparison.OrdinalIgnoreCase);
+            IsSpaceNearestFoeLockedSnapshot = nearestFoeLocked;
+            IsSpaceNearestHulkLockedSnapshot = nearestHulkLocked;
             if (_spaceLockFoeBtn != null) _spaceLockFoeBtn.interactable = hasAnyHostileContact;
+            if (_spaceLockFoeBg != null)
+                _spaceLockFoeBg.color = nearestFoeLocked ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.54f, 0.18f, 0.20f);
             if (_spaceLockHulkBtn != null) _spaceLockHulkBtn.interactable = hasAnyDerelictContact;
+            if (_spaceLockHulkBg != null)
+                _spaceLockHulkBg.color = nearestHulkLocked ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.14f, 0.42f, 0.36f);
             if (_spaceApproachBtn != null) _spaceApproachBtn.interactable = hasManeuverTarget;
             if (_spaceMatchBtn != null) _spaceMatchBtn.interactable = hasManeuverTarget;
             if (_spaceDockBtn != null) _spaceDockBtn.interactable = hasManeuverTarget;

@@ -513,10 +513,26 @@ describe("PictureView mounted: the cockpit's keys (doc 21 §7.3, cut G.12c)", ()
     const { helm, picture, frame } = mount(fixtureFrame());
     await tick();
     // In first-person, zoom floors at 100% and steps up to 200%.
+    const zoomOutBtn = screen.getByTitle("Zoom out (-)") as HTMLButtonElement;
+    const zoomInBtn = screen.getByTitle("Zoom in (+)") as HTMLButtonElement;
+    expect(zoomOutBtn.disabled).toBe(true);
+    expect(zoomInBtn.disabled).toBe(false);
     await press(frame, "-");
     expect(screen.getByTitle("Reset zoom").textContent).toBe("100%");
     await press(frame, "+");
     expect(screen.getByTitle("Reset zoom").textContent).toBe("125%");
+    expect(zoomOutBtn.disabled).toBe(false);
+    // Stepping up to 200% disables Zoom in (+) cleanly
+    await press(frame, "+");
+    await press(frame, "+");
+    await press(frame, "+");
+    expect(screen.getByTitle("Reset zoom").textContent).toBe("200%");
+    expect(zoomInBtn.disabled).toBe(true);
+    await press(frame, "-");
+    await press(frame, "-");
+    await press(frame, "-");
+    expect(screen.getByTitle("Reset zoom").textContent).toBe("125%");
+    expect(zoomInBtn.disabled).toBe(false);
     // Each camera keeps its own zoom: the overhead opens at 100% whatever
     // first person was left at, and steps below it.
     picture.kind = "overhead";

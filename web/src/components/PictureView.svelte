@@ -63,6 +63,8 @@
     LOOK_STEP_MS,
     PICTURE_PREF_KEY,
     ZOOM_DEFAULT_PERMILLE,
+    ZOOM_MAX_PERMILLE,
+    ZOOM_MIN_PERMILLE,
     arcMdeg,
     canvasClickHeadingDeg,
     gateLine,
@@ -351,6 +353,9 @@
     viewKind === "cockpit" && spaceMode === null
       ? Math.max(ZOOM_DEFAULT_PERMILLE, zoomPermille)
       : zoomPermille,
+  );
+  const minZoomPermille = $derived(
+    viewKind === "cockpit" && spaceMode === null ? ZOOM_DEFAULT_PERMILLE : ZOOM_MIN_PERMILLE,
   );
   /** Whether the picture is up: wanted, visible, and not failed. */
   const active = $derived(wanted && visible && localFailed === null);
@@ -1247,6 +1252,7 @@
           type="button"
           class="toggle zoom-btn"
           title="Zoom out (-)"
+          disabled={effectiveZoomPermille <= minZoomPermille}
           onclick={() => zoomStep(-1)}>−</button
         >
         <button
@@ -1260,6 +1266,7 @@
           type="button"
           class="toggle zoom-btn"
           title="Zoom in (+)"
+          disabled={effectiveZoomPermille >= ZOOM_MAX_PERMILLE}
           onclick={() => zoomStep(1)}>+</button
         >
       </span>

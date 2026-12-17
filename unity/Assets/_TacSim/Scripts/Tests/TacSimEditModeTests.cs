@@ -31624,6 +31624,49 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsMindProfileButtonInteractableForTests(1), "Mind profile switch must disable when wrecked");
                 Assert.IsFalse(hud.Overlays.IsArenaPostureButtonInteractableForTests("guard"), "Hull posture switch must disable when wrecked");
                 arena.ResetSessionState();
+
+                // Wave FO: Space LOCK FOE / LOCK HULK active-lock snapshots + Replay adjacent event/wreck/unit-focus boundary guards
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_fo"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fo"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_fo"", ""label"": ""Drifter"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""standard"",
+                    ""fire"": { ""lock_id"": ""hulk_fo"", ""mounts"": [ { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" } ] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceNearestFoeLockedSnapshot);
+                Assert.IsTrue(hud.Overlays.IsSpaceNearestHulkLockedSnapshot, "LOCK HULK should highlight when nearest derelict is locked");
+
+                hud.ReplayHud.BindArena(arena);
+                arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
+                    ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
+                    ""match"": 85, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
+                    ""end_ms"": 30000, ""outcome"": ""red"", ""reason"": ""elimination"", ""mode"": ""skirmish"",
+                    ""roster"": [ { ""callsign"": ""R1"", ""team"": ""red"" }, { ""callsign"": ""B1"", ""team"": ""blue"" } ],
+                    ""keyframes"": [ [0, [[10, 10, 90], [42, 10, 270]]], [30000, [[20, 10, 90], [32, 10, 270]]] ],
+                    ""shots"": [ [10000, 0, 1, ""hit""] ],
+                    ""destroyed"": [ [20000, 1] ]
+                }"));
+                arena.SeekReplayMs(0f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsFalse(hud.ReplayHud.IsReplayPrevEventInteractable, "At 0:00 prev event must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayNextEventInteractable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayPrevWreckInteractable, "At 0:00 prev wreck must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayNextWreckInteractable);
+                Assert.IsTrue(hud.ReplayHud.IsReplayUnitFocusInteractable);
+
+                arena.SeekReplayMs(25000f);
+                hud.ReplayHud.RefreshView();
+                Assert.IsTrue(hud.ReplayHud.IsReplayPrevEventInteractable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayNextEventInteractable, "Past last event next event must disable");
+                Assert.IsTrue(hud.ReplayHud.IsReplayPrevWreckInteractable);
+                Assert.IsFalse(hud.ReplayHud.IsReplayNextWreckInteractable, "Past last wreck next wreck must disable");
+                arena.ResetSessionState();
             }
             finally
             {
