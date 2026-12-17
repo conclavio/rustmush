@@ -72,6 +72,19 @@ namespace TacSim.World
         private string _crewActorsCompartmentId;
         private Transform _holotankBlipsRoot;
         private Transform _holotankTacticalOverlayRoot;
+        private Transform _holotankCombatVfxRoot;
+        private LineRenderer _holoWeaponBeamLine;
+        private LineRenderer _holoPdcRingLine;
+        private GameObject _holoImpactBurstSphere;
+        private MeshRenderer _holoImpactBurstRenderer;
+        private float _holoWeaponPulseRemainingSec;
+        private float _holoWeaponPulseDurationSec = 1f;
+        private float _holoPdcPulseRemainingSec;
+        private float _holoImpactPulseRemainingSec;
+        private bool _holoImpactPulseIsKill;
+        private readonly Dictionary<string, Vector3> _holoContactLocalPositions = new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase);
+        private bool _hasHoloLockedLocalPos;
+        private Vector3 _holoLockedLocalPos;
         private TextMeshPro _holotankStatusText;
         private Transform _holoGridRoot;
         private Transform _holoSolarOrbitRingsRoot;
@@ -128,6 +141,11 @@ namespace TacSim.World
         public int HoloInboundTorpedoCount { get; private set; }
         public int HoloMinInboundTorpedoTtiSeconds { get; private set; } = -1;
         public int HoloTorpedoTrajectoryCount { get; private set; }
+        public bool IsHoloCombatBeamActive => _holoWeaponBeamLine != null && _holoWeaponBeamLine.gameObject.activeSelf && _holoWeaponPulseRemainingSec > 0f;
+        public string LastHoloCombatPulseKind { get; private set; } = string.Empty;
+        public bool IsHoloPdcPulseActive => _holoPdcRingLine != null && _holoPdcRingLine.gameObject.activeSelf && _holoPdcPulseRemainingSec > 0f;
+        public bool IsHoloImpactBurstActive => _holoImpactBurstSphere != null && _holoImpactBurstSphere.activeSelf && _holoImpactPulseRemainingSec > 0f;
+        public bool LastHoloImpactWasKill => _holoImpactPulseIsKill;
 
         // Companionway stairwell openings in ship local X/Z so climbing between Passage (Y=0),
         // Bridge (Y=+3.4m), and Cargo Hold (Y=-3.6m) has full head & capsule clearance.
@@ -243,6 +261,7 @@ namespace TacSim.World
             _holoTransitShipMarker = null;
             IsHoloShowingTransitArc = false;
             HasHoloFlipMidpointMarker = false;
+            ClearHoloCombatVfx();
             PopulateHoloBlips(null);
         }
 
@@ -1243,6 +1262,12 @@ namespace TacSim.World
             _holotankTacticalOverlayRoot.localPosition = new Vector3(0f, 1.05f, 0f);
             _holotankTacticalOverlayRoot.localScale = Vector3.one;
 
+            _holotankCombatVfxRoot = new GameObject("HoloTankCombatVfx").transform;
+            _holotankCombatVfxRoot.SetParent(holoRoot.transform, false);
+            _holotankCombatVfxRoot.localPosition = new Vector3(0f, 1.05f, 0f);
+            _holotankCombatVfxRoot.localScale = Vector3.one;
+            BuildHoloCombatVfxPrimitives(_holotankCombatVfxRoot);
+
             var statusBbGo = new GameObject("HoloTankStatusBanner");
             statusBbGo.transform.SetParent(holoRoot.transform, false);
             statusBbGo.transform.localPosition = new Vector3(0f, 1.56f, 0f);
@@ -1428,6 +1453,9 @@ namespace TacSim.World
                 _holotankBlipsRoot.localRotation = holoRot;
                 if (_holotankTacticalOverlayRoot != null)
                     _holotankTacticalOverlayRoot.localRotation = holoRot;
+                if (_holotankCombatVfxRoot != null)
+                    _holotankCombatVfxRoot.localRotation = holoRot;
+                StepHoloCombatVfx(Time.deltaTime);
 
                 if (_holoTransitShipMarker != null)
                 {
@@ -2168,6 +2196,9 @@ namespace TacSim.World
                 else DestroyImmediate(ch);
             }
             _holoClickNodes.Clear();
+            _holoContactLocalPositions.Clear();
+            _hasHoloLockedLocalPos = false;
+            _holoLockedLocalPos = Vector3.zero;
             ClearHoloSolarOrbitRings();
             ClearHoloTacticalOverlays();
             HasHoloQuestDestinationRing = false;
@@ -2303,6 +2334,8 @@ namespace TacSim.World
                                     ? lockedMat
                                     : (string.Equals(rel, "hostile", StringComparison.OrdinalIgnoreCase) ? hostileMat : friendlyMat)));
                         CreateHoloSphere(_holotankBlipsRoot, blipPos, isLocked ? 0.10f : 0.08f, m, clickableId: cid, isSolar: false, isRock: isRock, stemMat: stemMat);
+                        if (!string.IsNullOrEmpty(rawId)) _holoContactLocalPositions[rawId] = blipPos;
+                        if (!string.IsNullOrEmpty(cid)) _holoContactLocalPositions[cid] = blipPos;
                         plottedContacts++;
                         if (!isRock && !isDerelict && string.Equals(rel, "hostile", StringComparison.OrdinalIgnoreCase))
                             plottedHostiles++;
@@ -2310,6 +2343,8 @@ namespace TacSim.World
                         {
                             hasLockedBlip = true;
                             lockedBlipPos = blipPos;
+                            _hasHoloLockedLocalPos = true;
+                            _holoLockedLocalPos = blipPos;
                             lockedKind = kind;
                             string lbl = c.Str("label", c.Str("name", cid)).Trim();
                             lockedLabel = !string.IsNullOrEmpty(lbl) ? lbl : rawId;
@@ -2496,6 +2531,188 @@ namespace TacSim.World
         /// Projects live `sky.chart` solar system bodies, orbital inclination stems, and cleared route beams
         /// onto the 3D Bridge Holo-Tank whenever docked, in Solar mode, or when no active tactical contacts are present.
         /// </summary>
+        private void BuildHoloCombatVfxPrimitives(Transform parent)
+        {
+            if (parent == null) return;
+            var beamGo = new GameObject("HoloWeaponTracer");
+            beamGo.transform.SetParent(parent, false);
+            _holoWeaponBeamLine = beamGo.AddComponent<LineRenderer>();
+            _holoWeaponBeamLine.useWorldSpace = false;
+            _holoWeaponBeamLine.loop = false;
+            _holoWeaponBeamLine.positionCount = 2;
+            _holoWeaponBeamLine.startWidth = 0.018f;
+            _holoWeaponBeamLine.endWidth = 0.008f;
+            _holoWeaponBeamLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloVfxBeam", new Color(1.0f, 0.28f, 0.36f, 0.96f));
+            beamGo.SetActive(false);
+
+            var pdcGo = new GameObject("HoloPdcPulseRing");
+            pdcGo.transform.SetParent(parent, false);
+            _holoPdcRingLine = pdcGo.AddComponent<LineRenderer>();
+            _holoPdcRingLine.useWorldSpace = false;
+            _holoPdcRingLine.loop = true;
+            _holoPdcRingLine.positionCount = 36;
+            _holoPdcRingLine.startWidth = 0.016f;
+            _holoPdcRingLine.endWidth = 0.016f;
+            _holoPdcRingLine.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloVfxPdc", new Color(0.28f, 0.96f, 0.88f, 0.94f));
+            SetHoloPdcRingRadius(0.12f);
+            pdcGo.SetActive(false);
+
+            _holoImpactBurstSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            _holoImpactBurstSphere.name = "HoloImpactBurst";
+            _holoImpactBurstSphere.transform.SetParent(parent, false);
+            var col = _holoImpactBurstSphere.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (Application.isPlaying) Destroy(col);
+                else DestroyImmediate(col);
+            }
+            _holoImpactBurstRenderer = _holoImpactBurstSphere.GetComponent<MeshRenderer>();
+            if (_holoImpactBurstRenderer != null)
+                _holoImpactBurstRenderer.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("HoloVfxImpact", new Color(1.0f, 0.56f, 0.16f, 0.95f));
+            _holoImpactBurstSphere.SetActive(false);
+        }
+
+        private void SetHoloPdcRingRadius(float radius)
+        {
+            if (_holoPdcRingLine == null) return;
+            int segs = _holoPdcRingLine.positionCount;
+            for (int i = 0; i < segs; i++)
+            {
+                float ang = (i / (float)segs) * Mathf.PI * 2f;
+                _holoPdcRingLine.SetPosition(i, new Vector3(Mathf.Cos(ang) * radius, 0f, Mathf.Sin(ang) * radius));
+            }
+        }
+
+        public void TriggerHoloTankCombatPulse(string kind, string targetId = null, bool isKill = false)
+        {
+            if (_holotankCombatVfxRoot == null) return;
+            string norm = string.IsNullOrWhiteSpace(kind) ? "beam" : kind.Trim().ToLowerInvariant();
+            LastHoloCombatPulseKind = norm;
+
+            Vector3 targetPos = new Vector3(0f, 0.05f, 0.56f);
+            if (!string.IsNullOrEmpty(targetId) && _holoContactLocalPositions.TryGetValue(targetId, out Vector3 exactPos))
+                targetPos = exactPos;
+            else if (_hasHoloLockedLocalPos && _holoLockedLocalPos.magnitude > 0.01f)
+                targetPos = _holoLockedLocalPos;
+
+            if (norm == "pdc")
+            {
+                _holoPdcPulseRemainingSec = 1.2f;
+                if (_holoPdcRingLine != null)
+                {
+                    SetHoloPdcRingRadius(0.12f);
+                    _holoPdcRingLine.gameObject.SetActive(true);
+                }
+                return;
+            }
+
+            if (norm == "impact" || norm == "kill")
+            {
+                bool kill = isKill || norm == "kill";
+                _holoImpactPulseIsKill = kill;
+                _holoImpactPulseRemainingSec = kill ? 1.35f : 0.85f;
+                if (_holoImpactBurstSphere != null)
+                {
+                    _holoImpactBurstSphere.transform.localPosition = targetPos;
+                    _holoImpactBurstSphere.transform.localScale = Vector3.one * (kill ? 0.14f : 0.09f);
+                    if (_holoImpactBurstRenderer != null)
+                    {
+                        _holoImpactBurstRenderer.sharedMaterial = kill
+                            ? UrpMaterialFactory.GetHologramUnlit("HoloVfxKill", new Color(1.0f, 0.90f, 0.36f, 0.98f))
+                            : UrpMaterialFactory.GetHologramUnlit("HoloVfxImpact", new Color(1.0f, 0.52f, 0.16f, 0.95f));
+                    }
+                    _holoImpactBurstSphere.SetActive(true);
+                }
+                return;
+            }
+
+            _holoWeaponPulseDurationSec = norm == "railgun" ? 0.55f : 1.0f;
+            _holoWeaponPulseRemainingSec = _holoWeaponPulseDurationSec;
+            if (_holoWeaponBeamLine != null)
+            {
+                _holoWeaponBeamLine.SetPosition(0, Vector3.zero);
+                _holoWeaponBeamLine.SetPosition(1, targetPos);
+                _holoWeaponBeamLine.startWidth = norm == "railgun" ? 0.013f : (norm == "torpedo" ? 0.022f : 0.018f);
+                _holoWeaponBeamLine.endWidth = 0.008f;
+                _holoWeaponBeamLine.sharedMaterial = norm == "railgun"
+                    ? UrpMaterialFactory.GetHologramUnlit("HoloVfxRail", new Color(0.42f, 0.88f, 1.0f, 0.98f))
+                    : (norm == "torpedo"
+                        ? UrpMaterialFactory.GetHologramUnlit("HoloVfxTorp", new Color(1.0f, 0.54f, 0.20f, 0.96f))
+                        : UrpMaterialFactory.GetHologramUnlit("HoloVfxBeam", new Color(1.0f, 0.24f, 0.34f, 0.96f)));
+                _holoWeaponBeamLine.gameObject.SetActive(true);
+            }
+        }
+
+        public void StepHoloCombatVfx(float dt)
+        {
+            if (dt <= 0f) return;
+            if (_holoWeaponPulseRemainingSec > 0f)
+            {
+                _holoWeaponPulseRemainingSec = Mathf.Max(0f, _holoWeaponPulseRemainingSec - dt);
+                if (_holoWeaponBeamLine != null)
+                {
+                    if (_holoWeaponPulseRemainingSec <= 0f)
+                    {
+                        _holoWeaponBeamLine.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        float remain = Mathf.Clamp01(_holoWeaponPulseRemainingSec / Mathf.Max(0.1f, _holoWeaponPulseDurationSec));
+                        _holoWeaponBeamLine.startWidth = 0.006f + 0.014f * remain;
+                        _holoWeaponBeamLine.endWidth = 0.003f + 0.006f * remain;
+                    }
+                }
+            }
+
+            if (_holoPdcPulseRemainingSec > 0f)
+            {
+                _holoPdcPulseRemainingSec = Mathf.Max(0f, _holoPdcPulseRemainingSec - dt);
+                if (_holoPdcRingLine != null)
+                {
+                    if (_holoPdcPulseRemainingSec <= 0f)
+                    {
+                        _holoPdcRingLine.gameObject.SetActive(false);
+                    }
+                    else
+                    {
+                        float progress = 1f - Mathf.Clamp01(_holoPdcPulseRemainingSec / 1.2f);
+                        SetHoloPdcRingRadius(0.12f + progress * 0.28f);
+                    }
+                }
+            }
+
+            if (_holoImpactPulseRemainingSec > 0f)
+            {
+                _holoImpactPulseRemainingSec = Mathf.Max(0f, _holoImpactPulseRemainingSec - dt);
+                if (_holoImpactBurstSphere != null)
+                {
+                    if (_holoImpactPulseRemainingSec <= 0f)
+                    {
+                        _holoImpactBurstSphere.SetActive(false);
+                    }
+                    else
+                    {
+                        float dur = _holoImpactPulseIsKill ? 1.35f : 0.85f;
+                        float progress = 1f - Mathf.Clamp01(_holoImpactPulseRemainingSec / dur);
+                        float baseScale = _holoImpactPulseIsKill ? 0.14f : 0.09f;
+                        _holoImpactBurstSphere.transform.localScale = Vector3.one * (baseScale * (1f + progress * 1.65f));
+                    }
+                }
+            }
+        }
+
+        public void ClearHoloCombatVfx()
+        {
+            _holoWeaponPulseRemainingSec = 0f;
+            _holoPdcPulseRemainingSec = 0f;
+            _holoImpactPulseRemainingSec = 0f;
+            _holoImpactPulseIsKill = false;
+            LastHoloCombatPulseKind = string.Empty;
+            if (_holoWeaponBeamLine != null) _holoWeaponBeamLine.gameObject.SetActive(false);
+            if (_holoPdcRingLine != null) _holoPdcRingLine.gameObject.SetActive(false);
+            if (_holoImpactBurstSphere != null) _holoImpactBurstSphere.SetActive(false);
+        }
+
         public void ApplySolarChartFrame(TacSimSolarChartFrame chart)
         {
             _lastSolarChart = chart;
