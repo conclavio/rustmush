@@ -432,6 +432,7 @@
     objective: "ENGAGE" | "HOLD" | "WITHDRAW" | "SCREEN" | "SUPPORT" | "RELEASE",
     arg?: string | number | null,
   ): void {
+    if (frame?.wreck) return;
     app.helm(formatSquadOrderCommand(frame?.detachment?.all_order_prefill, objective, arg));
   }
 
@@ -463,7 +464,7 @@
   }
 
   function squadEngageLocked(): void {
-    if (!lockedDossier) return;
+    if (!lockedDossier || frame?.wreck) return;
     const prefix = frame?.detachment?.all_order_prefill || "ORDER ALL ";
     app.helm(`${prefix}ENGAGE ${lockedDossier.designator}`);
   }
@@ -1596,7 +1597,7 @@
                 type="button"
                 class="inline-btn"
                 title={`ORDER ALL ENGAGE ${lockedDossier.designator}`}
-                disabled={lockedDossier.readsDead}
+                disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={squadEngageLocked}>Squad Engage</button
               >
               {#if frame}
@@ -1647,6 +1648,7 @@
           class="inline-btn"
           class:active={activeSquadOrderObjective === "engage"}
           aria-pressed={activeSquadOrderObjective === "engage"}
+          disabled={frame.wreck}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "ENGAGE")}
           onclick={() => issueSquadOrder("ENGAGE")}>Squad Free</button
         >
@@ -1655,6 +1657,7 @@
           class="inline-btn"
           class:active={activeSquadOrderObjective === "hold"}
           aria-pressed={activeSquadOrderObjective === "hold"}
+          disabled={frame.wreck}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "HOLD")}
           onclick={() => issueSquadOrder("HOLD")}>Squad Hold</button
         >
@@ -1663,6 +1666,7 @@
           class="inline-btn"
           class:active={activeSquadOrderObjective === "screen"}
           aria-pressed={activeSquadOrderObjective === "screen"}
+          disabled={frame.wreck}
           title={formatSquadOrderCommand(
             frame.detachment?.all_order_prefill,
             "SCREEN",
@@ -1677,6 +1681,7 @@
           class="inline-btn"
           class:active={activeSquadOrderObjective === "withdraw"}
           aria-pressed={activeSquadOrderObjective === "withdraw"}
+          disabled={frame.wreck}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "WITHDRAW")}
           onclick={() => issueSquadOrder("WITHDRAW")}>Squad Withdraw</button
         >
@@ -1685,12 +1690,14 @@
           class="inline-btn"
           class:active={activeSquadOrderObjective === "support"}
           aria-pressed={activeSquadOrderObjective === "support"}
+          disabled={frame.wreck}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "SUPPORT")}
           onclick={() => issueSquadOrder("SUPPORT")}>Squad Support</button
         >
         <button
           type="button"
           class="inline-btn"
+          disabled={frame.wreck}
           title={formatSquadOrderCommand(frame.detachment?.all_order_prefill, "RELEASE")}
           onclick={() => issueSquadOrder("RELEASE")}>Squad Release</button
         >
@@ -1958,16 +1965,16 @@
             <p class="line">{line}</p>
           {/each}
           <div class="detachment-actions">
-            <button type="button" onclick={() => prefill(frame!.detachment!.all_order_prefill)}>Order ALL</button>
+            <button type="button" disabled={frame.wreck} onclick={() => prefill(frame!.detachment!.all_order_prefill)}>Order ALL</button>
             {#each frame.detachment.slots as slot (slot.slot)}
-              <button type="button" onclick={() => prefill(slot.order_prefill)}>Order {slot.slot}</button>
+              <button type="button" disabled={frame.wreck} onclick={() => prefill(slot.order_prefill)}>Order {slot.slot}</button>
             {/each}
             {#if frame.detachment.wilco_command}
               <button
                 type="button"
                 class:active={frame.detachment.my_order?.response === "wilco"}
                 aria-pressed={frame.detachment.my_order?.response === "wilco"}
-                disabled={frame.detachment.my_order?.response === "wilco"}
+                disabled={frame.wreck || frame.detachment.my_order?.response === "wilco"}
                 onclick={() => app.helm(frame!.detachment!.wilco_command!)}>WILCO</button
               >
             {/if}
@@ -1976,7 +1983,7 @@
                 type="button"
                 class:active={frame.detachment.my_order?.response === "negative"}
                 aria-pressed={frame.detachment.my_order?.response === "negative"}
-                disabled={frame.detachment.my_order?.response === "negative"}
+                disabled={frame.wreck || frame.detachment.my_order?.response === "negative"}
                 onclick={() => app.helm(frame!.detachment!.negative_command!)}>NEGATIVE</button
               >
             {/if}

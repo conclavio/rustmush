@@ -636,7 +636,22 @@
               > · Red {liveTeamTally.redAlive} vs Blue {liveTeamTally.blueAlive} · In flight: {observer.in_flight} · {liveDiff > 0 ? `Red +${liveDiff}` : liveDiff < 0 ? `Blue +${Math.abs(liveDiff)}` : "Tied"}</span
             >
           {/if}
+          <button
+            type="button"
+            class="ctrl-btn"
+            class:active={showReplayKeys}
+            aria-expanded={showReplayKeys}
+            onclick={() => (showReplayKeys = !showReplayKeys)}>Keys ?</button
+          >
         </p>
+        {#if showReplayKeys}
+          <div class="replay-keys-strip" aria-label="live observer keyboard shortcuts">
+            <span><kbd>v</kbd> Camera</span>
+            <span><kbd>Tab</kbd> Next Unit</span>
+            <span><kbd>z</kbd>/<kbd>Z</kbd> Iso Zoom</span>
+            <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
+          </div>
+        {/if}
       {:else}
         <div class="scrub">
           <button
