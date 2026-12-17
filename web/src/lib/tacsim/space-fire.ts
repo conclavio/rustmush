@@ -3460,3 +3460,15 @@ export function evaluateSpaceBurnEndurance(
     label: `Burn ${gLoad.toFixed(1)}G${stopPart}`,
   };
 }
+
+export type SpaceEmconPosture = "ghost" | "passive" | "standard" | "combat";
+
+const SPACE_EMCON_ORDER: readonly SpaceEmconPosture[] = ["ghost", "passive", "standard", "combat"];
+
+/** Cycles canonical ship EMCON posture (`ghost -> passive -> standard -> combat -> ghost`). */
+export function nextSpaceEmconPosture(current: string | null | undefined): SpaceEmconPosture {
+  const norm = (current ?? "").trim().toLowerCase();
+  const idx = SPACE_EMCON_ORDER.indexOf(norm as SpaceEmconPosture);
+  if (idx < 0) return "combat";
+  return SPACE_EMCON_ORDER[(idx + 1) % SPACE_EMCON_ORDER.length]!;
+}

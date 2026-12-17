@@ -62,6 +62,7 @@ namespace TacSim.UI
 
         // Arena 4-Quadrant Directional Armor & Heat Schematic (bottom-center, zero overlap)
         private GameObject _arenaArmorWidget;
+        private Text _arenaArmorHeaderTxt;
         private Image _armorFrontImg;
         private Image _armorLeftImg;
         private Image _armorRightImg;
@@ -154,6 +155,7 @@ namespace TacSim.UI
 
         public int ActiveBracketCount { get; private set; }
         public bool IsArenaArmorSchematicVisible => _arenaArmorWidget != null && _arenaArmorWidget.activeSelf;
+        public string ArenaArmorHeaderSnapshot => _arenaArmorHeaderTxt != null ? _arenaArmorHeaderTxt.text : string.Empty;
         public bool IsArenaCompassVisible => _arenaCompassWidget != null && _arenaCompassWidget.activeSelf;
         public string ArenaCompassHeadingSnapshot => _arenaCompassHeadingTxt != null ? _arenaCompassHeadingTxt.text : string.Empty;
         public string ArenaCompassTelemetrySnapshot => _arenaCompassTelemetryTxt != null ? _arenaCompassTelemetryTxt.text : string.Empty;
@@ -206,6 +208,7 @@ namespace TacSim.UI
         public Vector2 DockingLateralPipPos => _dockLateralPip != null ? _dockLateralPip.anchoredPosition : Vector2.zero;
         public float DockingRollBarAngleDeg { get; private set; }
         public bool DockingReticleAllGreen { get; private set; }
+        public bool DockingClosureDanger { get; private set; }
         public string SurfaceCompassSnapshot => _surfaceCompassText != null ? _surfaceCompassText.text : string.Empty;
         public string ArenaArmorSummarySnapshot => _arenaDriveStrip != null ? _arenaDriveStrip.text : string.Empty;
         public string ArenaGunnerySnapshot => _arenaGunneryStrip != null ? _arenaGunneryStrip.text : string.Empty;
@@ -935,6 +938,30 @@ namespace TacSim.UI
             SetArmorPlate(_armorRightImg, _armorRightTxt, "R", st.ArmorRightPct);
             SetArmorPlate(_armorRearImg, _armorRearTxt, "B", st.ArmorRearPct);
             SetArmorPlate(_armorCoreImg, _armorCoreTxt, "INT", st.InternalsPct);
+            if (_arenaArmorHeaderTxt != null)
+            {
+                int intCur = 0;
+                int intMax = 0;
+                if (st.Sections != null)
+                {
+                    for (int si = 0; si < st.Sections.Count; si++)
+                    {
+                        var sec = st.Sections[si];
+                        if (sec != null && sec.InternalsMax > 0)
+                        {
+                            intCur += Mathf.Max(0, sec.Internals);
+                            intMax += sec.InternalsMax;
+                        }
+                    }
+                }
+                int hullPct = intMax > 0
+                    ? Mathf.Clamp(Mathf.RoundToInt(intCur * 100f / intMax), 0, 100)
+                    : Mathf.Clamp(st.InternalsPct, 0, 100);
+                _arenaArmorHeaderTxt.text = $"HULL {hullPct}%  |  ARMOR & HEAT";
+                _arenaArmorHeaderTxt.color = hullPct < 35
+                    ? new Color(1.0f, 0.36f, 0.30f)
+                    : (hullPct < 70 ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.62f, 0.88f, 1f));
+            }
 
             float heatFrac = st.HeatMax > 0 ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f;
             if (_arenaHeatFill != null)
@@ -1437,10 +1464,14 @@ namespace TacSim.UI
             if (_dockRollBar != null) _dockRollBar.localRotation = Quaternion.Euler(0f, 0f, rollDeg);
             if (_dockRollBarImg != null) _dockRollBarImg.color = gates.RollOk ? green : amber;
 
+            bool closureDanger = session.VzMmps > DockingClientSession.GateClosureMaxMmps;
+            DockingClosureDanger = closureDanger;
             if (_dockClosureFill != null)
             {
                 _dockClosureFill.rectTransform.anchorMax = new Vector2(1f, Mathf.Max(0.03f, closureNorm));
-                _dockClosureFill.color = gates.ClosureOk ? green : amber;
+                _dockClosureFill.color = closureDanger
+                    ? new Color(1.0f, 0.28f, 0.24f, 0.98f)
+                    : (gates.ClosureOk ? green : amber);
             }
 
             if (_dockStatusText != null)
@@ -1453,10 +1484,12 @@ namespace TacSim.UI
                     gates.AllGreen,
                     session.VzMmps,
                     session.DzMm);
+                if (closureDanger)
+                    guidance = $"OVER-SPEED! {guidance}";
                 string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";
                 _dockStatusText.text =
                     $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
-                _dockStatusText.color = session.VzMmps > DockingClientSession.GateClosureMaxMmps
+                _dockStatusText.color = closureDanger
                     ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
                     : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));
             }
@@ -1496,8 +1529,8 @@ namespace TacSim.UI
                 new Color(0.03f, 0.06f, 0.11f, 0.92f));
             TacSimUiTheme.ApplyPanelChrome(_arenaArmorWidget.GetComponent<Image>(), new Color(0.03f, 0.06f, 0.11f, 0.92f), TacSimUiTheme.ChromeKind.Panel);
 
-            var hdr = CreateText(_arenaArmorWidget.transform, "ARMOR INTEGRITY & HEAT", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.62f, 0.88f, 1f));
-            SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(6f, -18f), new Vector2(-6f, -2f));
+            _arenaArmorHeaderTxt = CreateText(_arenaArmorWidget.transform, "HULL 100%  |  ARMOR & HEAT", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.62f, 0.88f, 1f));
+            SetRect(_arenaArmorHeaderTxt.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(6f, -18f), new Vector2(-6f, -2f));
 
             // 4-quadrant directional armor plates + internals core
             BuildArmorPlate(_arenaArmorWidget.transform, "FrontPlate", new Vector2(0.5f, 1f), new Vector2(-42f, -44f), new Vector2(42f, -22f), out _armorFrontImg, out _armorFrontTxt);

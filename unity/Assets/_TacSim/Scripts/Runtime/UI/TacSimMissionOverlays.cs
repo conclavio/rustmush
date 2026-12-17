@@ -2609,11 +2609,13 @@ namespace TacSim.UI
                 _spaceAimNoseBtn.interactable = hasAim;
             if (_spaceAimNoseLabel != null)
                 _spaceAimNoseLabel.text = hasAim ? $"AIM {aimBrg:000}° {(aimPit >= 0 ? "+" : "")}{aimPit}°" : "AIM NOSE";
-            bool hasLead = _space.TryGetLockedBallisticLeadDeg(out int leadBrg, out _, out _);
+            bool hasLead = _space.TryGetLockedBallisticLeadDeg(out int leadBrg, out int leadPit, out float leadFlightSec);
             if (_spaceLeadNoseBtn != null)
                 _spaceLeadNoseBtn.interactable = hasLead;
             if (_spaceLeadNoseLabel != null)
-                _spaceLeadNoseLabel.text = hasLead ? $"LEAD {leadBrg:000}°" : "LEAD NOSE";
+                _spaceLeadNoseLabel.text = hasLead
+                    ? $"LEAD {leadBrg:000}° {(leadPit >= 0 ? "+" : "")}{leadPit}° ({leadFlightSec:0.0}s)"
+                    : "LEAD NOSE";
             var alphaSummary = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, activeLockId, _spaceTorpedoSalvoCount);
             if (_spaceAlphaStrikeBtn != null)
                 _spaceAlphaStrikeBtn.interactable = hasLock && alphaSummary.ReadyOffensiveCount > 0;
