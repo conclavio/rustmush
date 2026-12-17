@@ -54,6 +54,7 @@ namespace TacSim.UI
         public int LastSpaceMinimapDerelictCount { get; private set; }
         public int LastSpaceMinimapInboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapOutboundTorpedoCount { get; private set; }
+        public int LastSpaceMinimapVelocityVectorCount { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1132,6 +1133,7 @@ namespace TacSim.UI
             LastSpaceMinimapDerelictCount = 0;
             LastSpaceMinimapInboundTorpedoCount = 0;
             LastSpaceMinimapOutboundTorpedoCount = 0;
+            LastSpaceMinimapVelocityVectorCount = 0;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
@@ -1195,6 +1197,17 @@ namespace TacSim.UI
                 {
                     DrawLine(center, px, new Color32(255, 224, 96, 255));
                     LastSpaceMinimapHasLockLine = true;
+                }
+                if (!b.IsTorpedo && !b.IsRock)
+                {
+                    double vMag = Math.Sqrt(b.RelVelXKmS * b.RelVelXKmS + b.RelVelYKmS * b.RelVelYKmS);
+                    if (vMag > 0.005)
+                    {
+                        float lenPx = Mathf.Clamp((float)(Math.Log10(1.0 + vMag * 20.0) * 11.0), 6f, 16f);
+                        Vector2 tip = px + new Vector2((float)(b.RelVelYKmS / vMag) * lenPx, (float)(b.RelVelXKmS / vMag) * lenPx);
+                        DrawLine(px, tip, b.IsHostile ? new Color32(255, 165, 165, 255) : new Color32(148, 198, 232, 255));
+                        LastSpaceMinimapVelocityVectorCount++;
+                    }
                 }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
                 if (b.IsLocked)

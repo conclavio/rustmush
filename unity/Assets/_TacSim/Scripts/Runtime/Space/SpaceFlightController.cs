@@ -65,6 +65,8 @@ namespace TacSim.Space
         public readonly int BearingDeg;
         public readonly int PitchDeg;
         public readonly bool IsDerelict;
+        public readonly double RelVelXKmS;
+        public readonly double RelVelYKmS;
 
         public OrbitalRadarBlip(
             string id,
@@ -83,7 +85,9 @@ namespace TacSim.Space
             bool hasBearingPitch = false,
             int bearingDeg = 0,
             int pitchDeg = 0,
-            bool isDerelict = false)
+            bool isDerelict = false,
+            double relVelXKmS = 0.0,
+            double relVelYKmS = 0.0)
         {
             Id = id;
             Label = label;
@@ -102,6 +106,8 @@ namespace TacSim.Space
             BearingDeg = bearingDeg;
             PitchDeg = pitchDeg;
             IsDerelict = isDerelict;
+            RelVelXKmS = relVelXKmS;
+            RelVelYKmS = relVelYKmS;
         }
     }
 
@@ -1808,7 +1814,7 @@ namespace TacSim.Space
                         : 0;
                     bool hasBp = TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(ndx, ndy, ndz, out int ctBrg, out int ctPit);
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict, relVelXKmS: hasVel ? dvxKms : 0.0, relVelYKmS: hasVel ? dvyKms : 0.0));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)

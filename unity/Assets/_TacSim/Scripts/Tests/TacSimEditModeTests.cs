@@ -28973,6 +28973,27 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("BREACH: TURRET LOST!", hud.Overlays.ArenaOwnArmorSnapshot);
 
+                // Wave CC: Unity Orbital Radar relative velocity vectors & Ground live force balance badge
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0 },
+                        { ""id"": ""raider_cc"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.2, ""vy_kms"": 0.1 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapVelocityVectorCount);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30 },
+                        { ""designator"": ""B2"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [18, 22], ""range_m"": 190, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("OUTNUMBERED 1v2", hud.Overlays.ArenaOwnArmorSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

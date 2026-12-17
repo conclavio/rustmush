@@ -1934,3 +1934,42 @@ export function extractIncomingHullImpact(
   }
   return best;
 }
+
+export interface GroundForceBalance {
+  ownSide: number;
+  hostileSide: number;
+  tone: "advantage" | "even" | "danger";
+  label: string;
+}
+
+/**
+ * Evaluates live visible combat force balance (`own + alive friends` vs `alive hostiles`)
+ * strictly from the active `arena.cockpit` frame so pilots see immediately whether they
+ * hold local numerical superiority or are outnumbered.
+ */
+export function evaluateGroundForceBalance(
+  contacts: readonly CockpitContact[] | null | undefined,
+  ownIsWreck: boolean,
+): GroundForceBalance | null {
+  if (!contacts || contacts.length === 0) return null;
+  let allies = 0;
+  let hostiles = 0;
+  for (const c of contacts) {
+    if (c.reads_dead === true) continue;
+    const rel = (c.relation ?? "").toLowerCase();
+    if (c.friendly || rel === "friend" || rel === "own") {
+      allies += 1;
+    } else if (rel === "hostile" || (!c.friendly && rel !== "neutral" && rel !== "unknown")) {
+      hostiles += 1;
+    }
+  }
+  if (hostiles === 0) return null;
+  const ownSide = (ownIsWreck ? 0 : 1) + allies;
+  if (ownSide > hostiles) {
+    return { ownSide, hostileSide: hostiles, tone: "advantage", label: `Odds ${ownSide}v${hostiles} (Adv)` };
+  }
+  if (ownSide < hostiles) {
+    return { ownSide, hostileSide: hostiles, tone: "danger", label: `Outnumbered ${ownSide}v${hostiles}` };
+  }
+  return { ownSide, hostileSide: hostiles, tone: "even", label: `Odds ${ownSide}v${hostiles}` };
+}

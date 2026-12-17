@@ -1158,5 +1158,29 @@ namespace TacSim.Arena
             }
             return best;
         }
+
+        public static string FormatGroundForceBalanceRich(IReadOnlyList<ArenaContactState> contacts, bool ownIsWreck)
+        {
+            if (contacts == null || contacts.Count == 0) return string.Empty;
+            int allies = 0;
+            int hostiles = 0;
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                var c = contacts[i];
+                if (c == null || c.IsWreck) continue;
+                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                if (c.Friendly || rel == "friend" || rel == "friendly" || rel == "own")
+                    allies++;
+                else if (rel == "hostile" || (!c.Friendly && rel != "neutral" && rel != "unknown"))
+                    hostiles++;
+            }
+            if (hostiles == 0) return string.Empty;
+            int ownSide = (ownIsWreck ? 0 : 1) + allies;
+            if (ownSide > hostiles)
+                return $"<color=#66FF99><b>ODDS {ownSide}v{hostiles} ADV</b></color>";
+            if (ownSide < hostiles)
+                return $"<color=#FF7766><b>OUTNUMBERED {ownSide}v{hostiles}</b></color>";
+            return $"<color=#AADDFF>ODDS {ownSide}v{hostiles}</color>";
+        }
     }
 }

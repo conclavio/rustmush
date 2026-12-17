@@ -1035,5 +1035,23 @@ describe("space-fire combat tactics", () => {
     expect(radarPlot?.blips.find((b) => b.id === "A")?.command).toBe("+helm/approach A");
     expect(radarPlot?.blips.find((b) => b.id === "torp.1")?.kind).toBe("torpedo_in");
     expect(radarPlot?.blips.find((b) => b.id === "torp.2")?.kind).toBe("torpedo_out");
+
+    // Wave CC: Orbital Radar magnification zoom & relative velocity vectors
+    const zoomedPlot = computeOrbitalRadarPlot(
+      {
+        range_km: 100,
+        contacts: [
+          { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, kind: "ship" },
+          { id: "raider_v", label: "Corsair", x_km: 20, y_km: 0, z_km: 0, vx_kms: -0.2, vy_kms: 0.1, kind: "ship", relation: "hostile" },
+        ],
+      },
+      null,
+      0,
+      2,
+    );
+    expect(zoomedPlot?.rangeKm).toBe(50);
+    const rvBlip = zoomedPlot?.blips.find((b) => b.id === "raider_v");
+    expect(rvBlip?.vxPx).not.toBeNull();
+    expect(rvBlip?.vyPx).not.toBeNull();
   });
 });

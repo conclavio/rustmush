@@ -2617,6 +2617,8 @@ export interface OrbitalRadarBlipPlot {
   label: string;
   x: number;
   y: number;
+  vxPx: number | null;
+  vyPx: number | null;
   kind: OrbitalRadarBlipKind;
   locked: boolean;
   command: string | null;
@@ -2633,13 +2635,15 @@ export interface OrbitalRadarPlot {
 }
 
 /**
- * Projects live `space.holotank` contacts, asteroids, PDC envelope, and inbound/outbound
- * torpedoes into a 180x180 SVG orbital tactical radar plot centered on the player's hull.
+ * Projects live `space.holotank` contacts, asteroids, PDC envelope, relative velocity vectors,
+ * and inbound/outbound torpedoes into a 180x180 SVG orbital tactical radar plot centered on
+ * the player's hull with optional zoom magnification (`0.5x`–`4x`).
  */
 export function computeOrbitalRadarPlot(
   holotankData: unknown,
   lockId?: string | null,
   shipYawDeg?: number | null,
+  zoom = 1,
 ): OrbitalRadarPlot | null {
   const root = asObj(holotankData);
   if (!root || root["refused"] === true || root["closed"] === true) return null;
@@ -2653,12 +2657,12 @@ export function computeOrbitalRadarPlot(
       : [];
   if (contactsArr.length === 0 && torpsArr.length === 0 && rocksArr.length === 0) return null;
 
-  const rangeKm = Math.max(
-    1,
-    typeof root["range_km"] === "number" && Number.isFinite(root["range_km"])
-      ? Math.round(root["range_km"])
-      : 250,
-  );
+  const clampedZoom = typeof zoom === "number" && Number.isFinite(zoom) ? Math.max(0.5, Math.min(4, zoom)) : 1;
+  const rawRangeKm =
+    typeof root["range_km"] === "number" && Number.isFinite(root["range_km"]) && root["range_km"] > 0
+      ? root["range_km"]
+      : 250;
+  const rangeKm = Math.max(1, Math.round(rawRangeKm / clampedZoom));
   const pdcRangeKm =
     typeof root["pdc_range_km"] === "number" && Number.isFinite(root["pdc_range_km"]) && root["pdc_range_km"] > 0.05
       ? root["pdc_range_km"]
@@ -2667,12 +2671,16 @@ export function computeOrbitalRadarPlot(
   let obsX = 0;
   let obsY = 0;
   let obsZ = 0;
+  let obsVx = 0;
+  let obsVy = 0;
   for (const raw of contactsArr) {
     const rec = asObj(raw);
     if (rec?.["you"] === true) {
       obsX = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
       obsY = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
       obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
+      obsVx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
+      obsVy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
       break;
     }
   }
@@ -2747,12 +2755,26 @@ export function computeOrbitalRadarPlot(
     }
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
     if (locked) lockedBlip = { x, y };
+    let vxPx: number | null = null;
+    let vyPx: number | null = null;
+    if (!isTorp && !isRock) {
+      const rvx = (typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0) - obsVx;
+      const rvy = (typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0) - obsVy;
+      const vMag = Math.hypot(rvx, rvy);
+      if (vMag > 0.005) {
+        const lenPx = Math.min(16, Math.max(6, Math.log10(1 + vMag * 20) * 11));
+        vxPx = Number((x + (rvy / vMag) * lenPx).toFixed(1));
+        vyPx = Number((y - (rvx / vMag) * lenPx).toFixed(1));
+      }
+    }
     seenIds.add(id.toLowerCase());
     blips.push({
       id,
       label,
       x,
       y,
+      vxPx,
+      vyPx,
       kind,
       locked,
       command: isTorp ? null : isRock ? `+helm/approach ${id}` : `+tac/lock ${id}`,
@@ -2779,6 +2801,8 @@ export function computeOrbitalRadarPlot(
       label,
       x,
       y,
+      vxPx: null,
+      vyPx: null,
       kind: "rock",
       locked: false,
       command: `+helm/approach ${id}`,
@@ -2813,6 +2837,8 @@ export function computeOrbitalRadarPlot(
       label: `Torp ${tid}`,
       x,
       y,
+      vxPx: null,
+      vyPx: null,
       kind: isOutbound ? "torpedo_out" : "torpedo_in",
       locked: false,
       command: null,

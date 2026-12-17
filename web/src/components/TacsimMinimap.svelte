@@ -56,10 +56,19 @@
   let collapsed = $state(false);
   let manualFloorOffset = $state<number | null>(null);
   let lastPlayerFloor = $state<number | null>(null);
+  const RADAR_ZOOMS = [0.5, 1, 2, 4] as const;
   let radarModeOverride = $state<"radar" | "deck" | null>(null);
+  let radarZoomIdx = $state<number>(1);
+  const radarZoom = $derived(RADAR_ZOOMS[radarZoomIdx] ?? 1);
+
+  function stepRadarZoom(delta: number): void {
+    radarZoomIdx = Math.max(0, Math.min(RADAR_ZOOMS.length - 1, radarZoomIdx + delta));
+  }
 
   const orbitalRadarPlot = $derived(
-    isAboardShip ? computeOrbitalRadarPlot(orbitalHolotank, orbitalLockId, orbitalYawDeg) : null,
+    isAboardShip
+      ? computeOrbitalRadarPlot(orbitalHolotank, orbitalLockId, orbitalYawDeg, radarZoom)
+      : null,
   );
   const showOrbitalRadar = $derived(
     orbitalRadarPlot !== null &&
@@ -200,6 +209,22 @@
     </span>
     <div class="mm-head-btns">
       {#if isAboardShip && !collapsed && orbitalRadarPlot !== null}
+        {#if showOrbitalRadar}
+          <button
+            type="button"
+            class="mm-btn"
+            title="Zoom radar in"
+            aria-label="Zoom radar in"
+            onclick={() => stepRadarZoom(+1)}
+          >+</button>
+          <button
+            type="button"
+            class="mm-btn"
+            title="Zoom radar out"
+            aria-label="Zoom radar out"
+            onclick={() => stepRadarZoom(-1)}
+          >−</button>
+        {/if}
         <button
           type="button"
           class="mm-btn mm-mode-btn"
@@ -288,9 +313,27 @@
                   }
                 }}
               >
+                {#if blip.vxPx !== null && blip.vyPx !== null}
+                  <line
+                    x1={blip.x}
+                    y1={blip.y}
+                    x2={blip.vxPx}
+                    y2={blip.vyPx}
+                    class="mm-blip-vel"
+                    data-kind={blip.kind}
+                  />
+                {/if}
                 <circle cx={blip.x} cy={blip.y} r="4" class="mm-blip-dot" data-kind={blip.kind} />
                 {#if blip.locked}
                   <circle cx={blip.x} cy={blip.y} r="7.5" class="mm-blip-lock" />
+                {/if}
+                {#if blip.locked || blip.kind === "hostile" || blip.kind === "derelict"}
+                  <text
+                    x={Math.min(148, blip.x + 6)}
+                    y={blip.y + 3}
+                    class="mm-blip-lbl"
+                    class:locked={blip.locked}
+                  >{blip.label.slice(0, 10)}</text>
                 {/if}
               </g>
             {:else}
@@ -822,5 +865,26 @@
     stroke: #fde047;
     stroke-width: 1.3;
     pointer-events: none;
+  }
+
+  .mm-blip-vel {
+    stroke: #94a3b8;
+    stroke-width: 1.1;
+    pointer-events: none;
+  }
+
+  .mm-blip-vel[data-kind="hostile"] {
+    stroke: #fca5a5;
+  }
+
+  .mm-blip-lbl {
+    fill: #cbd5e1;
+    font-size: 6.5px;
+    font-weight: 700;
+    pointer-events: none;
+  }
+
+  .mm-blip-lbl.locked {
+    fill: #fde047;
   }
 </style>
