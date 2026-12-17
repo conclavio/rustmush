@@ -2077,6 +2077,13 @@
                   <button
                     type="button"
                     class="qbtn"
+                    title={`+helm/dock ${nearestDerelictOrbital.id}`}
+                    onclick={() => onCmd(`+helm/dock ${nearestDerelictOrbital.id}`)}
+                    >Dock Derelict</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
                     onclick={() => onCmd(buildSalvageTowCommand(nearestDerelictOrbital.id, false))}
                     >Tow Salvage</button
                   >
@@ -2499,6 +2506,12 @@
                     type="button"
                     class="qbtn"
                     onclick={() => onCmd(`+helm/approach ${lockTarget}`)}>Approach Lock</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    title={`+helm/dock ${lockTarget}`}
+                    onclick={() => onCmd(`+helm/dock ${lockTarget}`)}>Dock Lock</button
                   >
                   <button
                     type="button"

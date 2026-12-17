@@ -1313,5 +1313,22 @@ namespace TacSim.Arena
             int fwdPct = Math.Min(100, Math.Max(1, (int)Math.Round(speedKph * 100.0 / fwdCap)));
             return fwdPct >= 85 ? $"[FLANK {fwdPct}%]" : $"[CRUISE {fwdPct}%]";
         }
+
+        public static string FormatLockedWeaponOddsRich(IReadOnlyList<ArenaWeaponSlotState> weapons)
+        {
+            if (weapons == null || weapons.Count == 0) return string.Empty;
+            var parts = new List<string>(4);
+            int lim = Math.Min(4, weapons.Count);
+            for (int i = 0; i < lim; i++)
+            {
+                var w = weapons[i];
+                if (w == null || string.IsNullOrEmpty(w.Id) || w.HitPercent <= 0) continue;
+                string col = w.HitPercent >= 65 ? "#66FF99" : (w.HitPercent >= 40 ? "#FFCC55" : "#FF8877");
+                string safeId = TacSim.Net.MushProtocol.EscapeUnityRichText(w.Id.Replace("_", " ").ToUpperInvariant());
+                parts.Add($"<color={col}>{safeId} {w.HitPercent}%</color>");
+            }
+            if (parts.Count == 0) return string.Empty;
+            return $"<color=#99CCEE>ODDS:</color> {string.Join(" · ", parts)}";
+        }
     }
 }

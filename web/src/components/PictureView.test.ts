@@ -927,6 +927,10 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     await fireEvent.click(dampBtn);
     expect(helm).toHaveBeenLastCalledWith("+helm/dock DOCK DAMPENERS TOGGLE");
 
+    // Wave CQ: 1-click Abort Dock button in 6-DOF docking toolbar
+    await fireEvent.click(screen.getByLabelText("abort 6-DOF docking"));
+    expect(helm).toHaveBeenLastCalledWith("+helm/dock abort");
+
     await fireEvent.click(screen.getByRole("button", { name: "Holo-Tank" }));
     expect(picture.spaceMode).toBe("holotank");
 

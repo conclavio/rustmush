@@ -2336,3 +2336,40 @@ export function extractGroundVisorCombatFeedback(
 
   return { hitmarker, incomingFlash };
 }
+
+export interface LockedWeaponOddsItem {
+  id: string;
+  percent: number;
+  ready: boolean;
+  tone: "high" | "mid" | "low";
+}
+
+/**
+ * Extracts per-weapon hit-odds chips against the currently locked target (combining
+ * `contact.odds` and `weapon.percent`) for instant weapon selection inside the Target Dossier.
+ */
+export function summarizeLockedWeaponOdds(
+  frame: CockpitFrame | null | undefined,
+): LockedWeaponOddsItem[] {
+  if (!frame || !frame.lock_designator || frame.weapons.length === 0) return [];
+  const locked = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
+  const oddsByWpn = new Map<string, number>();
+  if (locked?.odds) {
+    for (const o of locked.odds) {
+      if (Number.isFinite(o.percent)) oddsByWpn.set(o.weapon, o.percent);
+    }
+  }
+  const out: LockedWeaponOddsItem[] = [];
+  for (const w of frame.weapons) {
+    const pct = oddsByWpn.get(w.id) ?? (w.percent !== null && Number.isFinite(w.percent) ? w.percent : null);
+    if (pct === null || pct <= 0) continue;
+    const tone: LockedWeaponOddsItem["tone"] = pct >= 65 ? "high" : pct >= 40 ? "mid" : "low";
+    out.push({
+      id: w.id,
+      percent: Math.round(pct),
+      ready: w.ready && (w.rounds_max <= 0 || w.rounds > 0),
+      tone,
+    });
+  }
+  return out;
+}

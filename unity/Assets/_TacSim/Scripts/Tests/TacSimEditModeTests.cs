@@ -29336,6 +29336,61 @@ namespace TacSim.Tests
                 {
                     hud.Overlays.OnCommandRequested -= cpHandler;
                 }
+
+                // Wave CQ: 6-DOF Dock Abort button (+helm/dock abort), Salvage Dock Target (+helm/dock <id>), & Ground Per-Weapon Odds Breakdown
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock.cq"",
+                    ""start_pose"": { ""dx_mm"": 100, ""dy_mm"": 0, ""dz_mm"": 2000, ""vz_mmps"": 200 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                string cqAbortCmd = null;
+                System.Action<string> cqHudHandler = c => cqAbortCmd = c;
+                hud.OnCommandSubmitted += cqHudHandler;
+                try
+                {
+                    Assert.IsTrue(hud.TacticalBrackets.ClickDockAbortForTests());
+                    Assert.AreEqual("+helm/dock abort", cqAbortCmd);
+                }
+                finally
+                {
+                    hud.OnCommandSubmitted -= cqHudHandler;
+                }
+                space.StopDockingSession();
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_cq"", ""label"": ""Barge"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                string cqDockTgtCmd = null;
+                System.Action<string> cqOverlayHandler = c => cqDockTgtCmd = c;
+                hud.Overlays.OnCommandRequested += cqOverlayHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickDockSalvageTargetForTests());
+                    Assert.AreEqual("+helm/dock hulk_cq", cqDockTgtCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= cqOverlayHandler;
+                }
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""percent"": 74, ""rounds"": 10, ""rounds_max"": 12 },
+                        { ""id"": ""mg"", ""ready"": true, ""percent"": 42, ""rounds"": 40, ""rounds_max"": 50 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [15, 22], ""range_m"": 160, ""bearing_deg"": 30 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("CANNON 74%", hud.Overlays.TargetInspectSummarySnapshot);
+                StringAssert.Contains("MG 42%", hud.Overlays.TargetInspectSummarySnapshot);
             }
             finally
             {

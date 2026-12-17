@@ -33,6 +33,7 @@ namespace TacSim.UI
         public event Action<string, bool> OnOrbitalBracketClicked; // (id, isRock)
         public event Action<string> OnArenaBracketClicked;         // (designator)
         public event Action<int> OnReplayBracketClicked;           // (rosterIndex)
+        public event Action OnDockAbortClicked;
         public Func<Vector3, Vector3> ScreenProjectionOverrideForTests;
 
         private Vector3 ProjectToScreen(Camera cam, Vector3 worldPos) =>
@@ -176,6 +177,12 @@ namespace TacSim.UI
         public string SpaceReticleStatusSnapshot => _spaceReticleStatusText != null ? _spaceReticleStatusText.text : string.Empty;
         public string DockingReticleStatusSnapshot => _dockStatusText != null ? _dockStatusText.text : string.Empty;
         public bool IsDockingReticleVisible => _dockingReticleWidget != null && _dockingReticleWidget.activeSelf;
+        public bool ClickDockAbortForTests()
+        {
+            if (!IsDockingReticleVisible) return false;
+            OnDockAbortClicked?.Invoke();
+            return true;
+        }
 
         public void SetSpaceQuestDestination(string portId, string portLabel)
         {
@@ -1274,6 +1281,13 @@ namespace TacSim.UI
 
             _dockStatusText = CreateText(_dockingReticleWidget.transform, "6-DOF COLLAR ALIGNMENT  |  0/5 GATES", 11, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.75f, 0.95f, 1f));
             SetRect(_dockStatusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-210f, -38f), new Vector2(210f, -4f));
+
+            var abortGo = CreatePanel(_dockingReticleWidget.transform, "DockAbortButton", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-74f, -64f), new Vector2(74f, -42f), new Color(0.56f, 0.14f, 0.16f, 0.94f));
+            var abortBtn = abortGo.AddComponent<Button>();
+            abortBtn.targetGraphic = abortGo.GetComponent<Image>();
+            abortBtn.onClick.AddListener(() => OnDockAbortClicked?.Invoke());
+            var abortTxt = CreateText(abortGo.transform, "ABORT DOCK [BKSP]", 10, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.90f));
+            SetRect(abortTxt.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
             _dockingReticleWidget.SetActive(false);
         }

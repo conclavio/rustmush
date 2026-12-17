@@ -285,6 +285,17 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(dId, release: false));
             return true;
         }
+        public bool ClickDockSalvageTargetForTests()
+        {
+            if (_space == null) return false;
+            string dockId = !string.IsNullOrEmpty(_space.LockedContactId) ? _space.LockedContactId : _space.ActiveLock?.ShipId;
+            if (string.IsNullOrEmpty(dockId) && _space.TryGetNearestDerelictContact(out string dId, out _, out _))
+                dockId = dId;
+            if (string.IsNullOrEmpty(dockId) || !MushProtocol.TryValidateSafeCommandToken(dockId, out string safeId))
+                return false;
+            OnCommandRequested?.Invoke($"+helm/dock {safeId}");
+            return true;
+        }
         public bool ClickSpaceInterceptActionForTests()
         {
             if (_space == null) return false;
@@ -2037,6 +2048,7 @@ namespace TacSim.UI
                     OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             });
             AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
+            AddSpaceManeuverBtn("DOCK TGT", new Color(0.16f, 0.36f, 0.52f), () => ClickDockSalvageTargetForTests());
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
             {
                 string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
@@ -5622,6 +5634,11 @@ namespace TacSim.UI
             if (plotAgeSec >= 8)
             {
                 sb.Append($"\n<color=#FFAA44><b>[STALE PLOT {plotAgeSec}s — RESCAN]</b></color>");
+            }
+            string wpnOddsLine = TacSimGroundCombatTactics.FormatLockedWeaponOddsRich(s.Weapons);
+            if (!string.IsNullOrEmpty(wpnOddsLine))
+            {
+                sb.Append($"\n{wpnOddsLine}");
             }
 
             if (_targetInspectText != null)
