@@ -4061,4 +4061,58 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     app.palettePick();
     expect(app.replay.cursorMs).toBe(0);
   });
+
+  it("Wave GE: ground combat command palette includes KeySpot drives/squad advances, Mind profiles, postures, EMCON, and auto-lock with wreck/immobile guards", () => {
+    const { app } = boot();
+    app.cockpit.map = {
+      seated: true,
+      match: 99,
+      surface: "proving_ground",
+      cell_cm: 1000,
+      width: 32,
+      height: 32,
+      origin_cell: [0, 0],
+      rows: [],
+      legend: [],
+      spots: [{ letter: "B", name: "Ridge Bravo", cell: [16, 16] }],
+    };
+    app.cockpit.frame = {
+      wreck: false,
+      immobile: false,
+      weapons_free: true,
+      ecm: "on",
+      posture: "return",
+      rules: [],
+      mind: { name: "Aegis", class: "II", active: 0, profiles: ["Assault", "Sniper"], sealedRules: [], off: false },
+      weapons: [{ id: "cannon", ready: true, ready_in_ms: 0, rounds: 8, rounds_max: 10 }],
+      contacts: [],
+    } as unknown as typeof app.cockpit.frame;
+
+    app.paletteQuery("/");
+    const cmds = app.paletteEntries.map((e) => e.insert);
+    expect(cmds).toContain("drive B");
+    expect(cmds).toContain("order all advance B");
+    expect(cmds).toContain("MIND PROFILE Sniper");
+    expect(cmds).not.toContain("MIND PROFILE Assault");
+    expect(cmds).toContain("MIND POSTURE guard");
+    expect(cmds).not.toContain("MIND POSTURE return");
+    expect(cmds).toContain("LOCK nearest WHEN nolock");
+    expect(cmds).toContain("EMCON off");
+
+    // Immobile drops drive B while keeping squad advance & mind/emcon
+    app.cockpit.frame = { ...app.cockpit.frame!, immobile: true };
+    app.paletteQuery("/");
+    const immCmds = app.paletteEntries.map((e) => e.insert);
+    expect(immCmds).not.toContain("drive B");
+    expect(immCmds).toContain("order all advance B");
+    expect(immCmds).toContain("MIND PROFILE Sniper");
+
+    // Wrecked drops all arena combat/mind/spot actions
+    app.cockpit.frame = { ...app.cockpit.frame!, wreck: true };
+    app.paletteQuery("/");
+    const wrkCmds = app.paletteEntries.map((e) => e.insert);
+    expect(wrkCmds).not.toContain("order all advance B");
+    expect(wrkCmds).not.toContain("MIND PROFILE Sniper");
+    expect(wrkCmds).toContain("exit");
+  });
 });
