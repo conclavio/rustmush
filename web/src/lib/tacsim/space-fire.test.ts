@@ -550,6 +550,8 @@ describe("space-fire combat tactics", () => {
     ).toEqual({
       count: 1,
       minTtiS: 11,
+      inPdcCount: 0,
+      nearestInboundKm: null,
       imminent: false,
       pdcManualWarning: true,
       outboundCount: 0,
@@ -587,6 +589,8 @@ describe("space-fire combat tactics", () => {
     ).toEqual({
       count: 2,
       minTtiS: 7,
+      inPdcCount: 0,
+      nearestInboundKm: null,
       imminent: true,
       pdcManualWarning: false,
       outboundCount: 1,
@@ -793,5 +797,21 @@ describe("space-fire combat tactics", () => {
     ];
     expect(sortOrbitalContacts(unsorted, "range").map((c) => c.id)).toEqual(["h1", "r_slow", "r_fast"]);
     expect(sortOrbitalContacts(unsorted, "threat").map((c) => c.id)).toEqual(["r_fast", "r_slow", "h1"]);
+
+    // Wave BP: Incoming torpedo PDC envelope intrusion & nearest inbound distance
+    const pdcIntrusion = extractOrbitalHolotankSummary({
+      pdc_range_km: 18,
+      contacts: [{ id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 }],
+      torpedoes: [
+        { id: 1, x_km: 25, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 16 },
+        { id: 2, x_km: 12, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 12 },
+      ],
+    });
+    expect(pdcIntrusion.inPdcEnvelopeCount).toBe(1);
+    expect(pdcIntrusion.minIncomingTorpedoKm).toBe(12);
+    const mergedPdc = summarizeCombinedTorpedoThreat(pdcIntrusion, [], "AUTO");
+    expect(mergedPdc.inPdcCount).toBe(1);
+    expect(mergedPdc.nearestInboundKm).toBe(12);
+    expect(mergedPdc.imminent).toBe(true);
   });
 });

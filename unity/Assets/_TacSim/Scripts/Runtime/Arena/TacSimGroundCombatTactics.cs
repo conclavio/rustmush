@@ -932,5 +932,69 @@ namespace TacSim.Arena
                     : $"<color=#77DDFF><b>SCAN {safeDesig} ({rangeM}m)</b></color>"
             };
         }
+
+        public struct CrippledFinishOpportunityResult
+        {
+            public bool Found;
+            public string Designator;
+            public int RangeM;
+            public int CriticalSections;
+            public int HitOddsPct;
+            public string RichTag;
+        }
+
+        public static CrippledFinishOpportunityResult EvaluateCrippledFinishOpportunity(
+            IReadOnlyList<ArenaContactState> contacts,
+            string currentLockDesignator = null)
+        {
+            var res = new CrippledFinishOpportunityResult { Designator = string.Empty, RichTag = string.Empty };
+            if (contacts == null || contacts.Count == 0) return res;
+
+            string curLock = (currentLockDesignator ?? string.Empty).Trim();
+            ArenaContactState best = null;
+            int bestCrit = 0;
+
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                var c = contacts[i];
+                if (c == null || c.IsWreck || c.Friendly || string.IsNullOrEmpty(c.Designator)) continue;
+                string rel = (c.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                if (!string.IsNullOrEmpty(curLock) && string.Equals(c.Designator, curLock, StringComparison.OrdinalIgnoreCase)) continue;
+
+                int critCount = 0;
+                string bands = c.ConditionBands ?? string.Empty;
+                for (int b = 0; b < bands.Length; b++)
+                {
+                    char ch = char.ToLowerInvariant(bands[b]);
+                    if (ch == 'r' || ch == 'd') critCount++;
+                }
+                if (critCount == 0 && string.Equals(c.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase))
+                    critCount = 1;
+                if (critCount == 0) continue;
+
+                if (best == null ||
+                    critCount > bestCrit ||
+                    (critCount == bestCrit && c.HitOddsPct > best.HitOddsPct) ||
+                    (critCount == bestCrit && c.HitOddsPct == best.HitOddsPct && c.RangeM < best.RangeM))
+                {
+                    best = c;
+                    bestCrit = critCount;
+                }
+            }
+
+            if (best == null) return res;
+            int rangeM = Math.Max(0, (int)Math.Round(best.RangeM));
+            string safeDesig = TacSim.Net.MushProtocol.EscapeUnityRichText(best.Designator);
+            return new CrippledFinishOpportunityResult
+            {
+                Found = true,
+                Designator = best.Designator,
+                RangeM = rangeM,
+                CriticalSections = bestCrit,
+                HitOddsPct = best.HitOddsPct,
+                RichTag = $"<color=#FFAA44><b>FINISH: {safeDesig} ({rangeM}m)</b></color>"
+            };
+        }
     }
 }

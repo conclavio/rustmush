@@ -1503,3 +1503,57 @@ export function evaluateUnscannedContactAdvisory(
       : `Scan: ${pick.designator} (${pick.range_m}m)`,
   };
 }
+
+export interface CrippledFinishOpportunity {
+  designator: string;
+  rangeM: number;
+  criticalSections: number;
+  bestOdds: number;
+  label: string;
+}
+
+/**
+ * Highlights the best wounded live hostile with red/destroyed scanned sections (`r` / `d` in
+ * `condition.bands`), skipping the currently locked contact so pilots can pivot to finish off
+ * crippled enemies and remove incoming firepower.
+ */
+export function evaluateCrippledFinishOpportunity(
+  contacts: readonly CockpitContact[],
+  currentLockDesignator?: string | null,
+): CrippledFinishOpportunity | null {
+  const curLock = (currentLockDesignator ?? "").trim().toUpperCase();
+  let best: CrippledFinishOpportunity | null = null;
+
+  for (const c of contacts) {
+    if (!c.designator || c.reads_dead === true) continue;
+    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if (curLock && c.designator.toUpperCase() === curLock) continue;
+    const bands = (c.condition?.bands ?? "").toLowerCase();
+    if (!bands) continue;
+    let critCount = 0;
+    for (let i = 0; i < bands.length; i++) {
+      const ch = bands[i];
+      if (ch === "r" || ch === "d") critCount += 1;
+    }
+    if (critCount === 0) continue;
+    const odds = peakContactOdds(c);
+    if (
+      best === null ||
+      critCount > best.criticalSections ||
+      (critCount === best.criticalSections && odds > best.bestOdds) ||
+      (critCount === best.criticalSections && odds === best.bestOdds && c.range_m < best.rangeM)
+    ) {
+      best = {
+        designator: c.designator,
+        rangeM: c.range_m,
+        criticalSections: critCount,
+        bestOdds: odds,
+        label:
+          odds > 0
+            ? `Finish Crippled: ${c.designator} (${c.range_m}m · ${odds}%)`
+            : `Finish Crippled: ${c.designator} (${c.range_m}m)`,
+      };
+    }
+  }
+  return best;
+}

@@ -6,6 +6,7 @@ import {
   buildSimQuickPresetCommands,
   computeSpeedPresets,
   evaluateClosestThreatAdvisory,
+  evaluateCrippledFinishOpportunity,
   evaluateExposedRearOpportunity,
   evaluateGroundCombatAlerts,
   evaluateGroundVolleyPlan,
@@ -661,6 +662,23 @@ describe("groundCombatTactics", () => {
       rangeM: 150,
       unclassified: false,
       label: "Scan: B1 (150m)",
+    });
+
+    // Wave BP: Crippled target finish-off opportunity (skips currently locked contact)
+    const crippled = evaluateCrippledFinishOpportunity(
+      [
+        { ...base, designator: "B1", range_m: 170, condition: { table: 0, bands: "grrd", age_ms: 500 }, odds: [{ weapon: "cannon", p_permille: 700, percent: 70 }] },
+        { ...base, designator: "B2", range_m: 210, condition: { table: 0, bands: "gyr", age_ms: 500 }, odds: [{ weapon: "cannon", p_permille: 650, percent: 65 }] },
+        { ...base, designator: "B3", range_m: 120, condition: { table: 0, bands: "ggg", age_ms: 500 }, odds: [{ weapon: "cannon", p_permille: 900, percent: 90 }] },
+      ],
+      "B1",
+    );
+    expect(crippled).toEqual({
+      designator: "B2",
+      rangeM: 210,
+      criticalSections: 1,
+      bestOdds: 65,
+      label: "Finish Crippled: B2 (210m · 65%)",
     });
   });
 });

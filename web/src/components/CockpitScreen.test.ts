@@ -1134,6 +1134,23 @@ describe("interactive cockpit controls", () => {
     expect(scanAdvBtn.textContent).toContain("Scan Unid: X3 (200m)");
     await fireEvent.click(scanAdvBtn);
     expect(app.helm).toHaveBeenLastCalledWith("SCAN X3");
+
+    // Wave BP: Crippled target finish-off opportunity pill with 1-click LOCK
+    const baseBpFrame = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...baseBpFrame,
+      lock_designator: "B9",
+      contacts: baseBpFrame.contacts.map((c, idx) =>
+        idx === 0
+          ? { ...c, designator: "B2", friendly: false, relation: "hostile", range_m: 195, condition: { table: 0, bands: "gyrd", age_ms: 400 } }
+          : c,
+      ),
+    });
+    await tick();
+    const finishBtn = screen.getByLabelText("crippled target finish opportunity");
+    expect(finishBtn.textContent).toContain("Finish Crippled: B2 (195m");
+    await fireEvent.click(finishBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
   });
 });
 

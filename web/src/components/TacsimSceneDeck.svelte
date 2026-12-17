@@ -1936,7 +1936,9 @@
               >
                 <span class="torp-alert-label"
                   >Incoming Torpedoes ({combinedTorpedoThreat.count}){#if combinedTorpedoThreat.minTtiS !== null}
-                    {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}{#if combinedTorpedoThreat.pdcManualWarning}
+                    {" "}· TTI {combinedTorpedoThreat.minTtiS}s{/if}{#if combinedTorpedoThreat.nearestInboundKm !== null}
+                    {" "}· {combinedTorpedoThreat.nearestInboundKm.toFixed(1)} km{/if}{#if combinedTorpedoThreat.inPdcCount > 0}
+                    {" "}· In PDC Range ({combinedTorpedoThreat.inPdcCount}){/if}{#if combinedTorpedoThreat.pdcManualWarning}
                     {" "}· PDC Manual!{/if}</span
                 >
                 <div class="visor-btns">

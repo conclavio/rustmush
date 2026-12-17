@@ -28611,6 +28611,37 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickScanUnscannedContactForTests());
                 CollectionAssert.AreEqual(new[] { "scan X3" }, emittedArenaVerbs);
 
+                // Wave BP: Space PDC defense-ring torpedo intrusion alert & Ground crippled target finish opportunity
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 18,
+                    ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }],
+                    ""torpedoes"": [
+                        { ""id"": ""t1"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 11 }
+                    ]
+                }"));
+                Assert.AreEqual(1, space.IncomingTorpedoesInPdcRange);
+                Assert.AreEqual(12.0, space.NearestIncomingTorpedoKm, 0.1);
+                string pdcHeadline = TacSim.Space.TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(
+                    1, 11, "AUTO", space.IncomingTorpedoesInPdcRange, space.NearestIncomingTorpedoKm);
+                StringAssert.Contains("12.0 km", pdcHeadline);
+                StringAssert.Contains("IN PDC (1)", pdcHeadline);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"",
+                    ""scan_tables"": [[""hull"", ""turret"", ""drive""]],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 260, ""bearing_deg"": 15 },
+                        { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [14, 18], ""range_m"": 195, ""bearing_deg"": 60, ""condition"": { ""table"": 0, ""bands"": ""grd"", ""age_ms"": 300 } }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("FINISH: B2 (195m)", hud.Overlays.ArenaScoreboardSnapshot);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickLockCrippledTargetForTests());
+                CollectionAssert.AreEqual(new[] { "lock B2" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

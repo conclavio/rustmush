@@ -69,6 +69,7 @@
     buildGroundStancePresetCommands,
     computeSpeedPresets,
     evaluateClosestThreatAdvisory,
+    evaluateCrippledFinishOpportunity,
     evaluateExposedRearOpportunity,
     evaluateGroundCombatAlerts,
     evaluateGroundVolleyPlan,
@@ -145,6 +146,9 @@
   );
   const exposedRearOpp = $derived(
     frame === null ? null : evaluateExposedRearOpportunity(frame.contacts, frame.lock_designator),
+  );
+  const crippledFinishOpp = $derived(
+    frame === null ? null : evaluateCrippledFinishOpportunity(frame.contacts, frame.lock_designator),
   );
   const unscannedContact = $derived(
     frame === null ? null : evaluateUnscannedContactAdvisory(frame.contacts),
@@ -1323,6 +1327,16 @@
           aria-label="exposed rear armor target opportunity"
           onclick={() => app.helm(`LOCK ${exposedRearOpp.designator}`)}
           >{exposedRearOpp.label}</button
+        >
+      {/if}
+      {#if crippledFinishOpp}
+        <button
+          type="button"
+          class="inline-btn crippled-opp-btn"
+          title={`LOCK ${crippledFinishOpp.designator}`}
+          aria-label="crippled target finish opportunity"
+          onclick={() => app.helm(`LOCK ${crippledFinishOpp.designator}`)}
+          >{crippledFinishOpp.label}</button
         >
       {/if}
       {#if unscannedContact}
@@ -2534,6 +2548,13 @@
     background: rgba(6, 95, 70, 0.28);
     color: #6ee7b7;
     font-weight: 600;
+  }
+
+  .crippled-opp-btn {
+    border-color: rgba(251, 146, 60, 0.72);
+    background: rgba(154, 52, 18, 0.34);
+    color: #fed7aa;
+    font-weight: 700;
   }
 
   .unscanned-btn {

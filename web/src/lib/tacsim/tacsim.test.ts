@@ -9735,7 +9735,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms: -0.05, vy_kms: 0, vz_kms: 0, ax_mps2: 9.81, ay_mps2: 0, az_mps2: 0 },
         { id: "hulk_7", label: "Freighter Hulk", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
       ],
-      torpedoes: [],
+      torpedoes: [
+        { id: 1, x_km: 12, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 11 },
+      ],
     });
 
     const sent: string[] = [];
@@ -9743,6 +9745,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       props: { app, onCmd: (c: string) => sent.push(c) },
     });
     await tick();
+
+    // Wave BP: Incoming torpedo inside PDC ring shows range + In PDC Range badge
+    const torpAlert = screen.getByLabelText("incoming torpedo alert");
+    expect(torpAlert.textContent).toContain("12.0 km");
+    expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
     // Wave BM: Disabled derelict salvage opportunity bar
     const salvageBar = screen.getByLabelText("salvageable derelict opportunity");
