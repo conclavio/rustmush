@@ -34059,5 +34059,88 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGY_GroundFireReadinessWreckUnitFrameAndDryWeaponReadout()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGY_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.ShowLoginOverlay(false);
+
+                var arena = coord.ArenaStage;
+                var overlays = coord.Hud.Overlays;
+                var frames = coord.Hud.UnitFrames;
+
+                // 1. All weapons cycling on live target: FIRE MAIN, VOLLEY, and Target UnitFrame FIRE/VOLLEY disable while SCAN stays live
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 111, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 68,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 2400, ""rounds"": 10, ""rounds_max"": 20 },
+                        { ""id"": ""mg"", ""ready"": false, ""ready_in_ms"": 1200, ""rounds"": 40, ""rounds_max"": 60 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+
+                Assert.IsFalse(overlays.IsArenaFireMainInteractable, "All-cycling weapons must disable FIRE MAIN WEAPON");
+                Assert.IsFalse(overlays.IsArenaVolleyInteractable, "All-cycling weapons must disable VOLLEY");
+                StringAssert.Contains("RELOADING 1.2s", overlays.ArenaFireButtonLabelSnapshot);
+                Assert.IsFalse(frames.TargetAction1Interactable, "Target UnitFrame FIRE must disable when zero weapons are ready");
+                Assert.IsTrue(frames.TargetAction2Interactable, "Target UnitFrame SCAN must stay enabled while weapons cycle");
+                Assert.IsFalse(frames.TargetAction3Interactable, "Target UnitFrame VOLLEY must disable when zero weapons are ready");
+
+                // 2. All weapons dry (even with stale ready:true): Hull card weapon text shows DRY, button says OUT OF AMMO [DRY], Target Frame shows NO AMMO
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 111, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 68,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+
+                StringAssert.Contains("DRY", overlays.ArenaWeaponTextSnapshot, "Zero-round weapon must render DRY instead of RDY");
+                StringAssert.DoesNotContain(">RDY<", overlays.ArenaWeaponTextSnapshot);
+                Assert.AreEqual("OUT OF AMMO [DRY]", overlays.ArenaFireButtonLabelSnapshot);
+                Assert.AreEqual("NO AMMO", frames.TargetBarText);
+                Assert.IsFalse(frames.TargetAction1Interactable);
+
+                // 3. Locked target is wrecked while player has ready weapons: FIRE MAIN & VOLLEY disable with TARGET WRECKED [TAB], UnitFrame shows WRECK / TARGET WRECKED
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 111, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 68,
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 10, ""rounds_max"": 20 }
+                    ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 240, ""bearing_deg"": 45, ""aspect"": ""front"" }
+                    ]
+                }"));
+                overlays.RefreshArenaHud();
+                coord.SyncMmorpgHudFramesForTests(TacSimActiveStage.SimulatorArena);
+
+                Assert.AreEqual("TARGET WRECKED [TAB]", overlays.ArenaFireButtonLabelSnapshot);
+                Assert.IsFalse(overlays.IsArenaFireMainInteractable, "Wrecked locked target must disable FIRE MAIN WEAPON");
+                Assert.IsFalse(overlays.IsArenaVolleyInteractable, "Wrecked locked target must disable VOLLEY");
+                Assert.AreEqual("WRECK", frames.TargetCrestText);
+                Assert.AreEqual("TARGET WRECKED", frames.TargetBarText);
+                Assert.AreEqual(string.Empty, frames.TargetAction1Label);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

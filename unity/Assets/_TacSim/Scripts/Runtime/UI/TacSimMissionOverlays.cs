@@ -347,6 +347,7 @@ namespace TacSim.UI
             return true;
         }
         public string ArenaFireButtonLabelSnapshot => _fireBtnLabel != null ? _fireBtnLabel.text : string.Empty;
+        public string ArenaWeaponTextSnapshot => _arenaWeaponText != null ? _arenaWeaponText.text : string.Empty;
         public string SpaceAimNoseButtonLabelSnapshot => _spaceAimNoseLabel != null ? _spaceAimNoseLabel.text : string.Empty;
         public bool ClickAimNoseLockedForTests()
         {
@@ -6174,7 +6175,10 @@ namespace TacSim.UI
                     var w = s.Weapons[i];
                     var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
                     bool isBest = bestLockWpn.Found && string.Equals(w.Id, bestLockWpn.WeaponId, StringComparison.OrdinalIgnoreCase);
-                    string rdy = w.Ready ? "<color=#55FF99>RDY</color>" : $"<color=#FFAA44>{w.ReadyInMs / 1000f:F1}s</color>";
+                    bool wDry = w.RoundsMax > 0 && w.Rounds <= 0;
+                    string rdy = wDry
+                        ? "<color=#FF5544>DRY</color>"
+                        : (w.Ready ? "<color=#55FF99>RDY</color>" : $"<color=#FFAA44>{w.ReadyInMs / 1000f:0.0}s</color>");
                     string ammoTxt = w.RoundsMax > 0 ? $"{w.Rounds}/{w.RoundsMax}" : $"{w.Rounds}";
                     string bandCol = fit.Fit == WeaponRangeFitKind.OutOfRange
                         ? "#FF6655"
@@ -6199,8 +6203,21 @@ namespace TacSim.UI
             if (_fireBtnLabel != null)
             {
                 var wpnRdy = TacSimGroundCombatTactics.SummarizeWeaponsReadiness(s.Weapons);
+                bool lockedTargetWrecked = !string.IsNullOrEmpty(s.LockedDesignator) &&
+                    _arena != null &&
+                    _arena.TryGetLockedContact(out var lockedFireCt) &&
+                    lockedFireCt != null &&
+                    lockedFireCt.IsWreck;
                 string lockTxt;
-                if (wpnRdy.Total > 0 && wpnRdy.Ready == 0 && wpnRdy.NextReadyMs > 0)
+                if (lockedTargetWrecked)
+                {
+                    lockTxt = "TARGET WRECKED [TAB]";
+                }
+                else if (wpnRdy.Total > 0 && wpnRdy.Dry == wpnRdy.Total)
+                {
+                    lockTxt = "OUT OF AMMO [DRY]";
+                }
+                else if (wpnRdy.Total > 0 && wpnRdy.Ready == 0 && wpnRdy.NextReadyMs > 0)
                 {
                     lockTxt = $"RELOADING {wpnRdy.NextReadyMs / 1000f:0.0}s [SPACE]";
                 }
@@ -7279,10 +7296,15 @@ namespace TacSim.UI
             }
             bool volleyHot = wpnReady > 0 && s.HeatMax > 0 && (s.Heat + readyVolleyHeat) >= s.HeatMax;
             IsArenaVolleyOverheatRisk = volleyHot;
+            bool lockedTargetIsWreck = !string.IsNullOrEmpty(s.LockedDesignator) &&
+                _arena != null &&
+                _arena.TryGetLockedContact(out var lockedWreckCt) &&
+                lockedWreckCt != null &&
+                lockedWreckCt.IsWreck;
             if (_fireMainBtn != null)
-                _fireMainBtn.interactable = !s.IsWreck && (wpnTotal == 0 || wpnNonDry > 0);
+                _fireMainBtn.interactable = !s.IsWreck && !lockedTargetIsWreck && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyBtn != null)
-                _hullVolleyBtn.interactable = !s.IsWreck && (wpnTotal == 0 || wpnReady > 0);
+                _hullVolleyBtn.interactable = !s.IsWreck && !lockedTargetIsWreck && (wpnTotal == 0 || wpnReady > 0);
             if (_hullVolleyLabel != null)
             {
                 _hullVolleyLabel.text = wpnTotal > 0

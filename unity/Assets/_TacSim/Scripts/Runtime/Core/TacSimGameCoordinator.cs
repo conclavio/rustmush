@@ -2563,36 +2563,52 @@ namespace TacSim.Core
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
-                            bool allArenaWeaponsDry = st.Weapons != null && st.Weapons.Count > 0;
-                            if (allArenaWeaponsDry)
+                            int totalArenaWeapons = st.Weapons != null ? st.Weapons.Count : 0;
+                            int readyArenaWeapons = 0;
+                            bool allArenaWeaponsDry = totalArenaWeapons > 0;
+                            if (st.Weapons != null)
                             {
                                 for (int wi = 0; wi < st.Weapons.Count; wi++)
                                 {
                                     var wp = st.Weapons[wi];
-                                    if (wp != null && (wp.RoundsMax <= 0 || wp.Rounds > 0))
+                                    if (wp == null) continue;
+                                    bool wpDry = wp.RoundsMax > 0 && wp.Rounds <= 0;
+                                    if (!wpDry)
                                     {
                                         allArenaWeaponsDry = false;
-                                        break;
+                                        if (wp.Ready) readyArenaWeapons++;
                                     }
                                 }
                             }
+                            bool canFireTarget = totalArenaWeapons == 0 || readyArenaWeapons > 0;
+                            string targetCrest = targetWrecked ? "WRECK" : "LOCK";
+                            Color targetCrestCol = targetWrecked
+                                ? new Color(0.36f, 0.34f, 0.38f, 0.96f)
+                                : new Color(0.76f, 0.20f, 0.18f, 0.96f);
+                            float targetBarFill = (targetWrecked || allArenaWeaponsDry) ? 0f : st.LockHitPercent / 100f;
+                            string targetBarTxt = targetWrecked
+                                ? "TARGET WRECKED"
+                                : (allArenaWeaponsDry ? "NO AMMO" : $"SOLUTION {st.LockHitPercent}%");
+                            Color targetBarCol = targetWrecked
+                                ? new Color(0.45f, 0.42f, 0.46f, 0.95f)
+                                : (allArenaWeaponsDry ? new Color(0.76f, 0.20f, 0.18f, 0.95f) : new Color(0.92f, 0.42f, 0.24f, 0.95f));
                             Hud.UnitFrames.SetTarget(
-                                "LOCK",
-                                new Color(0.76f, 0.20f, 0.18f, 0.96f),
+                                targetCrest,
+                                targetCrestCol,
                                 $"CONTACT {des}{healthBadge}",
                                 $"{st.LockRangeM:0}m{aspectInfo}{bandMoveInfo}{staleInfo}",
-                                st.LockHitPercent / 100f,
-                                $"SOLUTION {st.LockHitPercent}%",
-                                new Color(0.92f, 0.42f, 0.24f, 0.95f),
+                                targetBarFill,
+                                targetBarTxt,
+                                targetBarCol,
                                 canActOnTarget ? "FIRE" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire")) : null,
                                 canActOnTarget ? "SCAN" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
                                 canActOnTarget ? "VOLLEY" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null,
-                                action1Interactable: !allArenaWeaponsDry,
+                                action1Interactable: canFireTarget,
                                 action2Interactable: true,
-                                action3Interactable: !allArenaWeaponsDry);
+                                action3Interactable: canFireTarget);
                         }
                         else
                         {
