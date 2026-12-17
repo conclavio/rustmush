@@ -1559,5 +1559,12 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(faceBtn);
     expect(app.helm).toHaveBeenLastCalledWith("HEADING 225 QUIET");
   });
+
+  it("Wave CV: Gunner Visor renders live own-hull integrity, heat, and throttle vitals strip", async () => {
+    await seated();
+    const vitals = screen.getByLabelText("gunner visor own vitals");
+    expect(vitals.textContent).toContain("Hull ");
+    expect(vitals.textContent).toContain("Heat ");
+  });
 });
 

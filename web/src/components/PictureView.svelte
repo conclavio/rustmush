@@ -97,6 +97,7 @@
   import { tacsimAudio } from "$lib/tacsim/audio";
   import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
   import {
+    evaluateGroundVisorOwnVitals,
     evaluateGroundVisorRangefinder,
     extractGroundVisorCombatFeedback,
     formatClockPosition,
@@ -275,6 +276,9 @@
   const spaceMode = $derived(app.picture.spaceMode);
   const visorRangefinder = $derived(
     spaceMode === null ? evaluateGroundVisorRangefinder(frame) : null,
+  );
+  const visorVitals = $derived(
+    spaceMode === null ? evaluateGroundVisorOwnVitals(frame) : null,
   );
   const visorClockPosition = $derived.by(() => {
     if (spaceMode !== null || frame === null || !frame.lock_designator) return null;
@@ -1718,6 +1722,17 @@
           <line x1="52" y1="52" x2="40" y2="40" />
         </svg>
       {/if}
+      {#if visorVitals}
+        <div class="visor-vitals-strip" aria-label="gunner visor own vitals">
+          {#if visorVitals.hullPct !== null}
+            <span class="vv-item" data-tone={visorVitals.hullTone}>Hull {visorVitals.hullPct}%</span>
+          {/if}
+          {#if visorVitals.heatLabel}
+            <span class="vv-item" data-tone={visorVitals.heatTone}>{visorVitals.heatLabel}</span>
+          {/if}
+          <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
+        </div>
+      {/if}
       {#if visorRangefinder}
         <div
           class="visor-rangefinder-bar"
@@ -2111,6 +2126,41 @@
   .visor-rf-clock {
     color: #fde68a;
     font-weight: 700;
+  }
+
+  .visor-vitals-strip {
+    position: absolute;
+    left: 0.45rem;
+    top: 0.45rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.16rem 0.5rem;
+    border-radius: 4px;
+    background: rgba(6, 13, 24, 0.78);
+    border: 1px solid rgba(100, 148, 210, 0.42);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: #e2e8f0;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .vv-item[data-tone="ok"] {
+    color: #6ee7b7;
+  }
+
+  .vv-item[data-tone="warn"] {
+    color: #fde68a;
+  }
+
+  .vv-item[data-tone="danger"] {
+    color: #fca5a5;
+    font-weight: 700;
+  }
+
+  .vv-spd {
+    color: #93c5fd;
   }
 
   .visor-damage-flash {

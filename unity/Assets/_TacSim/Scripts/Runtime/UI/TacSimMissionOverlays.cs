@@ -163,6 +163,8 @@ namespace TacSim.UI
         private Button _spaceNextHostileBtn;
         private Button _spaceHailLockBtn;
         private Button _spaceAimNoseBtn;
+        private Button _spaceLeadNoseBtn;
+        private Text _spaceLeadNoseLabel;
         private Button _spaceAlphaStrikeBtn;
         private Text _spaceAlphaStrikeLabel;
         private Button _spaceAdvisoryBtn;
@@ -238,6 +240,14 @@ namespace TacSim.UI
         {
             if (_spaceAimNoseBtn == null || !_spaceAimNoseBtn.interactable || _space == null) return false;
             if (!_space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit)) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
+            return true;
+        }
+        public string SpaceLeadNoseButtonLabelSnapshot => _spaceLeadNoseLabel != null ? _spaceLeadNoseLabel.text : string.Empty;
+        public bool ClickSpaceLeadNoseForTests()
+        {
+            if (_spaceLeadNoseBtn == null || !_spaceLeadNoseBtn.interactable || _space == null) return false;
+            if (!_space.TryGetLockedBallisticLeadDeg(out int brg, out int pit, out _)) return false;
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
             return true;
         }
@@ -1963,6 +1973,15 @@ namespace TacSim.UI
             if (aimLbl != null) aimLbl.fontSize = 9;
             _spaceAimNoseBtn.interactable = false;
 
+            _spaceLeadNoseBtn = CreateBtn(lockBtnsArea.transform, "LEAD NOSE", new Color(0.24f, 0.44f, 0.34f), () =>
+            {
+                if (_space != null && _space.TryGetLockedBallisticLeadDeg(out int lBrg, out int lPit, out _))
+                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(lBrg, lPit));
+            });
+            _spaceLeadNoseLabel = _spaceLeadNoseBtn.GetComponentInChildren<Text>();
+            if (_spaceLeadNoseLabel != null) _spaceLeadNoseLabel.fontSize = 9;
+            _spaceLeadNoseBtn.interactable = false;
+
             _spaceAlphaStrikeBtn = CreateBtn(lockBtnsArea.transform, "ALPHA", new Color(0.58f, 0.16f, 0.18f), () =>
             {
                 if (_space == null) return;
@@ -2506,6 +2525,11 @@ namespace TacSim.UI
                 _spaceSalvoToggleLabel.text = $"SALVO x{_spaceTorpedoSalvoCount}";
             if (_spaceAimNoseBtn != null)
                 _spaceAimNoseBtn.interactable = _space.TryGetLockedContactBearingPitchDeg(out _, out _);
+            bool hasLead = _space.TryGetLockedBallisticLeadDeg(out int leadBrg, out _, out _);
+            if (_spaceLeadNoseBtn != null)
+                _spaceLeadNoseBtn.interactable = hasLead;
+            if (_spaceLeadNoseLabel != null)
+                _spaceLeadNoseLabel.text = hasLead ? $"LEAD {leadBrg:000}°" : "LEAD NOSE";
             var alphaSummary = TacSimSpaceCombatTactics.EvaluateSpaceAlphaStrike(mounts, activeLockId, _spaceTorpedoSalvoCount);
             if (_spaceAlphaStrikeBtn != null)
                 _spaceAlphaStrikeBtn.interactable = hasLock && alphaSummary.ReadyOffensiveCount > 0;

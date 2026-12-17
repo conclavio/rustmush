@@ -18,6 +18,7 @@ import {
   evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
   evaluateGroundThrottleGauge,
+  evaluateGroundVisorOwnVitals,
   evaluateGroundVisorRangefinder,
   extractGroundVisorCombatFeedback,
   evaluateGroundVolleyPlan,
@@ -1180,5 +1181,30 @@ describe("groundCombatTactics", () => {
     expect(formatClockPosition(270, 90)).toBe("6 o'clock");
     expect(formatClockPosition(0, 90)).toBe("9 o'clock");
     expect(formatClockPosition(355, 0)).toBe("12 o'clock");
+
+    // Wave CV: Web Gunner Visor own-hull integrity, heat, and throttle corner strip
+    const cvHot = evaluateGroundVisorOwnVitals(
+      makeFrame({
+        speed_kph: 45,
+        max_speed_kph: 50,
+        heat: { heat: 90, max: 100, overheated: true },
+        sections: [
+          {
+            id: "hull",
+            condition: "damaged",
+            internals: 20,
+            internals_max: 100,
+            facets: [{ id: "front", armor: 20, armor_max: 100 }],
+          },
+        ],
+      }),
+    );
+    expect(cvHot).toEqual({
+      hullPct: 20,
+      hullTone: "danger",
+      heatLabel: "Heat 90/100",
+      heatTone: "danger",
+      throttleLabel: "Flank 90%",
+    });
   });
 });
