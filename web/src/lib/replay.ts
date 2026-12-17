@@ -824,6 +824,29 @@ export function findAdjacentReplayHighlightMs(
   return null;
 }
 
+/**
+ * Wave DC: Finds the next (`delta >= 0`) or previous (`delta < 0`) unit wreck
+ * timestamp relative to `cursorMs`, or `null` when none exists in that direction.
+ */
+export function findAdjacentReplayWreckMs(
+  doc: Replay | null | undefined,
+  cursorMs: number,
+  delta: number,
+): number | null {
+  if (!doc || doc.destroyed.length === 0) return null;
+  const times = doc.destroyed.map(([t]) => t).sort((a, b) => a - b);
+  if (delta >= 0) {
+    for (const t of times) {
+      if (t > cursorMs + 1) return t;
+    }
+    return null;
+  }
+  for (let i = times.length - 1; i >= 0; i--) {
+    if (times[i]! < cursorMs - 1) return times[i]!;
+  }
+  return null;
+}
+
 export interface ReplayUnitStats {
   shots: number;
   hits: number;

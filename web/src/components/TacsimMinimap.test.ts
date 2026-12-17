@@ -112,15 +112,26 @@ describe("TacsimMinimap Orbital Radar", () => {
               target_z_km: 0,
               tti_s: 5,
             },
+            {
+              id: "torp_out",
+              x_km: 4,
+              y_km: 8,
+              z_km: 0,
+              target_x_km: 10,
+              target_y_km: 20,
+              target_z_km: 8,
+              tti_s: 12,
+            },
           ],
         },
         onCmd,
       },
     });
 
-    // Header shows scale, incoming salvo count + TTI, and PDC alert badge
+    // Header shows scale, outbound & incoming salvo counts + TTI, and PDC alert badge
     const header = document.querySelector(".mm-title");
     expect(header?.textContent).toContain("Orbital Radar (100 km)");
+    expect(header?.textContent).toContain("1 Out T-12s");
     expect(header?.textContent).toContain("1 In T-5s");
     expect(header?.textContent).toContain("1.6G");
     expect(header?.textContent).toContain("[PDC Alert]");

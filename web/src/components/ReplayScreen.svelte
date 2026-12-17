@@ -45,6 +45,7 @@
     composeReplayWindow,
     computeReplayScorecard,
     findAdjacentReplayHighlightMs,
+    findAdjacentReplayWreckMs,
     formatReplayAfterActionReport,
     formatReplayFocusUnitBadge,
     frameAt,
@@ -183,6 +184,12 @@
     } else if (ev.key === "]" && !live) {
       ev.preventDefault();
       app.replay.stepHighlight(1);
+    } else if (ev.key === "w" && !live) {
+      ev.preventDefault();
+      app.replay.stepWreck(1);
+    } else if (ev.key === "W" && !live) {
+      ev.preventDefault();
+      app.replay.stepWreck(-1);
     } else if (ev.key === " " && !live) {
       ev.preventDefault();
       togglePlay();
@@ -275,6 +282,9 @@
   );
   const nextHighlightMs = $derived(
     !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, 1) : null,
+  );
+  const nextWreckMs = $derived(
+    !live && doc !== null ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, 1) : null,
   );
   const shotRows = $derived(
     !live && doc !== null ? listReplayShotRows(doc, app.replay.cursorMs, shotFilter, app.replay.focus) : [],
@@ -621,6 +631,14 @@
           <button
             type="button"
             class="ctrl-btn"
+            aria-label="next wreck"
+            title="Jump to next wreck (w)"
+            disabled={nextWreckMs === null}
+            onclick={() => app.replay.stepWreck(1)}>next wreck</button
+          >
+          <button
+            type="button"
+            class="ctrl-btn"
             class:active={showReplayKeys}
             aria-expanded={showReplayKeys}
             onclick={() => (showReplayKeys = !showReplayKeys)}>Keys ?</button
@@ -634,6 +652,7 @@
           <div class="replay-keys-strip" aria-label="replay keyboard shortcuts">
             <span><kbd>Space</kbd> Play/Pause</span>
             <span><kbd>[</kbd>/<kbd>]</kbd> Prev/Next Hit</span>
+            <span><kbd>w</kbd>/<kbd>W</kbd> Next/Prev Wreck</span>
             <span><kbd>Left</kbd>/<kbd>Right</kbd> ±5s</span>
             <span><kbd>r</kbd> Restart</span>
             <span><kbd>v</kbd> Camera</span>

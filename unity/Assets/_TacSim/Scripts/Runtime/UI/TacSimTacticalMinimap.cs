@@ -1171,6 +1171,9 @@ namespace TacSim.UI
             if (_headerText != null)
             {
                 _headerText.color = pdcAlert ? RecoverHeaderColor : DefaultHeaderColor;
+                string outTorpPart = _space != null && _space.OutboundTorpedoCount > 0
+                    ? $" · {_space.OutboundTorpedoCount} OUT{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
+                    : string.Empty;
                 string inTorpPart = _space != null && _space.IncomingTorpedoCount > 0
                     ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
                     : string.Empty;
@@ -1178,8 +1181,8 @@ namespace TacSim.UI
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
                 _headerText.text = pdcAlert
-                    ? $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart}{burnPart} [PDC ALERT]"
-                    : $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart}{burnPart}";
+                    ? $"ORBITAL RADAR ({rangeKm:0} KM){outTorpPart}{inTorpPart}{burnPart} [PDC ALERT]"
+                    : $"ORBITAL RADAR ({rangeKm:0} KM){outTorpPart}{inTorpPart}{burnPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);

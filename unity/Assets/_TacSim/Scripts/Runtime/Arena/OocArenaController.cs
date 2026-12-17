@@ -2032,6 +2032,20 @@ namespace TacSim.Arena
             return true;
         }
 
+        /// <summary>
+        /// Jumps the replay cursor directly to the next (`delta &gt;= 0`) or previous (`delta &lt; 0`)
+        /// unit wreck/kill timestamp in `ActiveReplayDoc` and pauses playback.
+        /// </summary>
+        public bool StepReplayToWreck(int delta)
+        {
+            if (!IsReplayModeActive || ActiveReplayDoc == null) return false;
+            long? target = TacSimArenaReplayModel.FindAdjacentWreckMs(ActiveReplayDoc, ReplayCursorMs, delta);
+            if (!target.HasValue) return false;
+            ReplayPlaying = false;
+            SeekReplayMs(target.Value);
+            return true;
+        }
+
         public void CloseReplayOrObserver()
         {
             if (!IsReplayModeActive && !IsLiveObserverActive) return;
@@ -3378,6 +3392,9 @@ namespace TacSim.Arena
                     if (!IsReplayModeActive) return false;
                     StepReplayToEvent(+1);
                     return true;
+                case KeyCode.W:
+                    if (!IsReplayModeActive) return false;
+                    return StepReplayToWreck(+1);
                 case KeyCode.R:
                     if (!IsReplayModeActive) return false;
                     RestartReplayFromStart();
@@ -3419,6 +3436,7 @@ namespace TacSim.Arena
                 else if (Input.GetKeyDown(KeyCode.RightArrow)) HandleReplayTheaterHotkey(KeyCode.RightArrow);
                 else if (Input.GetKeyDown(KeyCode.LeftBracket)) HandleReplayTheaterHotkey(KeyCode.LeftBracket);
                 else if (Input.GetKeyDown(KeyCode.RightBracket)) HandleReplayTheaterHotkey(KeyCode.RightBracket);
+                else if (Input.GetKeyDown(KeyCode.W)) HandleReplayTheaterHotkey(KeyCode.W);
                 else if (Input.GetKeyDown(KeyCode.R)) HandleReplayTheaterHotkey(KeyCode.R);
                 else if (Input.GetKeyDown(KeyCode.Alpha1)) HandleReplayTheaterHotkey(KeyCode.Alpha1);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) HandleReplayTheaterHotkey(KeyCode.Alpha2);

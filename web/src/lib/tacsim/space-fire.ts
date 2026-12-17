@@ -2730,6 +2730,8 @@ export interface OrbitalRadarPlot {
   pdcAlert: boolean;
   incomingTorpedoCount: number;
   minIncomingTorpedoTtiS: number | null;
+  outgoingTorpedoCount: number;
+  minOutgoingTorpedoTtiS: number | null;
   shipYawDeg: number;
   ownVelTip: { x: number; y: number } | null;
   ownAccelTip: { x: number; y: number } | null;
@@ -2843,6 +2845,8 @@ export function computeOrbitalRadarPlot(
   let pdcAlert = false;
   let incomingTorpedoCount = 0;
   let minIncomingTorpedoTtiS: number | null = null;
+  let outgoingTorpedoCount = 0;
+  let minOutgoingTorpedoTtiS: number | null = null;
   const seenIds = new Set<string>();
 
   for (const raw of contactsArr) {
@@ -2896,6 +2900,15 @@ export function computeOrbitalRadarPlot(
       }
       if (pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
         pdcAlert = true;
+      }
+    } else if (kind === "torpedo_out") {
+      outgoingTorpedoCount += 1;
+      const rawTti = rec["tti_s"];
+      if (typeof rawTti === "number" && Number.isFinite(rawTti) && rawTti >= 0) {
+        const tti = Math.round(rawTti);
+        if (minOutgoingTorpedoTtiS === null || tti < minOutgoingTorpedoTtiS) {
+          minOutgoingTorpedoTtiS = tti;
+        }
       }
     }
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
@@ -3019,6 +3032,15 @@ export function computeOrbitalRadarPlot(
       if (pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
         pdcAlert = true;
       }
+    } else {
+      outgoingTorpedoCount += 1;
+      const rawTti = tp["tti_s"];
+      if (typeof rawTti === "number" && Number.isFinite(rawTti) && rawTti >= 0) {
+        const tti = Math.round(rawTti);
+        if (minOutgoingTorpedoTtiS === null || tti < minOutgoingTorpedoTtiS) {
+          minOutgoingTorpedoTtiS = tti;
+        }
+      }
     }
     const [x, y] = project(dx, dy);
     let targetX: number | null = isOutbound ? null : 90;
@@ -3103,6 +3125,8 @@ export function computeOrbitalRadarPlot(
     pdcAlert,
     incomingTorpedoCount,
     minIncomingTorpedoTtiS,
+    outgoingTorpedoCount,
+    minOutgoingTorpedoTtiS,
     shipYawDeg: normYawDeg,
     ownVelTip,
     ownAccelTip,
