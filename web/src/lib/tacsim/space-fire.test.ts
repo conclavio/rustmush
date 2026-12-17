@@ -17,6 +17,7 @@ import {
   decodeSpaceFireFeed,
   evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
+  evaluateSpaceCombatAlerts,
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
@@ -450,5 +451,28 @@ describe("space-fire combat tactics", () => {
     expect(burnHolo.contacts[0]?.accelMps2).toBeCloseTo(9.81, 1);
     expect(formatContactBurnBadge(burnHolo.contacts[0]?.accelMps2)).toBe("Burn 1.0G");
     expect(burnHolo.contacts[1]?.accelMps2).toBeNull();
+
+    const alertSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      hull_pct: 22,
+      heat_permille: 960,
+      delta_v_mps: 40,
+      fire: {
+        mounts: [
+          { id: "laser_port", family: "laser", state: "too_hot", ready_in_ms: 0 },
+          { id: "torp_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 6 },
+        ],
+      },
+    });
+    const shipAlerts = evaluateSpaceCombatAlerts(alertSnap);
+    expect(shipAlerts.map((a) => a.id)).toEqual([
+      "hull_critical",
+      "heat_critical",
+      "mounts_hot",
+      "mounts_dry",
+      "low_dv",
+    ]);
+    expect(shipAlerts.find((a) => a.id === "heat_critical")?.actionCommand).toBe("+helm/thrust 0");
+    expect(evaluateSpaceCombatAlerts(decodeSpaceFireFeed({ emcon: "standard", hull_pct: 95, heat_permille: 200, delta_v_mps: 500 }))).toEqual([]);
   });
 });

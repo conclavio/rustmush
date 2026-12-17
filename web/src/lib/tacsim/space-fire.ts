@@ -75,6 +75,71 @@ export interface SpaceShipVitals {
   pdcMode: "AUTO" | "MAN" | null;
 }
 
+export interface SpaceCombatAlertItem {
+  id: "hull_critical" | "heat_critical" | "mounts_hot" | "mounts_dry" | "low_dv";
+  severity: "danger" | "warn";
+  label: string;
+  detail: string;
+  actionLabel?: string;
+  actionCommand?: string;
+}
+
+/**
+ * Evaluates urgent ship-to-ship combat alert banners from live `space.cockpit` vitals and
+ * mount states (hull breach, thermal overload, overheated/empty ordnance, low delta-v).
+ */
+export function evaluateSpaceCombatAlerts(snap: SpaceFireSnapshot): SpaceCombatAlertItem[] {
+  const alerts: SpaceCombatAlertItem[] = [];
+  if (snap.hullPct !== null && snap.hullPct < 30) {
+    alerts.push({
+      id: "hull_critical",
+      severity: "danger",
+      label: "Hull Critical",
+      detail: `${snap.hullPct}% integrity`,
+    });
+  }
+  if (snap.heatPermille !== null && snap.heatPermille >= 850) {
+    const heatPct = Math.round(snap.heatPermille / 10);
+    alerts.push({
+      id: "heat_critical",
+      severity: snap.heatPermille >= 950 ? "danger" : "warn",
+      label: "Thermal Overload",
+      detail: `${heatPct}% heat`,
+      actionLabel: "Cut Thrust (0%)",
+      actionCommand: "+helm/thrust 0",
+    });
+  }
+  const hotMounts = snap.mounts.filter((m) => m.state === "too_hot").map((m) => m.id);
+  if (hotMounts.length > 0) {
+    alerts.push({
+      id: "mounts_hot",
+      severity: "warn",
+      label: "Mounts Hot",
+      detail: hotMounts.slice(0, 2).join(", "),
+      actionLabel: "Cut Thrust (0%)",
+      actionCommand: "+helm/thrust 0",
+    });
+  }
+  const dryMounts = snap.mounts.filter((m) => m.state === "empty").map((m) => m.id);
+  if (dryMounts.length > 0) {
+    alerts.push({
+      id: "mounts_dry",
+      severity: "warn",
+      label: "Ordnance Dry",
+      detail: dryMounts.slice(0, 2).join(", "),
+    });
+  }
+  if (snap.deltaVMps !== null && snap.deltaVMps < 100) {
+    alerts.push({
+      id: "low_dv",
+      severity: "warn",
+      label: "Low Delta-V",
+      detail: `${snap.deltaVMps} m/s`,
+    });
+  }
+  return alerts;
+}
+
 function asObj(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v)
     ? (v as Record<string, unknown>)

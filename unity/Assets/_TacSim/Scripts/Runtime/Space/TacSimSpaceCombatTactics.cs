@@ -586,5 +586,98 @@ namespace TacSim.Space
             if (string.IsNullOrEmpty(compact)) return string.Empty;
             return $"<color=#FF9944><b>BURN {compact}</b></color>";
         }
+
+        public struct SpaceCombatAlertItem
+        {
+            public string Id;
+            public bool IsDanger;
+            public string Label;
+            public string Detail;
+            public bool OfferCutThrust;
+        }
+
+        public static List<SpaceCombatAlertItem> EvaluateSpaceCombatAlerts(
+            bool hasHullVitals,
+            int hullPct,
+            int heatPermille,
+            int deltaVMps,
+            IReadOnlyList<SpaceMountTelemetry> mounts)
+        {
+            var alerts = new List<SpaceCombatAlertItem>(4);
+            if (hasHullVitals)
+            {
+                if (hullPct < 30)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "hull_critical",
+                        IsDanger = true,
+                        Label = "HULL CRITICAL",
+                        Detail = $"{Math.Max(0, hullPct)}%"
+                    });
+                }
+                if (heatPermille >= 850)
+                {
+                    int heatPct = Math.Max(0, Math.Min(100, (int)Math.Round(heatPermille / 10.0)));
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "heat_critical",
+                        IsDanger = heatPermille >= 950,
+                        Label = "THERMAL OVERLOAD",
+                        Detail = $"{heatPct}%",
+                        OfferCutThrust = true
+                    });
+                }
+                if (deltaVMps < 100)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "low_dv",
+                        IsDanger = false,
+                        Label = "LOW DELTA-V",
+                        Detail = $"{Math.Max(0, deltaVMps)} m/s"
+                    });
+                }
+            }
+
+            if (mounts != null)
+            {
+                var hot = new List<string>(2);
+                var dry = new List<string>(2);
+                for (int i = 0; i < mounts.Count; i++)
+                {
+                    var m = mounts[i];
+                    if (m == null) continue;
+                    string st = (m.State ?? string.Empty).Trim().ToLowerInvariant();
+                    if (st == "too_hot" && hot.Count < 2)
+                        hot.Add((m.Id ?? "MNT").ToUpperInvariant());
+                    else if (st == "empty" && dry.Count < 2)
+                        dry.Add((m.Id ?? "MNT").ToUpperInvariant());
+                }
+                if (hot.Count > 0)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "mounts_hot",
+                        IsDanger = false,
+                        Label = "MOUNTS HOT",
+                        Detail = string.Join(", ", hot),
+                        OfferCutThrust = true
+                    });
+                }
+                if (dry.Count > 0)
+                {
+                    alerts.Add(new SpaceCombatAlertItem
+                    {
+                        Id = "mounts_dry",
+                        IsDanger = false,
+                        Label = "ORDNANCE DRY",
+                        Detail = string.Join(", ", dry)
+                    });
+                }
+            }
+
+            return alerts;
+        }
     }
 }

@@ -48,6 +48,7 @@
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
     evaluateSpaceBandDiagram,
+    evaluateSpaceCombatAlerts,
     evaluateSpaceShipVitals,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
@@ -1255,6 +1256,7 @@
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
+  const spaceCombatAlerts = $derived(evaluateSpaceCombatAlerts(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
   const spaceProgradeAlignment = $derived(classifyProgradeAlignment(app.tacsim.spaceFire));
   const lockedOrbitalClosingBadge = $derived.by(() => {
@@ -1905,6 +1907,24 @@
                     aria-label="ship prograde alignment">{spaceProgradeAlignment.label}</span
                   >
                 {/if}
+              </div>
+            {/if}
+
+            {#if spaceCombatAlerts.length > 0}
+              <div class="space-alerts-bar" role="status" aria-label="critical ship combat alerts">
+                {#each spaceCombatAlerts as alert (alert.id)}
+                  <div class="space-alert-pill" data-severity={alert.severity}>
+                    <strong>{alert.label}</strong>
+                    <span>{alert.detail}</span>
+                    {#if alert.actionLabel && alert.actionCommand}
+                      <button
+                        type="button"
+                        class="qbtn"
+                        onclick={() => onCmd(alert.actionCommand!)}>{alert.actionLabel}</button
+                      >
+                    {/if}
+                  </div>
+                {/each}
               </div>
             {/if}
 
@@ -3330,6 +3350,32 @@
   .sv-align-pill[data-align="off_axis"] {
     border-color: #38bdf8;
     color: #bae6fd;
+  }
+
+  .space-alerts-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.32rem;
+    align-items: center;
+  }
+
+  .space-alert-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.12rem 0.48rem;
+    border-radius: 5px;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    border: 1px solid #d97706;
+    background: #271a08;
+    color: #fde68a;
+  }
+
+  .space-alert-pill[data-severity="danger"] {
+    border-color: #ef4444;
+    background: #2f0d10;
+    color: #fecaca;
   }
 
   .band-diagram {

@@ -174,6 +174,21 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatContactBurnCompact(0.2f));
             StringAssert.Contains("BURN 1.2G", TacSimSpaceCombatTactics.FormatContactBurnRich(11.77f));
             Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatContactBurnRich(0f));
+
+            var alertMounts = new List<SpaceMountTelemetry>
+            {
+                new SpaceMountTelemetry { Id = "laser_port", Family = "laser", State = "too_hot" },
+                new SpaceMountTelemetry { Id = "torp_1", Family = "tubes", State = "empty", Rounds = 0, RoundsMax = 6 }
+            };
+            var shipAlerts = TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(true, 22, 960, 40, alertMounts);
+            Assert.AreEqual(5, shipAlerts.Count);
+            Assert.AreEqual("hull_critical", shipAlerts[0].Id);
+            Assert.AreEqual("heat_critical", shipAlerts[1].Id);
+            Assert.IsTrue(shipAlerts[1].OfferCutThrust);
+            Assert.AreEqual("low_dv", shipAlerts[2].Id);
+            Assert.AreEqual("mounts_hot", shipAlerts[3].Id);
+            Assert.AreEqual("mounts_dry", shipAlerts[4].Id);
+            Assert.AreEqual(0, TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(true, 95, 200, 500, null).Count);
         }
     }
 }

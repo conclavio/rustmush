@@ -984,6 +984,16 @@
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
             {/if}
             <div class="dossier-actions">
+              {#if lockedDossier.bestWeaponId}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  title={`FIRE ${lockedDossier.bestWeaponId}`}
+                  disabled={frame.wreck || lockedDossier.readsDead}
+                  onclick={() => app.helm(`FIRE ${lockedDossier.bestWeaponId}`)}
+                  >Fire {lockedDossier.bestWeaponId}</button
+                >
+              {/if}
               <button
                 type="button"
                 class="inline-btn"
