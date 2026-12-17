@@ -2440,3 +2440,41 @@ export function evaluateSpaceInterceptAdvisory(
   }
   return null;
 }
+
+export interface SpaceEmconAdvisory {
+  kind: "sensors_cold" | "hot_signature";
+  label: string;
+  actionLabel: string;
+  actionCommand: string;
+}
+
+/**
+ * Flags EMCON sensor posture mismatches during naval operations: warns when fighting or under
+ * torpedo attack while in stealth (`ghost` / `passive`) EMCON, or when broadcasting `combat`
+ * emissions in a clear bubble with no hostiles or lock.
+ */
+export function evaluateSpaceEmconAdvisory(
+  snap: SpaceFireSnapshot,
+  hostileCount: number,
+  incomingTorpedoCount: number,
+): SpaceEmconAdvisory | null {
+  const mode = (snap.emcon || "standard").trim().toLowerCase();
+  const inCombat = hostileCount > 0 || incomingTorpedoCount > 0;
+  if ((mode === "ghost" || mode === "passive") && inCombat) {
+    return {
+      kind: "sensors_cold",
+      label: "Stealth Emcon in Combat",
+      actionLabel: "Combat Sensors",
+      actionCommand: "+helm/emcon combat",
+    };
+  }
+  if (mode === "combat" && !inCombat && !snap.lock && !snap.lockId) {
+    return {
+      kind: "hot_signature",
+      label: "High Radar Signature",
+      actionLabel: "Standard Emcon",
+      actionCommand: "+helm/emcon standard",
+    };
+  }
+  return null;
+}

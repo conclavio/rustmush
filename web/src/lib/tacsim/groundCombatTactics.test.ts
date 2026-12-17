@@ -21,7 +21,9 @@ import {
   evaluateUnscannedContactAdvisory,
   evaluateWeaponFit,
   filterAndSortContactRows,
+  formatMatchModeBadge,
   formatOddsFloorBadge,
+  formatRelativeArcBadge,
   formatSquadOrderCommand,
   formatWeaponCycleCountdown,
   pickBestHostileContact,
@@ -701,5 +703,14 @@ describe("groundCombatTactics", () => {
       ecmActive: false,
       label: "Scope: Clear",
     });
+
+    // Wave BR: Relative bearing turret arc & match mode pill
+    expect(formatRelativeArcBadge(8)).toBe("Ahead");
+    expect(formatRelativeArcBadge(172)).toBe("Astern");
+    expect(formatRelativeArcBadge(55)).toBe("Stbd 55°");
+    expect(formatRelativeArcBadge(-70)).toBe("Port 70°");
+    expect(formatMatchModeBadge("skirmish")).toBe("Mode: Skirmish");
+    expect(formatMatchModeBadge("range")).toBe("Mode: Range");
+    expect(formatMatchModeBadge("")).toBeNull();
   });
 });

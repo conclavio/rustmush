@@ -83,7 +83,9 @@
     evaluateUnscannedContactAdvisory,
     evaluateWeaponFit,
     filterAndSortContactRows,
+    formatMatchModeBadge,
     formatOddsFloorBadge,
+    formatRelativeArcBadge,
     formatSquadOrderCommand,
     formatWeaponCycleCountdown,
     pickBestHostileContact,
@@ -225,6 +227,7 @@
   const groundScopeStatus = $derived(
     frame ? evaluateGroundScopeStatus(frame.scope, frame.ecm) : null,
   );
+  const matchModeBadge = $derived(formatMatchModeBadge(frame?.mode));
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
   const matchKills = $derived(app.cockpit.matchKills ?? 0);
@@ -1064,6 +1067,9 @@
             <div class="dossier-metrics">
               <span>{lockedDossier.rangeM}m ({lockedDossier.band})</span>
               <span>Brg {String(lockedDossier.bearingDeg).padStart(3, "0")}°</span>
+              <span class="dossier-arc" aria-label="locked target relative arc"
+                >{formatRelativeArcBadge(lockedDossier.relativeDeg)}</span
+              >
               {#if lockedDossier.hitPercent !== null}
                 <span class="dossier-odds">Hit {lockedDossier.hitPercent}%</span>
               {/if}
@@ -1311,6 +1317,9 @@
           data-tone={groundScopeStatus.tone}
           aria-label="sensor scope and ecm posture">{groundScopeStatus.label}</span
         >
+      {/if}
+      {#if matchModeBadge}
+        <span class="mode-pill" aria-label="arena match mode">{matchModeBadge}</span>
       {/if}
       {#if ownArmorAdvisory}
         <span
@@ -2595,6 +2604,21 @@
     border-color: rgba(248, 113, 113, 0.72);
     background: rgba(127, 29, 29, 0.34);
     color: #fecaca;
+  }
+
+  .mode-pill {
+    padding: 0.06rem 0.36rem;
+    border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    background: rgba(30, 41, 59, 0.45);
+    color: #cbd5e1;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  .dossier-arc {
+    color: #7dd3fc;
+    font-weight: 600;
   }
 
   .pending-order-banner {

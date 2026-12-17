@@ -9757,6 +9757,50 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Match Velocity" }));
     expect(sent).toContain("+helm/guidance match");
 
+    // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
+    app.tacsim.observeSpaceCockpit({
+      emcon: "ghost",
+      hull_pct: 80,
+      heat_permille: 200,
+      delta_v_mps: 300,
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("space emcon posture advisory").textContent).toBe(
+      "Stealth Emcon in Combat",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Combat Sensors" }));
+    expect(sent).toContain("+helm/emcon combat");
+    // Restore original snapshot for remaining assertions
+    app.tacsim.observeSpaceCockpit({
+      emcon: "combat",
+      hull_pct: 22,
+      heat_permille: 910,
+      delta_v_mps: 75,
+      pdc_mode: "AUTO",
+      yaw_deg: 90,
+      pitch_deg: 0,
+      roll_deg: 0,
+      speed_mps: 180,
+      prograde_bearing_deg: 92,
+      prograde_pitch_deg: 0,
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
+        mounts: [
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    await tick();
+
     // Wave BM: Disabled derelict salvage opportunity bar
     const salvageBar = screen.getByLabelText("salvageable derelict opportunity");
     expect(salvageBar.textContent).toContain("Derelict Adrift: Freighter Hulk");

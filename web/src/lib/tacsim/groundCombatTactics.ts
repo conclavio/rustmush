@@ -1594,3 +1594,26 @@ export function evaluateGroundScopeStatus(
     label: `${scopeLabel}${ecmSuffix}`,
   };
 }
+
+/**
+ * Formats a contact's relative bearing (`-180..+180°` from own hull nose) into an immediate
+ * tactical turret arc callout (`Ahead`, `Astern`, `Stbd 45°`, `Port 60°`).
+ */
+export function formatRelativeArcBadge(relativeDeg: number): string {
+  if (!Number.isFinite(relativeDeg)) return "Ahead";
+  const norm = ((((Math.round(relativeDeg) + 180) % 360) + 360) % 360) - 180;
+  const abs = Math.abs(norm);
+  if (abs <= 15) return "Ahead";
+  if (abs >= 165) return "Astern";
+  return norm > 0 ? `Stbd ${abs}°` : `Port ${abs}°`;
+}
+
+/** Formats the match's public mode (`skirmish` | `hold` | `range`) into a concise status pill. */
+export function formatMatchModeBadge(mode: string | null | undefined): string | null {
+  const clean = (mode ?? "").trim().toLowerCase();
+  if (!clean) return null;
+  if (clean === "range") return "Mode: Range";
+  if (clean === "hold") return "Mode: Hold";
+  if (clean === "skirmish") return "Mode: Skirmish";
+  return `Mode: ${clean.charAt(0).toUpperCase()}${clean.slice(1)}`;
+}

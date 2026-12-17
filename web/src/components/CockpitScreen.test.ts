@@ -1162,6 +1162,20 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("sensor scope and ecm posture").textContent).toBe(
       "Scope: Hostile · ECM Jamming",
     );
+
+    // Wave BR: Locked target relative arc callout & match mode pill
+    const baseBrFrame = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...baseBrFrame,
+      mode: "hold",
+      lock_designator: "BA",
+      contacts: baseBrFrame.contacts.map((c) =>
+        c["designator"] === "BA" ? { ...c, relative_deg: -62 } : c,
+      ),
+    });
+    await tick();
+    expect(screen.getByLabelText("arena match mode").textContent).toBe("Mode: Hold");
+    expect(screen.getByLabelText("locked target relative arc").textContent).toBe("Port 62°");
   });
 });
 

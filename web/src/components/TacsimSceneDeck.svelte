@@ -53,6 +53,7 @@
     evaluateSpaceAlphaStrike,
     evaluateSpaceBandDiagram,
     evaluateSpaceCombatAlerts,
+    evaluateSpaceEmconAdvisory,
     evaluateSpaceEngagementSolution,
     evaluateSpaceInterceptAdvisory,
     evaluateSpaceShipVitals,
@@ -1301,6 +1302,13 @@
     formatNearestCanopyBodyBadge(app.tacsim.spaceFire.canopyBodies),
   );
   const spaceForceTally = $derived(summarizeSpaceForces(orbitalHolotankSummary.contacts));
+  const spaceEmconAdvisory = $derived(
+    evaluateSpaceEmconAdvisory(
+      app.tacsim.spaceFire,
+      orbitalHolotankSummary.hostileCount,
+      combinedTorpedoThreat.count,
+    ),
+  );
   const lockedOrbitalClosingMps = $derived.by((): number | null => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -2050,6 +2058,19 @@
                 {#if spaceForceTally}
                   <span class="sv-pill" aria-label="space bubble force tally"
                     >{spaceForceTally.summary}</span
+                  >
+                {/if}
+                {#if spaceEmconAdvisory}
+                  <span
+                    class="sv-pill"
+                    class:warn={spaceEmconAdvisory.kind === "sensors_cold"}
+                    aria-label="space emcon posture advisory">{spaceEmconAdvisory.label}</span
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => onCmd(spaceEmconAdvisory.actionCommand)}
+                    >{spaceEmconAdvisory.actionLabel}</button
                   >
                 {/if}
                 {#if spaceProgradeAlignment}

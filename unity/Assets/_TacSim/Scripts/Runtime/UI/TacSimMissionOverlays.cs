@@ -253,6 +253,17 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(adv.ActionCommand);
             return true;
         }
+        public bool ClickSpaceEmconAdvisoryForTests()
+        {
+            if (_space == null) return false;
+            var tally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
+            bool hasLock = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
+            var adv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
+                _space.EmconPosture, tally.Hostiles, _space.IncomingTorpedoCount, hasLock);
+            if (!adv.Valid || string.IsNullOrEmpty(adv.ActionCommand)) return false;
+            OnCommandRequested?.Invoke(adv.ActionCommand);
+            return true;
+        }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
@@ -2123,6 +2134,7 @@ namespace TacSim.UI
             }
 
             var mounts = _space.FireMounts;
+            var forceTally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
             if (_spaceFireHeaderText != null)
             {
                 string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
@@ -2138,7 +2150,6 @@ namespace TacSim.UI
                 string sectorPrefix = !string.IsNullOrEmpty(_space.BubbleTitle)
                     ? $"{MushProtocol.EscapeUnityRichText(_space.BubbleTitle.ToUpperInvariant())}  ·  "
                     : "FIRE CONTROL  ·  ";
-                var forceTally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
                 string forcePart = !string.IsNullOrEmpty(forceTally.RichSummary) ? $"  ·  {forceTally.RichSummary}" : string.Empty;
                 string salvagePart = _space.TryGetNearestDerelictContact(out _, out string dLbl, out double dKm)
                     ? $"  ·  <color=#55EEBB><b>SALVAGE: {MushProtocol.EscapeUnityRichText(dLbl)} ({dKm:0.0} km)</b></color>"
@@ -2155,9 +2166,15 @@ namespace TacSim.UI
                     {
                         string vitalsBase = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
                         string bodyRef = TacSimSpaceCombatTactics.FormatNearestCanopyBodyBadge(_space.CanopyBodies);
-                        _spaceVitalsText.text = !string.IsNullOrEmpty(bodyRef)
+                        string vitalsWithBody = !string.IsNullOrEmpty(bodyRef)
                             ? $"{vitalsBase}  ·  <color=#A5D8FF>{bodyRef}</color>"
                             : vitalsBase;
+                        bool hasLockForEmcon = _space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId);
+                        var emconAdv = TacSimSpaceCombatTactics.EvaluateSpaceEmconAdvisory(
+                            _space.EmconPosture, forceTally.Hostiles, _space.IncomingTorpedoCount, hasLockForEmcon);
+                        _spaceVitalsText.text = emconAdv.Valid && !string.IsNullOrEmpty(emconAdv.RichBadge)
+                            ? $"{vitalsWithBody}  ·  {emconAdv.RichBadge}"
+                            : vitalsWithBody;
                     }
                     float hullF = Mathf.Clamp01(_space.HullIntegrityPct / 100f);
                     if (_spaceHullBarFillRect != null)
@@ -4629,9 +4646,10 @@ namespace TacSim.UI
             string advPart = armorAdv.Valid && !string.IsNullOrEmpty(armorAdv.SummaryRich) ? $"   {armorAdv.SummaryRich}" : string.Empty;
             string floorTag = s.OddsFloorPercent > 0 ? $"   <color=#FFCC55><b>FLOOR {s.OddsFloorPercent}%</b></color>" : string.Empty;
             string scopeEcmTag = $"   {TacSimGroundCombatTactics.FormatScopeAndEcmBadgeRich(s.Scope, s.HasEcm, s.EmconSilent)}";
+            string modeTag = !string.IsNullOrEmpty(s.Mode) ? $"   <color=#AABBCC>[{MushProtocol.EscapeUnityRichText(s.Mode.ToUpperInvariant())}]</color>" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
-                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}\n" +
+                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}{modeTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{wpnPart}{sectionsLine}";
@@ -5234,9 +5252,10 @@ namespace TacSim.UI
                 : (ct.Moving ? "<color=#66EEFF>[MOVING]</color>" : "<color=#8899AA>[STATIC]</color>");
             string ageTag = ct.AgeMs >= 1000 ? $"{ct.AgeMs / 1000f:F1}s" : $"{ct.AgeMs}ms";
 
+            string arcBadge = TacSimGroundCombatTactics.FormatRelativeArcBadge(ct.BearingDeg, s.HeadingDeg);
             var sb = new StringBuilder(240);
             sb.Append($"<color=#FFEE66><b>LOCK {safeDesig}</b></color> [{safeClass}] {moveTag}\n");
-            sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ASPECT: {aspectBadge}  <color=#88A0B8>({ageTag})</color>\n");
+            sb.Append($"RNG: <b>{(int)ct.RangeM}m</b>{bandTag}  |  ARC: <color=#77DDFF><b>{arcBadge}</b></color>  |  ASPECT: {aspectBadge}  <color=#88A0B8>({ageTag})</color>\n");
 
             var scanSections = _arena.TryGetContactScanSections(ct);
             bool hasScan = scanSections != null && scanSections.Count > 0 && !string.IsNullOrEmpty(ct.ConditionBands);
