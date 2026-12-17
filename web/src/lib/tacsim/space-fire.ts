@@ -3308,12 +3308,17 @@ export function evaluateSpaceCenterReticle(
     );
     const rngM = snap.lock?.rangeM ?? 0;
     const rngStr = rngM > 0 ? (rngM >= 1000 ? ` · ${(rngM / 1000).toFixed(1)} km` : ` · ${rngM} m`) : "";
-    const closeStr =
+    let closeStr = "";
+    if (
       typeof lockedClosingMps === "number" &&
       Number.isFinite(lockedClosingMps) &&
       Math.abs(lockedClosingMps) >= 5
-        ? ` · ${lockedClosingMps > 0 ? `+${Math.round(lockedClosingMps)}` : Math.round(lockedClosingMps)} m/s`
-        : "";
+    ) {
+      const roundedClose = Math.round(lockedClosingMps);
+      const eta = roundedClose > 5 && rngM > 0 ? formatClosureEtaBadge(rngM, roundedClose) : null;
+      const etaPart = eta ? ` (${eta})` : "";
+      closeStr = ` · ${roundedClose > 0 ? `+${roundedClose}` : roundedClose} m/s${etaPart}`;
+    }
     const altBadge = formatAltitudeDeltaBadge(lockedDeltaZKm);
     const altStr = altBadge ? ` · ${altBadge}` : "";
     const burnStr =
