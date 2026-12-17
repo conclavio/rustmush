@@ -331,6 +331,9 @@ namespace TacSim.UI
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
+        public bool IsSpaceAimNoseAligned { get; private set; }
+        public bool IsSpaceLeadNoseAligned { get; private set; }
+        public bool IsArenaFacingLockedTarget { get; private set; }
         public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
@@ -908,6 +911,7 @@ namespace TacSim.UI
         private string[] _boundTargetVolleyCommands = Array.Empty<string>();
         private Button _targetScanBtn;
         private Button _targetFaceBtn;
+        private Image _targetFaceBg;
         private Button _targetInterceptBtn;
         private Button _targetEngageBtn;
         private Button _targetNextHostileBtn;
@@ -2843,13 +2847,27 @@ namespace TacSim.UI
                 }
             }
             bool hasAim = _space.TryGetLockedContactBearingPitchDeg(out int aimBrg, out int aimPit);
+            bool aimAligned = hasAim && TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(_space.ShipYawDeg, _space.ShipPitchDeg, aimBrg, aimPit) <= 5;
+            IsSpaceAimNoseAligned = aimAligned;
             if (_spaceAimNoseBtn != null)
+            {
                 _spaceAimNoseBtn.interactable = hasAim;
+                var aimImg = _spaceAimNoseBtn.GetComponent<Image>();
+                if (aimImg != null)
+                    aimImg.color = aimAligned ? new Color(0.14f, 0.56f, 0.38f) : new Color(0.18f, 0.42f, 0.56f);
+            }
             if (_spaceAimNoseLabel != null)
                 _spaceAimNoseLabel.text = hasAim ? $"AIM {aimBrg:000}° {(aimPit >= 0 ? "+" : "")}{aimPit}°" : "AIM NOSE";
             bool hasLead = _space.TryGetLockedBallisticLeadDeg(out int leadBrg, out int leadPit, out float leadFlightSec);
+            bool leadAligned = hasLead && TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(_space.ShipYawDeg, _space.ShipPitchDeg, leadBrg, leadPit) <= 5;
+            IsSpaceLeadNoseAligned = leadAligned;
             if (_spaceLeadNoseBtn != null)
+            {
                 _spaceLeadNoseBtn.interactable = hasLead;
+                var leadImg = _spaceLeadNoseBtn.GetComponent<Image>();
+                if (leadImg != null)
+                    leadImg.color = leadAligned ? new Color(0.14f, 0.58f, 0.36f) : new Color(0.24f, 0.44f, 0.34f);
+            }
             if (_spaceLeadNoseLabel != null)
                 _spaceLeadNoseLabel.text = hasLead
                     ? $"LEAD {leadBrg:000}° {(leadPit >= 0 ? "+" : "")}{leadPit}° ({leadFlightSec:0.0}s)"
@@ -4754,6 +4772,7 @@ namespace TacSim.UI
             if (scanBtnLbl != null) scanBtnLbl.fontSize = 10;
 
             _targetFaceBtn = CreateBtn(tgtActionsRow.transform, "FACE", new Color(0.18f, 0.34f, 0.48f), HandleFaceLockedTargetClick);
+            _targetFaceBg = _targetFaceBtn.GetComponent<Image>();
             var faceBtnLbl = _targetFaceBtn.GetComponentInChildren<Text>();
             if (faceBtnLbl != null) faceBtnLbl.fontSize = 10;
 
@@ -6109,6 +6128,10 @@ namespace TacSim.UI
                 _targetScanBtn.interactable = !ct.IsWreck;
             if (_targetFaceBtn != null)
                 _targetFaceBtn.interactable = !s.IsWreck;
+            bool facingLocked = !s.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;
+            IsArenaFacingLockedTarget = facingLocked;
+            if (_targetFaceBg != null)
+                _targetFaceBg.color = facingLocked ? new Color(0.14f, 0.56f, 0.42f) : new Color(0.18f, 0.34f, 0.48f);
             if (_targetInterceptBtn != null)
                 _targetInterceptBtn.interactable = !s.IsWreck && !s.Immobile && !ct.IsWreck;
             if (_targetEngageBtn != null)

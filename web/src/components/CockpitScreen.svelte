@@ -280,6 +280,11 @@
   const isDriveHoldLive = $derived(
     isMotorDriveLive && frame?.motor?.goal?.trim().toLowerCase() === "hold",
   );
+  const isFacingLockedTarget = $derived.by(() => {
+    if (frame === null || frame.wreck || lockedDossier === null) return false;
+    const delta = ((((lockedDossier.bearingDeg - frame.heading_deg) % 360) + 540) % 360) - 180;
+    return Math.abs(delta) <= 15;
+  });
   const activeGroundStance = $derived.by<"ambush" | "assault" | null>(() => {
     if (!frame || frame.wreck) return null;
     if (
@@ -1382,6 +1387,8 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:active={isFacingLockedTarget}
+                aria-pressed={isFacingLockedTarget}
                 title={`HEADING ${lockedDossier.bearingDeg} QUIET`}
                 disabled={frame.wreck}
                 onclick={faceLockedTarget}>Face Target</button

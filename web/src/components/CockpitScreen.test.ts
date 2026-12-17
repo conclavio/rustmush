@@ -2225,5 +2225,36 @@ describe("interactive cockpit controls", () => {
     expect(rfBar.textContent).toContain("Scan 18s!");
     expect(rfBar.getAttribute("data-tone")).toBe("warn");
   });
+
+  it("Wave EP: Target Dossier Face Target button highlights when hull is squared up within 15° of locked bearing", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["wreck"] = false;
+    raw["heading_deg"] = 85;
+    raw["lock_designator"] = desig;
+    contacts[0]!["bearing_deg"] = 90;
+    cockpit.applyFrame(raw);
+    await tick();
+    const faceBtn = screen.getByRole("button", { name: "Face Target" });
+    expect(faceBtn.classList.contains("active")).toBe(true);
+    expect(faceBtn.getAttribute("aria-pressed")).toBe("true");
+
+    raw["heading_deg"] = 180;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(faceBtn.classList.contains("active")).toBe(false);
+    expect(faceBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Verify 0/360 wraparound alignment (355° facing 5° = 10° delta <= 15°).
+    raw["heading_deg"] = 355;
+    contacts[0]!["bearing_deg"] = 5;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(faceBtn.classList.contains("active")).toBe(true);
+    expect(faceBtn.getAttribute("aria-pressed")).toBe("true");
+  });
 });
 
