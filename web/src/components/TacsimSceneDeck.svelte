@@ -2414,6 +2414,7 @@
                     class="qbtn sv-emcon-btn"
                     class:warn={emNorm === "ghost" || emNorm === "passive"}
                     class:active={emNorm === "combat"}
+                    aria-pressed={emNorm === "combat"}
                     aria-label="ship emcon posture"
                     title={`Cycle EMCON posture (+helm/emcon ${nextEmcon})`}
                     onclick={() => onCmd(`+helm/emcon ${nextEmcon}`)}
@@ -2907,6 +2908,11 @@
                   class="qbtn"
                   class:active={Boolean(app.tacsim.spaceAutopilotDest)}
                   aria-pressed={Boolean(app.tacsim.spaceAutopilotDest)}
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry
+                    ? "Out of propellant (0 m/s dV)"
+                    : buildAutopilotCommand(selectedAutopilotDest)}
                   onclick={() => onCmd(buildAutopilotCommand(selectedAutopilotDest))}
                   >{app.tacsim.spaceAutopilotDest
                     ? `Autopilot: ${app.tacsim.spaceAutopilotDest}`
@@ -3185,7 +3191,10 @@
                     class:hostile={ct.isHostile}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
+                    disabled={ct.isRock && spaceBurnDry}
+                    data-dry-dv={ct.isRock && spaceBurnDry ? "true" : undefined}
                     data-in-pdc={inPdc ? "true" : undefined}
+                    title={ct.isRock && spaceBurnDry ? "Out of propellant (0 m/s dV)" : undefined}
                     onclick={() =>
                       sendTacCmd(ct.isRock ? `+helm/approach ${ct.id}` : `+tac/lock ${ct.id}`)}
                   >
@@ -3409,6 +3418,7 @@
             orbitalYawDeg={app.tacsim.spaceFire.yawDeg}
             orbitalLeadFlightMs={orbitalLeadFlightMs}
             orbitalRadarActive={showBridgeVisor}
+            orbitalDryDv={spaceBurnDry}
             onCmd={handleAction}
           />
         {/if}

@@ -464,89 +464,120 @@ namespace TacSim.UI
                 if (_arena.IsArenaActive && _arena.State != null)
                 {
                     var st = _arena.State;
-                    for (int i = 0; i < st.Contacts.Count; i++)
+                    bool arenaWrecked = st.IsWreck;
+                    bool arenaImmobile = st.Immobile;
+                    bool allWeaponsDry = st.Weapons != null && st.Weapons.Count > 0;
+                    if (allWeaponsDry)
                     {
-                        var ct = st.Contacts[i];
-                        if (ct.IsWreck || ct.Friendly) continue;
-                        if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
-                        string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
-                        _allEntries.Add(new PaletteEntry(
-                            "ARENA LOCK",
-                            $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m · {ct.HitOddsPct}%]",
-                            $"lock {safeDesig}",
-                            () => OnArenaActionRequested?.Invoke($"lock {safeDesig}"),
-                            $"contact target enemy {safeDesig} {cls}"));
-                        _allEntries.Add(new PaletteEntry(
-                            "ARENA SCAN",
-                            $"Scan {safeDesig} [{cls}]",
-                            $"scan {safeDesig}",
-                            () => OnArenaActionRequested?.Invoke($"scan {safeDesig}"),
-                            $"inspect hull damage {safeDesig} {cls}"));
-                    }
-
-                    if (_arena.TerrainGrid?.KeySpots != null)
-                    {
-                        for (int i = 0; i < _arena.TerrainGrid.KeySpots.Count; i++)
+                        for (int wi = 0; wi < st.Weapons.Count; wi++)
                         {
-                            var sp = _arena.TerrainGrid.KeySpots[i];
-                            if (!MushProtocol.TryValidateSafeCommandToken(sp.Letter, out string safeLtr, maxLen: 16)) continue;
-                            string sName = string.IsNullOrEmpty(sp.Name) ? safeLtr : sp.Name;
-                            _allEntries.Add(new PaletteEntry(
-                                "ARENA DRIVE",
-                                $"Drive to [{safeLtr}] {sName}",
-                                $"drive {safeLtr}",
-                                () => OnArenaActionRequested?.Invoke($"drive {safeLtr}"),
-                                $"waypoint autopilot move spot {safeLtr} {sName}"));
-                            _allEntries.Add(new PaletteEntry(
-                                "ARENA SQUAD",
-                                $"Squad Advance to [{safeLtr}] {sName}",
-                                $"order all advance {safeLtr}",
-                                () => OnArenaActionRequested?.Invoke($"order all advance {safeLtr}"),
-                                $"squad order advance keyspot {safeLtr} {sName}"));
+                            var wp = st.Weapons[wi];
+                            if (wp != null && (wp.RoundsMax <= 0 || wp.Rounds > 0))
+                            {
+                                allWeaponsDry = false;
+                                break;
+                            }
                         }
                     }
 
-                    if (st.Mind != null && st.Mind.Profiles != null)
+                    if (!arenaWrecked)
                     {
-                        for (int i = 0; i < st.Mind.Profiles.Count; i++)
+                        for (int i = 0; i < st.Contacts.Count; i++)
                         {
-                            if (i == st.Mind.ActiveIndex) continue;
-                            string rawProf = st.Mind.Profiles[i];
-                            if (!MushProtocol.TryValidateSafeCommandToken(rawProf, out string safeProf, maxLen: 32)) continue;
+                            var ct = st.Contacts[i];
+                            if (ct.IsWreck || ct.Friendly) continue;
+                            if (!MushProtocol.TryValidateSafeCommandToken(ct.Designator, out string safeDesig)) continue;
+                            string cls = string.IsNullOrEmpty(ct.ClassLabel) ? "unit" : ct.ClassLabel;
                             _allEntries.Add(new PaletteEntry(
-                                "ARENA MIND",
-                                $"Switch Mind Profile: {safeProf}",
-                                $"MIND PROFILE {safeProf}",
-                                () => OnArenaActionRequested?.Invoke($"MIND PROFILE {safeProf}"),
-                                $"mind profile preset doctrine {safeProf}"));
+                                "ARENA LOCK",
+                                $"Lock {safeDesig} [{cls} · {(int)ct.RangeM}m · {ct.HitOddsPct}%]",
+                                $"lock {safeDesig}",
+                                () => OnArenaActionRequested?.Invoke($"lock {safeDesig}"),
+                                $"contact target enemy {safeDesig} {cls}"));
+                            _allEntries.Add(new PaletteEntry(
+                                "ARENA SCAN",
+                                $"Scan {safeDesig} [{cls}]",
+                                $"scan {safeDesig}",
+                                () => OnArenaActionRequested?.Invoke($"scan {safeDesig}"),
+                                $"inspect hull damage {safeDesig} {cls}"));
                         }
+
+                        if (_arena.TerrainGrid?.KeySpots != null)
+                        {
+                            for (int i = 0; i < _arena.TerrainGrid.KeySpots.Count; i++)
+                            {
+                                var sp = _arena.TerrainGrid.KeySpots[i];
+                                if (!MushProtocol.TryValidateSafeCommandToken(sp.Letter, out string safeLtr, maxLen: 16)) continue;
+                                string sName = string.IsNullOrEmpty(sp.Name) ? safeLtr : sp.Name;
+                                if (!arenaImmobile)
+                                {
+                                    _allEntries.Add(new PaletteEntry(
+                                        "ARENA DRIVE",
+                                        $"Drive to [{safeLtr}] {sName}",
+                                        $"drive {safeLtr}",
+                                        () => OnArenaActionRequested?.Invoke($"drive {safeLtr}"),
+                                        $"waypoint autopilot move spot {safeLtr} {sName}"));
+                                }
+                                _allEntries.Add(new PaletteEntry(
+                                    "ARENA SQUAD",
+                                    $"Squad Advance to [{safeLtr}] {sName}",
+                                    $"order all advance {safeLtr}",
+                                    () => OnArenaActionRequested?.Invoke($"order all advance {safeLtr}"),
+                                    $"squad order advance keyspot {safeLtr} {sName}"));
+                            }
+                        }
+
+                        if (st.Mind != null && st.Mind.Profiles != null)
+                        {
+                            for (int i = 0; i < st.Mind.Profiles.Count; i++)
+                            {
+                                if (i == st.Mind.ActiveIndex) continue;
+                                string rawProf = st.Mind.Profiles[i];
+                                if (!MushProtocol.TryValidateSafeCommandToken(rawProf, out string safeProf, maxLen: 32)) continue;
+                                _allEntries.Add(new PaletteEntry(
+                                    "ARENA MIND",
+                                    $"Switch Mind Profile: {safeProf}",
+                                    $"MIND PROFILE {safeProf}",
+                                    () => OnArenaActionRequested?.Invoke($"MIND PROFILE {safeProf}"),
+                                    $"mind profile preset doctrine {safeProf}"));
+                            }
+                        }
+
+                        string[] postures = { "return", "guard", "hold" };
+                        for (int p = 0; p < postures.Length; p++)
+                        {
+                            string pw = postures[p];
+                            if (string.Equals(st.Posture, pw, StringComparison.OrdinalIgnoreCase)) continue;
+                            string pwUp = pw.ToUpperInvariant();
+                            _allEntries.Add(new PaletteEntry(
+                                "ARENA POSTURE",
+                                $"Set Hull Posture: {pwUp}",
+                                $"MIND POSTURE {pw}",
+                                () => OnArenaActionRequested?.Invoke($"MIND POSTURE {pw}"),
+                                $"posture mind roe {pw}"));
+                        }
+
+                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Engage All", "order all engage", () => OnArenaActionRequested?.Invoke("order all engage"), "squad attack engage all"));
+                        _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Hold Position", "order all hold", () => OnArenaActionRequested?.Invoke("order all hold"), "squad defend hold position"));
                     }
 
-                    string[] postures = { "return", "guard", "hold" };
-                    for (int p = 0; p < postures.Length; p++)
-                    {
-                        string pw = postures[p];
-                        if (string.Equals(st.Posture, pw, StringComparison.OrdinalIgnoreCase)) continue;
-                        string pwUp = pw.ToUpperInvariant();
-                        _allEntries.Add(new PaletteEntry(
-                            "ARENA POSTURE",
-                            $"Set Hull Posture: {pwUp}",
-                            $"MIND POSTURE {pw}",
-                            () => OnArenaActionRequested?.Invoke($"MIND POSTURE {pw}"),
-                            $"posture mind roe {pw}"));
-                    }
-
-                    _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Engage All", "order all engage", () => OnArenaActionRequested?.Invoke("order all engage"), "squad attack engage all"));
-                    _allEntries.Add(new PaletteEntry("ARENA SQUAD", "Squad Hold Position", "order all hold", () => OnArenaActionRequested?.Invoke("order all hold"), "squad defend hold position"));
                     _allEntries.Add(new PaletteEntry("ARENA", "Cycle Gunner Optics (1x / 2.5x / 4x) [Q]", "Zoom gunner sights", () => OnUiActionRequested?.Invoke("ui:cycle_optics"), "optics zoom sniper reticle sight"));
-                    _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
-                    _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
-                    _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
-                    string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
-                    _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
-                    _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", "emcon", () => OnArenaActionRequested?.Invoke("emcon"), "ecm radar silent"));
-                    _allEntries.Add(new PaletteEntry("ARENA", "Active Sensor Sweep [N]", "scan", () => OnArenaActionRequested?.Invoke("scan"), "radar ping scan"));
-                    _allEntries.Add(new PaletteEntry("ARENA", "All Stop [X / 0]", "speed 0", () => OnArenaActionRequested?.Invoke("speed 0"), "halt brake stop"));
+
+                    if (!arenaWrecked)
+                    {
+                        _allEntries.Add(new PaletteEntry("ARENA", "Toggle Auto-Lock Nearest [L]", _arena.HasAutoLockRule ? "Disable standing auto-lock rule" : "LOCK nearest WHEN nolock", () => _arena.ToggleAutoLockRule(), "auto lock rule nearest"));
+                        if (!allWeaponsDry)
+                        {
+                            _allEntries.Add(new PaletteEntry("ARENA", "Fire Main Weapon [Space]", "fire", () => OnArenaActionRequested?.Invoke("fire"), "shoot gun cannon"));
+                            _allEntries.Add(new PaletteEntry("ARENA", "Volley All Weapons [G]", "fire all", () => OnArenaActionRequested?.Invoke("fire all"), "salvo alpha strike volley"));
+                        }
+                        string fireGateVerb = st.WeaponsFree ? "fire hold" : "fire free";
+                        _allEntries.Add(new PaletteEntry("ARENA", st.WeaponsFree ? "Set Weapons Hold [F]" : "Set Weapons Free [F]", fireGateVerb, () => OnArenaActionRequested?.Invoke(fireGateVerb), "hold free weapons gate"));
+                        _allEntries.Add(new PaletteEntry("ARENA", "Toggle EMCON Jammer [M]", "emcon", () => OnArenaActionRequested?.Invoke("emcon"), "ecm radar silent"));
+                        _allEntries.Add(new PaletteEntry("ARENA", "Active Sensor Sweep [N]", "scan", () => OnArenaActionRequested?.Invoke("scan"), "radar ping scan"));
+                        if (!arenaImmobile)
+                            _allEntries.Add(new PaletteEntry("ARENA", "All Stop [X / 0]", "speed 0", () => OnArenaActionRequested?.Invoke("speed 0"), "halt brake stop"));
+                    }
                     _allEntries.Add(new PaletteEntry("ARENA", "Exit Simulator Pod", "exit", () => OnArenaActionRequested?.Invoke("exit"), "leave disembark pod"));
                 }
                 else if (_arena.IsSpectatorTheaterActive && _arena.ActiveReplayDoc != null)

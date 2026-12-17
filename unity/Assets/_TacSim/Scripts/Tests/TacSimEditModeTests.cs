@@ -32363,5 +32363,77 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGB_CommandPaletteAndOpsDirectoryArenaWreckImmobileDryGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGBPaletteOpsGuardTest");
+            try
+            {
+                var catalog = TacSimAssetCatalog.LoadOrDefault();
+                var arenaGo = new UnityEngine.GameObject("ArenaGB");
+                arenaGo.transform.SetParent(rootGo.transform, false);
+                var arena = arenaGo.AddComponent<TacSim.Arena.OocArenaController>();
+                arena.BuildArenaTerrain(catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
+
+                var hud = rootGo.AddComponent<TacSim.UI.TacSimHudController>();
+                hud.BuildHud();
+                hud.CommandPalette.BindWorldSources(null, null, arena);
+                hud.OpsDirectory.BindSources(null, null, null, null, null, null, arena);
+
+                var verbs = new List<string>();
+                hud.CommandPalette.OnArenaActionRequested += verbs.Add;
+                hud.OpsDirectory.OnArenaActionRequested += verbs.Add;
+
+                // 1. Immobile + all weapons dry: Command Palette omits Drive / All Stop / Volley while keeping Scan & Squad; Ops Directory disables DRIVE but keeps SQUAD ADV
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 96, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": true,
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": false, ""rounds"": 0, ""rounds_max"": 10 } ],
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 } ]
+                }"));
+                hud.CommandPalette.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("");
+                var immTitles = hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(immTitles.Contains("Volley All Weapons [G]"), "Dry weapons must omit Volley from Arena Command Palette");
+                Assert.IsFalse(immTitles.Contains("Fire Main Weapon [Space]"), "Dry weapons must omit Fire Main from Arena Command Palette");
+                Assert.IsFalse(immTitles.Exists(t => t.StartsWith("Drive to ")), "Immobile hull must omit Drive from Arena Command Palette");
+                Assert.IsFalse(immTitles.Contains("All Stop [X / 0]"), "Immobile hull must omit All Stop from Arena Command Palette");
+                Assert.IsTrue(immTitles.Exists(t => t.StartsWith("Scan B1")), "Immobile hull must keep Scan in Arena Command Palette");
+
+                hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                hud.OpsDirectory.SetOpen(true);
+                Assert.Greater(hud.OpsDirectory.VisibleDirectoryRowCount, 0);
+                Assert.IsFalse(hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false), "Ops Directory DRIVE must disable when immobile");
+                Assert.IsTrue(hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true), "Ops Directory SQUAD ADV must remain active when immobile");
+
+                // 2. Wrecked hull: Command Palette omits Scan/Volley/Drive but retains Exit Simulator Pod; Ops Directory disables both DRIVE and SQUAD ADV
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 96, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true,
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 } ]
+                }"));
+                hud.CommandPalette.SetOpen(true);
+                hud.CommandPalette.SetQuery("");
+                var wrkTitles = hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsFalse(wrkTitles.Exists(t => t.StartsWith("Scan B1")), "Wrecked hull must omit Scan from Arena Command Palette");
+                Assert.IsFalse(wrkTitles.Contains("Volley All Weapons [G]"), "Wrecked hull must omit Volley from Arena Command Palette");
+                Assert.IsTrue(wrkTitles.Contains("Exit Simulator Pod"), "Wrecked hull must keep Exit Simulator Pod in Command Palette");
+
+                hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                hud.OpsDirectory.SetOpen(true);
+                Assert.IsFalse(hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false), "Ops Directory DRIVE must disable when wrecked");
+                Assert.IsFalse(hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true), "Ops Directory SQUAD ADV must disable when wrecked");
+                verbs.Clear();
+                Assert.IsFalse(hud.OpsDirectory.TriggerDirectoryRowAction(0, secondary: false));
+                Assert.IsFalse(hud.OpsDirectory.TriggerDirectoryRowAction(0, secondary: true));
+                Assert.AreEqual(0, verbs.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

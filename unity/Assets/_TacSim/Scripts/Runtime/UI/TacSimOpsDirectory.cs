@@ -558,6 +558,15 @@ namespace TacSim.UI
                 ? (_dirPool[index].Label.text ?? string.Empty)
                 : string.Empty;
 
+        public bool GetDirectoryRowInteractableForTests(int index, bool secondary = false)
+        {
+            if (index < 0 || index >= VisibleDirectoryRowCount || index >= _dirPool.Count)
+                return false;
+            var row = _dirPool[index];
+            var btn = secondary ? row.TrailButton : row.WalkButton;
+            return row.Root != null && row.Root.activeSelf && btn != null && btn.interactable;
+        }
+
         public bool TriggerDirectoryRowAction(int index, bool secondary = false)
         {
             if (index < 0 || index >= VisibleDirectoryRowCount || index >= _dirPool.Count)
@@ -618,10 +627,12 @@ namespace TacSim.UI
                         string spotTitle = string.IsNullOrWhiteSpace(sp.Name) ? $"Sector {row.BoundId}" : sp.Name;
                         row.Label.text = $"<color=#66EEFF>[{MushProtocol.EscapeUnityRichText(row.BoundId)}]</color> <b>{MushProtocol.EscapeUnityRichText(spotTitle)}</b>{objTag}   <color=#99CCEE>({sp.CellX},{sp.CellY}) · {distM:0}m</color>";
                         row.Background.color = isObj ? new Color(0.24f, 0.20f, 0.08f, 0.96f) : new Color(0.07f, 0.12f, 0.19f, 0.92f);
+                        bool arenaWrecked = _arena.State != null && _arena.State.IsWreck;
+                        bool arenaImmobile = _arena.State != null && _arena.State.Immobile;
                         if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "SQUAD ADV";
                         if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = "DRIVE";
-                        row.TrailButton.interactable = true;
-                        row.WalkButton.interactable = true;
+                        row.TrailButton.interactable = !arenaWrecked;
+                        row.WalkButton.interactable = !arenaWrecked && !arenaImmobile;
                         row.Root.SetActive(true);
                     }
                 }
