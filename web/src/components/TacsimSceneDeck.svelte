@@ -2115,6 +2115,13 @@
                   <button
                     type="button"
                     class="qbtn"
+                    title={`+helm/match ${nearestDerelictOrbital.id}`}
+                    onclick={() => onCmd(`+helm/match ${nearestDerelictOrbital.id}`)}
+                    >Match Derelict</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
                     title={`+helm/dock ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/dock ${nearestDerelictOrbital.id}`)}
                     >Dock Derelict</button

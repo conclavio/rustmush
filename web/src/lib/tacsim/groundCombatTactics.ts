@@ -86,6 +86,7 @@ export interface LockedTargetDossier {
   rangeAdviceTone?: "optimal" | "close" | null;
   fatalSections: string[];
   criticalVitals?: string[];
+  scanAgeS?: number | null;
   scanChips: ScanChip[];
   cell: [number, number] | null;
 }
@@ -691,6 +692,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     rangeAdviceTone: advice?.tone ?? null,
     fatalSections: contact.fatal ?? [],
     criticalVitals,
+    scanAgeS: contact.condition ? Math.max(0, Math.floor(contact.condition.age_ms / 1000)) : null,
     scanChips: chips,
     cell: contact.cell,
   };

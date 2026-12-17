@@ -29255,6 +29255,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("ETA 20.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 StringAssert.Contains("DAMP: COUPLED", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 StringAssert.Contains("LAT ", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+                StringAssert.Contains("ATT ", hud.TacticalBrackets.DockingReticleStatusSnapshot);
                 StringAssert.Contains("CENTER LATERAL", hud.TacticalBrackets.DockingReticleStatusSnapshot);
 
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
@@ -29946,6 +29947,18 @@ namespace TacSim.Tests
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
                 StringAssert.Contains("1 UNID", hud.Minimap.HeaderText);
                 StringAssert.Contains("LOCK B1", hud.Minimap.HeaderText);
+
+                // Wave DS: Ground Target Inspection Card surfaces held hull scan age (`SCAN (18s):`)
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 74,
+                    ""scan_tables"": [ [ ""hull"", ""turret"" ] ],
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0, ""condition"": { ""table"": 0, ""bands"": ""gy"", ""age_ms"": 18000 } }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("SCAN (18s):", hud.Overlays.ArenaTargetInspectSnapshot);
             }
             finally
             {
