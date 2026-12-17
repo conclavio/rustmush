@@ -101,6 +101,7 @@
     evaluateGroundVisorOwnVitals,
     evaluateGroundVisorRangefinder,
     extractGroundVisorCombatFeedback,
+    extractIncomingHullImpact,
     formatClockPosition,
   } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
@@ -292,6 +293,9 @@
   });
   const visorCombatFeedback = $derived(
     spaceMode === null && frame !== null ? extractGroundVisorCombatFeedback(frame.notices) : null,
+  );
+  const visorImpactCallout = $derived(
+    spaceMode === null && frame !== null ? extractIncomingHullImpact(frame.notices) : null,
   );
   const dockingHud = $derived(
     spaceMode === "docking"
@@ -1753,6 +1757,15 @@
           {visorObjective.label}
         </div>
       {/if}
+      {#if visorImpactCallout}
+        <div
+          class="visor-impact-callout"
+          data-kind={visorImpactCallout.kind}
+          aria-label="visor incoming impact callout"
+        >
+          {visorImpactCallout.label}
+        </div>
+      {/if}
       {#if visorRangefinder}
         <div
           class="visor-rangefinder-bar"
@@ -2202,6 +2215,30 @@
   .visor-obj-pill[data-on-obj="true"] {
     border-color: rgba(52, 211, 153, 0.72);
     color: #6ee7b7;
+  }
+
+  .visor-impact-callout {
+    position: absolute;
+    left: 50%;
+    top: 2.05rem;
+    transform: translateX(-50%);
+    padding: 0.16rem 0.6rem;
+    border-radius: 4px;
+    background: rgba(69, 10, 10, 0.88);
+    border: 1px solid rgba(251, 146, 60, 0.72);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #fed7aa;
+    pointer-events: none;
+    z-index: 3;
+    white-space: nowrap;
+  }
+
+  .visor-impact-callout[data-kind="breach"] {
+    background: rgba(127, 29, 29, 0.92);
+    border-color: rgba(254, 202, 202, 0.85);
+    color: #fecaca;
   }
 
   .visor-damage-flash {

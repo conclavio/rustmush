@@ -317,6 +317,12 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"+helm/match {safeId}");
             return true;
         }
+        public bool ClickSpaceDecoupleForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke("+helm/decouple");
+            return true;
+        }
         public bool ClickSpaceInterceptActionForTests()
         {
             if (_space == null) return false;
@@ -2079,6 +2085,7 @@ namespace TacSim.UI
             });
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
             AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () =>
             {
                 if (_space != null && _space.HasProgradeVector)

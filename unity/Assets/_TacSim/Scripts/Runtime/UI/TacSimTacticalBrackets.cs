@@ -1729,6 +1729,7 @@ namespace TacSim.UI
             SetRect(_opticsModeLabel.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(8f, -22f), new Vector2(0f, -4f));
 
             _opticsWeaponStatusLabel = CreateText(_arenaOpticsReticleRoot.transform, "RDY · MAIN GUN", 11, FontStyle.Bold, TextAnchor.MiddleRight, new Color(0.38f, 0.98f, 0.64f));
+            _opticsWeaponStatusLabel.supportRichText = true;
             SetRect(_opticsWeaponStatusLabel.rectTransform, new Vector2(0.44f, 1f), new Vector2(1f, 1f), new Vector2(0f, -22f), new Vector2(-8f, -4f));
 
             // Bottom-center live laser rangefinder & firing solution bar
@@ -1798,6 +1799,9 @@ namespace TacSim.UI
                     _opticsWeaponStatusLabel.text = "WEAPONS READY";
                     _opticsWeaponStatusLabel.color = new Color(0.38f, 0.98f, 0.64f);
                 }
+                string impactOpticsTag = TacSim.Arena.TacSimGroundCombatTactics.FormatIncomingHullImpactRich(st.RecentNotices);
+                if (!string.IsNullOrEmpty(impactOpticsTag))
+                    _opticsWeaponStatusLabel.text = $"{_opticsWeaponStatusLabel.text} · {impactOpticsTag}";
             }
 
             bool obstructed = ti.HasTargetSample && ti.IsLineOfSightObstructed;
