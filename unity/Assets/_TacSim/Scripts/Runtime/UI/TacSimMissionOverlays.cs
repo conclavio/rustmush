@@ -642,6 +642,15 @@ namespace TacSim.UI
             OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
             return true;
         }
+        public bool ClickScanUnscannedContactForTests()
+        {
+            if (_arena == null || _arena.State == null) return false;
+            var unscanned = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(_arena.State.Contacts);
+            if (!unscanned.Found || !MushProtocol.TryValidateSafeCommandToken(unscanned.Designator, out string safeDesig))
+                return false;
+            OnArenaCockpitVerbRequested?.Invoke($"scan {safeDesig}");
+            return true;
+        }
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -4487,9 +4496,11 @@ namespace TacSim.UI
                 : string.Empty;
             var rearOpp = TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(s.Contacts, s.LockedDesignator);
             string rearTag = rearOpp.Found ? $"  |  {rearOpp.RichTag}" : string.Empty;
+            var unscanned = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(s.Contacts);
+            string scanTag = unscanned.Found && unscanned.Unclassified ? $"  |  {unscanned.RichTag}" : string.Empty;
 
             _arenaScoreboardText.text =
-                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{rearTag}{tallyTag}";
+                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{rearTag}{scanTag}{tallyTag}";
             _arenaBannerText.text = !string.IsNullOrEmpty(s.MatchBanner)
                 ? s.MatchBanner
                 : (!string.IsNullOrEmpty(s.LastCatchupSummary) ? $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(s.LastCatchupSummary)}</color>" : string.Empty);

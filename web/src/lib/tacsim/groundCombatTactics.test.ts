@@ -16,6 +16,7 @@ import {
   evaluateRangeAdvice,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
+  evaluateUnscannedContactAdvisory,
   evaluateWeaponFit,
   filterAndSortContactRows,
   formatOddsFloorBadge,
@@ -639,5 +640,27 @@ describe("groundCombatTactics", () => {
     expect(formatOddsFloorBadge(350)).toBe("Floor 35%");
     expect(formatOddsFloorBadge(0)).toBeNull();
     expect(formatOddsFloorBadge(null)).toBeNull();
+
+    // Wave BO: Unscanned / unclassified contact quick-scan advisory
+    const unidPick = evaluateUnscannedContactAdvisory([
+      { ...base, designator: "B1", range_m: 150, relation: "hostile", class: "line_tank", condition: null },
+      { ...base, designator: "X3", range_m: 220, relation: "unknown", class: "unknown", condition: null },
+    ]);
+    expect(unidPick).toEqual({
+      designator: "X3",
+      rangeM: 220,
+      unclassified: true,
+      label: "Scan Unid: X3 (220m)",
+    });
+    const unscannedHostile = evaluateUnscannedContactAdvisory([
+      { ...base, designator: "B1", range_m: 150, relation: "hostile", class: "line_tank", condition: null },
+      { ...base, designator: "B2", range_m: 120, relation: "hostile", class: "line_tank", condition: { table: 0, bands: "gg", age_ms: 500 } },
+    ]);
+    expect(unscannedHostile).toEqual({
+      designator: "B1",
+      rangeM: 150,
+      unclassified: false,
+      label: "Scan: B1 (150m)",
+    });
   });
 });

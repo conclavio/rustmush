@@ -1631,6 +1631,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(raiderBlip.position.z).toBeCloseTo((50 / 250) * 0.65, 5);
     expect(raiderBlip.position.y).toBeCloseTo((25 / 250) * 0.45, 5);
 
+    // Wave BO: Burning contact renders 3D drive-burn vector (`burn_vector`) on bridge holotank
+    syncBridge({
+      range_km: 250,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, kind: "ship" },
+        { id: "raider", you: false, x_km: 25, y_km: 0, z_km: 0, kind: "ship", relation: "hostile", ax_mps2: 9.81, ay_mps2: 0, az_mps2: 0 },
+      ],
+    });
+    const burnKinds = (intern.holotankContactsGroup?.children ?? []).map((c) => c.userData["holoKind"]);
+    expect(burnKinds).toContain("burn_vector");
+
     stage.dispose();
   });
 

@@ -1126,6 +1126,14 @@ describe("interactive cockpit controls", () => {
     const wpnTelemetry = document.querySelector(".weapon-telemetry");
     expect(wpnTelemetry?.textContent).toContain("Cycling 2.4s");
     expect(wpnTelemetry?.textContent).toContain("Dry");
+
+    // Wave BO: Unscanned / unclassified contact 1-click SCAN advisory button (X3 at 200m in fixture)
+    cockpit.applyFrame(json("cockpit_frame.json"));
+    await tick();
+    const scanAdvBtn = screen.getByLabelText("unscanned contact advisory");
+    expect(scanAdvBtn.textContent).toContain("Scan Unid: X3 (200m)");
+    await fireEvent.click(scanAdvBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("SCAN X3");
   });
 });
 
