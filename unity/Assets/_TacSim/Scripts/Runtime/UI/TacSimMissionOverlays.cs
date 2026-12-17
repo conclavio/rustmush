@@ -157,6 +157,7 @@ namespace TacSim.UI
         private Button _spaceSalvoToggleBtn;
         private Text _spaceSalvoToggleLabel;
         private Button _spaceClearLockBtn;
+        private Button _spaceNextHostileBtn;
         private Button _spaceHailLockBtn;
         private Button _spaceAimNoseBtn;
         private Button _spaceAlphaStrikeBtn;
@@ -213,6 +214,18 @@ namespace TacSim.UI
             if (!IsSpaceSlewLockButtonVisible || string.IsNullOrEmpty(_boundSpaceSlewLockCmd))
                 return false;
             OnCommandRequested?.Invoke(_boundSpaceSlewLockCmd);
+            return true;
+        }
+        public bool ClickSpaceNextHostileForTests()
+        {
+            if (_space == null) return false;
+            string curLock = !string.IsNullOrEmpty(_space.LockedContactId)
+                ? _space.LockedContactId
+                : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
+            string nextId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, curLock, +1);
+            if (string.IsNullOrEmpty(nextId) || !MushProtocol.TryValidateSafeCommandToken(nextId, out string safeId))
+                return false;
+            OnCommandRequested?.Invoke($"+tac/lock {safeId}");
             return true;
         }
         public string ArenaFireButtonLabelSnapshot => _fireBtnLabel != null ? _fireBtnLabel.text : string.Empty;
@@ -1911,6 +1924,19 @@ namespace TacSim.UI
             var clrLbl = _spaceClearLockBtn.GetComponentInChildren<Text>();
             if (clrLbl != null) clrLbl.fontSize = 9;
 
+            _spaceNextHostileBtn = CreateBtn(lockBtnsArea.transform, "NEXT FOE", new Color(0.42f, 0.22f, 0.18f), () =>
+            {
+                if (_space == null) return;
+                string curLock = !string.IsNullOrEmpty(_space.LockedContactId)
+                    ? _space.LockedContactId
+                    : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
+                string nextId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, curLock, +1);
+                if (!string.IsNullOrEmpty(nextId) && MushProtocol.TryValidateSafeCommandToken(nextId, out string safeId))
+                    OnCommandRequested?.Invoke($"+tac/lock {safeId}");
+            });
+            var nextFoeLbl = _spaceNextHostileBtn.GetComponentInChildren<Text>();
+            if (nextFoeLbl != null) nextFoeLbl.fontSize = 8;
+
             _spaceAdvisoryBtn = CreateBtn(lockBtnsArea.transform, string.Empty, new Color(0.46f, 0.30f, 0.10f), () =>
             {
                 if (!string.IsNullOrEmpty(_boundSpaceAdvisoryCmd))
@@ -2236,6 +2262,14 @@ namespace TacSim.UI
                     TacSimSpaceCombatTactics.TryBuildLockSlewCommand(_space.ShipYawDeg, _space.ShipPitchDeg, slewBrg, slewPit, out slewCmd);
                 _boundSpaceSlewLockCmd = showSlew ? slewCmd : string.Empty;
                 _spaceSlewLockBtn.gameObject.SetActive(showSlew);
+            }
+            if (_spaceNextHostileBtn != null)
+            {
+                string curLock = !string.IsNullOrEmpty(_space.LockedContactId)
+                    ? _space.LockedContactId
+                    : (_space.ActiveLock != null ? _space.ActiveLock.ShipId : string.Empty);
+                string nextId = TacSimSpaceCombatTactics.PickNextSpaceHostileId(_space.RadarBlips, curLock, +1);
+                _spaceNextHostileBtn.interactable = !string.IsNullOrEmpty(nextId);
             }
             if (_spaceFireHeaderText != null)
             {

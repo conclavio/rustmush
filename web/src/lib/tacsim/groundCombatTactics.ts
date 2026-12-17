@@ -2219,3 +2219,83 @@ export function evaluateGroundThrottleGauge(
   if (pct >= 85) return { pct, gear: "flank", label: `Flank ${pct}%` };
   return { pct, gear: "cruise", label: `Cruise ${pct}%` };
 }
+
+export interface GroundVisorRangefinder {
+  tone: "ready" | "warn" | "danger" | "standby";
+  weaponLabel: string;
+  rangefinderLabel: string;
+}
+
+/**
+ * Evaluates compact live gunner visor weapon readiness & laser rangefinder telemetry
+ * for the Web first-person cockpit picture (mirroring Unity's `ArenaGunnerOpticsReticle`).
+ */
+export function evaluateGroundVisorRangefinder(
+  frame: CockpitFrame | null,
+): GroundVisorRangefinder | null {
+  if (!frame) return null;
+  let weaponLabel: string;
+  let tone: GroundVisorRangefinder["tone"] = "standby";
+
+  if (frame.wreck) {
+    weaponLabel = "Hull Wrecked";
+    tone = "danger";
+  } else if (frame.heat?.overheated) {
+    weaponLabel = `Overheat ${frame.heat.heat}/${frame.heat.max}`;
+    tone = "danger";
+  } else if (frame.weapons_free === false) {
+    weaponLabel = "Hold Fire";
+    tone = "warn";
+  } else if (frame.weapons.length > 0) {
+    const readyWpn = frame.weapons.find((w) => w.ready && (w.rounds_max <= 0 || w.rounds > 0));
+    if (readyWpn) {
+      weaponLabel = `Ready · ${readyWpn.id}`;
+      tone = "ready";
+    } else {
+      let soonest = frame.weapons[0]!;
+      for (const w of frame.weapons) {
+        if (w.ready_in_ms < soonest.ready_in_ms) soonest = w;
+      }
+      weaponLabel =
+        soonest.ready_in_ms > 0
+          ? `Cycle ${(soonest.ready_in_ms / 1000).toFixed(1)}s · ${soonest.id}`
+          : `Empty · ${soonest.id}`;
+      tone = "warn";
+    }
+  } else {
+    weaponLabel = "Weapons Ready";
+    tone = "ready";
+  }
+
+  let rangefinderLabel: string;
+  if (frame.lock_designator) {
+    const locked = frame.contacts.find((c) => c.designator === frame.lock_designator) ?? null;
+    const rng = frame.lock_range_m ?? locked?.range_m ?? null;
+    const parts = [`Lock ${frame.lock_designator}`];
+    if (rng !== null && Number.isFinite(rng)) parts.push(`${Math.round(rng)}m`);
+    let bestOdds: number | null = null;
+    if (locked?.odds && locked.odds.length > 0) {
+      for (const o of locked.odds) {
+        if (bestOdds === null || o.percent > bestOdds) bestOdds = o.percent;
+      }
+    }
+    if (bestOdds === null) {
+      for (const w of frame.weapons) {
+        if (w.percent !== null && (bestOdds === null || w.percent > bestOdds)) bestOdds = w.percent;
+      }
+    }
+    if (bestOdds !== null) parts.push(`Hit ${bestOdds}%`);
+    if (locked?.aspect) parts.push(locked.aspect);
+    rangefinderLabel = parts.join(" · ");
+  } else {
+    const liveHostiles = frame.contacts.filter(
+      (c) => !c.reads_dead && !c.friendly && c.relation !== "friend" && c.relation !== "own",
+    ).length;
+    rangefinderLabel =
+      liveHostiles > 0
+        ? `No Lock · ${liveHostiles} ${liveHostiles === 1 ? "Hostile" : "Hostiles"} · Tab`
+        : "No Lock · Tab to Acquire";
+  }
+
+  return { tone, weaponLabel, rangefinderLabel };
+}

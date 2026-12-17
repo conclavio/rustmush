@@ -2292,6 +2292,21 @@
                     >Aim Nose ({String(lockedOrbitalAim.bearingDeg).padStart(3, "0")}° {lockedOrbitalAim.pitchDeg >= 0 ? `+${lockedOrbitalAim.pitchDeg}` : lockedOrbitalAim.pitchDeg}°)</button
                   >
                 {/if}
+                {#if orbitalHolotankSummary.contacts.some((c) => !c.isRock)}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    aria-label="cycle next orbital target"
+                    title="Cycle next hostile or orbital target (Tab)"
+                    onclick={() => {
+                      const curId = app.tacsim.spaceFire.lockId ?? lastCycledOrbitalId;
+                      const next = pickNextOrbitalTarget(app.picture.spaceHolotankData, curId, 1);
+                      if (!next) return;
+                      lastCycledOrbitalId = next.target.id;
+                      sendTacCmd(orbitalTargetCommand(next.target));
+                    }}>Next Target</button
+                  >
+                {/if}
                 {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
                   <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/lock off")}
                     >Clear Lock</button

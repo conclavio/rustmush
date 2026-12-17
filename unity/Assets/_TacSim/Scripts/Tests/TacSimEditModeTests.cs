@@ -29279,6 +29279,29 @@ namespace TacSim.Tests
                 {
                     hud.TacticalBrackets.ScreenProjectionOverrideForTests = null;
                 }
+
+                // Wave CN: Unity Space Fire Control 1-click NEXT FOE hostile lock cycling
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""lock"": ""raider_a"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_a"", ""label"": ""Corsair A"", ""relation"": ""hostile"", ""x_km"": 10, ""y_km"": 0, ""z_km"": 0, ""locked"": true },
+                        { ""id"": ""raider_b"", ""label"": ""Corsair B"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                string cnLockCmd = null;
+                System.Action<string> cnHandler = c => cnLockCmd = c;
+                hud.Overlays.OnCommandRequested += cnHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceNextHostileForTests());
+                    Assert.AreEqual("+tac/lock raider_b", cnLockCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= cnHandler;
+                }
             }
             finally
             {

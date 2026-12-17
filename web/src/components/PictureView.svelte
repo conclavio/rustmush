@@ -96,6 +96,7 @@
   import { detachmentKeyPrefill } from "$lib/detachment";
   import { tacsimAudio } from "$lib/tacsim/audio";
   import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
+  import { evaluateGroundVisorRangefinder } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
 
   let {
@@ -268,6 +269,9 @@
   const viewKind = $derived(app.picture.kind);
   /** Active space camera mode (`holotank`, `space_cockpit`, or `docking`, `SF.18`). */
   const spaceMode = $derived(app.picture.spaceMode);
+  const visorRangefinder = $derived(
+    spaceMode === null ? evaluateGroundVisorRangefinder(frame) : null,
+  );
   const dockingHud = $derived(
     spaceMode === "docking"
       ? evaluateDockingTelemetry(liveDockingFeed ?? app.picture.spaceDockingData)
@@ -1674,6 +1678,17 @@
           </svg>
         </div>
       {/if}
+      {#if visorRangefinder}
+        <div
+          class="visor-rangefinder-bar"
+          data-tone={visorRangefinder.tone}
+          aria-label="gunner visor rangefinder"
+        >
+          <span class="visor-rf-wpn">{visorRangefinder.weaponLabel}</span>
+          <span class="visor-rf-sep" aria-hidden="true">·</span>
+          <span class="visor-rf-lock">{visorRangefinder.rangefinderLabel}</span>
+        </div>
+      {/if}
       {#if !drawnHere}
         <p class="muted waiting">
           {#if localFailed !== null}
@@ -1998,5 +2013,54 @@
     display: grid;
     place-items: center;
     margin: 0;
+  }
+
+  .visor-rangefinder-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 0.45rem;
+    transform: translateX(-50%);
+    pointer-events: none;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.16rem 0.55rem;
+    border-radius: 4px;
+    border: 1px solid rgba(94, 194, 255, 0.42);
+    background: rgba(6, 12, 22, 0.8);
+    color: #dbeafe;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .visor-rangefinder-bar[data-tone="ready"] {
+    border-color: rgba(52, 211, 153, 0.58);
+  }
+
+  .visor-rangefinder-bar[data-tone="ready"] .visor-rf-wpn {
+    color: #6ee7b7;
+  }
+
+  .visor-rangefinder-bar[data-tone="warn"] {
+    border-color: rgba(251, 191, 36, 0.62);
+  }
+
+  .visor-rangefinder-bar[data-tone="warn"] .visor-rf-wpn {
+    color: #fde68a;
+  }
+
+  .visor-rangefinder-bar[data-tone="danger"] {
+    border-color: rgba(248, 113, 113, 0.72);
+  }
+
+  .visor-rangefinder-bar[data-tone="danger"] .visor-rf-wpn {
+    color: #fca5a5;
+  }
+
+  .visor-rf-sep {
+    opacity: 0.45;
   }
 </style>

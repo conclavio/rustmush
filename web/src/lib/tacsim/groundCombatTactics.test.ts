@@ -18,6 +18,7 @@ import {
   evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
   evaluateGroundThrottleGauge,
+  evaluateGroundVisorRangefinder,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
@@ -1100,5 +1101,33 @@ describe("groundCombatTactics", () => {
     expect(evaluateGroundThrottleGauge(-10, 54, 20, false)).toEqual({ pct: 50, gear: "rev", label: "Reverse 50%" });
     expect(evaluateGroundThrottleGauge(0, 54, 20, false)).toEqual({ pct: 0, gear: "stop", label: "Stopped" });
     expect(evaluateGroundThrottleGauge(10, 54, 20, true)).toEqual({ pct: 0, gear: "immobile", label: "Immobile" });
+
+    // Wave CN: Web Gunner Visor laser rangefinder & weapon readiness bar
+    const cnRf = evaluateGroundVisorRangefinder(
+      makeFrame({
+        weapons_free: true,
+        lock_designator: "B1",
+        lock_range_m: 180,
+        weapons: [makeWeapon({ id: "cannon", ready: true, percent: 68 })],
+        contacts: [{ ...mkContact("B1", false, "hostile"), aspect: "rear", range_m: 180 }],
+      }),
+    );
+    expect(cnRf).toEqual({
+      tone: "ready",
+      weaponLabel: "Ready · cannon",
+      rangefinderLabel: "Lock B1 · 180m · Hit 68% · rear",
+    });
+    const cnHold = evaluateGroundVisorRangefinder(
+      makeFrame({
+        weapons_free: false,
+        lock_designator: null,
+        contacts: [mkContact("B1", false, "hostile"), mkContact("B2", false, "hostile")],
+      }),
+    );
+    expect(cnHold).toEqual({
+      tone: "warn",
+      weaponLabel: "Hold Fire",
+      rangefinderLabel: "No Lock · 2 Hostiles · Tab",
+    });
   });
 });

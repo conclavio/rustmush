@@ -1240,6 +1240,48 @@ namespace TacSim.Space
             command = BuildAttitudeSlewCommand(targetBearingDeg, targetPitchDeg);
             return true;
         }
+
+        public static string PickNextSpaceHostileId(
+            IReadOnlyList<OrbitalRadarBlip> blips,
+            string currentLockId,
+            int step = 1)
+        {
+            if (blips == null || blips.Count == 0) return string.Empty;
+            var hostiles = new List<OrbitalRadarBlip>(blips.Count);
+            var ships = new List<OrbitalRadarBlip>(blips.Count);
+            for (int i = 0; i < blips.Count; i++)
+            {
+                var b = blips[i];
+                if (b.IsRock || b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
+                ships.Add(b);
+                if (b.IsHostile) hostiles.Add(b);
+            }
+            var pool = hostiles.Count > 0 ? hostiles : ships;
+            if (pool.Count == 0) return string.Empty;
+            pool.Sort((a, b) =>
+            {
+                int cmp = a.RangeKm.CompareTo(b.RangeKm);
+                return cmp != 0 ? cmp : string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+            });
+            string cur = (currentLockId ?? string.Empty).Trim();
+            int curIdx = -1;
+            if (!string.IsNullOrEmpty(cur))
+            {
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    if (string.Equals(pool[i].Id, cur, StringComparison.OrdinalIgnoreCase))
+                    {
+                        curIdx = i;
+                        break;
+                    }
+                }
+            }
+            int dir = step < 0 ? -1 : 1;
+            int nextIdx = curIdx < 0
+                ? (dir < 0 ? pool.Count - 1 : 0)
+                : ((curIdx + dir) % pool.Count + pool.Count) % pool.Count;
+            return pool[nextIdx].Id ?? string.Empty;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo
