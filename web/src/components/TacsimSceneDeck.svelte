@@ -2607,7 +2607,9 @@
                     data-dry-dv={solNeedsDv && spaceBurnDry ? "true" : undefined}
                     title={solNeedsDv && spaceBurnDry
                       ? "Out of propellant (0 m/s dV)"
-                      : spaceFireSolution.actionCommand}
+                      : solCutIdle
+                        ? "Throttle already at 0%"
+                        : spaceFireSolution.actionCommand}
                     onclick={() => sendTacCmd(spaceFireSolution.actionCommand!)}
                     >{spaceFireSolution.actionLabel}</button
                   >
@@ -3459,9 +3461,27 @@
                 </div>
                 {#if recentSpaceCombatEvents.length > 0}
                   {#each recentSpaceCombatEvents as ev (ev.seq)}
-                    <span class="space-ev-pill" data-tone={ev.tone}
-                      ><strong>{ev.tag}</strong> {ev.summary}</span
-                    >
+                    {#if ev.targetId && /^[A-Za-z0-9._-]{1,48}$/.test(ev.targetId)}
+                      {@const evLocked =
+                        (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").toLowerCase() ===
+                        ev.targetId.toLowerCase()}
+                      <button
+                        type="button"
+                        class="space-ev-pill clickable"
+                        class:locked-ev={evLocked}
+                        aria-pressed={evLocked}
+                        data-tone={ev.tone}
+                        data-target-id={ev.targetId}
+                        title={`+tac/lock ${ev.targetId}`}
+                        aria-label={`Lock ${ev.targetId} from ${ev.tag} event`}
+                        onclick={() => sendTacCmd(`+tac/lock ${ev.targetId}`)}
+                        ><strong>{ev.tag}</strong> {ev.summary}</button
+                      >
+                    {:else}
+                      <span class="space-ev-pill" data-tone={ev.tone}
+                        ><strong>{ev.tag}</strong> {ev.summary}</span
+                      >
+                    {/if}
                   {/each}
                 {:else}
                   <span class="space-ev-pill" data-tone="info">No matching events</span>
@@ -5193,6 +5213,21 @@
     border: 1px solid #264260;
     background: #0a1726;
     color: #cde6fa;
+  }
+
+  .space-ev-pill.clickable {
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 120ms ease, background 120ms ease;
+  }
+
+  .space-ev-pill.clickable:hover {
+    background: #132944;
+    border-color: #60a5fa;
+  }
+
+  .space-ev-pill.clickable.locked-ev {
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.55);
   }
 
   .space-ev-pill[data-tone="fire"] {

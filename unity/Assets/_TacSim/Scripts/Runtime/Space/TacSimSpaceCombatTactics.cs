@@ -1197,6 +1197,8 @@ namespace TacSim.Space
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "EMCON COMBAT", Command = emconAdv.ActionCommand };
             if (solution.Valid && solution.NeedsOffenseSwitch)
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "LASER OFFENSE", Command = "+tac/pdc offense" };
+            if (solution.Valid && solution.Kind == "thermal_hold")
+                return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "CUT THRUST", Command = "+helm/thrust 0" };
             if (interceptAdv.Valid && interceptAdv.Kind == "overshoot" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
                 return new SpaceTacticalAdvisoryAction { Valid = true, ButtonLabel = "MATCH VEL", Command = interceptAdv.ActionCommand };
             if (interceptAdv.Valid && interceptAdv.Kind == "opening" && !string.IsNullOrEmpty(interceptAdv.ActionCommand))
