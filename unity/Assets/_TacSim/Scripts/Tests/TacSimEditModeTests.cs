@@ -28149,5 +28149,46 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveAU_SpaceHolotankRendersContactVelocityVectorsAndClearsOnReset()
+        {
+            var rootGo = new UnityEngine.GameObject("SpaceVelVectorTest");
+            try
+            {
+                var space = rootGo.AddComponent<TacSim.Space.SpaceFlightController>();
+                space.BuildSpaceStage(null);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.1, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider"", ""label"": ""Raider"", ""kind"": ""ship"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 25, ""y_km"": 5, ""z_km"": 0, ""vx_kms"": -0.2, ""vy_kms"": 0.05, ""vz_kms"": 0 },
+                        { ""id"": ""escort"", ""label"": ""Escort"", ""kind"": ""ship"", ""relation"": ""friendly"", ""x_km"": -15, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.1, ""vy_kms"": 0, ""vz_kms"": 0 }
+                    ]
+                }"));
+                Assert.AreEqual(1, space.ActiveContactVelocityVectorCount, "Only moving contact relative to observer should show a 3D velocity vector");
+
+                // When raider matches observer velocity, velocity vector disables cleanly
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.1, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider"", ""label"": ""Raider"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 5, ""z_km"": 0, ""vx_kms"": 0.1, ""vy_kms"": 0, ""vz_kms"": 0 }
+                    ]
+                }"));
+                Assert.AreEqual(0, space.ActiveContactVelocityVectorCount);
+
+                // ResetSessionState must also clear prograde vector and velocity lines
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""yaw_deg"": 90, ""pitch_deg"": 0, ""speed_mps"": 120, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0 }"));
+                Assert.IsTrue(space.HasProgradeVector);
+                space.ResetSessionState();
+                Assert.IsFalse(space.HasProgradeVector);
+                Assert.AreEqual(0, space.ActiveContactVelocityVectorCount);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

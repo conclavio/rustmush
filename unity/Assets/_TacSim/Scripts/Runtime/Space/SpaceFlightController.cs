@@ -248,7 +248,22 @@ namespace TacSim.Space
         public int LastDockingGreenGateCount { get; private set; }
         private readonly Dictionary<string, Transform> _namedOrbitalTargets = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TextMeshPro> _targetLabelTexts = new Dictionary<string, TextMeshPro>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, LineRenderer> _contactVelocityLines = new Dictionary<string, LineRenderer>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _contactStyleKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public int ActiveContactVelocityVectorCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var kv in _contactVelocityLines)
+                {
+                    if (kv.Value != null && kv.Value.enabled)
+                        count++;
+                }
+                return count;
+            }
+        }
         private readonly Dictionary<string, Transform> _liveTorpedoMarkers = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TextMeshPro> _torpedoLabelTexts = new Dictionary<string, TextMeshPro>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _knownRockIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -386,6 +401,7 @@ namespace TacSim.Space
             LastDockingGreenGateCount = 0;
             _namedOrbitalTargets.Clear();
             _targetLabelTexts.Clear();
+            _contactVelocityLines.Clear();
             _contactStyleKeys.Clear();
             _liveTorpedoMarkers.Clear();
             _torpedoLabelTexts.Clear();
@@ -1336,6 +1352,7 @@ namespace TacSim.Space
             }
             _namedOrbitalTargets.Clear();
             _targetLabelTexts.Clear();
+            _contactVelocityLines.Clear();
             _contactStyleKeys.Clear();
             _liveTorpedoMarkers.Clear();
             _torpedoLabelTexts.Clear();
@@ -1524,18 +1541,24 @@ namespace TacSim.Space
                               : (hostile ? new Color(1f, 0.42f, 0.36f)
                                 : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f)));
                     string displayLabel = derelict ? $"{id} — {name} [DERELICT]" : $"{id} — {name}";
-                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly);
                     double ndx = c.Double("x_km", 0.0) - obsXKm;
                     double ndy = c.Double("y_km", 0.0) - obsYKm;
                     double ndz = c.Double("z_km", 0.0) - obsZKm;
                     bool hasVel = c.ContainsKey("vx_kms") || c.ContainsKey("vy_kms") || c.ContainsKey("vz_kms") ||
                                   obsVxKms != 0.0 || obsVyKms != 0.0 || obsVzKms != 0.0;
+                    double dvxKms = c.Double("vx_kms", 0.0) - obsVxKms;
+                    double dvyKms = c.Double("vy_kms", 0.0) - obsVyKms;
+                    double dvzKms = c.Double("vz_kms", 0.0) - obsVzKms;
+                    Vector3? relVelUnityMps = hasVel
+                        ? new Vector3((float)(dvyKms * 1000.0), (float)(dvzKms * 1000.0), (float)(dvxKms * 1000.0))
+                        : (Vector3?)null;
+                    UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly, relVelUnityMps);
                     int closingMps = hasVel
                         ? TacSimSpaceCombatTactics.ComputeClosingSpeedMps(
                             ndx, ndy, ndz,
-                            c.Double("vx_kms", 0.0) - obsVxKms,
-                            c.Double("vy_kms", 0.0) - obsVyKms,
-                            c.Double("vz_kms", 0.0) - obsVzKms)
+                            dvxKms,
+                            dvyKms,
+                            dvzKms)
                         : 0;
                     bool ctLocked = c.Bool("locked", false);
                     _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps));
@@ -1617,6 +1640,7 @@ namespace TacSim.Space
                 }
                 _namedOrbitalTargets.Remove(key);
                 _targetLabelTexts.Remove(key);
+                _contactVelocityLines.Remove(key);
                 _contactStyleKeys.Remove(key);
             }
         }
@@ -1750,7 +1774,7 @@ namespace TacSim.Space
             _knownRockIds.Add(id);
         }
 
-        private void UpsertNavalContact(string id, string label, Vector3 pos, Quaternion rot, Color tagColor, bool isHostile, bool isFriendly)
+        private void UpsertNavalContact(string id, string label, Vector3 pos, Quaternion rot, Color tagColor, bool isHostile, bool isFriendly, Vector3? relVelUnityMps = null)
         {
             string factionKey = isHostile ? "ship_hostile" : (isFriendly ? "ship_friendly" : "ship_neutral");
             if (_namedOrbitalTargets.TryGetValue(id, out var existing) && existing != null &&
@@ -1763,12 +1787,14 @@ namespace TacSim.Space
                     existingTmp.text = MushProtocolLiteEscape(label);
                     existingTmp.color = tagColor;
                 }
+                UpdateContactVelocityVector(id, existing, pos, relVelUnityMps, tagColor, factionKey);
                 return;
             }
             if (existing != null)
             {
                 if (Application.isPlaying) Destroy(existing.gameObject);
                 else DestroyImmediate(existing.gameObject);
+                _contactVelocityLines.Remove(id);
             }
 
             var cRoot = new GameObject($"NavalContact_{id}");
@@ -1806,6 +1832,42 @@ namespace TacSim.Space
             _namedOrbitalTargets[id] = cRoot.transform;
             _targetLabelTexts[id] = tmp;
             _contactStyleKeys[id] = factionKey;
+            UpdateContactVelocityVector(id, cRoot.transform, pos, relVelUnityMps, tagColor, factionKey);
+        }
+
+        private void UpdateContactVelocityVector(string id, Transform contactRoot, Vector3 pos, Vector3? relVelUnityMps, Color tagColor, string factionKey)
+        {
+            if (contactRoot == null) return;
+            float speedMps = relVelUnityMps.HasValue ? relVelUnityMps.Value.magnitude : 0f;
+            if (speedMps <= 5f || float.IsNaN(speedMps) || float.IsInfinity(speedMps))
+            {
+                if (_contactVelocityLines.TryGetValue(id, out var existingLr) && existingLr != null)
+                    existingLr.enabled = false;
+                return;
+            }
+
+            if (!_contactVelocityLines.TryGetValue(id, out var lr) || lr == null)
+            {
+                var vecGo = new GameObject("VelocityVector");
+                vecGo.transform.SetParent(contactRoot, false);
+                lr = vecGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 2;
+                lr.startWidth = 0.65f;
+                lr.endWidth = 0.14f;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
+                    $"ContactVel_{factionKey}",
+                    new Color(tagColor.r, tagColor.g, tagColor.b, 0.85f));
+                _contactVelocityLines[id] = lr;
+            }
+
+            Vector3 dir = relVelUnityMps.Value / speedMps;
+            float leaderLen = Mathf.Clamp(12f + 10f * (float)Math.Log10(1.0 + speedMps / 15.0), 12f, 44f);
+            lr.SetPosition(0, pos);
+            lr.SetPosition(1, pos + dir * leaderLen);
+            lr.enabled = true;
         }
 
         private void UpsertLiveTorpedoMarker(string torpId, string label, Vector3 pos, Vector3 aimTargetPos)
