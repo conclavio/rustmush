@@ -10640,6 +10640,47 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const collarCta = collarHud.querySelector("button.oc-cta") as HTMLButtonElement;
     expect(collarCta.getAttribute("aria-pressed")).toBe("true");
     expect(collarCta.getAttribute("data-collar-state")).toBe("matched");
+
+    // Wave FR: Space torpedo salvo size buttons & Aim/Lead Nose buttons expose aria-pressed
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.spaceHolotankData = {
+      range_km: 100,
+      pdc_range_km: 15,
+      attitude_deg: 0,
+      pitch_deg: 0,
+      lock: "raider_fr",
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 },
+        { id: "raider_fr", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
+      ],
+    };
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      yaw_deg: 0,
+      pitch_deg: 0,
+      fire: {
+        lock_id: "raider_fr",
+        lock: { id: "raider_fr", label: "Corsair", range_m: 20000, facet: "bow" },
+        mounts: [
+          { id: "tube_1", family: "torpedo", rounds: 4, state: "ready" },
+          { id: "rail_1", family: "railgun", rounds: 6, state: "ready", flight_ms: 8000 },
+        ],
+      },
+    });
+    await tick();
+    const x1Btn = screen.getByRole("button", { name: "x1" }) as HTMLButtonElement;
+    const x2Btn = screen.getByRole("button", { name: "x2" }) as HTMLButtonElement;
+    expect(x1Btn.getAttribute("aria-pressed")).toBe("true");
+    expect(x2Btn.getAttribute("aria-pressed")).toBe("false");
+    await fireEvent.click(x2Btn);
+    await tick();
+    expect(x2Btn.getAttribute("aria-pressed")).toBe("true");
+    expect(x1Btn.getAttribute("aria-pressed")).toBe("false");
+    const aimNoseBtn = screen.getByRole("button", { name: /^Aim Nose/i }) as HTMLButtonElement;
+    const leadNoseBtn = screen.getByLabelText("slew nose to ballistic lead solution") as HTMLButtonElement;
+    expect(aimNoseBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(leadNoseBtn.getAttribute("aria-pressed")).toBe("false");
     deck.unmount();
   });
 

@@ -773,7 +773,7 @@
       if (marker?.kind === "spot") {
         return { text: part, cmd: `DRIVE ${marker.glyph}`, kind: "spot" };
       }
-      if (marker && marker.kind !== "you" && marker.kind !== "campaign") {
+      if (marker && marker.kind !== "you" && marker.kind !== "campaign" && marker.kind !== "wreck") {
         return { text: part, cmd: `LOCK ${marker.designator}`, kind: "contact" };
       }
       return { text: part, cmd: null, kind: "plain" };
@@ -799,6 +799,7 @@
 
   /** Clicking a contact marker on the arena window locks that contact. */
   function onMapClick(ev: MouseEvent): void {
+    if (frame?.wreck) return;
     const w = win;
     const c = canvas;
     const px = cellPx;
@@ -813,7 +814,13 @@
     let bestDistSq = maxDist * maxDist;
     for (const marker of w.markers) {
       // Doc 32 cut CF.4 (Q-CF-50): click-to-lock is the field layer's alone.
-      if (marker.kind === "you" || marker.kind === "spot" || marker.kind === "campaign") continue;
+      if (
+        marker.kind === "you" ||
+        marker.kind === "spot" ||
+        marker.kind === "campaign" ||
+        marker.kind === "wreck"
+      )
+        continue;
       const cx = marker.x * px + px / 2;
       const cy = (w.h - 1 - marker.y) * px + px / 2;
       const d2 = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
@@ -829,6 +836,7 @@
 
   /** Double-clicking a cell on the arena window drives to that arena coordinate. */
   function onMapDblClick(ev: MouseEvent): void {
+    if (frame?.wreck || frame?.immobile) return;
     const w = win;
     const c = canvas;
     const px = cellPx;
@@ -1242,6 +1250,7 @@
                       type="button"
                       class="legend-btn"
                       data-kind={item.kind}
+                      disabled={frame.wreck || (frame.immobile && item.cmd.toUpperCase().startsWith("DRIVE"))}
                       title={item.cmd}
                       onclick={() => app.helm(item.cmd!)}>{item.text}</button>{:else}<span>{item.text}</span>{/if}{/each}</p>
             {/if}

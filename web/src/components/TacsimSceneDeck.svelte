@@ -2633,6 +2633,7 @@
                       type="button"
                       class="qbtn salvo-btn"
                       class:active={torpedoSalvoCount === cnt}
+                      aria-pressed={torpedoSalvoCount === cnt}
                       disabled={salvoUnavailable}
                       title={spaceTorpedoInventory.isDry
                         ? "Torpedo magazines are dry"
@@ -2715,6 +2716,7 @@
                     type="button"
                     class="qbtn"
                     class:active={isSpaceAimBoreAligned}
+                    aria-pressed={isSpaceAimBoreAligned}
                     data-aligned={isSpaceAimBoreAligned ? "true" : "false"}
                     title={buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)}
                     onclick={() =>
@@ -2727,6 +2729,7 @@
                     type="button"
                     class="qbtn"
                     class:active={isSpaceLeadBoreAligned}
+                    aria-pressed={isSpaceLeadBoreAligned}
                     data-aligned={isSpaceLeadBoreAligned ? "true" : "false"}
                     aria-label="slew nose to ballistic lead solution"
                     title={`Ballistic lead (${orbitalLeadPip.flightSec}s): ${orbitalLeadPip.command}`}
