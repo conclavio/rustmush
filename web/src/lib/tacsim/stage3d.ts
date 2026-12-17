@@ -1569,6 +1569,7 @@ export class TacsimStage3D {
     questShipCompartment?: string | null;
     stowageCargoKg: number;
     holotankData: unknown;
+    holotankLockSolution?: string | null;
     voyageTransit?: {
       origin: string | null;
       destination: string;
@@ -1602,6 +1603,7 @@ export class TacsimStage3D {
       questShipCompartment,
       stowageCargoKg,
       holotankData,
+      holotankLockSolution,
       voyageTransit,
       orbitalMode,
     } = params;
@@ -1763,7 +1765,7 @@ export class TacsimStage3D {
           : "Outer Airlock Sealed (Under Way)";
       }
       this.updateCargoFill(Math.round(stowageCargoKg / 1000));
-      this.updateHolotank(holotankData, voyageTransit ?? null);
+      this.updateHolotank(holotankData, voyageTransit ?? null, holotankLockSolution ?? null);
     } else if (!isAboardShip && serverStationRoomEntry) {
       this.bridgeHoloZoomLevel = 0;
       const serverRoomChanged = serverStationRoomEntry !== prevServerRoom;
@@ -3508,14 +3510,13 @@ export class TacsimStage3D {
   private updateHolotank(
     holoFeed: unknown,
     voyageTransit: { origin: string | null; destination: string; progress01: number } | null = null,
+    lockSolutionKind: string | null = null,
   ): void {
     if (!this.holotankContactsGroup) return;
     const clampedProg = voyageTransit
       ? Math.max(0, Math.min(1, Number.isFinite(voyageTransit.progress01) ? voyageTransit.progress01 : 0))
       : 0;
-    const transitKey = voyageTransit
-      ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}`
-      : "";
+    const transitKey = `${voyageTransit ? `${voyageTransit.origin ?? ""}|${voyageTransit.destination}|${Math.round(clampedProg * 100)}` : ""}|${lockSolutionKind ?? ""}`;
     if (holoFeed === this.lastHolotankFeed && transitKey === this.lastHolotankTransitKey) {
       return;
     }
@@ -3753,7 +3754,27 @@ export class TacsimStage3D {
         if (isLocked) {
           const dist = Math.hypot(x, y, z);
           if (dist > 0.01) {
-            const tether = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0xff4455));
+            let tetherHex = 0xff4455;
+            let tetherState = "locked";
+            if (kind === "derelict") {
+              tetherHex = 0x34d399;
+              tetherState = "derelict";
+            } else if (kind === "asteroid" || kind === "rock") {
+              tetherHex = 0xffc844;
+              tetherState = "rock";
+            } else if (lockSolutionKind === "weapons_hot") {
+              tetherHex = 0x4ade80;
+              tetherState = "weapons_hot";
+            } else if (
+              lockSolutionKind === "cycling" ||
+              lockSolutionKind === "past_reach" ||
+              lockSolutionKind === "thermal_hold" ||
+              lockSolutionKind === "defense_only"
+            ) {
+              tetherHex = 0xfbbf24;
+              tetherState = "caution";
+            }
+            const tether = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(tetherHex));
             tether.scale.set(1, dist, 1);
             tether.position.set(x * 0.5, y * 0.5, z * 0.5);
             tether.quaternion.setFromUnitVectors(
@@ -3761,6 +3782,7 @@ export class TacsimStage3D {
               new THREE.Vector3(x / dist, y / dist, z / dist),
             );
             tether.userData["holoKind"] = "lock_tether";
+            tether.userData["tetherState"] = tetherState;
             this.holotankContactsGroup!.add(tether);
           }
         }

@@ -1849,3 +1849,20 @@ export function evaluateGroundMotorStatus(
     postureLabel,
   };
 }
+
+/**
+ * Builds the 2-step ground combat Evade Break macro: turn 180° opposite the locked
+ * target bearing AND kick throttle to max forward speed so a stopped or slow hull
+ * actually breaks contact instead of turning in place.
+ */
+export function buildGroundEvadeBreakCommands(
+  targetBearingDeg: number,
+  maxSpeedKph: number | null | undefined,
+): [string, string] {
+  const opp = (((Math.round(targetBearingDeg) + 180) % 360) + 360) % 360;
+  const spd =
+    typeof maxSpeedKph === "number" && Number.isFinite(maxSpeedKph) && maxSpeedKph > 0
+      ? Math.round(maxSpeedKph)
+      : 60;
+  return [`HEADING ${opp} QUIET`, `SPEED ${spd} QUIET`];
+}

@@ -770,6 +770,17 @@ namespace TacSim.Arena
             return SteerRelativeToLockedTarget(deltaDeg);
         }
 
+        public bool EvadeBreakLockedTarget()
+        {
+            if (State == null || State.IsWreck || State.Immobile || !TryGetLockedContactBearingDeg(out float bearingDeg))
+                return false;
+            TacSimGroundCombatTactics.BuildGroundEvadeBreakCommands(bearingDeg, State.MaxSpeedKph, out _, out _);
+            bool turned = SteerRelativeToLockedTarget(180);
+            int maxKph = State.MaxSpeedKph > 0.5f ? Mathf.RoundToInt(State.MaxSpeedKph) : 60;
+            SetPresetSpeedKph(maxKph);
+            return turned;
+        }
+
         private bool SteerRelativeToLockedTarget(int deltaDeg)
         {
             if (State == null || State.IsWreck || !TryGetLockedContactBearingDeg(out float bearingDeg))

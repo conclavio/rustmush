@@ -1104,5 +1104,17 @@ namespace TacSim.Arena
 
             return parts.Count > 0 ? string.Join("  ·  ", parts) : string.Empty;
         }
+
+        public static void BuildGroundEvadeBreakCommands(
+            float targetBearingDeg,
+            float maxSpeedKph,
+            out string headingCmd,
+            out string speedCmd)
+        {
+            int opp = ((((int)Math.Round(targetBearingDeg) + 180) % 360) + 360) % 360;
+            int spd = maxSpeedKph > 0.5f ? (int)Math.Round(maxSpeedKph) : 60;
+            headingCmd = $"HEADING {opp} QUIET";
+            speedCmd = $"SPEED {spd} QUIET";
+        }
     }
 }

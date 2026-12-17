@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildGroundEvadeBreakCommands,
   buildGroundStancePresetCommands,
   buildSimAiClassCommand,
   buildSimMindProfileCommand,
@@ -884,5 +885,9 @@ describe("groundCombatTactics", () => {
       actionLabel: "Set Weapons Free",
       actionCommands: ["FIRE FREE"],
     });
+
+    // Wave BX: Evade Break escape macro turns opposite bearing + kicks full forward throttle
+    expect(buildGroundEvadeBreakCommands(45, 72)).toEqual(["HEADING 225 QUIET", "SPEED 72 QUIET"]);
+    expect(buildGroundEvadeBreakCommands(200, null)).toEqual(["HEADING 20 QUIET", "SPEED 60 QUIET"]);
   });
 });

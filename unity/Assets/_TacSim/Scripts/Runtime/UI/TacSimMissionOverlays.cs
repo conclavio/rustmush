@@ -4345,6 +4345,7 @@ namespace TacSim.UI
             AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
             AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
             AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
+            AddMobBtn("EVADE", new Color(0.50f, 0.26f, 0.16f), () => _arena?.EvadeBreakLockedTarget());
             AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests());
             AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush"));
             AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault"));

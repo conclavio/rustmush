@@ -150,6 +150,7 @@ namespace TacSim.Space
         public IReadOnlyList<SpaceCanopyBodyInfo> CanopyBodies => _canopyBodies;
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
+        public string LockTetherState { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
         public SpaceLockTelemetry ActiveLock { get; private set; }
         public IReadOnlyList<OrbitalRadarBlip> RadarBlips => _radarBlips;
@@ -569,6 +570,7 @@ namespace TacSim.Space
             ActiveLock = null;
             SelectedRockId = string.Empty;
             LockedContactId = string.Empty;
+            LockTetherState = string.Empty;
             OwnShipHolotankId = string.Empty;
             _radarBlips.Clear();
             RadarRangeKm = 1000.0;
@@ -1419,7 +1421,50 @@ namespace TacSim.Space
                 if (!string.IsNullOrEmpty(targetKey) && TryGetTargetPosition(targetKey, out Vector3 tPos))
                 {
                     bool isRock = _knownRockIds.Contains(targetKey);
-                    Color col = isRock ? new Color(0.95f, 0.78f, 0.25f, 0.72f) : new Color(1.0f, 0.36f, 0.22f, 0.80f);
+                    bool isDerelict = false;
+                    if (!isRock)
+                    {
+                        for (int bi = 0; bi < _radarBlips.Count; bi++)
+                        {
+                            if (!_radarBlips[bi].IsRock && !_radarBlips[bi].IsTorpedo &&
+                                string.Equals(_radarBlips[bi].Id, targetKey, StringComparison.OrdinalIgnoreCase))
+                            {
+                                isDerelict = _radarBlips[bi].IsDerelict;
+                                break;
+                            }
+                        }
+                    }
+
+                    Color col;
+                    if (isRock)
+                    {
+                        col = new Color(0.95f, 0.78f, 0.25f, 0.72f);
+                        LockTetherState = "rock";
+                    }
+                    else if (isDerelict)
+                    {
+                        col = new Color(0.22f, 0.90f, 0.72f, 0.80f);
+                        LockTetherState = "derelict";
+                    }
+                    else
+                    {
+                        var sol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_fireMounts, hasLock: true, lockId: targetKey);
+                        if (sol.Valid && sol.Kind == "weapons_hot")
+                        {
+                            col = new Color(0.28f, 0.96f, 0.56f, 0.85f);
+                            LockTetherState = "weapons_hot";
+                        }
+                        else if (sol.Valid && (sol.Kind == "cycling" || sol.Kind == "past_reach" || sol.Kind == "thermal_hold" || sol.Kind == "defense_only"))
+                        {
+                            col = new Color(1.0f, 0.76f, 0.22f, 0.82f);
+                            LockTetherState = "caution";
+                        }
+                        else
+                        {
+                            col = new Color(1.0f, 0.36f, 0.22f, 0.80f);
+                            LockTetherState = "locked";
+                        }
+                    }
                     _lockTetherLine.startColor = col;
                     _lockTetherLine.endColor = col;
                     _lockTetherLine.SetPosition(0, PlayerShipTransform.position);
@@ -1429,6 +1474,7 @@ namespace TacSim.Space
                 else
                 {
                     _lockTetherLine.enabled = false;
+                    LockTetherState = string.Empty;
                 }
             }
 
@@ -1506,6 +1552,7 @@ namespace TacSim.Space
             _canopyBodies.Clear();
             SelectedRockId = string.Empty;
             LockedContactId = string.Empty;
+            LockTetherState = string.Empty;
             OwnShipHolotankId = string.Empty;
             _radarBlips.Clear();
             RadarRangeKm = 1000.0;

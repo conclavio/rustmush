@@ -1292,6 +1292,16 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("critical cockpit alerts").textContent).toContain("Hold Fire Active");
     await fireEvent.click(screen.getByRole("button", { name: "Set Weapons Free" }));
     expect(app.helm).toHaveBeenLastCalledWith("FIRE FREE");
+
+    // Wave BX: 1-click Evade Break macro turns 180° opposite locked target and sets max speed
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      max_speed_kph: 72,
+      lock_designator: "BA",
+    });
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Evade Break" }));
+    expect(app.helm).toHaveBeenLastCalledWith("SPEED 72 QUIET");
   });
 });
 
