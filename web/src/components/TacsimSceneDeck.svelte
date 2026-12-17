@@ -34,8 +34,11 @@
     type QuickActionQuestContext,
   } from "$lib/tacsim/spatial";
   import {
+    buildCombatBurnCommand,
     buildLaserModeToggleCommand,
     buildMountPrimaryCommand,
+    buildRollManeuverCommand,
+    buildSalvageTowCommand,
     buildTorpedoSalvoCommand,
     computeOrbitalMiningCollarState,
     evaluateSpaceBandDiagram,
@@ -1859,6 +1862,44 @@
                   <button type="button" class="qbtn" onclick={submitSpaceHail}>Hail</button>
                 </div>
               {/if}
+            </div>
+
+            <div class="visor-bridge-row" aria-label="naval armor roll, combat burn, and salvage tow controls">
+              <div class="bridge-group">
+                <span class="bridge-lbl">Armor Roll</span>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(-90))}>Roll -90°</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(0))}>Level 0°</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(90))}>Roll +90°</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildRollManeuverCommand(180))}>Invert 180°</button>
+              </div>
+              <div class="bridge-group">
+                <span class="bridge-lbl">Combat Burn</span>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(5, 0, 0, 10))}>Sprint +5</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(-5, 0, 0, 10))}>Brake -5</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Port</button>
+                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, -5, 0, 10))}>Evade Stbd</button>
+              </div>
+              <div class="bridge-group">
+                <span class="bridge-lbl">Salvage</span>
+                {#if app.tacsim.spaceFire.lock || app.tacsim.spaceFire.lockId}
+                  {@const lockTarget = app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => onCmd(`+helm/approach ${lockTarget}`)}>Approach Lock</button
+                  >
+                  <button
+                    type="button"
+                    class="qbtn"
+                    onclick={() => onCmd(buildSalvageTowCommand(lockTarget))}>Attach Tow</button
+                  >
+                {/if}
+                <button
+                  type="button"
+                  class="qbtn"
+                  onclick={() => onCmd(buildSalvageTowCommand(null, true))}>Release Tow</button
+                >
+              </div>
             </div>
 
             {#if orbitalHolotankSummary.contacts.length > 0}

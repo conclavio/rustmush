@@ -737,6 +737,33 @@ export function buildLaserModeToggleCommand(mount: SpaceMountRow): string | null
   return `+tac/pdc ${mount.id.trim()}=${nextMode}`;
 }
 
+/** Builds a `+helm/roll <deg>` armor-band rotation command clamped to `-180..=180`. */
+export function buildRollManeuverCommand(rollDeg: number): string {
+  const clamped = Math.max(-180, Math.min(180, Math.round(rollDeg)));
+  return `+helm/roll ${clamped}`;
+}
+
+/** Builds a timed combat reaction-mass burn command (`+helm/burn <ax>,<ay>,<az> <dur_s>`). */
+export function buildCombatBurnCommand(
+  axMps2: number,
+  ayMps2: number,
+  azMps2: number,
+  durationIcSec = 10,
+): string {
+  const ax = Math.max(-100, Math.min(100, Math.round(axMps2)));
+  const ay = Math.max(-100, Math.min(100, Math.round(ayMps2)));
+  const az = Math.max(-100, Math.min(100, Math.round(azMps2)));
+  const dur = Math.max(1, Math.min(86_400, Math.round(durationIcSec)));
+  return `+helm/burn ${ax},${ay},${az} ${dur}`;
+}
+
+/** Builds a salvage tow attach or release command (`+helm/tow [<id>|release]`). */
+export function buildSalvageTowCommand(targetId: string | null, release = false): string {
+  if (release) return "+helm/tow release";
+  const clean = targetId?.trim() ?? "";
+  return clean.length > 0 ? `+helm/tow ${clean}` : "+helm/tow";
+}
+
 /** Builds the 5-band ship hull aspect strike diagram descriptor for a held lock facet. */
 export function evaluateSpaceBandDiagram(activeFacet: string | null): SpaceBandDiagramItem[] {
   const norm = (activeFacet ?? "front").trim().toLowerCase();

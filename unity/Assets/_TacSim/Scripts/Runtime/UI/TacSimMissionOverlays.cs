@@ -1540,7 +1540,7 @@ namespace TacSim.UI
 
         private void BuildSpaceFireControlCard(Transform parent)
         {
-            _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -456f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.92f));
+            _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -488f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.92f));
 
             var hdr = CreateTxt(_spaceFireCard.transform, "FIRE CONTROL — MOUNTS, SALVO & 5-BAND LOCK", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.58f, 0.90f, 1.0f));
             SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-10f, -4f));
@@ -1590,7 +1590,32 @@ namespace TacSim.UI
             var clrLbl = _spaceClearLockBtn.GetComponentInChildren<Text>();
             if (clrLbl != null) clrLbl.fontSize = 9;
 
-            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -108f), Color.clear);
+            // Wave AC: 5-Band Armor Roll, Tactical Combat Micro-Burns & Post-Combat Salvage Tow Strip
+            var maneuverRow = CreatePanel(_spaceFireCard.transform, "SpaceManeuverAndSalvageRow", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -134f), new Vector2(-8f, -108f), Color.clear);
+            var mvHlg = maneuverRow.AddComponent<HorizontalLayoutGroup>();
+            mvHlg.spacing = 3f; mvHlg.childControlWidth = true; mvHlg.childControlHeight = true; mvHlg.childForceExpandWidth = true;
+
+            void AddSpaceManeuverBtn(string label, Color col, Action onClick)
+            {
+                var b = CreateBtn(maneuverRow.transform, label, col, onClick);
+                var lbl = b.GetComponentInChildren<Text>();
+                if (lbl != null) lbl.fontSize = 8;
+            }
+
+            AddSpaceManeuverBtn("ROLL -90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90)));
+            AddSpaceManeuverBtn("LVL 0", new Color(0.16f, 0.26f, 0.36f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(0)));
+            AddSpaceManeuverBtn("ROLL +90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(90)));
+            AddSpaceManeuverBtn("INV 180", new Color(0.22f, 0.26f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(180)));
+            AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
+            AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
+            {
+                string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
+                OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(lockId, false));
+            });
+            AddSpaceManeuverBtn("REL TOW", new Color(0.32f, 0.22f, 0.22f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildSalvageTowCommand(null, true)));
+
+            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -138f), Color.clear);
             var vlg = mountsArea.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.childControlWidth = true;
