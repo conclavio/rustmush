@@ -28308,6 +28308,21 @@ namespace TacSim.Tests
                 StringAssert.Contains("CLOSE 130m", TacSim.Arena.TacSimGroundCombatTactics.FormatRangeAdviceRich(arena.State.Weapons, 480f));
                 Assert.IsTrue(arena.FlankLockedTarget(180));
 
+                // Wave BC: Space & Ground tactical doctrine presets
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.TriggerSpaceDoctrinePreset("combat_ready"));
+                CollectionAssert.AreEqual(new[] { "+helm/emcon combat", "+tac/pdc auto", "+tac/scan" }, emittedSpaceCmds);
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.TriggerSpaceDoctrinePreset("silent_running"));
+                CollectionAssert.AreEqual(new[] { "+helm/emcon ghost", "+helm/thrust 0" }, emittedSpaceCmds);
+
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.TriggerGroundStancePreset("ambush"));
+                CollectionAssert.AreEqual(new[] { "emcon off", "fire hold", "speed 0" }, emittedArenaVerbs);
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.TriggerGroundStancePreset("assault"));
+                CollectionAssert.AreEqual(new[] { "emcon on", "fire free" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

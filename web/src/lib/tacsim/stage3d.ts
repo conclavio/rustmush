@@ -3607,6 +3607,22 @@ export class TacsimStage3D {
     }
 
     addBlip(0, 0, 0, 0.06, 0x44ffaa, "self");
+    const obsSpeedKms = Math.hypot(obsVx, obsVz, obsVy);
+    if (obsSpeedKms > 0.005) {
+      const ownLen = Math.min(0.28, Math.max(0.08, Math.log10(1 + obsSpeedKms * 20) * 0.16));
+      const ux = obsVx / obsSpeedKms;
+      const uy = obsVz / obsSpeedKms;
+      const uz = obsVy / obsSpeedKms;
+      const ownVelMesh = new THREE.Mesh(this.holoTetherGeo, this.getOrCreateHoloMat(0x44ffaa));
+      ownVelMesh.scale.set(0.75, ownLen, 0.75);
+      ownVelMesh.position.set(ux * ownLen * 0.5, uy * ownLen * 0.5, uz * ownLen * 0.5);
+      ownVelMesh.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(ux, uy, uz),
+      );
+      ownVelMesh.userData["holoKind"] = "self_velocity_vector";
+      this.holotankContactsGroup.add(ownVelMesh);
+    }
 
     const rawRange = typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"]) ? obj["range_km"] : 1000;
     const rangeKm = Math.max(1, rawRange);

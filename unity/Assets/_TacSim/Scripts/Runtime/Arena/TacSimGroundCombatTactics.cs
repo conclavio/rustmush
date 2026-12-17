@@ -591,5 +591,15 @@ namespace TacSim.Arena
             string col = adv.Optimal ? "#77EEAA" : "#FFCC55";
             return $"<color={col}>[{adv.Label}]</color>";
         }
+
+        public static string[] BuildGroundStancePresetCommands(string preset)
+        {
+            string norm = (preset ?? string.Empty).Trim().ToLowerInvariant();
+            if (norm == "ambush" || norm == "silent")
+            {
+                return new[] { "emcon off", "fire hold", "speed 0" };
+            }
+            return new[] { "emcon on", "fire free" };
+        }
     }
 }

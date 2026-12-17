@@ -195,6 +195,22 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
             return true;
         }
+        public bool TriggerSpaceDoctrinePreset(string preset)
+        {
+            var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
+            if (cmds == null || cmds.Length == 0) return false;
+            for (int i = 0; i < cmds.Length; i++)
+                OnCommandRequested?.Invoke(cmds[i]);
+            return true;
+        }
+        public bool TriggerGroundStancePreset(string preset)
+        {
+            var cmds = TacSimGroundCombatTactics.BuildGroundStancePresetCommands(preset);
+            if (cmds == null || cmds.Length == 0) return false;
+            for (int i = 0; i < cmds.Length; i++)
+                OnArenaCockpitVerbRequested?.Invoke(cmds[i]);
+            return true;
+        }
         public bool IsSpaceVitalsVisible => _spaceVitalsBar != null && _spaceVitalsBar.activeSelf;
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
@@ -4088,6 +4104,8 @@ namespace TacSim.UI
             AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
             AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
             AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
+            AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush"));
+            AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault"));
             AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;

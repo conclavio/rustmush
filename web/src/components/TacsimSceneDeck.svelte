@@ -42,6 +42,7 @@
     buildMountPrimaryCommand,
     buildRollManeuverCommand,
     buildSalvageTowCommand,
+    buildSpaceDoctrinePresetCommands,
     buildTorpedoSalvoCommand,
     classifyProgradeAlignment,
     classifySpinalAlignment,
@@ -2089,6 +2090,29 @@
                   >
                 {/each}
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/decouple")}>Decouple</button>
+              </div>
+              <div class="bridge-group" aria-label="space doctrine presets">
+                <span class="bridge-lbl">Doctrine</span>
+                <button
+                  type="button"
+                  class="qbtn danger"
+                  title="Combat Emcon + Auto PDC + Active Scan"
+                  onclick={() => {
+                    for (const cmd of buildSpaceDoctrinePresetCommands("combat_ready")) {
+                      onCmd(cmd);
+                    }
+                  }}>Battle Stations</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  title="Ghost Emcon + Cut Thrust (0%)"
+                  onclick={() => {
+                    for (const cmd of buildSpaceDoctrinePresetCommands("silent_running")) {
+                      onCmd(cmd);
+                    }
+                  }}>Silent Running</button
+                >
               </div>
               <div class="bridge-group">
                 <select
