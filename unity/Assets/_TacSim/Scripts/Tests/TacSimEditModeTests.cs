@@ -30280,6 +30280,42 @@ namespace TacSim.Tests
                 }"));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual("SALVO x2 (DRY)", hud.Overlays.SpaceSalvoToggleLabelSnapshot);
+
+                // Wave EF: Unity 6-DOF Docking Reticle Touchdown ETA + 1-click Dampeners/Assist quick toggles & Dual-Mode Laser Split counts
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ef"",
+                        ""lock"": { ""id"": ""raider_ef"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" },
+                            { ""id"": ""laser_s"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""offense"" },
+                            { ""id"": ""laser_d"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("[6] LASER OFF (2)", hud.Overlays.SpaceLaserOffenseSlotLabelSnapshot);
+                Assert.AreEqual("[7] LASER DEF (1)", hud.Overlays.SpaceLaserDefenseSlotLabelSnapshot);
+                Assert.AreEqual("[8] PDC AUTO [ON]", hud.Overlays.SpacePdcAutoSlotLabelSnapshot);
+                var efLasers = TacSim.Space.TacSimSpaceCombatTactics.SummarizeLaserPosture(space.FireMounts);
+                Assert.AreEqual("2 OFF / 1 DEF", efLasers.BadgeLabel);
+
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock_ef"", ""port_id"": ""ceres"", ""berth"": ""B-1"",
+                    ""start_pose"": { ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 2400, ""vx_mmps"": 0, ""vy_mmps"": 0, ""vz_mmps"": 400, ""pitch_mdeg"": 0, ""yaw_mdeg"": 0, ""roll_mdeg"": 0 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("ETA 6.0s", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+                Assert.AreEqual("DAMP: COUPLED [X]", hud.TacticalBrackets.DockDampenersButtonLabelSnapshot);
+                Assert.AreEqual("ASSIST: OFF [G]", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
+                Assert.IsTrue(hud.TacticalBrackets.ClickDockAssistForTests());
+                Assert.IsTrue(space.GuidanceAssistEnabled);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                Assert.AreEqual("ASSIST: ON [G]", hud.TacticalBrackets.DockAssistButtonLabelSnapshot);
+                Assert.IsTrue(hud.TacticalBrackets.ClickDockDampenersForTests());
+                Assert.IsTrue(space.HasPendingDampenerToggle);
+                space.StopDockingSession();
             }
             finally
             {

@@ -1456,6 +1456,45 @@ namespace TacSim.Space
                     : $"SALVO x{cnt} ({inv.TotalRounds})";
             return $"SALVO x{cnt}";
         }
+
+        public struct SpaceLaserPostureSummary
+        {
+            public int TotalLasers;
+            public int OffenseCount;
+            public int DefenseCount;
+            public bool AllOffense;
+            public bool AllDefense;
+            public string BadgeLabel;
+        }
+
+        public static SpaceLaserPostureSummary SummarizeLaserPosture(IReadOnlyList<SpaceMountTelemetry> mounts)
+        {
+            var res = new SpaceLaserPostureSummary { BadgeLabel = string.Empty };
+            if (mounts == null || mounts.Count == 0)
+                return res;
+
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null || !string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                res.TotalLasers++;
+                if (string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase))
+                    res.DefenseCount++;
+                else
+                    res.OffenseCount++;
+            }
+
+            if (res.TotalLasers <= 0)
+                return res;
+
+            res.AllOffense = res.OffenseCount == res.TotalLasers;
+            res.AllDefense = res.DefenseCount == res.TotalLasers;
+            res.BadgeLabel = res.OffenseCount > 0 && res.DefenseCount > 0
+                ? $"{res.OffenseCount} OFF / {res.DefenseCount} DEF"
+                : (res.AllDefense ? $"{res.DefenseCount} DEF" : $"{res.OffenseCount} OFF");
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

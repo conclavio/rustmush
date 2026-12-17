@@ -85,6 +85,7 @@
     sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatEvents,
+    summarizeLaserPosture,
     summarizeSpaceCombatReadiness,
     summarizeSpaceForces,
     summarizeTorpedoInventory,
@@ -1326,6 +1327,9 @@
   const spaceTorpedoInventory = $derived(
     summarizeTorpedoInventory(app.tacsim.spaceFire.mounts),
   );
+  const spaceLaserPosture = $derived(
+    summarizeLaserPosture(app.tacsim.spaceFire.mounts),
+  );
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2417,9 +2421,29 @@
                     >
                   {/if}
                 </div>
-                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button>
-                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button>
-                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={spaceLaserPosture.allOffense}
+                  onclick={() => sendTacCmd("+tac/pdc offense")}>Laser Offense</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={spaceLaserPosture.allDefense}
+                  onclick={() => sendTacCmd("+tac/pdc point")}>Laser Defense</button
+                >
+                {#if spaceLaserPosture.badgeLabel}
+                  <span class="laser-split-badge" aria-label="dual-mode laser allocation"
+                    >{spaceLaserPosture.badgeLabel}</span
+                  >
+                {/if}
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={app.tacsim.spaceFire.pdcMode === "AUTO"}
+                  onclick={() => sendTacCmd("+tac/pdc auto")}>Auto Point Defense</button
+                >
                 {#if lockedOrbitalAim}
                   <button
                     type="button"
@@ -4128,6 +4152,17 @@
     background: rgba(127, 29, 29, 0.45);
     border-color: rgba(248, 113, 113, 0.65);
     color: #fecaca;
+  }
+
+  .laser-split-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.1rem 0.34rem;
+    border-radius: 4px;
+    background: rgba(30, 58, 138, 0.32);
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    color: #bfdbfe;
   }
 
   .qbtn.active {
