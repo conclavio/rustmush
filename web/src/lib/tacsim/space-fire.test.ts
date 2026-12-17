@@ -1639,4 +1639,61 @@ describe("space-fire combat tactics", () => {
     expect(torpReticle?.tone).toBe("danger");
     expect(torpReticle?.label).toContain("2 In T-14s");
   });
+
+  it("Wave FY: resolveSpaceBridgeHotkey guards Space/T/F/H/Y when beams blocked, ordnance dry, or dV exhausted", () => {
+    const blockedDrySnap = decodeSpaceFireFeed({
+      seated: true,
+      delta_v_mps: 0,
+      fire: {
+        lock_id: "raider_fy",
+        mounts: [
+          { id: "laser_p", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 },
+          { id: "tube_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
+          { id: "rail_1", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
+        ],
+      },
+    });
+    expect(resolveSpaceBridgeHotkey(" ", blockedDrySnap, 2)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("t", blockedDrySnap, 2)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("f", blockedDrySnap, 2)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("h", blockedDrySnap, 2)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("y", blockedDrySnap, 2)).toBeNull();
+    expect(resolveSpaceBridgeHotkey("r", blockedDrySnap, 2)).toEqual({
+      commands: ["+tac/scan"],
+      isTactical: true,
+    });
+
+    const readySnap = decodeSpaceFireFeed({
+      seated: true,
+      delta_v_mps: 120,
+      fire: {
+        lock_id: "raider_fy",
+        mounts: [
+          { id: "laser_p", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
+          { id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
+          { id: "rail_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 8, rounds_max: 8 },
+        ],
+      },
+    });
+    expect(resolveSpaceBridgeHotkey(" ", readySnap, 2)).toEqual({
+      commands: ["+tac/beam raider_fy"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("t", readySnap, 2)).toEqual({
+      commands: ["+tac/torp raider_fy=2"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("f", readySnap, 2)).toEqual({
+      commands: ["+tac/railgun raider_fy"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("h", readySnap, 2)).toEqual({
+      commands: ["+helm/match raider_fy"],
+      isTactical: false,
+    });
+    expect(resolveSpaceBridgeHotkey("y", readySnap, 2)).toEqual({
+      commands: ["+helm/approach raider_fy"],
+      isTactical: false,
+    });
+  });
 });

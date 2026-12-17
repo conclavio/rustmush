@@ -1006,28 +1006,28 @@
         if (!ev.repeat) app.picture.kind = nextPictureKind(app.picture.kind);
         break;
       case "gate":
-        if (!ev.repeat) flipGate();
+        if (!ev.repeat && !frame?.wreck) flipGate();
         break;
       case "glass":
         if (!ev.repeat) toggleGlass();
         break;
       case "scan":
-        if (!ev.repeat) {
+        if (!ev.repeat && !frame?.wreck) {
           tacsimAudio.playRadarPing();
           scanLock();
         }
         break;
       case "startup":
-        if (!ev.repeat) app.helm("STARTUP");
+        if (!ev.repeat && !frame?.wreck) app.helm("STARTUP");
         break;
       case "emcon":
-        if (!ev.repeat) flipEmcon();
+        if (!ev.repeat && !frame?.wreck) flipEmcon();
         break;
       case "autoTarget":
-        if (!ev.repeat) toggleAutoLock();
+        if (!ev.repeat && !frame?.wreck) toggleAutoLock();
         break;
       case "autoFire":
-        if (!ev.repeat) toggleFireRule();
+        if (!ev.repeat && !frame?.wreck) toggleFireRule();
         break;
       case "wilco":
         if (!ev.repeat && frame?.detachment?.wilco_command) {
@@ -1040,22 +1040,30 @@
         }
         break;
       case "volley":
-        if (!ev.repeat) {
+        if (
+          !ev.repeat &&
+          !frame?.wreck &&
+          !(
+            frame &&
+            frame.weapons.length > 0 &&
+            frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0)
+          )
+        ) {
           tacsimAudio.playRailgunCrack();
           app.helm("FIRE ALL");
         }
         break;
       case "fireSlot":
-        if (!ev.repeat) {
+        if (!ev.repeat && !frame?.wreck) {
           const w = frame?.weapons[key.slot];
-          if (w?.id) {
+          if (w?.id && !(w.rounds_max > 0 && w.rounds <= 0)) {
             tacsimAudio.playForCommand(`FIRE ${w.id}`);
             app.helm(`FIRE ${w.id}`);
           }
         }
         break;
       case "lock":
-        if (!ev.repeat) cycleLock(key.dir);
+        if (!ev.repeat && !frame?.wreck) cycleLock(key.dir);
         break;
       case "zoom":
         zoomStep(key.dir);

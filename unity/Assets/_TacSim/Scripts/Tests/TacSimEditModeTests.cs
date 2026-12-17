@@ -32123,5 +32123,99 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveFY_CoordinatorSpaceCombatHotkeysAndArenaTabWreckGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveFYCoordinatorHotkeyGuardTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var cmds = new List<string>();
+                var arenaVerbs = new List<string>();
+                coord.OnCommandDispatched += cmds.Add;
+                coord.ArenaStage.OnLiveCockpitVerbRequested += arenaVerbs.Add;
+
+                // 1. ShipHelmSeated: blocked lasers, dry torpedoes, and dry railgun refuse to fire and show feedback callouts
+                coord.Player.IsSeatedAtHelm = true;
+                coord.SyncStageDirectorForTests(isAboardShip: true);
+                Assert.AreEqual(TacSimActiveStage.ShipHelmSeated, coord.ActiveStage);
+
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 850, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fy"",
+                        ""lock"": { ""id"": ""raider_fy"", ""label"": ""Corsair"", ""range_m"": 14000 },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"" },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""rounds"": 0, ""rounds_max"": 4, ""state"": ""empty"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 0, ""rounds_max"": 6, ""state"": ""empty"" }
+                        ]
+                    }
+                }"));
+                cmds.Clear();
+                coord.TriggerSpaceQuickFireForTests();
+                Assert.AreEqual(0, cmds.Count, "Quick-fire must not dispatch +tac/beam when lasers are blocked");
+                Assert.AreEqual("BEAMS BLOCKED", coord.Hud.FloatingCallouts.LastShownText);
+
+                coord.TriggerSpaceCombatHotkeyForTests("torp");
+                Assert.AreEqual(0, cmds.Count, "Torpedo hotkey must not dispatch when tubes are dry");
+                Assert.AreEqual("TORPEDOES DRY", coord.Hud.FloatingCallouts.LastShownText);
+
+                coord.TriggerSpaceCombatHotkeyForTests("railgun");
+                Assert.AreEqual(0, cmds.Count, "Railgun hotkey must not dispatch when spinal magazine is dry");
+                Assert.AreEqual("RAILGUN DRY", coord.Hud.FloatingCallouts.LastShownText);
+
+                // Ready mounts restore normal space hotkey dispatch cleanly
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 250, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fy"",
+                        ""lock"": { ""id"": ""raider_fy"", ""label"": ""Corsair"", ""range_m"": 14000 },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""rounds"": 4, ""rounds_max"": 4, ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 6, ""rounds_max"": 6, ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                coord.TriggerSpaceQuickFireForTests();
+                coord.TriggerSpaceCombatHotkeyForTests("torp");
+                coord.TriggerSpaceCombatHotkeyForTests("railgun");
+                CollectionAssert.AreEqual(new[] { "+tac/beam", "+tac/torp raider_fy", "+tac/railgun" }, cmds);
+
+                // 2. SimulatorArena: Tab hostile lock cycling is suppressed when own chassis is wrecked
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 93, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 },
+                        { ""designator"": ""B2"", ""cell"": [50, 50], ""relation"": ""hostile"", ""range_m"": 210, ""bearing_deg"": 60 }
+                    ]
+                }"));
+                coord.SyncStageDirectorForTests(isAboardShip: false);
+                Assert.AreEqual(TacSimActiveStage.SimulatorArena, coord.ActiveStage);
+                arenaVerbs.Clear();
+                coord.CycleTargetForTest(1);
+                Assert.AreEqual(0, arenaVerbs.Count, "Tab lock cycling must not dispatch lock verbs when own hull is wrecked");
+
+                // Intact hull restores Tab hostile cycling
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 93, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [40, 40], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 },
+                        { ""designator"": ""B2"", ""cell"": [50, 50], ""relation"": ""hostile"", ""range_m"": 210, ""bearing_deg"": 60 }
+                    ]
+                }"));
+                coord.CycleTargetForTest(1);
+                CollectionAssert.AreEqual(new[] { "lock B2" }, arenaVerbs);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

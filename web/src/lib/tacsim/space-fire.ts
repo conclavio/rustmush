@@ -2417,7 +2417,9 @@ export function resolveSpaceBridgeHotkey(
   aimOrLeadCmd?: string | null,
 ): SpaceBridgeHotkeyAction | null {
   const lockId = snap.lock?.id ?? snap.lockId ?? null;
+  const dryDv = snap.deltaVMps !== null && snap.deltaVMps <= 0;
   if (key === " ") {
+    if (summarizeBeamReadiness(snap.mounts).isBlocked) return null;
     return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
   }
   const low = key.toLowerCase();
@@ -2425,9 +2427,11 @@ export function resolveSpaceBridgeHotkey(
     return { commands: ["+tac/scan"], isTactical: true };
   }
   if (low === "t") {
+    if (summarizeTorpedoInventory(snap.mounts).isDry) return null;
     return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
   }
   if (low === "f") {
+    if (summarizeSpinalInventory(snap.mounts).isDry) return null;
     return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
   }
   if (low === "p") {
@@ -2454,11 +2458,11 @@ export function resolveSpaceBridgeHotkey(
     return { commands: [retro], isTactical: false };
   }
   if (low === "h") {
-    if (!lockId) return null;
+    if (!lockId || dryDv) return null;
     return { commands: [`+helm/match ${lockId}`], isTactical: false };
   }
   if (low === "y") {
-    if (!lockId) return null;
+    if (!lockId || dryDv) return null;
     return { commands: [`+helm/approach ${lockId}`], isTactical: false };
   }
   if (low === "o") {

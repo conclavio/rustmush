@@ -1025,4 +1025,37 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     expect(capturePill.textContent).toContain("5/5 Capture Ready");
     unmount();
   });
+
+  it("Wave FY: blocks combat/helm keyboard shortcuts when wrecked and blocks dry weapon fire/volley keys", async () => {
+    const wrecked = mount(fixtureFrame({ wreck: true, ecm: "on" }));
+    await tick();
+    for (const [key, init] of [
+      ["f", {}],
+      ["g", {}],
+      ["t", {}],
+      ["n", {}],
+      ["z", {}],
+      ["m", {}],
+      ["l", {}],
+      ["F", { shiftKey: true }],
+      ["!", { shiftKey: true }],
+    ] as const) {
+      await fireEvent.keyDown(wrecked.frame, { key, ...init });
+    }
+    expect(wrecked.helm).not.toHaveBeenCalled();
+    wrecked.unmount();
+
+    const dryFrame = fixtureFrame();
+    dryFrame.weapons = [
+      { ...dryFrame.weapons[0]!, id: "cannon", ready: false, rounds: 0, rounds_max: 12 },
+      { ...dryFrame.weapons[1]!, id: "machine_gun", ready: false, rounds: 0, rounds_max: 60 },
+    ];
+    const dry = mount(dryFrame);
+    await tick();
+    await fireEvent.keyDown(dry.frame, { key: "g" });
+    await fireEvent.keyDown(dry.frame, { key: "!", shiftKey: true });
+    await fireEvent.keyDown(dry.frame, { key: "@", shiftKey: true });
+    expect(dry.helm).not.toHaveBeenCalled();
+    dry.unmount();
+  });
 });
