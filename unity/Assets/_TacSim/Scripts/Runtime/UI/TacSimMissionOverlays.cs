@@ -163,6 +163,7 @@ namespace TacSim.UI
         private Button _spaceNextHostileBtn;
         private Button _spaceHailLockBtn;
         private Button _spaceAimNoseBtn;
+        private Text _spaceAimNoseLabel;
         private Button _spaceLeadNoseBtn;
         private Text _spaceLeadNoseLabel;
         private Button _spaceAlphaStrikeBtn;
@@ -236,6 +237,7 @@ namespace TacSim.UI
             return true;
         }
         public string ArenaFireButtonLabelSnapshot => _fireBtnLabel != null ? _fireBtnLabel.text : string.Empty;
+        public string SpaceAimNoseButtonLabelSnapshot => _spaceAimNoseLabel != null ? _spaceAimNoseLabel.text : string.Empty;
         public bool ClickAimNoseLockedForTests()
         {
             if (_spaceAimNoseBtn == null || !_spaceAimNoseBtn.interactable || _space == null) return false;
@@ -2037,8 +2039,8 @@ namespace TacSim.UI
                 if (_space != null && _space.TryGetLockedContactBearingPitchDeg(out int brg, out int pit))
                     OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
             });
-            var aimLbl = _spaceAimNoseBtn.GetComponentInChildren<Text>();
-            if (aimLbl != null) aimLbl.fontSize = 9;
+            _spaceAimNoseLabel = _spaceAimNoseBtn.GetComponentInChildren<Text>();
+            if (_spaceAimNoseLabel != null) _spaceAimNoseLabel.fontSize = 9;
             _spaceAimNoseBtn.interactable = false;
 
             _spaceLeadNoseBtn = CreateBtn(lockBtnsArea.transform, "LEAD NOSE", new Color(0.24f, 0.44f, 0.34f), () =>
@@ -2547,7 +2549,8 @@ namespace TacSim.UI
             if (_spaceCriticalAlertBar != null)
             {
                 var shipAlerts = TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
-                    _space.HasHullVitals, _space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, mounts);
+                    _space.HasHullVitals, _space.HullIntegrityPct, _space.HeatPermille,
+                    _space.HasDeltaV ? _space.DeltaVMps : int.MaxValue, mounts);
                 bool showCrit = shipAlerts.Count > 0;
                 _spaceCriticalAlertBar.SetActive(showCrit);
                 if (showCrit)
@@ -2601,8 +2604,11 @@ namespace TacSim.UI
             }
             if (_spaceSalvoToggleLabel != null)
                 _spaceSalvoToggleLabel.text = $"SALVO x{_spaceTorpedoSalvoCount}";
+            bool hasAim = _space.TryGetLockedContactBearingPitchDeg(out int aimBrg, out int aimPit);
             if (_spaceAimNoseBtn != null)
-                _spaceAimNoseBtn.interactable = _space.TryGetLockedContactBearingPitchDeg(out _, out _);
+                _spaceAimNoseBtn.interactable = hasAim;
+            if (_spaceAimNoseLabel != null)
+                _spaceAimNoseLabel.text = hasAim ? $"AIM {aimBrg:000}° {(aimPit >= 0 ? "+" : "")}{aimPit}°" : "AIM NOSE";
             bool hasLead = _space.TryGetLockedBallisticLeadDeg(out int leadBrg, out _, out _);
             if (_spaceLeadNoseBtn != null)
                 _spaceLeadNoseBtn.interactable = hasLead;

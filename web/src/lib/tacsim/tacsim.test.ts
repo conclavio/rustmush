@@ -9884,6 +9884,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const spaceKeys = screen.getByLabelText("space combat keyboard shortcuts");
     expect(spaceKeys.textContent).toContain("Beam");
     expect(spaceKeys.textContent).toContain("Dampeners");
+
+    // Wave DV: Locked target pill displays live 3D vertical altitude delta when above/below ship plane
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 8 },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("space fire control and mounts").textContent).toContain("▲8.0k");
     deck.unmount();
   });
 

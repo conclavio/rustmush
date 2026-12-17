@@ -1067,6 +1067,17 @@
         {prefill}
         combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
         terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
+        forceBalance={groundForceBalance
+          ? {
+              text: `${groundForceBalance.ownSide}v${groundForceBalance.hostileSide}`,
+              tone:
+                groundForceBalance.tone === "advantage"
+                  ? "ok"
+                  : groundForceBalance.tone === "danger"
+                    ? "danger"
+                    : "even",
+            }
+          : null}
       />
       <div class="side-column">
         <section class="mapbox" aria-label="arena map">

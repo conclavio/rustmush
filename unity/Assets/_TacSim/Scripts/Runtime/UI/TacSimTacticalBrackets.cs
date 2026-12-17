@@ -1903,6 +1903,27 @@ namespace TacSim.UI
                         : string.Empty;
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>ORD: {ordObj}{ordTgt}</b></color>";
                 }
+                if (st.Contacts != null && st.Contacts.Count > 0)
+                {
+                    int liveAllies = 0;
+                    int liveHostiles = 0;
+                    for (int ci = 0; ci < st.Contacts.Count; ci++)
+                    {
+                        var ct = st.Contacts[ci];
+                        if (ct == null || ct.IsWreck) continue;
+                        string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                        if (ct.Friendly || rel == "friend" || rel == "own")
+                            liveAllies++;
+                        else if (rel == "hostile" || (!ct.Friendly && rel != "neutral" && rel != "unknown"))
+                            liveHostiles++;
+                    }
+                    if (liveHostiles > 0)
+                    {
+                        int ownSide = (st.IsWreck ? 0 : 1) + liveAllies;
+                        string balCol = ownSide < liveHostiles ? "#FF7766" : (ownSide > liveHostiles ? "#66FF99" : "#A5F3FC");
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color={balCol}><b>{ownSide}v{liveHostiles}</b></color>";
+                    }
+                }
             }
 
             if (_opticsWeaponStatusLabel != null)

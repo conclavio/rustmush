@@ -1368,6 +1368,12 @@
     const cc = (app.tacsim.spaceFire.cockpitContacts ?? []).find((c) => c.id.toLowerCase() === lid);
     return cc?.burning ? "Burning" : null;
   });
+  const lockedOrbitalAltBadge = $derived.by(() => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    return formatAltitudeDeltaBadge(match?.deltaZKm);
+  });
   const lockedOrbitalAim = $derived.by((): { bearingDeg: number; pitchDeg: number } | null => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -2275,7 +2281,7 @@
 
             <div class="visor-lock-row">
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
-                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{#if lockedClosureEta} ({lockedClosureEta}){/if}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
+                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{#if lockedClosureEta} ({lockedClosureEta}){/if}{/if}{#if lockedOrbitalAltBadge} · {lockedOrbitalAltBadge}{/if}{#if lockedOrbitalBurnBadge} · {lockedOrbitalBurnBadge}{/if}
               </span>
               {#if lockedSpinalAlignment}
                 <span
