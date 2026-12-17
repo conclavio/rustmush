@@ -2854,5 +2854,29 @@ describe("interactive cockpit controls", () => {
     expect(allLegendBtns.length).toBeGreaterThan(0);
     expect(allLegendBtns.every((b) => b.disabled)).toBe(true);
   });
+
+  it("Wave FS: disables Locked Target Dossier Prev/Next Hostile buttons when own hull is wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["lock"] = { designator: "BA", range_m: 180, bearing_deg: 45, hit_percent: 65 };
+    raw["contacts"] = [
+      { designator: "BA", kind: "tank", relation: "hostile", cell: [36, 14], range_m: 180, bearing_deg: 45 },
+      { designator: "B2", kind: "tank", relation: "hostile", cell: [40, 20], range_m: 220, bearing_deg: 60 },
+      { designator: "B3", kind: "tank", relation: "hostile", cell: [44, 24], range_m: 260, bearing_deg: 75 },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const prevBtn = screen.getByLabelText("previous hostile target") as HTMLButtonElement;
+    const nextBtn = screen.getByLabelText("next hostile target") as HTMLButtonElement;
+    expect(prevBtn.disabled).toBe(false);
+    expect(nextBtn.disabled).toBe(false);
+
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(prevBtn.disabled).toBe(true);
+    expect(nextBtn.disabled).toBe(true);
+  });
 });
 
