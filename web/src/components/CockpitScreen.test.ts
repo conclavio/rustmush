@@ -2578,5 +2578,25 @@ describe("interactive cockpit controls", () => {
     expect(driveObjBtn.classList.contains("active")).toBe(false);
     expect(driveObjBtn.getAttribute("aria-pressed")).toBe("false");
   });
+
+  it("Wave FE: disables speed slider when immobile/wrecked and disables hull posture buttons when wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["immobile"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const slider = screen.getByLabelText("speed slider") as HTMLInputElement;
+    expect(slider.disabled).toBe(true);
+
+    raw["wreck"] = true;
+    raw["posture"] = "guard";
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(slider.disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Guard" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Return" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 

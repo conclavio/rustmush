@@ -1649,6 +1649,7 @@
             class="inline-btn"
             class:active={groundMotorStatus?.posture === "return"}
             aria-pressed={groundMotorStatus?.posture === "return"}
+            disabled={frame.wreck}
             title="MIND POSTURE return"
             onclick={() => setHullPosture("return")}>Return</button
           >
@@ -1657,6 +1658,7 @@
             class="inline-btn"
             class:active={groundMotorStatus?.posture === "guard"}
             aria-pressed={groundMotorStatus?.posture === "guard"}
+            disabled={frame.wreck}
             title="MIND POSTURE guard"
             onclick={() => setHullPosture("guard")}>Guard</button
           >
@@ -1665,6 +1667,7 @@
             class="inline-btn"
             class:active={groundMotorStatus?.posture === "hold"}
             aria-pressed={groundMotorStatus?.posture === "hold"}
+            disabled={frame.wreck}
             title="MIND POSTURE hold"
             onclick={() => setHullPosture("hold")}>Hold Position</button
           >
@@ -1962,6 +1965,7 @@
                 min={-reverseKph}
                 max={maxKph}
                 step="1"
+                disabled={frame.wreck || frame.immobile}
                 value={currentSliderKph}
                 oninput={onSpeedSlider}
                 onchange={onSpeedSlider}
