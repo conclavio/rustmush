@@ -29665,6 +29665,29 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("2 RULES", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+
+                // Wave DF: Space center reticle exposed strike-band `[AFT]` + Ground Gunner Optics ammo & low-ammo warning
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": { ""lock_id"": ""raider_cx"", ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""rear"" }, ""mounts"": [] }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("SPINAL ON BORE", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                StringAssert.Contains("· [AFT]", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons"": [ { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 2, ""rounds_max"": 20 } ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("RDY · CANNON (2/20!)", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
             }
             finally
             {

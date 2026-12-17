@@ -1135,6 +1135,21 @@ describe("space-fire combat tactics", () => {
     expect(
       evaluateSpaceCenterReticle(cjSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 1, minTtiS: 4 }),
     ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)!" });
+    // Wave DF: Exposed strike-band cue (`[Aft]`) on locked reticle & burn G-load on unlocked flight reticle
+    const dfRearSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 120,
+      fire: { lock_id: "raider_df", lock: { id: "raider_df", label: "Corsair", range_m: 12000, facet: "rear" } },
+    });
+    expect(
+      evaluateSpaceCenterReticle(dfRearSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }),
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · [Aft]" });
+    const dfFreeSnap = decodeSpaceFireFeed({ seated: true, yaw_deg: 45, pitch_deg: 0, speed_mps: 240 });
+    expect(
+      evaluateSpaceCenterReticle(dfFreeSnap, null, { inPdcCount: 0, minTtiS: null }, 1.6),
+    ).toEqual({ tone: "nominal", label: "Hdg 045° · 240 m/s · 1.6G" });
 
     // Wave CL: Orbital Radar ±6° spinal boresight aim cone & on-bore detection
     const clHolo = {

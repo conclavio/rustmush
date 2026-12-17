@@ -1119,9 +1119,18 @@ describe("groundCombatTactics", () => {
     );
     expect(cnRf).toEqual({
       tone: "ready",
-      weaponLabel: "Ready · cannon",
+      weaponLabel: "Ready · cannon (14/20)",
       rangefinderLabel: "Lock B1 · 180m · Hit 68% · rear",
     });
+    // Wave DF: Low-ammo warning (`!`) flips Gunner Visor rangefinder tone to warn
+    expect(
+      evaluateGroundVisorRangefinder(
+        makeFrame({
+          weapons_free: true,
+          weapons: [makeWeapon({ id: "cannon", ready: true, rounds: 2, rounds_max: 20 })],
+        }),
+      ),
+    ).toMatchObject({ tone: "warn", weaponLabel: "Ready · cannon (2/20!)" });
     const cnHold = evaluateGroundVisorRangefinder(
       makeFrame({
         weapons_free: false,

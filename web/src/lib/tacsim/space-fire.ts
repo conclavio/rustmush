@@ -3209,6 +3209,7 @@ export function evaluateSpaceCenterReticle(
   snap: SpaceFireSnapshot,
   lockedAim: { bearingDeg: number; pitchDeg: number } | null,
   torpThreat: { inPdcCount: number; minTtiS: number | null },
+  ownBurnG?: number | null,
 ): SpaceCenterReticleState | null {
   if (torpThreat.inPdcCount > 0) {
     return {
@@ -3228,18 +3229,29 @@ export function evaluateSpaceCenterReticle(
     );
     const rngM = snap.lock?.rangeM ?? 0;
     const rngStr = rngM > 0 ? (rngM >= 1000 ? ` · ${(rngM / 1000).toFixed(1)} km` : ` · ${rngM} m`) : "";
+    const rawFacet = (snap.lock?.facet ?? "").trim().toLowerCase();
+    const exposedStr =
+      rawFacet === "rear" || rawFacet === "aft"
+        ? " · [Aft]"
+        : rawFacet === "top" || rawFacet === "dorsal"
+          ? " · [Top]"
+          : "";
     if (offDeg <= 5) {
-      return { tone: "aligned", label: `Spinal On Bore${rngStr}` };
+      return { tone: "aligned", label: `Spinal On Bore${rngStr}${exposedStr}` };
     }
     if (offDeg <= 20) {
-      return { tone: "caution", label: `Slew ${offDeg}°${rngStr}` };
+      return { tone: "caution", label: `Slew ${offDeg}°${rngStr}${exposedStr}` };
     }
-    return { tone: "nominal", label: `Off-Bore ${offDeg}°${rngStr}` };
+    return { tone: "nominal", label: `Off-Bore ${offDeg}°${rngStr}${exposedStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
     const spd = snap.speedMps !== null ? `${snap.speedMps} m/s` : "0 m/s";
-    return { tone: "nominal", label: `Hdg ${hdg}° · ${spd}` };
+    const burnStr =
+      typeof ownBurnG === "number" && Number.isFinite(ownBurnG) && ownBurnG >= 0.1
+        ? ` · ${ownBurnG.toFixed(1)}G`
+        : "";
+    return { tone: "nominal", label: `Hdg ${hdg}° · ${spd}${burnStr}` };
   }
   return null;
 }

@@ -715,27 +715,35 @@ namespace TacSim.UI
                 string rngStr = _space.ActiveLock != null && _space.ActiveLock.RangeM > 0
                     ? (_space.ActiveLock.RangeM >= 1000 ? $" · {_space.ActiveLock.RangeM / 1000f:0.1} KM" : $" · {_space.ActiveLock.RangeM} M")
                     : string.Empty;
+                string exposedTag = string.Empty;
+                if (_space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.Facet))
+                {
+                    string lf = _space.ActiveLock.Facet.Trim().ToLowerInvariant();
+                    if (lf == "rear" || lf == "aft") exposedTag = " · [AFT]";
+                    else if (lf == "top" || lf == "dorsal") exposedTag = " · [TOP]";
+                }
                 if (offDeg <= 5)
                 {
                     pipCol = new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}";
+                    status = $"SPINAL ON BORE{rngStr}{exposedTag}";
                 }
                 else if (offDeg <= 20)
                 {
                     pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}";
+                    status = $"SLEW {offDeg}°{rngStr}{exposedTag}";
                 }
                 else
                 {
-                    status = $"OFF-BORE {offDeg}°{rngStr}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{exposedTag}";
                 }
             }
             else
             {
                 int hdg = (((Mathf.RoundToInt(_space.ShipYawDeg) % 360) + 360) % 360);
-                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s";
+                string burnTag = _space.OwnBurnGLoad >= 0.05f ? $" · {_space.OwnBurnGLoad:0.0}G" : string.Empty;
+                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}";
             }
 
             _spaceReticleStatusText.text = status;
@@ -1806,14 +1814,25 @@ namespace TacSim.UI
                 else if (_arena.TryGetPrimaryWeaponGunnery(out var primary))
                 {
                     string wpn = (primary.Id ?? "MAIN").Replace("_", " ").ToUpperInvariant();
-                    if (primary.Ready)
+                    bool hasAmmoCap = primary.RoundsMax > 0;
+                    bool isEmpty = hasAmmoCap && primary.Rounds <= 0;
+                    bool isLow = hasAmmoCap && !isEmpty && primary.Rounds <= Math.Max(1, primary.RoundsMax / 5);
+                    string ammoPart = hasAmmoCap
+                        ? $" ({primary.Rounds}/{primary.RoundsMax}{(isLow ? "!" : string.Empty)})"
+                        : string.Empty;
+                    if (isEmpty)
                     {
-                        _opticsWeaponStatusLabel.text = $"RDY · {wpn}";
-                        _opticsWeaponStatusLabel.color = new Color(0.38f, 0.98f, 0.64f);
+                        _opticsWeaponStatusLabel.text = $"EMPTY · {wpn}{ammoPart}";
+                        _opticsWeaponStatusLabel.color = new Color(1.0f, 0.36f, 0.26f);
+                    }
+                    else if (primary.Ready)
+                    {
+                        _opticsWeaponStatusLabel.text = $"RDY · {wpn}{ammoPart}";
+                        _opticsWeaponStatusLabel.color = isLow ? new Color(1.0f, 0.78f, 0.26f) : new Color(0.38f, 0.98f, 0.64f);
                     }
                     else
                     {
-                        _opticsWeaponStatusLabel.text = $"CYCLE {primary.ReadyInMs / 1000f:0.0}s · {wpn}";
+                        _opticsWeaponStatusLabel.text = $"CYCLE {primary.ReadyInMs / 1000f:0.0}s · {wpn}{ammoPart}";
                         _opticsWeaponStatusLabel.color = new Color(1.0f, 0.74f, 0.24f);
                     }
                 }
