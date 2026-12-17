@@ -73,6 +73,7 @@
     resolveSpaceBridgeHotkey,
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatReadiness,
+    summarizeSpaceForces,
     type OrbitalContactFilter,
   } from "$lib/tacsim/space-fire";
   import {
@@ -1284,6 +1285,7 @@
   const spaceCanopyLandmarkBadge = $derived(
     formatNearestCanopyBodyBadge(app.tacsim.spaceFire.canopyBodies),
   );
+  const spaceForceTally = $derived(summarizeSpaceForces(orbitalHolotankSummary.contacts));
   const lockedOrbitalClosingBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -1992,6 +1994,11 @@
                 {#if spaceCanopyLandmarkBadge}
                   <span class="sv-pill" aria-label="nearest celestial reference"
                     >{spaceCanopyLandmarkBadge}</span
+                  >
+                {/if}
+                {#if spaceForceTally}
+                  <span class="sv-pill" aria-label="space bubble force tally"
+                    >{spaceForceTally.summary}</span
                   >
                 {/if}
                 {#if spaceProgradeAlignment}

@@ -1063,6 +1063,21 @@ describe("interactive cockpit controls", () => {
     expect(threatBtn.textContent).toMatch(/(Threat|Nearest Foe): /);
     await fireEvent.click(threatBtn);
     expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^LOCK /));
+
+    // Wave BK: Exposed rear armor opportunity target pill with 1-click LOCK
+    const baseRearFrame = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...baseRearFrame,
+      lock_designator: "B9",
+      contacts: baseRearFrame.contacts.map((c, idx) =>
+        idx === 0 ? { ...c, designator: "B2", friendly: false, relation: "hostile", aspect: "rear", range_m: 180 } : c,
+      ),
+    });
+    await tick();
+    const rearBtn = screen.getByLabelText("exposed rear armor target opportunity");
+    expect(rearBtn.textContent).toContain("Rear Exposed: B2");
+    await fireEvent.click(rearBtn);
+    expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
   });
 });
 

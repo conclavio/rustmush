@@ -28479,6 +28479,24 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickLockClosestThreatForTests());
                 CollectionAssert.AreEqual(new[] { "lock B2" }, emittedArenaVerbs);
 
+                // Wave BK: Space force tally & Ground exposed rear armor opportunity
+                var spTally = TacSim.Space.TacSimSpaceCombatTactics.SummarizeSpaceForces(space.RadarBlips);
+                Assert.AreEqual(2, spTally.Hostiles);
+                StringAssert.Contains("2 FOE", spTally.RichSummary);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 260, ""bearing_deg"": 15, ""aspect"": ""front"" },
+                        { ""designator"": ""B2"", ""class"": ""scout_buggy"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [14, 18], ""range_m"": 175, ""bearing_deg"": 60, ""aspect"": ""rear"" }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                emittedArenaVerbs.Clear();
+                Assert.IsTrue(hud.Overlays.ClickLockExposedRearTargetForTests());
+                CollectionAssert.AreEqual(new[] { "lock B2" }, emittedArenaVerbs);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

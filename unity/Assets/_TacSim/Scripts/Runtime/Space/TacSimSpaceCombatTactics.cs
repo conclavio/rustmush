@@ -919,6 +919,39 @@ namespace TacSim.Space
 
             return new SpaceEngagementSolutionResult { Valid = true, Kind = "no_weapons", RichBadge = "<color=#99AABB>NO MOUNTS READY</color>" };
         }
+
+        public struct SpaceForceTallyResult
+        {
+            public int Allies;
+            public int Hostiles;
+            public int Neutral;
+            public int Rocks;
+            public string RichSummary;
+        }
+
+        public static SpaceForceTallyResult SummarizeSpaceForces(IReadOnlyList<OrbitalRadarBlip> blips)
+        {
+            var res = new SpaceForceTallyResult { RichSummary = string.Empty };
+            if (blips == null || blips.Count == 0) return res;
+
+            for (int i = 0; i < blips.Count; i++)
+            {
+                var b = blips[i];
+                if (b.IsTorpedo) continue;
+                if (b.IsRock) res.Rocks++;
+                else if (b.IsHostile) res.Hostiles++;
+                else if (b.IsFriendly) res.Allies++;
+                else res.Neutral++;
+            }
+
+            var parts = new List<string>(4);
+            if (res.Allies > 0) parts.Add($"<color=#77EEAA>{res.Allies} ALLY</color>");
+            if (res.Hostiles > 0) parts.Add($"<color=#FF7766>{res.Hostiles} FOE</color>");
+            if (res.Neutral > 0) parts.Add($"<color=#99CCEE>{res.Neutral} NEUT</color>");
+            if (res.Rocks > 0) parts.Add($"<color=#FFCC55>{res.Rocks} ROCK</color>");
+            res.RichSummary = parts.Count > 0 ? string.Join(" · ", parts) : string.Empty;
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

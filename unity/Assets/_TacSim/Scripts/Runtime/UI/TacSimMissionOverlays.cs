@@ -621,6 +621,15 @@ namespace TacSim.UI
             OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
             return true;
         }
+        public bool ClickLockExposedRearTargetForTests()
+        {
+            if (_arena == null || _arena.State == null) return false;
+            var opp = TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(_arena.State.Contacts, _arena.State.LockedDesignator);
+            if (!opp.Found || !MushProtocol.TryValidateSafeCommandToken(opp.Designator, out string safeDesig))
+                return false;
+            OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
+            return true;
+        }
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -2064,7 +2073,9 @@ namespace TacSim.UI
                 string sectorPrefix = !string.IsNullOrEmpty(_space.BubbleTitle)
                     ? $"{MushProtocol.EscapeUnityRichText(_space.BubbleTitle.ToUpperInvariant())}  ·  "
                     : "FIRE CONTROL  ·  ";
-                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{outTorpPart}";
+                var forceTally = TacSimSpaceCombatTactics.SummarizeSpaceForces(_space.RadarBlips);
+                string forcePart = !string.IsNullOrEmpty(forceTally.RichSummary) ? $"  ·  {forceTally.RichSummary}" : string.Empty;
+                _spaceFireHeaderText.text = $"{sectorPrefix}<color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>{alignPart}{forcePart}{outTorpPart}";
             }
             if (_spaceVitalsBar != null)
             {
@@ -4439,9 +4450,11 @@ namespace TacSim.UI
             string threatTag = closestThreat.Found && (closestThreat.RearOrFlank || closestThreat.DangerClose)
                 ? $"  |  {closestThreat.RichTag}"
                 : string.Empty;
+            var rearOpp = TacSimGroundCombatTactics.EvaluateExposedRearOpportunity(s.Contacts, s.LockedDesignator);
+            string rearTag = rearOpp.Found ? $"  |  {rearOpp.RichTag}" : string.Empty;
 
             _arenaScoreboardText.text =
-                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{tallyTag}";
+                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{rearTag}{tallyTag}";
             _arenaBannerText.text = !string.IsNullOrEmpty(s.MatchBanner)
                 ? s.MatchBanner
                 : (!string.IsNullOrEmpty(s.LastCatchupSummary) ? $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(s.LastCatchupSummary)}</color>" : string.Empty);
