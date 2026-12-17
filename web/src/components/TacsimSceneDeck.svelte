@@ -1395,7 +1395,12 @@
       : null,
   );
   const spaceCenterReticle = $derived(
-    evaluateSpaceCenterReticle(app.tacsim.spaceFire, lockedOrbitalAim, combinedTorpedoThreat),
+    evaluateSpaceCenterReticle(
+      app.tacsim.spaceFire,
+      lockedOrbitalAim,
+      combinedTorpedoThreat,
+      spaceBurnEndurance?.gLoad ?? null,
+    ),
   );
   const lockedClosureEta = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
