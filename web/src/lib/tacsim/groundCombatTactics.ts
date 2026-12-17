@@ -74,6 +74,7 @@ export interface LockedTargetDossier {
   bestWeaponRangeLabel: string | null;
   fatalSections: string[];
   scanChips: ScanChip[];
+  cell: [number, number] | null;
 }
 
 export type CombatEventTone = "kill" | "crit" | "hit" | "incoming" | "warn" | "info";
@@ -664,6 +665,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     bestWeaponRangeLabel,
     fatalSections: contact.fatal ?? [],
     scanChips: chips,
+    cell: contact.cell,
   };
 }
 

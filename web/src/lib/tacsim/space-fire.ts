@@ -671,6 +671,7 @@ export interface OrbitalContactDetail {
   isFriendly: boolean;
   isDerelict?: boolean;
   rangeKm: number | null;
+  closingMps?: number | null;
 }
 
 export interface OrbitalHolotankTacticalSummary {
@@ -690,6 +691,32 @@ export interface SpaceBandDiagramItem {
   label: string;
   active: boolean;
   exposed: boolean;
+}
+
+/**
+ * Computes 3D line-of-sight closing speed in m/s (`> 0` closing, `< 0` opening),
+ * mirroring `crates/tacsim/src/space/view.rs:closing_cms`.
+ */
+export function computeClosingSpeedMps(
+  dxKm: number,
+  dyKm: number,
+  dzKm: number,
+  dvxKms: number,
+  dvyKms: number,
+  dvzKms: number,
+): number {
+  const distKm = Math.hypot(dxKm, dyKm, dzKm);
+  if (!Number.isFinite(distKm) || distKm < 1e-6) return 0;
+  const alongKms = (dvxKms * dxKm + dvyKms * dyKm + dvzKms * dzKm) / distKm;
+  return Math.round(-alongKms * 1000);
+}
+
+/** Formats a relative closing speed badge (`+145 m/s` closing or `-60 m/s` opening). */
+export function formatClosingSpeedBadge(closingMps: number | null | undefined): string | null {
+  if (typeof closingMps !== "number" || !Number.isFinite(closingMps) || closingMps === 0) {
+    return null;
+  }
+  return closingMps > 0 ? `+${closingMps} m/s` : `${closingMps} m/s`;
 }
 
 /**
@@ -743,6 +770,30 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     liveTorpedoCount = Math.max(liveTorpedoCount, Math.max(0, Math.trunc(root["live_torpedoes"])));
   }
 
+  const contactsArr = Array.isArray(root["contacts"])
+    ? root["contacts"]
+    : Array.isArray(root["blips"])
+      ? root["blips"]
+      : [];
+
+  let obsXKm = 0;
+  let obsYKm = 0;
+  let obsZKm = 0;
+  let obsVxKms = 0;
+  let obsVyKms = 0;
+  let obsVzKms = 0;
+  for (const item of contactsArr) {
+    const c = asObj(item);
+    if (!c || c["you"] !== true) continue;
+    if (typeof c["x_km"] === "number" && Number.isFinite(c["x_km"])) obsXKm = c["x_km"];
+    if (typeof c["y_km"] === "number" && Number.isFinite(c["y_km"])) obsYKm = c["y_km"];
+    if (typeof c["z_km"] === "number" && Number.isFinite(c["z_km"])) obsZKm = c["z_km"];
+    if (typeof c["vx_kms"] === "number" && Number.isFinite(c["vx_kms"])) obsVxKms = c["vx_kms"];
+    if (typeof c["vy_kms"] === "number" && Number.isFinite(c["vy_kms"])) obsVyKms = c["vy_kms"];
+    if (typeof c["vz_kms"] === "number" && Number.isFinite(c["vz_kms"])) obsVzKms = c["vz_kms"];
+    break;
+  }
+
   const readRangeKm = (obj: Record<string, unknown>): number | null => {
     if (typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"])) {
       return Math.max(0, Number(obj["range_km"].toFixed(1)));
@@ -757,16 +808,41 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       Number.isFinite(obj["y_km"])
     ) {
       const z = typeof obj["z_km"] === "number" && Number.isFinite(obj["z_km"]) ? obj["z_km"] : 0;
-      return Math.max(0, Number(Math.hypot(obj["x_km"], obj["y_km"], z).toFixed(1)));
+      return Math.max(
+        0,
+        Number(Math.hypot(obj["x_km"] - obsXKm, obj["y_km"] - obsYKm, z - obsZKm).toFixed(1)),
+      );
     }
     return null;
   };
 
-  const contactsArr = Array.isArray(root["contacts"])
-    ? root["contacts"]
-    : Array.isArray(root["blips"])
-      ? root["blips"]
-      : [];
+  const readClosingMps = (obj: Record<string, unknown>): number | null => {
+    if (
+      typeof obj["x_km"] !== "number" ||
+      typeof obj["y_km"] !== "number" ||
+      !Number.isFinite(obj["x_km"]) ||
+      !Number.isFinite(obj["y_km"])
+    ) {
+      return null;
+    }
+    const hasVel =
+      (typeof obj["vx_kms"] === "number" && Number.isFinite(obj["vx_kms"])) ||
+      (typeof obj["vy_kms"] === "number" && Number.isFinite(obj["vy_kms"])) ||
+      (typeof obj["vz_kms"] === "number" && Number.isFinite(obj["vz_kms"]));
+    if (!hasVel && obsVxKms === 0 && obsVyKms === 0 && obsVzKms === 0) return null;
+    const z = typeof obj["z_km"] === "number" && Number.isFinite(obj["z_km"]) ? obj["z_km"] : 0;
+    const vx = typeof obj["vx_kms"] === "number" && Number.isFinite(obj["vx_kms"]) ? obj["vx_kms"] : 0;
+    const vy = typeof obj["vy_kms"] === "number" && Number.isFinite(obj["vy_kms"]) ? obj["vy_kms"] : 0;
+    const vz = typeof obj["vz_kms"] === "number" && Number.isFinite(obj["vz_kms"]) ? obj["vz_kms"] : 0;
+    return computeClosingSpeedMps(
+      obj["x_km"] - obsXKm,
+      obj["y_km"] - obsYKm,
+      z - obsZKm,
+      vx - obsVxKms,
+      vy - obsVyKms,
+      vz - obsVzKms,
+    );
+  };
 
   let torpContacts = 0;
   for (const item of contactsArr) {
@@ -813,6 +889,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       isFriendly,
       isDerelict,
       rangeKm: readRangeKm(c),
+      closingMps: isRock ? null : readClosingMps(c),
     });
   }
 

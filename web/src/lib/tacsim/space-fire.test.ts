@@ -9,6 +9,7 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
+  computeClosingSpeedMps,
   computeMountCooldownPct,
   computeMountMagazinePct,
   decodeSpaceFireFeed,
@@ -17,6 +18,7 @@ import {
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
+  formatClosingSpeedBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
@@ -365,5 +367,19 @@ describe("space-fire combat tactics", () => {
     });
     expect(formatSpaceAttitudeBadge(attSnap)).toBe("Hdg 045° · Pit +12° · Rol -90° · 240 m/s");
     expect(formatSpaceAttitudeBadge(decodeSpaceFireFeed({ emcon: "standard" }))).toBeNull();
+
+    expect(computeClosingSpeedMps(10, 0, 0, -0.25, 0, 0)).toBe(250);
+    expect(computeClosingSpeedMps(10, 0, 0, 0.12, 0, 0)).toBe(-120);
+    expect(formatClosingSpeedBadge(145)).toBe("+145 m/s");
+    expect(formatClosingSpeedBadge(-60)).toBe("-60 m/s");
+    expect(formatClosingSpeedBadge(0)).toBeNull();
+    const relHolo = extractOrbitalHolotankSummary({
+      contacts: [
+        { id: "self", label: "Own", you: true, x_km: 10, y_km: 0, z_km: 0, vx_kms: 0.1, vy_kms: 0, vz_kms: 0 },
+        { id: "foe", label: "Raider", relation: "hostile", x_km: 20, y_km: 0, z_km: 0, vx_kms: -0.05, vy_kms: 0, vz_kms: 0 },
+      ],
+    });
+    expect(relHolo.contacts[0]?.rangeKm).toBe(10);
+    expect(relHolo.contacts[0]?.closingMps).toBe(150);
   });
 });

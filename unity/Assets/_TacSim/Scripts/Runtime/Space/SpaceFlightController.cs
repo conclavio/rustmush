@@ -58,6 +58,8 @@ namespace TacSim.Space
         public readonly bool IsFriendly;
         public readonly bool IsTorpedo;
         public readonly bool IsLocked;
+        public readonly bool HasClosingSpeed;
+        public readonly int ClosingMps;
 
         public OrbitalRadarBlip(
             string id,
@@ -69,7 +71,9 @@ namespace TacSim.Space
             bool isHostile,
             bool isFriendly,
             bool isTorpedo,
-            bool isLocked)
+            bool isLocked,
+            bool hasClosingSpeed = false,
+            int closingMps = 0)
         {
             Id = id;
             Label = label;
@@ -81,6 +85,8 @@ namespace TacSim.Space
             IsFriendly = isFriendly;
             IsTorpedo = isTorpedo;
             IsLocked = isLocked;
+            HasClosingSpeed = hasClosingSpeed;
+            ClosingMps = closingMps;
         }
     }
 
@@ -128,6 +134,26 @@ namespace TacSim.Space
         public double RadarRangeKm { get; private set; } = 1000.0;
         public double PdcRangeKm { get; private set; }
         public int MinTorpedoTtiSeconds { get; private set; } = -1;
+
+        public bool TryGetLockedContactClosingSpeedMps(out int closingMps)
+        {
+            closingMps = 0;
+            string lid = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lid)) return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (!b.IsRock && !b.IsTorpedo && b.HasClosingSpeed &&
+                    string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase))
+                {
+                    closingMps = b.ClosingMps;
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
@@ -1381,6 +1407,9 @@ namespace TacSim.Space
             double obsXKm = 0.0;
             double obsYKm = 0.0;
             double obsZKm = 0.0;
+            double obsVxKms = 0.0;
+            double obsVyKms = 0.0;
+            double obsVzKms = 0.0;
             var contactsArr = holotank["contacts"].AsArray() ?? holotank["blips"].AsArray();
             if (contactsArr != null)
             {
@@ -1396,10 +1425,13 @@ namespace TacSim.Space
                         // Bubble velocity -> Unity axis mapping: +x->+Z, +y->+X, +z->+Y (km/s -> m/s)
                         if (c.ContainsKey("vx_kms") || c.ContainsKey("vy_kms") || c.ContainsKey("vz_kms"))
                         {
+                            obsVxKms = c.Double("vx_kms", 0.0);
+                            obsVyKms = c.Double("vy_kms", 0.0);
+                            obsVzKms = c.Double("vz_kms", 0.0);
                             OwnVelocityUnityMps = new Vector3(
-                                (float)(c.Double("vy_kms", 0.0) * 1000.0),
-                                (float)(c.Double("vz_kms", 0.0) * 1000.0),
-                                (float)(c.Double("vx_kms", 0.0) * 1000.0));
+                                (float)(obsVyKms * 1000.0),
+                                (float)(obsVzKms * 1000.0),
+                                (float)(obsVxKms * 1000.0));
                         }
                         double burnMag = Math.Abs(c.Double("ax_mps2", 0.0)) +
                                          Math.Abs(c.Double("ay_mps2", 0.0)) +
@@ -1489,8 +1521,18 @@ namespace TacSim.Space
                     UpsertNavalContact(id, displayLabel, pos, rot, col, hostile, friendly);
                     double ndx = c.Double("x_km", 0.0) - obsXKm;
                     double ndy = c.Double("y_km", 0.0) - obsYKm;
+                    double ndz = c.Double("z_km", 0.0) - obsZKm;
+                    bool hasVel = c.ContainsKey("vx_kms") || c.ContainsKey("vy_kms") || c.ContainsKey("vz_kms") ||
+                                  obsVxKms != 0.0 || obsVyKms != 0.0 || obsVzKms != 0.0;
+                    int closingMps = hasVel
+                        ? TacSimSpaceCombatTactics.ComputeClosingSpeedMps(
+                            ndx, ndy, ndz,
+                            c.Double("vx_kms", 0.0) - obsVxKms,
+                            c.Double("vy_kms", 0.0) - obsVyKms,
+                            c.Double("vz_kms", 0.0) - obsVzKms)
+                        : 0;
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)

@@ -1865,8 +1865,11 @@ namespace TacSim.UI
                     string safeLbl = MushProtocol.EscapeUnityRichText((lbl ?? string.Empty).ToUpperInvariant());
                     string safeShipId = MushProtocol.EscapeUnityRichText(lk.ShipId ?? string.Empty);
                     string safeFacet = MushProtocol.EscapeUnityRichText((lk.Facet ?? string.Empty).ToUpperInvariant());
+                    string closeTag = _space.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
+                        ? $"  |  {TacSimSpaceCombatTactics.FormatClosingSpeedRich(closeMps)}"
+                        : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}";
                 }
                 else if (!string.IsNullOrEmpty(_space.LockedContactId))
                 {
@@ -5353,7 +5356,8 @@ namespace TacSim.UI
                 }
 
                 string odds = (!c.Friendly && !c.IsWreck) ? $" | <color=#88FFAA><b>{c.HitOddsPct}%</b></color>" : string.Empty;
-                string label = $"{(isLocked ? "<color=#FFEE55>>> </color>" : "")}<b>{safeDesig}</b>{moveMark} [{safeClass}] {(int)c.RangeM}m{bandBadge}{aspectBadge} {safeHealth}{odds}";
+                int brgDeg = ((Mathf.RoundToInt(c.BearingDeg) % 360) + 360) % 360;
+                string label = $"{(isLocked ? "<color=#FFEE55>>> </color>" : "")}<b>{safeDesig}</b>{moveMark} [{safeClass}] {(int)c.RangeM}m {brgDeg:000}°{bandBadge}{aspectBadge} {safeHealth}{odds}";
 
                 var slot = _contactRowPool[i];
                 slot.BoundDesignator = c.Designator;

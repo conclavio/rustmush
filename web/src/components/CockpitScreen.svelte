@@ -1000,6 +1000,16 @@
                 disabled={frame.wreck}
                 onclick={faceLockedTarget}>Face Target</button
               >
+              {#if lockedDossier.cell !== null}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  title={`DRIVE ${lockedDossier.cell[0]},${lockedDossier.cell[1]}`}
+                  disabled={frame.wreck || frame.immobile}
+                  onclick={() => app.helm(`DRIVE ${lockedDossier.cell![0]},${lockedDossier.cell![1]}`)}
+                  >Intercept</button
+                >
+              {/if}
               <button
                 type="button"
                 class="inline-btn"

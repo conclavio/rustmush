@@ -155,6 +155,12 @@ namespace TacSim.Tests
 
             Assert.AreEqual("HDG 045° · PIT +12° · ROL -90° · 240 m/s",
                 TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(45f, 12f, -90f, 240f));
+
+            Assert.AreEqual(250, TacSimSpaceCombatTactics.ComputeClosingSpeedMps(10, 0, 0, -0.25, 0, 0));
+            Assert.AreEqual(-120, TacSimSpaceCombatTactics.ComputeClosingSpeedMps(10, 0, 0, 0.12, 0, 0));
+            StringAssert.Contains("+250 m/s", TacSimSpaceCombatTactics.FormatClosingSpeedRich(250));
+            StringAssert.Contains("-120 m/s", TacSimSpaceCombatTactics.FormatClosingSpeedRich(-120));
+            Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatClosingSpeedRich(0));
         }
     }
 }
