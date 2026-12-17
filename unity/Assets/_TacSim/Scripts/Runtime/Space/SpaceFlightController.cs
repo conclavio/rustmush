@@ -2476,38 +2476,46 @@ namespace TacSim.Space
             if (!string.IsNullOrEmpty(siteId))
                 ActiveSiteId = siteId;
 
-            // Fallback contact/torpedo projection from `space.cockpit.contacts[]` when `space.holotank` has not populated contacts yet
+            // Fallback contact/torpedo projection from `space.cockpit.contacts[]` when `space.holotank` has not populated contacts/torpedoes yet
             var cockpitContacts = cockpit["contacts"].AsArray();
-            if (cockpitContacts != null && cockpitContacts.Count > 0 && _contactsContainer != null &&
-                _namedOrbitalTargets.Count == 0 && _liveTorpedoMarkers.Count == 0)
+            if (cockpitContacts != null && cockpitContacts.Count > 0 && _contactsContainer != null)
             {
-                int fallbackCap = Math.Min(cockpitContacts.Count, 64);
-                for (int i = 0; i < fallbackCap; i++)
+                bool allowFallbackShips = _namedOrbitalTargets.Count == 0 && _liveTorpedoMarkers.Count == 0;
+                bool allowFallbackTorps = _liveTorpedoMarkers.Count == 0;
+                if (allowFallbackShips || allowFallbackTorps)
                 {
-                    var c = cockpitContacts[i];
-                    if (!c.IsObject) continue;
-                    string rawCid = c.Str("id", string.Empty);
-                    if (!MushProtocol.TryValidateSafeCommandToken(rawCid, out string cid)) continue;
-                    string kind = c.Str("kind", "ship");
-                    string label = c.Str("label", cid);
-                    Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, 0.0, 0.0, 0.0, defaultRadius: 85f, index: i);
-                    if (string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase))
+                    int fallbackCap = Math.Min(cockpitContacts.Count, 64);
+                    for (int i = 0; i < fallbackCap; i++)
                     {
-                        int tti = c.Int("tti_s", -1);
-                        UpsertLiveTorpedoMarker(cid, tti >= 0 ? $"{label} ({tti}s)" : label, pos, OrbitalStageOrigin);
-                    }
-                    else
-                    {
-                        string relation = c.Str("relation", "neutral");
-                        bool hostile = relation.IndexOf("hostile", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                       relation.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0;
-                        bool friendly = !hostile && (relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                                     relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0);
-                        Color col = hostile ? new Color(1f, 0.42f, 0.36f)
-                                  : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f));
-                        UpsertNavalContact(cid, $"{cid} — {label}", pos, ComputeContactRotation(c, pos, OrbitalStageOrigin), col, hostile, friendly);
-                        if (c.Bool("locked", false))
-                            LockedContactId = cid;
+                        var c = cockpitContacts[i];
+                        if (!c.IsObject) continue;
+                        string rawCid = c.Str("id", string.Empty);
+                        if (!MushProtocol.TryValidateSafeCommandToken(rawCid, out string cid)) continue;
+                        string kind = c.Str("kind", "ship");
+                        string label = c.Str("label", cid);
+                        if (string.Equals(kind, "torpedo", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!allowFallbackTorps) continue;
+                            int tti = c.Int("tti_s", -1);
+                            if (tti >= 0 && (MinTorpedoTtiSeconds < 0 || tti < MinTorpedoTtiSeconds))
+                                MinTorpedoTtiSeconds = tti;
+                            Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, 0.0, 0.0, 0.0, defaultRadius: 85f, index: i);
+                            UpsertLiveTorpedoMarker(cid, tti >= 0 ? $"{label} ({tti}s)" : label, pos, OrbitalStageOrigin);
+                        }
+                        else if (allowFallbackShips)
+                        {
+                            Vector3 pos = OrbitalStageOrigin + ComputeRelativeStageOffset(c, 0.0, 0.0, 0.0, defaultRadius: 85f, index: i);
+                            string relation = c.Str("relation", "neutral");
+                            bool hostile = relation.IndexOf("hostile", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                           relation.IndexOf("enemy", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool friendly = !hostile && (relation.IndexOf("friend", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                         relation.IndexOf("ally", StringComparison.OrdinalIgnoreCase) >= 0);
+                            Color col = hostile ? new Color(1f, 0.42f, 0.36f)
+                                      : (friendly ? new Color(0.45f, 1.0f, 0.65f) : new Color(0.45f, 0.82f, 1f));
+                            UpsertNavalContact(cid, $"{cid} — {label}", pos, ComputeContactRotation(c, pos, OrbitalStageOrigin), col, hostile, friendly);
+                            if (c.Bool("locked", false))
+                                LockedContactId = cid;
+                        }
                     }
                 }
             }

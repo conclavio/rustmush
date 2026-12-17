@@ -7,6 +7,7 @@ import {
   evaluateGroundCombatAlerts,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
+  evaluateRangeAdvice,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
   evaluateWeaponFit,
@@ -390,5 +391,31 @@ describe("groundCombatTactics", () => {
       summary: "Sensors: 1 Ally · 1 Foe · 1 Unid",
     });
     expect(summarizeSensorForces([])).toBeNull();
+
+    // Wave BB: Ground target range-band tactical advice
+    const cannon = makeWeapon({ id: "cannon", bands_cm: [15_000, 35_000, 60_000] });
+    expect(evaluateRangeAdvice([cannon], 250)).toEqual({
+      label: "Range Optimal",
+      tone: "optimal",
+      closeMeters: 0,
+    });
+    expect(evaluateRangeAdvice([cannon], 480)).toEqual({
+      label: "Close 130m",
+      tone: "close",
+      closeMeters: 130,
+    });
+    expect(
+      evaluateRangeAdvice([makeWeapon({ rounds: 0, rounds_max: 20 })], 250),
+    ).toBeNull();
+    const farDossier = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "B1",
+        lock_range_m: 480,
+        weapons: [cannon],
+        contacts: [{ ...base, designator: "B1", range_m: 480 }],
+      }),
+    );
+    expect(farDossier?.rangeAdvice).toBe("Close 130m");
+    expect(farDossier?.rangeAdviceTone).toBe("close");
   });
 });

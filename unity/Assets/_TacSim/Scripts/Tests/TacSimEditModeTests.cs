@@ -28291,6 +28291,23 @@ namespace TacSim.Tests
                 space.ResetSessionState();
                 Assert.AreEqual(0, space.ActiveTorpedoTrajectoryCount);
 
+                // Wave BB: Fallback space.cockpit torpedo populates MinTorpedoTtiSeconds + trajectory line,
+                // and ground range advice + 180-deg Break maneuver work cleanly
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""contacts"": [
+                        { ""id"": ""torp.8"", ""label"": ""TORP-8"", ""kind"": ""torpedo"", ""relation"": ""hostile"", ""tti_s"": 8, ""bearing_deg"": 120, ""pitch_deg"": 0 }
+                    ]
+                }"));
+                Assert.AreEqual(8, space.MinTorpedoTtiSeconds);
+                Assert.AreEqual(1, space.ActiveTorpedoTrajectoryCount);
+
+                var optAdvice = TacSim.Arena.TacSimGroundCombatTactics.EvaluateRangeAdvice(arena.State.Weapons, 240f);
+                Assert.IsTrue(optAdvice.HasAdvice && optAdvice.Optimal);
+                var closeAdvice = TacSim.Arena.TacSimGroundCombatTactics.EvaluateRangeAdvice(arena.State.Weapons, 480f);
+                Assert.IsTrue(closeAdvice.HasAdvice && !closeAdvice.Optimal && closeAdvice.CloseMeters == 130);
+                StringAssert.Contains("CLOSE 130m", TacSim.Arena.TacSimGroundCombatTactics.FormatRangeAdviceRich(arena.State.Weapons, 480f));
+                Assert.IsTrue(arena.FlankLockedTarget(180));
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

@@ -4087,6 +4087,7 @@ namespace TacSim.UI
             AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270));
             AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
             AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
+            AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
             AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;
@@ -5037,10 +5038,17 @@ namespace TacSim.UI
             float targetRange = s.LockRangeM > 0.5f ? s.LockRangeM : ct.RangeM;
             var bestMatch = TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
             _boundTargetBestWeaponId = bestMatch.Found ? bestMatch.WeaponId : string.Empty;
+            string rangeAdviceRich = TacSimGroundCombatTactics.FormatRangeAdviceRich(s.Weapons, targetRange);
             if (bestMatch.Found)
             {
                 string safeBest = MushProtocol.EscapeUnityRichText(bestMatch.WeaponId.ToUpperInvariant());
                 sb.Append($"\n<color=#77EEAA>BEST WPN:</color> <b>{safeBest}</b> {bestMatch.HitPercent}% [{bestMatch.RangeShortBadge}]");
+                if (!string.IsNullOrEmpty(rangeAdviceRich))
+                    sb.Append($" {rangeAdviceRich}");
+            }
+            else if (!string.IsNullOrEmpty(rangeAdviceRich))
+            {
+                sb.Append($"\n<color=#FFCC55>RANGE:</color> {rangeAdviceRich}");
             }
 
             if (_targetInspectText != null)

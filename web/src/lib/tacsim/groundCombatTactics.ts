@@ -72,6 +72,8 @@ export interface LockedTargetDossier {
   bestWeaponId: string | null;
   bestWeaponPercent: number | null;
   bestWeaponRangeLabel: string | null;
+  rangeAdvice?: string | null;
+  rangeAdviceTone?: "optimal" | "close" | null;
   fatalSections: string[];
   scanChips: ScanChip[];
   cell: [number, number] | null;
@@ -643,6 +645,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
   }
 
   const chips = scanChips(contact, frame.scan_tables);
+  const advice = evaluateRangeAdvice(frame.weapons, rangeM);
 
   return {
     designator: contact.designator,
@@ -663,9 +666,60 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     bestWeaponId,
     bestWeaponPercent,
     bestWeaponRangeLabel,
+    rangeAdvice: advice?.label ?? null,
+    rangeAdviceTone: advice?.tone ?? null,
     fatalSections: contact.fatal ?? [],
     scanChips: chips,
     cell: contact.cell,
+  };
+}
+
+export interface RangeAdvice {
+  label: string;
+  tone: "optimal" | "close";
+  closeMeters: number;
+}
+
+/**
+ * Evaluates whether any loaded weapon is already within its optimal (close or effective)
+ * range band against `rangeM`, or computes the shortest distance to close to bring the
+ * longest-reaching loaded weapon into its optimal engagement envelope.
+ */
+export function evaluateRangeAdvice(
+  weapons: readonly CockpitWeapon[],
+  rangeM: number | null,
+): RangeAdvice | null {
+  if (rangeM === null || !Number.isFinite(rangeM) || rangeM < 0) {
+    return null;
+  }
+  const rangeCm = rangeM * 100;
+  let bestOptimalEdgeCm = 0;
+
+  for (const w of weapons) {
+    const outOfAmmo = w.rounds_max > 0 && w.rounds <= 0;
+    if (outOfAmmo) continue;
+    const positiveBands = w.bands_cm.filter((cm) => cm > 0);
+    if (positiveBands.length === 0) continue;
+    const optimalEdgeCm =
+      positiveBands.length <= 2
+        ? positiveBands[0]!
+        : positiveBands[Math.floor((positiveBands.length - 1) / 2)]!;
+    if (rangeCm <= optimalEdgeCm) {
+      return { label: "Range Optimal", tone: "optimal", closeMeters: 0 };
+    }
+    if (optimalEdgeCm > bestOptimalEdgeCm) {
+      bestOptimalEdgeCm = optimalEdgeCm;
+    }
+  }
+
+  if (bestOptimalEdgeCm <= 0) {
+    return null;
+  }
+  const closeMeters = Math.max(1, Math.ceil((rangeCm - bestOptimalEdgeCm) / 100));
+  return {
+    label: `Close ${closeMeters}m`,
+    tone: "close",
+    closeMeters,
   };
 }
 
