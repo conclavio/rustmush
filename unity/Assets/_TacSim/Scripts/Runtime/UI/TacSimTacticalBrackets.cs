@@ -1450,7 +1450,7 @@ namespace TacSim.UI
                     session.DzMm);
                 string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";
                 _dockStatusText.text =
-                    $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s  |  ROLL {session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
+                    $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
                 _dockStatusText.color = session.VzMmps > DockingClientSession.GateClosureMaxMmps
                     ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
                     : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));

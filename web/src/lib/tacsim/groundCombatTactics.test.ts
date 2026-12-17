@@ -1376,5 +1376,20 @@ describe("groundCombatTactics", () => {
       ewTone: "warn",
     });
     expect(evaluateGroundVisorOwnVitals(makeFrame({ ecm: null }))?.ewLabel).toBeNull();
+    // Wave DS: Locked Target Dossier exposes held hull scan age in whole seconds
+    expect(
+      evaluateLockedTargetDossier(
+        makeFrame({
+          lock_designator: "B1",
+          scan_tables: [["hull", "turret"]],
+          contacts: [
+            {
+              ...mkContact("B1", false, "hostile"),
+              condition: { table: 0, bands: "gy", age_ms: 18_400 },
+            },
+          ],
+        }),
+      )?.scanAgeS,
+    ).toBe(18);
   });
 });

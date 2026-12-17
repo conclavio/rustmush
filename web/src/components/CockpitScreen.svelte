@@ -1257,6 +1257,13 @@
                   >Stale plot ({lockedDossier.ageS}s)</span
                 >
               {/if}
+              {#if lockedDossier.scanAgeS != null}
+                <span
+                  class="dossier-scan-age"
+                  data-stale={lockedDossier.scanAgeS >= 15 ? "true" : "false"}
+                  aria-label="locked target scan age">Scan {lockedDossier.scanAgeS}s</span
+                >
+              {/if}
             </div>
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
@@ -2978,6 +2985,20 @@
     border: 1px solid rgba(251, 146, 60, 0.65);
     color: #fed7aa;
     background: rgba(194, 65, 12, 0.28);
+  }
+
+  .dossier-scan-age {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.05rem 0.32rem;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+
+  .dossier-scan-age[data-stale="true"] {
+    border-color: rgba(251, 191, 36, 0.65);
+    color: #fde68a;
   }
 
   .standing-order-pill {

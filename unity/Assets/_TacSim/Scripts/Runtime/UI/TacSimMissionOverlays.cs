@@ -5690,7 +5690,13 @@ namespace TacSim.UI
             bool hasScan = scanSections != null && scanSections.Count > 0 && !string.IsNullOrEmpty(ct.ConditionBands);
             if (hasScan)
             {
-                sb.Append("SCAN: ");
+                int scanAgeSec = ct.ConditionAgeMs / 1000;
+                if (scanAgeSec >= 15)
+                    sb.Append($"<color=#FFCC55><b>SCAN ({scanAgeSec}s):</b></color> ");
+                else if (scanAgeSec >= 1)
+                    sb.Append($"SCAN ({scanAgeSec}s): ");
+                else
+                    sb.Append("SCAN: ");
                 int lim = Mathf.Min(scanSections.Count, ct.ConditionBands.Length);
                 for (int i = 0; i < lim; i++)
                 {

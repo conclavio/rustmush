@@ -1753,5 +1753,21 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("map unidentified contacts").textContent).toBe("1 Unid");
     expect(screen.getByLabelText("map locked target").textContent).toBe(`Lock ${desig}`);
   });
+
+  it("Wave DS: Locked Target Dossier renders Scan age badge and marks >= 15s scans stale", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["lock_designator"] = desig;
+    raw["scan_tables"] = [["hull", "turret"]];
+    contacts[0]!["condition"] = { table: 0, bands: "gy", age_ms: 18_000 };
+    cockpit.applyFrame(raw);
+    await tick();
+    const scanAge = screen.getByLabelText("locked target scan age");
+    expect(scanAge.textContent).toBe("Scan 18s");
+    expect(scanAge.getAttribute("data-stale")).toBe("true");
+  });
 });
 
