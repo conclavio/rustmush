@@ -47,6 +47,18 @@ namespace TacSim.Arena
         }
     }
 
+    public struct ArenaReplayTeamSummary
+    {
+        public int RedTotal;
+        public int BlueTotal;
+        public int RedShots;
+        public int RedHits;
+        public int RedAccuracyPct;
+        public int BlueShots;
+        public int BlueHits;
+        public int BlueAccuracyPct;
+    }
+
     public sealed class ArenaReplayDocument
     {
         public ulong MatchId;
@@ -592,6 +604,37 @@ namespace TacSim.Arena
             if (frame.BetweenKeyframes)
                 return $"Between keyframes {frame.BeforeKeyframeIndex + 1} and {frame.AfterKeyframeIndex + 1}: interpolated smoothly (drawn, not recorded).";
             return $"Keyframe {frame.BeforeKeyframeIndex + 1} of {doc.Keyframes.Count} ({kfClock}): authoritative arena positions.";
+        }
+
+        public static ArenaReplayTeamSummary ComputeTeamReplaySummary(ArenaReplayDocument doc, float cursorMs)
+        {
+            var summary = new ArenaReplayTeamSummary();
+            if (doc == null) return summary;
+            int n = doc.Roster.Count;
+            for (int i = 0; i < n; i++)
+            {
+                if (doc.Roster[i].IsBlue) summary.BlueTotal++;
+                else summary.RedTotal++;
+            }
+            for (int i = 0; i < doc.Shots.Count; i++)
+            {
+                var s = doc.Shots[i];
+                if (s.TimeMs > cursorMs || s.ShooterIndex < 0 || s.ShooterIndex >= n) continue;
+                bool isHit = string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase);
+                if (doc.Roster[s.ShooterIndex].IsBlue)
+                {
+                    summary.BlueShots++;
+                    if (isHit) summary.BlueHits++;
+                }
+                else
+                {
+                    summary.RedShots++;
+                    if (isHit) summary.RedHits++;
+                }
+            }
+            summary.RedAccuracyPct = summary.RedShots > 0 ? Mathf.RoundToInt((summary.RedHits * 100f) / summary.RedShots) : 0;
+            summary.BlueAccuracyPct = summary.BlueShots > 0 ? Mathf.RoundToInt((summary.BlueHits * 100f) / summary.BlueShots) : 0;
+            return summary;
         }
 
         private static string CleanWord(string raw, string fallback, int maxLen)

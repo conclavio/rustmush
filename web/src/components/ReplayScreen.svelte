@@ -43,6 +43,7 @@
   } from "$lib/cockpit";
   import {
     composeReplayWindow,
+    computeReplayScorecard,
     findAdjacentReplayHighlightMs,
     frameAt,
     liveView,
@@ -195,11 +196,13 @@
     campaign: "#c8b88a",
   };
 
-  /** Play steps the cursor by this much every this many milliseconds: 1×
-   * arena time. */
+  /** Play steps the cursor by `PLAY_STEP_MS * playbackSpeed` every `PLAY_STEP_MS` ms. */
   const PLAY_STEP_MS = 100;
+  const SPEED_PRESETS = [0.5, 1, 2, 4] as const;
 
   let canvas: HTMLCanvasElement | undefined = $state();
+  let playbackSpeed = $state<number>(1);
+  let teamFilter = $state<"all" | "red" | "blue">("all");
 
   const doc = $derived(app.replay.doc);
   const ground = $derived(app.replay.holdsTheGround ? app.replay.map : null);
@@ -219,6 +222,9 @@
         ? replayView(doc, frame, win, app.replay.cursorMs)
         : null,
   );
+  const scorecard = $derived(
+    !live && doc !== null ? computeReplayScorecard(doc, app.replay.cursorMs) : null,
+  );
   const focusCallsign = $derived(doc?.roster[app.replay.focus]?.callsign ?? null);
   const prevHighlightMs = $derived(
     !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, -1) : null,
@@ -232,12 +238,12 @@
     win === null ? 0 : Math.max(2, Math.min(12, Math.floor(CANVAS_MAX / Math.max(win.w, win.h, 1)))),
   );
 
-  // Play at 1× arena time: one step of `PLAY_STEP_MS` of arena time every
-  // `PLAY_STEP_MS` of wall time, stopping at the end.
+  // Play at `playbackSpeed`× arena time, stopping cleanly at the end.
   $effect(() => {
     if (!app.replay.playing) return;
+    const stepMs = Math.max(25, Math.round(PLAY_STEP_MS * playbackSpeed));
     const timer = setInterval(() => {
-      const next = app.replay.cursorMs + PLAY_STEP_MS;
+      const next = app.replay.cursorMs + stepMs;
       app.replay.seek(next);
       if (next >= app.replay.endMs) {
         app.replay.playing = false;
@@ -245,6 +251,16 @@
     }, PLAY_STEP_MS);
     return () => clearInterval(timer);
   });
+
+  function cyclePlaybackSpeed(): void {
+    const idx = SPEED_PRESETS.indexOf(playbackSpeed as (typeof SPEED_PRESETS)[number]);
+    playbackSpeed = SPEED_PRESETS[(idx + 1) % SPEED_PRESETS.length] ?? 1;
+  }
+
+  function jumpDeltaMs(deltaMs: number): void {
+    const target = Math.max(0, Math.min(app.replay.endMs, app.replay.cursorMs + deltaMs));
+    app.replay.seek(target);
+  }
 
   function togglePlay(): void {
     if (app.replay.playing) {
@@ -450,8 +466,34 @@
         <p class="clock">{view.clock}</p>
       {:else}
         <div class="scrub">
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="restart replay"
+            title="Jump to start"
+            onclick={() => app.replay.seek(0)}>0:00</button
+          >
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="rewind ten seconds"
+            onclick={() => jumpDeltaMs(-10_000)}>-10s</button
+          >
           <button type="button" class="play" aria-label={app.replay.playing ? "pause" : "play"} onclick={togglePlay}
             >{app.replay.playing ? "pause" : "play"}</button
+          >
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="playback speed"
+            title="Cycle playback speed (0.5x, 1x, 2x, 4x)"
+            onclick={cyclePlaybackSpeed}>{playbackSpeed}x</button
+          >
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="forward ten seconds"
+            onclick={() => jumpDeltaMs(10_000)}>+10s</button
           >
           <button
             type="button"
@@ -480,6 +522,39 @@
           >
           <span class="clock">{view.clock}</span>
         </div>
+        {#if scorecard && scorecard.pins.length > 0}
+          <div class="pin-track" aria-label="combat timeline markers">
+            {#each scorecard.pins as pin, pIdx (pIdx)}
+              <button
+                type="button"
+                class="timeline-pin"
+                class:wreck={pin.kind === "wreck"}
+                style="left: {pin.fracPct}%"
+                aria-label={`Jump to ${pin.label}`}
+                title={pin.label}
+                onclick={() => app.replay.seek(pin.tMs)}
+              ></button>
+            {/each}
+          </div>
+        {/if}
+        {#if scorecard}
+          <div class="scorecard-strip" aria-label="replay combat scorecard">
+            <span class="sc-red"
+              >Red {scorecard.redAlive}/{scorecard.redTotal} ({scorecard.redAccuracyPct}% acc)</span
+            >
+            <span class="sc-blue"
+              >Blue {scorecard.blueAlive}/{scorecard.blueTotal} ({scorecard.blueAccuracyPct}% acc)</span
+            >
+            <span class="sc-meta"
+              >{scorecard.totalShots} shots · {scorecard.totalHits} hits ({scorecard.overallAccuracyPct}%) · {scorecard.totalWrecks} wrecks</span
+            >
+            {#if scorecard.topGun}
+              <span class="sc-topgun"
+                >Top Gun: {scorecard.topGun.callsign} ({scorecard.topGun.hits}H / {scorecard.topGun.kills}K)</span
+              >
+            {/if}
+          </div>
+        {/if}
       {/if}
       {#if view.legend.length > 0}
         <p class="legendline">{view.legend}</p>
@@ -488,18 +563,38 @@
 
     <div class="panes">
       <section class="pane" aria-label="units">
-        <h4 class="pt">units</h4>
+        <div class="units-head">
+          <h4 class="pt">units</h4>
+          <div class="team-filter" role="group" aria-label="unit team filter">
+            {#each ["all", "red", "blue"] as side (side)}
+              <button
+                type="button"
+                class="ctrl-btn"
+                class:active={teamFilter === side}
+                aria-label={`Filter ${side} units`}
+                onclick={() => (teamFilter = side as "all" | "red" | "blue")}
+                >{side}</button
+              >
+            {/each}
+          </div>
+        </div>
         {#each view.units as row, i (i)}
-          <p class="line">
-            <button
-              type="button"
-              class="unit"
-              class:focus={i === app.replay.focus}
-              onclick={() => (app.replay.focus = i)}>{row.callsign}</button
-            >
-            <span class="side" data-side={row.side}>{row.side}</span>
-            <span class="where">{row.where}</span>
-          </p>
+          {#if teamFilter === "all" || row.side === teamFilter}
+            {@const uStat = scorecard?.unitStats[i]}
+            <p class="line">
+              <button
+                type="button"
+                class="unit"
+                class:focus={i === app.replay.focus}
+                onclick={() => (app.replay.focus = i)}>{row.callsign}</button
+              >
+              <span class="side" data-side={row.side}>{row.side}</span>
+              {#if uStat && uStat.shots > 0}
+                <span class="ustat">{uStat.hits}H/{uStat.shots}S{uStat.kills > 0 ? ` ${uStat.kills}K` : ""}</span>
+              {/if}
+              <span class="where">{row.where}</span>
+            </p>
+          {/if}
         {/each}
       </section>
 
@@ -597,6 +692,83 @@
     overflow: auto;
     max-height: 52vh;
     margin: 0.3rem 0;
+  }
+
+  .pin-track {
+    position: relative;
+    height: 12px;
+    margin: 0.15rem 0 0.25rem;
+    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.12);
+  }
+
+  .timeline-pin {
+    position: absolute;
+    top: 1px;
+    width: 6px;
+    height: 10px;
+    transform: translateX(-50%);
+    border: none;
+    border-radius: 2px;
+    background: #fbbf24;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .timeline-pin.wreck {
+    background: #f87171;
+    width: 8px;
+  }
+
+  .scorecard-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    padding: 0.25rem 0.45rem;
+    margin-bottom: 0.2rem;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.55);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+  }
+
+  .sc-red {
+    color: #f87171;
+    font-weight: 600;
+  }
+
+  .sc-blue {
+    color: #60a5fa;
+    font-weight: 600;
+  }
+
+  .sc-meta {
+    color: var(--fg-muted);
+  }
+
+  .sc-topgun {
+    color: #fde047;
+    font-weight: 600;
+  }
+
+  .units-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+  }
+
+  .team-filter {
+    display: inline-flex;
+    gap: 0.2rem;
+  }
+
+  .ustat {
+    color: #93c5fd;
+    margin-right: 0.35rem;
+    font-size: 0.72rem;
   }
 
   canvas {
