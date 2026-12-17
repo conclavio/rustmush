@@ -306,6 +306,7 @@ namespace TacSim.UI
         private bool _helmShowingOrbitalCam;
         public bool IsHelmPrimaryFlightMode => _helmPrimaryRow != null && _helmPrimaryRow.activeSelf;
         public string HelmPrimarySummarySnapshot => _helmPrimarySummaryText != null ? _helmPrimarySummaryText.text : string.Empty;
+        public string HelmCameraToggleLabelSnapshot => _helmCameraToggleLbl != null ? _helmCameraToggleLbl.text : string.Empty;
         public bool IsHelmDepartPrimaryVisible => _helmDepartPrimaryBtn != null && _helmDepartPrimaryBtn.gameObject.activeSelf;
         public string HelmDepartPrimaryLabelSnapshot => _helmDepartPrimaryLbl != null ? _helmDepartPrimaryLbl.text : string.Empty;
         public Color HelmDepartPrimaryColorSnapshot =>
@@ -1796,6 +1797,8 @@ namespace TacSim.UI
 
         public bool IsBridgeHoloControlsVisible => _bridgeHoloCtrlStrip != null && _bridgeHoloCtrlStrip.activeSelf;
         public string BridgeHoloReadoutSnapshot => _bridgeHoloReadoutText != null ? _bridgeHoloReadoutText.text : string.Empty;
+        public bool IsBridgeHoloZoomInInteractable => _bridgeHoloZoomInBtn != null && _bridgeHoloZoomInBtn.interactable;
+        public bool IsBridgeHoloZoomOutInteractable => _bridgeHoloZoomOutBtn != null && _bridgeHoloZoomOutBtn.interactable;
         public void ClickBridgeHoloZoomInForTests() => _bridgeHoloZoomInBtn?.onClick.Invoke();
         public void ClickBridgeHoloZoomOutForTests() => _bridgeHoloZoomOutBtn?.onClick.Invoke();
         public void ClickBridgeHoloResetForTests() => _bridgeHoloResetBtn?.onClick.Invoke();
@@ -1805,6 +1808,11 @@ namespace TacSim.UI
             if (_bridgeHoloCtrlStrip == null) return;
             _bridgeHoloCtrlStrip.SetActive(visible);
             if (!visible) return;
+            float clampedZoom = Mathf.Clamp(zoomFactor, 1f, 6.5f);
+            if (_bridgeHoloZoomOutBtn != null)
+                _bridgeHoloZoomOutBtn.interactable = clampedZoom > 1.02f;
+            if (_bridgeHoloZoomInBtn != null)
+                _bridgeHoloZoomInBtn.interactable = clampedZoom < 6.48f;
             string safeMode = string.IsNullOrEmpty(modeLabel) ? "Holo: Auto" : modeLabel;
             if (_bridgeHoloModeChipLabel != null)
                 _bridgeHoloModeChipLabel.text = safeMode;
@@ -1838,14 +1846,23 @@ namespace TacSim.UI
                 _helmOpsToggleLbl.text = opsOpen ? "HIDE OPS ▾" : "OPS / TAC ▸";
         }
 
-        public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS)
+        public void UpdateVoyageTransitBar(TacSimTradeAndShipState trade, bool isOrbitalCamera, float unscaledTimeS, SpaceFlightController space = null)
         {
             _helmShowingOrbitalCam = isOrbitalCamera;
             if (_helmFlightBar == null || !_helmFlightBar.activeSelf) return;
             SyncHelmBarMode();
 
+            bool hasTorpThreat = space != null && space.IncomingTorpedoCount > 0;
+            string lockThreatLabel = space != null
+                ? (space.ActiveLock != null
+                    ? (!string.IsNullOrEmpty(space.ActiveLock.Label) ? space.ActiveLock.Label : space.ActiveLock.ShipId)
+                    : (space.LockedContactId ?? string.Empty))
+                : string.Empty;
+
             if (_helmCameraToggleLbl != null)
-                _helmCameraToggleLbl.text = isOrbitalCamera ? "BRIDGE VIEW" : "ORBITAL VIEW";
+                _helmCameraToggleLbl.text = isOrbitalCamera
+                    ? (hasTorpThreat ? "BATTLE STATIONS" : "BRIDGE VIEW")
+                    : "ORBITAL VIEW";
 
             bool underWay = trade != null && trade.HasActiveVoyage;
             if (_helmTransitProgressRoot != null)
@@ -1887,12 +1904,17 @@ namespace TacSim.UI
                     string lagText = TacSimTradeAndShipState.FormatLightLagText(
                         TacSimTradeAndShipState.ComputeCorridorLightLagSeconds(trade.VoyageOrigin, dest, prog01));
                     string lagNote = $"  ·  <color=#C4B5FD>Relay {lagText}</color>";
+                    string combatAlertNote = hasTorpThreat
+                        ? $"  ·  <color=#FF5544><b>INCOMING TORP ({space.IncomingTorpedoCount}){(space.MinTorpedoTtiSeconds >= 0 ? $" T-{space.MinTorpedoTtiSeconds}s" : string.Empty)}</b></color>"
+                        : (!string.IsNullOrEmpty(lockThreatLabel)
+                            ? $"  ·  <color=#FFAA44><b>LOCK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"
+                            : string.Empty);
                     string originPrefix = !string.IsNullOrEmpty(trade.VoyageOrigin)
                         ? $"{MushProtocol.EscapeUnityRichText(trade.VoyageOrigin)} "
                         : string.Empty;
                     _helmPrimarySummaryText.text = burnPhase == OrbitalBurnPhase.Departing
-                        ? $"<color={phaseHex}>{phaseTag}</color> {originPrefix}→ <b>{MushProtocol.EscapeUnityRichText(dest)}</b>{cargoNote}{fuelNote}"
-                        : $"<color={phaseHex}>{phaseTag}</color> {originPrefix}→ <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>{flipNote}{lagNote}{cargoNote}{fuelNote}";
+                        ? $"<color={phaseHex}>{phaseTag}</color> {originPrefix}→ <b>{MushProtocol.EscapeUnityRichText(dest)}</b>{combatAlertNote}{cargoNote}{fuelNote}"
+                        : $"<color={phaseHex}>{phaseTag}</color> {originPrefix}→ <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>{combatAlertNote}{flipNote}{lagNote}{cargoNote}{fuelNote}";
                 }
                 if (_helmTransitProgressFillRt != null)
                 {

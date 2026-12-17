@@ -2208,7 +2208,7 @@ namespace TacSim.Core
                         : $"CONTACTS: {contactsCount} | [M] CHART";
                     bool isOrbitalCam = CameraRig != null &&
                         (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh);
-                    Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime);
+                    Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime, SpaceStage);
                     Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                     ShipInterior?.ApplyVoyageTransitToHolotank(
                         hasVoyage,

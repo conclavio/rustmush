@@ -31837,6 +31837,43 @@ namespace TacSim.Tests
                 Assert.IsFalse(fqCoord.Hud.Overlays.GetStandingRuleChipInteractableForTests(0), "Standing rule chip must disable when wrecked");
                 fqCoord.Hud.TacticalBrackets.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null);
                 Assert.IsFalse(fqCoord.Hud.TacticalBrackets.ClickBracketForTests(0), "3D arena hostile bracket must not be clickable when wrecked");
+
+                // Wave FT: Unity Transit Bar combat threat alert & BATTLE STATIONS toggle + Bridge Holo zoom min/max boundary guards
+                fqCoord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""ship"": {
+                        ""hull_id"": ""#88"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""voyage"": {
+                            ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
+                            ""leg"": 1, ""legs"": 1, ""eta_real_seconds"": 600, ""progress_permille"": 350
+                        }
+                    }
+                }"));
+                fqCoord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
+                fqCoord.Hud.UpdateVoyageTransitBar(fqCoord.TradeState, isOrbitalCamera: true, unscaledTimeS: 10f, space: fqCoord.SpaceStage);
+                StringAssert.Contains("LOCK: Corsair", fqCoord.Hud.HelmPrimarySummarySnapshot);
+                Assert.AreEqual("BRIDGE VIEW", fqCoord.Hud.HelmCameraToggleLabelSnapshot);
+
+                fqCoord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_fq"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fq"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_ft"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -1, ""vy_kms"": 0, ""vz_kms"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 6 }
+                    ]
+                }"));
+                fqCoord.Hud.UpdateVoyageTransitBar(fqCoord.TradeState, isOrbitalCamera: true, unscaledTimeS: 10f, space: fqCoord.SpaceStage);
+                StringAssert.Contains("INCOMING TORP (1)", fqCoord.Hud.HelmPrimarySummarySnapshot);
+                Assert.AreEqual("BATTLE STATIONS", fqCoord.Hud.HelmCameraToggleLabelSnapshot);
+
+                fqCoord.Hud.UpdateBridgeHoloControlsStrip(true, 1.0f, "Holo: Auto", fqCoord.TradeState);
+                Assert.IsFalse(fqCoord.Hud.IsBridgeHoloZoomOutInteractable, "Bridge Holo Zoom - must disable at min 1.0x");
+                Assert.IsTrue(fqCoord.Hud.IsBridgeHoloZoomInInteractable);
+                fqCoord.Hud.UpdateBridgeHoloControlsStrip(true, 6.5f, "Holo: Auto", fqCoord.TradeState);
+                Assert.IsFalse(fqCoord.Hud.IsBridgeHoloZoomInInteractable, "Bridge Holo Zoom + must disable at max 6.5x");
+                Assert.IsTrue(fqCoord.Hud.IsBridgeHoloZoomOutInteractable);
             }
             finally
             {

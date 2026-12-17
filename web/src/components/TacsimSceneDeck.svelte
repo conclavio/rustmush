@@ -1800,6 +1800,7 @@
         type="button"
         class="btn3d"
         class:on={bridgeHoloZoom > 0}
+        aria-pressed={bridgeHoloZoom > 0}
         onclick={() => {
           bridgeHoloZoom = ((bridgeHoloZoom + 1) % 3) as 0 | 1 | 2;
         }}
