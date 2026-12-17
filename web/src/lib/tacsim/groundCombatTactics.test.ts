@@ -21,6 +21,7 @@ import {
   summarizeCombatEvents,
   summarizeGroundWeaponsReadiness,
   summarizeSensorForces,
+  summarizeStandingOrder,
 } from "./groundCombatTactics";
 import type { ArenaMap, CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
 
@@ -480,5 +481,25 @@ describe("groundCombatTactics", () => {
       wouldOverheat: true,
       label: "Safe Volley (2/3)",
     });
+
+    // Wave BG: Detachment standing order tactical HUD badge
+    expect(
+      summarizeStandingOrder({
+        squad: "alpha",
+        objective: "ENGAGE",
+        target: "B1",
+        to: null,
+        facing_mdeg: null,
+        of: null,
+        hold_fire: true,
+        max_range_band: null,
+        expires_in_ms: 45_000,
+      }),
+    ).toEqual({
+      label: "Order: Engage B1 · Hold Fire · 45s",
+      holdFire: true,
+      expiresSec: 45,
+    });
+    expect(summarizeStandingOrder(null)).toBeNull();
   });
 });

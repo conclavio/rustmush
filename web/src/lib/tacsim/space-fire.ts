@@ -2002,3 +2002,50 @@ export function buildProgradeSlewCommand(
   const pitch = retrograde ? -snap.progradePitchDeg : snap.progradePitchDeg;
   return buildAttitudeSlewCommand(bearing, pitch);
 }
+
+export interface SpaceBridgeHotkeyAction {
+  commands: string[];
+  isTactical: boolean;
+}
+
+/**
+ * Resolves single-key Space Bridge combat shortcuts (1:1 parity with Unity Helm/Fire
+ * hotkeys): `Space` Beam, `G` Alpha Strike, `T` Torpedo Salvo, `F` Railgun, `R` Scan,
+ * `P` PDC Auto/Manual toggle, and `X` Cut Thrust (`0%`).
+ */
+export function resolveSpaceBridgeHotkey(
+  key: string,
+  snap: SpaceFireSnapshot,
+  salvoCount = 1,
+): SpaceBridgeHotkeyAction | null {
+  const lockId = snap.lock?.id ?? snap.lockId ?? null;
+  if (key === " ") {
+    return { commands: [lockId ? `+tac/beam ${lockId}` : "+tac/beam"], isTactical: true };
+  }
+  const low = key.toLowerCase();
+  if (low === "r") {
+    return { commands: ["+tac/scan"], isTactical: true };
+  }
+  if (low === "t") {
+    return { commands: [buildTorpedoSalvoCommand(lockId, salvoCount)], isTactical: true };
+  }
+  if (low === "f") {
+    return { commands: [lockId ? `+tac/railgun ${lockId}` : "+tac/railgun"], isTactical: true };
+  }
+  if (low === "p") {
+    return {
+      commands: [snap.pdcMode === "AUTO" ? "+tac/pdc point" : "+tac/pdc auto"],
+      isTactical: true,
+    };
+  }
+  if (low === "x") {
+    return { commands: ["+helm/thrust 0"], isTactical: false };
+  }
+  if (low === "g") {
+    if (!lockId) return null;
+    const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, salvoCount);
+    if (alpha.commands.length === 0) return null;
+    return { commands: alpha.commands, isTactical: true };
+  }
+  return null;
+}

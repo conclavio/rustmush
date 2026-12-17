@@ -28406,6 +28406,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickVolleyLockedTargetForTests());
                 CollectionAssert.AreEqual(new[] { "fire cannon", "fire coax" }, emittedArenaVerbs);
 
+                // Wave BG: Unity [F1] Space Keybind reference card documents [G] Alpha & [X] Cut Thrust
+                StringAssert.Contains("[G]", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                StringAssert.Contains("[X]", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

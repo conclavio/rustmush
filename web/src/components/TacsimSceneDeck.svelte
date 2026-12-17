@@ -68,6 +68,7 @@
     orbitalTargetCommand,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
+    resolveSpaceBridgeHotkey,
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatReadiness,
     type OrbitalContactFilter,
@@ -1459,23 +1460,36 @@
       bridgeHoloZoom = ((bridgeHoloZoom + 1) % 3) as 0 | 1 | 2;
       return;
     }
-    if (!(showBridgeVisor || showOrbitalCruise3D) || ev.key !== "Tab") {
+    if (!(showBridgeVisor || showOrbitalCruise3D)) {
       return;
     }
-    const currentId =
-      app.tacsim.spaceFire.lockId ??
-      app.tacsim.spaceFire.mining?.approachingRock ??
-      app.tacsim.spaceFire.mining?.matchedRock ??
-      lastCycledOrbitalId;
-    const next = pickNextOrbitalTarget(
-      app.picture.spaceHolotankData,
-      currentId,
-      ev.shiftKey ? -1 : 1,
-    );
-    if (!next) return;
-    ev.preventDefault();
-    lastCycledOrbitalId = next.target.id;
-    sendTacCmd(orbitalTargetCommand(next.target));
+    if (ev.key === "Tab") {
+      const currentId =
+        app.tacsim.spaceFire.lockId ??
+        app.tacsim.spaceFire.mining?.approachingRock ??
+        app.tacsim.spaceFire.mining?.matchedRock ??
+        lastCycledOrbitalId;
+      const next = pickNextOrbitalTarget(
+        app.picture.spaceHolotankData,
+        currentId,
+        ev.shiftKey ? -1 : 1,
+      );
+      if (!next) return;
+      ev.preventDefault();
+      lastCycledOrbitalId = next.target.id;
+      sendTacCmd(orbitalTargetCommand(next.target));
+      return;
+    }
+    if (showTacticalStrip && !dockingActive && !ev.repeat) {
+      const action = resolveSpaceBridgeHotkey(ev.key, app.tacsim.spaceFire, torpedoSalvoCount);
+      if (action && action.commands.length > 0) {
+        ev.preventDefault();
+        for (const cmd of action.commands) {
+          if (action.isTactical) sendTacCmd(cmd);
+          else onCmd(cmd);
+        }
+      }
+    }
   }
 </script>
 
@@ -2106,7 +2120,7 @@
             {#if showSpaceKeys}
               <div class="space-keys-strip" aria-label="space combat keyboard shortcuts">
                 <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look</span>
-                <span class="sk-group"><strong>Fire:</strong> <kbd>z</kbd>/<kbd>F1</kbd> Beam · <kbd>x</kbd>/<kbd>F2</kbd> Torp · <kbd>c</kbd>/<kbd>F3</kbd> Rail · <kbd>r</kbd> Scan · <kbd>p</kbd> Defense · <kbd>P</kbd> Auto</span>
+                <span class="sk-group"><strong>Fire:</strong> <kbd>Space</kbd>/<kbd>z</kbd>/<kbd>F1</kbd> Beam · <kbd>G</kbd> Alpha · <kbd>T</kbd>/<kbd>F2</kbd> Torp · <kbd>F</kbd>/<kbd>F3</kbd> Rail · <kbd>R</kbd> Scan · <kbd>P</kbd> PDC · <kbd>X</kbd> Stop</span>
                 <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners</span>
               </div>
             {/if}

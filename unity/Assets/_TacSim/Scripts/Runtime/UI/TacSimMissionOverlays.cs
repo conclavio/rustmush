@@ -197,7 +197,8 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildAttitudeSlewCommand(brg, pit));
             return true;
         }
-        public bool ClickSpaceAlphaStrikeForTests()
+        public bool ClickSpaceAlphaStrikeForTests() => TriggerSpaceAlphaStrike();
+        public bool TriggerSpaceAlphaStrike()
         {
             if (_spaceAlphaStrikeBtn == null || !_spaceAlphaStrikeBtn.interactable || _space == null) return false;
             string lockId = _space.ActiveLock != null ? _space.ActiveLock.ShipId : _space.LockedContactId;

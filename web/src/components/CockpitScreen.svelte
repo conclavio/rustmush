@@ -81,6 +81,7 @@
     summarizeCombatEvents,
     summarizeGroundWeaponsReadiness,
     summarizeSensorForces,
+    summarizeStandingOrder,
     type ContactFilterMode,
     type ContactSortMode,
   } from "$lib/tacsim/groundCombatTactics";
@@ -129,6 +130,7 @@
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
   const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
+  const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
   const thermalTelemetry = $derived(
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
@@ -1206,6 +1208,13 @@
       {/if}
       {#if sensorForceTally}
         <span class="sensor-tally-pill" aria-label="sensor force tally">{sensorForceTally.summary}</span>
+      {/if}
+      {#if standingOrderBadge}
+        <span
+          class="standing-order-pill"
+          class:hold-fire={standingOrderBadge.holdFire}
+          aria-label="active standing order">{standingOrderBadge.label}</span
+        >
       {/if}
       {#if matchKills > 0 || matchShots > 0}
         <span class="combat-score-pill" aria-label="match combat tally">
@@ -2292,6 +2301,22 @@
     border: 1px solid rgba(251, 146, 60, 0.65);
     color: #fed7aa;
     background: rgba(194, 65, 12, 0.28);
+  }
+
+  .standing-order-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    background: rgba(161, 98, 7, 0.24);
+    color: #fef08a;
+  }
+
+  .standing-order-pill.hold-fire {
+    border-color: rgba(251, 146, 60, 0.7);
+    color: #fed7aa;
   }
 
   .inline-btn.stale-rescan {
