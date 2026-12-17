@@ -1942,6 +1942,7 @@
                 class="inline-btn"
                 class:active={frame.ecm === "on"}
                 aria-pressed={frame.ecm === "on"}
+                disabled={frame.wreck}
                 title={`EMCON ${frame.ecm === "on" ? "off" : "on"}`}
                 onclick={() => app.helm(`EMCON ${frame.ecm === "on" ? "off" : "on"}`)}
               >EMCON</button>
@@ -1951,6 +1952,7 @@
                 class="inline-btn"
                 class:active={autoTargetArmed}
                 aria-pressed={autoTargetArmed}
+                disabled={frame.wreck}
                 title={autoTargetArmed ? "Disable auto-target" : "LOCK nearest WHEN nolock"}
                 onclick={toggleAutoTarget}>Auto-target</button
               >
@@ -2299,6 +2301,7 @@
                 class:ready={weapon.ready}
                 class:cycling={!weapon.ready}
                 class:best={isBestWeapon}
+                disabled={frame.wreck || fit.outOfAmmo}
                 data-ready={weapon.ready ? "true" : "false"}
                 data-best={isBestWeapon ? "true" : undefined}
                 style={!weapon.ready && weapon.ready_in_ms > 0
@@ -2345,6 +2348,7 @@
                 type="button"
                 class="inline-btn arm-btn"
                 class:active={weapon.armed !== null}
+                disabled={frame.wreck}
                 aria-label={weapon.armed ? `Disarm ${weapon.id}` : `Arm ${weapon.id}`}
                 title={weapon.armed
                   ? `MIND RULE ${weapon.armed.slot} OFF`

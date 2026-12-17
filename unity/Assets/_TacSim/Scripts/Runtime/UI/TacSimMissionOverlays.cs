@@ -373,6 +373,7 @@ namespace TacSim.UI
         }
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
         public bool IsSpaceCutThrustInteractable => _spaceManeuverCutThrustBtn != null && _spaceManeuverCutThrustBtn.interactable;
+        public bool IsSpaceSalvoToggleInteractable => _spaceSalvoToggleBtn != null && _spaceSalvoToggleBtn.interactable;
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceDoctrinePresetSnapshot { get; private set; } = string.Empty;
@@ -518,6 +519,10 @@ namespace TacSim.UI
         public bool IsArenaHeadingPresetsInteractable => _mobHdgNBtn != null && _mobHdgNBtn.interactable;
         public bool IsArenaTacticalManeuversInteractable => _mobFlkLBtn != null && _mobFlkLBtn.interactable;
         public string ArenaWeaponsFreeLabelSnapshot => _arenaWeaponsFreeLabel != null ? _arenaWeaponsFreeLabel.text : string.Empty;
+        public string ArenaEmconLabelSnapshot => _emconBtnLabel != null ? _emconBtnLabel.text : string.Empty;
+        public bool IsArenaEmconInteractable => _emconBtn != null && _emconBtn.interactable;
+        public bool IsArenaScanInteractable => _arenaScanBtn != null && _arenaScanBtn.interactable;
+        public bool IsArenaWeaponsFreeInteractable => _arenaHelmWeaponsFreeBtn != null && _arenaHelmWeaponsFreeBtn.interactable;
         public bool IsArenaFacingLockedTarget { get; private set; }
         public bool IsArenaArmorAngledSnapshot { get; private set; }
         public string ActiveArenaManeuverAspectSnapshot { get; private set; } = string.Empty;
@@ -1047,9 +1052,11 @@ namespace TacSim.UI
         private Text _arenaStartupLabel;
         private Button _arenaAllStopBtn;
         private Image _arenaAllStopBg;
+        private Button _arenaScanBtn;
         private Button _emconBtn;
         private Image _emconBtnBg;
         private Text _emconBtnLabel;
+        private Button _arenaHelmWeaponsFreeBtn;
         private Image _arenaWeaponsFreeBg;
         private Text _arenaWeaponsFreeLabel;
         private Image _opticsBtnBg;
@@ -3253,6 +3260,7 @@ namespace TacSim.UI
                 _spaceSalvoToggleLabel.text = TacSimSpaceCombatTactics.FormatSalvoToggleLabel(_spaceTorpedoSalvoCount, torpInv);
             if (_spaceSalvoToggleBtn != null)
             {
+                _spaceSalvoToggleBtn.interactable = !torpInv.IsDry;
                 var salvoImg = _spaceSalvoToggleBtn.GetComponent<Image>();
                 if (salvoImg != null)
                 {
@@ -5331,7 +5339,7 @@ namespace TacSim.UI
             _arenaStartupLabel = _arenaStartupBtn.GetComponentInChildren<Text>();
             _arenaAllStopBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 2, "ALL STOP [X]", new Color(0.36f, 0.26f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("speed 0"));
             _arenaAllStopBg = _arenaAllStopBtn.GetComponent<Image>();
-            RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 3, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
+            _arenaScanBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 3, "SCAN", new Color(0.14f, 0.38f, 0.48f), () => OnArenaCockpitVerbRequested?.Invoke("scan"));
             _emconBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 4, "EMCON: ON", new Color(0.22f, 0.28f, 0.44f), () =>
             {
                 bool silent = _arena != null && _arena.State.EmconSilent;
@@ -5339,13 +5347,13 @@ namespace TacSim.UI
             });
             _emconBtnBg = _emconBtn.GetComponent<Image>();
             _emconBtnLabel = _emconBtn.GetComponentInChildren<Text>();
-            var weaponsFreeBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 5, "HOLD/FREE", new Color(0.32f, 0.26f, 0.42f), () =>
+            _arenaHelmWeaponsFreeBtn = RegisterOverlayActionSlot(helmRow.transform, _arenaSlotActions, _arenaSlotLabels, 5, "HOLD/FREE", new Color(0.32f, 0.26f, 0.42f), () =>
             {
                 bool free = _arena != null && _arena.State.WeaponsFree;
                 OnArenaCockpitVerbRequested?.Invoke(free ? "fire hold" : "fire free");
             });
-            _arenaWeaponsFreeBg = weaponsFreeBtn.GetComponent<Image>();
-            _arenaWeaponsFreeLabel = weaponsFreeBtn.GetComponentInChildren<Text>();
+            _arenaWeaponsFreeBg = _arenaHelmWeaponsFreeBtn.GetComponent<Image>();
+            _arenaWeaponsFreeLabel = _arenaHelmWeaponsFreeBtn.GetComponentInChildren<Text>();
 
             var squadRow = CreatePanel(squadBar.transform, "ArenaSquadRow", new Vector2(0f, 0f), new Vector2(1f, 0.5f), new Vector2(8f, 6f), new Vector2(-8f, -2f), Color.clear);
             var sHlg = squadRow.AddComponent<HorizontalLayoutGroup>();
@@ -5966,11 +5974,19 @@ namespace TacSim.UI
             if (_arenaAllStopBg != null)
                 _arenaAllStopBg.color = allStopActive ? new Color(0.62f, 0.42f, 0.16f) : new Color(0.36f, 0.26f, 0.16f);
 
+            if (_arenaScanBtn != null)
+                _arenaScanBtn.interactable = !s.IsWreck;
+            if (_emconBtn != null)
+                _emconBtn.interactable = !s.IsWreck && s.HasEcm;
             if (_emconBtnLabel != null)
-                _emconBtnLabel.text = s.EmconSilent ? "EMCON: OFF" : "EMCON: ON";
+                _emconBtnLabel.text = !s.HasEcm ? "NO ECM" : (s.EmconSilent ? "EMCON: OFF" : "EMCON: ON");
             if (_emconBtnBg != null)
-                _emconBtnBg.color = s.EmconSilent ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.36f, 0.24f, 0.52f);
+                _emconBtnBg.color = !s.HasEcm
+                    ? new Color(0.16f, 0.18f, 0.24f)
+                    : (s.EmconSilent ? new Color(0.14f, 0.48f, 0.58f) : new Color(0.36f, 0.24f, 0.52f));
 
+            if (_arenaHelmWeaponsFreeBtn != null)
+                _arenaHelmWeaponsFreeBtn.interactable = !s.IsWreck;
             if (_arenaWeaponsFreeLabel != null)
                 _arenaWeaponsFreeLabel.text = s.WeaponsFree ? "FIRE FREE" : "HOLD FIRE";
             if (_arenaWeaponsFreeBg != null)
