@@ -1057,6 +1057,12 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("own hull armor advisory").textContent).toContain("Weak Front 10%");
     await fireEvent.click(screen.getByRole("button", { name: "Angle Left" }));
     expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
+
+    // Wave BJ: Closest hostile threat / rear-flank ambush pill with 1-click LOCK
+    const threatBtn = screen.getByLabelText("closest hostile threat advisory");
+    expect(threatBtn.textContent).toMatch(/(Threat|Nearest Foe): /);
+    await fireEvent.click(threatBtn);
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^LOCK /));
   });
 });
 

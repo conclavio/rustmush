@@ -1305,3 +1305,47 @@ export function evaluateOwnArmorAdvisory(
     summary,
   };
 }
+
+export interface ClosestThreatAdvisory {
+  designator: string;
+  rangeM: number;
+  bearingDeg: number;
+  relativeDeg: number;
+  rearOrFlank: boolean;
+  dangerClose: boolean;
+  label: string;
+}
+
+/**
+ * Finds the closest live hostile contact on sensors and flags danger-close (`<= 150m`)
+ * or rear/flank (`|relative_deg| >= 120°`) ambush threats for immediate 1-click lock.
+ */
+export function evaluateClosestThreatAdvisory(
+  contacts: readonly CockpitContact[],
+): ClosestThreatAdvisory | null {
+  let nearest: CockpitContact | null = null;
+  for (const c of contacts) {
+    if (!c.designator || c.reads_dead === true) continue;
+    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if (nearest === null || c.range_m < nearest.range_m) {
+      nearest = c;
+    }
+  }
+  if (!nearest) return null;
+  const bearingDeg = ((Math.round(nearest.bearing_deg) % 360) + 360) % 360;
+  const relAbs = Math.abs(nearest.relative_deg);
+  const rearOrFlank = relAbs >= 120;
+  const dangerClose = nearest.range_m <= 150;
+  const brgStr = String(bearingDeg).padStart(3, "0");
+  const suffix = rearOrFlank ? " (Rear!)" : dangerClose ? " (Close!)" : "";
+  const prefix = rearOrFlank || dangerClose ? "Threat" : "Nearest Foe";
+  return {
+    designator: nearest.designator,
+    rangeM: nearest.range_m,
+    bearingDeg,
+    relativeDeg: nearest.relative_deg,
+    rearOrFlank,
+    dangerClose,
+    label: `${prefix}: ${nearest.designator} ${nearest.range_m}m @ ${brgStr}°${suffix}`,
+  };
+}

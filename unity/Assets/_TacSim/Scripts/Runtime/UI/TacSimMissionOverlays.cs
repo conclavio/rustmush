@@ -612,6 +612,15 @@ namespace TacSim.UI
             int offset = adv.AngleOffsetDeg != 0 ? adv.AngleOffsetDeg : 60;
             return _arena.FlankLockedTarget(offset);
         }
+        public bool ClickLockClosestThreatForTests()
+        {
+            if (_arena == null || _arena.State == null) return false;
+            var threat = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(_arena.State.Contacts, _arena.State.HeadingDeg);
+            if (!threat.Found || !MushProtocol.TryValidateSafeCommandToken(threat.Designator, out string safeDesig))
+                return false;
+            OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");
+            return true;
+        }
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -2024,8 +2033,10 @@ namespace TacSim.UI
                     string spinalTag = _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit)
                         ? $"  |  {TacSimSpaceCombatTactics.FormatSpinalAlignmentRich(_space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit)}"
                         : string.Empty;
+                    var sol = TacSimSpaceCombatTactics.EvaluateSpaceEngagementSolution(_space.FireMounts, hasLock: true, lockId: lk.ShipId);
+                    string solTag = sol.Valid && !string.IsNullOrEmpty(sol.RichBadge) ? $"  |  {sol.RichBadge}" : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}{spinalTag}{solTag}";
                 }
                 else if (!string.IsNullOrEmpty(_space.LockedContactId))
                 {
@@ -4424,8 +4435,13 @@ namespace TacSim.UI
                     : $"  |  <color=#77DDFF>OBJ {safeObj}: {Mathf.RoundToInt(objRangeM)}m @ {Mathf.RoundToInt(objBrg):000}°</color>";
             }
 
+            var closestThreat = TacSimGroundCombatTactics.EvaluateClosestThreatAdvisory(s.Contacts, s.HeadingDeg);
+            string threatTag = closestThreat.Found && (closestThreat.RearOrFlank || closestThreat.DangerClose)
+                ? $"  |  {closestThreat.RichTag}"
+                : string.Empty;
+
             _arenaScoreboardText.text =
-                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{tallyTag}";
+                $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{threatTag}{tallyTag}";
             _arenaBannerText.text = !string.IsNullOrEmpty(s.MatchBanner)
                 ? s.MatchBanner
                 : (!string.IsNullOrEmpty(s.LastCatchupSummary) ? $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(s.LastCatchupSummary)}</color>" : string.Empty);

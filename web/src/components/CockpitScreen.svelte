@@ -68,6 +68,7 @@
   import {
     buildGroundStancePresetCommands,
     computeSpeedPresets,
+    evaluateClosestThreatAdvisory,
     evaluateGroundCombatAlerts,
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
@@ -134,6 +135,9 @@
   const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const ownArmorAdvisory = $derived(evaluateOwnArmorAdvisory(frame?.sections));
+  const closestThreat = $derived(
+    frame === null ? null : evaluateClosestThreatAdvisory(frame.contacts),
+  );
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
   let activeCatchup = $state<{ match: number | null; report: GroundCatchupSummary } | null>(null);
   $effect(() => {
@@ -1256,6 +1260,17 @@
           class="armor-advisory-pill"
           class:critical={ownArmorAdvisory.critical}
           aria-label="own hull armor advisory">{ownArmorAdvisory.summary}</span
+        >
+      {/if}
+      {#if closestThreat}
+        <button
+          type="button"
+          class="inline-btn threat-advisory-btn"
+          class:danger={closestThreat.rearOrFlank || closestThreat.dangerClose}
+          title={`LOCK ${closestThreat.designator}`}
+          aria-label="closest hostile threat advisory"
+          onclick={() => app.helm(`LOCK ${closestThreat.designator}`)}
+          >{closestThreat.label}</button
         >
       {/if}
       {#if standingOrderBadge}
@@ -2383,6 +2398,18 @@
     border-color: rgba(248, 113, 113, 0.7);
     background: rgba(153, 27, 27, 0.32);
     color: #fecaca;
+  }
+
+  .threat-advisory-btn {
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+  }
+
+  .threat-advisory-btn.danger {
+    border-color: rgba(248, 113, 113, 0.78);
+    background: rgba(153, 27, 27, 0.35);
+    color: #fecaca;
+    font-weight: 700;
   }
 
   .catchup-banner {

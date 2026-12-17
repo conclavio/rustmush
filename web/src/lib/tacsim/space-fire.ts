@@ -2132,3 +2132,105 @@ export function formatNearestCanopyBodyBadge(
           : "";
   return `Ref: ${best.label} ${brg}° ${pit}°${distPart}`;
 }
+
+export type SpaceEngagementSolutionKind =
+  | "weapons_hot"
+  | "cycling"
+  | "past_reach"
+  | "thermal_hold"
+  | "defense_only"
+  | "no_weapons";
+
+export interface SpaceEngagementSolution {
+  kind: SpaceEngagementSolutionKind;
+  label: string;
+  actionLabel?: string;
+  actionCommand?: string;
+}
+
+/**
+ * Classifies the live firing solution across ship mounts against the active target lock,
+ * diagnosing why weapons are ready, cycling (shortest countdown), past reach, thermally held,
+ * or locked in point-defense laser screen mode (`+tac/pdc offense` 1-click switch).
+ */
+export function evaluateSpaceEngagementSolution(
+  snap: SpaceFireSnapshot,
+): SpaceEngagementSolution | null {
+  const lockId = snap.lock?.id ?? snap.lockId ?? null;
+  if (!lockId || snap.mounts.length === 0) return null;
+
+  const alpha = evaluateSpaceAlphaStrike(snap.mounts, lockId, 1);
+  if (alpha.readyOffensiveCount > 0) {
+    if (alpha.totalDamage > 0) {
+      return {
+        kind: "weapons_hot",
+        label: `Solution: ${alpha.readyOffensiveCount} Ready · ${alpha.totalDamage} dmg`,
+      };
+    }
+    if (alpha.minFlightMs !== null && alpha.minFlightMs > 0) {
+      return {
+        kind: "weapons_hot",
+        label: `Solution: ${alpha.readyOffensiveCount} Ready · ${(alpha.minFlightMs / 1000).toFixed(1)}s flight`,
+      };
+    }
+    return {
+      kind: "weapons_hot",
+      label: `Solution: ${alpha.readyOffensiveCount} Ready`,
+    };
+  }
+
+  let minCycleMs: number | null = null;
+  let hasPastReach = false;
+  let hasTooHot = false;
+  let hasDefenseLaser = false;
+  let offensiveCapableCount = 0;
+
+  for (const m of snap.mounts) {
+    if (m.family === "point_defence") continue;
+    offensiveCapableCount += 1;
+    if (m.family === "laser" && m.mode === "defense" && m.state === "ready") {
+      hasDefenseLaser = true;
+      continue;
+    }
+    if (m.state === "cycling" && m.readyInMs > 0) {
+      if (minCycleMs === null || m.readyInMs < minCycleMs) {
+        minCycleMs = m.readyInMs;
+      }
+    } else if (m.state === "past_reach") {
+      hasPastReach = true;
+    } else if (m.state === "too_hot") {
+      hasTooHot = true;
+    }
+  }
+
+  if (offensiveCapableCount === 0) {
+    return { kind: "no_weapons", label: "No Offensive Mounts" };
+  }
+  if (hasDefenseLaser) {
+    return {
+      kind: "defense_only",
+      label: "Lasers on Defense Screen",
+      actionLabel: "Switch Offense",
+      actionCommand: "+tac/pdc offense",
+    };
+  }
+  if (minCycleMs !== null) {
+    return {
+      kind: "cycling",
+      label: `Cycling · Ready in ${(minCycleMs / 1000).toFixed(1)}s`,
+    };
+  }
+  if (hasTooHot) {
+    return {
+      kind: "thermal_hold",
+      label: "Thermal Hold · Cool Mounts",
+    };
+  }
+  if (hasPastReach) {
+    return {
+      kind: "past_reach",
+      label: "Past Reach · Close Range",
+    };
+  }
+  return { kind: "no_weapons", label: "No Mounts Ready" };
+}
