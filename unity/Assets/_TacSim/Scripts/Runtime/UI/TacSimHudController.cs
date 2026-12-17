@@ -8797,6 +8797,13 @@ namespace TacSim.UI
             {
                 sb.AppendFormat("<color=#FF5544><b>[!] {0}</b></color>\n", closureAlert);
             }
+            string dockGuidance = TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
+                gates.LateralOk, gates.AttitudeOk, gates.RollOk, gates.ClosureOk, gates.AllGreen, session.VzMmps, session.DzMm);
+            if (!string.IsNullOrEmpty(dockGuidance))
+            {
+                string guideCol = gates.AllGreen ? "#66FFAA" : "#77EEFF";
+                sb.AppendFormat("<color={0}><b>{1}</b></color>\n", guideCol, dockGuidance);
+            }
             if (QuestJournal != null)
             {
                 bool hasDest = QuestJournal.TryGetActiveDestinationPort(out var qDest);

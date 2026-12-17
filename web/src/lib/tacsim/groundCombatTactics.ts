@@ -15,6 +15,8 @@ import {
   type CockpitMind,
   type CockpitNotice,
   type CockpitOrder,
+  type CockpitSection,
+  type CockpitShipSim,
   type CockpitWeapon,
   type ScanChip,
 } from "$lib/cockpit";
@@ -1691,5 +1693,71 @@ export function evaluateGroundMindStatus(
     activeProfile,
     classWord: cls,
     label: activeProfile ? `Mind: ${activeProfile} (${cls})` : `Mind: Class ${cls}`,
+  };
+}
+
+/**
+ * Formats the onboard ship-sim drill leaderboard leader (`Leader: Kestrel (940 · 01:12)`),
+ * or `null` when no leader record is present.
+ */
+export function formatShipSimLeaderBadge(
+  shipSim: CockpitShipSim | null | undefined,
+): string | null {
+  const pilot = shipSim?.leader_pilot?.trim() ?? "";
+  const score = shipSim?.leader_score ?? null;
+  if (!pilot || score === null || !Number.isFinite(score) || score <= 0) return null;
+  const elapsed = shipSim?.leader_elapsed_s ?? null;
+  if (typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed > 0) {
+    const s = Math.floor(elapsed);
+    const clock = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    return `Leader: ${pilot} (${score} · ${clock})`;
+  }
+  return `Leader: ${pilot} (${score})`;
+}
+
+export interface SectionHealthSummary {
+  intact: number;
+  scarred: number;
+  critical: number;
+  destroyed: number;
+  total: number;
+  label: string;
+}
+
+/** Counts vehicle sections by structural integrity tier (`intact`, `scarred`, `critical`, `destroyed`). */
+export function summarizeSectionHealthCounts(
+  sections: readonly CockpitSection[] | null | undefined,
+): SectionHealthSummary | null {
+  if (!sections || sections.length === 0) return null;
+  let intact = 0;
+  let scarred = 0;
+  let critical = 0;
+  let destroyed = 0;
+
+  for (const sec of sections) {
+    const cond = (sec.condition || "").trim().toLowerCase();
+    const pct = sec.internals_max > 0 ? Math.round((sec.internals * 100) / sec.internals_max) : 100;
+    if (pct <= 0 || cond === "destroyed") {
+      destroyed += 1;
+    } else if (pct < 45 || cond === "crippled") {
+      critical += 1;
+    } else if (pct < 80 || cond === "scarred") {
+      scarred += 1;
+    } else {
+      intact += 1;
+    }
+  }
+
+  const parts = [`${intact}/${sections.length} Intact`];
+  if (scarred > 0) parts.push(`${scarred} Scarred`);
+  if (critical > 0) parts.push(`${critical} Crit`);
+  if (destroyed > 0) parts.push(`${destroyed} Lost`);
+  return {
+    intact,
+    scarred,
+    critical,
+    destroyed,
+    total: sections.length,
+    label: `Sections: ${parts.join(" · ")}`,
   };
 }

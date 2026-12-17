@@ -879,5 +879,26 @@ describe("space-fire combat tactics", () => {
     expect(mountAlerts.map((a) => a.id)).toEqual(["mounts_down", "mounts_low"]);
     expect(mountAlerts[0]?.label).toBe("Mount Offline");
     expect(mountAlerts[1]?.detail).toBe("tubes_fwd (1/8)");
+
+    // Wave BU: 6-DOF Bow Docking contact ETA & coaching hint
+    const dockLateral = evaluateDockingTelemetry({
+      dx_mm: 500,
+      dy_mm: 0,
+      dz_mm: 3000,
+      vz_mmps: 300,
+    });
+    expect(dockLateral?.touchdownEtaS).toBe(10);
+    expect(dockLateral?.coachHint).toBe("Center Lateral (W/A/S/D)");
+    const dockReady = evaluateDockingTelemetry({
+      dx_mm: 20,
+      dy_mm: -10,
+      dz_mm: 300,
+      vz_mmps: 250,
+      pitch_mdeg: 100,
+      yaw_mdeg: -100,
+      roll_mdeg: 200,
+    });
+    expect(dockReady?.touchdownEtaS).toBe(1.2);
+    expect(dockReady?.coachHint).toBe("Ready for Capture!");
   });
 });

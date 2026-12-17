@@ -4577,7 +4577,16 @@ namespace TacSim.UI
                             string deltaStr = deltaSec >= 0 ? $"+{deltaSec}s" : $"{deltaSec}s";
                             pacePart = $" · <color={deltaCol}>Pace {deltaStr} vs {safeTarget} {targetClock}</color>";
                         }
-                        drillPart = $"<color=#FFE066>DRILL: {title}</color> · {elapsed}{par}{pb}{pacePart}";
+                        string leaderPart = string.Empty;
+                        if (!string.IsNullOrEmpty(s.DrillLeaderPilot) && s.DrillLeaderScore > 0)
+                        {
+                            string safeLeader = MushProtocol.EscapeUnityRichText(s.DrillLeaderPilot);
+                            string leaderClock = s.DrillLeaderElapsedSeconds > 0
+                                ? $" · {TacSimArenaReplayModel.FormatClockText(s.DrillLeaderElapsedSeconds * 1000L)}"
+                                : string.Empty;
+                            leaderPart = $" · <color=#88EEFF>Leader: {safeLeader} ({s.DrillLeaderScore}{leaderClock})</color>";
+                        }
+                        drillPart = $"<color=#FFE066>DRILL: {title}</color> · {elapsed}{par}{pb}{leaderPart}{pacePart}";
                     }
                     else
                     {

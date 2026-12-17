@@ -28761,6 +28761,34 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("MIND: ROM FALLBACK", hud.Overlays.ArenaOwnArmorSnapshot);
 
+                // Wave BU: 6-DOF Bow Docking contact ETA + coaching hint & Ground section summary + Ship-Sim drill leader
+                string dockGuide = TacSim.Space.TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
+                    lateralOk: false, attitudeOk: true, rollOk: true, closureOk: true, allGreen: false, closureMmps: 300, rangeZMm: 3000);
+                StringAssert.Contains("ETA 10.0s", dockGuide);
+                StringAssert.Contains("CENTER LATERAL", dockGuide);
+                string dockCapture = TacSim.Space.TacSimSpaceCombatTactics.FormatDockingGuidanceHint(
+                    lateralOk: true, attitudeOk: true, rollOk: true, closureOk: true, allGreen: true, closureMmps: 250, rangeZMm: 300);
+                StringAssert.Contains("READY FOR CAPTURE!", dockCapture);
+
+                string secSummary = TacSim.Arena.TacSimGroundCombatTactics.FormatSectionHealthSummary(new[]
+                {
+                    new TacSim.Arena.ArenaSectionState { Id = "hull", Condition = "intact", Internals = 60, InternalsMax = 60 },
+                    new TacSim.Arena.ArenaSectionState { Id = "turret", Condition = "crippled", Internals = 15, InternalsMax = 60 },
+                    new TacSim.Arena.ArenaSectionState { Id = "drive", Condition = "destroyed", Internals = 0, InternalsMax = 40 }
+                });
+                Assert.AreEqual("1/3 INTACT · 1 CRIT · 1 LOST", secSummary);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""ship_sim"": {
+                        ""rig_name"": ""Sim Pod"", ""hull_name"": ""Phoenix"", ""active_drill"": ""gauntlet"", ""drill_title"": ""Gauntlet"",
+                        ""target_s"": 90, ""my_best_score"": 820, ""my_best_rank"": 2,
+                        ""leader_pilot"": ""Kestrel"", ""leader_score"": 940, ""leader_elapsed_s"": 72, ""docked"": true
+                    }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("Leader: Kestrel (940 · 1:12)", hud.Overlays.ShipSimDrillBannerSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }
