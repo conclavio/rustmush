@@ -313,6 +313,19 @@
     }
     return frame.motor.goal.trim() === `${tx},${ty}`;
   });
+  const isDrivingToObjective = $derived.by(() => {
+    if (!isMotorDriveLive || !frame?.objective || !frame?.motor) return false;
+    const [ox, oy] = frame.objective.cell;
+    if (frame.motor.goalCell && frame.motor.goalCell[0] === ox && frame.motor.goalCell[1] === oy) {
+      return true;
+    }
+    const goalTrim = frame.motor.goal.trim();
+    if (goalTrim === `${ox},${oy}`) return true;
+    return Boolean(
+      frame.objective.letter &&
+        goalTrim.toLowerCase() === frame.objective.letter.trim().toLowerCase(),
+    );
+  });
   const activeTargetManeuverAspect = $derived.by<
     "face" | "flank_l" | "flank_r" | "break" | null
   >(() => {
@@ -1696,6 +1709,8 @@
           <button
             type="button"
             class="inline-btn"
+            class:active={isDrivingToObjective}
+            aria-pressed={isDrivingToObjective}
             title={objectiveTelemetry.driveCommand}
             disabled={frame.wreck || frame.immobile}
             onclick={() => app.helm(objectiveTelemetry.driveCommand)}>Drive Obj</button

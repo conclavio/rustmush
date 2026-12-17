@@ -163,8 +163,11 @@ namespace TacSim.UI
         private Image _spaceRoll0Bg;
         private Image _spaceRollPos90Bg;
         private Image _spaceRoll180Bg;
+        private Button _spaceAlignProBtn;
         private Image _spaceAlignProBg;
+        private Button _spaceFlipRetroBtn;
         private Image _spaceFlipRetroBg;
+        private readonly List<Button> _spaceCombatBurnBtns = new List<Button>(6);
         private Image _spaceDoctrineBattleBg;
         private Image _spaceDoctrineSilentBg;
         private Image _spaceDecoupleBg;
@@ -494,6 +497,9 @@ namespace TacSim.UI
         public bool IsSpaceDockInteractable => _spaceDockBtn != null && _spaceDockBtn.interactable;
         public bool IsSpaceTowInteractable => _spaceTowBtn != null && _spaceTowBtn.interactable;
         public bool IsSpaceRelTowInteractable => _spaceRelTowBtn != null && _spaceRelTowBtn.interactable;
+        public bool IsSpaceAlignProInteractable => _spaceAlignProBtn != null && _spaceAlignProBtn.interactable;
+        public bool IsSpaceFlipRetroInteractable => _spaceFlipRetroBtn != null && _spaceFlipRetroBtn.interactable;
+        public bool IsSpaceCombatBurnsInteractable => _spaceCombatBurnBtns.Count > 0 && _spaceCombatBurnBtns[0] != null && _spaceCombatBurnBtns[0].interactable;
         public bool IsSpaceAimNoseAligned { get; private set; }
         public bool IsSpaceLeadNoseAligned { get; private set; }
         public bool IsArenaInterceptingLockedTarget { get; private set; }
@@ -501,6 +507,7 @@ namespace TacSim.UI
         public string ArenaBestWeaponSlotIdSnapshot { get; private set; } = string.Empty;
         public string ArenaWeaponReadoutSnapshot => _arenaWeaponText != null ? _arenaWeaponText.text : string.Empty;
         public string ArenaReceiverJammingSnapshot { get; private set; } = string.Empty;
+        public string ArenaObjectiveStatusSnapshot { get; private set; } = string.Empty;
         public bool IsArenaStartupInteractable => _arenaStartupBtn != null && _arenaStartupBtn.interactable;
         public bool IsArenaAllStopActiveSnapshot { get; private set; }
         public bool IsArenaAllStopInteractable => _arenaAllStopBtn != null && _arenaAllStopBtn.interactable;
@@ -1471,6 +1478,7 @@ namespace TacSim.UI
             _modeBtnImages.Clear();
             _contactRowPool.Clear();
             _spaceMountRowPool.Clear();
+            _spaceCombatBurnBtns.Clear();
             _detachmentSlotPool.Clear();
             _weaponSlotPool.Clear();
             _mindProfilePool.Clear();
@@ -1584,6 +1592,7 @@ namespace TacSim.UI
             IsArenaInterceptingLockedTarget = false;
             ArenaBestWeaponSlotIdSnapshot = string.Empty;
             ArenaReceiverJammingSnapshot = string.Empty;
+            ArenaObjectiveStatusSnapshot = string.Empty;
             _boundSpaceSlewLockCmd = string.Empty;
             if (_spaceSlewLockBtn != null) _spaceSlewLockBtn.gameObject.SetActive(false);
             _spaceCombatLog.Clear();
@@ -2546,18 +2555,20 @@ namespace TacSim.UI
             });
             AddSpaceManeuverBtn("PIT -10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchDownForTests());
             AddSpaceManeuverBtn("PIT +10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchUpForTests());
-            AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
-            AddSpaceManeuverBtn("BRK -5", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests());
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10))));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BRK -5", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests()));
             _spaceManeuverCutThrustLabel = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests()).GetComponentInChildren<Text>();
-            AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
-            AddSpaceManeuverBtn("EVD STB", new Color(0.36f, 0.28f, 0.14f), () => ClickSpaceEvadeStbdForTests());
-            AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests());
-            AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests());
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10))));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVD STB", new Color(0.36f, 0.28f, 0.14f), () => ClickSpaceEvadeStbdForTests()));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests()));
+            _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE DN", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeDownForTests()));
             var decoupleBtn = AddSpaceManeuverBtn("DECOUPLE", new Color(0.20f, 0.30f, 0.44f), () => ClickSpaceDecoupleForTests());
             _spaceDecoupleBg = decoupleBtn.GetComponent<Image>();
             _spaceDecoupleLabel = decoupleBtn.GetComponentInChildren<Text>();
-            _spaceAlignProBg = AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests()).GetComponent<Image>();
-            _spaceFlipRetroBg = AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests()).GetComponent<Image>();
+            _spaceAlignProBtn = AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () => ClickSpaceAlignProForTests());
+            _spaceAlignProBg = _spaceAlignProBtn.GetComponent<Image>();
+            _spaceFlipRetroBtn = AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () => ClickSpaceFlipRetroForTests());
+            _spaceFlipRetroBg = _spaceFlipRetroBtn.GetComponent<Image>();
             _spaceDoctrineBattleBg = AddSpaceManeuverBtn("BATTLE", new Color(0.50f, 0.18f, 0.18f), () => TriggerSpaceDoctrinePreset("combat_ready")).GetComponent<Image>();
             _spaceDoctrineSilentBg = AddSpaceManeuverBtn("SILENT", new Color(0.14f, 0.28f, 0.42f), () => TriggerSpaceDoctrinePreset("silent_running")).GetComponent<Image>();
             _spaceLockFoeBtn = AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
@@ -3139,10 +3150,19 @@ namespace TacSim.UI
             bool proAligned = vecAngle >= 0 && vecAngle <= 15;
             bool retroAligned = vecAngle >= 165;
             ActiveSpaceVectorAlignmentSnapshot = proAligned ? "PRO" : (retroAligned ? "RETRO" : string.Empty);
+            bool canAlignVector = _space.HasProgradeVector && _space.ShipSpeedMps >= 5f;
+            if (_spaceAlignProBtn != null) _spaceAlignProBtn.interactable = canAlignVector;
+            if (_spaceFlipRetroBtn != null) _spaceFlipRetroBtn.interactable = canAlignVector;
             if (_spaceAlignProBg != null)
                 _spaceAlignProBg.color = proAligned ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.16f, 0.38f, 0.44f);
             if (_spaceFlipRetroBg != null)
                 _spaceFlipRetroBg.color = retroAligned ? new Color(0.62f, 0.44f, 0.14f) : new Color(0.24f, 0.34f, 0.48f);
+            bool hasBurnDv = !_space.HasDeltaV || _space.DeltaVMps > 0;
+            for (int bi = 0; bi < _spaceCombatBurnBtns.Count; bi++)
+            {
+                if (_spaceCombatBurnBtns[bi] != null)
+                    _spaceCombatBurnBtns[bi].interactable = hasBurnDv;
+            }
 
             string emconNorm = (_space.EmconPosture ?? string.Empty).Trim().ToLowerInvariant();
             bool battleReadyLive = emconNorm == "combat" && string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
@@ -5741,6 +5761,50 @@ namespace TacSim.UI
                 ArenaReceiverJammingSnapshot = string.Empty;
             }
             string modeTag = !string.IsNullOrEmpty(s.Mode) ? $"   <color=#AABBCC>[{MushProtocol.EscapeUnityRichText(s.Mode.ToUpperInvariant())}]</color>" : string.Empty;
+            string ownObjTag = string.Empty;
+            if (s.HasDynamicObjective)
+            {
+                float cellM = (_arena != null && _arena.TerrainGrid != null && _arena.TerrainGrid.CellSizeM > 0.1f)
+                    ? _arena.TerrainGrid.CellSizeM
+                    : 10f;
+                float ownObjRangeM;
+                float ownObjBrg;
+                string ownObjLbl;
+                if (_arena != null && _arena.TryGetActiveObjectiveBearingDeg(out float bDeg, out float rM, out string lbl))
+                {
+                    ownObjRangeM = rM;
+                    ownObjBrg = bDeg;
+                    ownObjLbl = string.IsNullOrEmpty(lbl) ? "OBJ" : lbl;
+                }
+                else
+                {
+                    float ox = (s.ObjectiveCellX + 0.5f) * cellM;
+                    float oz = (s.ObjectiveCellY + 0.5f) * cellM;
+                    float dx = ox - s.Xm;
+                    float dz = oz - s.Zm;
+                    ownObjRangeM = Mathf.Sqrt(dx * dx + dz * dz);
+                    ownObjBrg = ownObjRangeM > 0.5f ? (((Mathf.Atan2(dx, dz) * Mathf.Rad2Deg) % 360f) + 360f) % 360f : s.HeadingDeg;
+                    ownObjLbl = !string.IsNullOrEmpty(s.ObjectiveLetter) ? s.ObjectiveLetter : "OBJ";
+                }
+                string safeObjLbl = MushProtocol.EscapeUnityRichText(ownObjLbl.ToUpperInvariant());
+                bool onObj = ownObjRangeM <= Mathf.Max(1f, s.ObjectiveRadiusCells * cellM);
+                if (onObj)
+                {
+                    ArenaObjectiveStatusSnapshot = $"ON OBJ {ownObjLbl.ToUpperInvariant()}";
+                    ownObjTag = $"   <color=#55FF99><b>[ON OBJ {safeObjLbl}]</b></color>";
+                }
+                else
+                {
+                    int distInt = Mathf.RoundToInt(ownObjRangeM);
+                    int brgInt = Mathf.RoundToInt(ownObjBrg) % 360;
+                    ArenaObjectiveStatusSnapshot = $"OBJ {ownObjLbl.ToUpperInvariant()} {distInt}m {brgInt:000}°";
+                    ownObjTag = $"   <color=#FFDD55><b>[OBJ {safeObjLbl} {distInt}m {brgInt:000}°]</b></color>";
+                }
+            }
+            else
+            {
+                ArenaObjectiveStatusSnapshot = string.Empty;
+            }
             string mindBadge = TacSimGroundCombatTactics.FormatMindStatusBadgeRich(s.Mind);
             string mindTag = !string.IsNullOrEmpty(mindBadge) ? $"   {mindBadge}" : string.Empty;
             string balanceBadge = TacSimGroundCombatTactics.FormatGroundForceBalanceRich(s.Contacts, s.IsWreck);
@@ -5751,7 +5815,7 @@ namespace TacSim.UI
             string impactTag = !string.IsNullOrEmpty(impactBadge) ? $"   {impactBadge}" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
-                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}{rcvrTag}{modeTag}{mindTag}{balanceTag}\n" +
+                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}{rcvrTag}{modeTag}{ownObjTag}{mindTag}{balanceTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>{motorTag}\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{impactTag}{wpnPart}{sectionsLine}";

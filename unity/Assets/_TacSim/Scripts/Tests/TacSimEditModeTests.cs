@@ -31213,6 +31213,43 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual(string.Empty, hud.Overlays.ArenaReceiverJammingSnapshot);
                 arena.ResetSessionState();
+
+                // Wave FD: Space zero-speed ALIGN PRO/FLIP RETRO & zero-dV combat burn guards + Ground Hold objective telemetry
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""speed_mps"": 0, ""delta_v_mps"": 0, ""hull_pct"": 90, ""heat_permille"": 200,
+                    ""fire"": { ""lock_id"": ""raider_fd"", ""lock"": { ""id"": ""raider_fd"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceAlignProInteractable, "Stationary ship must disable ALIGN PRO");
+                Assert.IsFalse(hud.Overlays.IsSpaceFlipRetroInteractable, "Stationary ship must disable FLIP RETRO");
+                Assert.IsFalse(hud.Overlays.IsSpaceCombatBurnsInteractable, "0 m/s delta-V must disable combat burns");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""speed_mps"": 120, ""prograde_bearing_deg"": 90, ""prograde_pitch_deg"": 0, ""delta_v_mps"": 650, ""hull_pct"": 90, ""heat_permille"": 200,
+                    ""fire"": { ""lock_id"": ""raider_fd"", ""lock"": { ""id"": ""raider_fd"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceAlignProInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceFlipRetroInteractable);
+                Assert.IsTrue(hud.Overlays.IsSpaceCombatBurnsInteractable);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""hold"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 0,
+                    ""objective"": { ""cell"": [40, 10], ""letter"": ""A"", ""radius_cells"": 4 }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.StartsWith("OBJ A ", hud.Overlays.ArenaObjectiveStatusSnapshot);
+                StringAssert.Contains("°", hud.Overlays.ArenaObjectiveStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""hold"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""x_cm"": 10000, ""y_cm"": 10000, ""heading_deg"": 0,
+                    ""objective"": { ""cell"": [20, 10], ""letter"": ""A"", ""radius_cells"": 32 }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("ON OBJ A", hud.Overlays.ArenaObjectiveStatusSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

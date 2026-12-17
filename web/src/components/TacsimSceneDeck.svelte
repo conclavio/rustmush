@@ -1330,6 +1330,9 @@
   const spaceStrikeBandInfo = $derived(
     app.tacsim.spaceFire.lock ? describeSpaceStrikeBand(app.tacsim.spaceFire.lock.facet) : null,
   );
+  const spaceBurnDry = $derived(
+    app.tacsim.spaceFire.deltaVMps !== null && app.tacsim.spaceFire.deltaVMps <= 0,
+  );
   const spaceCombatReadiness = $derived(
     summarizeSpaceCombatReadiness(app.tacsim.spaceFire.mounts),
   );
@@ -2901,12 +2904,54 @@
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Combat Burn</span>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(5, 0, 0, 10))}>Sprint +5</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(-5, 0, 0, 10))}>Brake -5</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Port</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, -5, 0, 10))}>Evade Stbd</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 0, 5, 10))}>Evade Up</button>
-                <button type="button" class="qbtn" onclick={() => onCmd(buildCombatBurnCommand(0, 0, -5, 10))}>Evade Down</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(5, 0, 0, 10)}
+                  onclick={() => onCmd(buildCombatBurnCommand(5, 0, 0, 10))}>Sprint +5</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(-5, 0, 0, 10)}
+                  onclick={() => onCmd(buildCombatBurnCommand(-5, 0, 0, 10))}>Brake -5</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 5, 0, 10)}
+                  onclick={() => onCmd(buildCombatBurnCommand(0, 5, 0, 10))}>Evade Port</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, -5, 0, 10)}
+                  onclick={() => onCmd(buildCombatBurnCommand(0, -5, 0, 10))}>Evade Stbd</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, 5, 10)}
+                  onclick={() => onCmd(buildCombatBurnCommand(0, 0, 5, 10))}>Evade Up</button
+                >
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceBurnDry}
+                  data-dry-dv={spaceBurnDry ? "true" : undefined}
+                  title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : buildCombatBurnCommand(0, 0, -5, 10)}
+                  onclick={() => onCmd(buildCombatBurnCommand(0, 0, -5, 10))}>Evade Down</button
+                >
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Salvage</span>

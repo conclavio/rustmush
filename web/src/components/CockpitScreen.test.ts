@@ -2556,5 +2556,27 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.queryByLabelText("sensor receiver jamming")).toBeNull();
   });
+
+  it("Wave FD: highlights Drive Obj button while autopilot is driving to the hold objective cell", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["immobile"] = false;
+    raw["cell"] = [10, 10];
+    raw["objective"] = { cell: [30, 10], letter: "A", radius_cells: 4 };
+    raw["motor"] = { goal: [30, 10], outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const driveObjBtn = screen.getByRole("button", { name: "Drive Obj" }) as HTMLButtonElement;
+    expect(driveObjBtn.classList.contains("active")).toBe(true);
+    expect(driveObjBtn.getAttribute("aria-pressed")).toBe("true");
+
+    raw["motor"] = { goal: [12, 12], outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(driveObjBtn.classList.contains("active")).toBe(false);
+    expect(driveObjBtn.getAttribute("aria-pressed")).toBe("false");
+  });
 });
 
