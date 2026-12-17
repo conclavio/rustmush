@@ -1602,4 +1602,41 @@ describe("space-fire combat tactics", () => {
       formatSpaceMiningTelemetryBadge({ matchedRock: null, approachingRock: "R3", activeDrones: 1, laserRock: null }),
     ).toBe("Approach R3 · 1 Drone");
   });
+
+  it("Wave FX: unlocked space center reticle surfaces nearest hostile cue [Tab] and long-range inbound torpedo TTI", () => {
+    const baseSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 45,
+      speed_mps: 120,
+      emcon: "standard",
+      fire: { mounts: [] },
+    });
+    const foeReticle = evaluateSpaceCenterReticle(
+      baseSnap,
+      null,
+      { count: 0, inPdcCount: 0, minTtiS: null },
+      null,
+      null,
+      null,
+      null,
+      15,
+      { label: "Corsair", rangeKm: 22.5 },
+    );
+    expect(foeReticle?.tone).toBe("caution");
+    expect(foeReticle?.label).toContain("Foe Corsair 22.5 km [Tab]");
+
+    const torpReticle = evaluateSpaceCenterReticle(
+      baseSnap,
+      null,
+      { count: 2, inPdcCount: 0, minTtiS: 14 },
+      null,
+      null,
+      null,
+      null,
+      15,
+      { label: "Corsair", rangeKm: 22.5 },
+    );
+    expect(torpReticle?.tone).toBe("danger");
+    expect(torpReticle?.label).toContain("2 In T-14s");
+  });
 });
