@@ -9502,6 +9502,12 @@ namespace TacSim.Tests
                 StringAssert.Contains("TOP GUN", hud.ReplayHud.ReplayStatsSnapshot);
                 StringAssert.Contains("FOCUS: R1 (2/3 67% · 1K)", hud.ReplayHud.FocusUnitSummarySnapshot);
                 StringAssert.Contains("FOCUS: R1", hud.ReplayHud.ReplayStatsSnapshot);
+                // Wave CF: 1-click Copy AAR formats shareable match after-action report
+                Assert.IsTrue(hud.ReplayHud.ClickCopyAarForTests());
+                StringAssert.Contains("Match #", hud.ReplayHud.LastCopiedAarSummary);
+                StringAssert.Contains("Red", hud.ReplayHud.LastCopiedAarSummary);
+                StringAssert.Contains("Blue", hud.ReplayHud.LastCopiedAarSummary);
+                StringAssert.Contains("TOP GUN", hud.ReplayHud.LastCopiedAarSummary);
 
                 // 2. [2] jumps camera directly to roster index 1 (B1); [R] rewinds replay to 0ms and resumes playing
                 Assert.IsTrue(arena.HandleReplayTheaterHotkey(UnityEngine.KeyCode.Alpha2));
@@ -28963,6 +28969,9 @@ namespace TacSim.Tests
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
                 Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapInboundTorpedoCount);
                 Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapOutboundTorpedoCount);
+                // Wave CF: Orbital Radar torpedo flight trajectory vectors & incoming salvo TTI header
+                Assert.AreEqual(2, hud.Minimap.LastSpaceMinimapTorpedoTrajectoryCount);
+                StringAssert.Contains("1 IN T-5s", hud.Minimap.HeaderText);
                 var cbThreat = TacSim.Space.TacSimSpaceCombatTactics.EvaluateThreatSummary(space.RadarBlips, space.IncomingTorpedoCount, space.FireMounts);
                 Assert.AreEqual(1, cbThreat.LiveTorpedoCount);
 

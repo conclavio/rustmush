@@ -1087,5 +1087,15 @@ describe("space-fire combat tactics", () => {
     expect(driftPlot!.ownVelTip!.x).toBeGreaterThan(90);
     expect(driftPlot!.ownVelTip!.y).toBeLessThan(90);
     expect(radarPlot?.ownVelTip).toBeNull();
+
+    // Wave CF: Orbital Radar incoming torpedo header tally/TTI & projected flight trajectory endpoints
+    expect(radarPlot?.incomingTorpedoCount).toBe(1);
+    expect(radarPlot?.minIncomingTorpedoTtiS).toBe(5);
+    const inTorp = radarPlot?.blips.find((b) => b.id === "torp.1");
+    const outTorp = radarPlot?.blips.find((b) => b.id === "torp.2");
+    expect(inTorp?.targetX).toBe(90);
+    expect(inTorp?.targetY).toBe(90);
+    expect(outTorp?.targetX).toBe(90);
+    expect(outTorp?.targetY).toBeLessThan(90);
   });
 });

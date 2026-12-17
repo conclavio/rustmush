@@ -1069,3 +1069,24 @@ export function formatReplayFocusUnitBadge(
   const acc = Math.round((stat.hits / stat.shots) * 100);
   return `Focus: ${entry.callsign} · ${stat.hits}/${stat.shots} (${acc}%) · ${stat.kills}K`;
 }
+
+/**
+ * Formats a concise, plain-text After-Action Report (AAR) summary for clipboard sharing,
+ * built strictly from the replay document and its computed cumulative scorecard.
+ */
+export function formatReplayAfterActionReport(
+  replay: Replay,
+  scorecard: ReplayScorecard,
+): string {
+  const modeStr = replay.mode && replay.mode !== "skirmish" ? ` [${replay.mode}]` : "";
+  const outcomeStr = outcomeWords(replay.outcome, replay.reason);
+  const parts = [
+    `Match #${replay.match}${modeStr} — ${outcomeStr}`,
+    `Red ${scorecard.redAlive}/${scorecard.redTotal} (${scorecard.redAccuracyPct}% acc) vs Blue ${scorecard.blueAlive}/${scorecard.blueTotal} (${scorecard.blueAccuracyPct}% acc)`,
+    `${scorecard.totalHits}/${scorecard.totalShots} hits (${scorecard.overallAccuracyPct}%) · ${scorecard.totalWrecks} wrecks`,
+  ];
+  if (scorecard.topGun) {
+    parts.push(`Top Gun: ${scorecard.topGun.callsign} (${scorecard.topGun.hits}H / ${scorecard.topGun.kills}K)`);
+  }
+  return parts.join(" | ");
+}

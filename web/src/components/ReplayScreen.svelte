@@ -45,6 +45,7 @@
     composeReplayWindow,
     computeReplayScorecard,
     findAdjacentReplayHighlightMs,
+    formatReplayAfterActionReport,
     formatReplayFocusUnitBadge,
     frameAt,
     listReplayShotRows,
@@ -221,6 +222,21 @@
   let teamFilter = $state<"all" | "red" | "blue">("all");
   let shotFilter = $state<ReplayShotFilter>("all");
   let showReplayKeys = $state(false);
+  let copiedAar = $state(false);
+
+  async function copyReplayAar(): Promise<void> {
+    if (!doc || !scorecard) return;
+    const summary = formatReplayAfterActionReport(doc, scorecard);
+    try {
+      await navigator.clipboard?.writeText(summary);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts; still surface feedback cleanly.
+    }
+    copiedAar = true;
+    setTimeout(() => {
+      copiedAar = false;
+    }, 1800);
+  }
 
   const doc = $derived(app.replay.doc);
   const ground = $derived(app.replay.holdsTheGround ? app.replay.map : null);
@@ -608,6 +624,13 @@
             {#if focusUnitBadge}
               <span class="sc-focus" aria-label="focused replay unit stats">{focusUnitBadge}</span>
             {/if}
+            <button
+              type="button"
+              class="ctrl-btn sc-copy-aar"
+              aria-label="copy replay after action report"
+              title="Copy match after-action report to clipboard"
+              onclick={copyReplayAar}>{copiedAar ? "Copied AAR" : "Copy AAR"}</button
+            >
           </div>
         {/if}
       {/if}
@@ -859,6 +882,10 @@
   .sc-focus {
     color: #7dd3fc;
     font-weight: 600;
+  }
+
+  .sc-copy-aar {
+    margin-left: auto;
   }
 
   .units-head {

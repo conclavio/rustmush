@@ -56,6 +56,7 @@ namespace TacSim.UI
         public int LastSpaceMinimapOutboundTorpedoCount { get; private set; }
         public int LastSpaceMinimapVelocityVectorCount { get; private set; }
         public bool LastSpaceMinimapHasOwnVelocityVector { get; private set; }
+        public int LastSpaceMinimapTorpedoTrajectoryCount { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1136,15 +1137,19 @@ namespace TacSim.UI
             LastSpaceMinimapOutboundTorpedoCount = 0;
             LastSpaceMinimapVelocityVectorCount = 0;
             LastSpaceMinimapHasOwnVelocityVector = false;
+            LastSpaceMinimapTorpedoTrajectoryCount = 0;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             if (_headerText != null)
             {
                 _headerText.color = pdcAlert ? RecoverHeaderColor : DefaultHeaderColor;
+                string inTorpPart = _space != null && _space.IncomingTorpedoCount > 0
+                    ? $" · {_space.IncomingTorpedoCount} IN{(_space.MinTorpedoTtiSeconds >= 0 ? $" T-{_space.MinTorpedoTtiSeconds}s" : string.Empty)}"
+                    : string.Empty;
                 _headerText.text = pdcAlert
-                    ? $"ORBITAL RADAR ({rangeKm:0} KM) [PDC ALERT]"
-                    : $"ORBITAL RADAR ({rangeKm:0} KM)";
+                    ? $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart} [PDC ALERT]"
+                    : $"ORBITAL RADAR ({rangeKm:0} KM){inTorpPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
@@ -1233,6 +1238,14 @@ namespace TacSim.UI
                         DrawLine(px, tip, b.IsHostile ? new Color32(255, 165, 165, 255) : new Color32(148, 198, 232, 255));
                         LastSpaceMinimapVelocityVectorCount++;
                     }
+                }
+                if (b.IsTorpedo && b.HasTargetOffset)
+                {
+                    float tnx = Mathf.Clamp((float)(b.TargetOffsetYKm / rangeKm), -0.95f, 0.95f);
+                    float tny = Mathf.Clamp((float)(b.TargetOffsetXKm / rangeKm), -0.95f, 0.95f);
+                    Vector2 tgtPx = UvToPx(new Vector2(0.5f + tnx * 0.46f, 0.5f + tny * 0.46f));
+                    DrawLine(px, tgtPx, b.IsFriendly ? new Color32(56, 189, 248, 255) : new Color32(251, 146, 60, 255));
+                    LastSpaceMinimapTorpedoTrajectoryCount++;
                 }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
                 if (b.IsLocked)

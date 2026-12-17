@@ -637,6 +637,33 @@ namespace TacSim.Arena
             return summary;
         }
 
+        public static string FormatReplayAfterActionReport(
+            ArenaReplayDocument doc,
+            ArenaReplaySampledFrame frame,
+            ArenaReplayTeamSummary teamStats,
+            string topGunSummary = null)
+        {
+            if (doc == null) return string.Empty;
+            string modeTag = !string.IsNullOrEmpty(doc.Mode) && !string.Equals(doc.Mode, "skirmish", StringComparison.OrdinalIgnoreCase)
+                ? $" [{doc.Mode}]"
+                : string.Empty;
+            string outcomeTxt = FormatOutcomeWords(doc.Outcome, doc.Reason);
+            int redAlive = frame != null ? frame.RedAliveCount : teamStats.RedTotal;
+            int blueAlive = frame != null ? frame.BlueAliveCount : teamStats.BlueTotal;
+            int totalShots = teamStats.RedShots + teamStats.BlueShots;
+            int totalHits = teamStats.RedHits + teamStats.BlueHits;
+            int overallAcc = totalShots > 0 ? Mathf.RoundToInt((totalHits * 100f) / totalShots) : 0;
+            int wrecks = (teamStats.RedTotal - redAlive) + (teamStats.BlueTotal - blueAlive);
+            if (wrecks < 0) wrecks = 0;
+            var sb = new System.Text.StringBuilder(180);
+            sb.Append($"Match #{doc.MatchId}{modeTag} — {outcomeTxt} | ");
+            sb.Append($"Red {redAlive}/{teamStats.RedTotal} ({teamStats.RedAccuracyPct}% acc) vs Blue {blueAlive}/{teamStats.BlueTotal} ({teamStats.BlueAccuracyPct}% acc) | ");
+            sb.Append($"{totalHits}/{totalShots} hits ({overallAcc}%) · {wrecks} wrecks");
+            if (!string.IsNullOrWhiteSpace(topGunSummary))
+                sb.Append($" | {topGunSummary.Trim()}");
+            return sb.ToString();
+        }
+
         private static string CleanWord(string raw, string fallback, int maxLen)
         {
             if (string.IsNullOrWhiteSpace(raw)) return fallback;

@@ -2619,6 +2619,8 @@ export interface OrbitalRadarBlipPlot {
   y: number;
   vxPx: number | null;
   vyPx: number | null;
+  targetX: number | null;
+  targetY: number | null;
   kind: OrbitalRadarBlipKind;
   locked: boolean;
   command: string | null;
@@ -2629,6 +2631,8 @@ export interface OrbitalRadarPlot {
   pdcRangeKm: number;
   pdcRadiusPx: number | null;
   pdcAlert: boolean;
+  incomingTorpedoCount: number;
+  minIncomingTorpedoTtiS: number | null;
   shipYawDeg: number;
   ownVelTip: { x: number; y: number } | null;
   lockedBlip: { x: number; y: number } | null;
@@ -2709,6 +2713,8 @@ export function computeOrbitalRadarPlot(
   const blips: OrbitalRadarBlipPlot[] = [];
   let lockedBlip: { x: number; y: number } | null = null;
   let pdcAlert = false;
+  let incomingTorpedoCount = 0;
+  let minIncomingTorpedoTtiS: number | null = null;
   const seenIds = new Set<string>();
 
   for (const raw of contactsArr) {
@@ -2751,8 +2757,18 @@ export function computeOrbitalRadarPlot(
             : isFriendly
               ? "friendly"
               : "neutral";
-    if (kind === "torpedo_in" && pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
-      pdcAlert = true;
+    if (kind === "torpedo_in") {
+      incomingTorpedoCount += 1;
+      const rawTti = rec["tti_s"];
+      if (typeof rawTti === "number" && Number.isFinite(rawTti) && rawTti >= 0) {
+        const tti = Math.round(rawTti);
+        if (minIncomingTorpedoTtiS === null || tti < minIncomingTorpedoTtiS) {
+          minIncomingTorpedoTtiS = tti;
+        }
+      }
+      if (pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
+        pdcAlert = true;
+      }
     }
     const locked = !isTorp && (rec["locked"] === true || (lockNorm.length > 0 && id.toLowerCase() === lockNorm));
     if (locked) lockedBlip = { x, y };
@@ -2776,6 +2792,8 @@ export function computeOrbitalRadarPlot(
       y,
       vxPx,
       vyPx,
+      targetX: kind === "torpedo_in" ? 90 : null,
+      targetY: kind === "torpedo_in" ? 90 : null,
       kind,
       locked,
       command: isTorp ? null : isRock ? `+helm/approach ${id}` : `+tac/lock ${id}`,
@@ -2804,6 +2822,8 @@ export function computeOrbitalRadarPlot(
       y,
       vxPx: null,
       vyPx: null,
+      targetX: null,
+      targetY: null,
       kind: "rock",
       locked: false,
       command: `+helm/approach ${id}`,
@@ -2829,10 +2849,27 @@ export function computeOrbitalRadarPlot(
     const dx = tx - obsX;
     const dy = ty - obsY;
     const dz = tz - obsZ;
-    if (!isOutbound && pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
-      pdcAlert = true;
+    if (!isOutbound) {
+      incomingTorpedoCount += 1;
+      const rawTti = tp["tti_s"];
+      if (typeof rawTti === "number" && Number.isFinite(rawTti) && rawTti >= 0) {
+        const tti = Math.round(rawTti);
+        if (minIncomingTorpedoTtiS === null || tti < minIncomingTorpedoTtiS) {
+          minIncomingTorpedoTtiS = tti;
+        }
+      }
+      if (pdcRangeKm > 0 && Math.hypot(dx, dy, dz) <= pdcRangeKm) {
+        pdcAlert = true;
+      }
     }
     const [x, y] = project(dx, dy);
+    let targetX: number | null = isOutbound ? null : 90;
+    let targetY: number | null = isOutbound ? null : 90;
+    if (hasTgt) {
+      const [txPx, tyPx] = project((tp["target_x_km"] as number) - obsX, (tp["target_y_km"] as number) - obsY);
+      targetX = txPx;
+      targetY = tyPx;
+    }
     blips.push({
       id: `torp.${tid}`,
       label: `Torp ${tid}`,
@@ -2840,6 +2877,8 @@ export function computeOrbitalRadarPlot(
       y,
       vxPx: null,
       vyPx: null,
+      targetX,
+      targetY,
       kind: isOutbound ? "torpedo_out" : "torpedo_in",
       locked: false,
       command: null,
@@ -2868,6 +2907,8 @@ export function computeOrbitalRadarPlot(
     pdcRangeKm,
     pdcRadiusPx,
     pdcAlert,
+    incomingTorpedoCount,
+    minIncomingTorpedoTtiS,
     shipYawDeg:
       typeof shipYawDeg === "number" && Number.isFinite(shipYawDeg)
         ? ((Math.round(shipYawDeg) % 360) + 360) % 360
