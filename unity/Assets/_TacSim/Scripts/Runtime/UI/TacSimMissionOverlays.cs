@@ -295,6 +295,9 @@ namespace TacSim.UI
         private Text _arenaBannerText;
         private Text _arenaOwnArmorText;
         private Text _arenaWeaponText;
+        private Image _arenaHeatCurrentFill;
+        private Image _arenaHeatVolleyFill;
+        private Text _arenaHeatBarLabel;
         private RawImage _arenaArmorDollImg;
         private Texture2D _arenaArmorDollTex;
         private Color32[] _arenaArmorDollPixels;
@@ -393,10 +396,27 @@ namespace TacSim.UI
         private GameObject _targetInspectCard;
         private Text _targetInspectText;
         private Button _targetScanBtn;
+        private Button _targetFaceBtn;
+        private Button _targetEngageBtn;
         private RawImage _targetArmorDollImg;
         private Texture2D _targetArmorDollTex;
         private Color32[] _targetArmorDollPixels;
         private string _lastTargetDollSignature = string.Empty;
+
+        public string ArenaHeatBarSnapshot => _arenaHeatBarLabel != null ? _arenaHeatBarLabel.text : string.Empty;
+        public string ArenaTargetInspectSnapshot => _targetInspectText != null ? _targetInspectText.text : string.Empty;
+        public bool ClickFaceLockedTargetForTests()
+        {
+            if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
+            HandleFaceLockedTargetClick();
+            return true;
+        }
+        public bool ClickSquadEngageLockedForTests()
+        {
+            if (_targetEngageBtn == null || !_targetEngageBtn.interactable) return false;
+            HandleSquadEngageLockedTargetClick();
+            return true;
+        }
 
         // OOC Arena Sealed Mind Profile & Hull Posture Deck (`arena.cockpit.mind` + `posture`)
         private GameObject _mindStrip;
@@ -3306,10 +3326,21 @@ namespace TacSim.UI
             _targetInspectText.supportRichText = true;
             SetRect(_targetInspectText.rectTransform, new Vector2(0f, 0.24f), new Vector2(0.64f, 1f), new Vector2(10f, 2f), new Vector2(-4f, -8f));
 
-            _targetScanBtn = CreateBtn(_targetInspectCard.transform, "SCAN TARGET", new Color(0.14f, 0.42f, 0.56f), HandleScanLockedTargetClick);
-            SetRect(_targetScanBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.24f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
+            var tgtActionsRow = CreatePanel(_targetInspectCard.transform, "TargetInspectActionsRow", new Vector2(0f, 0f), new Vector2(0.64f, 0.24f), new Vector2(10f, 8f), new Vector2(-4f, -2f), Color.clear);
+            var taHlg = tgtActionsRow.AddComponent<HorizontalLayoutGroup>();
+            taHlg.spacing = 4f; taHlg.childControlWidth = true; taHlg.childControlHeight = true; taHlg.childForceExpandWidth = true;
+
+            _targetScanBtn = CreateBtn(tgtActionsRow.transform, "SCAN", new Color(0.14f, 0.42f, 0.56f), HandleScanLockedTargetClick);
             var scanBtnLbl = _targetScanBtn.GetComponentInChildren<Text>();
-            if (scanBtnLbl != null) scanBtnLbl.fontSize = 11;
+            if (scanBtnLbl != null) scanBtnLbl.fontSize = 10;
+
+            _targetFaceBtn = CreateBtn(tgtActionsRow.transform, "FACE", new Color(0.18f, 0.34f, 0.48f), HandleFaceLockedTargetClick);
+            var faceBtnLbl = _targetFaceBtn.GetComponentInChildren<Text>();
+            if (faceBtnLbl != null) faceBtnLbl.fontSize = 10;
+
+            _targetEngageBtn = CreateBtn(tgtActionsRow.transform, "ENGAGE", new Color(0.54f, 0.24f, 0.16f), HandleSquadEngageLockedTargetClick);
+            var engageBtnLbl = _targetEngageBtn.GetComponentInChildren<Text>();
+            if (engageBtnLbl != null) engageBtnLbl.fontSize = 10;
 
             var tgtDollFrame = CreatePanel(_targetInspectCard.transform, "TargetArmorDollFrame", new Vector2(0.65f, 0f), new Vector2(1f, 1f), new Vector2(2f, 8f), new Vector2(-10f, -8f), new Color(0.02f, 0.04f, 0.08f, 0.96f));
             var tgtDollGo = new GameObject("TargetArmorDollImg", typeof(RectTransform), typeof(RawImage));
@@ -3321,12 +3352,12 @@ namespace TacSim.UI
             tgtDollGo.SetActive(false);
             _targetInspectCard.SetActive(false);
 
-            var hullCard = CreatePanel(_arenaBattleHudRoot.transform, "OwnPlatformCard", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-430f, 18f), new Vector2(-16f, 326f), new Color(0.03f, 0.07f, 0.12f, 0.93f));
+            var hullCard = CreatePanel(_arenaBattleHudRoot.transform, "OwnPlatformCard", new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-430f, 18f), new Vector2(-16f, 352f), new Color(0.03f, 0.07f, 0.12f, 0.93f));
             _arenaOwnArmorText = CreateTxt(hullCard.transform, "", 11, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
             _arenaOwnArmorText.supportRichText = true;
-            SetRect(_arenaOwnArmorText.rectTransform, new Vector2(0f, 0.62f), new Vector2(0.68f, 1f), new Vector2(10f, 0f), new Vector2(-4f, -8f));
+            SetRect(_arenaOwnArmorText.rectTransform, new Vector2(0f, 0.66f), new Vector2(0.68f, 1f), new Vector2(10f, 0f), new Vector2(-4f, -8f));
 
-            var dollFrame = CreatePanel(hullCard.transform, "ArmorPaperDollFrame", new Vector2(0.69f, 0.62f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(-10f, -8f), new Color(0.02f, 0.04f, 0.08f, 0.96f));
+            var dollFrame = CreatePanel(hullCard.transform, "ArmorPaperDollFrame", new Vector2(0.69f, 0.66f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(-10f, -8f), new Color(0.02f, 0.04f, 0.08f, 0.96f));
             var dollGo = new GameObject("ArmorPaperDollImg", typeof(RectTransform), typeof(RawImage));
             dollGo.transform.SetParent(dollFrame.transform, false);
             _arenaArmorDollImg = dollGo.GetComponent<RawImage>();
@@ -3335,8 +3366,20 @@ namespace TacSim.UI
             SetRect(_arenaArmorDollImg.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -6f));
             dollGo.SetActive(false);
 
+            // Live Thermal & Volley Heat Projection Bar
+            var heatBarBg = CreatePanel(hullCard.transform, "ArenaThermalHeatBar", new Vector2(0f, 0.58f), new Vector2(1f, 0.65f), new Vector2(10f, 2f), new Vector2(-10f, -2f), new Color(0.06f, 0.10f, 0.16f, 0.95f));
+            var heatVolleyGo = CreatePanel(heatBarBg.transform, "HeatVolleyProjectionFill", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.96f, 0.54f, 0.18f, 0.42f));
+            _arenaHeatVolleyFill = heatVolleyGo.GetComponent<Image>();
+            _arenaHeatVolleyFill.raycastTarget = false;
+            var heatCurGo = CreatePanel(heatBarBg.transform, "HeatCurrentFill", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Color(0.22f, 0.72f, 0.88f, 0.88f));
+            _arenaHeatCurrentFill = heatCurGo.GetComponent<Image>();
+            _arenaHeatCurrentFill.raycastTarget = false;
+            _arenaHeatBarLabel = CreateTxt(heatBarBg.transform, "HEAT 0/1000", 10, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white);
+            _arenaHeatBarLabel.supportRichText = true;
+            SetRect(_arenaHeatBarLabel.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 0f), new Vector2(-6f, 0f));
+
             // Doc 21 Standing Rules Row: AUTO-LOCK, AUTO-FIRE, ODDS threshold stepper
-            var autoRulesRow = CreatePanel(hullCard.transform, "ArenaStandingRulesRow", new Vector2(0f, 0.50f), new Vector2(1f, 0.61f), new Vector2(10f, 0f), new Vector2(-10f, 0f), Color.clear);
+            var autoRulesRow = CreatePanel(hullCard.transform, "ArenaStandingRulesRow", new Vector2(0f, 0.47f), new Vector2(1f, 0.57f), new Vector2(10f, 0f), new Vector2(-10f, 0f), Color.clear);
             var arHlg = autoRulesRow.AddComponent<HorizontalLayoutGroup>();
             arHlg.spacing = 4f; arHlg.childControlWidth = true; arHlg.childControlHeight = true; arHlg.childForceExpandWidth = true;
 
@@ -3355,7 +3398,7 @@ namespace TacSim.UI
             if (_autoFireOddsLabel != null) _autoFireOddsLabel.fontSize = 10;
 
             // Pooled clickable per-weapon fire buttons ([1]..[4])
-            var wpnSlotsRow = CreatePanel(hullCard.transform, "ArenaWeaponSlotsRow", new Vector2(0f, 0.36f), new Vector2(1f, 0.49f), new Vector2(10f, 0f), new Vector2(-10f, 0f), Color.clear);
+            var wpnSlotsRow = CreatePanel(hullCard.transform, "ArenaWeaponSlotsRow", new Vector2(0f, 0.34f), new Vector2(1f, 0.46f), new Vector2(10f, 0f), new Vector2(-10f, 0f), Color.clear);
             var wsHlg = wpnSlotsRow.AddComponent<HorizontalLayoutGroup>();
             wsHlg.spacing = 4f; wsHlg.childControlWidth = true; wsHlg.childControlHeight = true; wsHlg.childForceExpandWidth = true;
             for (int wIdx = 0; wIdx < MaxPooledWeaponSlotButtons; wIdx++)
@@ -3378,14 +3421,14 @@ namespace TacSim.UI
 
             _arenaWeaponText = CreateTxt(hullCard.transform, "", 10, FontStyle.Bold, TextAnchor.UpperLeft, new Color(0.65f, 0.95f, 0.80f));
             _arenaWeaponText.supportRichText = true;
-            SetRect(_arenaWeaponText.rectTransform, new Vector2(0f, 0.17f), new Vector2(1f, 0.35f), new Vector2(10f, 0f), new Vector2(-10f, 0f));
+            SetRect(_arenaWeaponText.rectTransform, new Vector2(0f, 0.16f), new Vector2(1f, 0.33f), new Vector2(10f, 0f), new Vector2(-10f, 0f));
 
             var fireBtn = CreateBtn(hullCard.transform, "FIRE MAIN WEAPON [SPACE]", new Color(0.72f, 0.18f, 0.16f), () => OnArenaCockpitVerbRequested?.Invoke("fire"));
-            SetRect(fireBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.17f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
+            SetRect(fireBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.64f, 0.16f), new Vector2(10f, 8f), new Vector2(-4f, -2f));
             _fireBtnLabel = fireBtn.GetComponentInChildren<Text>();
 
             var volleyBtn = CreateBtn(hullCard.transform, "VOLLEY [G]", new Color(0.54f, 0.26f, 0.14f), () => OnArenaCockpitVerbRequested?.Invoke("fire all"));
-            SetRect(volleyBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(1f, 0.17f), new Vector2(4f, 8f), new Vector2(-10f, -2f));
+            SetRect(volleyBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 0f), new Vector2(1f, 0.16f), new Vector2(4f, 8f), new Vector2(-10f, -2f));
 
             // Anchored strictly between CommsDrawer (x=14..436) and OwnPlatformCard (x=-430..-16) so zero overlap on any aspect ratio.
             var squadBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaSquadOrderBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 16f), new Vector2(-446f, 108f), new Color(0.04f, 0.08f, 0.14f, 0.94f));
@@ -3719,21 +3762,67 @@ namespace TacSim.UI
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{sectionsLine}";
 
+            float? lockRangeForFit = null;
+            if (!string.IsNullOrEmpty(s.LockedDesignator))
+            {
+                if (s.LockRangeM > 0.5f)
+                    lockRangeForFit = s.LockRangeM;
+                else if (_arena != null && _arena.TryGetLockedContact(out var lc) && lc != null)
+                    lockRangeForFit = lc.RangeM;
+            }
+
+            // Update visual thermal & volley heat projection bar
+            var thermal = TacSimGroundCombatTactics.EvaluateThermalTelemetry(s.Heat, s.HeatMax, s.Overheated, s.Weapons);
+            if (_arenaHeatCurrentFill != null)
+            {
+                _arenaHeatCurrentFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(thermal.Percent / 100f), 1f);
+                _arenaHeatCurrentFill.color = thermal.Overheated
+                    ? new Color(0.95f, 0.22f, 0.18f, 0.94f)
+                    : (thermal.Percent >= 80
+                        ? new Color(0.94f, 0.36f, 0.18f, 0.92f)
+                        : (thermal.Percent >= 55 ? new Color(0.92f, 0.70f, 0.22f, 0.90f) : new Color(0.20f, 0.72f, 0.88f, 0.88f)));
+            }
+            if (_arenaHeatVolleyFill != null)
+            {
+                _arenaHeatVolleyFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(thermal.VolleyProjectedPercent / 100f), 1f);
+                _arenaHeatVolleyFill.color = thermal.VolleyWouldOverheat
+                    ? new Color(1.0f, 0.24f, 0.18f, 0.55f)
+                    : new Color(0.96f, 0.62f, 0.20f, 0.38f);
+            }
+            if (_arenaHeatBarLabel != null)
+            {
+                string volleyNote = thermal.ReadyVolleyHeat > 0
+                    ? (thermal.VolleyWouldOverheat
+                        ? $"  <color=#FF7766>+{thermal.ReadyVolleyHeat} VOLLEY OVERHEAT!</color>"
+                        : $"  <color=#FFCC77>(+{thermal.ReadyVolleyHeat} VOLLEY)</color>")
+                    : string.Empty;
+                string stateTag = thermal.Overheated ? " <color=#FF5544>[OVERHEATED]</color>" : string.Empty;
+                _arenaHeatBarLabel.text = $"HEAT {thermal.Current}/{thermal.Max} ({thermal.Percent}%){stateTag}{volleyNote}";
+            }
+
             if (s.Weapons.Count > 0)
             {
-                var wsb = new StringBuilder(220);
+                var wsb = new StringBuilder(280);
                 int showCount = Mathf.Min(s.Weapons.Count, 4);
                 for (int i = 0; i < showCount; i++)
                 {
                     if (i > 0) wsb.Append('\n');
                     var w = s.Weapons[i];
+                    var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForFit, s.Heat, s.HeatMax, s.Overheated);
                     string rdy = w.Ready ? "<color=#55FF99>RDY</color>" : $"<color=#FFAA44>{w.ReadyInMs / 1000f:F1}s</color>";
                     string ammoTxt = w.RoundsMax > 0 ? $"{w.Rounds}/{w.RoundsMax}" : $"{w.Rounds}";
+                    string bandCol = fit.Fit == WeaponRangeFitKind.OutOfRange
+                        ? "#FF6655"
+                        : (fit.Fit == WeaponRangeFitKind.Close ? "#66FF99" : (fit.Fit == WeaponRangeFitKind.Effective ? "#77DDFF" : "#FFCC55"));
+                    string bandTag = fit.Fit != WeaponRangeFitKind.Unknown ? $" <color={bandCol}>[{fit.ShortBadge}]</color>" : string.Empty;
+                    string heatTag = fit.IsColdGun
+                        ? " <color=#88CCEE>COLD</color>"
+                        : (fit.WouldOverheat ? $" <color=#FF5544>+{w.HeatPerShot}H!</color>" : $" <color=#FFBB66>+{w.HeatPerShot}H</color>");
                     string armTxt = w.ArmedSlot > 0
                         ? $" <color=#77DDFF>[AUTO #{w.ArmedSlot} >={w.ArmedMinPercent}%{(w.ArmedKeeps > 0 ? $" KEEP {w.ArmedKeeps}" : "")}]</color>"
                         : string.Empty;
                     string safeWpnId = MushProtocol.EscapeUnityRichText((w.Id ?? string.Empty).ToUpperInvariant());
-                    wsb.Append($"<b>{safeWpnId}</b> [{rdy}] AMMO {ammoTxt}{armTxt}");
+                    wsb.Append($"<b>{safeWpnId}</b> [{rdy}]{bandTag} {ammoTxt}{heatTag}{armTxt}");
                 }
                 _arenaWeaponText.text = wsb.ToString();
             }
@@ -4144,6 +4233,16 @@ namespace TacSim.UI
             OnArenaCockpitVerbRequested?.Invoke($"scan {safeDesig}");
         }
 
+        private void HandleFaceLockedTargetClick()
+        {
+            _arena?.FaceLockedTarget();
+        }
+
+        private void HandleSquadEngageLockedTargetClick()
+        {
+            _arena?.EngageLockedTargetWithSquad();
+        }
+
         private void UpdateTargetInspectionCard(ArenaCockpitState s)
         {
             if (_targetInspectCard == null) return;
@@ -4210,11 +4309,23 @@ namespace TacSim.UI
                 sb.Append($"HIT ODDS: <b>{s.LockHitPercent}%</b>  |  HEALTH: <b>{MushProtocol.EscapeUnityRichText((ct.HealthWord ?? "UNKNOWN").ToUpperInvariant())}</b>");
             }
 
+            float targetRange = s.LockRangeM > 0.5f ? s.LockRangeM : ct.RangeM;
+            var bestMatch = TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
+            if (bestMatch.Found)
+            {
+                string safeBest = MushProtocol.EscapeUnityRichText(bestMatch.WeaponId.ToUpperInvariant());
+                sb.Append($"\n<color=#77EEAA>BEST WPN:</color> <b>{safeBest}</b> {bestMatch.HitPercent}% [{bestMatch.RangeShortBadge}]");
+            }
+
             if (_targetInspectText != null)
                 _targetInspectText.text = sb.ToString();
 
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !ct.IsWreck;
+            if (_targetFaceBtn != null)
+                _targetFaceBtn.interactable = !s.IsWreck;
+            if (_targetEngageBtn != null)
+                _targetEngageBtn.interactable = !ct.IsWreck;
 
             if (_targetArmorDollImg != null)
             {
@@ -4323,18 +4434,27 @@ namespace TacSim.UI
                 _autoFireOddsLabel.text = $"ODDS >= {_autoFireOddsPct}%";
 
             bool hasLock = !string.IsNullOrEmpty(s.LockedDesignator);
+            float? lockRangeForSlot = null;
+            if (hasLock)
+            {
+                if (s.LockRangeM > 0.5f)
+                    lockRangeForSlot = s.LockRangeM;
+                else if (_arena != null && _arena.TryGetLockedContact(out var lc) && lc != null)
+                    lockRangeForSlot = lc.RangeM;
+            }
             int shown = Mathf.Min(s.Weapons.Count, _weaponSlotPool.Count);
             for (int i = 0; i < shown; i++)
             {
                 var w = s.Weapons[i];
                 var slot = _weaponSlotPool[i];
+                var fit = TacSimGroundCombatTactics.EvaluateWeaponFit(w, lockRangeForSlot, s.Heat, s.HeatMax, s.Overheated);
                 string wKey = w.Id ?? $"W{i + 1}";
                 slot.BoundWeaponId = w.Id ?? string.Empty;
                 string shortName = wKey.ToUpperInvariant();
                 if (shortName.Length > 8) shortName = shortName.Substring(0, 8);
 
-                bool outOfAmmo = w.RoundsMax > 0 && w.Rounds <= 0;
-                bool lowAmmo = !outOfAmmo && w.RoundsMax > 0 && w.Rounds * 5 <= w.RoundsMax;
+                bool outOfAmmo = fit.OutOfAmmo;
+                bool lowAmmo = fit.LowAmmo;
 
                 int maxCd = 1000;
                 if (_weaponMaxCooldownMs.TryGetValue(wKey, out int knownMax))
@@ -4359,7 +4479,13 @@ namespace TacSim.UI
                 if (outOfAmmo)
                     statusTxt = "OUT";
                 else if (w.Ready)
-                    statusTxt = (hasLock && w.HitPercent > 0 ? $"{w.HitPercent}%" : "RDY") + (lowAmmo ? "*" : string.Empty);
+                {
+                    string oddsPart = (hasLock && w.HitPercent > 0 ? $"{w.HitPercent}%" : "RDY") + (lowAmmo ? "*" : string.Empty);
+                    string fitPart = fit.Fit == WeaponRangeFitKind.OutOfRange
+                        ? " OOR"
+                        : (fit.WouldOverheat ? " HOT!" : (hasLock && fit.Fit != WeaponRangeFitKind.Unknown && fit.Fit != WeaponRangeFitKind.NoLock ? $" {fit.ShortBadge}" : string.Empty));
+                    statusTxt = oddsPart + fitPart;
+                }
                 else
                     statusTxt = $"{w.ReadyInMs / 1000f:F1}s";
 
@@ -4371,9 +4497,11 @@ namespace TacSim.UI
                 {
                     slot.Background.color = outOfAmmo
                         ? new Color(0.32f, 0.14f, 0.16f)
-                        : (w.ArmedSlot > 0
-                            ? new Color(0.16f, 0.38f, 0.54f)
-                            : (w.Ready ? new Color(0.18f, 0.42f, 0.28f) : new Color(0.28f, 0.22f, 0.16f)));
+                        : (fit.WouldOverheat || fit.Fit == WeaponRangeFitKind.OutOfRange
+                            ? new Color(0.46f, 0.18f, 0.14f)
+                            : (w.ArmedSlot > 0
+                                ? new Color(0.16f, 0.38f, 0.54f)
+                                : (w.Ready ? new Color(0.18f, 0.42f, 0.28f) : new Color(0.28f, 0.22f, 0.16f))));
                 }
                 if (slot.CooldownFill != null)
                 {

@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import {
+  evaluateLockedTargetDossier,
+  evaluateThermalTelemetry,
+  evaluateWeaponFit,
+  summarizeCombatEvents,
+} from "./groundCombatTactics";
+import type { CockpitFrame, CockpitNotice, CockpitWeapon } from "$lib/cockpit";
+
+function makeWeapon(overrides: Partial<CockpitWeapon> = {}): CockpitWeapon {
+  return {
+    id: "cannon",
+    ready: true,
+    ready_in_ms: 0,
+    rounds: 14,
+    rounds_max: 20,
+    percent: 62,
+    heat_per_shot: 25,
+    bands_cm: [15_000, 35_000, 60_000],
+    armed: null,
+    ...overrides,
+  };
+}
+
+function makeFrame(overrides: Partial<CockpitFrame> = {}): CockpitFrame {
+  return {
+    seated: true,
+    match: 42,
+    callsign: "RA",
+    cell: [10, 10],
+    power: "online",
+    blocked: false,
+    wreck: false,
+    immobile: false,
+    speed_kph: 20,
+    heading_deg: 90,
+    heat: { heat: 60, max: 100, overheated: false },
+    receiver: null,
+    ecm: "off",
+    tempo: "engaged",
+    mode: "skirmish",
+    scope: "hostile",
+    lock_designator: "BA",
+    lock_range_m: 300,
+    lock_percent: 62,
+    sections: [],
+    weapons: [
+      makeWeapon({ id: "cannon", percent: 62, heat_per_shot: 25, bands_cm: [15_000, 35_000, 60_000] }),
+      makeWeapon({
+        id: "machine_gun",
+        ready: true,
+        rounds: 40,
+        rounds_max: 500,
+        percent: 24,
+        heat_per_shot: 0,
+        bands_cm: [12_000, 25_000],
+      }),
+    ],
+    rules: [],
+    contacts: [
+      {
+        designator: "BA",
+        alias: null,
+        class: "tank",
+        bearing_deg: 137,
+        relative_deg: 47,
+        band: "effective",
+        range_m: 300,
+        age_ms: 0,
+        age_s: 0,
+        moving: true,
+        cell: [36, 14],
+        friendly: false,
+        relation: "hostile",
+        party: "B",
+        condition: { table: 0, bands: "gyrd", age_ms: 500 },
+        aspect: "rear",
+        reads_dead: false,
+        odds: [
+          { weapon: "cannon", p_permille: 620, percent: 62 },
+          { weapon: "machine_gun", p_permille: 240, percent: 24 },
+        ],
+        fatal: ["hull", "engine"],
+      },
+    ],
+    scan_tables: [["engine", "hull", "tracks", "turret"]],
+    notices: [],
+    catchup: null,
+    t_ms: 12_000,
+    order: null,
+    odds_floor_permille: 100,
+    armed: true,
+    mind: null,
+    unit_type: "tacsim.unit.line_tank",
+    weapons_free: true,
+    max_speed_kph: 54,
+    reverse_kph: 20,
+    campaign: null,
+    ground: [],
+    rig: null,
+    ...overrides,
+  };
+}
+
+describe("groundCombatTactics", () => {
+  it("evaluates weapon range fit across close, effective, far, and out-of-range", () => {
+    const cannon = makeWeapon();
+    expect(evaluateWeaponFit(cannon, 100, { heat: 20, max: 100, overheated: false }).rangeFit).toBe("close");
+    expect(evaluateWeaponFit(cannon, 300, { heat: 20, max: 100, overheated: false }).rangeFit).toBe("effective");
+    expect(evaluateWeaponFit(cannon, 500, { heat: 20, max: 100, overheated: false }).rangeFit).toBe("far");
+    expect(evaluateWeaponFit(cannon, 650, { heat: 20, max: 100, overheated: false }).rangeFit).toBe("out_of_range");
+    expect(evaluateWeaponFit(cannon, null, null).rangeLabel).toBe("Max 600m");
+  });
+
+  it("flags thermal overheat risk for hot weapons while exempting cold guns", () => {
+    const hot = makeWeapon({ heat_per_shot: 35 });
+    const cold = makeWeapon({ id: "mg", heat_per_shot: 0 });
+    const heat = { heat: 70, max: 100, overheated: false };
+
+    const hotFit = evaluateWeaponFit(hot, 200, heat);
+    expect(hotFit.wouldOverheat).toBe(true);
+    expect(hotFit.projectedHeatPct).toBe(105);
+
+    const coldFit = evaluateWeaponFit(cold, 200, heat);
+    expect(coldFit.isColdGun).toBe(true);
+    expect(coldFit.wouldOverheat).toBe(false);
+  });
+
+  it("computes volley thermal projection only from ready weapons with ammo", () => {
+    const weapons = [
+      makeWeapon({ id: "cannon", ready: true, rounds: 10, rounds_max: 20, heat_per_shot: 30 }),
+      makeWeapon({ id: "laser", ready: true, rounds: 0, rounds_max: 10, heat_per_shot: 40 }),
+      makeWeapon({ id: "autocannon", ready: false, rounds: 5, rounds_max: 10, heat_per_shot: 20 }),
+      makeWeapon({ id: "mg", ready: true, rounds: 100, rounds_max: 500, heat_per_shot: 0 }),
+    ];
+    const thermal = evaluateThermalTelemetry({ heat: 72, max: 100, overheated: false }, weapons);
+    expect(thermal).not.toBeNull();
+    expect(thermal?.readyVolleyHeat).toBe(30);
+    expect(thermal?.volleyWouldOverheat).toBe(true);
+    expect(thermal?.tone).toBe("critical");
+  });
+
+  it("builds locked target dossier with rear aspect advantage, best in-range weapon, and scan chips", () => {
+    const dossier = evaluateLockedTargetDossier(makeFrame());
+    expect(dossier).not.toBeNull();
+    expect(dossier?.designator).toBe("BA");
+    expect(dossier?.aspectLabel).toBe("Rear exposed");
+    expect(dossier?.aspectTone).toBe("advantage");
+    expect(dossier?.bestWeaponId).toBe("cannon");
+    expect(dossier?.bestWeaponPercent).toBe(62);
+    expect(dossier?.bestWeaponRangeLabel).toBe("Effective");
+    expect(dossier?.fatalSections).toEqual(["hull", "engine"]);
+    expect(dossier?.scanChips).toHaveLength(4);
+  });
+
+  it("summarizes high-signal combat events in reverse chronological order", () => {
+    const notices: CockpitNotice[] = [
+      {
+        kind: "hit",
+        designator: "BA",
+        was: null,
+        section: "turret",
+        cause: null,
+        refusal: null,
+        order: null,
+        weapon: "cannon",
+        detail: null,
+        friendly: false,
+        spent: false,
+      },
+      {
+        kind: "struck",
+        designator: null,
+        was: null,
+        section: "hull",
+        cause: null,
+        refusal: null,
+        order: null,
+        weapon: null,
+        detail: null,
+        friendly: false,
+        spent: false,
+      },
+      {
+        kind: "kill",
+        designator: "BA",
+        was: null,
+        section: null,
+        cause: null,
+        refusal: null,
+        order: null,
+        weapon: null,
+        detail: null,
+        friendly: false,
+        spent: false,
+      },
+    ];
+    const events = summarizeCombatEvents(notices);
+    expect(events.map((e) => e.tone)).toEqual(["kill", "incoming", "hit"]);
+    expect(events[0]?.summary).toBe("BA destroyed");
+    expect(events[1]?.summary).toBe("Struck (hull)");
+  });
+});

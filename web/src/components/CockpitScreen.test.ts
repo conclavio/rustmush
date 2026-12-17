@@ -821,5 +821,34 @@ describe("interactive cockpit controls", () => {
     await fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
     expect(app.focusComposer).toHaveBeenLastCalledWith("lock H2");
   });
+
+  it("Wave X: renders locked target dossier, thermal bar, per-weapon telemetry & arming, and combat event pills", async () => {
+    const { app } = await seated();
+    // Locked target dossier for fixture lock BA
+    const dossier = screen.getByLabelText("locked target dossier");
+    expect(dossier.textContent).toContain("Target BA");
+    expect(dossier.textContent).toContain("Best: cannon");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Face Target" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Squad Engage" }));
+    expect(app.helm).toHaveBeenLastCalledWith("ORDER ALL ENGAGE BA");
+
+    // Thermal bar present
+    const thermal = screen.getByLabelText("thermal telemetry");
+    expect(thermal.textContent).toContain("Heat");
+
+    // Per-weapon arming controls: cannon is armed in S1, machine_gun is unarmed
+    await fireEvent.click(screen.getByRole("button", { name: "Disarm cannon" }));
+    expect(app.helm).toHaveBeenLastCalledWith("MIND RULE 1 OFF");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Arm machine_gun" }));
+    expect(app.helm).toHaveBeenLastCalledWith("FIRE machine_gun WHEN odds >= 60");
+
+    // Combat event flash pills summarize fixture notices
+    const events = screen.getByLabelText("combat event flash");
+    expect(events.textContent).toContain("BA");
+  });
 });
 
