@@ -660,7 +660,7 @@ namespace TacSim.UI
                         : (b.IsDerelict
                             ? $"{prefix}[HULK] {display}"
                             : (b.IsRock ? $"{prefix}ROCK {b.Id}" : $"{prefix}{display}")));
-                string sub = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.1} km" : $"{b.RangeKm * 1000.0:0} m";
+                string sub = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.0} km" : $"{b.RangeKm * 1000.0:0} m";
                 if (b.IsTorpedo && b.TorpedoTtiSeconds >= 0)
                 {
                     sub = $"{sub} · T-{b.TorpedoTtiSeconds}s";
@@ -731,7 +731,7 @@ namespace TacSim.UI
                 int offDeg = TacSim.Space.TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(
                     _space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit);
                 string rngStr = _space.ActiveLock != null && _space.ActiveLock.RangeM > 0
-                    ? (_space.ActiveLock.RangeM >= 1000 ? $" · {_space.ActiveLock.RangeM / 1000f:0.1} KM" : $" · {_space.ActiveLock.RangeM} M")
+                    ? (_space.ActiveLock.RangeM >= 1000 ? $" · {_space.ActiveLock.RangeM / 1000f:0.0} KM" : $" · {_space.ActiveLock.RangeM} M")
                     : string.Empty;
                 string closeStr = _space.TryGetLockedContactClosingSpeedMps(out int closeMps) && Math.Abs(closeMps) >= 5
                     ? (closeMps > 0 ? $" · +{closeMps} m/s" : $" · {closeMps} m/s")

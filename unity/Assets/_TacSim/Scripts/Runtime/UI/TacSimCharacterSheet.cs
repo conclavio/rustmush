@@ -1668,7 +1668,7 @@ namespace TacSim.UI
             string emcon = string.IsNullOrEmpty(_space.EmconPosture) ? "STANDARD" : _space.EmconPosture.ToUpperInvariant();
             int throttlePct = Mathf.RoundToInt(Mathf.Clamp01(_space.ThrottlePermille / 1000f) * 100f);
             string lockStr = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
-                ? $"<color=#FF7766><b>{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.ShipId : _space.ActiveLock.Label)}</b></color> ({_space.ActiveLock.RangeM / 1000.0:0.1} km, {_space.ActiveLock.Facet.ToUpperInvariant()})"
+                ? $"<color=#FF7766><b>{MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(_space.ActiveLock.Label) ? _space.ActiveLock.ShipId : _space.ActiveLock.Label)}</b></color> ({_space.ActiveLock.RangeM / 1000.0:0.0} km, {_space.ActiveLock.Facet.ToUpperInvariant()})"
                 : (!string.IsNullOrEmpty(_space.SelectedRockId)
                     ? $"<color=#FFCC55>ASTEROID {MushProtocol.EscapeUnityRichText(_space.SelectedRockId)}</color>"
                     : "NONE");
@@ -1691,7 +1691,7 @@ namespace TacSim.UI
                     string stCol = m.State == "ready" ? "#66FF99" : (m.State == "down" || m.State == "empty" ? "#FF6655" : "#FFCC55");
                     string ammo = m.Rounds >= 0 ? (m.RoundsMax > 0 ? $" | AMMO {m.Rounds}/{m.RoundsMax}" : $" | AMMO {m.Rounds}") : string.Empty;
                     string lockEst = m.DamageAtLock >= 0 ? $" | DMG@LOCK {m.DamageAtLock}" : (m.FlightMsAtLock >= 0 ? $" | TOF {m.FlightMsAtLock}ms" : string.Empty);
-                    string cd = m.ReadyInMs > 0 ? $" ({m.ReadyInMs / 1000f:0.1}s)" : string.Empty;
+                    string cd = m.ReadyInMs > 0 ? $" ({m.ReadyInMs / 1000f:0.0}s)" : string.Empty;
                     sb.AppendFormat("• <b>{0}</b> [{1}] — <color={2}><b>{3}{4}</b></color>{5}{6}\n",
                         MushProtocol.EscapeUnityRichText(m.Id.ToUpperInvariant()),
                         MushProtocol.EscapeUnityRichText(m.Family.ToUpperInvariant()),
@@ -1812,7 +1812,7 @@ namespace TacSim.UI
                         for (int i = 0; i < count; i++)
                         {
                             var w = st.Weapons[i];
-                            string rdy = w.Ready ? "RDY" : $"{w.ReadyInMs / 1000f:0.1}s";
+                            string rdy = w.Ready ? "RDY" : $"{w.ReadyInMs / 1000f:0.0}s";
                             string bandInfo = w.MaxRangeM > 1f ? $" · {w.MaxRangeM:0}m" : string.Empty;
                             sb.AppendFormat("• {0}: {1} | Ammo {2}/{3} | Hit {4}%{5}\n",
                                 MushProtocol.EscapeUnityRichText(w.Id ?? $"W{i + 1}"), rdy, w.Rounds, w.RoundsMax, w.HitPercent, bandInfo);

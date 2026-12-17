@@ -1193,7 +1193,7 @@ namespace TacSim.UI
             if (_space != null && (_space.ActiveLock != null || !string.IsNullOrEmpty(_space.SelectedRockId)))
             {
                 string lockDesc = _space.ActiveLock != null
-                    ? $"Lock: {_space.ActiveLock.Label} ({_space.ActiveLock.RangeM / 1000.0:0.1} km)"
+                    ? $"Lock: {_space.ActiveLock.Label} ({_space.ActiveLock.RangeM / 1000.0:0.0} km)"
                     : $"Rock {_space.SelectedRockId}";
                 sb.AppendLine("• Orbital Helm: " + MushProtocol.EscapeUnityRichText(lockDesc));
             }

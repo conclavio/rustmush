@@ -1419,6 +1419,23 @@
                 disabled={lockedDossier.readsDead}
                 onclick={squadEngageLocked}>Squad Engage</button
               >
+              {#if frame}
+                {@const nextDossierHostile = pickNextHostileDesignator(
+                  frame.contacts,
+                  lockedDossier.designator,
+                  1,
+                )}
+                {#if nextDossierHostile && nextDossierHostile.designator !== lockedDossier.designator}
+                  <button
+                    type="button"
+                    class="inline-btn"
+                    aria-label="next hostile target"
+                    title={`LOCK ${nextDossierHostile.designator}`}
+                    onclick={() => app.helm(`LOCK ${nextDossierHostile.designator}`)}
+                    >Next Hostile ({nextDossierHostile.designator})</button
+                  >
+                {/if}
+              {/if}
             </div>
           </div>
         {/if}

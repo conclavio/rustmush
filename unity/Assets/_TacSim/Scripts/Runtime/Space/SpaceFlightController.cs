@@ -266,6 +266,26 @@ namespace TacSim.Space
             return false;
         }
 
+        public bool TryGetLockedContactOffsetZKm(out double offsetZKm)
+        {
+            offsetZKm = 0.0;
+            string lid = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lid)) return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (!b.IsRock && !b.IsTorpedo &&
+                    string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase))
+                {
+                    offsetZKm = b.OffsetZKm;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public bool TryGetLockedBallisticLeadDeg(out int leadBrgDeg, out int leadPitchDeg, out float flightSec)
         {
             leadBrgDeg = 0;

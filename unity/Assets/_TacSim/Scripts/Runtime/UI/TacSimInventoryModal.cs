@@ -701,7 +701,7 @@ namespace TacSim.UI
                     string lockTag = _trade.ShipHoldCharterLocked ? "  <color=#FFCC66>[CHARTER HOLD: SELL ONLY]</color>" : string.Empty;
                     _lockerStatusText.text =
                         $"<color=#55FFAA><b>PORT LOCKER ({MushProtocol.EscapeUnityRichText(venueLbl)})</b></color>  ·  " +
-                        $"{_trade.PortLockerMassKg / 1000f:0.1}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
+                        $"{_trade.PortLockerMassKg / 1000f:0.0}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
                         $"Rent {_trade.PortLockerRateText}/d · Arrears {_trade.PortLockerArrearsText}{lockTag}";
                 }
                 else

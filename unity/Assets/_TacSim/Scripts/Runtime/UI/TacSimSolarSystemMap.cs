@@ -547,7 +547,7 @@ namespace TacSim.UI
             if (_captionText != null)
                 _captionText.text = string.Format(
                     CultureInfo.InvariantCulture,
-                    "Log scale past {0:0.0} AU (edge {1:0.1} AU) | Rings: 3/6/12/24 light-min | Drag to orbit, scroll to zoom, click body",
+                    "Log scale past {0:0.0} AU (edge {1:0.0} AU) | Rings: 3/6/12/24 light-min | Drag to orbit, scroll to zoom, click body",
                     frame.ScaleR0Au,
                     frame.ScaleAuMax);
 

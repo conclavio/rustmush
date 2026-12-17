@@ -348,8 +348,8 @@ namespace TacSim.Net
                         double dlMb = req.downloadedBytes / (1024.0 * 1024.0);
                         double totMb = entry.SizeBytes > 0 ? entry.SizeBytes / (1024.0 * 1024.0) : 0.0;
                         string status = totMb > 0.1
-                            ? $"Downloading update... {Mathf.RoundToInt(p * 100f)}% ({dlMb:0.1} / {totMb:0.1} MB)"
-                            : $"Downloading update... {dlMb:0.1} MB";
+                            ? $"Downloading update... {Mathf.RoundToInt(p * 100f)}% ({dlMb:0.0} / {totMb:0.0} MB)"
+                            : $"Downloading update... {dlMb:0.0} MB";
                         onProgress?.Invoke(p * 0.80f, status);
                         await Task.Delay(120);
                     }
