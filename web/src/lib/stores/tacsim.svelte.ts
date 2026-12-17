@@ -111,6 +111,13 @@ import {
   prepareFreshRelayReceipts,
   type QuartersAndRelayState,
 } from "../tacsim/quartersAndRelay";
+import {
+  buildTicketReadCommand,
+  emptyComplianceAndTicketsState,
+  foldComplianceAndTicketsOutput,
+  prepareFreshRecord,
+  type ComplianceAndTicketsState,
+} from "../tacsim/complianceAndTickets";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -224,6 +231,8 @@ export class TacsimPortStore {
   squadAndLog = $state<SquadAndLogState>(emptySquadAndLogState());
   /** Wave Q: Structured Quarters/Guests (+home), Control Billets (+stations), and Relay Board (+relay). */
   quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
+  /** Wave R: Structured Legal Record (+record), Class III End-User Registry (+enduser), and Support Tickets (+jobs/+job). */
+  complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -439,6 +448,7 @@ export class TacsimPortStore {
     this.worldAffairs = emptyWorldAffairsState();
     this.squadAndLog = emptySquadAndLogState();
     this.quartersAndRelay = emptyQuartersAndRelayState();
+    this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -668,6 +678,8 @@ export class TacsimPortStore {
     if (nextSquad !== null) this.squadAndLog = nextSquad;
     const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
     if (nextQuarters !== null) this.quartersAndRelay = nextQuarters;
+    const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
+    if (nextComp !== null) this.complianceAndTickets = nextComp;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1048,6 +1060,7 @@ export class TacsimPortStore {
       }
     } else if (kind === "world") {
       this.refreshWorldAffairs("all");
+      this.refreshComplianceAndTickets();
     } else if (kind === "squad") {
       this.refreshSquadAndLog("all");
       this.refreshQuartersAndRelay("all");
@@ -1121,6 +1134,21 @@ export class TacsimPortStore {
     if (!Number.isInteger(page) || page < 0) return;
     const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
     query(`+chronicle/archive ${page}`);
+  }
+
+  refreshComplianceAndTickets(): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    this.complianceAndTickets = prepareFreshRecord(this.complianceAndTickets);
+    query("+record");
+    query("+enduser");
+    query("+jobs");
+  }
+
+  inspectSupportTicket(jobId: string): void {
+    const cmd = buildTicketReadCommand(jobId);
+    if (!cmd) return;
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query(cmd);
   }
 
   openInventoryModal(goodId?: string): void {

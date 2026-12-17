@@ -1,8 +1,15 @@
 <script lang="ts">
-  // Wave O: Visual World Affairs Desk — Factions & Reputation, Progress Clocks,
-  // Territory Control & Isidis Operation, and Corridor Chronicle with Archive Pagination.
+  // Wave O + Wave R: Visual World Affairs Desk — Factions & Reputation, Progress Clocks,
+  // Territory Control & Isidis Operation, Corridor Chronicle, and Compliance / Support Tickets.
 
   import type { GameApp } from "$lib/game.svelte";
+  import {
+    buildEndUserApplyCommand,
+    buildNewRequestCommand,
+    buildPayFineCommand,
+    buildTicketCommentCommand,
+    type EndUserRegistryStatus,
+  } from "$lib/tacsim/complianceAndTickets";
   import {
     buildOperationAcceptCommand,
     normalizeStandingPercent,
@@ -20,10 +27,11 @@
     onClose: () => void;
   } = $props();
 
-  type WorldTab = "factions" | "clocks" | "territory" | "chronicle";
+  type WorldTab = "factions" | "clocks" | "territory" | "chronicle" | "compliance";
   let activeTab = $state<WorldTab>("factions");
 
   const world = $derived(app.tacsim.worldAffairs);
+  const comp = $derived(app.tacsim.complianceAndTickets);
   const selectedFaction = $derived(
     world.factions.find(
       (f) => f.name.toLowerCase() === world.selectedFactionName.toLowerCase(),
@@ -32,10 +40,86 @@
   const contestedCount = $derived(
     world.territories.filter((r) => r.holdings.some((h) => h.contestedBy.length > 0)).length,
   );
+  const complianceAlertCount = $derived(
+    comp.offenses.length + comp.restrictions.length + comp.impoundedHulls.length,
+  );
+
+  let reqTitle = $state("");
+  let reqBody = $state("");
+  let replyBody = $state("");
+
+  function refreshCurrentTab(): void {
+    if (activeTab === "compliance") {
+      app.tacsim.refreshComplianceAndTickets();
+    } else {
+      app.tacsim.refreshWorldAffairs(activeTab);
+    }
+  }
 
   function selectTab(tab: WorldTab): void {
     activeTab = tab;
-    app.tacsim.refreshWorldAffairs(tab);
+    if (tab === "compliance") {
+      app.tacsim.refreshComplianceAndTickets();
+    } else {
+      app.tacsim.refreshWorldAffairs(tab);
+    }
+  }
+
+  function payFine(fineId: string): void {
+    const cmd = buildPayFineCommand(fineId);
+    if (cmd) onCmd(cmd);
+  }
+
+  function applyEndUser(confirm: boolean): void {
+    onCmd(buildEndUserApplyCommand(confirm));
+  }
+
+  function inspectTicket(jobId: string): void {
+    app.tacsim.inspectSupportTicket(jobId);
+  }
+
+  function submitSupportRequest(): void {
+    const cmd = buildNewRequestCommand(reqTitle, reqBody);
+    if (!cmd) return;
+    onCmd(cmd);
+    reqTitle = "";
+    reqBody = "";
+  }
+
+  function submitTicketReply(): void {
+    if (!comp.selectedTicket) return;
+    const cmd = buildTicketCommentCommand(comp.selectedTicket.id, replyBody);
+    if (!cmd) return;
+    onCmd(cmd);
+    replyBody = "";
+  }
+
+  function endUserLabel(status: EndUserRegistryStatus): string {
+    switch (status) {
+      case "registered":
+        return "Registered";
+      case "suspended":
+        return "Suspended";
+      case "unlisted":
+        return "Not Registered";
+      case "closed":
+        return "Closed";
+      default:
+        return "Unchecked";
+    }
+  }
+
+  function endUserBadgeClass(status: EndUserRegistryStatus): string {
+    switch (status) {
+      case "registered":
+        return "member";
+      case "suspended":
+        return "alert";
+      case "unlisted":
+        return "warn";
+      default:
+        return "muted";
+    }
   }
 
   function inspectFaction(name: string): void {
@@ -88,7 +172,7 @@
       <button
         type="button"
         class="wm-btn-ghost"
-        onclick={() => app.tacsim.refreshWorldAffairs(activeTab)}
+        onclick={refreshCurrentTab}
       >
         Refresh
       </button>
@@ -141,6 +225,19 @@
       Corridor Chronicle
       {#if world.chronicle.length > 0}
         <span class="wm-pill">{world.chronicle.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="wm-tab"
+      class:active={activeTab === "compliance"}
+      onclick={() => selectTab("compliance")}
+    >
+      Record &amp; Tickets
+      {#if complianceAlertCount > 0}
+        <span class="wm-pill alert">{complianceAlertCount}</span>
+      {:else if comp.tickets.length > 0}
+        <span class="wm-pill">{comp.tickets.length}</span>
       {/if}
     </button>
   </nav>
@@ -421,6 +518,264 @@
                 </div>
               {/each}
             </div>
+          {/if}
+        </section>
+      </div>
+    {:else if activeTab === "compliance"}
+      <div class="wm-split">
+        <section class="wm-pane">
+          <div class="wm-pane-title">Legal Record &amp; Registry Compliance</div>
+
+          {#if comp.impoundedHulls.length > 0}
+            <div class="wm-impound-banner">
+              <strong>Impounded Core Alert</strong>
+              {#each comp.impoundedHulls as hull (hull)}
+                <div>Registry holds the core fitted on {hull} impounded.</div>
+              {/each}
+            </div>
+          {/if}
+
+          {#if !comp.hasRecordData}
+            <div class="wm-empty compact">
+              Loading your legal standing and restrictions... Click Refresh if empty.
+            </div>
+          {:else if comp.offenses.length === 0 && comp.restrictions.length === 0 && comp.impoundedHulls.length === 0}
+            <div class="wm-notice">
+              Clean legal record — no proven offenses, active restrictions, or impounded cores.
+            </div>
+          {:else}
+            {#if comp.restrictions.length > 0}
+              <div class="wm-subhead">Active Restrictions</div>
+              <div class="wm-card-list">
+                {#each comp.restrictions as res, ri (`${res.polity}-${ri}`)}
+                  <div class="wm-territory-card contested">
+                    <div class="wm-card-top">
+                      <span class="wm-card-name">{res.polity}</span>
+                      <span class="wm-badge alert">Restricted</span>
+                    </div>
+                    <p class="wm-prose">{res.detail}</p>
+                    {#if res.unpaidFineIds.length > 0}
+                      <div class="wm-fine-actions">
+                        {#each res.unpaidFineIds as fid (fid)}
+                          <button
+                            type="button"
+                            class="wm-btn-accent"
+                            onclick={() => payFine(fid)}
+                          >
+                            Pay Fine #{fid}
+                          </button>
+                        {/each}
+                      </div>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if comp.offenses.length > 0}
+              <div class="wm-subhead">Proven Offenses</div>
+              <div class="wm-card-list">
+                {#each comp.offenses as off, oi (`${off.polity}-${oi}`)}
+                  <div class="wm-territory-card">
+                    <div class="wm-card-top">
+                      <span class="wm-card-name">{off.polity}</span>
+                      <span class="wm-badge warn">Proven</span>
+                    </div>
+                    <p class="wm-prose">{off.detail}</p>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            {#if comp.standingLosses.length > 0}
+              <div class="wm-subhead">Standing Penalty (Permanent)</div>
+              <div class="wm-receipts">
+                {#each comp.standingLosses as loss (loss.polity)}
+                  <div class="wm-receipt">
+                    <span class="wm-delta neg">{loss.score}</span>
+                    <span class="wm-receipt-reason">{loss.polity}</span>
+                    <span class="wm-badge muted">Unrestorable</span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          {/if}
+
+          <div class="wm-subhead">Class III End-User Registry</div>
+          <div class="wm-op-card" class:live={comp.endUserStatus === "registered"}>
+            <div class="wm-card-top">
+              <span class="wm-card-name">
+                {comp.endUserAccountId
+                  ? `End-User Account #${comp.endUserAccountId}`
+                  : "Class III End-User License"}
+              </span>
+              <span class={`wm-badge ${endUserBadgeClass(comp.endUserStatus)}`}>
+                {endUserLabel(comp.endUserStatus)}
+              </span>
+            </div>
+            {#if comp.endUserMessage}
+              <p class="wm-prose">{comp.endUserMessage}</p>
+            {:else}
+              <p class="wm-prose">
+                Required for licensed Class III ordnance and restricted hardware transfers.
+              </p>
+            {/if}
+            {#if comp.endUserStatus === "unlisted" || comp.endUserStatus === "unknown"}
+              <div class="wm-fine-actions">
+                {#if comp.endUserPreviewArmed}
+                  <button
+                    type="button"
+                    class="wm-btn-accent"
+                    onclick={() => applyEndUser(true)}
+                  >
+                    Confirm Registration {comp.endUserFeeText ? `(${comp.endUserFeeText})` : ""}
+                  </button>
+                {:else}
+                  <button
+                    type="button"
+                    class="wm-btn-ghost"
+                    onclick={() => applyEndUser(false)}
+                  >
+                    Check Fee &amp; Apply
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        </section>
+
+        <section class="wm-pane detail">
+          <div class="wm-pane-title">Support Tickets &amp; Requests</div>
+
+          <form
+            class="wm-ticket-form"
+            onsubmit={(e) => {
+              e.preventDefault();
+              submitSupportRequest();
+            }}
+          >
+            <input
+              type="text"
+              class="wm-input"
+              maxlength="80"
+              placeholder="New request title (e.g. Stuck airlock)"
+              aria-label="Support request title"
+              bind:value={reqTitle}
+            />
+            <div class="wm-reply-bar">
+              <input
+                type="text"
+                class="wm-input"
+                maxlength="500"
+                placeholder="Describe the issue or request..."
+                aria-label="Support request details"
+                bind:value={reqBody}
+              />
+              <button
+                type="submit"
+                class="wm-btn-accent"
+                disabled={!reqTitle.trim() || !reqBody.trim()}
+              >
+                File Request
+              </button>
+            </div>
+          </form>
+
+          {#if comp.ticketsNotice}
+            <div class="wm-notice">{comp.ticketsNotice}</div>
+          {/if}
+
+          {#if comp.tickets.length === 0}
+            <div class="wm-empty compact">
+              No open or recent support tickets found. Use the form above to file one.
+            </div>
+          {:else}
+            <div class="wm-card-list">
+              {#each comp.tickets as ticket (ticket.id)}
+                <button
+                  type="button"
+                  class="wm-faction-card"
+                  class:selected={comp.selectedTicket?.id === ticket.id}
+                  onclick={() => inspectTicket(ticket.id)}
+                >
+                  <div class="wm-card-top">
+                    <span class="wm-card-name">#{ticket.id} {ticket.title}</span>
+                    <div class="wm-badges">
+                      <span class="wm-badge muted">{ticket.queue}</span>
+                      <span
+                        class="wm-badge"
+                        class:member={ticket.status.toLowerCase() === "resolved"}
+                        class:warn={ticket.status.toLowerCase() === "open"}
+                        class:alert={ticket.status.toLowerCase() === "denied"}
+                      >
+                        {ticket.status}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="wm-card-sub">
+                    Opened by {ticket.opener} · Assignee: {ticket.assignee || "Unassigned"}
+                  </div>
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          {#if comp.selectedTicket}
+            <div class="wm-subhead">
+              Ticket #{comp.selectedTicket.id} [{comp.selectedTicket.queue}] — {comp.selectedTicket.title}
+            </div>
+            <div class="wm-dossier-block">
+              <div class="wm-dossier-line lead">
+                Status: {comp.selectedTicket.status} · Opener: {comp.selectedTicket.opener} ·
+                Assignee: {comp.selectedTicket.assignee}
+              </div>
+              {#if comp.selectedTicket.timingLine}
+                <div class="wm-dossier-line">{comp.selectedTicket.timingLine}</div>
+              {/if}
+              {#if comp.selectedTicket.tags}
+                <div class="wm-dossier-line">Tags: {comp.selectedTicket.tags}</div>
+              {/if}
+            </div>
+
+            {#if comp.selectedTicket.comments.length === 0}
+              <div class="wm-empty compact">No comments on this ticket yet.</div>
+            {:else}
+              <div class="wm-receipts">
+                {#each comp.selectedTicket.comments as c (c.index)}
+                  <div class="wm-comment-card">
+                    <div class="wm-standing-row">
+                      <span>#{c.index} {c.author}</span>
+                      <span class="wm-hold-since">{c.age}</span>
+                    </div>
+                    <p class="wm-prose">{c.text}</p>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+
+            <form
+              class="wm-reply-bar"
+              onsubmit={(e) => {
+                e.preventDefault();
+                submitTicketReply();
+              }}
+            >
+              <input
+                type="text"
+                class="wm-input"
+                maxlength="500"
+                placeholder={`Reply on ticket #${comp.selectedTicket.id}...`}
+                aria-label="Ticket comment reply"
+                bind:value={replyBody}
+              />
+              <button
+                type="submit"
+                class="wm-btn-accent"
+                disabled={!replyBody.trim()}
+              >
+                Reply
+              </button>
+            </form>
           {/if}
         </section>
       </div>
@@ -1160,5 +1515,67 @@
 
   .wm-btn-accent:hover {
     background: rgba(38, 166, 138, 0.92);
+  }
+
+  .wm-btn-accent:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .wm-impound-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 9px 11px;
+    border-radius: 7px;
+    background: rgba(154, 34, 46, 0.34);
+    border: 1px solid rgba(255, 114, 126, 0.56);
+    color: #ffd6da;
+    font-size: 0.81rem;
+  }
+
+  .wm-fine-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .wm-ticket-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .wm-reply-bar {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .wm-input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(112, 174, 216, 0.28);
+    background: rgba(7, 14, 24, 0.9);
+    color: #eaf5ff;
+    font-size: 0.8rem;
+  }
+
+  .wm-input:focus {
+    outline: none;
+    border-color: rgba(94, 232, 224, 0.72);
+  }
+
+  .wm-comment-card {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: rgba(14, 26, 42, 0.82);
+    border: 1px solid rgba(110, 170, 210, 0.16);
   }
 </style>

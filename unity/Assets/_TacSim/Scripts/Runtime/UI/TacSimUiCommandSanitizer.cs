@@ -80,6 +80,11 @@ namespace TacSim.UI
                 case "+relay/outbox":
                 case "+relay/purchases":
                 case "+relay/receipts":
+                case "+record":
+                case "+enduser":
+                case "+enduser/show":
+                case "+jobs":
+                case "+job":
                     return true;
                 case "+haul":
                 case "+escort":
