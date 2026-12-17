@@ -1818,6 +1818,13 @@
               aria-label="visor mind profile">{visorVitals.mindLabel}</span
             >
           {/if}
+          {#if visorVitals.motorLabel}
+            <span
+              class="vv-item vv-motor"
+              data-tone={visorVitals.motorTone}
+              aria-label="visor autopilot drive status">{visorVitals.motorLabel}</span
+            >
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}

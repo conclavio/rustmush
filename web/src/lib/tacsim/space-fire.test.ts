@@ -1335,7 +1335,7 @@ describe("space-fire combat tactics", () => {
         null,
         140,
       ),
-    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · +140 m/s · [Aft]" });
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · +140 m/s (T-1m 26s) · [Aft]" });
     expect(
       formatMountMeta({
         id: "tubes_1",
@@ -1453,14 +1453,14 @@ describe("space-fire combat tactics", () => {
     });
     expect(
       evaluateSpaceCenterReticle(eaSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }, null, 120, 8),
-    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s · ▲8.0k" });
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s (T-1m 57s) · ▲8.0k" });
     expect(
       evaluateSpaceCenterReticle(eaSnap, { bearingDeg: 14, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }, null, null, -4.5),
     ).toEqual({ tone: "caution", label: "Slew 14° · 14.0 km · ▼4.5k" });
 
-    // Wave EB: Space center reticle surfaces locked target active burn badge
+    // Wave EB + EC: Space center reticle surfaces locked target active burn badge & closure ETA
     expect(
       evaluateSpaceCenterReticle(eaSnap, { bearingDeg: 2, pitchDeg: 0 }, { inPdcCount: 0, minTtiS: null }, null, 120, 8, "Burn 1.0G"),
-    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s · ▲8.0k · Burn 1.0G" });
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 14.0 km · +120 m/s (T-1m 57s) · ▲8.0k · Burn 1.0G" });
   });
 });

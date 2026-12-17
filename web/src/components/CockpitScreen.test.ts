@@ -1933,5 +1933,23 @@ describe("interactive cockpit controls", () => {
     expect(romPill.textContent).toBe("Mind: ROM");
     expect(romPill.getAttribute("data-tone")).toBe("warn");
   });
+
+  it("Wave EC: Gunner Visor displays active autopilot Auto-Drive and No Route status pills", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["motor"] = { goal: "B", outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+    const drivePill = screen.getByLabelText("visor autopilot drive status");
+    expect(drivePill.textContent).toBe("Auto-Drive: B");
+    expect(drivePill.getAttribute("data-tone")).toBe("ok");
+
+    raw["motor"] = { goal: "B", outcome: "no_route" };
+    cockpit.applyFrame(raw);
+    await tick();
+    const failPill = screen.getByLabelText("visor autopilot drive status");
+    expect(failPill.textContent).toBe("No Route: B");
+    expect(failPill.getAttribute("data-tone")).toBe("danger");
+  });
 });
 

@@ -3703,6 +3703,7 @@ export class TacsimStage3D {
     let plottedTorpedoes = 0;
     let plottedInboundTorps = 0;
     let plottedOutboundTorps = 0;
+    let lockedContactLabel = "";
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
       const rec = c as Record<string, unknown>;
@@ -3729,6 +3730,17 @@ export class TacsimStage3D {
             ? rec["designator"].trim().toLowerCase()
             : "";
       const isLocked = rec["locked"] === true || (lockedIdRaw.length > 0 && cid === lockedIdRaw);
+      if (isLocked && !lockedContactLabel) {
+        const rawLbl =
+          typeof rec["label"] === "string" && rec["label"].trim().length > 0
+            ? rec["label"].trim()
+            : typeof rec["name"] === "string" && rec["name"].trim().length > 0
+              ? rec["name"].trim()
+              : typeof rec["id"] === "string"
+                ? rec["id"].trim()
+                : "";
+        if (rawLbl.length > 0) lockedContactLabel = rawLbl;
+      }
       if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
         const isFriendlyTorp = rel === "friend" || rel === "friendly" || rel === "own" || rel === "ally";
         const torpHex = isFriendlyTorp ? 0x38bdf8 : 0xff6622;
@@ -3987,6 +3999,7 @@ export class TacsimStage3D {
 
     const foeTag = plottedHostiles > 0 ? ` (${plottedHostiles} ${plottedHostiles === 1 ? "Foe" : "Foes"})` : "";
     const hulkTag = plottedDerelicts > 0 ? ` · ${plottedDerelicts} ${plottedDerelicts === 1 ? "Hulk" : "Hulks"}` : "";
+    const lockTag = lockedContactLabel ? ` · Lock ${lockedContactLabel}` : "";
     const torpSplit =
       plottedInboundTorps > 0 && plottedOutboundTorps > 0
         ? ` (${plottedInboundTorps} In/${plottedOutboundTorps} Out)`
@@ -3999,7 +4012,7 @@ export class TacsimStage3D {
     this.setHolotankStatus(
       plottedContacts === 0 && plottedTorpedoes === 0
         ? "HOLOTANK CLEAR — 0 CONTACTS"
-        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${torpTag}${pdcTag}`,
+        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${foeTag}${hulkTag}${lockTag}${torpTag}${pdcTag}`,
     );
   }
 

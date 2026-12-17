@@ -30165,6 +30165,30 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
                 StringAssert.Contains("1.2G", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                // Wave EC: Space reticle closure ETA (`+200 m/s (T-1m 40s)`) & Ground Optics active autopilot DRIVE / NO ROUTE status
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_dt"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 0, ""y_km"": 20, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": -0.2, ""vz_kms"": 0 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("+200 m/s (T-1m 40s)", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""motor"": { ""goal"": ""B"", ""outcome"": null }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("DRIVE: B", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""motor"": { ""goal"": ""B"", ""outcome"": ""no_route"" }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("NO ROUTE: B", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {

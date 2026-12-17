@@ -9940,7 +9940,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           pdc_range_km: 15,
           contacts: [
             { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
-            { id: "raider_dp", kind: "ship", relation: "hostile", x_km: 25, y_km: 0, z_km: 0 },
+            { id: "raider_dp", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 25, y_km: 0, z_km: 0 },
             { id: "hulk_dp", kind: "derelict", relation: "neutral", x_km: -15, y_km: 10, z_km: 0 },
           ],
           torpedoes: [
@@ -9953,6 +9953,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         .holotankStatusBanner?.lastText;
       expect(statusText).toContain("1 Foe");
       expect(statusText).toContain("1 Hulk");
+      expect(statusText).toContain("Lock Corsair");
       expect(statusText).toContain("2 Torps (1 In/1 Out)");
       expect(statusText).toContain("[PDC Alert]");
     } finally {

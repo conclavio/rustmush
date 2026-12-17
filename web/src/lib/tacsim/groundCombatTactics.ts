@@ -2457,6 +2457,8 @@ export interface GroundVisorOwnVitals {
   pendingDetOrder?: boolean;
   mindLabel?: string;
   mindRom?: boolean;
+  motorLabel?: string;
+  motorTone?: "ok" | "danger";
   throttleLabel: string;
 }
 
@@ -2530,6 +2532,17 @@ export function evaluateGroundVisorOwnVitals(
         : undefined
     : undefined;
   const mindRom = mindStatus?.romFallback === true;
+  const motorStatus = evaluateGroundMotorStatus(frame.motor, frame.posture);
+  const motorLabel =
+    motorStatus && (motorStatus.motorState === "active" || motorStatus.motorState === "no_route")
+      ? (motorStatus.motorLabel ?? undefined)
+      : undefined;
+  const motorTone: "ok" | "danger" | undefined =
+    motorLabel !== undefined
+      ? motorStatus?.motorState === "no_route"
+        ? "danger"
+        : "ok"
+      : undefined;
   return {
     hullPct,
     hullTone,
@@ -2545,6 +2558,7 @@ export function evaluateGroundVisorOwnVitals(
     ...(pendingDetOrder ? { pendingDetOrder: true } : {}),
     ...(mindLabel ? { mindLabel } : {}),
     ...(mindRom ? { mindRom: true } : {}),
+    ...(motorLabel ? { motorLabel, motorTone } : {}),
     throttleLabel: throttle.label,
   };
 }

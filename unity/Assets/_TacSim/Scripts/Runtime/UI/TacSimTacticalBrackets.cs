@@ -733,9 +733,15 @@ namespace TacSim.UI
                 string rngStr = _space.ActiveLock != null && _space.ActiveLock.RangeM > 0
                     ? (_space.ActiveLock.RangeM >= 1000 ? $" · {_space.ActiveLock.RangeM / 1000f:0.0} KM" : $" · {_space.ActiveLock.RangeM} M")
                     : string.Empty;
-                string closeStr = _space.TryGetLockedContactClosingSpeedMps(out int closeMps) && Math.Abs(closeMps) >= 5
-                    ? (closeMps > 0 ? $" · +{closeMps} m/s" : $" · {closeMps} m/s")
-                    : string.Empty;
+                string closeStr = string.Empty;
+                if (_space.TryGetLockedContactClosingSpeedMps(out int closeMps) && Math.Abs(closeMps) >= 5)
+                {
+                    string eta = closeMps > 5 && _space.ActiveLock != null && _space.ActiveLock.RangeM > 0
+                        ? TacSim.Space.TacSimSpaceCombatTactics.FormatClosureEtaCompact(_space.ActiveLock.RangeM, closeMps)
+                        : string.Empty;
+                    string etaPart = !string.IsNullOrEmpty(eta) ? $" ({eta})" : string.Empty;
+                    closeStr = closeMps > 0 ? $" · +{closeMps} m/s{etaPart}" : $" · {closeMps} m/s";
+                }
                 string altStr = string.Empty;
                 if (_space.TryGetLockedContactOffsetZKm(out double lkZKm))
                 {
@@ -1961,6 +1967,18 @@ namespace TacSim.UI
                     {
                         string profUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.Mind.ActiveProfileName.Trim().ToUpperInvariant());
                         _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#93C5FD><b>MIND: {profUp}</b></color>";
+                    }
+                }
+                if (!string.IsNullOrEmpty(st.MotorGoal))
+                {
+                    string goalUp = TacSim.Net.MushProtocol.EscapeUnityRichText(st.MotorGoal.Trim().ToUpperInvariant());
+                    if (string.IsNullOrEmpty(st.MotorOutcome))
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#38BDF8><b>DRIVE: {goalUp}</b></color>";
+                    }
+                    else if (string.Equals(st.MotorOutcome, "no_route", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF7766><b>NO ROUTE: {goalUp}</b></color>";
                     }
                 }
                 if (st.Contacts != null && st.Contacts.Count > 0)
