@@ -320,6 +320,21 @@ namespace TacSim.Space
         }
         private readonly Dictionary<string, Transform> _liveTorpedoMarkers = new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, TextMeshPro> _torpedoLabelTexts = new Dictionary<string, TextMeshPro>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, LineRenderer> _torpedoTrajectoryLines = new Dictionary<string, LineRenderer>(StringComparer.OrdinalIgnoreCase);
+
+        public int ActiveTorpedoTrajectoryCount
+        {
+            get
+            {
+                int count = 0;
+                foreach (var kv in _torpedoTrajectoryLines)
+                {
+                    if (kv.Value != null && kv.Value.enabled)
+                        count++;
+                }
+                return count;
+            }
+        }
         private readonly HashSet<string> _knownRockIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly List<Transform> _collectorDrones = new List<Transform>();
         private readonly List<SpaceMountTelemetry> _fireMounts = new List<SpaceMountTelemetry>(8);
@@ -459,6 +474,7 @@ namespace TacSim.Space
             _contactStyleKeys.Clear();
             _liveTorpedoMarkers.Clear();
             _torpedoLabelTexts.Clear();
+            _torpedoTrajectoryLines.Clear();
             _knownRockIds.Clear();
             _collectorDrones.Clear();
             _sceneryRocks.Clear();
@@ -1410,6 +1426,7 @@ namespace TacSim.Space
             _contactStyleKeys.Clear();
             _liveTorpedoMarkers.Clear();
             _torpedoLabelTexts.Clear();
+            _torpedoTrajectoryLines.Clear();
             _knownRockIds.Clear();
 
             if (PlayerShipTransform != null)
@@ -1727,6 +1744,7 @@ namespace TacSim.Space
                 }
                 _liveTorpedoMarkers.Remove(key);
                 _torpedoLabelTexts.Remove(key);
+                _torpedoTrajectoryLines.Remove(key);
             }
         }
 
@@ -1943,6 +1961,7 @@ namespace TacSim.Space
                 existing.rotation = rot;
                 if (_torpedoLabelTexts.TryGetValue(torpId, out var existingTmp) && existingTmp != null)
                     existingTmp.text = MushProtocolLiteEscape(label);
+                UpdateTorpedoTrajectoryLine(torpId, existing, pos, aimTargetPos);
                 return;
             }
 
@@ -1963,6 +1982,37 @@ namespace TacSim.Space
             var tmp = AddOrbitalTag(torpRoot.transform, label, new Vector3(0f, 4.0f, 0f), new Color(1.0f, 0.55f, 0.25f));
             _liveTorpedoMarkers[torpId] = torpRoot.transform;
             _torpedoLabelTexts[torpId] = tmp;
+            UpdateTorpedoTrajectoryLine(torpId, torpRoot.transform, pos, aimTargetPos);
+        }
+
+        private void UpdateTorpedoTrajectoryLine(string torpId, Transform torpRoot, Vector3 pos, Vector3 aimTargetPos)
+        {
+            if (torpRoot == null) return;
+            if ((aimTargetPos - pos).sqrMagnitude <= 4f)
+            {
+                if (_torpedoTrajectoryLines.TryGetValue(torpId, out var existingLr) && existingLr != null)
+                    existingLr.enabled = false;
+                return;
+            }
+            if (!_torpedoTrajectoryLines.TryGetValue(torpId, out var lr) || lr == null)
+            {
+                var lineGo = new GameObject("TorpedoTrajectoryLine");
+                lineGo.transform.SetParent(torpRoot, false);
+                lr = lineGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 2;
+                lr.startWidth = 0.55f;
+                lr.endWidth = 0.18f;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.sharedMaterial = UrpMaterialFactory.GetHologramUnlit(
+                    "LiveTorpTrajectory",
+                    new Color(1.0f, 0.42f, 0.14f, 0.88f));
+                _torpedoTrajectoryLines[torpId] = lr;
+            }
+            lr.SetPosition(0, pos);
+            lr.SetPosition(1, aimTargetPos);
+            lr.enabled = true;
         }
 
         private static TextMeshPro AddOrbitalTag(Transform parent, string label, Vector3 localOffset, Color color)

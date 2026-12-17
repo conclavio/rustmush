@@ -39,6 +39,18 @@ export interface SpaceMiningState {
   laserRock: string | null;
 }
 
+export interface SpaceCockpitContactRow {
+  id: string;
+  label: string;
+  kind: "ship" | "derelict" | "torpedo";
+  relation: string;
+  locked: boolean;
+  burning: boolean;
+  bearingDeg: number;
+  pitchDeg: number;
+  ttiS: number | null;
+}
+
 export interface SpaceFireSnapshot {
   mounts: SpaceMountRow[];
   lockId: string | null;
@@ -57,6 +69,7 @@ export interface SpaceFireSnapshot {
   speedMps: number | null;
   progradeBearingDeg: number | null;
   progradePitchDeg: number | null;
+  cockpitContacts?: SpaceCockpitContactRow[];
 }
 
 export interface SpaceProgradeAlignment {
@@ -165,6 +178,7 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     speedMps: null,
     progradeBearingDeg: null,
     progradePitchDeg: null,
+    cockpitContacts: [],
   };
 }
 
@@ -288,6 +302,48 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     mining = { matchedRock, approachingRock, activeDrones, laserRock };
   }
 
+  const cockpitContacts: SpaceCockpitContactRow[] = [];
+  if (Array.isArray(root["contacts"])) {
+    for (const item of root["contacts"]) {
+      const c = asObj(item);
+      if (!c) continue;
+      const id = typeof c["id"] === "string" ? c["id"].trim() : "";
+      if (!id) continue;
+      const rawKind = typeof c["kind"] === "string" ? c["kind"].trim().toLowerCase() : "ship";
+      const kind: "ship" | "derelict" | "torpedo" =
+        rawKind === "derelict" ? "derelict" : rawKind === "torpedo" ? "torpedo" : "ship";
+      const label =
+        typeof c["label"] === "string" && c["label"].trim().length > 0 ? c["label"].trim() : id;
+      const relation =
+        typeof c["relation"] === "string" && c["relation"].trim().length > 0
+          ? c["relation"].trim().toLowerCase()
+          : "neutral";
+      const bearingDeg =
+        typeof c["bearing_deg"] === "number" && Number.isFinite(c["bearing_deg"])
+          ? ((Math.round(c["bearing_deg"]) % 360) + 360) % 360
+          : 0;
+      const pitchDeg =
+        typeof c["pitch_deg"] === "number" && Number.isFinite(c["pitch_deg"])
+          ? Math.max(-90, Math.min(90, Math.round(c["pitch_deg"])))
+          : 0;
+      const ttiS =
+        typeof c["tti_s"] === "number" && Number.isFinite(c["tti_s"]) && c["tti_s"] >= 0
+          ? Math.round(c["tti_s"])
+          : null;
+      cockpitContacts.push({
+        id,
+        label,
+        kind,
+        relation,
+        locked: c["locked"] === true,
+        burning: c["burning"] === true,
+        bearingDeg,
+        pitchDeg,
+        ttiS,
+      });
+    }
+  }
+
   const fireObj = asObj(root["fire"]);
   if (!fireObj) {
     return {
@@ -308,6 +364,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       speedMps,
       progradeBearingDeg,
       progradePitchDeg,
+      cockpitContacts,
     };
   }
 
@@ -382,6 +439,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     speedMps,
     progradeBearingDeg,
     progradePitchDeg,
+    cockpitContacts,
   };
 }
 

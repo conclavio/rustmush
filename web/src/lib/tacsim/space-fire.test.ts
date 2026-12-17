@@ -509,5 +509,26 @@ describe("space-fire combat tactics", () => {
     expect(formatClosureEtaBadge(14000, 150)).toBe("T-1m 33s");
     expect(formatClosureEtaBadge(14000, -50)).toBeNull();
     expect(formatClosureEtaBadge(500000, 50)).toBeNull();
+
+    const ccSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      contacts: [
+        { id: "raider_2", label: "Corsair", kind: "ship", relation: "hostile", locked: true, burning: true, bearing_deg: 215, pitch_deg: -8 },
+        { id: "torp.4", label: "TORP-4", kind: "torpedo", relation: "hostile", burning: true, bearing_deg: 210, pitch_deg: -5, tti_s: 11 },
+      ],
+    });
+    expect(ccSnap.cockpitContacts).toHaveLength(2);
+    expect(ccSnap.cockpitContacts?.[0]).toEqual({
+      id: "raider_2",
+      label: "Corsair",
+      kind: "ship",
+      relation: "hostile",
+      locked: true,
+      burning: true,
+      bearingDeg: 215,
+      pitchDeg: -8,
+      ttiS: null,
+    });
+    expect(ccSnap.cockpitContacts?.[1]?.ttiS).toBe(11);
   });
 });

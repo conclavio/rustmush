@@ -28277,6 +28277,20 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickFireBestLockedTargetForTests());
                 Assert.Contains("fire cannon", emittedArenaVerbs);
 
+                // Wave BA: Ground flank maneuvers (+/-45 deg) and Unity 3D torpedo trajectory lines
+                Assert.IsTrue(arena.FlankLockedTarget(-45));
+                Assert.IsTrue(arena.FlankLockedTarget(45));
+                Assert.IsTrue(emittedArenaVerbs.Exists(v => v.StartsWith("HEADING ", System.StringComparison.OrdinalIgnoreCase)));
+
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [ { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 } ],
+                    ""torpedoes"": [ { ""id"": ""7"", ""x_km"": 20, ""y_km"": 5, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 9 } ]
+                }"));
+                Assert.AreEqual(1, space.ActiveTorpedoTrajectoryCount);
+                space.ResetSessionState();
+                Assert.AreEqual(0, space.ActiveTorpedoTrajectoryCount);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

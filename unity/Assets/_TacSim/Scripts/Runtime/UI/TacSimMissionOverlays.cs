@@ -4085,6 +4085,8 @@ namespace TacSim.UI
             AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90));
             AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180));
             AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270));
+            AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
+            AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
             AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;

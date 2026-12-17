@@ -1020,6 +1020,22 @@
                 disabled={frame.wreck}
                 onclick={faceLockedTarget}>Face Target</button
               >
+              <button
+                type="button"
+                class="inline-btn"
+                title={`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`}
+                disabled={frame.wreck}
+                onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 315) % 360} QUIET`)}
+                >Flank L</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                title={`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`}
+                disabled={frame.wreck}
+                onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 45) % 360} QUIET`)}
+                >Flank R</button
+              >
               {#if lockedDossier.cell !== null}
                 <button
                   type="button"
