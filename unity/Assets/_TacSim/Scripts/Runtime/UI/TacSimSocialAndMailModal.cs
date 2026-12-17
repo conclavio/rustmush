@@ -15,7 +15,9 @@ namespace TacSim.UI
         Channels = 2,
         PartySquad = 3,
         LogAndLaw = 4,
-        QuartersRelay = 5
+        QuartersRelay = 5,
+        TravelWatch = 6,
+        SeatsOrders = 7
     }
 
     public sealed class MailFolderSummary
@@ -74,6 +76,49 @@ namespace TacSim.UI
         private const int MaxNoteRows = 4;
         private const int MaxBilletRows = 4;
         private const int MaxRelayLinkRows = 4;
+        private const int MaxRouteRows = 4;
+        private const int MaxCheckpointRows = 3;
+        private const int MaxSeatRows = 4;
+        private const int MaxEnvelopeRows = 4;
+
+        private sealed class PooledRouteRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button DepartBtn;
+            public string BoundPlace;
+            public string BoundMode;
+            public bool BoundStranded;
+        }
+
+        private sealed class PooledCheckpointRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button WatchBtn;
+            public string BoundCheckpoint;
+        }
+
+        private sealed class PooledSeatRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button PrimaryBtn;
+            public Text PrimaryBtnLabel;
+            public Button DeclineBtn;
+            public string BoundOpId;
+            public string BoundSeatId;
+            public bool BoundTaken;
+        }
+
+        private sealed class PooledEnvelopeRow
+        {
+            public GameObject Root;
+            public Text Label;
+            public Button AckBtn;
+            public string BoundEnvelopeId;
+            public bool BoundCanAck;
+        }
 
         private sealed class PooledBilletRow
         {
@@ -159,7 +204,7 @@ namespace TacSim.UI
         private GameObject _modalRoot;
         private Text _headerText;
         private readonly List<Image> _tabImages = new List<Image>();
-        private readonly GameObject[] _tabBodies = new GameObject[6];
+        private readonly GameObject[] _tabBodies = new GameObject[8];
 
         // Tab 0: WHO
         private Text _whoSummaryText;
@@ -222,6 +267,28 @@ namespace TacSim.UI
         private readonly List<PooledBilletRow> _billetPool = new List<PooledBilletRow>(MaxBilletRows);
         private Text _relayBoardText;
 
+        // Tab 6 & 7: Wave S Atlas Travel/Stakeout, Proxy Seats & Standing Orders
+        private readonly TacSimTravelSeatsOrdersState _travelSeatsOrders = new TacSimTravelSeatsOrdersState();
+        private Text _travelStatusText;
+        private Button _travelCancelBtn;
+        private Text _routesEmptyText;
+        private readonly List<PooledRouteRow> _routePool = new List<PooledRouteRow>(MaxRouteRows);
+        private Text _watchStatusText;
+        private Button _watchEndBtn;
+        private Text _checkpointsEmptyText;
+        private readonly List<PooledCheckpointRow> _checkpointPool = new List<PooledCheckpointRow>(MaxCheckpointRows);
+        private InputField _interceptTargetInput;
+        private Text _interceptStatusText;
+        private Text _activeSeatBannerText;
+        private Button _leaveSeatBtn;
+        private Text _seatsEmptyText;
+        private readonly List<PooledSeatRow> _seatPool = new List<PooledSeatRow>(MaxSeatRows);
+        private Text _standingOrdersText;
+        private InputField _orderRecipientInput;
+        private InputField _orderBodyInput;
+        private Text _envelopesEmptyText;
+        private readonly List<PooledEnvelopeRow> _envelopePool = new List<PooledEnvelopeRow>(MaxEnvelopeRows);
+
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
         public int UnreadMailCount { get; private set; }
@@ -232,6 +299,89 @@ namespace TacSim.UI
         public string SelectedChannelName => _selectedChannelName;
         public SquadAndLogSnapshot SquadState => _squadState.Snapshot;
         public QuartersAndRelaySnapshot QuartersRelayState => _quartersRelay.Snapshot;
+        public TravelSeatsOrdersSnapshot TravelSeatsOrdersState => _travelSeatsOrders.Snapshot;
+        public int VisibleRouteRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _routePool.Count; i++)
+                    if (_routePool[i].Root != null && _routePool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public int VisibleCheckpointRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _checkpointPool.Count; i++)
+                    if (_checkpointPool[i].Root != null && _checkpointPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public int VisibleSeatRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _seatPool.Count; i++)
+                    if (_seatPool[i].Root != null && _seatPool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public int VisibleEnvelopeRowCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _envelopePool.Count; i++)
+                    if (_envelopePool[i].Root != null && _envelopePool[i].Root.activeSelf) n++;
+                return n;
+            }
+        }
+        public bool ClickRouteDepartForTests(int index)
+        {
+            if (index < 0 || index >= _routePool.Count || _routePool[index].Root == null || !_routePool[index].Root.activeSelf)
+                return false;
+            var slot = _routePool[index];
+            string cmd = TacSimTravelSeatsOrdersState.BuildTravelDepartCommand(slot.BoundPlace, slot.BoundStranded ? null : slot.BoundMode);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool ClickCheckpointWatchForTests(int index)
+        {
+            if (index < 0 || index >= _checkpointPool.Count || _checkpointPool[index].Root == null || !_checkpointPool[index].Root.activeSelf)
+                return false;
+            string cmd = TacSimTravelSeatsOrdersState.BuildStakeoutStartCommand(_checkpointPool[index].BoundCheckpoint);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool ClickSeatPrimaryForTests(int index)
+        {
+            if (index < 0 || index >= _seatPool.Count || _seatPool[index].Root == null || !_seatPool[index].Root.activeSelf)
+                return false;
+            var slot = _seatPool[index];
+            string cmd = slot.BoundTaken
+                ? TacSimTravelSeatsOrdersState.BuildSeatActivateCommand(slot.BoundOpId, slot.BoundSeatId)
+                : TacSimTravelSeatsOrdersState.BuildSeatAcceptCommand(slot.BoundOpId, slot.BoundSeatId);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
+        public bool ClickEnvelopeAckForTests(int index)
+        {
+            if (index < 0 || index >= _envelopePool.Count || _envelopePool[index].Root == null || !_envelopePool[index].Root.activeSelf)
+                return false;
+            var slot = _envelopePool[index];
+            if (!slot.BoundCanAck) return false;
+            string cmd = TacSimTravelSeatsOrdersState.BuildOrderAckCommand(slot.BoundEnvelopeId);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
         public string HomeSummarySnapshot => _homeSummaryText != null ? _homeSummaryText.text : string.Empty;
         public string RelayBoardSnapshot => _relayBoardText != null ? _relayBoardText.text : string.Empty;
         public int VisibleBilletRowCount
@@ -378,7 +528,10 @@ namespace TacSim.UI
                        (_partyRoleLabelInput != null && _partyRoleLabelInput.isFocused) ||
                        (_noteCatInput != null && _noteCatInput.isFocused) ||
                        (_noteBodyInput != null && _noteBodyInput.isFocused) ||
-                       (_homeGuestInput != null && _homeGuestInput.isFocused);
+                       (_homeGuestInput != null && _homeGuestInput.isFocused) ||
+                       (_interceptTargetInput != null && _interceptTargetInput.isFocused) ||
+                       (_orderRecipientInput != null && _orderRecipientInput.isFocused) ||
+                       (_orderBodyInput != null && _orderBodyInput.isFocused);
             }
         }
 
@@ -430,6 +583,10 @@ namespace TacSim.UI
             _lawPool.Clear();
             _notePool.Clear();
             _billetPool.Clear();
+            _routePool.Clear();
+            _checkpointPool.Clear();
+            _seatPool.Clear();
+            _envelopePool.Clear();
 
             _modalRoot = CreatePanel(
                 parent,
@@ -456,7 +613,7 @@ namespace TacSim.UI
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
 
-            string[] labels = { "PILOTS", "IC MAIL", "CHANNELS", "PARTY / SQUAD", "LOG & LAW", "QUARTERS & RELAY" };
+            string[] labels = { "PILOTS", "MAIL", "CHANNELS", "PARTY", "LOG/LAW", "QUARTERS", "TRAVEL", "ORDERS" };
             for (int i = 0; i < labels.Length; i++)
             {
                 var tab = (SocialModalTab)i;
@@ -470,6 +627,8 @@ namespace TacSim.UI
             BuildPartySquadTab(_modalRoot.transform);
             BuildLogAndLawTab(_modalRoot.transform);
             BuildQuartersAndRelayTab(_modalRoot.transform);
+            BuildTravelWatchTab(_modalRoot.transform);
+            BuildSeatsOrdersTab(_modalRoot.transform);
 
             SelectTab(SocialModalTab.OnlineWho, autoRefresh: false);
             _modalRoot.SetActive(false);
@@ -1009,6 +1168,272 @@ namespace TacSim.UI
             SetRect(_relayBoardText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -28f));
         }
 
+        private void BuildTravelWatchTab(Transform parent)
+        {
+            var body = CreatePanel(parent, "TabTravelWatch", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
+            _tabBodies[6] = body;
+
+            // Left: Journey Status & Atlas Routes (+travel, +travel/status, +travel/cancel)
+            var routePane = CreatePanel(body.transform, "TravelRoutesPane", new Vector2(0f, 0f), new Vector2(0.51f, 1f), new Vector2(8f, 8f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var rTitle = CreateText(routePane.transform, "ATLAS TRAVEL & ROUTES", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
+            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var rRefBtn = CreateButton(routePane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestTravelRefresh);
+            SetRect(rRefBtn.GetComponent<RectTransform>(), new Vector2(0.57f, 1f), new Vector2(0.78f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
+            _travelCancelBtn = CreateButton(routePane.transform, "CANCEL", new Color(0.52f, 0.18f, 0.20f), () =>
+            {
+                OnCommandRequested?.Invoke(TacSimTravelSeatsOrdersState.BuildTravelCancelCommand());
+                RequestTravelRefresh();
+            });
+            SetRect(_travelCancelBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _travelStatusText = CreateText(routePane.transform, "Checking journey status...", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _travelStatusText.supportRichText = true;
+            _travelStatusText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_travelStatusText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -72f), new Vector2(-8f, -28f));
+
+            var routeList = CreatePanel(routePane.transform, "RoutesList", Vector2.zero, Vector2.one, new Vector2(6f, 8f), new Vector2(-6f, -76f), Color.clear);
+            var rvlg = routeList.AddComponent<VerticalLayoutGroup>();
+            rvlg.spacing = 4f; rvlg.childControlWidth = true; rvlg.childControlHeight = false; rvlg.childForceExpandWidth = true; rvlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxRouteRows; i++)
+            {
+                var slot = new PooledRouteRow();
+                var go = CreatePanel(routeList.transform, "RouteRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 36f);
+                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-82f, -2f));
+                slot.DepartBtn = CreateButton(go.transform, "DEPART", new Color(0.14f, 0.48f, 0.38f), () =>
+                {
+                    string cmd = TacSimTravelSeatsOrdersState.BuildTravelDepartCommand(slot.BoundPlace, slot.BoundStranded ? null : slot.BoundMode);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        RequestTravelRefresh();
+                    }
+                });
+                SetRect(slot.DepartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 4f), new Vector2(-4f, -4f));
+                slot.Root = go;
+                slot.Label = lbl;
+                go.SetActive(false);
+                _routePool.Add(slot);
+            }
+            _routesEmptyText = CreateText(routeList.transform, "No road routes listed from here.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _routesEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            // Right: Checkpoint Watch & Interception (+stakeout, +intercept)
+            var watchPane = CreatePanel(body.transform, "WatchInterceptPane", new Vector2(0.52f, 0f), new Vector2(1f, 1f), new Vector2(4f, 8f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var wTitle = CreateText(watchPane.transform, "CHECKPOINT WATCH & INTERCEPT", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(wTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            _watchEndBtn = CreateButton(watchPane.transform, "END WATCH", new Color(0.52f, 0.18f, 0.20f), () =>
+            {
+                OnCommandRequested?.Invoke(TacSimTravelSeatsOrdersState.BuildStakeoutEndCommand());
+                RequestTravelRefresh();
+            });
+            SetRect(_watchEndBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _watchStatusText = CreateText(watchPane.transform, "No active checkpoint watch.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _watchStatusText.supportRichText = true;
+            _watchStatusText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_watchStatusText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -58f), new Vector2(-8f, -28f));
+
+            var cpList = CreatePanel(watchPane.transform, "CheckpointsList", Vector2.zero, Vector2.one, new Vector2(6f, 78f), new Vector2(-6f, -62f), Color.clear);
+            var cvlg = cpList.AddComponent<VerticalLayoutGroup>();
+            cvlg.spacing = 4f; cvlg.childControlWidth = true; cvlg.childControlHeight = false; cvlg.childForceExpandWidth = true; cvlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxCheckpointRows; i++)
+            {
+                var slot = new PooledCheckpointRow();
+                var go = CreatePanel(cpList.transform, "CheckpointRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 34f);
+                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-78f, -2f));
+                slot.WatchBtn = CreateButton(go.transform, "WATCH", new Color(0.56f, 0.38f, 0.12f), () =>
+                {
+                    string cmd = TacSimTravelSeatsOrdersState.BuildStakeoutStartCommand(slot.BoundCheckpoint);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        RequestTravelRefresh();
+                    }
+                });
+                SetRect(slot.WatchBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-74f, 4f), new Vector2(-4f, -4f));
+                slot.Root = go;
+                slot.Label = lbl;
+                go.SetActive(false);
+                _checkpointPool.Add(slot);
+            }
+            _checkpointsEmptyText = CreateText(cpList.transform, "No watchable checkpoints out of here.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _checkpointsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            _interceptStatusText = CreateText(watchPane.transform, "Intercept or hold an arriving traveler or standing vehicle.", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.75f, 0.86f, 0.95f));
+            _interceptStatusText.supportRichText = true;
+            SetRect(_interceptStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 40f), new Vector2(-8f, 70f));
+
+            _interceptTargetInput = CreateInputField(watchPane.transform, "Traveler or vehicle...", new Vector2(0f, 0f), new Vector2(0.52f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
+            var intBtn = CreateButton(watchPane.transform, "HOLD", new Color(0.56f, 0.38f, 0.12f), () => SubmitInterceptAction(release: false));
+            SetRect(intBtn.GetComponent<RectTransform>(), new Vector2(0.53f, 0f), new Vector2(0.75f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            var relBtn = CreateButton(watchPane.transform, "RELEASE", new Color(0.18f, 0.34f, 0.46f), () => SubmitInterceptAction(release: true));
+            SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(0.76f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+        }
+
+        private void BuildSeatsOrdersTab(Transform parent)
+        {
+            var body = CreatePanel(parent, "TabSeatsOrders", Vector2.zero, Vector2.one, new Vector2(16f, 14f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
+            _tabBodies[7] = body;
+
+            // Left: Proxy Seats (+seat/list, +seat/accept, +seat/decline, +seat/activate, +seat/leave)
+            var seatPane = CreatePanel(body.transform, "ProxySeatsPane", new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(8f, 8f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var sTitle = CreateText(seatPane.transform, "PROXY SEATS & CREW CALL", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
+            SetRect(sTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.62f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var sRefBtn = CreateButton(seatPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestSeatsAndOrdersRefresh);
+            SetRect(sRefBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _activeSeatBannerText = CreateText(seatPane.transform, "Not currently driving a proxy seat.", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.93f, 0.98f));
+            _activeSeatBannerText.supportRichText = true;
+            SetRect(_activeSeatBannerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.70f, 1f), new Vector2(8f, -56f), new Vector2(-4f, -28f));
+            _leaveSeatBtn = CreateButton(seatPane.transform, "LEAVE SEAT", new Color(0.52f, 0.18f, 0.20f), () =>
+            {
+                OnCommandRequested?.Invoke(TacSimTravelSeatsOrdersState.BuildSeatLeaveCommand());
+                RequestSeatsAndOrdersRefresh();
+            });
+            SetRect(_leaveSeatBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 1f), new Vector2(1f, 1f), new Vector2(2f, -54f), new Vector2(-6f, -28f));
+
+            var seatList = CreatePanel(seatPane.transform, "SeatsList", Vector2.zero, Vector2.one, new Vector2(6f, 8f), new Vector2(-6f, -60f), Color.clear);
+            var svlg = seatList.AddComponent<VerticalLayoutGroup>();
+            svlg.spacing = 4f; svlg.childControlWidth = true; svlg.childControlHeight = false; svlg.childForceExpandWidth = true; svlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxSeatRows; i++)
+            {
+                var slot = new PooledSeatRow();
+                var go = CreatePanel(seatList.transform, "SeatRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 36f);
+                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-132f, -2f));
+                slot.PrimaryBtn = CreateButton(go.transform, "ACCEPT", new Color(0.14f, 0.48f, 0.38f), () =>
+                {
+                    string cmd = slot.BoundTaken
+                        ? TacSimTravelSeatsOrdersState.BuildSeatActivateCommand(slot.BoundOpId, slot.BoundSeatId)
+                        : TacSimTravelSeatsOrdersState.BuildSeatAcceptCommand(slot.BoundOpId, slot.BoundSeatId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        RequestSeatsAndOrdersRefresh();
+                    }
+                });
+                slot.PrimaryBtnLabel = slot.PrimaryBtn.GetComponentInChildren<Text>();
+                SetRect(slot.PrimaryBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-66f, -4f));
+                slot.DeclineBtn = CreateButton(go.transform, "DECLINE", new Color(0.46f, 0.18f, 0.20f), () =>
+                {
+                    string cmd = TacSimTravelSeatsOrdersState.BuildSeatDeclineCommand(slot.BoundOpId, slot.BoundSeatId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        RequestSeatsAndOrdersRefresh();
+                    }
+                });
+                SetRect(slot.DeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-62f, 4f), new Vector2(-4f, -4f));
+                slot.Root = go;
+                slot.Label = lbl;
+                go.SetActive(false);
+                _seatPool.Add(slot);
+            }
+            _seatsEmptyText = CreateText(seatList.transform, "No proxy seats offered to you.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _seatsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            // Right: Standing Orders & Command Envelopes (+orders, +orders/ack, +order)
+            var ordPane = CreatePanel(body.transform, "OrdersPane", new Vector2(0.47f, 0f), new Vector2(1f, 1f), new Vector2(4f, 8f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var oTitle = CreateText(ordPane.transform, "STANDING ORDERS & ENVELOPES", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(oTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var oRefBtn = CreateButton(ordPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestSeatsAndOrdersRefresh);
+            SetRect(oRefBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+
+            _standingOrdersText = CreateText(ordPane.transform, "No standing orders on file.", 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.90f, 0.96f, 0.99f));
+            _standingOrdersText.supportRichText = true;
+            _standingOrdersText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_standingOrdersText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -80f), new Vector2(-8f, -28f));
+
+            var envList = CreatePanel(ordPane.transform, "EnvelopesList", Vector2.zero, Vector2.one, new Vector2(6f, 44f), new Vector2(-6f, -84f), Color.clear);
+            var evlg = envList.AddComponent<VerticalLayoutGroup>();
+            evlg.spacing = 4f; evlg.childControlWidth = true; evlg.childControlHeight = false; evlg.childForceExpandWidth = true; evlg.childForceExpandHeight = false;
+
+            for (int i = 0; i < MaxEnvelopeRows; i++)
+            {
+                var slot = new PooledEnvelopeRow();
+                var go = CreatePanel(envList.transform, "EnvelopeRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 38f);
+                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+                lbl.supportRichText = true;
+                lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-72f, -2f));
+                slot.AckBtn = CreateButton(go.transform, "ACK", new Color(0.14f, 0.50f, 0.36f), () =>
+                {
+                    if (!slot.BoundCanAck) return;
+                    string cmd = TacSimTravelSeatsOrdersState.BuildOrderAckCommand(slot.BoundEnvelopeId);
+                    if (!string.IsNullOrEmpty(cmd))
+                    {
+                        OnCommandRequested?.Invoke(cmd);
+                        RequestSeatsAndOrdersRefresh();
+                    }
+                });
+                SetRect(slot.AckBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 4f), new Vector2(-4f, -4f));
+                slot.Root = go;
+                slot.Label = lbl;
+                go.SetActive(false);
+                _envelopePool.Add(slot);
+            }
+            _envelopesEmptyText = CreateText(envList.transform, "No command envelope traffic yet.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _envelopesEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            _orderRecipientInput = CreateInputField(ordPane.transform, "Recipient...", new Vector2(0f, 0f), new Vector2(0.30f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
+            _orderBodyInput = CreateInputField(ordPane.transform, "Order instructions...", new Vector2(0.31f, 0f), new Vector2(0.80f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            var issueBtn = CreateButton(ordPane.transform, "ISSUE", new Color(0.14f, 0.48f, 0.38f), SubmitIssueOrder);
+            SetRect(issueBtn.GetComponent<RectTransform>(), new Vector2(0.81f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+        }
+
+        private void RequestTravelRefresh()
+        {
+            OnCommandRequested?.Invoke("+travel/status");
+            OnCommandRequested?.Invoke("+travel");
+            OnCommandRequested?.Invoke("+stakeout");
+        }
+
+        private void RequestSeatsAndOrdersRefresh()
+        {
+            OnCommandRequested?.Invoke("+seat/list");
+            _travelSeatsOrders.PrepareFreshOrdersQuery();
+            OnCommandRequested?.Invoke("+orders");
+        }
+
+        private void SubmitInterceptAction(bool release)
+        {
+            string target = _interceptTargetInput != null ? _interceptTargetInput.text : string.Empty;
+            if (release && string.IsNullOrWhiteSpace(target))
+            {
+                var snap = _travelSeatsOrders.Snapshot;
+                target = !string.IsNullOrEmpty(snap.HeldTarget) ? snap.HeldTarget : snap.PendingInterceptTarget;
+            }
+            string cmd = release
+                ? TacSimTravelSeatsOrdersState.BuildInterceptReleaseCommand(target)
+                : TacSimTravelSeatsOrdersState.BuildInterceptCommand(target);
+            if (string.IsNullOrEmpty(cmd)) return;
+            if (_interceptTargetInput != null) _interceptTargetInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            RequestTravelRefresh();
+        }
+
+        private void SubmitIssueOrder()
+        {
+            if (_orderRecipientInput == null || _orderBodyInput == null) return;
+            string cmd = TacSimTravelSeatsOrdersState.BuildOrderIssueCommand(_orderRecipientInput.text, _orderBodyInput.text);
+            if (string.IsNullOrEmpty(cmd)) return;
+            _orderBodyInput.text = string.Empty;
+            OnCommandRequested?.Invoke(cmd);
+            RequestSeatsAndOrdersRefresh();
+        }
+
         private void RequestHomeRefresh()
         {
             _armedHomeLeave = false;
@@ -1181,6 +1606,7 @@ namespace TacSim.UI
             _armedHomeLeave = false;
             _squadState.Reset();
             _quartersRelay.Reset();
+            _travelSeatsOrders.Reset();
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -1223,6 +1649,12 @@ namespace TacSim.UI
                     RequestHomeRefresh();
                     OnCommandRequested?.Invoke("+stations");
                     RequestRelayRefresh();
+                    break;
+                case SocialModalTab.TravelWatch:
+                    RequestTravelRefresh();
+                    break;
+                case SocialModalTab.SeatsOrders:
+                    RequestSeatsAndOrdersRefresh();
                     break;
             }
         }
@@ -1312,6 +1744,8 @@ namespace TacSim.UI
                 RefreshSquadAndLogUi();
             if (_quartersRelay.IngestOutput(plain))
                 RefreshQuartersAndRelayUi();
+            if (_travelSeatsOrders.IngestOutput(plain))
+                RefreshTravelSeatsOrdersUi();
             if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
             if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
 
@@ -1545,6 +1979,156 @@ namespace TacSim.UI
             RefreshChannelsUi();
             RefreshSquadAndLogUi();
             RefreshQuartersAndRelayUi();
+            RefreshTravelSeatsOrdersUi();
+        }
+
+        private void RefreshTravelSeatsOrdersUi()
+        {
+            var snap = _travelSeatsOrders.Snapshot;
+
+            if (_travelStatusText != null)
+            {
+                string statusLine = !string.IsNullOrEmpty(snap.TravelStatusText)
+                    ? MushProtocol.EscapeUnityRichText(snap.TravelStatusText)
+                    : "Click REFRESH to inspect routes and journey status.";
+                if (!string.IsNullOrEmpty(snap.StandingVehicle))
+                    statusLine += $"\n<color=#FFE28A>Standing vehicle: {MushProtocol.EscapeUnityRichText(snap.StandingVehicle)}</color>";
+                _travelStatusText.text = statusLine;
+            }
+            if (_travelCancelBtn != null)
+                _travelCancelBtn.interactable = snap.IsTraveling && !snap.IsAboardCarrier;
+
+            int shownRoutes = Mathf.Min(snap.Routes.Count, _routePool.Count);
+            for (int i = 0; i < shownRoutes; i++)
+            {
+                var r = snap.Routes[i];
+                var slot = _routePool[i];
+                slot.BoundPlace = r.Place;
+                slot.BoundMode = r.Mode;
+                slot.BoundStranded = r.IsStrandedEnd;
+                string extra = !string.IsNullOrEmpty(r.LeavesFrom) ? $" (from {MushProtocol.EscapeUnityRichText(r.LeavesFrom)})" : string.Empty;
+                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(r.Place)}</b> <color=#66EECC>[{MushProtocol.EscapeUnityRichText(r.Mode)} · {MushProtocol.EscapeUnityRichText(r.Eta)}]</color>\n<color=#8EB0CA>via {MushProtocol.EscapeUnityRichText(r.Way)}{extra}</color>";
+                if (slot.DepartBtn != null) slot.DepartBtn.interactable = !snap.IsTraveling;
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownRoutes; i < _routePool.Count; i++)
+                if (_routePool[i].Root.activeSelf) _routePool[i].Root.SetActive(false);
+            if (_routesEmptyText != null)
+            {
+                _routesEmptyText.text = !string.IsNullOrEmpty(snap.TravelNotice)
+                    ? snap.TravelNotice
+                    : "No road routes listed from here.";
+                _routesEmptyText.gameObject.SetActive(shownRoutes == 0);
+            }
+
+            if (_watchStatusText != null)
+            {
+                _watchStatusText.text = !string.IsNullOrEmpty(snap.ActiveWatchCheckpoint)
+                    ? $"<color=#66EEAA><b>WATCHING:</b></color> {MushProtocol.EscapeUnityRichText(snap.ActiveWatchCheckpoint)} along the {MushProtocol.EscapeUnityRichText(snap.ActiveWatchWay)}"
+                    : (!string.IsNullOrEmpty(snap.WatchNotice) ? MushProtocol.EscapeUnityRichText(snap.WatchNotice) : "No active checkpoint watch.");
+            }
+            if (_watchEndBtn != null)
+                _watchEndBtn.interactable = !string.IsNullOrEmpty(snap.ActiveWatchCheckpoint);
+
+            int shownCps = Mathf.Min(snap.Checkpoints.Count, _checkpointPool.Count);
+            for (int i = 0; i < shownCps; i++)
+            {
+                var cp = snap.Checkpoints[i];
+                var slot = _checkpointPool[i];
+                slot.BoundCheckpoint = cp.Name;
+                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(cp.Name)}</b> <color=#8EB0CA>on the {MushProtocol.EscapeUnityRichText(cp.Way)}</color>";
+                if (slot.WatchBtn != null) slot.WatchBtn.interactable = !snap.IsTraveling;
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownCps; i < _checkpointPool.Count; i++)
+                if (_checkpointPool[i].Root.activeSelf) _checkpointPool[i].Root.SetActive(false);
+            if (_checkpointsEmptyText != null)
+                _checkpointsEmptyText.gameObject.SetActive(shownCps == 0);
+
+            if (_interceptStatusText != null)
+            {
+                if (!string.IsNullOrEmpty(snap.HeldTarget))
+                    _interceptStatusText.text = $"<color=#FFCC66><b>HOLDING:</b></color> {MushProtocol.EscapeUnityRichText(snap.HeldTarget)}";
+                else if (!string.IsNullOrEmpty(snap.PendingInterceptTarget))
+                    _interceptStatusText.text = $"<color=#66EEFF><b>WAITING FOR:</b></color> {MushProtocol.EscapeUnityRichText(snap.PendingInterceptTarget)}";
+                else if (!string.IsNullOrEmpty(snap.InterceptNotice))
+                    _interceptStatusText.text = MushProtocol.EscapeUnityRichText(snap.InterceptNotice);
+                else
+                    _interceptStatusText.text = "Intercept or hold an arriving traveler or standing vehicle.";
+            }
+
+            if (_activeSeatBannerText != null)
+            {
+                _activeSeatBannerText.text = !string.IsNullOrEmpty(snap.ActiveSeatId)
+                    ? $"<color=#66EEAA><b>DRIVING {MushProtocol.EscapeUnityRichText(snap.ActiveSeatId)}:</b></color> {MushProtocol.EscapeUnityRichText(snap.ActiveSeatNpc)} at {MushProtocol.EscapeUnityRichText(snap.ActiveSeatStation)}"
+                    : "Not currently driving a proxy seat.";
+            }
+            if (_leaveSeatBtn != null)
+                _leaveSeatBtn.interactable = !string.IsNullOrEmpty(snap.ActiveSeatId);
+
+            int shownSeats = Mathf.Min(snap.Seats.Count, _seatPool.Count);
+            for (int i = 0; i < shownSeats; i++)
+            {
+                var s = snap.Seats[i];
+                var slot = _seatPool[i];
+                slot.BoundOpId = s.OperationId;
+                slot.BoundSeatId = s.SeatId;
+                slot.BoundTaken = s.IsTaken;
+                string badge = s.IsAcceptedByMe ? "<color=#FFCC66>[DORMANT]</color>" : (s.IsTaken ? "<color=#99BBCC>[TAKEN]</color>" : "<color=#66EEAA>[OPEN]</color>");
+                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(s.SeatId)}</b> · {MushProtocol.EscapeUnityRichText(s.OperationId)} ({MushProtocol.EscapeUnityRichText(s.Station)}) {badge}";
+                if (slot.PrimaryBtnLabel != null)
+                    slot.PrimaryBtnLabel.text = s.IsTaken ? "ACTIVATE" : "ACCEPT";
+                if (slot.DeclineBtn != null)
+                    slot.DeclineBtn.gameObject.SetActive(!s.IsTaken);
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownSeats; i < _seatPool.Count; i++)
+                if (_seatPool[i].Root.activeSelf) _seatPool[i].Root.SetActive(false);
+            if (_seatsEmptyText != null)
+            {
+                _seatsEmptyText.text = !string.IsNullOrEmpty(snap.SeatsNotice)
+                    ? snap.SeatsNotice
+                    : "No proxy seats offered to you.";
+                _seatsEmptyText.gameObject.SetActive(shownSeats == 0);
+            }
+
+            if (_standingOrdersText != null)
+            {
+                if (snap.StandingOrders.Count == 0)
+                {
+                    _standingOrdersText.text = !string.IsNullOrEmpty(snap.OrdersNotice)
+                        ? MushProtocol.EscapeUnityRichText(snap.OrdersNotice)
+                        : "No standing orders on file.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(256);
+                    for (int i = 0; i < snap.StandingOrders.Count; i++)
+                    {
+                        var o = snap.StandingOrders[i];
+                        sb.AppendLine($"<color=#66EECC><b>Standing Rev {o.Revision}</b></color> ({MushProtocol.EscapeUnityRichText(o.Source)}): \"{MushProtocol.EscapeUnityRichText(o.Payload)}\"");
+                    }
+                    _standingOrdersText.text = sb.ToString().TrimEnd();
+                }
+            }
+
+            int shownEnv = Mathf.Min(snap.Envelopes.Count, _envelopePool.Count);
+            for (int i = 0; i < shownEnv; i++)
+            {
+                var e = snap.Envelopes[i];
+                var slot = _envelopePool[i];
+                slot.BoundEnvelopeId = e.Id;
+                slot.BoundCanAck = e.CanAcknowledge;
+                string dir = e.IsOutbound ? "OUT" : "IN";
+                string col = e.CanAcknowledge ? "#FFCC66" : (string.Equals(e.State, "Acknowledged", StringComparison.OrdinalIgnoreCase) ? "#66EEAA" : "#8EB0CA");
+                slot.Label.text = $"<b>{dir} #{MushProtocol.EscapeUnityRichText(e.Id)}</b> rev {e.Revision} <color={col}>[{MushProtocol.EscapeUnityRichText(e.State)}]</color> {MushProtocol.EscapeUnityRichText(e.Source)}: \"{MushProtocol.EscapeUnityRichText(e.Payload)}\"";
+                if (slot.AckBtn != null) slot.AckBtn.gameObject.SetActive(e.CanAcknowledge);
+                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+            }
+            for (int i = shownEnv; i < _envelopePool.Count; i++)
+                if (_envelopePool[i].Root.activeSelf) _envelopePool[i].Root.SetActive(false);
+            if (_envelopesEmptyText != null)
+                _envelopesEmptyText.gameObject.SetActive(shownEnv == 0);
         }
 
         private void RefreshQuartersAndRelayUi()
