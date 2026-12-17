@@ -100,6 +100,7 @@ describe("TacsimMinimap Orbital Radar", () => {
               vy_kms: -0.04,
               locked: true,
             },
+            { id: "hulk_1", label: "Dray Wreck", kind: "derelict", relation: "neutral", x_km: -18, y_km: -12, z_km: 0 },
             { id: "ore_9", label: "Silicate", kind: "rock", x_km: -30, y_km: 15, z_km: 0 },
           ],
           torpedoes: [
@@ -133,6 +134,7 @@ describe("TacsimMinimap Orbital Radar", () => {
     const header = document.querySelector(".mm-title");
     expect(header?.textContent).toContain("Orbital Radar (100 km)");
     expect(header?.textContent).toContain("1 Foe");
+    expect(header?.textContent).toContain("1 Hulk");
     expect(header?.textContent).toContain("1 Out T-12s");
     expect(header?.textContent).toContain("1 In T-5s");
     expect(header?.textContent).toContain("1.6G");

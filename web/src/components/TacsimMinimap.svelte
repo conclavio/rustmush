@@ -202,6 +202,10 @@
           <span class="mm-foe-hdr"
             >· {orbitalRadarPlot.hostileCount} {orbitalRadarPlot.hostileCount === 1 ? "Foe" : "Foes"}</span
           >
+        {/if}{#if orbitalRadarPlot.derelictCount > 0}
+          <span class="mm-hulk-hdr"
+            >· {orbitalRadarPlot.derelictCount} {orbitalRadarPlot.derelictCount === 1 ? "Hulk" : "Hulks"}</span
+          >
         {/if}{#if orbitalRadarPlot.outgoingTorpedoCount > 0}
           <span class="mm-out-torp-hdr"
             >· {orbitalRadarPlot.outgoingTorpedoCount} Out{#if orbitalRadarPlot.minOutgoingTorpedoTtiS !== null}
@@ -1013,6 +1017,12 @@
   .mm-burn-hdr {
     color: #fb923c;
     font-weight: 700;
+  }
+
+  .mm-hulk-hdr {
+    color: #34d399;
+    font-weight: 700;
+    margin-left: 0.2rem;
   }
 
   .mm-cardinal {

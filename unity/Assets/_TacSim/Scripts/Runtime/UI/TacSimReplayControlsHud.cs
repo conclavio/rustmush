@@ -652,9 +652,12 @@ namespace TacSim.UI
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
                 float frac = doc.EndMs > 0 ? Mathf.Clamp01(_arena.ReplayCursorMs / doc.EndMs) : 0f;
                 int pct = Mathf.RoundToInt(frac * 100f);
+                string kfPart = doc.Keyframes.Count > 0
+                    ? $" · KF {(frame != null ? Mathf.Clamp(frame.BeforeKeyframeIndex + 1, 1, doc.Keyframes.Count) : 1)}/{doc.Keyframes.Count}"
+                    : string.Empty;
                 _clockReadoutText.text = doc.EndMs > 0
-                    ? $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)} ({pct}%)"
-                    : $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)}";
+                    ? $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)} ({pct}%){kfPart}"
+                    : $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)}{kfPart}";
                 if (_scrubberFill != null)
                     _scrubberFill.rectTransform.anchorMax = new Vector2(frac, 1f);
             }

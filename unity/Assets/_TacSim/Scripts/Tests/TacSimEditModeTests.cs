@@ -10327,6 +10327,8 @@ namespace TacSim.Tests
                 // Wave DI: 1-click << WRECK jumps backwards from match end directly to previous wreck (9500ms)
                 Assert.IsTrue(hud.ReplayHud.ClickPrevWreckForTests());
                 Assert.AreEqual(9500f, arena.ReplayCursorMs, 1f);
+                // Wave DM: Replay clock readout includes active keyframe counter (`KF X/N`)
+                StringAssert.Contains("KF ", hud.ReplayHud.ClockText);
             }
             finally
             {
@@ -29819,6 +29821,19 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("VITAL!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                // Wave DM: Space Orbital Radar header surfaces live derelict salvage hulk count (`1 HULK`)
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_dm"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""hulk_dm"", ""label"": ""Dray Wreck"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": -18, ""y_km"": 12, ""z_km"": 0 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                StringAssert.Contains("1 FOE", hud.Minimap.HeaderText);
+                StringAssert.Contains("1 HULK", hud.Minimap.HeaderText);
             }
             finally
             {
