@@ -30550,6 +30550,29 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("E", hud.Overlays.ActiveArenaHeadingPresetSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EL: Space Fire Control header live asteroid mining telemetry (`LASER R1 · 2 DRONES`) & Ground Drive Hold/Off active feedback
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""mining"": { ""matched_rock"": ""R1"", ""active_drones"": 2, ""laser"": { ""rock"": ""R1"" } },
+                    ""fire"": { ""lock_id"": ""raider_el"", ""lock"": { ""id"": ""raider_el"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("LASER R1 · 2 DRONES", hud.Overlays.SpaceFireHeaderSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""motor"": { ""goal"": ""hold"", ""outcome"": null }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("HOLDING", hud.Overlays.ActiveArenaDriveHoldSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""motor"": { ""goal"": ""B"", ""outcome"": null }
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.AreEqual("DRIVING:B", hud.Overlays.ActiveArenaDriveHoldSnapshot);
+                arena.ResetSessionState();
             }
             finally
             {

@@ -588,6 +588,8 @@ namespace TacSim.Space
         public bool HasClusterMiningTelemetry { get; private set; }
         public string AuthoritativeMatchedRockId { get; private set; } = string.Empty;
         public string AuthoritativeApproachingRockId { get; private set; } = string.Empty;
+        public string AuthoritativeMiningLaserRockId { get; private set; } = string.Empty;
+        public int AuthoritativeActiveDroneCount { get; private set; }
         public bool IsAuthoritativeMiningLaserActive { get; private set; }
 
         public bool IsVelocityMatchedToRock(string rockId) =>
@@ -693,6 +695,8 @@ namespace TacSim.Space
             HasClusterMiningTelemetry = false;
             AuthoritativeMatchedRockId = string.Empty;
             AuthoritativeApproachingRockId = string.Empty;
+            AuthoritativeMiningLaserRockId = string.Empty;
+            AuthoritativeActiveDroneCount = 0;
             IsAuthoritativeMiningLaserActive = false;
             _droneSortieActive = false;
             _lastHolotankBurnPermille = 0f;
@@ -3173,6 +3177,8 @@ namespace TacSim.Space
             HasClusterMiningTelemetry = hasMining;
             AuthoritativeMatchedRockId = matchedRock;
             AuthoritativeApproachingRockId = approachingRock;
+            AuthoritativeMiningLaserRockId = hasMining ? activeLaserRock : string.Empty;
+            AuthoritativeActiveDroneCount = hasMining && activeDrones > 0 ? activeDrones : 0;
 
             if (!hasMining)
             {

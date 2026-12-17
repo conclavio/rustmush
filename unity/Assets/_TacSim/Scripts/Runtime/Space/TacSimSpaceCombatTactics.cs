@@ -1720,6 +1720,25 @@ namespace TacSim.Space
             }
             return res;
         }
+
+        public static string FormatSpaceMiningBadgeRich(string matchedRock, string approachingRock, string laserRock, int activeDrones)
+        {
+            string lRock = (laserRock ?? string.Empty).Trim();
+            string mRock = (matchedRock ?? string.Empty).Trim();
+            string aRock = (approachingRock ?? string.Empty).Trim();
+            var parts = new List<string>(2);
+            if (!string.IsNullOrEmpty(lRock))
+                parts.Add($"LASER {MushProtocol.EscapeUnityRichText(lRock.ToUpperInvariant())}");
+            else if (!string.IsNullOrEmpty(mRock))
+                parts.Add($"MATCHED {MushProtocol.EscapeUnityRichText(mRock.ToUpperInvariant())}");
+            else if (!string.IsNullOrEmpty(aRock))
+                parts.Add($"APPROACH {MushProtocol.EscapeUnityRichText(aRock.ToUpperInvariant())}");
+            if (activeDrones > 0)
+                parts.Add($"{activeDrones} {(activeDrones == 1 ? "DRONE" : "DRONES")}");
+            if (parts.Count == 0)
+                return string.Empty;
+            return $"<color=#55EEBB><b>{string.Join(" · ", parts)}</b></color>";
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

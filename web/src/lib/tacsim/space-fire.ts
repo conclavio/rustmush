@@ -3925,3 +3925,22 @@ export function summarizeBeamReadiness(
     badgeLabel: "Down",
   };
 }
+
+/** Formats live asteroid-belt mining telemetry (`Laser R1 · 2 Drones`, `Matched R1`, etc.) for the Space Fire Control header. */
+export function formatSpaceMiningTelemetryBadge(
+  mining: SpaceMiningState | null | undefined,
+): string | null {
+  if (!mining) return null;
+  const parts: string[] = [];
+  const laser = mining.laserRock?.trim() ?? "";
+  const matched = mining.matchedRock?.trim() ?? "";
+  const approaching = mining.approachingRock?.trim() ?? "";
+  if (laser.length > 0) parts.push(`Laser ${laser}`);
+  else if (matched.length > 0) parts.push(`Matched ${matched}`);
+  else if (approaching.length > 0) parts.push(`Approach ${approaching}`);
+  if (Number.isFinite(mining.activeDrones) && mining.activeDrones > 0) {
+    const n = Math.round(mining.activeDrones);
+    parts.push(`${n} ${n === 1 ? "Drone" : "Drones"}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
