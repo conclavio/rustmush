@@ -30812,6 +30812,27 @@ namespace TacSim.Tests
                 hud.Overlays.SetArenaCombatFeedFilter("all");
                 Assert.AreEqual(3, hud.Overlays.VisibleCombatFeedEntryCount);
                 arena.ResetSessionState();
+
+                // Wave ES: Space live Helm Guidance mode & Decoupled free-flight highlights + Ground armed Auto-Fire Odds highlight & rule sync
+                hud.Overlays.ObserveSpaceSysLine("Helm guidance mode set: `intercept`.");
+                Assert.AreEqual("INTERCEPT", hud.Overlays.ActiveSpaceGuidanceModeSnapshot);
+                StringAssert.Contains("GUID: INTERCEPT", hud.Overlays.SpaceFireHeaderSnapshot);
+                hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
+                Assert.IsTrue(hud.Overlays.IsSpaceDecoupledSnapshot);
+                Assert.AreEqual("DECOUPLED", hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+                hud.Overlays.ObserveSpaceSysLine("Phoenix docked at Ceres Freeport.");
+                Assert.IsFalse(hud.Overlays.IsSpaceDecoupledSnapshot);
+                Assert.AreEqual("DECOUPLE", hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
+                Assert.AreEqual(string.Empty, hud.Overlays.ActiveSpaceGuidanceModeSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""rules"": [ { ""slot"": 1, ""action"": ""fire"", ""weapon"": ""ALL"", ""percent"": 80 } ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsAutoFireOddsArmedHighlight);
+                Assert.AreEqual(80, hud.Overlays.AutoFireOddsThresholdPct);
+                arena.ResetSessionState();
             }
             finally
             {

@@ -696,6 +696,11 @@
     sendFireRule();
   }
 
+  function applyFireOddsPreset(pct: number): void {
+    fireRuleOdds = pct;
+    sendFireRule();
+  }
+
   /** Arm the fire rule, or remove the slots the frame shows holding fire
    * rules (and no hold rule with them); with none shown (an arming still in
    * flight), the one disarm that reaches a rule not yet given a slot. */
@@ -2126,6 +2131,18 @@
               onchange={onFireOddsChange}
             />
             <span class="wf-odds">&gt;={fireRuleOdds}%</span>
+            <span class="wf-presets" role="group" aria-label="weapons free odds presets">
+              {#each [40, 60, 80] as const as pct (pct)}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  class:active={fireRuleOdds === pct}
+                  aria-pressed={fireRuleOdds === pct}
+                  title={`FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
+                  onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
+                >
+              {/each}
+            </span>
             <button
               type="button"
               class="inline-btn volley-btn"
@@ -3753,6 +3770,12 @@
     display: inline-flex;
     align-items: center;
     gap: 0.2rem;
+  }
+
+  .wf-presets {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.18rem;
   }
 
   .event-pill[data-tone="kill"],
