@@ -2454,6 +2454,7 @@ export interface GroundVisorOwnVitals {
   rulesLabel: string | null;
   blocked?: boolean;
   orderLabel?: string;
+  pendingDetOrder?: boolean;
   throttleLabel: string;
 }
 
@@ -2511,6 +2512,13 @@ export function evaluateGroundVisorOwnVitals(
   const orderTgt = frame.order?.target?.trim() ?? "";
   const orderLabel =
     orderObj.length > 0 ? `Order: ${orderObj}${orderTgt.length > 0 ? ` ${orderTgt}` : ""}` : undefined;
+  const det = frame.detachment;
+  const pendingDetOrder =
+    det !== null &&
+    det !== undefined &&
+    det.my_order !== null &&
+    det.my_order.response === null &&
+    (Boolean(det.wilco_command) || Boolean(det.negative_command));
   return {
     hullPct,
     hullTone,
@@ -2523,6 +2531,7 @@ export function evaluateGroundVisorOwnVitals(
     rulesLabel,
     ...(blocked ? { blocked: true } : {}),
     ...(orderLabel ? { orderLabel } : {}),
+    ...(pendingDetOrder ? { pendingDetOrder: true } : {}),
     throttleLabel: throttle.label,
   };
 }

@@ -30124,6 +30124,22 @@ namespace TacSim.Tests
                         sawBracketKm = true;
                 }
                 Assert.IsTrue(sawBracketKm, "Space 3D contact bracket must format range with :0.0 tenths (20.4 km)");
+
+                // Wave EA: Space center reticle shows locked target 3D altitude delta (`▲4.0k`) & Ground Optics flags pending detachment order (`ACK ORDER [Y/N]`)
+                StringAssert.Contains("▲4.0k", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""detachment"": {
+                        ""id"": ""7"", ""revision"": ""1"", ""term"": ""2"", ""leader_slot"": 1,
+                        ""slots"": [{ ""slot"": 1, ""callsign"": ""R1"", ""pilot"": ""Lead"", ""controller"": ""player"", ""order_prefill"": ""ORDER DT:7:1:2 1 "" }],
+                        ""all_order_prefill"": ""ORDER DT:7:1:2 ALL "",
+                        ""my_order"": { ""sequence"": ""4"", ""from"": ""R1"", ""objective"": ""HOLD RIDGE B"", ""response"": null },
+                        ""wilco_command"": ""WILCO DT:7:1 4"",
+                        ""negative_command"": ""NEGATIVE DT:7:1 4""
+                    }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("ACK ORDER [Y/N]", hud.TacticalBrackets.GunnerOpticsModeSnapshot);
             }
             finally
             {
