@@ -987,6 +987,26 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Volley \(/i }));
     expect(app.helm).toHaveBeenCalledWith("FIRE cannon");
     expect(app.helm).toHaveBeenCalledWith("FIRE machine_gun");
+
+    // Wave BG: Live active standing order HUD pill
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      order: {
+        squad: "alpha",
+        objective: "HOLD",
+        target: null,
+        to: [14, 18],
+        facing_mdeg: null,
+        of: null,
+        hold_fire: true,
+        max_range_band: null,
+        expires_in_ms: 30000,
+      },
+    });
+    await tick();
+    expect(screen.getByLabelText("active standing order").textContent).toBe(
+      "Order: Hold (14,18) · Hold Fire · 30s",
+    );
   });
 });
 

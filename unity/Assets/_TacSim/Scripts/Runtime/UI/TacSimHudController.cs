@@ -4067,6 +4067,14 @@ namespace TacSim.UI
                 {
                     OnSpaceCombatHotkeyRequested?.Invoke("scan", shiftHeld);
                 }
+                else if (Input.GetKeyDown(KeyCode.G))
+                {
+                    Overlays?.TriggerSpaceAlphaStrike();
+                }
+                else if (Input.GetKeyDown(KeyCode.X))
+                {
+                    OnCommandSubmitted?.Invoke("+helm/thrust 0");
+                }
                 else if (Input.GetKeyDown(KeyCode.F5))
                 {
                     KeybindHelp?.TriggerMacroSlot(0);

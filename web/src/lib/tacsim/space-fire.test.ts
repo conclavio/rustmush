@@ -33,6 +33,7 @@ import {
   getActivePicketAlert,
   parseSpaceCombatEvent,
   pickNearestHostileOrbitalContact,
+  resolveSpaceBridgeHotkey,
   summarizeCombinedTorpedoThreat,
   summarizeSpaceCombatReadiness,
   type SpaceMountRow,
@@ -654,5 +655,38 @@ describe("space-fire combat tactics", () => {
     expect(extractOrbitalHolotankSummary({ title: "Ceres Outer Lane", contacts: [] }).bubbleTitle).toBe(
       "Ceres Outer Lane",
     );
+
+    // Wave BG: Space Bridge single-key combat hotkeys
+    const hkSnap = decodeSpaceFireFeed({
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        mounts: [
+          { id: "laser_port", family: "laser", mode: "offence", state: "ready", ready_in_ms: 0, damage: 18 },
+          { id: "railgun", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 10, rounds_max: 20, damage: 24 },
+        ],
+      },
+    });
+    expect(resolveSpaceBridgeHotkey(" ", hkSnap, 2)).toEqual({
+      commands: ["+tac/beam raider_1"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("g", hkSnap, 2)).toEqual({
+      commands: ["+tac/beam raider_1", "+tac/railgun raider_1"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("t", hkSnap, 4)).toEqual({
+      commands: ["+tac/torp raider_1=4"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("p", hkSnap, 1)).toEqual({
+      commands: ["+tac/pdc point"],
+      isTactical: true,
+    });
+    expect(resolveSpaceBridgeHotkey("x", hkSnap, 1)).toEqual({
+      commands: ["+helm/thrust 0"],
+      isTactical: false,
+    });
+    expect(resolveSpaceBridgeHotkey("q", hkSnap, 1)).toBeNull();
   });
 });

@@ -22,6 +22,7 @@ namespace TacSim.UI
         private static readonly string[] ArenaPresetCommands = { "scan", "emcon", "order all engage", "speed 0" };
 
         public event Action<string, string> OnMacroTriggered; // (slotLabel, command)
+        public string SpaceKeybindCardSnapshot { get; private set; } = string.Empty;
         public string ArenaKeybindCardSnapshot { get; private set; } = string.Empty;
 
         private Font _font;
@@ -104,16 +105,19 @@ namespace TacSim.UI
                 "<b>[Minimap Click]</b> Plot 3D Holo Wayfinder Trail\n" +
                 "<b>[Enter / Up / Down]</b> Chat & Command History");
 
+            string spaceCardBody =
+                "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
+                "<b>[Tab]</b> Cycle Radar Contacts & Asteroids   <b>[R]</b> Scan\n" +
+                "<b>[Space]</b> Beam  <b>[G]</b> Alpha  <b>[F2]</b> Torp  <b>[F3]</b> Railgun\n" +
+                "<b>[P]</b> PDC Toggle  <b>[X]</b> Cut Thrust (0%)  <b>[Z]</b> Holo Zoom\n" +
+                "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
+                "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Q/E] Roll  [G] Assist";
+            SpaceKeybindCardSnapshot = spaceCardBody;
             BuildKeybindCard(
                 grid.transform,
                 "ORBITAL SPACE FLIGHT & 6-DOF DOCKING",
                 new Vector2(0f, 0f), new Vector2(0.495f, 0.49f),
-                "<b>[V]</b> Cycle Camera: Bridge / Chase / High-Orbit\n" +
-                "<b>[Tab]</b> Cycle Radar Contacts & Asteroids   <b>[R]</b> Scan\n" +
-                "<b>[Space]</b> Beam  <b>[F2]</b> Torp Salvo  <b>[F3]</b> Railgun  <b>[P]</b> PDC\n" +
-                "<b>[LMB 3D / Bracket]</b> Lock Ship or Approach Rock\n" +
-                "<b>Docking:</b> [WASD] Trans  [R/F] Closure  [Arrows] Att\n" +
-                "<b>Docking:</b> [Q/E] Roll  [X] Dampeners  [G] Assist");
+                spaceCardBody);
 
             string arenaCardBody =
                 "<b>[W A S D]</b> Drive / Helm   <b>[1–4 / 0 / X]</b> Throttle / Stop\n" +

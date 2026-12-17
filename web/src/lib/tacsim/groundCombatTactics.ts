@@ -12,6 +12,7 @@ import {
   type CockpitFrame,
   type CockpitHeat,
   type CockpitNotice,
+  type CockpitOrder,
   type CockpitWeapon,
   type ScanChip,
 } from "$lib/cockpit";
@@ -1142,5 +1143,38 @@ export function evaluateGroundVolleyPlan(
     totalCount: allCommands.length,
     wouldOverheat,
     label,
+  };
+}
+
+export interface GroundStandingOrderBadge {
+  label: string;
+  holdFire: boolean;
+  expiresSec: number;
+}
+
+/**
+ * Formats an active detachment standing order (`arena.cockpit.order`) into a concise
+ * tactical HUD pill (1:1 parity with Unity's StandingOrder display).
+ */
+export function summarizeStandingOrder(
+  order: CockpitOrder | null | undefined,
+): GroundStandingOrderBadge | null {
+  if (!order || !order.objective) return null;
+  const rawObj = order.objective.trim();
+  if (!rawObj) return null;
+  const objTitle = rawObj.charAt(0).toUpperCase() + rawObj.slice(1).toLowerCase();
+  const dest = order.target
+    ? ` ${order.target}`
+    : order.to
+      ? ` (${order.to[0]},${order.to[1]})`
+      : "";
+  const expiresSec = Math.max(0, Math.round(order.expires_in_ms / 1000));
+  const parts: string[] = [`Order: ${objTitle}${dest}`];
+  if (order.hold_fire) parts.push("Hold Fire");
+  if (expiresSec > 0) parts.push(`${expiresSec}s`);
+  return {
+    label: parts.join(" · "),
+    holdFire: order.hold_fire,
+    expiresSec,
   };
 }
