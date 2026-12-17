@@ -4156,7 +4156,11 @@ async fn the_tui_cockpit_shows_a_pilot_no_more_than_their_own_sensors_found() {
     // inactive names at 120 columns since 17g cut C3b), or as `0 cockpit`
     // had it been lit.
     ada.send_line("?").await; // close the help; the Return opens the box
+    let leaving = ada.mark();
     ada.send_line("@notui").await;
+    // `@tui` is typed once the screen is gone: behind `@notui` in one breath
+    // its letters can be keys to the panes (docs/flaky-tests.md row 25).
+    ada.left_full_screen_after(leaving).await;
     let reopened = ada.mark();
     ada.send_line("@tui").await;
     ada.expect_after(reopened, "Ada").await;

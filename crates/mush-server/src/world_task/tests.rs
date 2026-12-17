@@ -4983,6 +4983,100 @@ fn writer_and_staff_classifiers_cover_every_variant() {
     }
 }
 
+/// `@boot` when the target's transport moved first (docs/flaky-tests.md row
+/// 24). A transport ends itself on the Disconnect the handler queued, on its
+/// own task, so under load it can detach before the world task walks the
+/// session: the session layer then hands back no connection, while the
+/// engine still counts one and the transport's `ConnDown(Lost)` waits in the
+/// inbox behind the op.
+///
+/// The boot must still be the boot: it names the connection it ended, the
+/// target is disconnected and not link-dead, and the late frame changes
+/// nothing. Before the fix the answer was `had no live connections; session
+/// cleared.`, the op's `SessionGone` was ignored as stale, and the late frame
+/// left the target link-dead with no session to expire it.
+#[test]
+fn a_boot_ends_a_connection_whose_transport_detached_first() {
+    let mut engine = Engine::new(World::new_minimal(), Registry::new());
+    let nick = engine
+        .world
+        .create(mush_core::ObjKind::Player, "Nick", GOD, Some(LIMBO))
+        .expect("a player to boot");
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    engine.step(
+        Inbound::ConnUp {
+            conn: 7,
+            actor: nick,
+            caps_structured: false,
+            from_linkdead: false,
+        },
+        &mut out,
+        &mut fx,
+    );
+    assert_eq!(engine.connections_of(nick), 1);
+    assert_eq!(engine.connection_ids_of(nick), vec![7]);
+    drop(out.take());
+
+    // `RecordingGateway` is not a socket, and its session walk finds nothing:
+    // the shape of the session layer after the transport's own detach.
+    let gateway: Gateway = Arc::new(RecordingGateway::default());
+    run_local_staff_ops(
+        &mut engine,
+        &gateway,
+        &StoreHealth::new(),
+        0,
+        vec![StaffOp {
+            actor: GOD,
+            kind: StaffOpKind::Boot {
+                target: nick,
+                message: "behave".to_owned(),
+            },
+        }],
+        &mut out,
+        &mut fx,
+        None,
+        &Metrics::new(),
+    );
+    let said: Vec<String> = out
+        .events()
+        .iter()
+        .map(|(_, event)| match event {
+            OutputEvent::Sys(text) => text.to_plain_text(),
+            OutputEvent::Narrative { text, .. } => text.to_plain_text(),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert!(
+        said.iter()
+            .any(|line| line == "@boot: Nick booted (1 connection)."),
+        "the boot names the connection it ended: {said:?}"
+    );
+    assert!(
+        said.iter().any(|line| line.contains("has disconnected.")),
+        "a boot is a clean disconnect: {said:?}"
+    );
+    assert_eq!(engine.connections_of(nick), 0);
+    assert!(!engine.world.is_connected(nick), "{said:?}");
+
+    // The transport's own frame, stepped after the op as it was queued.
+    drop(out.take());
+    engine.step(
+        Inbound::ConnDown {
+            conn: 7,
+            actor: nick,
+            reason: DisconnectKind::Lost,
+        },
+        &mut out,
+        &mut fx,
+    );
+    assert!(
+        out.is_empty(),
+        "a frame for a connection already ended says nothing: {:?}",
+        out.events()
+    );
+    assert!(!engine.world.is_connected(nick));
+}
+
 #[test]
 fn writer_mailbox_coalesces_without_losing_mandatory_facts() {
     let (tx, mut rx) = writer_signal_channel();

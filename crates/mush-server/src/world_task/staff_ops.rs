@@ -100,6 +100,29 @@ pub(super) fn run_local_staff_ops(
                         fx,
                     );
                 }
+                // A transport ends itself on the Disconnect it was just sent,
+                // on its own task, and may have detached before the walk
+                // above: the session layer then hands back nothing for it,
+                // while the engine still counts it (its own `ConnDown` is in
+                // the inbox behind this op, as `Lost`). Left to that frame,
+                // the boot answered "had no live connections", its
+                // `SessionGone` was ignored as stale, and the target went
+                // link-dead with no session left to expire. So every
+                // connection the engine still holds for the target ends here,
+                // as the boot it is; the transport's own frame then names a
+                // connection the engine no longer tracks and is ignored.
+                for conn in engine.connection_ids_of(target) {
+                    booted += 1;
+                    engine.step(
+                        Inbound::ConnDown {
+                            conn,
+                            actor: target,
+                            reason: DisconnectKind::Boot,
+                        },
+                        out,
+                        fx,
+                    );
+                }
                 if booted == 0 {
                     // No live connections (linkdead, or a test world with
                     // no session layer attachment): force the world-side

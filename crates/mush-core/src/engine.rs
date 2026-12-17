@@ -3887,6 +3887,26 @@ impl Engine {
         self.conn_count.get(&actor).copied().unwrap_or(0)
     }
 
+    /// The live connections attached to an actor, by id and in id order: the
+    /// ones [`connections_of`](Self::connections_of) counts, so a bare
+    /// connection is not among them.
+    ///
+    /// The engine's own record, which outlives the session layer's by the
+    /// length of the inbox: a transport that has detached itself is still
+    /// here until its `ConnDown` is stepped. A caller that must end an
+    /// actor's connections whichever side moved first reads it from here.
+    #[must_use]
+    pub fn connection_ids_of(&self, actor: ObjId) -> Vec<ConnId> {
+        let mut ids: Vec<ConnId> = self
+            .conns
+            .iter()
+            .filter(|(_, info)| info.actor == actor && !info.bare)
+            .map(|(conn, _)| *conn)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Delegate reply delimiters to the connection-owning gateway. The engine
     /// still validates settings in the command/input-context dispatch path.
     pub fn use_gateway_reply_framing(&mut self) {

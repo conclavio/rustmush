@@ -23,13 +23,32 @@ mod nesting;
 // Harness
 // ----------------------------------------------------------------------
 
+/// **The shipped budgets with the two wall-clock backstops out of the way.**
+///
+/// The shipped backstop ends an invocation after 50 ms of real time, and a
+/// cascade after 250 ms. That is a fact about the clock on the wall and not
+/// about the script: a test thread that a busy runner leaves off the CPU for
+/// 50 ms has its script ended as `Script terminated`, whatever the test was
+/// about (docs/flaky-tests.md row 27; `crit7` on a pull request, `crit5`
+/// before it). So every fixture here starts from five seconds, which only a
+/// real hang reaches, and the stories that are about the backstop set
+/// `wall_clock_ms` themselves, to a few milliseconds.
+fn unhurried() -> ScriptConfig {
+    ScriptConfig {
+        wall_clock_ms: 5_000,
+        cascade_wall_clock_ms: 5_000,
+        ..ScriptConfig::default()
+    }
+}
+
 struct Fixture {
     engine: Engine,
 }
 
 impl Fixture {
+    /// The shipped budgets, with the wall clock out of the way ([`unhurried`]).
     fn new() -> Fixture {
-        Fixture::with_config(ScriptConfig::default())
+        Fixture::with_config(unhurried())
     }
 
     fn with_config(cfg: ScriptConfig) -> Fixture {
@@ -522,7 +541,7 @@ fn wall_clock_backstop_aborts_a_slow_script() {
     let cfg = ScriptConfig {
         wall_clock_ms: 5,
         max_operations: 5_000_000_000,
-        ..ScriptConfig::default()
+        ..unhurried()
     };
     let mut f = Fixture::with_config(cfg);
     let nick = f.builder("Nick");
@@ -605,7 +624,7 @@ fn three_budget_overruns_halt_the_object() {
 fn cascade_cap_stops_an_emit_hear_ping_pong() {
     let cfg = ScriptConfig {
         max_total_invocations: 8,
-        ..ScriptConfig::default()
+        ..unhurried()
     };
     let mut f = Fixture::with_config(cfg);
     let nick = f.player("Nick");
@@ -1092,14 +1111,9 @@ fn crit5_plain_player_cannot_author_compile_or_execute_scripts() {
 
 #[test]
 fn crit5_hardened_engine_disables_dangerous_symbols_packages_sleep_and_print() {
-    // Use a generous wall-clock budget so parallel CI runner preemption cannot
-    // trip the 50 ms default timeout inside callback dispatch before `sleep(10)`
-    // runs (still well below `sleep(10)`'s 10-second duration).
-    let mut f = Fixture::with_config(ScriptConfig {
-        wall_clock_ms: 5_000,
-        cascade_wall_clock_ms: 5_000,
-        ..ScriptConfig::default()
-    });
+    // The fixture's five-second wall clock ([`unhurried`]) is well under
+    // `sleep(10)`'s ten seconds, so a sleep that ran would still be caught.
+    let mut f = Fixture::new();
     let nick = f.builder("Nick");
     let obj = f.thing("obj", nick, LIMBO);
 
@@ -1188,7 +1202,7 @@ fn crit8_monotonic_budget_and_callback_overruns_accrue_strikes_and_halt() {
     {
         let cfg = ScriptConfig {
             max_operations: 500,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -1222,7 +1236,7 @@ fn crit8_monotonic_budget_and_callback_overruns_accrue_strikes_and_halt() {
     {
         let cfg = ScriptConfig {
             max_operations: 500,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -1249,7 +1263,7 @@ fn crit8_monotonic_budget_and_callback_overruns_accrue_strikes_and_halt() {
     {
         let cfg = ScriptConfig {
             max_operations: 500,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -1274,7 +1288,7 @@ fn crit8_monotonic_budget_and_callback_overruns_accrue_strikes_and_halt() {
         let cfg = ScriptConfig {
             wall_clock_ms: 10,
             max_operations: 5_000_000_000,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -1552,7 +1566,7 @@ fn high16_parse_json_and_fallible_sort_dedup_in_mush_script() {
     // 3. Budget overrun inside sort/order/dedup aborts immediately and accrues strikes.
     let cfg = ScriptConfig {
         max_operations: 500,
-        ..ScriptConfig::default()
+        ..unhurried()
     };
     let mut f = Fixture::with_config(cfg);
     let nick = f.builder("Nick");
@@ -1889,7 +1903,7 @@ fn high18_caps_script_attrs_coalesces_compiles_bounds_outbox_queue_and_min_timer
     {
         let cfg = ScriptConfig {
             max_scripts_per_object: 12,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -1944,7 +1958,7 @@ fn high18_caps_script_attrs_coalesces_compiles_bounds_outbox_queue_and_min_timer
     {
         let cfg = ScriptConfig {
             max_outbox_events: 8,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -1971,7 +1985,7 @@ fn high18_caps_script_attrs_coalesces_compiles_bounds_outbox_queue_and_min_timer
         let cfg = ScriptConfig {
             max_total_invocations: 10,
             max_queue_len: 10,
-            ..ScriptConfig::default()
+            ..unhurried()
         };
         let mut f = Fixture::with_config(cfg);
         let nick = f.builder("Nick");
@@ -2293,7 +2307,7 @@ fn ext_p2_8_bounded_trigger_collection_caps_hear_move_and_command_fanout() {
     let cfg = ScriptConfig {
         max_total_invocations: 6,
         max_queue_len: 6,
-        ..ScriptConfig::default()
+        ..unhurried()
     };
     let mut f = Fixture::with_config(cfg);
     let nick = f.builder("Nick");
@@ -2533,7 +2547,7 @@ fn p2_core_3_key_size_mutators_map_zip_latched_limit_and_var_fn_caps() {
             let small_cfg = ScriptConfig {
                 max_variables: 16,
                 max_functions: 6,
-                ..ScriptConfig::default()
+                ..unhurried()
             };
             let mut f_caps = Fixture::with_config(small_cfg);
             let nick_caps = f_caps.builder("NickCaps");

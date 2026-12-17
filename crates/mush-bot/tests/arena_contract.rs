@@ -2063,7 +2063,12 @@ async fn live_centre() {
     live.say("STARTUP", "power comes online shortly").await;
     live.wait_for("Power online.", Duration::from_secs(30))
         .await;
-    // The hostile, once the platform has told it apart.
+    // The hostile, once the platform has told it apart **and a `CONTACTS` row
+    // has said so**. The picture learns the side from the arena's notice too
+    // (`Contact X1 identified: BA, blue.`), and that can come before any
+    // listing has carried the row: a loop that left on the picture alone went
+    // on to look for a row nobody had printed yet (docs/flaky-tests.md row
+    // 26). The next listing carries it.
     let deadline = Instant::now() + Duration::from_secs(30);
     let target = loop {
         live.ask_whole("CONTACTS").await;
@@ -2073,8 +2078,17 @@ async fn live_centre() {
             .picture
             .contacts
             .values()
-            .find(|contact| contact.side == Some(Side::Blue))
+            .filter(|contact| contact.side == Some(Side::Blue))
             .map(|contact| contact.designator.clone())
+            .find(|designator| {
+                live.lines.iter().any(|line| {
+                    matches!(
+                        line,
+                        Line::ContactRow(row)
+                            if row.designator == *designator && row.side == Some(Side::Blue)
+                    )
+                })
+            })
         {
             break designator;
         }
