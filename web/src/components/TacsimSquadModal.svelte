@@ -25,6 +25,21 @@
     buildHomeLeaveCommand,
     buildReleaseFocusCommand,
   } from "$lib/tacsim/quartersAndRelay";
+  import {
+    buildInterceptCommand,
+    buildInterceptReleaseCommand,
+    buildOrderAckCommand,
+    buildOrderIssueCommand,
+    buildSeatAcceptCommand,
+    buildSeatActivateCommand,
+    buildSeatDeclineCommand,
+    buildSeatLeaveCommand,
+    buildStakeoutEndCommand,
+    buildStakeoutStartCommand,
+    buildTravelCancelCommand,
+    buildTravelDepartCommand,
+    canAcknowledgeEnvelope,
+  } from "$lib/tacsim/travelSeatsOrders";
 
   let {
     app,
@@ -36,7 +51,16 @@
     onClose: () => void;
   } = $props();
 
-  type SquadTab = "party" | "quarters" | "billets" | "relay" | "blackbox" | "law" | "notes";
+  type SquadTab =
+    | "party"
+    | "quarters"
+    | "billets"
+    | "relay"
+    | "travel"
+    | "command"
+    | "blackbox"
+    | "law"
+    | "notes";
   let activeTab = $state<SquadTab>("party");
 
   let newPartyName = $state("");
@@ -46,20 +70,51 @@
   let noteCatDraft = $state("");
   let noteBodyDraft = $state("");
   let guestDraft = $state("");
+  let interceptDraft = $state("");
+  let orderRecipientDraft = $state("");
+  let orderBodyDraft = $state("");
   let armedLeaveTenancyId = $state("");
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
   const qr = $derived(app.tacsim.quartersAndRelay);
+  const tso = $derived(app.tacsim.travelSeatsOrders);
+  const pendingAckCount = $derived(
+    tso.envelopes.filter((e) => canAcknowledgeEnvelope(e)).length,
+  );
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
 
   function refreshCurrentTab(tab: SquadTab): void {
     if (tab === "quarters" || tab === "billets" || tab === "relay") {
       app.tacsim.refreshQuartersAndRelay(tab);
+    } else if (tab === "travel" || tab === "command") {
+      app.tacsim.refreshTravelSeatsOrders(tab);
     } else {
       app.tacsim.refreshSquadAndLog(tab);
     }
+  }
+
+  function handleInterceptSubmit(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const cmd = buildInterceptCommand(interceptDraft);
+    if (!cmd) {
+      actionHint = "Enter a traveler or standing vehicle name to intercept.";
+      return;
+    }
+    interceptDraft = "";
+    runAndRefresh(cmd, "travel", "");
+  }
+
+  function handleIssueOrder(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const cmd = buildOrderIssueCommand(orderRecipientDraft, orderBodyDraft);
+    if (!cmd) {
+      actionHint = "Enter both a recipient and an order instruction.";
+      return;
+    }
+    orderBodyDraft = "";
+    runAndRefresh(cmd, "command", "");
   }
 
   function selectTab(tab: SquadTab): void {
@@ -213,6 +268,34 @@
       Relay Net
       {#if qr.relayLinks.length > 0}
         <span class="sq-pill">{qr.relayLinks.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "travel"}
+      onclick={() => selectTab("travel")}
+    >
+      Travel &amp; Watch
+      {#if tso.isTraveling || tso.activeWatchCheckpoint}
+        <span class="sq-pill warn">Active</span>
+      {:else if tso.routes.length > 0}
+        <span class="sq-pill">{tso.routes.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "command"}
+      onclick={() => selectTab("command")}
+    >
+      Seats &amp; Orders
+      {#if pendingAckCount > 0}
+        <span class="sq-pill alert">{pendingAckCount} ack</span>
+      {:else if tso.activeSeatId}
+        <span class="sq-pill warn">Seat</span>
+      {:else if tso.seats.length > 0 || tso.standingOrders.length > 0}
+        <span class="sq-pill">{tso.seats.length + tso.standingOrders.length}</span>
       {/if}
     </button>
     <button
@@ -649,6 +732,378 @@
                   <span class="sq-sub">{rec.units} units</span>
                 </div>
                 <div class="sq-sub">{rec.timing}</div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "travel"}
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Journey Status &amp; Routes</div>
+            <div class="sq-sub">
+              {tso.travelStatusText || "Checking active road journeys and carrier passages..."}
+            </div>
+          </div>
+          {#if tso.isTraveling && !tso.isAboardCarrier}
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() => runAndRefresh(buildTravelCancelCommand(), "travel", "")}
+            >
+              Turn Back / Stop
+            </button>
+          {/if}
+        </div>
+
+        {#if tso.standingVehicle}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">
+              Standing vehicle here: <strong>{tso.standingVehicle}</strong> — board it to travel, or hold its doors below.
+            </div>
+            <button
+              type="button"
+              class="sq-btn warn"
+              onclick={() =>
+                runAndRefresh(
+                  buildInterceptCommand(tso.standingVehicle),
+                  "travel",
+                  "Invalid vehicle name.",
+                )}
+            >
+              Hold Vehicle
+            </button>
+          </div>
+        {/if}
+
+        {#if tso.routes.length === 0}
+          <div class="sq-empty">
+            {tso.travelNotice || "No road routes listed from this location."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each tso.routes as route, idx (`${route.place}-${route.mode}-${idx}`)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      {route.place}
+                      <span class="sq-badge accent">{route.mode}</span>
+                      <span class="sq-badge">{route.eta}</span>
+                    </div>
+                    <div class="sq-sub">
+                      Via {route.way}{route.leavesFrom ? ` · Leaves from ${route.leavesFrom}` : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="sq-btn accent"
+                    disabled={tso.isTraveling}
+                    onclick={() =>
+                      runAndRefresh(
+                        buildTravelDepartCommand(
+                          route.place,
+                          route.isStrandedEnd ? null : route.mode,
+                        ),
+                        "travel",
+                        "Invalid route.",
+                      )}
+                  >
+                    Depart
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Checkpoint Watch &amp; Interception</div>
+            <div class="sq-sub">
+              {#if tso.activeWatchCheckpoint}
+                Watching <strong>{tso.activeWatchCheckpoint}</strong> along the {tso.activeWatchWay}.
+              {:else}
+                Stake out a road checkpoint or intercept an arriving traveler or standing vehicle.
+              {/if}
+            </div>
+          </div>
+          {#if tso.activeWatchCheckpoint}
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() => runAndRefresh(buildStakeoutEndCommand(), "travel", "")}
+            >
+              End Watch
+            </button>
+          {/if}
+        </div>
+
+        {#if tso.checkpoints.length === 0}
+          <div class="sq-empty">
+            {tso.watchNotice || "No watchable checkpoints on roads out of this location."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each tso.checkpoints as cp (cp.name)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">{cp.name}</div>
+                    <div class="sq-sub">On the {cp.way}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="sq-btn warn"
+                    disabled={tso.isTraveling}
+                    onclick={() =>
+                      runAndRefresh(
+                        buildStakeoutStartCommand(cp.name),
+                        "travel",
+                        "Invalid checkpoint.",
+                      )}
+                  >
+                    Watch Checkpoint
+                  </button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        <form class="sq-create-bar" onsubmit={handleInterceptSubmit}>
+          <input
+            type="text"
+            class="sq-input"
+            aria-label="Traveler or vehicle to intercept"
+            placeholder="Traveler or standing vehicle name..."
+            bind:value={interceptDraft}
+            maxlength="64"
+          />
+          <button type="submit" class="sq-btn warn">Intercept / Hold</button>
+          <button
+            type="button"
+            class="sq-btn"
+            disabled={!interceptDraft.trim()}
+            onclick={() => {
+              const target = interceptDraft;
+              interceptDraft = "";
+              runAndRefresh(buildInterceptReleaseCommand(target), "travel", "Enter a target name.");
+            }}
+          >
+            Release
+          </button>
+        </form>
+
+        {#if tso.heldTarget || tso.pendingInterceptTarget}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">
+              {#if tso.heldTarget}
+                Holding <strong>{tso.heldTarget}</strong> here.
+              {:else}
+                Waiting to intercept <strong>{tso.pendingInterceptTarget}</strong>.
+              {/if}
+            </div>
+            <button
+              type="button"
+              class="sq-btn"
+              onclick={() =>
+                runAndRefresh(
+                  buildInterceptReleaseCommand(tso.heldTarget || tso.pendingInterceptTarget),
+                  "travel",
+                  "No active target.",
+                )}
+            >
+              Release {tso.heldTarget || tso.pendingInterceptTarget}
+            </button>
+          </div>
+        {:else if tso.interceptNotice}
+          <div class="sq-sub">{tso.interceptNotice}</div>
+        {/if}
+      </section>
+    {:else if activeTab === "command"}
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Proxy Seats &amp; Crew Call</div>
+            <div class="sq-sub">
+              Accept an offered crew-call seat, then activate it when ready to drive the NPC station.
+            </div>
+          </div>
+          {#if tso.activeSeatId}
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() => runAndRefresh(buildSeatLeaveCommand(), "command", "")}
+            >
+              Leave Seat ({tso.activeSeatId})
+            </button>
+          {/if}
+        </div>
+
+        {#if tso.activeSeatId}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">
+              Driving seat <strong>{tso.activeSeatId}</strong> — directing <strong>{tso.activeSeatNpc}</strong>
+              at <code>{tso.activeSeatStation}</code>.
+            </div>
+          </div>
+        {/if}
+
+        {#if tso.seats.length === 0}
+          <div class="sq-empty">
+            {tso.seatsNotice || "No proxy seats are currently offered to you."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each tso.seats as seat (`${seat.operationId}-${seat.seatId}`)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      {seat.seatId} · {seat.operationId}
+                      <span class="sq-badge accent">{seat.station}</span>
+                      {#if seat.isAcceptedByMe}
+                        <span class="sq-badge warn">Dormant</span>
+                      {:else if seat.isTaken}
+                        <span class="sq-badge">Taken</span>
+                      {:else}
+                        <span class="sq-badge accent">Open</span>
+                      {/if}
+                    </div>
+                  </div>
+                  <div class="sq-actions">
+                    {#if !seat.isTaken}
+                      <button
+                        type="button"
+                        class="sq-btn accent"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildSeatAcceptCommand(seat.operationId, seat.seatId),
+                            "command",
+                            "Invalid seat reference.",
+                          )}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        class="sq-btn danger"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildSeatDeclineCommand(seat.operationId, seat.seatId),
+                            "command",
+                            "Invalid seat reference.",
+                          )}
+                      >
+                        Decline
+                      </button>
+                    {:else}
+                      <button
+                        type="button"
+                        class="sq-btn warn"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildSeatActivateCommand(seat.operationId, seat.seatId),
+                            "command",
+                            "Invalid seat reference.",
+                          )}
+                      >
+                        Activate
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-section-title">Standing Orders &amp; Command Envelopes</div>
+        <form class="sq-note-form" onsubmit={handleIssueOrder}>
+          <input
+            type="text"
+            class="sq-input cat"
+            aria-label="Order recipient"
+            placeholder="Recipient (unit or pilot)"
+            bind:value={orderRecipientDraft}
+            maxlength="64"
+          />
+          <input
+            type="text"
+            class="sq-input"
+            aria-label="Order instructions"
+            placeholder="Issue an order envelope (arrives at light-speed/relay latency)..."
+            bind:value={orderBodyDraft}
+            maxlength="300"
+          />
+          <button type="submit" class="sq-btn accent">Issue Order</button>
+        </form>
+
+        {#if tso.ordersNotice}
+          <div class="sq-sub">{tso.ordersNotice}</div>
+        {/if}
+
+        {#if tso.standingOrders.length > 0}
+          <div class="sq-list">
+            {#each tso.standingOrders as ord, idx (`${ord.source}-${ord.revision}-${idx}`)}
+              <div class="sq-card invite">
+                <div class="sq-card-row">
+                  <div class="sq-card-name">Standing Order · Rev {ord.revision}</div>
+                  <span class="sq-badge accent">From {ord.source}</span>
+                </div>
+                <div class="sq-sub">"{ord.payload}"</div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        {#if tso.envelopes.length === 0 && tso.standingOrders.length === 0}
+          <div class="sq-empty">
+            {tso.ordersNotice || "No issued or received command envelopes yet."}
+          </div>
+        {:else if tso.envelopes.length > 0}
+          <div class="sq-list">
+            {#each tso.envelopes as env (env.id)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      {env.isOutbound ? "Out" : "In"} #{env.id} · Rev {env.revision}
+                      <span
+                        class="sq-badge"
+                        class:accent={env.state === "Acknowledged"}
+                        class:warn={env.state === "Delivered" || env.state === "Transmitted"}
+                        class:danger={env.state === "Expired"}
+                      >
+                        {env.state}
+                      </span>
+                    </div>
+                    <div class="sq-sub">
+                      From {env.source} · Age {env.age}{env.hops ? ` · Hops ${env.hops}` : ""}
+                    </div>
+                    <div class="sq-sub">"{env.payload}"</div>
+                  </div>
+                  {#if canAcknowledgeEnvelope(env)}
+                    <button
+                      type="button"
+                      class="sq-btn accent"
+                      onclick={() =>
+                        runAndRefresh(
+                          buildOrderAckCommand(env.id),
+                          "command",
+                          "Invalid envelope id.",
+                        )}
+                    >
+                      Acknowledge
+                    </button>
+                  {/if}
+                </div>
               </div>
             {/each}
           </div>

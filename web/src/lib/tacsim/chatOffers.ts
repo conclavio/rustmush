@@ -311,6 +311,9 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+enduser/show",
   "+jobs",
   "+job",
+  "+travel/status",
+  "+seat/list",
+  "+crewcall/list",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
@@ -324,6 +327,9 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+guest",
   "+focus",
   "+relay",
+  "+travel",
+  "+stakeout",
+  "+orders",
 ]);
 
 /**

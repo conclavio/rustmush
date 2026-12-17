@@ -85,6 +85,9 @@ namespace TacSim.UI
                 case "+enduser/show":
                 case "+jobs":
                 case "+job":
+                case "+travel/status":
+                case "+seat/list":
+                case "+crewcall/list":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -96,6 +99,9 @@ namespace TacSim.UI
                 case "+guest":
                 case "+focus":
                 case "+relay":
+                case "+travel":
+                case "+stakeout":
+                case "+orders":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;
