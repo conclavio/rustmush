@@ -60,6 +60,7 @@ namespace TacSim.Space
         public readonly bool IsLocked;
         public readonly bool HasClosingSpeed;
         public readonly int ClosingMps;
+        public readonly float AccelMps2;
 
         public OrbitalRadarBlip(
             string id,
@@ -73,7 +74,8 @@ namespace TacSim.Space
             bool isTorpedo,
             bool isLocked,
             bool hasClosingSpeed = false,
-            int closingMps = 0)
+            int closingMps = 0,
+            float accelMps2 = 0f)
         {
             Id = id;
             Label = label;
@@ -87,6 +89,7 @@ namespace TacSim.Space
             IsLocked = isLocked;
             HasClosingSpeed = hasClosingSpeed;
             ClosingMps = closingMps;
+            AccelMps2 = accelMps2;
         }
     }
 
@@ -152,6 +155,26 @@ namespace TacSim.Space
                     string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase))
                 {
                     closingMps = b.ClosingMps;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TryGetLockedContactBurnAccelMps2(out float accelMps2)
+        {
+            accelMps2 = 0f;
+            string lid = ActiveLock != null && !string.IsNullOrEmpty(ActiveLock.ShipId)
+                ? ActiveLock.ShipId
+                : LockedContactId;
+            if (string.IsNullOrEmpty(lid)) return false;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (!b.IsRock && !b.IsTorpedo && b.AccelMps2 >= 0.5f &&
+                    string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase))
+                {
+                    accelMps2 = b.AccelMps2;
                     return true;
                 }
             }
@@ -1560,8 +1583,13 @@ namespace TacSim.Space
                             dvyKms,
                             dvzKms)
                         : 0;
+                    double cax = c.Double("ax_mps2", 0.0);
+                    double cay = c.Double("ay_mps2", 0.0);
+                    double caz = c.Double("az_mps2", 0.0);
+                    float accelMag = (float)Math.Sqrt(cax * cax + cay * cay + caz * caz);
+                    if (float.IsNaN(accelMag) || float.IsInfinity(accelMag) || accelMag < 0.05f) accelMag = 0f;
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)

@@ -794,6 +794,15 @@ export function evaluateGroundCombatAlerts(
     });
   }
 
+  if (frame.receiver && frame.receiver.reach_percent < 100) {
+    alerts.push({
+      id: "sensors_jammed",
+      severity: frame.receiver.reach_percent < 50 ? "danger" : "warn",
+      label: "Sensors Jammed",
+      detail: `${frame.receiver.reach_percent}% reach`,
+    });
+  }
+
   const critSections: string[] = [];
   for (const sec of frame.sections) {
     const cond = sec.condition.toLowerCase();

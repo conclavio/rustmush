@@ -341,5 +341,18 @@ describe("groundCombatTactics", () => {
       summary: "1/3 ready · 1 cycling · 1 dry · 18 rds",
     });
     expect(summarizeGroundWeaponsReadiness([])).toBeNull();
+
+    const jammedWarn = evaluateGroundCombatAlerts(
+      makeFrame({ weapons: [], receiver: { budget: 70, budget_max: 100, reach_percent: 70 } }),
+    );
+    expect(jammedWarn).toEqual([
+      { id: "sensors_jammed", severity: "warn", label: "Sensors Jammed", detail: "70% reach" },
+    ]);
+    const jammedCrit = evaluateGroundCombatAlerts(
+      makeFrame({ weapons: [], receiver: { budget: 35, budget_max: 100, reach_percent: 35 } }),
+    );
+    expect(jammedCrit).toEqual([
+      { id: "sensors_jammed", severity: "danger", label: "Sensors Jammed", detail: "35% reach" },
+    ]);
   });
 });

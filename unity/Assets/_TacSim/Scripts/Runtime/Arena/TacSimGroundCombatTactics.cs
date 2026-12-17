@@ -365,6 +365,17 @@ namespace TacSim.Arena
                 });
             }
 
+            if (s.HasReceiver && s.ReceiverReachPercent < 100)
+            {
+                alerts.Add(new GroundCombatAlertItem
+                {
+                    Id = "sensors_jammed",
+                    IsDanger = s.ReceiverReachPercent < 50,
+                    Label = "SENSORS JAMMED",
+                    Detail = $"{s.ReceiverReachPercent}% REACH"
+                });
+            }
+
             var critSections = new List<string>(2);
             if (s.Sections != null)
             {

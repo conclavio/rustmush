@@ -169,6 +169,11 @@ namespace TacSim.Tests
             StringAssert.Contains("RETROGRADE", TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(270f, 0f, 90f, 0f, 180f));
             StringAssert.Contains("OFF-AXIS 90°", TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(90f, 0f, 180f, 0f, 180f));
             Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatProgradeAlignmentRich(90f, 0f, 90f, 0f, 0f));
+
+            Assert.AreEqual("1.2G", TacSimSpaceCombatTactics.FormatContactBurnCompact(11.77f));
+            Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatContactBurnCompact(0.2f));
+            StringAssert.Contains("BURN 1.2G", TacSimSpaceCombatTactics.FormatContactBurnRich(11.77f));
+            Assert.AreEqual(string.Empty, TacSimSpaceCombatTactics.FormatContactBurnRich(0f));
         }
     }
 }

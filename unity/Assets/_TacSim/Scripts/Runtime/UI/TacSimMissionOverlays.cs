@@ -1875,8 +1875,11 @@ namespace TacSim.UI
                     string closeTag = _space.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
                         ? $"  |  {TacSimSpaceCombatTactics.FormatClosingSpeedRich(closeMps)}"
                         : string.Empty;
+                    string burnTag = _space.TryGetLockedContactBurnAccelMps2(out float burnAccel)
+                        ? $"  |  {TacSimSpaceCombatTactics.FormatContactBurnRich(burnAccel)}"
+                        : string.Empty;
                     _spaceLockSummaryText.text =
-                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}";
+                        $"LOCK: <b>{safeLbl}</b> ({safeShipId})  |  <b>{rangeTxt}</b>  |  BAND: <color=#FFBB55><b>[{safeFacet}]</b></color>{closeTag}{burnTag}";
                 }
                 else if (!string.IsNullOrEmpty(_space.LockedContactId))
                 {
