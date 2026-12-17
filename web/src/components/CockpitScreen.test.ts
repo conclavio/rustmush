@@ -880,6 +880,13 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("DRIVE OFF");
     expect(document.querySelectorAll(".sec-bar-fill").length).toBeGreaterThan(0);
     expect(document.querySelectorAll(".facet-bar-fill").length).toBeGreaterThan(0);
+
+    // Wave AI: Contact filter tabs & 1-click Lock Best hostile
+    const initialCount = document.querySelectorAll(".contact").length;
+    await fireEvent.click(screen.getByRole("button", { name: "Hostiles" }));
+    expect(document.querySelectorAll(".contact").length).toBeLessThan(initialCount);
+    await fireEvent.click(screen.getByRole("button", { name: /^Lock Best \(/i }));
+    expect(app.helm).toHaveBeenLastCalledWith("LOCK BA");
   });
 });
 

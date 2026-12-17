@@ -114,6 +114,15 @@ namespace TacSim.Tests
             Assert.AreEqual("+helm/autopilot ceres", TacSimSpaceCombatTactics.BuildAutopilotCommand(""));
             Assert.AreEqual("+mine/contest B", TacSimSpaceCombatTactics.BuildMineContestCommand("b"));
             Assert.AreEqual("+mine/status", TacSimSpaceCombatTactics.BuildMineContestCommand(""));
+
+            var blips = new List<OrbitalRadarBlip>
+            {
+                new OrbitalRadarBlip("A", "Rock A", 1, 0, 5.0, isRock: true, isHostile: false, isFriendly: false, isTorpedo: false, isLocked: false),
+                new OrbitalRadarBlip("ally1", "Escort", 2, 0, 8.0, isRock: false, isHostile: false, isFriendly: true, isTorpedo: false, isLocked: false),
+                new OrbitalRadarBlip("raider2", "Raider 2", 4, 0, 45.0, isRock: false, isHostile: true, isFriendly: false, isTorpedo: false, isLocked: false),
+                new OrbitalRadarBlip("raider1", "Raider 1", 3, 0, 18.0, isRock: false, isHostile: true, isFriendly: false, isTorpedo: false, isLocked: false)
+            };
+            Assert.AreEqual("raider1", TacSimSpaceCombatTactics.PickBestSpaceTarget(blips));
         }
     }
 }

@@ -7,7 +7,9 @@ import {
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
   evaluateWeaponFit,
+  filterAndSortContactRows,
   formatSquadOrderCommand,
+  pickBestHostileContact,
   resolveSimChassisDossier,
   sampleArenaTerrainAt,
   summarizeCombatEvents,
@@ -274,5 +276,16 @@ describe("groundCombatTactics", () => {
 
     expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim ai 3", "sim mode hold"]);
     expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim ai 1", "sim mode skirmish"]);
+
+    const base = makeFrame().contacts[0]!;
+    const contacts = [
+      { ...base, designator: "R2", friendly: true, relation: "friend" as const, range_m: 100, odds: [] },
+      { ...base, designator: "B1", friendly: false, relation: "hostile" as const, range_m: 300, odds: [{ weapon: "cannon", p_permille: 450, percent: 45 }] },
+      { ...base, designator: "B2", friendly: false, relation: "hostile" as const, range_m: 180, odds: [{ weapon: "cannon", p_permille: 880, percent: 88 }] },
+    ];
+    expect(pickBestHostileContact(contacts)).toEqual({ designator: "B2", bestOdds: 88, rangeM: 180 });
+    const rows = contacts.map((c) => ({ designator: c.designator }));
+    expect(filterAndSortContactRows(rows, contacts, "hostile", "odds").map((r) => r.designator)).toEqual(["B2", "B1"]);
+    expect(filterAndSortContactRows(rows, contacts, "friendly", "default").map((r) => r.designator)).toEqual(["R2"]);
   });
 });

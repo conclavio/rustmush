@@ -12,7 +12,9 @@ import {
   evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
   extractOrbitalHolotankSummary,
+  filterOrbitalContacts,
   parseSpaceCombatEvent,
+  pickNearestHostileOrbitalContact,
   summarizeSpaceCombatReadiness,
   type SpaceMountRow,
 } from "./space-fire";
@@ -224,5 +226,15 @@ describe("space-fire combat tactics", () => {
     expect(buildAutopilotCommand("  ")).toBe("+helm/autopilot ceres");
     expect(buildMineContestCommand("b")).toBe("+mine/contest B");
     expect(buildMineContestCommand("")).toBe("+mine/status");
+
+    const sampleContacts = [
+      { id: "A", label: "Rock A", rangeKm: 4, isRock: true, isHostile: false, isFriendly: false },
+      { id: "far_foe", label: "Raider 2", rangeKm: 90, isRock: false, isHostile: true, isFriendly: false },
+      { id: "near_foe", label: "Raider 1", rangeKm: 25, isRock: false, isHostile: true, isFriendly: false },
+      { id: "ally_1", label: "Escort", rangeKm: 10, isRock: false, isHostile: false, isFriendly: true },
+    ];
+    expect(pickNearestHostileOrbitalContact(sampleContacts)?.id).toBe("near_foe");
+    expect(filterOrbitalContacts(sampleContacts, "hostile").map((c) => c.id)).toEqual(["far_foe", "near_foe"]);
+    expect(filterOrbitalContacts(sampleContacts, "rocks").map((c) => c.id)).toEqual(["A"]);
   });
 });

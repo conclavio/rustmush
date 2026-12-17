@@ -143,7 +143,7 @@ namespace TacSim.UI
             _headerText = CreateText(hdr.transform, "TACTICAL OVERVIEW [T]", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 1f));
             SetRect(_headerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-120f, 0f));
 
-            _lockBestBtn = CreateSmallButton(hdr.transform, "BEST", new Color(0.56f, 0.20f, 0.16f), () => LockBestArenaTarget(), out _);
+            _lockBestBtn = CreateSmallButton(hdr.transform, "BEST", new Color(0.56f, 0.20f, 0.16f), () => LockBestTargetForStage(), out _);
             SetRect(_lockBestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-116f, 2f), new Vector2(-76f, -2f));
             _lockBestBtn.gameObject.SetActive(false);
 
@@ -324,6 +324,22 @@ namespace TacSim.UI
                 ? (_filterLabels[index].text ?? string.Empty)
                 : string.Empty;
 
+        public bool LockBestTargetForStage()
+        {
+            if (_activeStage == TacSimActiveStage.ShipHelmSeated)
+                return LockBestSpaceTarget();
+            return LockBestArenaTarget();
+        }
+
+        public bool LockBestSpaceTarget()
+        {
+            if (_space == null) return false;
+            string bestId = TacSimSpaceCombatTactics.PickBestSpaceTarget(_space.RadarBlips);
+            if (string.IsNullOrEmpty(bestId)) return false;
+            OnSpaceRowClicked?.Invoke(bestId, false);
+            return true;
+        }
+
         public bool LockBestArenaTarget()
         {
             var st = _arena?.State;
@@ -467,8 +483,10 @@ namespace TacSim.UI
         private void RefreshStageFilterLabels(TacSimActiveStage stage)
         {
             bool isArena = stage == TacSimActiveStage.SimulatorArena;
-            if (_lockBestBtn != null && _lockBestBtn.gameObject.activeSelf != isArena)
-                _lockBestBtn.gameObject.SetActive(isArena);
+            bool isSpace = stage == TacSimActiveStage.ShipHelmSeated;
+            bool showBest = isArena || isSpace;
+            if (_lockBestBtn != null && _lockBestBtn.gameObject.activeSelf != showBest)
+                _lockBestBtn.gameObject.SetActive(showBest);
 
             if (_headerText != null)
             {
