@@ -2189,6 +2189,15 @@
                 {#if orbitalHolotankSummary.pdcRangeKm !== null}
                   <span class="sv-pill">PDC Ring {orbitalHolotankSummary.pdcRangeKm} km</span>
                 {/if}
+                {#if app.tacsim.spaceFire.emcon && app.tacsim.spaceFire.emcon.trim().toLowerCase() !== "standard"}
+                  {@const emNorm = app.tacsim.spaceFire.emcon.trim().toLowerCase()}
+                  <span
+                    class="sv-pill"
+                    class:warn={emNorm === "ghost" || emNorm === "passive"}
+                    aria-label="ship emcon posture"
+                    >Emcon: {emNorm.charAt(0).toUpperCase() + emNorm.slice(1)}</span
+                  >
+                {/if}
                 {#if spaceAttitudeBadge}
                   <span class="sv-pill" aria-label="ship flight attitude and speed">{spaceAttitudeBadge}</span>
                 {/if}

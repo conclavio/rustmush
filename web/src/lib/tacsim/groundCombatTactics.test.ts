@@ -1391,5 +1391,23 @@ describe("groundCombatTactics", () => {
         }),
       )?.scanAgeS,
     ).toBe(18);
+    // Wave DU: Gunner Visor own vitals exposes active squad standing order label
+    expect(
+      evaluateGroundVisorOwnVitals(
+        makeFrame({
+          order: {
+            squad: "ALPHA",
+            objective: "engage",
+            target: "B1",
+            to: null,
+            facing_mdeg: null,
+            of: null,
+            hold_fire: false,
+            max_range_band: null,
+            expires_in_ms: 12_000,
+          },
+        }),
+      )?.orderLabel,
+    ).toBe("Order: engage B1");
   });
 });

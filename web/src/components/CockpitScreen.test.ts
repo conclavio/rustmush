@@ -1783,5 +1783,20 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText(`clock bearing for ${desig}`).textContent).toBe("9 o'clock");
   });
+
+  it("Wave DU: Gunner Visor displays active squad standing order pill", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["order"] = {
+      squad: "ALPHA",
+      objective: "engage",
+      target: "BA",
+      hold_fire: false,
+      expires_in_ms: 15_000,
+    };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor standing order").textContent).toBe("Order: engage BA");
+  });
 });
 

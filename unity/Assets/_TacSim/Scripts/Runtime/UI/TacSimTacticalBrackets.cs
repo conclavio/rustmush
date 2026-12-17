@@ -1895,6 +1895,14 @@ namespace TacSim.UI
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>BLOCKED</b></color>";
                 }
+                if (st.StandingOrder != null && !string.IsNullOrEmpty(st.StandingOrder.Objective))
+                {
+                    string ordObj = TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Objective.Trim().ToUpperInvariant());
+                    string ordTgt = !string.IsNullOrEmpty(st.StandingOrder.Target)
+                        ? $" {TacSim.Net.MushProtocol.EscapeUnityRichText(st.StandingOrder.Target.Trim().ToUpperInvariant())}"
+                        : string.Empty;
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FDE047><b>ORD: {ordObj}{ordTgt}</b></color>";
+                }
             }
 
             if (_opticsWeaponStatusLabel != null)

@@ -1790,6 +1790,9 @@
           {#if visorVitals.blocked}
             <span class="vv-item vv-blocked" data-tone="warn" aria-label="visor path blocked">Blocked</span>
           {/if}
+          {#if visorVitals.orderLabel}
+            <span class="vv-item vv-order" aria-label="visor standing order">{visorVitals.orderLabel}</span>
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}
