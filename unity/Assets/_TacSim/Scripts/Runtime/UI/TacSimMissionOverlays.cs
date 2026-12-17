@@ -159,6 +159,10 @@ namespace TacSim.UI
         private Text _spaceCriticalAlertText;
         private Button _spaceCutThrustBtn;
         private Text _spaceManeuverCutThrustLabel;
+        private Image _spaceRollNeg90Bg;
+        private Image _spaceRoll0Bg;
+        private Image _spaceRollPos90Bg;
+        private Image _spaceRoll180Bg;
         private Image _mobRevBg;
         private Image _mobHalfBg;
         private Image _mobMaxBg;
@@ -170,6 +174,8 @@ namespace TacSim.UI
         private Text _mobDriveHoldLabel;
         private Image _mobDriveOffBg;
         private Text _mobDriveOffLabel;
+        private Image _mobAmbushBg;
+        private Image _mobAssaultBg;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -321,9 +327,17 @@ namespace TacSim.UI
             return true;
         }
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
+        public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaSpeedPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaHeadingPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveArenaDriveHoldSnapshot { get; private set; } = string.Empty;
+        public string ActiveArenaStancePresetSnapshot { get; private set; } = string.Empty;
+        public bool ClickSpaceInvertRollForTests()
+        {
+            if (_space == null) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(180));
+            return true;
+        }
         public bool ClickSpaceEvadeUpForTests()
         {
             if (_space == null) return false;
@@ -2187,9 +2201,10 @@ namespace TacSim.UI
                 return b;
             }
 
-            AddSpaceManeuverBtn("ROLL -90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90)));
-            AddSpaceManeuverBtn("LVL 0", new Color(0.16f, 0.26f, 0.36f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(0)));
-            AddSpaceManeuverBtn("ROLL +90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(90)));
+            _spaceRollNeg90Bg = AddSpaceManeuverBtn("ROLL -90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90))).GetComponent<Image>();
+            _spaceRoll0Bg = AddSpaceManeuverBtn("LVL 0", new Color(0.16f, 0.26f, 0.36f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(0))).GetComponent<Image>();
+            _spaceRollPos90Bg = AddSpaceManeuverBtn("ROLL +90", new Color(0.14f, 0.28f, 0.42f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildRollManeuverCommand(90))).GetComponent<Image>();
+            _spaceRoll180Bg = AddSpaceManeuverBtn("INV 180", new Color(0.14f, 0.26f, 0.40f), () => ClickSpaceInvertRollForTests()).GetComponent<Image>();
             AddSpaceManeuverBtn("YAW -15", new Color(0.16f, 0.32f, 0.46f), () =>
             {
                 int yaw = _space != null ? Mathf.RoundToInt(_space.ShipYawDeg) - 15 : -15;
@@ -2716,6 +2731,16 @@ namespace TacSim.UI
                 int pct = Mathf.RoundToInt(Mathf.Clamp(_space.ThrottlePermille, 0f, 1000f) / 10f);
                 _spaceManeuverCutThrustLabel.text = pct >= 5 ? $"CUT {pct}%" : "CUT 0%";
             }
+            bool rollNeg90 = Mathf.Abs(Mathf.DeltaAngle(_space.ShipRollDeg, -90f)) <= 15f;
+            bool roll0 = !rollNeg90 && Mathf.Abs(Mathf.DeltaAngle(_space.ShipRollDeg, 0f)) <= 15f;
+            bool rollPos90 = !rollNeg90 && !roll0 && Mathf.Abs(Mathf.DeltaAngle(_space.ShipRollDeg, 90f)) <= 15f;
+            bool roll180 = !rollNeg90 && !roll0 && !rollPos90 && Mathf.Abs(Mathf.DeltaAngle(_space.ShipRollDeg, 180f)) <= 15f;
+            ActiveSpaceRollPresetSnapshot = rollNeg90 ? "-90" : (roll0 ? "0" : (rollPos90 ? "+90" : (roll180 ? "180" : string.Empty)));
+            Color rollActiveCol = new Color(0.18f, 0.54f, 0.72f);
+            if (_spaceRollNeg90Bg != null) _spaceRollNeg90Bg.color = rollNeg90 ? rollActiveCol : new Color(0.14f, 0.28f, 0.42f);
+            if (_spaceRoll0Bg != null) _spaceRoll0Bg.color = roll0 ? rollActiveCol : new Color(0.16f, 0.26f, 0.36f);
+            if (_spaceRollPos90Bg != null) _spaceRollPos90Bg.color = rollPos90 ? rollActiveCol : new Color(0.14f, 0.28f, 0.42f);
+            if (_spaceRoll180Bg != null) _spaceRoll180Bg.color = roll180 ? rollActiveCol : new Color(0.14f, 0.26f, 0.40f);
 
             var beamReadiness = TacSimSpaceCombatTactics.SummarizeBeamReadiness(mounts);
             if (_spaceBeamSlotLabel != null)
@@ -4871,8 +4896,8 @@ namespace TacSim.UI
             AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
             AddMobBtn("EVADE", new Color(0.50f, 0.26f, 0.16f), () => _arena?.EvadeBreakLockedTarget());
             AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests());
-            AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush"));
-            AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault"));
+            _mobAmbushBg = AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush")).GetComponent<Image>();
+            _mobAssaultBg = AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault")).GetComponent<Image>();
             AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
             {
                 int hdg = _arena?.State != null ? ((Mathf.RoundToInt(_arena.State.HeadingDeg) % 360) + 360) % 360 : 0;
@@ -5361,6 +5386,14 @@ namespace TacSim.UI
                 _mobDriveOffBg.color = driveNavLive ? new Color(0.56f, 0.30f, 0.14f) : new Color(0.34f, 0.24f, 0.22f);
             if (_mobDriveOffLabel != null)
                 _mobDriveOffLabel.text = driveNavLive ? $"DRV OFF ({s.MotorGoal.Trim().ToUpperInvariant()})" : "DRIVE OFF";
+
+            bool ambushLive = !s.IsWreck && !s.WeaponsFree && Mathf.Abs(s.SpeedKph) < 1f && (!s.HasEcm || s.EmconSilent);
+            bool assaultLive = !s.IsWreck && !ambushLive && s.WeaponsFree && (!s.HasEcm || !s.EmconSilent);
+            ActiveArenaStancePresetSnapshot = ambushLive ? "AMBUSH" : (assaultLive ? "ASSAULT" : string.Empty);
+            if (_mobAmbushBg != null)
+                _mobAmbushBg.color = ambushLive ? new Color(0.16f, 0.50f, 0.68f) : new Color(0.16f, 0.26f, 0.42f);
+            if (_mobAssaultBg != null)
+                _mobAssaultBg.color = assaultLive ? new Color(0.74f, 0.24f, 0.18f) : new Color(0.50f, 0.22f, 0.18f);
 
             // Wave 203: Drive live readiness badges & heat sweep on Ground Combat `[1]` / `[4]` / `[5]` slots
             float heatFrac = s.HeatMax > 0 ? Mathf.Clamp01(s.Heat / (float)s.HeatMax) : 0f;
