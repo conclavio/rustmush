@@ -28835,6 +28835,33 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("HOLD FIRE", hud.Overlays.ArenaCriticalAlertSnapshot);
 
+                // Wave BX: Space 3D lock tether dynamically reflects live firing solution & Ground Evade Break macro
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 250, ""lock"": ""raider_bx"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""fire"": {
+                        ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 25000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""ready"", ""ready_in_ms"": 0, ""mode"": ""offense"", ""damage"": 20 }]
+                    }
+                }"));
+                Assert.AreEqual("weapons_hot", space.LockTetherState);
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""fire"": {
+                        ""lock"": { ""id"": ""raider_bx"", ""label"": ""Corsair"", ""range_m"": 45000, ""facet"": ""front"" },
+                        ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }]
+                    }
+                }"));
+                Assert.AreEqual("caution", space.LockTetherState);
+
+                TacSim.Arena.TacSimGroundCombatTactics.BuildGroundEvadeBreakCommands(45f, 72f, out string evadeHdg, out string evadeSpd);
+                Assert.AreEqual("HEADING 225 QUIET", evadeHdg);
+                Assert.AreEqual("SPEED 72 QUIET", evadeSpd);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

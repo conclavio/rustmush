@@ -1580,7 +1580,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       holotankStatusBanner: { lastText: string } | null;
     };
     const baseAmbient = decodeTacsimRoomAmbient(null);
-    const syncBridge = (holotankData: unknown): void => {
+    const syncBridge = (holotankData: unknown, holotankLockSolution?: string | null): void => {
       stage.syncWorldState({
         stationPack: ceres,
         shipTemplate: dray,
@@ -1594,6 +1594,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         actorComposing: {},
         stowageCargoKg: 0,
         holotankData,
+        holotankLockSolution,
       });
     };
 
@@ -1655,6 +1656,26 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       (c) => c.userData["holoKind"] === "pdc_envelope",
     );
     expect(pdcMesh?.userData["pdcAlert"]).toBe(true);
+
+    // Wave BX: 3D lock tether reflects live firing solution (`weapons_hot` / `caution` / `derelict`)
+    const lockFeed = {
+      range_km: 250,
+      lock: "raider",
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, kind: "ship" },
+        { id: "raider", you: false, x_km: 25, y_km: 0, z_km: 0, kind: "ship", relation: "hostile", locked: true },
+      ],
+    };
+    syncBridge(lockFeed, "weapons_hot");
+    const hotTether = (intern.holotankContactsGroup?.children ?? []).find(
+      (c) => c.userData["holoKind"] === "lock_tether",
+    );
+    expect(hotTether?.userData["tetherState"]).toBe("weapons_hot");
+    syncBridge(lockFeed, "past_reach");
+    const cautionTether = (intern.holotankContactsGroup?.children ?? []).find(
+      (c) => c.userData["holoKind"] === "lock_tether",
+    );
+    expect(cautionTether?.userData["tetherState"]).toBe("caution");
 
     stage.dispose();
   });

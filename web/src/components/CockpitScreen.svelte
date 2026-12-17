@@ -66,6 +66,7 @@
   import { lookFor } from "$lib/look";
   import { detachmentLines } from "$lib/detachment";
   import {
+    buildGroundEvadeBreakCommands,
     buildGroundStancePresetCommands,
     classifyContactRowMeta,
     computeSpeedPresets,
@@ -1187,6 +1188,20 @@
                 disabled={frame.wreck}
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
                 >Break</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
+                title="Turn 180° opposite target and accelerate to full speed"
+                disabled={frame.wreck || frame.immobile}
+                onclick={() => {
+                  for (const cmd of buildGroundEvadeBreakCommands(
+                    lockedDossier.bearingDeg,
+                    frame.max_speed_kph,
+                  )) {
+                    app.helm(cmd);
+                  }
+                }}>Evade Break</button
               >
               {#if ownArmorAdvisory?.angleOffsetDeg != null && ownArmorAdvisory.angleLabel}
                 <button
