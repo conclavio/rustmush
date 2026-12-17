@@ -1430,11 +1430,26 @@
                 onclick={squadEngageLocked}>Squad Engage</button
               >
               {#if frame}
+                {@const prevDossierHostile = pickNextHostileDesignator(
+                  frame.contacts,
+                  lockedDossier.designator,
+                  -1,
+                )}
                 {@const nextDossierHostile = pickNextHostileDesignator(
                   frame.contacts,
                   lockedDossier.designator,
                   1,
                 )}
+                {#if prevDossierHostile && prevDossierHostile.designator !== lockedDossier.designator && prevDossierHostile.designator !== nextDossierHostile?.designator}
+                  <button
+                    type="button"
+                    class="inline-btn"
+                    aria-label="previous hostile target"
+                    title={`LOCK ${prevDossierHostile.designator}`}
+                    onclick={() => app.helm(`LOCK ${prevDossierHostile.designator}`)}
+                    >Prev Hostile ({prevDossierHostile.designator})</button
+                  >
+                {/if}
                 {#if nextDossierHostile && nextDossierHostile.designator !== lockedDossier.designator}
                   <button
                     type="button"

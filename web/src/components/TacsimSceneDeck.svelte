@@ -85,6 +85,7 @@
     sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatEvents,
+    summarizeBeamReadiness,
     summarizeLaserPosture,
     summarizePointDefenseInventory,
     summarizeSpaceCombatReadiness,
@@ -1332,6 +1333,9 @@
   const spaceLaserPosture = $derived(
     summarizeLaserPosture(app.tacsim.spaceFire.mounts),
   );
+  const spaceBeamReadiness = $derived(
+    summarizeBeamReadiness(app.tacsim.spaceFire.mounts),
+  );
   const spaceSpinalInventory = $derived(
     summarizeSpinalInventory(app.tacsim.spaceFire.mounts),
   );
@@ -2394,6 +2398,13 @@
                   >
                 {/if}
                 <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
+                {#if spaceBeamReadiness.badgeLabel}
+                  <span
+                    class="beam-state-badge"
+                    data-tone={spaceBeamReadiness.tone}
+                    aria-label="beam laser readiness">{spaceBeamReadiness.badgeLabel}</span
+                  >
+                {/if}
                 <button
                   type="button"
                   class="qbtn"
@@ -4202,6 +4213,30 @@
     background: rgba(30, 58, 138, 0.32);
     border: 1px solid rgba(96, 165, 250, 0.45);
     color: #bfdbfe;
+  }
+
+  .beam-state-badge {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.1rem 0.34rem;
+    border-radius: 4px;
+    background: rgba(6, 95, 70, 0.32);
+    border: 1px solid rgba(52, 211, 153, 0.48);
+    color: #a7f3d0;
+  }
+
+  .beam-state-badge[data-tone="cycling"],
+  .beam-state-badge[data-tone="warn"] {
+    background: rgba(146, 64, 14, 0.35);
+    border-color: rgba(251, 191, 36, 0.55);
+    color: #fde68a;
+  }
+
+  .beam-state-badge[data-tone="danger"] {
+    background: rgba(127, 29, 29, 0.45);
+    border-color: rgba(248, 113, 113, 0.65);
+    color: #fecaca;
   }
 
   .qbtn.active {

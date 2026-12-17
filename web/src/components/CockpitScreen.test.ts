@@ -2086,5 +2086,23 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.queryByLabelText("locked target terrain cover")).toBeNull();
   });
+
+  it("Wave EI: Locked Target Dossier offers 1-click Prev Hostile when 3+ live hostiles exist", async () => {
+    const { cockpit, app } = await seated();
+    const raw = json("cockpit_frame.json");
+    const baseCt = (raw["contacts"] as Array<Record<string, unknown>>)[0]!;
+    raw["lock_designator"] = "B1";
+    raw["contacts"] = [
+      { ...baseCt, designator: "B1", friendly: false, relation: "hostile", reads_dead: false },
+      { ...baseCt, designator: "B2", friendly: false, relation: "hostile", reads_dead: false },
+      { ...baseCt, designator: "B3", friendly: false, relation: "hostile", reads_dead: false },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    const prevBtn = screen.getByRole("button", { name: "previous hostile target" });
+    expect(prevBtn.textContent).toBe("Prev Hostile (B3)");
+    await fireEvent.click(prevBtn);
+    expect(app.helm).toHaveBeenCalledWith("LOCK B3");
+  });
 });
 

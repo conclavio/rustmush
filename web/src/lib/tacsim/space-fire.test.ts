@@ -51,6 +51,7 @@ import {
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
+  summarizeBeamReadiness,
   summarizeLaserPosture,
   summarizePointDefenseInventory,
   summarizeSpaceCombatEvents,
@@ -1546,5 +1547,29 @@ describe("space-fire combat tactics", () => {
         { id: "pdc_dorsal", family: "point_defence", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 800, damage: null, flightMs: null },
       ]),
     ).toMatchObject({ isDry: true, isLow: false, badgeLabel: "Dry" });
+
+    // Wave EI: Offensive beam laser readiness states (ready, cycling, hot, defense-only)
+    expect(summarizeBeamReadiness([])).toMatchObject({ totalLasers: 0, badgeLabel: null });
+    expect(
+      summarizeBeamReadiness([
+        { id: "laser_p", family: "laser", state: "ready", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+        { id: "laser_s", family: "laser", state: "ready", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+      ]),
+    ).toMatchObject({ readyOffenseCount: 2, tone: "ready", badgeLabel: "2 Rdy" });
+    expect(
+      summarizeBeamReadiness([
+        { id: "laser_p", family: "laser", state: "ready", readyInMs: 0, mode: "defense", rounds: null, roundsMax: null, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isBlocked: true, tone: "warn", badgeLabel: "Def Only" });
+    expect(
+      summarizeBeamReadiness([
+        { id: "laser_p", family: "laser", state: "cycling", readyInMs: 2400, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+      ]),
+    ).toMatchObject({ tone: "cycling", badgeLabel: "2.4s" });
+    expect(
+      summarizeBeamReadiness([
+        { id: "laser_p", family: "laser", state: "too_hot", readyInMs: 0, mode: "offense", rounds: null, roundsMax: null, damage: 45, flightMs: null },
+      ]),
+    ).toMatchObject({ isBlocked: true, tone: "danger", badgeLabel: "Hot" });
   });
 });
