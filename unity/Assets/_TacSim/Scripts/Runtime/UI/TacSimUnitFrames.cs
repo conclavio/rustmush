@@ -22,12 +22,15 @@ namespace TacSim.UI
         public string TargetAction1Label => (_targetAct1Btn != null && _targetAct1Btn.gameObject.activeSelf && _targetAct1Label != null) ? _targetAct1Label.text : string.Empty;
         public string TargetAction2Label => (_targetAct2Btn != null && _targetAct2Btn.gameObject.activeSelf && _targetAct2Label != null) ? _targetAct2Label.text : string.Empty;
         public string TargetAction3Label => (_targetAct3Btn != null && _targetAct3Btn.gameObject.activeSelf && _targetAct3Label != null) ? _targetAct3Label.text : string.Empty;
+        public bool TargetAction1Interactable => _targetAct1Btn != null && _targetAct1Btn.gameObject.activeSelf && _targetAct1Btn.interactable;
+        public bool TargetAction2Interactable => _targetAct2Btn != null && _targetAct2Btn.gameObject.activeSelf && _targetAct2Btn.interactable;
+        public bool TargetAction3Interactable => _targetAct3Btn != null && _targetAct3Btn.gameObject.activeSelf && _targetAct3Btn.interactable;
 
         public void TriggerTargetAction(int index)
         {
-            if (index == 0) _targetAct1Callback?.Invoke();
-            else if (index == 1) _targetAct2Callback?.Invoke();
-            else if (index == 2) _targetAct3Callback?.Invoke();
+            if (index == 0 && (_targetAct1Btn == null || _targetAct1Btn.interactable)) _targetAct1Callback?.Invoke();
+            else if (index == 1 && (_targetAct2Btn == null || _targetAct2Btn.interactable)) _targetAct2Callback?.Invoke();
+            else if (index == 2 && (_targetAct3Btn == null || _targetAct3Btn.interactable)) _targetAct3Callback?.Invoke();
         }
 
         public void SetHiddenByHudPreset(bool hidden)
@@ -173,7 +176,10 @@ namespace TacSim.UI
             string action2Label = null,
             Action action2 = null,
             string action3Label = null,
-            Action action3 = null)
+            Action action3 = null,
+            bool action1Interactable = true,
+            bool action2Interactable = true,
+            bool action3Interactable = true)
         {
             if (_targetRoot == null) return;
             _targetRoot.SetActive(true);
@@ -192,15 +198,16 @@ namespace TacSim.UI
             _targetAct2Callback = action2;
             _targetAct3Callback = action3;
 
-            ConfigureTargetActionPill(_targetAct1Btn, _targetAct1Label, show1, action1Label, 0, visCount);
-            ConfigureTargetActionPill(_targetAct2Btn, _targetAct2Label, show2, action2Label, show1 ? 1 : 0, visCount);
-            ConfigureTargetActionPill(_targetAct3Btn, _targetAct3Label, show3, action3Label, (show1 ? 1 : 0) + (show2 ? 1 : 0), visCount);
+            ConfigureTargetActionPill(_targetAct1Btn, _targetAct1Label, show1, action1Label, 0, visCount, action1Interactable);
+            ConfigureTargetActionPill(_targetAct2Btn, _targetAct2Label, show2, action2Label, show1 ? 1 : 0, visCount, action2Interactable);
+            ConfigureTargetActionPill(_targetAct3Btn, _targetAct3Label, show3, action3Label, (show1 ? 1 : 0) + (show2 ? 1 : 0), visCount, action3Interactable);
         }
 
-        private static void ConfigureTargetActionPill(Button btn, Text lbl, bool visible, string text, int slotIdx, int totalVisible)
+        private static void ConfigureTargetActionPill(Button btn, Text lbl, bool visible, string text, int slotIdx, int totalVisible, bool interactable)
         {
             if (btn == null) return;
             btn.gameObject.SetActive(visible);
+            btn.interactable = visible && interactable;
             if (!visible) return;
             if (lbl != null) lbl.text = text;
             float span = 1f / Mathf.Max(1, totalVisible);

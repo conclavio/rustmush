@@ -2260,6 +2260,8 @@ namespace TacSim.Core
                             ? (closeMps > 0 ? $" · +{closeMps}m/s" : $" · {closeMps}m/s")
                             : string.Empty;
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
+                        bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
+                        bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
                         Hud.UnitFrames.SetTarget(
                             "LOCK",
                             new Color(0.72f, 0.22f, 0.18f, 0.96f),
@@ -2273,11 +2275,15 @@ namespace TacSim.Core
                             "SCAN",
                             () => ExecutePlayerCommand("+tac/scan"),
                             "MATCH",
-                            () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"));
+                            () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"),
+                            action1Interactable: !spaceBeamsBlocked,
+                            action2Interactable: true,
+                            action3Interactable: !spaceDryDv);
                     }
                     else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
                     {
                         string rk = SpaceStage.SelectedRockId;
+                        bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
                         Hud.UnitFrames.SetTarget(
                             "ROCK",
                             new Color(0.56f, 0.42f, 0.14f, 0.96f),
@@ -2289,7 +2295,9 @@ namespace TacSim.Core
                             "MATCH VEL",
                             () => ExecutePlayerCommand($"+helm/match {rk}"),
                             "LASER",
-                            () => ExecutePlayerCommand("space:mine_laser"));
+                            () => ExecutePlayerCommand("space:mine_laser"),
+                            action1Interactable: !spaceDryDv,
+                            action2Interactable: true);
                     }
                     else
                     {
@@ -2399,6 +2407,19 @@ namespace TacSim.Core
                                     staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
                             bool canActOnTarget = !st.IsWreck && !targetWrecked;
+                            bool allArenaWeaponsDry = st.Weapons != null && st.Weapons.Count > 0;
+                            if (allArenaWeaponsDry)
+                            {
+                                for (int wi = 0; wi < st.Weapons.Count; wi++)
+                                {
+                                    var wp = st.Weapons[wi];
+                                    if (wp != null && (wp.RoundsMax <= 0 || wp.Rounds > 0))
+                                    {
+                                        allArenaWeaponsDry = false;
+                                        break;
+                                    }
+                                }
+                            }
                             Hud.UnitFrames.SetTarget(
                                 "LOCK",
                                 new Color(0.76f, 0.20f, 0.18f, 0.96f),
@@ -2412,7 +2433,10 @@ namespace TacSim.Core
                                 canActOnTarget ? "SCAN" : null,
                                 canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
                                 canActOnTarget ? "VOLLEY" : null,
-                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null);
+                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null,
+                                action1Interactable: !allArenaWeaponsDry,
+                                action2Interactable: true,
+                                action3Interactable: !allArenaWeaponsDry);
                         }
                         else
                         {

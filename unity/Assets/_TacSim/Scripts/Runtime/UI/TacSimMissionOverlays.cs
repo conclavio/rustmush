@@ -1407,6 +1407,8 @@ namespace TacSim.UI
         public bool IsLobbyModalOpen => _arenaLobbyModal != null && _arenaLobbyModal.activeSelf;
         public bool IsSpaceFireCardVisible => _spaceFireCard != null && _spaceFireCard.activeSelf;
         public bool IsDetachmentBarVisible => _detachmentBar != null && _detachmentBar.activeSelf;
+        public bool IsDetachmentWilcoInteractable => _detachmentWilcoBtn != null && _detachmentWilcoBtn.interactable;
+        public bool IsDetachmentNegativeInteractable => _detachmentNegativeBtn != null && _detachmentNegativeBtn.interactable;
         public string DetachmentRosterSnapshot { get; private set; } = string.Empty;
         public string DetachmentAckStateSnapshot { get; private set; } = string.Empty;
         public bool IsTargetInspectCardVisible => _targetInspectCard != null && _targetInspectCard.activeSelf;
@@ -1822,14 +1824,16 @@ namespace TacSim.UI
 
         public void DispatchDetachmentWilco()
         {
-            string cmd = _arena?.State?.Detachment?.WilcoCommand;
+            if (_arena?.State == null || _arena.State.IsWreck) return;
+            string cmd = _arena.State.Detachment?.WilcoCommand;
             if (!string.IsNullOrEmpty(cmd))
                 OnArenaCockpitVerbRequested?.Invoke(cmd);
         }
 
         public void DispatchDetachmentNegative()
         {
-            string cmd = _arena?.State?.Detachment?.NegativeCommand;
+            if (_arena?.State == null || _arena.State.IsWreck) return;
+            string cmd = _arena.State.Detachment?.NegativeCommand;
             if (!string.IsNullOrEmpty(cmd))
                 OnArenaCockpitVerbRequested?.Invoke(cmd);
         }
@@ -7361,9 +7365,9 @@ namespace TacSim.UI
                     if (_detachmentOrderText != null)
                         _detachmentOrderText.text = $"<color=#77CCFF>ORDER {safeFrom}:</color> {safeObj}  {badge}";
                     if (_detachmentWilcoBtn != null)
-                        _detachmentWilcoBtn.interactable = !string.IsNullOrEmpty(det.WilcoCommand) && det.MyOrder.Response != "wilco";
+                        _detachmentWilcoBtn.interactable = !s.IsWreck && !string.IsNullOrEmpty(det.WilcoCommand) && det.MyOrder.Response != "wilco";
                     if (_detachmentNegativeBtn != null)
-                        _detachmentNegativeBtn.interactable = !string.IsNullOrEmpty(det.NegativeCommand) && det.MyOrder.Response != "negative";
+                        _detachmentNegativeBtn.interactable = !s.IsWreck && !string.IsNullOrEmpty(det.NegativeCommand) && det.MyOrder.Response != "negative";
                     bool isWilco = det.MyOrder.Response == "wilco";
                     bool isNeg = det.MyOrder.Response == "negative";
                     DetachmentAckStateSnapshot = isWilco ? "WILCO" : (isNeg ? "NEGATIVE" : "PENDING");

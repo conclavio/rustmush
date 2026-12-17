@@ -446,4 +446,37 @@ describe("ReplayScreen mounted live", () => {
     expect(body).not.toContain("Decoy");
     expect(body).not.toContain("#909");
   });
+
+  it("Wave GA: exposes aria-pressed states across replay camera, HD, play/pause, team/shot filter, and unit focus controls", async () => {
+    await opened();
+
+    const overviewBtn = screen.getByRole("button", { name: "overview" });
+    const tacticalBtn = screen.getByRole("button", { name: "tactical" });
+    const playBtn = screen.getByRole("button", { name: "play" });
+    const allUnitsBtn = screen.getByRole("button", { name: "Filter all units" });
+    const redUnitsBtn = screen.getByRole("button", { name: "Filter red units" });
+    const allShotsBtn = screen.getByRole("button", { name: "Filter all shots" });
+    const hitsShotsBtn = screen.getByRole("button", { name: "Filter hits shots" });
+
+    expect(overviewBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(tacticalBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(playBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(allUnitsBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(redUnitsBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(allShotsBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(hitsShotsBtn.getAttribute("aria-pressed")).toBe("false");
+
+    await fireEvent.click(tacticalBtn);
+    await fireEvent.click(redUnitsBtn);
+    await fireEvent.click(hitsShotsBtn);
+    await tick();
+    expect(tacticalBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(overviewBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(redUnitsBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(hitsShotsBtn.getAttribute("aria-pressed")).toBe("true");
+    const hdBtn = screen.getByRole("button", { name: /^(640p|1280p)$/ });
+    expect(hdBtn.getAttribute("aria-pressed")).toMatch(/^(true|false)$/);
+    const focusedUnitBtn = document.querySelector("button.unit.focus");
+    expect(focusedUnitBtn?.getAttribute("aria-pressed")).toBe("true");
+  });
 });
