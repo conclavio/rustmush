@@ -2584,10 +2584,20 @@
                 {/if}
                 <div class="salvo-group" role="group" aria-label="torpedo salvo size">
                   {#each [1, 2, 4] as cnt (cnt)}
+                    {@const salvoUnavailable =
+                      spaceTorpedoInventory.isDry ||
+                      (spaceTorpedoInventory.totalRounds !== null &&
+                        cnt > spaceTorpedoInventory.totalRounds)}
                     <button
                       type="button"
                       class="qbtn salvo-btn"
                       class:active={torpedoSalvoCount === cnt}
+                      disabled={salvoUnavailable}
+                      title={spaceTorpedoInventory.isDry
+                        ? "Torpedo magazines are dry"
+                        : salvoUnavailable
+                          ? `Only ${spaceTorpedoInventory.totalRounds} torpedoes remaining`
+                          : `Set torpedo salvo size to x${cnt}`}
                       onclick={() => (torpedoSalvoCount = cnt as 1 | 2 | 4)}>x{cnt}</button
                     >
                   {/each}
@@ -2835,6 +2845,10 @@
                   class="qbtn"
                   class:active={app.tacsim.spaceBridgeSeat === selectedBridgeSeat}
                   aria-pressed={app.tacsim.spaceBridgeSeat === selectedBridgeSeat}
+                  disabled={app.tacsim.spaceBridgeSeat === selectedBridgeSeat}
+                  title={app.tacsim.spaceBridgeSeat === selectedBridgeSeat
+                    ? "Already holding this bridge station"
+                    : `+helm/station ${selectedBridgeSeat}`}
                   onclick={() => onCmd(`+helm/station ${selectedBridgeSeat}`)}>Claim Seat</button
                 >
                 {#if app.tacsim.spaceBridgeSeat}

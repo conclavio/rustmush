@@ -31284,6 +31284,49 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsArenaHeadingPresetsInteractable, "Wrecked chassis must disable heading presets");
                 Assert.IsFalse(hud.Overlays.IsArenaTacticalManeuversInteractable, "Wrecked chassis must disable tactical maneuvers");
                 arena.ResetSessionState();
+
+                // Wave FF: Space dry torpedo salvo guard & Ground no-ECM EMCON / wrecked SCAN & HOLD/FREE guards
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ff"",
+                        ""lock"": { ""id"": ""raider_ff"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""tube_p"", ""family"": ""tubes"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 8 } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceSalvoToggleInteractable, "Dry tubes must disable salvo toggle");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ff"",
+                        ""lock"": { ""id"": ""raider_ff"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""tube_p"", ""family"": ""tubes"", ""state"": ""ready"", ""rounds"": 6, ""rounds_max"": 8 } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceSalvoToggleInteractable);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""ecm"": null
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaEmconInteractable, "Hull without ECM pod must disable EMCON button");
+                Assert.AreEqual("NO ECM", hud.Overlays.ArenaEmconLabelSnapshot);
+                Assert.IsTrue(hud.Overlays.IsArenaScanInteractable);
+                Assert.IsTrue(hud.Overlays.IsArenaWeaponsFreeInteractable);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""ecm"": ""on""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaEmconInteractable, "Wrecked hull must disable EMCON");
+                Assert.IsFalse(hud.Overlays.IsArenaScanInteractable, "Wrecked hull must disable SCAN");
+                Assert.IsFalse(hud.Overlays.IsArenaWeaponsFreeInteractable, "Wrecked hull must disable HOLD/FREE");
+                arena.ResetSessionState();
             }
             finally
             {

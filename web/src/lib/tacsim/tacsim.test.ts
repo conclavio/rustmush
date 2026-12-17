@@ -10414,6 +10414,25 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(sprintBtn.disabled).toBe(false);
     expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Wave FF: Salvo multiplier buttons disable when exceeding remaining torpedoes, and Claim Seat disables for active seat
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 15_000, facet: "front" },
+        mounts: [{ id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 8 }],
+      },
+    });
+    await tick();
+    expect((screen.getByRole("button", { name: "x1" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "x4" }) as HTMLButtonElement).disabled).toBe(true);
+
+    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
+    await tick();
+    expect((screen.getByRole("button", { name: "Claim Seat" }) as HTMLButtonElement).disabled).toBe(true);
     deck.unmount();
   });
 

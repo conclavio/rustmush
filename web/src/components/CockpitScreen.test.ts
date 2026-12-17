@@ -2598,5 +2598,31 @@ describe("interactive cockpit controls", () => {
     expect((screen.getByRole("button", { name: "Guard" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Return" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("Wave FF: disables dry weapon rows and disables EMCON/Auto-target/Arm when wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const wpns = raw["weapons"] as Array<Record<string, unknown>>;
+    raw["wreck"] = false;
+    raw["ecm"] = "on";
+    raw["weapons"] = wpns.map((w, idx) => ({
+      ...w,
+      rounds: idx === 0 ? 0 : 12,
+      rounds_max: 20,
+    }));
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const wBtns = [...document.querySelectorAll("button.weapon-btn")] as HTMLButtonElement[];
+    expect(wBtns[0]?.disabled).toBe(true);
+    expect(wBtns[1]?.disabled).toBe(false);
+
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect((screen.getByRole("button", { name: "EMCON" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Auto-target" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(wBtns[1]?.disabled).toBe(true);
+  });
 });
 
