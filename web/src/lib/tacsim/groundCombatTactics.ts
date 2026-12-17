@@ -104,6 +104,107 @@ export interface TerrainTacticsSummary {
   targetTerrain: TerrainCellIntel | null;
 }
 
+export interface SimChassisDossier {
+  id: string;
+  title: string;
+  armorSummary: string;
+  weaponsSummary: string;
+  opticsSummary: string;
+  roleSummary: string;
+}
+
+export const SIM_CHASSIS_DOSSIERS: Readonly<Record<string, SimChassisDossier>> = {
+  line_tank: {
+    id: "line_tank",
+    title: "Line Tank",
+    armorSummary: "Front 400 / Turret 350",
+    weaponsSummary: "105mm Cannon + Coax MG",
+    opticsSummary: "Visual Mk1",
+    roleSummary: "Balanced armored line brawler.",
+  },
+  line_tank_laser: {
+    id: "line_tank_laser",
+    title: "Laser Tank",
+    armorSummary: "Front 400 / Turret 350",
+    weaponsSummary: "105mm Cannon + Mk1 Laser + Coax MG",
+    opticsSummary: "Visual Mk1",
+    roleSummary: "Thermal-managed energy/ballistic hunter.",
+  },
+  heavy_mk1: {
+    id: "heavy_mk1",
+    title: "Heavy Mk1",
+    armorSummary: "Front 700 / Turret 550",
+    weaponsSummary: "105mm Cannon + Long-Range Missiles + Coax MG",
+    opticsSummary: "Visual Mk1",
+    roleSummary: "Heavy breakthrough juggernaut.",
+  },
+  biped_mk1: {
+    id: "biped_mk1",
+    title: "Biped Mk1",
+    armorSummary: "Torso 450 / Legs 260",
+    weaponsSummary: "Arm 105mm Cannon + Coax MG",
+    opticsSummary: "Visual Mk1",
+    roleSummary: "Agile all-terrain combat walker.",
+  },
+  biped_mk2: {
+    id: "biped_mk2",
+    title: "Biped Mk2",
+    armorSummary: "Torso 520 / Legs 300",
+    weaponsSummary: "105mm Cannon + Mk1 Laser + Coax MG",
+    opticsSummary: "Thermal Mk1",
+    roleSummary: "Heavy thermal-optics assault mech.",
+  },
+  scout_mk1: {
+    id: "scout_mk1",
+    title: "Scout Mk1",
+    armorSummary: "Front 200 / Turret 150",
+    weaponsSummary: "30mm Autocannon + Coax MG",
+    opticsSummary: "Visual Mk1",
+    roleSummary: "High-speed flanker & recon car.",
+  },
+};
+
+export function resolveSimChassisDossier(unitId: string | null | undefined): SimChassisDossier {
+  const key = (unitId ?? "line_tank").trim().toLowerCase().replace(/^tacsim\.unit\./, "");
+  return SIM_CHASSIS_DOSSIERS[key] ?? SIM_CHASSIS_DOSSIERS.line_tank!;
+}
+
+export const SIM_AI_CLASS_TIERS: ReadonlyArray<{ tier: "0" | "I" | "II" | "III"; label: string }> = [
+  { tier: "0", label: "Class 0" },
+  { tier: "I", label: "Class I" },
+  { tier: "II", label: "Class II" },
+  { tier: "III", label: "Class III" },
+];
+
+export const SIM_QUICK_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  aiCount: number;
+  mode: "skirmish" | "hold";
+}> = [
+  { id: "duel", label: "1v1 Duel", aiCount: 1, mode: "skirmish" },
+  { id: "skirmish4", label: "4v4 Skirmish", aiCount: 4, mode: "skirmish" },
+  { id: "hold6", label: "6v6 Hold", aiCount: 6, mode: "hold" },
+];
+
+export function buildSimAiClassCommand(tier: string): string {
+  const norm = tier.trim().toUpperCase();
+  if (norm === "0" || norm === "I" || norm === "II" || norm === "III") {
+    return `sim ai class ${norm}`;
+  }
+  return "sim ai class I";
+}
+
+export function buildSimQuickPresetCommands(
+  aiCount: number,
+  mode: "skirmish" | "hold",
+  maxAi = 6,
+): [string, string] {
+  const cap = Math.max(1, Math.min(6, Math.round(maxAi)));
+  const clamped = Math.max(1, Math.min(cap, Math.round(aiCount)));
+  return [`sim ai ${clamped}`, `sim mode ${mode}`];
+}
+
 /**
  * Computes tactical speed presets from the frame's forward & reverse ceilings.
  */

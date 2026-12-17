@@ -125,6 +125,11 @@ namespace TacSim.Tests
             Assert.AreEqual(
                 "ORDER DT:7:8:9 ALL WITHDRAW",
                 TacSimGroundCombatTactics.FormatSquadOrderCommand("ORDER DT:7:8:9 ALL ", "withdraw"));
+
+            Assert.AreEqual("sim ai class 0", TacSimGroundCombatTactics.BuildSimAiClassCommand("0"));
+            Assert.AreEqual("sim ai class II", TacSimGroundCombatTactics.BuildSimAiClassCommand("ii"));
+            Assert.AreEqual("sim ai class III", TacSimGroundCombatTactics.BuildSimAiClassCommand("III"));
+            Assert.AreEqual("sim ai class I", TacSimGroundCombatTactics.BuildSimAiClassCommand("invalid"));
         }
 
         [Test]

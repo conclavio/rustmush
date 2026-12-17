@@ -342,7 +342,9 @@ namespace TacSim.UI
         private readonly List<Image> _teamBtnImages = new List<Image>();
         private readonly List<Image> _unitBtnImages = new List<Image>();
         private readonly List<Image> _aiFillBtnImages = new List<Image>();
+        private readonly List<Image> _aiClassBtnImages = new List<Image>();
         private readonly List<Image> _modeBtnImages = new List<Image>();
+        private int _selectedLobbyAiClassIdx = -1;
         private const int MaxRecentReplayPills = 4;
 
         private sealed class PooledReplayPill
@@ -654,6 +656,7 @@ namespace TacSim.UI
             _teamBtnImages.Clear();
             _unitBtnImages.Clear();
             _aiFillBtnImages.Clear();
+            _aiClassBtnImages.Clear();
             _modeBtnImages.Clear();
             _contactRowPool.Clear();
             _spaceMountRowPool.Clear();
@@ -2515,11 +2518,24 @@ namespace TacSim.UI
                 _modeBtnImages.Add(mdb.GetComponent<Image>());
             }
 
-            // Row 4b: 1-Click Quick Match Presets (emits exact verified `sim ai <n>` + `sim mode <mode>` sequence)
+            // Row 4b: 1-Click Quick Match Presets & AI Core Class Cap (`sim ai class 0|I|II|III`)
             var quickRow = CreateRow(_arenaLobbyModal.transform, "LobbyQuickPresetsRow", -536f, -502f);
-            CreateBtn(quickRow, "QUICK: 1v1 DUEL", new Color(0.22f, 0.34f, 0.46f), () => ApplyLobbyQuickPreset(1, "skirmish"));
-            CreateBtn(quickRow, "QUICK: 4v4 SKIRMISH", new Color(0.24f, 0.40f, 0.38f), () => ApplyLobbyQuickPreset(4, "skirmish"));
-            CreateBtn(quickRow, "QUICK: 6v6 HOLD ZONE", new Color(0.46f, 0.32f, 0.14f), () => ApplyLobbyQuickPreset(6, "hold"));
+            CreateBtn(quickRow, "1v1 DUEL", new Color(0.22f, 0.34f, 0.46f), () => ApplyLobbyQuickPreset(1, "skirmish"));
+            CreateBtn(quickRow, "4v4 SKIRMISH", new Color(0.24f, 0.40f, 0.38f), () => ApplyLobbyQuickPreset(4, "skirmish"));
+            CreateBtn(quickRow, "6v6 HOLD", new Color(0.46f, 0.32f, 0.14f), () => ApplyLobbyQuickPreset(6, "hold"));
+            string[] aiClassTiers = { "0", "I", "II", "III" };
+            for (int c = 0; c < aiClassTiers.Length; c++)
+            {
+                int tierIdx = c;
+                string tier = aiClassTiers[c];
+                var cb = CreateBtn(quickRow, $"AI CLASS {tier}", new Color(0.16f, 0.24f, 0.34f), () =>
+                {
+                    _selectedLobbyAiClassIdx = tierIdx;
+                    HighlightPillGroup(_aiClassBtnImages, _selectedLobbyAiClassIdx, new Color(0.24f, 0.62f, 0.84f));
+                    OnCommandRequested?.Invoke(TacSimGroundCombatTactics.BuildSimAiClassCommand(tier));
+                });
+                _aiClassBtnImages.Add(cb.GetComponent<Image>());
+            }
 
             // Live Centre / Bay Status, Ready Checklist & Claimed Slots Readout
             _arenaLobbySummaryText = CreateTxt(_arenaLobbyModal.transform, "", 12, FontStyle.Normal, TextAnchor.MiddleCenter, new Color(0.86f, 0.94f, 1f));
@@ -2562,13 +2578,15 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("board");
             }).gameObject;
 
-            // Row 6: Centre / Bay Management, Match History & Return IC
+            // Row 6: Centre / Bay Management, Match History, Debrief & Return IC
             var mgmtRow = CreateRow(_arenaLobbyModal.transform, "SimMgmtRow", -726f, -682f);
-            CreateBtn(mgmtRow, "SIM STATUS", new Color(0.16f, 0.28f, 0.40f), () => OnCommandRequested?.Invoke("sim status"));
-            CreateBtn(mgmtRow, "MATCH HISTORY", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
-            CreateBtn(mgmtRow, "SIM LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
-            CreateBtn(mgmtRow, "SIM ABORT", new Color(0.46f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("sim abort"));
-            _arenaLobbyReturnIcBtn = CreateBtn(mgmtRow, "RETURN TO IC PORT (+ic)", new Color(0.16f, 0.40f, 0.36f), () =>
+            CreateBtn(mgmtRow, "STATUS", new Color(0.16f, 0.28f, 0.40f), () => OnCommandRequested?.Invoke("sim status"));
+            CreateBtn(mgmtRow, "HISTORY", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
+            CreateBtn(mgmtRow, "DEBRIEF", new Color(0.22f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("sim report"));
+            CreateBtn(mgmtRow, "LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
+            CreateBtn(mgmtRow, "CONCEDE", new Color(0.44f, 0.26f, 0.14f), () => OnCommandRequested?.Invoke("sim concede"));
+            CreateBtn(mgmtRow, "ABORT", new Color(0.46f, 0.18f, 0.20f), () => OnCommandRequested?.Invoke("sim abort"));
+            _arenaLobbyReturnIcBtn = CreateBtn(mgmtRow, "RETURN IC (+ic)", new Color(0.16f, 0.40f, 0.36f), () =>
             {
                 _arenaLobbyModal.SetActive(false);
                 OnCommandRequested?.Invoke("+ic");

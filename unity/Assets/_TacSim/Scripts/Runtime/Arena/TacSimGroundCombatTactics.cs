@@ -272,5 +272,13 @@ namespace TacSim.Arena
             string suffix = !string.IsNullOrWhiteSpace(arg) ? " " + arg.Trim() : string.Empty;
             return $"{prefix}{obj}{suffix}";
         }
+
+        public static string BuildSimAiClassCommand(string tier)
+        {
+            string norm = (tier ?? string.Empty).Trim().ToUpperInvariant();
+            if (norm == "0" || norm == "I" || norm == "II" || norm == "III")
+                return $"sim ai class {norm}";
+            return "sim ai class I";
+        }
     }
 }
