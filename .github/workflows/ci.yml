@@ -635,7 +635,7 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          curl --proto =https --tlsv1.2 -LsSf -o "$tmp/nextest.tar.gz" \
+          curl --proto =https --tlsv1.2 -LsSf --retry 5 --retry-delay 5 --retry-all-errors -o "$tmp/nextest.tar.gz" \
             https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-unknown-linux-gnu.tar.gz
           echo "223ba936714cc861a9cdedad5a8eb664dfdd69d6fbdf6cea6aa8184f523290dc  $tmp/nextest.tar.gz" | sha256sum -c -
           tar zxf "$tmp/nextest.tar.gz" -C "${CARGO_HOME:-$HOME/.cargo}/bin"
@@ -1389,7 +1389,9 @@ jobs:
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Start disposable Redis 8
-        run: docker run -d --rm --name redis -p 127.0.0.1:6379:6379 redis:8 redis-server --appendonly yes --appendfsync always --no-appendfsync-on-rewrite no
+        run: |
+          bash scripts/ci-docker-pull.sh redis:8
+          docker run -d --rm --name redis -p 127.0.0.1:6379:6379 redis:8 redis-server --appendonly yes --appendfsync always --no-appendfsync-on-rewrite no
       - name: Redis store and boot fault contracts
         run: |
           cargo test -p mush-store --test redis_suite -- --ignored --test-threads=1
@@ -1439,7 +1441,9 @@ jobs:
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Start disposable Redis 8
-        run: docker run -d --rm --name redis -p 127.0.0.1:6379:6379 redis:8 redis-server --appendonly yes --appendfsync always --no-appendfsync-on-rewrite no
+        run: |
+          bash scripts/ci-docker-pull.sh redis:8
+          docker run -d --rm --name redis -p 127.0.0.1:6379:6379 redis:8 redis-server --appendonly yes --appendfsync always --no-appendfsync-on-rewrite no
       - name: Scale harness
         run: |
           cargo test --release -p mush-contract-tests --test ci_policy scale_harness:: -- --ignored --test-threads=1 --nocapture
@@ -1606,7 +1610,7 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          curl --proto =https --tlsv1.2 -LsSf -o "$tmp/nextest.tar.gz" \
+          curl --proto =https --tlsv1.2 -LsSf --retry 5 --retry-delay 5 --retry-all-errors -o "$tmp/nextest.tar.gz" \
             https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.148/cargo-nextest-0.9.148-x86_64-unknown-linux-gnu.tar.gz
           echo "223ba936714cc861a9cdedad5a8eb664dfdd69d6fbdf6cea6aa8184f523290dc  $tmp/nextest.tar.gz" | sha256sum -c -
           tar zxf "$tmp/nextest.tar.gz" -C "${CARGO_HOME:-$HOME/.cargo}/bin"
@@ -1647,7 +1651,9 @@ jobs:
         run: cargo build --locked -p mush-server -p mush-gateway -p mush-bot
       # The lane's own Redis, on a port no other job's Redis uses in this job's runner.
       - name: Start disposable Redis 8
-        run: docker run -d --rm --name minds-lane-redis -p 127.0.0.1:6396:6379 redis:8 redis-server --appendonly yes
+        run: |
+          bash scripts/ci-docker-pull.sh redis:8
+          docker run -d --rm --name minds-lane-redis -p 127.0.0.1:6396:6379 redis:8 redis-server --appendonly yes
       - name: The minds lane
         env:
           REDIS: external
