@@ -152,6 +152,9 @@ namespace TacSim.Tests
             Assert.IsTrue(pktHail.PicketActive);
             Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", out var pktClr));
             Assert.IsFalse(pktClr.PicketActive);
+
+            Assert.AreEqual("HDG 045° · PIT +12° · ROL -90° · 240 m/s",
+                TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(45f, 12f, -90f, 240f));
         }
     }
 }

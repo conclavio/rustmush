@@ -506,5 +506,15 @@ namespace TacSim.Space
                 return $"INCOMING TORPEDOES ({count}) · TTI {minTtiSeconds}s";
             return $"INCOMING TORPEDOES ({count})";
         }
+
+        public static string FormatSpaceAttitudeBadge(float yawDeg, float pitchDeg, float rollDeg, float speedMps)
+        {
+            int yaw = (((int)Math.Round(yawDeg) % 360) + 360) % 360;
+            int pitch = Math.Max(-90, Math.Min(90, (int)Math.Round(pitchDeg)));
+            int roll = Math.Max(-180, Math.Min(180, (int)Math.Round(rollDeg)));
+            int speed = Math.Max(0, (int)Math.Round(speedMps));
+            string pitchSign = pitch >= 0 ? $"+{pitch}" : pitch.ToString();
+            return $"HDG {yaw:000}° · PIT {pitchSign}° · ROL {roll}° · {speed} m/s";
+        }
     }
 }

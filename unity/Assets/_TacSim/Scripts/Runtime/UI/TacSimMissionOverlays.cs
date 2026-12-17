@@ -1882,7 +1882,8 @@ namespace TacSim.UI
             if (_spaceFireHeaderText != null)
             {
                 string readyBadge = TacSimSpaceCombatTactics.FormatCombatReadinessBadge(mounts);
-                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>";
+                string attBadge = TacSimSpaceCombatTactics.FormatSpaceAttitudeBadge(_space.ShipYawDeg, _space.ShipPitchDeg, _space.ShipRollDeg, _space.ShipSpeedMps);
+                _spaceFireHeaderText.text = $"FIRE CONTROL  ·  <color=#88FFBB>{readyBadge}</color>  ·  <color=#99CCEE>{attBadge}</color>";
             }
             if (_spaceVitalsBar != null)
             {

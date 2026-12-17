@@ -17,6 +17,7 @@ import {
   evaluateSpaceShipVitals,
   extractOrbitalHolotankSummary,
   filterOrbitalContacts,
+  formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
   pickNearestHostileOrbitalContact,
@@ -354,5 +355,15 @@ describe("space-fire combat tactics", () => {
     const clearEv = parseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", 2);
     expect(clearEv?.picketActive).toBe(false);
     expect(getActivePicketAlert([hailEv!, clearEv!])).toBeNull();
+
+    const attSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      yaw_deg: 45,
+      pitch_deg: 12,
+      roll_deg: -90,
+      speed_mps: 240,
+    });
+    expect(formatSpaceAttitudeBadge(attSnap)).toBe("Hdg 045° · Pit +12° · Rol -90° · 240 m/s");
+    expect(formatSpaceAttitudeBadge(decodeSpaceFireFeed({ emcon: "standard" }))).toBeNull();
   });
 });
