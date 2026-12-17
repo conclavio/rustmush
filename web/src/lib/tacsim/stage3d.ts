@@ -1143,6 +1143,10 @@ export class TacsimStage3D {
   private orbitalShipYawDegState = 0;
   private orbitalShipGroup: THREE.Group | null = null;
   private orbitalPlumeMesh: THREE.Mesh | null = null;
+  private orbitalWeaponBeamMesh: THREE.Mesh | null = null;
+  private orbitalPdcRingMesh: THREE.Mesh | null = null;
+  private orbitalWeaponPulseRemainingSec = 0;
+  private orbitalPdcPulseRemainingSec = 0;
   private orbitalStationGroup: THREE.Group | null = null;
   private orbitalStationRing: THREE.Group | null = null;
   private orbitalApproachStationGroup: THREE.Group | null = null;
@@ -3524,7 +3528,7 @@ export class TacsimStage3D {
       z: number,
       r: number,
       hex: number,
-      kind: "self" | "contact" | "transit_origin" | "transit_dest" | "transit_arc" | "transit_flip" | "transit_self",
+      kind: "self" | "contact" | "torpedo" | "transit_origin" | "transit_dest" | "transit_arc" | "transit_flip" | "transit_self",
     ): THREE.Mesh => {
       const m = new THREE.Mesh(this.holoBlipGeo, this.getOrCreateHoloMat(hex));
       m.scale.setScalar(r);
@@ -3597,6 +3601,7 @@ export class TacsimStage3D {
     const rawRange = typeof obj["range_km"] === "number" && Number.isFinite(obj["range_km"]) ? obj["range_km"] : 1000;
     const rangeKm = Math.max(1, rawRange);
     let plottedContacts = 0;
+    let plottedTorpedoes = 0;
     for (const c of contacts) {
       if (typeof c !== "object" || c === null) continue;
       const rec = c as Record<string, unknown>;
@@ -3615,13 +3620,39 @@ export class TacsimStage3D {
       }
       y = Math.max(-0.45, Math.min(0.45, y));
       const rel = typeof rec["relation"] === "string" ? rec["relation"] : "neutral";
-      const kind = typeof rec["kind"] === "string" ? rec["kind"] : "ship";
-      const col = kind === "asteroid" || kind === "rock" ? 0xffc844 : rel === "hostile" ? 0xff5544 : 0x55ccff;
-      addBlip(x, y, z, 0.045, col, "contact");
-      plottedContacts += 1;
+      const kind = typeof rec["kind"] === "string" ? rec["kind"].toLowerCase() : "ship";
+      if (rec["torpedo"] === true || kind === "torpedo" || kind === "missile") {
+        addBlip(x, y, z, 0.036, 0xff6622, "torpedo");
+        plottedTorpedoes += 1;
+      } else {
+        const col = kind === "asteroid" || kind === "rock" ? 0xffc844 : rel === "hostile" ? 0xff5544 : 0x55ccff;
+        addBlip(x, y, z, 0.045, col, "contact");
+        plottedContacts += 1;
+      }
     }
 
-    if (plottedContacts === 0 && voyageTransit) {
+    const torpedoes = Array.isArray(obj["torpedoes"]) ? obj["torpedoes"] : [];
+    for (const t of torpedoes) {
+      if (typeof t !== "object" || t === null) continue;
+      const rec = t as Record<string, unknown>;
+      const tx = typeof rec["x_km"] === "number" && Number.isFinite(rec["x_km"]) ? rec["x_km"] : 0;
+      const ty = typeof rec["y_km"] === "number" && Number.isFinite(rec["y_km"]) ? rec["y_km"] : 0;
+      const tz = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
+      let x = ((tx - obsX) / rangeKm) * 0.65;
+      let z = ((ty - obsY) / rangeKm) * 0.65;
+      let y = ((tz - obsZ) / rangeKm) * 0.45;
+      const horizR = Math.hypot(x, z);
+      if (horizR > 0.72) {
+        const s = 0.72 / horizR;
+        x *= s;
+        z *= s;
+      }
+      y = Math.max(-0.45, Math.min(0.45, y));
+      addBlip(x, y, z, 0.036, 0xff6622, "torpedo");
+      plottedTorpedoes += 1;
+    }
+
+    if (plottedContacts === 0 && plottedTorpedoes === 0 && voyageTransit) {
       while (this.holotankContactsGroup.children.length > 0) {
         this.holotankContactsGroup.remove(this.holotankContactsGroup.children[0]!);
       }
@@ -3629,10 +3660,11 @@ export class TacsimStage3D {
       return;
     }
 
+    const torpTag = plottedTorpedoes > 0 ? ` · ${plottedTorpedoes} Torp${plottedTorpedoes === 1 ? "" : "s"}` : "";
     this.setHolotankStatus(
-      plottedContacts === 0
+      plottedContacts === 0 && plottedTorpedoes === 0
         ? "HOLOTANK CLEAR — 0 CONTACTS"
-        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}`,
+        : `HOLOTANK LIVE — ${plottedContacts} CONTACT${plottedContacts === 1 ? "" : "S"}${torpTag}`,
     );
   }
 
@@ -3921,6 +3953,29 @@ export class TacsimStage3D {
     ship.add(plume);
     this.orbitalPlumeMesh = plume;
 
+    const weaponBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xff4455,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const weaponBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 34, 8), weaponBeamMat);
+    weaponBeam.rotation.x = Math.PI / 2;
+    weaponBeam.position.set(0, 0.4, 24);
+    weaponBeam.visible = false;
+    ship.add(weaponBeam);
+    this.orbitalWeaponBeamMesh = weaponBeam;
+
+    const pdcRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38d9ff,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const pdcRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.14, 8, 36), pdcRingMat);
+    pdcRing.rotation.x = Math.PI / 2;
+    pdcRing.visible = false;
+    ship.add(pdcRing);
+    this.orbitalPdcRingMesh = pdcRing;
+
     this.orbitalShipGroup = ship;
     this.orbitalRoot.add(ship);
 
@@ -4123,6 +4178,24 @@ export class TacsimStage3D {
         baseScale + Math.sin(this.orbitalClockSec * (isDeparting ? 16 : 5)) * pulseAmp,
       );
       this.orbitalPlumeMesh.scale.set(pulse, pulse * (isDeparting ? 1.35 : 1.0), pulse);
+    }
+
+    if (this.orbitalWeaponPulseRemainingSec > 0) {
+      this.orbitalWeaponPulseRemainingSec = Math.max(0, this.orbitalWeaponPulseRemainingSec - dt);
+      if (this.orbitalWeaponBeamMesh) {
+        this.orbitalWeaponBeamMesh.visible = this.orbitalWeaponPulseRemainingSec > 0;
+        const mat = this.orbitalWeaponBeamMesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.min(0.95, this.orbitalWeaponPulseRemainingSec * 1.4);
+      }
+    }
+    if (this.orbitalPdcPulseRemainingSec > 0) {
+      this.orbitalPdcPulseRemainingSec = Math.max(0, this.orbitalPdcPulseRemainingSec - dt);
+      if (this.orbitalPdcRingMesh) {
+        this.orbitalPdcRingMesh.visible = this.orbitalPdcPulseRemainingSec > 0;
+        this.orbitalPdcRingMesh.rotation.z += dt * 2.4;
+        const mat = this.orbitalPdcRingMesh.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.min(0.75, this.orbitalPdcPulseRemainingSec * 0.7);
+      }
     }
 
     if (this.orbitalGlobe) {
@@ -4943,6 +5016,32 @@ export class TacsimStage3D {
       this.rafId = requestAnimationFrame(this.onFrame);
     }
   };
+
+  /** Triggers a brief 3D weapon beam, railgun streak, torpedo flare, or PDC shield ring on the orbital stage. */
+  triggerOrbitalWeaponPulse(kind: "beam" | "railgun" | "torpedo" | "pdc"): void {
+    if (kind === "pdc") {
+      this.orbitalPdcPulseRemainingSec = 1.4;
+      if (this.orbitalPdcRingMesh) {
+        this.orbitalPdcRingMesh.visible = true;
+      }
+      return;
+    }
+    this.orbitalWeaponPulseRemainingSec = kind === "railgun" ? 0.55 : 1.1;
+    if (this.orbitalWeaponBeamMesh) {
+      const mat = this.orbitalWeaponBeamMesh.material as THREE.MeshBasicMaterial;
+      if (kind === "railgun") {
+        mat.color.setHex(0x66ddff);
+        this.orbitalWeaponBeamMesh.scale.set(0.65, 1.25, 0.65);
+      } else if (kind === "torpedo") {
+        mat.color.setHex(0xff8833);
+        this.orbitalWeaponBeamMesh.scale.set(1.3, 0.85, 1.3);
+      } else {
+        mat.color.setHex(0xff3b52);
+        this.orbitalWeaponBeamMesh.scale.set(1.0, 1.0, 1.0);
+      }
+      this.orbitalWeaponBeamMesh.visible = true;
+    }
+  }
 
   private bindDomEvents(): void {
     if (typeof window === "undefined" || this.eventsBound) return;

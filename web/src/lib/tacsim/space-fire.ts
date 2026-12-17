@@ -754,3 +754,137 @@ export function evaluateSpaceBandDiagram(activeFacet: string | null): SpaceBandD
     exposed: key === "rear",
   }));
 }
+
+export type SpaceCombatEventKind =
+  | "beam"
+  | "railgun"
+  | "torpedo"
+  | "pdc"
+  | "impact"
+  | "lock"
+  | "warning"
+  | "helm";
+
+export type SpaceCombatEventTone = "fire" | "hit" | "defense" | "warn" | "info";
+
+export interface SpaceCombatEvent {
+  seq: number;
+  kind: SpaceCombatEventKind;
+  tone: SpaceCombatEventTone;
+  tag: string;
+  summary: string;
+  targetId: string | null;
+}
+
+function extractBacktickToken(text: string): string | null {
+  const m = /`([^`]+)`/.exec(text);
+  return m?.[1]?.trim() || null;
+}
+
+function truncateEventText(text: string, maxLen = 58): string {
+  const clean = text.replace(/`/g, "").trim();
+  return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+/**
+ * Parses authoritative `tacsim.space` combat, weapon, PDC, lock, and bridge
+ * Sys lines into structured engagement ticker events for the Bridge Flight Visor.
+ */
+export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
+  const line = rawLine.trim();
+  if (!line) return null;
+  const low = line.toLowerCase();
+  const targetId = extractBacktickToken(line);
+
+  if (low.includes("laser battery fired")) {
+    return {
+      seq,
+      kind: "beam",
+      tone: "fire",
+      tag: "Beam",
+      summary: targetId ? `Laser fired on ${targetId}` : truncateEventText(line),
+      targetId,
+    };
+  }
+  if (low.includes("railgun salvo fired")) {
+    return {
+      seq,
+      kind: "railgun",
+      tone: "fire",
+      tag: "Railgun",
+      summary: targetId ? `Railgun fired at ${targetId}` : truncateEventText(line),
+      targetId,
+    };
+  }
+  if (low.includes("launched torpedo salvo") || low.includes("torpedo launched")) {
+    return {
+      seq,
+      kind: "torpedo",
+      tone: "fire",
+      tag: "Torpedo",
+      summary: truncateEventText(line),
+      targetId,
+    };
+  }
+  if (
+    low.includes("pdc auto-intercept") ||
+    low.includes("intercepted torpedo") ||
+    low.includes("point defense") ||
+    low.includes("point-defense")
+  ) {
+    return {
+      seq,
+      kind: "pdc",
+      tone: "defense",
+      tag: "Point Def",
+      summary: truncateEventText(line),
+      targetId,
+    };
+  }
+  if (low.includes("no torpedo left") || low.includes("no round left")) {
+    return {
+      seq,
+      kind: "warning",
+      tone: "warn",
+      tag: "Hold",
+      summary: truncateEventText(line),
+      targetId,
+    };
+  }
+  if (low.includes("target lock acquired") || low.includes("target lock cleared")) {
+    return {
+      seq,
+      kind: "lock",
+      tone: "info",
+      tag: "Lock",
+      summary: truncateEventText(line),
+      targetId,
+    };
+  }
+  if (
+    low.includes("disabled derelict") ||
+    low.includes("hull disabled") ||
+    low.includes("torpedo impact") ||
+    low.includes("slug impact")
+  ) {
+    return {
+      seq,
+      kind: "impact",
+      tone: "hit",
+      tag: "Impact",
+      summary: truncateEventText(line),
+      targetId,
+    };
+  }
+  if (low.startsWith("emcon posture set:") || low.startsWith("helm guidance mode set:")) {
+    return {
+      seq,
+      kind: "helm",
+      tone: "info",
+      tag: "Helm",
+      summary: truncateEventText(line),
+      targetId: null,
+    };
+  }
+  return null;
+}

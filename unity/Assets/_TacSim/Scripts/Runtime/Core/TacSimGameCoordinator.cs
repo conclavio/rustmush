@@ -5561,26 +5561,36 @@ namespace TacSim.Core
                     }
                 }
 
-                if (SpaceStage != null && SpaceStage.HasPerceivedContact(SpaceStage.LockedContactId))
+                if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
-                    if (plainLine.IndexOf("Launched torpedo salvo", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        plainLine.IndexOf("torpedo launched", StringComparison.OrdinalIgnoreCase) >= 0)
+                    Hud?.Overlays?.AppendSpaceCombatEvent(spaceEv);
+                    if (SpaceStage != null)
                     {
-                        SpaceStage.TriggerNavalWeaponVfx("torp");
-                        if (Audio != null) Audio.PlayTorpedoLaunch();
-                        Hud?.FloatingCallouts?.ShowCallout("TORPEDO SALVO AWAY", new Color(1f, 0.56f, 0.22f, 1f));
-                    }
-                    else if (plainLine.IndexOf("Railgun salvo fired", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        SpaceStage.TriggerNavalWeaponVfx("railgun");
-                        if (Audio != null) Audio.PlayRailgunCrack();
-                        Hud?.FloatingCallouts?.ShowCallout("SPINAL RAILGUN SALVO", new Color(1f, 0.86f, 0.34f, 1f));
-                    }
-                    else if (plainLine.IndexOf("Laser battery fired", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        SpaceStage.TriggerNavalWeaponVfx("beam");
-                        if (Audio != null) Audio.PlayLaserPulse();
-                        Hud?.FloatingCallouts?.ShowCallout("LASER BATTERY FIRED", new Color(1f, 0.36f, 0.40f, 1f));
+                        string vfxTarget = !string.IsNullOrEmpty(spaceEv.TargetId) ? spaceEv.TargetId : SpaceStage.LockedContactId;
+                        if (spaceEv.Kind == "torpedo")
+                        {
+                            if (SpaceStage.HasPerceivedContact(vfxTarget)) SpaceStage.TriggerNavalWeaponVfx("torp", vfxTarget);
+                            if (Audio != null) Audio.PlayTorpedoLaunch();
+                            Hud?.FloatingCallouts?.ShowCallout("TORPEDO SALVO AWAY", new Color(1f, 0.56f, 0.22f, 1f));
+                        }
+                        else if (spaceEv.Kind == "railgun")
+                        {
+                            if (SpaceStage.HasPerceivedContact(vfxTarget)) SpaceStage.TriggerNavalWeaponVfx("railgun", vfxTarget);
+                            if (Audio != null) Audio.PlayRailgunCrack();
+                            Hud?.FloatingCallouts?.ShowCallout("SPINAL RAILGUN SALVO", new Color(1f, 0.86f, 0.34f, 1f));
+                        }
+                        else if (spaceEv.Kind == "beam")
+                        {
+                            if (SpaceStage.HasPerceivedContact(vfxTarget)) SpaceStage.TriggerNavalWeaponVfx("beam", vfxTarget);
+                            if (Audio != null) Audio.PlayLaserPulse();
+                            Hud?.FloatingCallouts?.ShowCallout("LASER BATTERY FIRED", new Color(1f, 0.36f, 0.40f, 1f));
+                        }
+                        else if (spaceEv.Kind == "pdc")
+                        {
+                            SpaceStage.TriggerNavalWeaponVfx("pdc");
+                            if (Audio != null) Audio.PlayLaserPulse();
+                            Hud?.FloatingCallouts?.ShowCallout("POINT DEFENSE ACTIVE", new Color(0.35f, 0.92f, 1f, 1f));
+                        }
                     }
                 }
             }

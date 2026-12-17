@@ -5,6 +5,7 @@ import {
   buildTorpedoSalvoCommand,
   evaluateSpaceBandDiagram,
   extractOrbitalHolotankSummary,
+  parseSpaceCombatEvent,
   type SpaceMountRow,
 } from "./space-fire";
 
@@ -97,5 +98,27 @@ describe("space-fire combat tactics", () => {
     expect(bands).toHaveLength(5);
     const active = bands.find((b) => b.active);
     expect(active).toEqual({ key: "rear", label: "Aft", active: true, exposed: true });
+  });
+
+  it("parses space combat Sys lines into engagement ticker events", () => {
+    expect(parseSpaceCombatEvent("Laser battery fired on `corsair_1` (2 combat event(s)).", 1)).toMatchObject({
+      kind: "beam",
+      tone: "fire",
+      targetId: "corsair_1",
+    });
+    expect(parseSpaceCombatEvent("Launched torpedo salvo (x4) at `corsair_1`.", 2)).toMatchObject({
+      kind: "torpedo",
+      tone: "fire",
+      targetId: "corsair_1",
+    });
+    expect(parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)).toMatchObject({
+      kind: "pdc",
+      tone: "defense",
+    });
+    expect(parseSpaceCombatEvent("No torpedo left her tubes: cycling.", 4)).toMatchObject({
+      kind: "warning",
+      tone: "warn",
+    });
+    expect(parseSpaceCombatEvent("Random station chatter.", 5)).toBeNull();
   });
 });

@@ -250,13 +250,30 @@ namespace TacSim.Space
         }
 
         private LineRenderer _activeBeamRenderer;
+        private LineRenderer _pdcDefenseRing;
         private Transform _activeBeamEndGlow;
         private Transform _activeTorpedoVisual;
         private Vector3 _torpStart;
         private Vector3 _torpEnd;
         private float _torpProgress = -1f;
         private float _beamExpireTime;
+        private float _pdcFlashExpireTime;
         private bool _droneSortieActive;
+
+        public bool IsPdcDefenseRingActive => _pdcDefenseRing != null && _pdcDefenseRing.enabled;
+        public bool HasDefenseLaserActive
+        {
+            get
+            {
+                for (int i = 0; i < _fireMounts.Count; i++)
+                {
+                    if (string.Equals(_fireMounts[i].Family, "laser", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(_fireMounts[i].Mode, "defense", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                return false;
+            }
+        }
 
         private float _dockingAccumulatorS;
         private bool _pendingDampenerToggle;
@@ -538,6 +555,23 @@ namespace TacSim.Space
             torpGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetEmissive("TorpFlare", new Color(1f, 0.45f, 0.15f), new Color(1f, 0.55f, 0.2f) * 2.8f);
             _activeTorpedoVisual = torpGo.transform;
             _activeTorpedoVisual.gameObject.SetActive(false);
+
+            var pdcRingGo = new GameObject("PdcDefenseScreenRing");
+            pdcRingGo.transform.SetParent(transform, false);
+            _pdcDefenseRing = pdcRingGo.AddComponent<LineRenderer>();
+            const int ringSegs = 40;
+            _pdcDefenseRing.positionCount = ringSegs;
+            _pdcDefenseRing.loop = true;
+            _pdcDefenseRing.useWorldSpace = false;
+            _pdcDefenseRing.startWidth = 0.24f;
+            _pdcDefenseRing.endWidth = 0.24f;
+            _pdcDefenseRing.sharedMaterial = UrpMaterialFactory.GetHologramUnlit("PdcDefenseRingMat", new Color(0.28f, 0.88f, 1.0f, 0.72f));
+            for (int r = 0; r < ringSegs; r++)
+            {
+                float ang = (r / (float)ringSegs) * Mathf.PI * 2f;
+                _pdcDefenseRing.SetPosition(r, new Vector3(Mathf.Cos(ang) * 19f, 0f, Mathf.Sin(ang) * 19f));
+            }
+            _pdcDefenseRing.enabled = false;
 
             BuildLockAspectIndicator();
         }
@@ -1829,12 +1863,24 @@ namespace TacSim.Space
 
         public void TriggerNavalWeaponVfx(string weaponKind, string targetDesignator = null)
         {
+            string wk = (weaponKind ?? "beam").ToLowerInvariant();
+            if (wk.Contains("pdc"))
+            {
+                _pdcFlashExpireTime = Time.time + 1.4f;
+                if (_pdcDefenseRing != null)
+                {
+                    if (PlayerShipTransform != null)
+                        _pdcDefenseRing.transform.position = PlayerShipTransform.position;
+                    _pdcDefenseRing.enabled = true;
+                }
+                return;
+            }
+
             string tgtKey = !string.IsNullOrWhiteSpace(targetDesignator) ? targetDesignator : LockedContactId;
             Transform target = ResolveExactTarget(tgtKey);
             if (target == null || PlayerShipTransform == null) return;
 
             Vector3 muzzle = PlayerShipTransform.position + PlayerShipTransform.forward * 12f;
-            string wk = (weaponKind ?? "beam").ToLowerInvariant();
             if (wk.Contains("torp"))
             {
                 _torpStart = muzzle;
@@ -2531,6 +2577,23 @@ namespace TacSim.Space
             {
                 _activeBeamRenderer.enabled = false;
                 if (_activeBeamEndGlow != null) _activeBeamEndGlow.gameObject.SetActive(false);
+            }
+
+            if (_pdcDefenseRing != null)
+            {
+                bool flash = Time.time <= _pdcFlashExpireTime;
+                bool showPdc = flash || HasDefenseLaserActive || LiveTorpedoCount > 0;
+                if (_pdcDefenseRing.enabled != showPdc)
+                    _pdcDefenseRing.enabled = showPdc;
+                if (showPdc)
+                {
+                    if (PlayerShipTransform != null)
+                        _pdcDefenseRing.transform.position = PlayerShipTransform.position;
+                    _pdcDefenseRing.transform.Rotate(0f, (flash ? 95f : 26f) * Time.deltaTime, 0f, UnityEngine.Space.Self);
+                    float w = flash ? 0.44f : (0.18f + 0.08f * Mathf.Sin(Time.time * 5f));
+                    _pdcDefenseRing.startWidth = w;
+                    _pdcDefenseRing.endWidth = w;
+                }
             }
 
             if (_torpProgress >= 0f && _activeTorpedoVisual != null)

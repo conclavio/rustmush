@@ -51,5 +51,33 @@ namespace TacSim.Tests
             Assert.AreEqual(1, summary.DefenseLaserCount);
             Assert.AreEqual(1, summary.ReadyOffenseMounts);
         }
+
+        [Test]
+        public void TryParseSpaceCombatEvent_ClassifiesVolleysPdcRefusalsAndLocks()
+        {
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "Laser battery fired on `pirate_1` (2 combat event(s)).", out var beam));
+            Assert.AreEqual("beam", beam.Kind);
+            Assert.AreEqual("pirate_1", beam.TargetId);
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "Launched torpedo salvo (x4) at `pirate_1`.", out var torp));
+            Assert.AreEqual("torpedo", torp.Kind);
+            Assert.AreEqual("pirate_1", torp.TargetId);
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "Railgun salvo fired at `pirate_1`.", out var rail));
+            Assert.AreEqual("railgun", rail.Kind);
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "PDC auto-intercept enabled.", out var pdc));
+            Assert.AreEqual("pdc", pdc.Kind);
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
+                "No torpedo left her tubes: cycling.", out var warn));
+            Assert.AreEqual("warning", warn.Kind);
+
+            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Docking pad 4 open.", out _));
+        }
     }
 }

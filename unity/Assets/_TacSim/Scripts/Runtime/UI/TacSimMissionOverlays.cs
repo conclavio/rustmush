@@ -144,6 +144,8 @@ namespace TacSim.UI
         private Text _spaceSalvoToggleLabel;
         private Button _spaceClearLockBtn;
         private Button _spaceHailLockBtn;
+        private Text _spaceCombatLogText;
+        private readonly List<SpaceCombatEventItem> _spaceCombatLog = new List<SpaceCombatEventItem>(4);
         private int _spaceTorpedoSalvoCount = 1;
         private static readonly int[] SpaceTorpedoSalvoPresets = { 1, 2, 4 };
 
@@ -162,6 +164,37 @@ namespace TacSim.UI
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
+        public string SpaceCombatLogSnapshot => _spaceCombatLogText != null ? _spaceCombatLogText.text : string.Empty;
+
+        public void AppendSpaceCombatEvent(SpaceCombatEventItem ev)
+        {
+            if (string.IsNullOrWhiteSpace(ev.Summary)) return;
+            _spaceCombatLog.Add(ev);
+            while (_spaceCombatLog.Count > 3)
+                _spaceCombatLog.RemoveAt(0);
+            RefreshSpaceCombatLogDisplay();
+        }
+
+        private void RefreshSpaceCombatLogDisplay()
+        {
+            if (_spaceCombatLogText == null) return;
+            if (_spaceCombatLog.Count == 0)
+            {
+                _spaceCombatLogText.text = "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>";
+                return;
+            }
+            var sb = new StringBuilder(180);
+            for (int i = _spaceCombatLog.Count - 1; i >= 0; i--)
+            {
+                if (sb.Length > 0) sb.Append('\n');
+                var e = _spaceCombatLog[i];
+                string safeTag = MushProtocol.EscapeUnityRichText(e.Tag ?? "TAC");
+                string safeSummary = MushProtocol.EscapeUnityRichText(e.Summary ?? string.Empty);
+                string hex = string.IsNullOrEmpty(e.ToneHex) ? "#99CCEE" : e.ToneHex;
+                sb.Append($"<color={hex}><b>[{safeTag}]</b></color> {safeSummary}");
+            }
+            _spaceCombatLogText.text = sb.ToString();
+        }
         public void CycleSpaceSalvoForTests() => CycleSpaceTorpedoSalvo();
         public bool ClickSpaceMountRowForTests(int index)
         {
@@ -1507,7 +1540,7 @@ namespace TacSim.UI
 
         private void BuildSpaceFireControlCard(Transform parent)
         {
-            _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -408f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.92f));
+            _spaceFireCard = CreatePanel(parent, "SpaceFireControlCard", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-430f, -456f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.13f, 0.92f));
 
             var hdr = CreateTxt(_spaceFireCard.transform, "FIRE CONTROL — MOUNTS, SALVO & 5-BAND LOCK", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.58f, 0.90f, 1.0f));
             SetRect(hdr.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -24f), new Vector2(-10f, -4f));
@@ -1557,7 +1590,7 @@ namespace TacSim.UI
             var clrLbl = _spaceClearLockBtn.GetComponentInChildren<Text>();
             if (clrLbl != null) clrLbl.fontSize = 9;
 
-            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 8f), new Vector2(-8f, -108f), Color.clear);
+            var mountsArea = CreatePanel(_spaceFireCard.transform, "SpaceMountsArea", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(8f, 54f), new Vector2(-8f, -108f), Color.clear);
             var vlg = mountsArea.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
             vlg.childControlWidth = true;
@@ -1610,6 +1643,11 @@ namespace TacSim.UI
                 rowGo.SetActive(false);
                 _spaceMountRowPool.Add(row);
             }
+
+            var logPanel = CreatePanel(_spaceFireCard.transform, "SpaceCombatLogPanel", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 6f), new Vector2(-8f, 50f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
+            _spaceCombatLogText = CreateTxt(logPanel.transform, "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>", 9, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
+            _spaceCombatLogText.supportRichText = true;
+            SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
 
             _spaceFireCard.SetActive(false);
         }
