@@ -69,6 +69,7 @@
     computeSpeedPresets,
     evaluateGroundCombatAlerts,
     evaluateLockedTargetDossier,
+    evaluateObjectiveTelemetry,
     evaluateTerrainTactics,
     evaluateThermalTelemetry,
     evaluateWeaponFit,
@@ -160,6 +161,9 @@
   const groundAlerts = $derived(evaluateGroundCombatAlerts(frame));
   const weaponsReadiness = $derived(
     frame ? summarizeGroundWeaponsReadiness(frame.weapons) : null,
+  );
+  const objectiveTelemetry = $derived(
+    evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
   );
   let dismissedDebriefMatch = $state<number | null>(null);
   let controlsHelpOpen = $state(false);
@@ -1106,6 +1110,22 @@
           >
         </div>
       {/if}
+      {#if objectiveTelemetry}
+        <span
+          class="objective-pill"
+          class:on-point={objectiveTelemetry.onObjective}
+          aria-label="ground objective telemetry">{objectiveTelemetry.summary}</span
+        >
+        {#if !objectiveTelemetry.onObjective}
+          <button
+            type="button"
+            class="inline-btn"
+            title={objectiveTelemetry.driveCommand}
+            disabled={frame.wreck || frame.immobile}
+            onclick={() => app.helm(objectiveTelemetry.driveCommand)}>Drive Obj</button
+          >
+        {/if}
+      {/if}
       {#if matchKills > 0 || matchShots > 0}
         <span class="combat-score-pill" aria-label="match combat tally">
           {matchKills}K · {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}
@@ -1757,6 +1777,23 @@
     border-color: #d97706;
     background: #241908;
     color: #fde68a;
+  }
+
+  .objective-pill {
+    padding: 0.05rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid #38bdf8;
+    background: #0c1f33;
+    color: #bae6fd;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .objective-pill.on-point {
+    border-color: #10b981;
+    background: #0a241a;
+    color: #86efac;
+    font-weight: 600;
   }
 
   .rule-pills {

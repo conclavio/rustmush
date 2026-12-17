@@ -509,6 +509,14 @@ export interface CockpitFrame {
   /** Wave 197: Onboard Ship Engineering Simulator drill & transit telemetry,
    * present only while seated in a vessel's Engineering simulator pod. */
   ship_sim?: CockpitShipSim | null;
+  /** Dynamic Hold / objective anchor emitted by `arena.cockpit` (`objective`). */
+  objective?: CockpitObjective | null;
+}
+
+export interface CockpitObjective {
+  cell: [number, number];
+  letter: string | null;
+  radius_cells: number;
 }
 
 /** Onboard Ship Engineering Simulator drill & voyage telemetry attached to `arena.cockpit`. */
@@ -1153,6 +1161,20 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     }),
     rig: isObj(data.rig) ? optStr(data.rig.line, 160) : null,
     ship_sim: Object.hasOwn(data, "ship_sim") ? decodeShipSim(data.ship_sim) : undefined,
+    objective: Object.hasOwn(data, "objective") ? decodeObjective(data.objective) : undefined,
+  };
+}
+
+function decodeObjective(raw: unknown): CockpitObjective | null {
+  if (!isObj(raw)) return null;
+  const cell = cellPair(raw.cell);
+  if (cell === null) return null;
+  const letter = optStr(raw.letter, 4);
+  const rawRad = optInt(raw.radius_cells);
+  return {
+    cell,
+    letter,
+    radius_cells: rawRad !== null && rawRad > 0 ? rawRad : 6,
   };
 }
 

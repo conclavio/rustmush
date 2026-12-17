@@ -908,3 +908,47 @@ export function summarizeGroundWeaponsReadiness(
     summary: parts.join(" · "),
   };
 }
+
+export interface GroundObjectiveTelemetry {
+  label: string;
+  rangeM: number;
+  bearingDeg: number;
+  onObjective: boolean;
+  driveCommand: string;
+  summary: string;
+}
+
+/**
+ * Evaluates live range, compass bearing (`000°..359°`, 0°=North/+Y, 90°=East/+X), and
+ * on-objective capture status from `arena.cockpit.objective` and the player's `cell`.
+ */
+export function evaluateObjectiveTelemetry(
+  frame: CockpitFrame | null,
+  cellCm = 1000,
+): GroundObjectiveTelemetry | null {
+  const obj = frame?.objective;
+  if (!frame || !obj || !frame.cell) return null;
+  const dx = obj.cell[0] - frame.cell[0];
+  const dy = obj.cell[1] - frame.cell[1];
+  const distCells = Math.hypot(dx, dy);
+  const cellMeters = Math.max(1, cellCm / 100);
+  const rangeM = Math.round(distCells * cellMeters);
+  const bearingDeg =
+    distCells > 0.01
+      ? ((Math.round((Math.atan2(dx, dy) * 180) / Math.PI) % 360) + 360) % 360
+      : Math.round(((frame.heading_deg % 360) + 360) % 360);
+  const onObjective = distCells <= obj.radius_cells;
+  const label = obj.letter ? `Obj ${obj.letter}` : "Objective";
+  const driveCommand = obj.letter ? `DRIVE ${obj.letter}` : `DRIVE ${obj.cell[0]},${obj.cell[1]}`;
+  const summary = onObjective
+    ? `${label}: On Point`
+    : `${label}: ${rangeM}m @ ${String(bearingDeg).padStart(3, "0")}°`;
+  return {
+    label,
+    rangeM,
+    bearingDeg,
+    onObjective,
+    driveCommand,
+    summary,
+  };
+}

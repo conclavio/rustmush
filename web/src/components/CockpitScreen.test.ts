@@ -931,6 +931,17 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Vent (Hold + Stop)" }));
     expect(app.helm).toHaveBeenCalledWith("FIRE HOLD");
     expect(app.helm).toHaveBeenCalledWith("SPEED 0 QUIET");
+
+    // Wave AY: Dynamic Hold / Objective telemetry pill & 1-click Drive Obj
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      cell: [10, 10],
+      objective: { cell: [20, 10], letter: "A", radius_cells: 4 },
+    });
+    await tick();
+    expect(screen.getByLabelText("ground objective telemetry").textContent).toBe("Obj A: 100m @ 090°");
+    await fireEvent.click(screen.getByRole("button", { name: "Drive Obj" }));
+    expect(app.helm).toHaveBeenLastCalledWith("DRIVE A");
   });
 });
 
