@@ -32,10 +32,12 @@ import {
   formatClosingSpeedBadge,
   formatClosureEtaBadge,
   formatContactBurnBadge,
+  formatMountAtLockEffect,
   formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
+  pickBestReadySpaceMountId,
   pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
   resolveSpaceBridgeHotkey,
@@ -900,5 +902,21 @@ describe("space-fire combat tactics", () => {
     });
     expect(dockReady?.touchdownEtaS).toBe(1.2);
     expect(dockReady?.coachHint).toBe("Ready for Capture!");
+
+    // Wave BV: Dual damage + flight-time readout & best-ready-mount selection
+    const bvSnap = decodeSpaceFireFeed({
+      fire: {
+        lock: { id: "raider_1", label: "Raider", range_m: 12000, facet: "rear" },
+        mounts: [
+          { id: "laser_def", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense", damage: 30 },
+          { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense", damage: 18 },
+          { id: "spinal_1", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 8, rounds_max: 20, damage: 24, flight_ms: 1400 },
+          { id: "tubes_fwd", family: "tubes", state: "cycling", ready_in_ms: 3500, rounds: 4, rounds_max: 8, damage: 45, flight_ms: 5000 },
+        ],
+      },
+    });
+    expect(formatMountAtLockEffect(bvSnap.mounts[2]!)).toBe("24 dmg · 1.4s flight");
+    expect(pickBestReadySpaceMountId(bvSnap.mounts, true)).toBe("spinal_1");
+    expect(pickBestReadySpaceMountId(bvSnap.mounts, false)).toBeNull();
   });
 });

@@ -511,6 +511,15 @@ export interface CockpitFrame {
   ship_sim?: CockpitShipSim | null;
   /** Dynamic Hold / objective anchor emitted by `arena.cockpit` (`objective`). */
   objective?: CockpitObjective | null;
+  /** Active autopilot drive goal and settled outcome (`motor`, 17b cut M1a.4). */
+  motor?: CockpitMotor | null;
+  /** Hull autonomous posture (`return` | `guard` | `hold`, Doc 45 AP.3). */
+  posture?: string | null;
+}
+
+export interface CockpitMotor {
+  goal: string;
+  outcome: string | null;
 }
 
 export interface CockpitObjective {
@@ -1162,6 +1171,18 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     rig: isObj(data.rig) ? optStr(data.rig.line, 160) : null,
     ship_sim: Object.hasOwn(data, "ship_sim") ? decodeShipSim(data.ship_sim) : undefined,
     objective: Object.hasOwn(data, "objective") ? decodeObjective(data.objective) : undefined,
+    ...(Object.hasOwn(data, "motor") ? { motor: decodeMotor(data.motor) } : {}),
+    ...(Object.hasOwn(data, "posture") ? { posture: optStr(data.posture, 16) } : {}),
+  };
+}
+
+function decodeMotor(raw: unknown): CockpitMotor | null {
+  if (!isObj(raw)) return null;
+  const goal = optStr(raw.goal, 48);
+  if (goal === null) return null;
+  return {
+    goal,
+    outcome: optStr(raw.outcome, 32),
   };
 }
 

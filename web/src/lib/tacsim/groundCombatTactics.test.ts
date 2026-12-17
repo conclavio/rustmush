@@ -11,6 +11,7 @@ import {
   evaluateExposedRearOpportunity,
   evaluateGroundCombatAlerts,
   evaluateGroundMindStatus,
+  evaluateGroundMotorStatus,
   evaluateGroundScopeStatus,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
@@ -834,5 +835,35 @@ describe("groundCombatTactics", () => {
       total: 3,
       label: "Sections: 1/3 Intact · 1 Crit · 1 Lost",
     });
+
+    // Wave BV: Active autopilot motor & hull posture evaluation
+    expect(evaluateGroundMotorStatus({ goal: "B", outcome: null }, "guard")).toEqual({
+      motorState: "active",
+      motorGoal: "B",
+      motorLabel: "Auto-Drive: B",
+      canHold: true,
+      canRelease: true,
+      posture: "guard",
+      postureLabel: "Posture: Guard",
+    });
+    expect(evaluateGroundMotorStatus({ goal: "C", outcome: "no_route" }, "hold")).toEqual({
+      motorState: "no_route",
+      motorGoal: "C",
+      motorLabel: "No Route: C",
+      canHold: false,
+      canRelease: true,
+      posture: "hold",
+      postureLabel: "Posture: Hold",
+    });
+    expect(evaluateGroundMotorStatus({ goal: "B", outcome: "arrived" }, null)).toEqual({
+      motorState: "arrived",
+      motorGoal: "B",
+      motorLabel: "Arrived: B",
+      canHold: false,
+      canRelease: false,
+      posture: null,
+      postureLabel: null,
+    });
+    expect(evaluateGroundMotorStatus(null, null)).toBeNull();
   });
 });

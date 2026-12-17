@@ -670,13 +670,47 @@ export function formatMountStateLabel(m: SpaceMountRow): string {
 }
 
 export function formatMountAtLockEffect(m: SpaceMountRow): string | null {
+  const parts: string[] = [];
   if (m.damage !== null && m.damage >= 0) {
-    return `${m.damage} dmg`;
+    parts.push(`${m.damage} dmg`);
   }
   if (m.flightMs !== null && m.flightMs >= 0) {
-    return `${(m.flightMs / 1000).toFixed(1)}s flight`;
+    parts.push(`${(m.flightMs / 1000).toFixed(1)}s flight`);
   }
-  return null;
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * Picks the highest-priority ready offensive weapon mount against a held space lock:
+ * prefers highest known damage at lock range, tie-breaking by shortest projectile flight time
+ * (instantaneous beams first) and then weapon family (`laser` > `spinal` > `tubes`).
+ */
+export function pickBestReadySpaceMountId(
+  mounts: readonly SpaceMountRow[],
+  hasLock: boolean,
+): string | null {
+  if (!hasLock || mounts.length === 0) return null;
+  let best: SpaceMountRow | null = null;
+  let bestScore = -1;
+
+  const familyRank = (fam: SpaceMountFamily): number =>
+    fam === "laser" ? 3 : fam === "spinal" ? 2 : fam === "tubes" ? 1 : 0;
+
+  for (const m of mounts) {
+    if (m.state !== "ready") continue;
+    if (m.family === "point_defence" || m.mode === "defense") continue;
+    const dmg = m.damage !== null && m.damage > 0 ? m.damage : 0;
+    const speedBonus =
+      m.flightMs === null || m.flightMs <= 0
+        ? 500
+        : Math.max(0, 400 - Math.min(400, Math.round(m.flightMs / 50)));
+    const score = dmg * 10000 + speedBonus * 10 + familyRank(m.family);
+    if (best === null || score > bestScore) {
+      best = m;
+      bestScore = score;
+    }
+  }
+  return best?.id ?? null;
 }
 
 export function formatHeldLockSummary(snap: SpaceFireSnapshot): string {

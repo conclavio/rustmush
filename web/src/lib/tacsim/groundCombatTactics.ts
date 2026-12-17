@@ -13,6 +13,7 @@ import {
   type CockpitFrame,
   type CockpitHeat,
   type CockpitMind,
+  type CockpitMotor,
   type CockpitNotice,
   type CockpitOrder,
   type CockpitSection,
@@ -1759,5 +1760,75 @@ export function summarizeSectionHealthCounts(
     destroyed,
     total: sections.length,
     label: `Sections: ${parts.join(" · ")}`,
+  };
+}
+
+export interface GroundMotorStatus {
+  motorState: "active" | "arrived" | "no_route" | "settled" | null;
+  motorGoal: string | null;
+  motorLabel: string | null;
+  canHold: boolean;
+  canRelease: boolean;
+  posture: "return" | "guard" | "hold" | null;
+  postureLabel: string | null;
+}
+
+/**
+ * Evaluates active ground autopilot drive status (`frame.motor`) and hull autonomous
+ * posture (`frame.posture`) for cockpit HUD telemetry and 1-click hold/release controls.
+ */
+export function evaluateGroundMotorStatus(
+  motor: CockpitMotor | null | undefined,
+  posture: string | null | undefined,
+): GroundMotorStatus | null {
+  const goal = motor?.goal?.trim() ?? "";
+  const rawOutcome = motor?.outcome?.trim().toLowerCase() ?? "";
+  let motorState: GroundMotorStatus["motorState"] = null;
+  let motorLabel: string | null = null;
+  let canHold = false;
+  let canRelease = false;
+
+  if (goal.length > 0) {
+    if (!rawOutcome) {
+      motorState = "active";
+      motorLabel = `Auto-Drive: ${goal}`;
+      canHold = true;
+      canRelease = true;
+    } else if (rawOutcome === "arrived") {
+      motorState = "arrived";
+      motorLabel = `Arrived: ${goal}`;
+    } else if (rawOutcome === "no_route") {
+      motorState = "no_route";
+      motorLabel = `No Route: ${goal}`;
+      canRelease = true;
+    } else {
+      motorState = "settled";
+      motorLabel = `Drive ${goal}: ${rawOutcome.replace(/_/g, " ")}`;
+    }
+  }
+
+  const rawPosture = (posture ?? "").trim().toLowerCase();
+  const normPosture: GroundMotorStatus["posture"] =
+    rawPosture === "return" || rawPosture === "guard" || rawPosture === "hold"
+      ? rawPosture
+      : null;
+  const postureLabel =
+    normPosture === "return"
+      ? "Posture: Return"
+      : normPosture === "guard"
+        ? "Posture: Guard"
+        : normPosture === "hold"
+          ? "Posture: Hold"
+          : null;
+
+  if (motorLabel === null && postureLabel === null) return null;
+  return {
+    motorState,
+    motorGoal: goal.length > 0 ? goal : null,
+    motorLabel,
+    canHold,
+    canRelease,
+    posture: normPosture,
+    postureLabel,
   };
 }
