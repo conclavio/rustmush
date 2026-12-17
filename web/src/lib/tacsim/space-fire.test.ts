@@ -1145,5 +1145,18 @@ describe("space-fire combat tactics", () => {
     expect(onBorePlot?.spinalOnBore).toBe(true);
     const offBorePlot = computeOrbitalRadarPlot(clHolo, "raider_cl", 45, 1);
     expect(offBorePlot?.spinalOnBore).toBe(false);
+
+    // Wave CM: Sorted per-warhead outbound torpedo tracking list with remaining distance to target
+    const cmHolo = extractOrbitalHolotankSummary({
+      contacts: [{ id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 }],
+      torpedoes: [
+        { id: "s2", x_km: 10, y_km: 0, z_km: 0, target_x_km: 40, target_y_km: 0, target_z_km: 0, tti_s: 16 },
+        { id: "s1", x_km: 22, y_km: 0, z_km: 0, target_x_km: 40, target_y_km: 0, target_z_km: 0, tti_s: 9 },
+      ],
+    });
+    expect(cmHolo.outboundTorpedoes).toEqual([
+      { id: "s1", rangeKm: 18, ttiS: 9, inPdc: false },
+      { id: "s2", rangeKm: 30, ttiS: 16, inPdc: false },
+    ]);
   });
 });

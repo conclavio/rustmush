@@ -29241,6 +29241,44 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Minimap.LastSpaceMinimapSpinalOnBore, "Locked target at bearing 0° with yaw 2° must light spinal cone on-bore");
                 hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
                 Assert.IsFalse(hud.Minimap.LastSpaceMinimapSpinalOnBore, "Locked target at bearing 0° with yaw 90° must not be on-bore");
+
+                // Wave CM: Friendly Outbound [SALVO] 3D HUD brackets with TTI & Ground Drive Strip Throttle Gear Badge
+                space.StopDockingSession();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_cm"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""out1"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 30, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 11 }
+                    ]
+                }"));
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                try
+                {
+                    hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                    var cmTags = new System.Collections.Generic.List<string>();
+                    var cmSubs = new System.Collections.Generic.List<string>();
+                    for (int bi = 0; bi < hud.TacticalBrackets.ActiveBracketCount; bi++)
+                    {
+                        cmTags.Add(hud.TacticalBrackets.GetActiveBracketTagSnapshot(bi));
+                        cmSubs.Add(hud.TacticalBrackets.GetActiveBracketSubSnapshot(bi));
+                    }
+                    Assert.IsTrue(cmTags.Exists(t => t.Contains("[SALVO]")), "Outbound friendly torpedo must project a cyan [SALVO] 3D bracket");
+                    Assert.IsTrue(cmSubs.Exists(s => s.Contains("T-11s")), "Torpedo 3D bracket must surface TTI countdown");
+
+                    arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                        ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                        ""speed_kph"": 50, ""max_speed_kph"": 54, ""reverse_kph"": 20
+                    }"));
+                    hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                    StringAssert.Contains("[FLANK 93%]", hud.TacticalBrackets.ArenaArmorSummarySnapshot);
+                }
+                finally
+                {
+                    hud.TacticalBrackets.ScreenProjectionOverrideForTests = null;
+                }
             }
             finally
             {

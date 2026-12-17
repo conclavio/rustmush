@@ -615,7 +615,6 @@ namespace TacSim.UI
             {
                 var b = blips[i];
                 if (string.IsNullOrEmpty(b.Id)) continue;
-                if (b.IsTorpedo && b.IsFriendly) continue;
 
                 Vector3 worldPos;
                 if (b.IsTorpedo)
@@ -631,7 +630,7 @@ namespace TacSim.UI
                 ComputeCanvasPositionFromScreenPoint(sp, sw, sh, canvasSize, 52f, out Vector2 pos, out _, out bool clamped);
 
                 Color col = b.IsTorpedo
-                    ? new Color(1.0f, 0.44f, 0.16f, 0.98f)
+                    ? (b.IsFriendly ? new Color(0.28f, 0.86f, 1.0f, 0.94f) : new Color(1.0f, 0.44f, 0.16f, 0.98f))
                     : (b.IsLocked
                         ? new Color(1.0f, 0.34f, 0.24f, 0.96f)
                         : (b.IsDerelict
@@ -645,14 +644,18 @@ namespace TacSim.UI
                 string prefix = clamped ? "» " : string.Empty;
                 string display = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
                 string tag = b.IsTorpedo
-                    ? $"{prefix}[TORP] {display}"
+                    ? (b.IsFriendly ? $"{prefix}[SALVO] {display}" : $"{prefix}[TORP] {display}")
                     : (b.IsLocked
                         ? $"{prefix}[LOCK] {display}"
                         : (b.IsDerelict
                             ? $"{prefix}[HULK] {display}"
                             : (b.IsRock ? $"{prefix}ROCK {b.Id}" : $"{prefix}{display}")));
                 string sub = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.1} km" : $"{b.RangeKm * 1000.0:0} m";
-                if (!b.IsTorpedo && !b.IsRock)
+                if (b.IsTorpedo && b.TorpedoTtiSeconds >= 0)
+                {
+                    sub = $"{sub} · T-{b.TorpedoTtiSeconds}s";
+                }
+                else if (!b.IsTorpedo && !b.IsRock)
                 {
                     if (b.HasClosingSpeed && b.ClosingMps != 0)
                     {
@@ -836,8 +839,9 @@ namespace TacSim.UI
             if (_arenaDriveStrip != null)
             {
                 float hdg = (_arena.PredictedHeadingDeg % 360f + 360f) % 360f;
+                string gearTag = TacSimGroundCombatTactics.FormatGroundThrottleGearBadge(st.SpeedKph, st.MaxSpeedKph, st.ReverseSpeedKph, st.Immobile);
                 string lockTag = !string.IsNullOrEmpty(st.LockedDesignator) ? $" | LOCK {st.LockedDesignator} ({st.LockHitPercent}%)" : " | TAB: LOCK";
-                _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph{lockTag}";
+                _arenaDriveStrip.text = $"HDG {hdg:000}° | {st.SpeedKph:0} kph {gearTag}{lockTag}";
             }
 
             if (_arenaGunneryStrip != null)

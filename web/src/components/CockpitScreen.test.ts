@@ -1466,5 +1466,31 @@ describe("interactive cockpit controls", () => {
     expect(writeText.mock.calls[0]?.[0]).toContain("Heat 74/100");
     expect(screen.getByLabelText("copy ground combat debrief").textContent).toBe("Copied Debrief");
   });
+
+  it("Wave CM: renders live ground throttle gauge bar and gear state across flank, reverse, and immobile", async () => {
+    const { cockpit } = await seated();
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      speed_kph: 50,
+      max_speed_kph: 54,
+      reverse_kph: 20,
+      immobile: false,
+    });
+    await tick();
+    const gauge = screen.getByLabelText("ground throttle gauge");
+    expect(gauge.getAttribute("data-gear")).toBe("flank");
+    expect(gauge.textContent).toContain("Flank 93%");
+
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      speed_kph: -10,
+      max_speed_kph: 54,
+      reverse_kph: 20,
+      immobile: false,
+    });
+    await tick();
+    expect(screen.getByLabelText("ground throttle gauge").getAttribute("data-gear")).toBe("rev");
+    expect(screen.getByLabelText("ground throttle gauge").textContent).toContain("Reverse 50%");
+  });
 });
 

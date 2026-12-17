@@ -1294,5 +1294,24 @@ namespace TacSim.Arena
             string heatPart = s.HeatMax > 0 ? $" · Heat {s.Heat}/{s.HeatMax}" : string.Empty;
             return $"{matchLabel} Debrief ({modeWord}) · Kills {s.MatchKills} · Hits {accStr}{timePart} · Red {s.RedAliveCount} vs Blue {s.BlueAliveCount}{heatPart}";
         }
+
+        public static string FormatGroundThrottleGearBadge(
+            float speedKph,
+            float maxSpeedKph,
+            float reverseSpeedKph,
+            bool immobile)
+        {
+            if (immobile) return "[IMMOBILE]";
+            if (Math.Abs(speedKph) < 0.5f) return "[STOP]";
+            if (speedKph < 0f)
+            {
+                float revCap = Math.Max(1f, Math.Abs(reverseSpeedKph));
+                int pct = Math.Min(100, Math.Max(1, (int)Math.Round(Math.Abs(speedKph) * 100.0 / revCap)));
+                return $"[REV {pct}%]";
+            }
+            float fwdCap = Math.Max(1f, maxSpeedKph);
+            int fwdPct = Math.Min(100, Math.Max(1, (int)Math.Round(speedKph * 100.0 / fwdCap)));
+            return fwdPct >= 85 ? $"[FLANK {fwdPct}%]" : $"[CRUISE {fwdPct}%]";
+        }
     }
 }
