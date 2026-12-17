@@ -9,6 +9,7 @@ import {
   buildRollManeuverCommand,
   buildSalvageTowCommand,
   buildTorpedoSalvoCommand,
+  computeMountMagazinePct,
   evaluateDockingTelemetry,
   evaluateSpaceBandDiagram,
   extractOrbitalHolotankSummary,
@@ -236,5 +237,32 @@ describe("space-fire combat tactics", () => {
     expect(pickNearestHostileOrbitalContact(sampleContacts)?.id).toBe("near_foe");
     expect(filterOrbitalContacts(sampleContacts, "hostile").map((c) => c.id)).toEqual(["far_foe", "near_foe"]);
     expect(filterOrbitalContacts(sampleContacts, "rocks").map((c) => c.id)).toEqual(["A"]);
+
+    expect(
+      computeMountMagazinePct({
+        id: "t1",
+        family: "tubes",
+        state: "ready",
+        readyInMs: 0,
+        mode: null,
+        rounds: 3,
+        roundsMax: 8,
+        damage: null,
+        flightMs: null,
+      }),
+    ).toBe(38);
+    expect(
+      computeMountMagazinePct({
+        id: "l1",
+        family: "laser",
+        state: "ready",
+        readyInMs: 0,
+        mode: "offense",
+        rounds: null,
+        roundsMax: null,
+        damage: 40,
+        flightMs: null,
+      }),
+    ).toBeNull();
   });
 });

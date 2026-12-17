@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildSimAiClassCommand,
+  buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
   computeSpeedPresets,
   evaluateLockedTargetDossier,
@@ -277,6 +278,9 @@ describe("groundCombatTactics", () => {
 
     expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim ai 3", "sim mode hold"]);
     expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim ai 1", "sim mode skirmish"]);
+    expect(buildSimMindProfileCommand("sniper", false)).toBe("sim mind Standard profile Sniper");
+    expect(buildSimMindProfileCommand("hunter", true)).toBe("sim ai mind Standard profile Hunter");
+    expect(buildSimMindProfileCommand("none", true)).toBe("sim ai mind none");
 
     const base = makeFrame().contacts[0]!;
     const contacts = [

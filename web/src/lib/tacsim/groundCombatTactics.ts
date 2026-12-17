@@ -205,6 +205,34 @@ export function buildSimQuickPresetCommands(
   return [`sim ai ${clamped}`, `sim mode ${mode}`];
 }
 
+export const SIM_DOCTRINE_PROFILES = [
+  "Line",
+  "Hunter",
+  "Sniper",
+  "Skirmisher",
+  "Sentry",
+  "Rearguard",
+] as const;
+
+export type SimDoctrineProfile = (typeof SIM_DOCTRINE_PROFILES)[number];
+
+/**
+ * Builds a `sim mind` or `sim ai mind` command choosing a canonical Standard Doctrine
+ * profile (or `none` to reset back to the default).
+ */
+export function buildSimMindProfileCommand(
+  profile: string | null | undefined,
+  forAiFill = false,
+): string {
+  const prefix = forAiFill ? "sim ai mind" : "sim mind";
+  const raw = (profile ?? "").trim().toLowerCase();
+  if (!raw || raw === "none") {
+    return `${prefix} none`;
+  }
+  const matched = SIM_DOCTRINE_PROFILES.find((p) => p.toLowerCase() === raw) ?? "Line";
+  return `${prefix} Standard profile ${matched}`;
+}
+
 export type ContactFilterMode = "all" | "hostile" | "friendly";
 export type ContactSortMode = "default" | "range" | "odds";
 

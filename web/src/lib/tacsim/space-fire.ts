@@ -1133,3 +1133,14 @@ export function pickNearestHostileOrbitalContact(
   }
   return bestHostile;
 }
+
+/**
+ * Returns remaining magazine fill percentage (`0..100`) for ordnance mounts with a finite
+ * magazine capacity, or `null` for energy/unbounded mounts.
+ */
+export function computeMountMagazinePct(mount: SpaceMountRow): number | null {
+  if (mount.rounds === null || mount.roundsMax === null || mount.roundsMax <= 0) {
+    return null;
+  }
+  return Math.max(0, Math.min(100, Math.round((mount.rounds * 100) / mount.roundsMax)));
+}

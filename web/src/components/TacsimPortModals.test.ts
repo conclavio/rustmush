@@ -4488,5 +4488,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("sim report");
     await fireEvent.click(within(lifeRow).getByRole("button", { name: "Concede" }));
     expect(onCmd).toHaveBeenCalledWith("sim concede");
+
+    // Wave AK: Doctrine Mind profile selector for AI Fill and Own Slot
+    const mindRow = screen.getByRole("group", { name: "simulator doctrine mind profile" });
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "Hunter" }));
+    expect(onCmd).toHaveBeenCalledWith("sim ai mind Standard profile Hunter");
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "My Slot" }));
+    await fireEvent.click(within(mindRow).getByRole("button", { name: "Sniper" }));
+    expect(onCmd).toHaveBeenCalledWith("sim mind Standard profile Sniper");
   });
 });

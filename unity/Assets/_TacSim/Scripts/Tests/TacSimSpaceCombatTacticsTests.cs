@@ -123,6 +123,11 @@ namespace TacSim.Tests
                 new OrbitalRadarBlip("raider1", "Raider 1", 3, 0, 18.0, isRock: false, isHostile: true, isFriendly: false, isTorpedo: false, isLocked: false)
             };
             Assert.AreEqual("raider1", TacSimSpaceCombatTactics.PickBestSpaceTarget(blips));
+
+            Assert.AreEqual(0.5f, TacSimSpaceCombatTactics.ComputeMountMagazineFraction(
+                new SpaceMountTelemetry { Rounds = 4, RoundsMax = 8 }), 0.001f);
+            Assert.AreEqual(-1f, TacSimSpaceCombatTactics.ComputeMountMagazineFraction(
+                new SpaceMountTelemetry { Rounds = -1, RoundsMax = -1 }), 0.001f);
         }
     }
 }

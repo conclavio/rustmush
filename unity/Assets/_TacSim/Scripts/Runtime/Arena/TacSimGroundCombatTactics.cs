@@ -280,5 +280,24 @@ namespace TacSim.Arena
                 return $"sim ai class {norm}";
             return "sim ai class I";
         }
+
+        public static readonly string[] SimDoctrineProfiles =
+        {
+            "Line", "Hunter", "Sniper", "Skirmisher", "Sentry", "Rearguard"
+        };
+
+        public static string BuildSimMindProfileCommand(string profile, bool forAiFill)
+        {
+            string prefix = forAiFill ? "sim ai mind" : "sim mind";
+            string raw = (profile ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(raw) || string.Equals(raw, "none", StringComparison.OrdinalIgnoreCase))
+                return $"{prefix} none";
+            for (int i = 0; i < SimDoctrineProfiles.Length; i++)
+            {
+                if (string.Equals(SimDoctrineProfiles[i], raw, StringComparison.OrdinalIgnoreCase))
+                    return $"{prefix} Standard profile {SimDoctrineProfiles[i]}";
+            }
+            return $"{prefix} Standard profile Line";
+        }
     }
 }

@@ -158,6 +158,9 @@ namespace TacSim.UI
             public Text Label;
             public Button ModeToggleButton;
             public Text ModeToggleLabel;
+            public GameObject MagBarTrack;
+            public Image MagBarFill;
+            public RectTransform MagBarFillRect;
             public string BoundPrimaryCmd = string.Empty;
             public string BoundModeCmd = string.Empty;
         }
@@ -345,6 +348,8 @@ namespace TacSim.UI
         private readonly List<Image> _aiClassBtnImages = new List<Image>();
         private readonly List<Image> _modeBtnImages = new List<Image>();
         private int _selectedLobbyAiClassIdx = -1;
+        private int _selectedLobbyAiMindIdx;
+        private Text _lobbyAiMindCycleLabel;
         private const int MaxRecentReplayPills = 4;
 
         private sealed class PooledReplayPill
@@ -1682,6 +1687,13 @@ namespace TacSim.UI
                 row.ModeToggleButton = modeBtn;
                 row.ModeToggleLabel = modeLbl;
 
+                var magTrack = CreatePanel(rowGo.transform, "MagBarTrack", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 3f), new Color(0.03f, 0.06f, 0.10f, 0.90f));
+                var magFill = CreatePanel(magTrack.transform, "MagBarFill", new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Color(0.22f, 0.74f, 0.96f, 0.95f));
+                magTrack.SetActive(false);
+                row.MagBarTrack = magTrack;
+                row.MagBarFill = magFill.GetComponent<Image>();
+                row.MagBarFillRect = magFill.GetComponent<RectTransform>();
+
                 rowGo.SetActive(false);
                 _spaceMountRowPool.Add(row);
             }
@@ -1837,6 +1849,21 @@ namespace TacSim.UI
                     : (m.State == "ready" && m.Mode != "defense"
                         ? new Color(0.08f, 0.22f, 0.18f, 0.90f)
                         : new Color(0.09f, 0.16f, 0.24f, 0.90f));
+                if (slot.MagBarTrack != null)
+                {
+                    float magFrac = TacSimSpaceCombatTactics.ComputeMountMagazineFraction(m);
+                    bool showMag = magFrac >= 0f;
+                    slot.MagBarTrack.SetActive(showMag);
+                    if (showMag && slot.MagBarFillRect != null && slot.MagBarFill != null)
+                    {
+                        slot.MagBarFillRect.anchorMax = new Vector2(Mathf.Clamp01(magFrac), 1f);
+                        slot.MagBarFill.color = magFrac <= 0.001f
+                            ? new Color(0.92f, 0.28f, 0.28f, 0.95f)
+                            : (magFrac <= 0.30f
+                                ? new Color(0.96f, 0.64f, 0.14f, 0.95f)
+                                : new Color(0.22f, 0.76f, 0.96f, 0.95f));
+                    }
+                }
                 if (!slot.Root.activeSelf) slot.Root.SetActive(true);
             }
             for (int i = shown; i < _spaceMountRowPool.Count; i++)
@@ -2499,6 +2526,15 @@ namespace TacSim.UI
                 });
                 _aiFillBtnImages.Add(ab.GetComponent<Image>());
             }
+            var mindCycleBtn = CreateBtn(aiRow, "AI MIND: LINE", new Color(0.20f, 0.30f, 0.44f), () =>
+            {
+                _selectedLobbyAiMindIdx = (_selectedLobbyAiMindIdx + 1) % TacSimGroundCombatTactics.SimDoctrineProfiles.Length;
+                string prof = TacSimGroundCombatTactics.SimDoctrineProfiles[_selectedLobbyAiMindIdx];
+                if (_lobbyAiMindCycleLabel != null)
+                    _lobbyAiMindCycleLabel.text = $"AI MIND: {prof.ToUpperInvariant()}";
+                OnCommandRequested?.Invoke(TacSimGroundCombatTactics.BuildSimMindProfileCommand(prof, forAiFill: true));
+            });
+            _lobbyAiMindCycleLabel = mindCycleBtn.GetComponentInChildren<Text>();
 
             // Row 4: Match Rule (`SIM MODE skirmish|hold`)
             var modeRow = CreateRow(_arenaLobbyModal.transform, "ModeRow", -496f, -456f);

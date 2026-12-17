@@ -43,6 +43,7 @@
     buildRollManeuverCommand,
     buildSalvageTowCommand,
     buildTorpedoSalvoCommand,
+    computeMountMagazinePct,
     computeOrbitalMiningCollarState,
     evaluateSpaceBandDiagram,
     extractOrbitalHolotankSummary,
@@ -2047,6 +2048,7 @@
                     torpedoSalvoCount,
                   )}
                   {@const toggleCmd = buildLaserModeToggleCommand(m)}
+                  {@const magPct = computeMountMagazinePct(m)}
                   <div
                     class="mount-chip"
                     class:ready={m.state === "ready" && m.mode !== "defense"}
@@ -2076,6 +2078,16 @@
                         onclick={() => sendTacCmd(toggleCmd)}
                         >{m.mode === "defense" ? "To Offense" : "To Defense"}</button
                       >
+                    {/if}
+                    {#if magPct !== null}
+                      <div class="mount-mag-bar" aria-hidden="true">
+                        <div
+                          class="mount-mag-fill"
+                          class:low={magPct > 0 && magPct <= 30}
+                          class:empty={magPct <= 0}
+                          style="width: {magPct}%"
+                        ></div>
+                      </div>
                     {/if}
                   </div>
                 {/each}
@@ -2934,16 +2946,40 @@
   }
 
   .mount-chip {
+    position: relative;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     gap: 0.38rem;
-    padding: 0.16rem 0.52rem;
+    padding: 0.16rem 0.52rem 0.24rem;
     border-radius: 6px;
     border: 1px solid #24405c;
     background: #0c1a2a;
     font-family: var(--font-mono);
     font-size: 0.71rem;
     color: #d8ecfc;
+  }
+
+  .mount-mag-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgba(15, 23, 42, 0.85);
+  }
+
+  .mount-mag-fill {
+    height: 100%;
+    background: #38bdf8;
+  }
+
+  .mount-mag-fill.low {
+    background: #f59e0b;
+  }
+
+  .mount-mag-fill.empty {
+    background: #ef4444;
   }
 
   .mount-chip.ready {
