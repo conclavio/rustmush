@@ -392,5 +392,20 @@ namespace TacSim.Space
                     return string.Empty;
             }
         }
+
+        public static string BuildAutopilotCommand(string dest)
+        {
+            string raw = (dest ?? string.Empty).Trim().ToLowerInvariant();
+            if (!MushProtocol.TryValidateSafeCommandToken(raw, out string safeDest))
+                safeDest = "ceres";
+            return $"+helm/autopilot {safeDest}";
+        }
+
+        public static string BuildMineContestCommand(string rockId)
+        {
+            if (!MushProtocol.TryValidateSafeCommandToken(rockId, out string safeRock))
+                return "+mine/status";
+            return $"+mine/contest {safeRock.ToUpperInvariant()}";
+        }
     }
 }

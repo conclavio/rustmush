@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAttitudeSlewCommand,
+  buildAutopilotCommand,
   buildCombatBurnCommand,
   buildLaserModeToggleCommand,
+  buildMineContestCommand,
   buildMountPrimaryCommand,
   buildRollManeuverCommand,
   buildSalvageTowCommand,
@@ -217,5 +219,10 @@ describe("space-fire combat tactics", () => {
     expect(clamped?.greenCount).toBe(5);
     expect(clamped?.closureDanger).toBe(false);
     expect(clamped?.dampenersOn).toBe(false);
+
+    expect(buildAutopilotCommand("Stickney")).toBe("+helm/autopilot stickney");
+    expect(buildAutopilotCommand("  ")).toBe("+helm/autopilot ceres");
+    expect(buildMineContestCommand("b")).toBe("+mine/contest B");
+    expect(buildMineContestCommand("")).toBe("+mine/status");
   });
 });

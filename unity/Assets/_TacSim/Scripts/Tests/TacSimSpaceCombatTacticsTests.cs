@@ -109,6 +109,11 @@ namespace TacSim.Tests
             Assert.AreEqual("+tac/scan", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("scan", null, 1, false));
             Assert.AreEqual("+tac/pdc point", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, false));
             Assert.AreEqual("+tac/pdc auto", TacSimSpaceCombatTactics.ResolveSpaceCombatHotkeyCommand("pdc", null, 1, true));
+
+            Assert.AreEqual("+helm/autopilot stickney", TacSimSpaceCombatTactics.BuildAutopilotCommand("Stickney"));
+            Assert.AreEqual("+helm/autopilot ceres", TacSimSpaceCombatTactics.BuildAutopilotCommand(""));
+            Assert.AreEqual("+mine/contest B", TacSimSpaceCombatTactics.BuildMineContestCommand("b"));
+            Assert.AreEqual("+mine/status", TacSimSpaceCombatTactics.BuildMineContestCommand(""));
         }
     }
 }

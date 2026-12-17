@@ -1085,3 +1085,15 @@ export function evaluateDockingTelemetry(rawFeed: unknown): DockingHudTelemetry 
     allGreen: greenCount === 5,
   };
 }
+
+/** Builds a `+helm/autopilot <dest>` command for plotting a free-flight return or cluster jump. */
+export function buildAutopilotCommand(dest: string | null | undefined): string {
+  const clean = (dest ?? "ceres").trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+  return `+helm/autopilot ${clean || "ceres"}`;
+}
+
+/** Builds a `+mine/contest <rock>` command to contest a Registry asteroid claim within its 30-day window. */
+export function buildMineContestCommand(rockId: string | null | undefined): string {
+  const clean = (rockId ?? "").trim().toUpperCase().replace(/[^A-Z0-9._-]/g, "");
+  return clean ? `+mine/contest ${clean}` : "+mine/status";
+}
