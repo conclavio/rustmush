@@ -1144,3 +1144,29 @@ export function computeMountMagazinePct(mount: SpaceMountRow): number | null {
   }
   return Math.max(0, Math.min(100, Math.round((mount.rounds * 100) / mount.roundsMax)));
 }
+
+const DEFAULT_MOUNT_CYCLE_MS: Readonly<Record<SpaceMountFamily, number>> = {
+  laser: 4000,
+  tubes: 8000,
+  spinal: 10000,
+  point_defence: 3000,
+};
+
+/**
+ * Returns remaining cooldown sweep percentage (`1..100`) while a space weapon mount is
+ * `cycling` with `readyInMs > 0`, or `null` when ready/idle/offline.
+ */
+export function computeMountCooldownPct(
+  mount: SpaceMountRow,
+  referenceCycleMs?: number,
+): number | null {
+  if (mount.state !== "cycling" || mount.readyInMs <= 0) {
+    return null;
+  }
+  const baseMs =
+    referenceCycleMs && referenceCycleMs > 0
+      ? referenceCycleMs
+      : DEFAULT_MOUNT_CYCLE_MS[mount.family];
+  const denom = Math.max(baseMs, mount.readyInMs);
+  return Math.max(1, Math.min(100, Math.round((mount.readyInMs * 100) / denom)));
+}

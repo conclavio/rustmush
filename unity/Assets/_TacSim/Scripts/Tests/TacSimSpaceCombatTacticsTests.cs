@@ -128,6 +128,13 @@ namespace TacSim.Tests
                 new SpaceMountTelemetry { Rounds = 4, RoundsMax = 8 }), 0.001f);
             Assert.AreEqual(-1f, TacSimSpaceCombatTactics.ComputeMountMagazineFraction(
                 new SpaceMountTelemetry { Rounds = -1, RoundsMax = -1 }), 0.001f);
+
+            Assert.AreEqual(0.5f, TacSimSpaceCombatTactics.ComputeMountCooldownFraction(
+                new SpaceMountTelemetry { Family = "laser", State = "cycling", ReadyInMs = 2000 }), 0.001f);
+            Assert.AreEqual(0.25f, TacSimSpaceCombatTactics.ComputeMountCooldownFraction(
+                new SpaceMountTelemetry { Family = "tubes", State = "cycling", ReadyInMs = 4000 }, 16000), 0.001f);
+            Assert.AreEqual(-1f, TacSimSpaceCombatTactics.ComputeMountCooldownFraction(
+                new SpaceMountTelemetry { Family = "spinal", State = "ready", ReadyInMs = 0 }), 0.001f);
         }
     }
 }

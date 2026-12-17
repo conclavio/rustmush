@@ -4,6 +4,7 @@ import {
   buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
   computeSpeedPresets,
+  evaluateGroundCombatAlerts,
   evaluateLockedTargetDossier,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
@@ -292,5 +293,36 @@ describe("groundCombatTactics", () => {
     const rows = contacts.map((c) => ({ designator: c.designator }));
     expect(filterAndSortContactRows(rows, contacts, "hostile", "odds").map((r) => r.designator)).toEqual(["B2", "B1"]);
     expect(filterAndSortContactRows(rows, contacts, "friendly", "default").map((r) => r.designator)).toEqual(["R2"]);
+
+    const stressed = makeFrame({
+      power: "off",
+      immobile: true,
+      heat: { heat: 95, max: 100, overheated: true },
+      sections: [
+        {
+          id: "turret",
+          condition: "crippled",
+          internals: 4,
+          internals_max: 10,
+          facets: [{ id: "front", armor: 10, armor_max: 100 }],
+        },
+      ],
+      weapons: [
+        { ...makeFrame().weapons[0]!, id: "cannon", rounds: 0, rounds_max: 20 },
+      ],
+    });
+    const alerts = evaluateGroundCombatAlerts(stressed);
+    expect(alerts.map((a) => a.id)).toEqual([
+      "power_off",
+      "overheat",
+      "immobile",
+      "hull_critical",
+      "ammo_empty",
+    ]);
+    expect(alerts.find((a) => a.id === "overheat")?.actionCommands).toEqual([
+      "FIRE HOLD",
+      "SPEED 0 QUIET",
+    ]);
+    expect(evaluateGroundCombatAlerts(makeFrame({ wreck: true }))).toEqual([]);
   });
 });

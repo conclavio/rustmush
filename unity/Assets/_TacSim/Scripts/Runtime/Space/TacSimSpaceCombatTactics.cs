@@ -442,5 +442,23 @@ namespace TacSim.Space
             if (frac > 1f) return 1f;
             return frac;
         }
+
+        public static float ComputeMountCooldownFraction(SpaceMountTelemetry m, int referenceCycleMs = 0)
+        {
+            if (m == null || !string.Equals(m.State, "cycling", StringComparison.OrdinalIgnoreCase) || m.ReadyInMs <= 0)
+                return -1f;
+            int defaultMs = (m.Family ?? "laser").ToLowerInvariant() switch
+            {
+                "tubes" => 8000,
+                "spinal" => 10000,
+                "point_defence" => 3000,
+                _ => 4000
+            };
+            int denom = Math.Max(referenceCycleMs > 0 ? referenceCycleMs : defaultMs, m.ReadyInMs);
+            float frac = (float)m.ReadyInMs / denom;
+            if (frac < 0.02f) return 0.02f;
+            if (frac > 1f) return 1f;
+            return frac;
+        }
     }
 }

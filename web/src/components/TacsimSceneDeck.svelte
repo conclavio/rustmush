@@ -43,6 +43,7 @@
     buildRollManeuverCommand,
     buildSalvageTowCommand,
     buildTorpedoSalvoCommand,
+    computeMountCooldownPct,
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
     evaluateSpaceBandDiagram,
@@ -2049,12 +2050,18 @@
                   )}
                   {@const toggleCmd = buildLaserModeToggleCommand(m)}
                   {@const magPct = computeMountMagazinePct(m)}
+                  {@const cdPct = computeMountCooldownPct(m)}
                   <div
                     class="mount-chip"
                     class:ready={m.state === "ready" && m.mode !== "defense"}
                     class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
                     class:down={m.state === "empty" || m.state === "down"}
                   >
+                    {#if cdPct !== null}
+                      <div class="mount-cd-bar" aria-hidden="true">
+                        <div class="mount-cd-fill" style="width: {cdPct}%"></div>
+                      </div>
+                    {/if}
                     <button
                       type="button"
                       class="mount-fire-btn"
@@ -2980,6 +2987,20 @@
 
   .mount-mag-fill.empty {
     background: #ef4444;
+  }
+
+  .mount-cd-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: rgba(15, 23, 42, 0.85);
+  }
+
+  .mount-cd-fill {
+    height: 100%;
+    background: #fbbf24;
   }
 
   .mount-chip.ready {
