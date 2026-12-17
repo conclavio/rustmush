@@ -99,6 +99,9 @@ namespace TacSim.UI
         private Text _opticsBtnLabel;
         private Button _closeBtn;
         private Text _closeBtnLabel;
+        private Button _copyAarBtn;
+        private Text _copyAarLabel;
+        private float _copiedAarUntil;
         private readonly Image[] _teamFilterBtnImages = new Image[3];
         private ReplayRosterTeamFilter _teamFilter = ReplayRosterTeamFilter.All;
         private ReplayEventFilter _eventFilter = ReplayEventFilter.All;
@@ -129,6 +132,8 @@ namespace TacSim.UI
         public string ReplayStatsSnapshot => _feedTitleText != null ? _feedTitleText.text : string.Empty;
         public string TopGunSummarySnapshot { get; private set; } = string.Empty;
         public string FocusUnitSummarySnapshot { get; private set; } = string.Empty;
+        public string LastCopiedAarSummary { get; private set; } = string.Empty;
+        public bool ClickCopyAarForTests() => CopyAfterActionReport();
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -434,6 +439,9 @@ namespace TacSim.UI
             _opticsBtnBg = optBtn.GetComponent<Image>();
             _opticsBtnLabel = optBtn.GetComponentInChildren<Text>();
 
+            _copyAarBtn = CreateBtn(ctrlRow.transform, "COPY AAR", new Color(0.16f, 0.34f, 0.46f), () => CopyAfterActionReport());
+            _copyAarLabel = _copyAarBtn.GetComponentInChildren<Text>();
+
             _closeBtn = CreateBtn(ctrlRow.transform, "CLOSE [ESC]", new Color(0.50f, 0.18f, 0.20f), () =>
             {
                 if (_arena != null && _arena.IsLiveObserverActive)
@@ -463,6 +471,8 @@ namespace TacSim.UI
         {
             _teamFilter = ReplayRosterTeamFilter.All;
             _eventFilter = ReplayEventFilter.All;
+            LastCopiedAarSummary = string.Empty;
+            _copiedAarUntil = 0f;
             UpdateTeamFilterPillVisuals();
             UpdateEventFilterLabel();
             if (_root != null) _root.SetActive(false);
@@ -502,6 +512,22 @@ namespace TacSim.UI
             _arena.ReplayPlaying = false;
             _arena.SeekReplayMs(ev.EventTimeMs);
             RefreshView();
+            return true;
+        }
+
+        private bool CopyAfterActionReport()
+        {
+            if (_arena == null || _arena.IsLiveObserverActive) return false;
+            var doc = _arena.ActiveReplayDoc;
+            if (doc == null) return false;
+            var frame = _arena.LatestReplayFrame;
+            var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
+            string aar = TacSimArenaReplayModel.FormatReplayAfterActionReport(doc, frame, teamStats, TopGunSummarySnapshot);
+            if (string.IsNullOrEmpty(aar)) return false;
+            LastCopiedAarSummary = aar;
+            try { GUIUtility.systemCopyBuffer = aar; } catch { /* headless runtime */ }
+            _copiedAarUntil = Time.unscaledTime + 1.8f;
+            if (_copyAarLabel != null) _copyAarLabel.text = "COPIED";
             return true;
         }
 
@@ -603,6 +629,9 @@ namespace TacSim.UI
             if (_fwd10Btn != null) _fwd10Btn.interactable = !isLive && doc != null;
             if (_playPauseBtn != null) _playPauseBtn.interactable = !isLive && doc != null;
             if (_speedBtn != null) _speedBtn.interactable = !isLive && doc != null;
+            if (_copyAarBtn != null) _copyAarBtn.interactable = !isLive && doc != null;
+            if (_copyAarLabel != null)
+                _copyAarLabel.text = _copiedAarUntil > 0f && Time.unscaledTime < _copiedAarUntil ? "COPIED" : "COPY AAR";
 
             if (_playPauseLabel != null)
                 _playPauseLabel.text = isLive ? "LIVE 1Hz" : (_arena.ReplayPlaying ? "PAUSE [SPC]" : "PLAY [SPC]");

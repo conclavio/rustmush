@@ -67,6 +67,9 @@ namespace TacSim.Space
         public readonly bool IsDerelict;
         public readonly double RelVelXKmS;
         public readonly double RelVelYKmS;
+        public readonly bool HasTargetOffset;
+        public readonly double TargetOffsetXKm;
+        public readonly double TargetOffsetYKm;
 
         public OrbitalRadarBlip(
             string id,
@@ -87,7 +90,10 @@ namespace TacSim.Space
             int pitchDeg = 0,
             bool isDerelict = false,
             double relVelXKmS = 0.0,
-            double relVelYKmS = 0.0)
+            double relVelYKmS = 0.0,
+            bool hasTargetOffset = false,
+            double targetOffsetXKm = 0.0,
+            double targetOffsetYKm = 0.0)
         {
             Id = id;
             Label = label;
@@ -108,6 +114,9 @@ namespace TacSim.Space
             IsDerelict = isDerelict;
             RelVelXKmS = relVelXKmS;
             RelVelYKmS = relVelYKmS;
+            HasTargetOffset = hasTargetOffset;
+            TargetOffsetXKm = targetOffsetXKm;
+            TargetOffsetYKm = targetOffsetYKm;
         }
     }
 
@@ -1837,11 +1846,17 @@ namespace TacSim.Space
                     Vector3 torpPos = OrbitalStageOrigin + ComputeRelativeStageOffset(tp, obsXKm, obsYKm, obsZKm, defaultRadius: 65f, index: t);
                     Vector3 aimTargetPos = OrbitalStageOrigin;
                     bool isOutbound = false;
+                    bool hasTorpTargetKm = false;
+                    double torpTgtOffXKm = 0.0;
+                    double torpTgtOffYKm = 0.0;
                     if (tp.ContainsKey("target_x_km") || tp.ContainsKey("target_y_km") || tp.ContainsKey("target_z_km"))
                     {
                         double tx = tp.Double("target_x_km", obsXKm);
                         double ty = tp.Double("target_y_km", obsYKm);
                         double tz = tp.Double("target_z_km", obsZKm);
+                        hasTorpTargetKm = true;
+                        torpTgtOffXKm = tx - obsXKm;
+                        torpTgtOffYKm = ty - obsYKm;
                         double distToObsKm = Math.Sqrt((tx - obsXKm) * (tx - obsXKm) + (ty - obsYKm) * (ty - obsYKm) + (tz - obsZKm) * (tz - obsZKm));
                         isOutbound = distToObsKm > 1.0;
                         var tgtNode = JsonNode.NewObject();
@@ -1895,7 +1910,10 @@ namespace TacSim.Space
                             isHostile: !isOutbound,
                             isFriendly: isOutbound,
                             isTorpedo: true,
-                            isLocked: false));
+                            isLocked: false,
+                            hasTargetOffset: hasTorpTargetKm || !isOutbound,
+                            targetOffsetXKm: hasTorpTargetKm ? torpTgtOffXKm : 0.0,
+                            targetOffsetYKm: hasTorpTargetKm ? torpTgtOffYKm : 0.0));
                     }
                     seenTorpedoes.Add(tid);
                 }

@@ -278,6 +278,27 @@ describe("ReplayScreen mounted", () => {
       await tick();
       const keysStrip = screen.getByLabelText("replay keyboard shortcuts");
       expect(keysStrip.textContent).toContain("Play/Pause");
+
+      // Wave CF: 1-click Copy AAR button formats and copies battle after-action report
+      let copiedText = "";
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: vi.fn(async (txt: string) => {
+            copiedText = txt;
+          }),
+        },
+        configurable: true,
+      });
+      replay.seek(9000);
+      await tick();
+      const copyBtn = screen.getByLabelText("copy replay after action report");
+      await fireEvent.click(copyBtn);
+      await tick();
+      expect(copiedText).toContain("Match #");
+      expect(copiedText).toContain("Red");
+      expect(copiedText).toContain("Blue");
+      expect(copiedText).toContain("Top Gun:");
+      expect(copyBtn.textContent).toBe("Copied AAR");
     } finally {
       vi.useRealTimers();
     }

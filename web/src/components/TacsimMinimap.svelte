@@ -193,7 +193,12 @@
   <header class="mm-head">
     <span class="mm-title">
       {#if showOrbitalRadar && orbitalRadarPlot}
-        Orbital Radar ({orbitalRadarPlot.rangeKm} km){#if orbitalRadarPlot.pdcAlert}
+        Orbital Radar ({orbitalRadarPlot.rangeKm} km){#if orbitalRadarPlot.incomingTorpedoCount > 0}
+          <span class="mm-torp-hdr"
+            >· {orbitalRadarPlot.incomingTorpedoCount} In{#if orbitalRadarPlot.minIncomingTorpedoTtiS !== null}
+              {" "}T-{orbitalRadarPlot.minIncomingTorpedoTtiS}s{/if}</span
+          >
+        {/if}{#if orbitalRadarPlot.pdcAlert}
           <span class="mm-pdc-alert">[PDC Alert]</span>
         {/if}
       {:else if isAboardShip}
@@ -276,6 +281,10 @@
           <circle cx="90" cy="90" r="78" class="mm-radar-ring" />
           <line x1="90" y1="10" x2="90" y2="170" class="mm-radar-axis" />
           <line x1="10" y1="90" x2="170" y2="90" class="mm-radar-axis" />
+          <text x="90" y="9" text-anchor="middle" class="mm-cardinal">N</text>
+          <text x="174" y="93" text-anchor="middle" class="mm-cardinal">E</text>
+          <text x="90" y="178" text-anchor="middle" class="mm-cardinal">S</text>
+          <text x="6" y="93" text-anchor="middle" class="mm-cardinal">W</text>
           {#if orbitalRadarPlot.pdcRadiusPx !== null}
             <circle
               cx="90"
@@ -352,6 +361,16 @@
                 {/if}
               </g>
             {:else}
+              {#if blip.targetX !== null && blip.targetY !== null}
+                <line
+                  x1={blip.x}
+                  y1={blip.y}
+                  x2={blip.targetX}
+                  y2={blip.targetY}
+                  class="mm-torp-vec"
+                  data-kind={blip.kind}
+                />
+              {/if}
               <circle cx={blip.x} cy={blip.y} r="2.8" class="mm-blip-dot" data-kind={blip.kind} />
             {/if}
           {/each}
@@ -902,6 +921,31 @@
   .mm-own-vel-tip {
     fill: #7dd3fc;
     pointer-events: none;
+  }
+
+  .mm-cardinal {
+    fill: #64748b;
+    font-size: 7.5px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    pointer-events: none;
+  }
+
+  .mm-torp-hdr {
+    margin-left: 0.28rem;
+    color: #fdba74;
+    font-weight: 700;
+  }
+
+  .mm-torp-vec {
+    stroke: #fb923c;
+    stroke-width: 1.1;
+    stroke-dasharray: 2.5 2;
+    pointer-events: none;
+  }
+
+  .mm-torp-vec[data-kind="torpedo_out"] {
+    stroke: #38bdf8;
   }
 
   .mm-blip-lbl {
