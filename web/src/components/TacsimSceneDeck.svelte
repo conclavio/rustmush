@@ -50,6 +50,7 @@
     evaluateSpaceShipVitals,
     extractOrbitalHolotankSummary,
     filterOrbitalContacts,
+    formatClosingSpeedBadge,
     formatHeldLockSummary,
     formatMountAtLockEffect,
     formatMountMeta,
@@ -1252,6 +1253,12 @@
   );
   const spaceVitals = $derived(evaluateSpaceShipVitals(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
+  const lockedOrbitalClosingBadge = $derived.by(() => {
+    const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
+    if (!lid) return null;
+    const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
+    return formatClosingSpeedBadge(match?.closingMps);
+  });
 
   function slewSpaceAttitude(dYaw: number, dPitch: number, reset = false): void {
     if (reset) {
@@ -1886,7 +1893,7 @@
 
             <div class="visor-lock-row">
               <span class="lock-pill" class:active={app.tacsim.spaceFire.lock !== null}>
-                {formatHeldLockSummary(app.tacsim.spaceFire)}
+                {formatHeldLockSummary(app.tacsim.spaceFire)}{#if lockedOrbitalClosingBadge} · {lockedOrbitalClosingBadge}{/if}
               </span>
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -2119,6 +2126,11 @@
                     <span>{ct.label}{#if ct.isDerelict} [Derelict]{/if}</span>
                     {#if ct.rangeKm !== null}
                       <span class="ct-range">{ct.rangeKm} km</span>
+                    {/if}
+                    {#if formatClosingSpeedBadge(ct.closingMps)}
+                      <span class="ct-closing" class:closing={(ct.closingMps ?? 0) > 0}
+                        >{formatClosingSpeedBadge(ct.closingMps)}</span
+                      >
                     {/if}
                   </button>
                 {/each}
@@ -3360,6 +3372,16 @@
   .ct-range {
     color: #88acc9;
     font-size: 0.66rem;
+  }
+
+  .ct-closing {
+    color: #7dd3fc;
+    font-size: 0.64rem;
+  }
+
+  .ct-closing.closing {
+    color: #fbbf24;
+    font-weight: 700;
   }
 
   .mount-fire-btn {

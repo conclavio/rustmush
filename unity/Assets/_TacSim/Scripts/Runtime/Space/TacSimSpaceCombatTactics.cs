@@ -516,5 +516,28 @@ namespace TacSim.Space
             string pitchSign = pitch >= 0 ? $"+{pitch}" : pitch.ToString();
             return $"HDG {yaw:000}° · PIT {pitchSign}° · ROL {roll}° · {speed} m/s";
         }
+
+        public static int ComputeClosingSpeedMps(
+            double dxKm,
+            double dyKm,
+            double dzKm,
+            double dvxKms,
+            double dvyKms,
+            double dvzKms)
+        {
+            double distKm = Math.Sqrt(dxKm * dxKm + dyKm * dyKm + dzKm * dzKm);
+            if (double.IsNaN(distKm) || double.IsInfinity(distKm) || distKm < 1e-6)
+                return 0;
+            double alongKms = (dvxKms * dxKm + dvyKms * dyKm + dvzKms * dzKm) / distKm;
+            return (int)Math.Round(-alongKms * 1000.0);
+        }
+
+        public static string FormatClosingSpeedRich(int closingMps)
+        {
+            if (closingMps == 0) return string.Empty;
+            return closingMps > 0
+                ? $"<color=#FFBB44><b>CLOSING +{closingMps} m/s</b></color>"
+                : $"<color=#77CCEE>OPENING {closingMps} m/s</color>";
+        }
     }
 }
