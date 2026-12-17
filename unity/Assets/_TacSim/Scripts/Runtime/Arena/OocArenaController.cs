@@ -3520,8 +3520,21 @@ namespace TacSim.Arena
                     if (!IsReplayModeActive) return false;
                     return StepReplayToWreck(shiftHeld ? -1 : +1);
                 case KeyCode.R:
-                    if (!IsReplayModeActive) return false;
-                    RestartReplayFromStart();
+                    if (!IsReplayModeActive || ActiveReplayDoc == null) return false;
+                    if (shiftHeld)
+                    {
+                        ReplayPlaying = false;
+                        SeekReplayMs(ActiveReplayDoc.EndMs);
+                    }
+                    else
+                    {
+                        RestartReplayFromStart();
+                    }
+                    return true;
+                case KeyCode.Alpha0:
+                    if (!IsReplayModeActive || ActiveReplayDoc == null) return false;
+                    ReplayPlaying = false;
+                    SeekReplayMs(0f);
                     return true;
                 case KeyCode.Alpha1:
                 case KeyCode.Alpha2:
@@ -3564,7 +3577,8 @@ namespace TacSim.Arena
                 else if (Input.GetKeyDown(KeyCode.LeftBracket)) HandleReplayTheaterHotkey(KeyCode.LeftBracket);
                 else if (Input.GetKeyDown(KeyCode.RightBracket)) HandleReplayTheaterHotkey(KeyCode.RightBracket);
                 else if (Input.GetKeyDown(KeyCode.W)) HandleReplayTheaterHotkey(KeyCode.W, shift);
-                else if (Input.GetKeyDown(KeyCode.R)) HandleReplayTheaterHotkey(KeyCode.R);
+                else if (Input.GetKeyDown(KeyCode.R)) HandleReplayTheaterHotkey(KeyCode.R, shift);
+                else if (Input.GetKeyDown(KeyCode.Alpha0)) HandleReplayTheaterHotkey(KeyCode.Alpha0);
                 else if (Input.GetKeyDown(KeyCode.Alpha1)) HandleReplayTheaterHotkey(KeyCode.Alpha1);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) HandleReplayTheaterHotkey(KeyCode.Alpha2);
                 else if (Input.GetKeyDown(KeyCode.Alpha3)) HandleReplayTheaterHotkey(KeyCode.Alpha3);

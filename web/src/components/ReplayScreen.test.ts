@@ -603,4 +603,56 @@ describe("ReplayScreen mounted live", () => {
     await tick();
     expect(replay.doc?.roster[replay.focus]?.callsign).toBe("RA");
   });
+
+  it("Wave HG: Home/End keys pause and seek bounds, timeline pin pauses and highlights active step, and filtered empty messages stay accurate", async () => {
+    const { replay } = await opened();
+    const endMs = replay.doc!.end_ms;
+    replay.playing = true;
+    await tick();
+
+    // 1. Shift+R / End pauses playback and jumps to end_ms; 0 / Home pauses and jumps to 0
+    await fireEvent.keyDown(window, { key: "R", shiftKey: true });
+    await tick();
+    expect(replay.playing).toBe(false);
+    expect(replay.cursorMs).toBe(endMs);
+
+    replay.playing = true;
+    await fireEvent.keyDown(window, { key: "0" });
+    await tick();
+    expect(replay.playing).toBe(false);
+    expect(replay.cursorMs).toBe(0);
+
+    replay.playing = true;
+    await fireEvent.keyDown(window, { key: "End" });
+    await tick();
+    expect(replay.playing).toBe(false);
+    expect(replay.cursorMs).toBe(endMs);
+
+    replay.playing = true;
+    await fireEvent.keyDown(window, { key: "Home" });
+    await tick();
+    expect(replay.playing).toBe(false);
+    expect(replay.cursorMs).toBe(0);
+
+    // 2. Clicking timeline pin pauses playback and marks that pin active (aria-current="step")
+    replay.playing = true;
+    const hitPin = screen.getByRole("button", { name: "Jump to RA hit BA" });
+    await fireEvent.click(hitPin);
+    await tick();
+    expect(replay.playing).toBe(false);
+    expect(replay.cursorMs).toBe(6000);
+    expect(hitPin.classList.contains("active")).toBe(true);
+    expect(hitPin.getAttribute("aria-current")).toBe("step");
+
+    // 3. Filter-accurate empty shot messages at t=0
+    replay.seek(0);
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Filter hits shots" }));
+    await tick();
+    expect(screen.getByLabelText("shots").textContent).toContain("No hits yet.");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Filter focus shots" }));
+    await tick();
+    expect(screen.getByLabelText("shots").textContent).toContain("No shots for focused unit yet.");
+  });
 });
