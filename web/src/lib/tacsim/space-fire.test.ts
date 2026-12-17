@@ -38,6 +38,7 @@ import {
   resolveSpaceBridgeHotkey,
   summarizeCombinedTorpedoThreat,
   summarizeSpaceCombatReadiness,
+  summarizeSpaceForces,
   type SpaceMountRow,
 } from "./space-fire";
 
@@ -745,5 +746,24 @@ describe("space-fire combat tactics", () => {
         }),
       ),
     ).toEqual({ kind: "past_reach", label: "Past Reach · Close Range" });
+
+    // Wave BK: Space bubble tactical force tally
+    expect(
+      summarizeSpaceForces([
+        { id: "p1", label: "Cutter", isRock: false, isHostile: false, isFriendly: true, rangeKm: 5 },
+        { id: "r1", label: "Raider 1", isRock: false, isHostile: true, isFriendly: false, rangeKm: 12 },
+        { id: "r2", label: "Raider 2", isRock: false, isHostile: true, isFriendly: false, rangeKm: 18 },
+        { id: "h1", label: "Hulk", isRock: false, isHostile: false, isFriendly: false, isDerelict: true, rangeKm: 9 },
+        { id: "A", label: "Rock A", isRock: true, isHostile: false, isFriendly: false, rangeKm: 3 },
+      ]),
+    ).toEqual({
+      allies: 1,
+      hostiles: 2,
+      neutral: 0,
+      derelicts: 1,
+      rocks: 1,
+      summary: "Bubble: 1 Ally · 2 Foe · 1 Derelict · 1 Rock",
+    });
+    expect(summarizeSpaceForces([])).toBeNull();
   });
 });

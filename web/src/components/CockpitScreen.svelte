@@ -69,6 +69,7 @@
     buildGroundStancePresetCommands,
     computeSpeedPresets,
     evaluateClosestThreatAdvisory,
+    evaluateExposedRearOpportunity,
     evaluateGroundCombatAlerts,
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
@@ -137,6 +138,9 @@
   const ownArmorAdvisory = $derived(evaluateOwnArmorAdvisory(frame?.sections));
   const closestThreat = $derived(
     frame === null ? null : evaluateClosestThreatAdvisory(frame.contacts),
+  );
+  const exposedRearOpp = $derived(
+    frame === null ? null : evaluateExposedRearOpportunity(frame.contacts, frame.lock_designator),
   );
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
   let activeCatchup = $state<{ match: number | null; report: GroundCatchupSummary } | null>(null);
@@ -1271,6 +1275,16 @@
           aria-label="closest hostile threat advisory"
           onclick={() => app.helm(`LOCK ${closestThreat.designator}`)}
           >{closestThreat.label}</button
+        >
+      {/if}
+      {#if exposedRearOpp}
+        <button
+          type="button"
+          class="inline-btn rear-opp-btn"
+          title={`LOCK ${exposedRearOpp.designator}`}
+          aria-label="exposed rear armor target opportunity"
+          onclick={() => app.helm(`LOCK ${exposedRearOpp.designator}`)}
+          >{exposedRearOpp.label}</button
         >
       {/if}
       {#if standingOrderBadge}
@@ -2410,6 +2424,13 @@
     background: rgba(153, 27, 27, 0.35);
     color: #fecaca;
     font-weight: 700;
+  }
+
+  .rear-opp-btn {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(6, 95, 70, 0.28);
+    color: #6ee7b7;
+    font-weight: 600;
   }
 
   .catchup-banner {

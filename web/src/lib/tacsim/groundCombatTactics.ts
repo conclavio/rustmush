@@ -1349,3 +1349,47 @@ export function evaluateClosestThreatAdvisory(
     label: `${prefix}: ${nearest.designator} ${nearest.range_m}m @ ${brgStr}°${suffix}`,
   };
 }
+
+export interface ExposedRearOpportunity {
+  designator: string;
+  rangeM: number;
+  bestOdds: number;
+  label: string;
+}
+
+/**
+ * Identifies the best live hostile contact currently exposing its vulnerable rear armor
+ * (`aspect === "rear"`), skipping the already-locked designator when provided so pilots
+ * can immediately pivot onto an unengaged rear-shot opportunity.
+ */
+export function evaluateExposedRearOpportunity(
+  contacts: readonly CockpitContact[],
+  currentLockDesignator?: string | null,
+): ExposedRearOpportunity | null {
+  const curLock = (currentLockDesignator ?? "").trim().toUpperCase();
+  let best: ExposedRearOpportunity | null = null;
+
+  for (const c of contacts) {
+    if (!c.designator || c.reads_dead === true) continue;
+    if (c.friendly || c.relation === "friend" || c.relation === "own") continue;
+    if ((c.aspect || "").trim().toLowerCase() !== "rear") continue;
+    if (curLock && c.designator.toUpperCase() === curLock) continue;
+    const odds = peakContactOdds(c);
+    if (
+      best === null ||
+      odds > best.bestOdds ||
+      (odds === best.bestOdds && c.range_m < best.rangeM)
+    ) {
+      best = {
+        designator: c.designator,
+        rangeM: c.range_m,
+        bestOdds: odds,
+        label:
+          odds > 0
+            ? `Rear Exposed: ${c.designator} (${c.range_m}m · ${odds}%)`
+            : `Rear Exposed: ${c.designator} (${c.range_m}m)`,
+      };
+    }
+  }
+  return best;
+}

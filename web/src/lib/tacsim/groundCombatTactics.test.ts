@@ -6,6 +6,7 @@ import {
   buildSimQuickPresetCommands,
   computeSpeedPresets,
   evaluateClosestThreatAdvisory,
+  evaluateExposedRearOpportunity,
   evaluateGroundCombatAlerts,
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
@@ -576,5 +577,21 @@ describe("groundCombatTactics", () => {
       label: "Threat: B2 115m @ 190° (Rear!)",
     });
     expect(evaluateClosestThreatAdvisory([])).toBeNull();
+
+    // Wave BK: Exposed rear armor target opportunity (skips currently locked target)
+    const rearOpp = evaluateExposedRearOpportunity(
+      [
+        { ...base, designator: "B1", range_m: 200, aspect: "rear", odds: [{ weapon: "cannon", p_permille: 820, percent: 82 }] },
+        { ...base, designator: "B2", range_m: 180, aspect: "rear", odds: [{ weapon: "cannon", p_permille: 740, percent: 74 }] },
+        { ...base, designator: "B3", range_m: 140, aspect: "front", odds: [{ weapon: "cannon", p_permille: 900, percent: 90 }] },
+      ],
+      "B1",
+    );
+    expect(rearOpp).toEqual({
+      designator: "B2",
+      rangeM: 180,
+      bestOdds: 74,
+      label: "Rear Exposed: B2 (180m · 74%)",
+    });
   });
 });

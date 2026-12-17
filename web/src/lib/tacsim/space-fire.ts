@@ -2234,3 +2234,58 @@ export function evaluateSpaceEngagementSolution(
   }
   return { kind: "no_weapons", label: "No Mounts Ready" };
 }
+
+export interface SpaceForceTally {
+  allies: number;
+  hostiles: number;
+  neutral: number;
+  derelicts: number;
+  rocks: number;
+  summary: string;
+}
+
+/**
+ * Counts perceived space contacts in the local bubble by tactical role
+ * (`Ally`, `Foe`, `Neut`, `Derelict`, `Rock`) for instant bridge-level situational awareness.
+ */
+export function summarizeSpaceForces(
+  contacts: readonly OrbitalContactDetail[] | null | undefined,
+): SpaceForceTally | null {
+  if (!contacts || contacts.length === 0) return null;
+  let allies = 0;
+  let hostiles = 0;
+  let neutral = 0;
+  let derelicts = 0;
+  let rocks = 0;
+
+  for (const c of contacts) {
+    if (c.isRock) {
+      rocks += 1;
+    } else if (c.isDerelict) {
+      derelicts += 1;
+    } else if (c.isHostile) {
+      hostiles += 1;
+    } else if (c.isFriendly) {
+      allies += 1;
+    } else {
+      neutral += 1;
+    }
+  }
+
+  const parts: string[] = [];
+  if (allies > 0) parts.push(`${allies} Ally`);
+  if (hostiles > 0) parts.push(`${hostiles} Foe`);
+  if (neutral > 0) parts.push(`${neutral} Neut`);
+  if (derelicts > 0) parts.push(`${derelicts} Derelict`);
+  if (rocks > 0) parts.push(`${rocks} Rock`);
+  if (parts.length === 0) return null;
+
+  return {
+    allies,
+    hostiles,
+    neutral,
+    derelicts,
+    rocks,
+    summary: `Bubble: ${parts.join(" · ")}`,
+  };
+}
