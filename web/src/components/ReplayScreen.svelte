@@ -274,6 +274,21 @@
   const shotRows = $derived(
     !live && doc !== null ? listReplayShotRows(doc, app.replay.cursorMs, shotFilter, app.replay.focus) : [],
   );
+  const shotFilterCounts = $derived.by(() => {
+    if (live || doc === null) return { all: 0, hits: 0, focus: 0 };
+    return {
+      all: listReplayShotRows(doc, app.replay.cursorMs, "all", app.replay.focus).length,
+      hits: listReplayShotRows(doc, app.replay.cursorMs, "hits", app.replay.focus).length,
+      focus: listReplayShotRows(doc, app.replay.cursorMs, "focus", app.replay.focus).length,
+    };
+  });
+  const teamLeadBadge = $derived.by(() => {
+    if (!scorecard) return null;
+    const diff = scorecard.redAlive - scorecard.blueAlive;
+    if (diff > 0) return { tone: "red", label: `Red +${diff}` };
+    if (diff < 0) return { tone: "blue", label: `Blue +${Math.abs(diff)}` };
+    return { tone: "even", label: "Tied" };
+  });
   const wreckRows = $derived(
     !live && doc !== null ? listReplayWreckRows(doc, app.replay.cursorMs, app.replay.focus) : [],
   );
@@ -613,6 +628,11 @@
             <span class="sc-blue"
               >Blue {scorecard.blueAlive}/{scorecard.blueTotal} ({scorecard.blueAccuracyPct}% acc)</span
             >
+            {#if teamLeadBadge}
+              <span class="sc-lead" data-lead={teamLeadBadge.tone} aria-label="replay team lead"
+                >{teamLeadBadge.label}</span
+              >
+            {/if}
             <span class="sc-meta"
               >{scorecard.totalShots} shots · {scorecard.totalHits} hits ({scorecard.overallAccuracyPct}%) · {scorecard.totalWrecks} wrecks</span
             >
@@ -688,13 +708,13 @@
           <div class="units-head">
             <h4 class="pt">shots</h4>
             <div class="team-filter" role="group" aria-label="shot outcome filter">
-              {#each ["all", "hits", "focus"] as mode (mode)}
+              {#each ["all", "hits", "focus"] as const as mode (mode)}
                 <button
                   type="button"
                   class="ctrl-btn"
                   class:active={shotFilter === mode}
                   aria-label={`Filter ${mode} shots`}
-                  onclick={() => (shotFilter = mode as ReplayShotFilter)}>{mode}</button
+                  onclick={() => (shotFilter = mode)}>{mode} ({shotFilterCounts[mode]})</button
                 >
               {/each}
             </div>
@@ -1048,5 +1068,23 @@
 
   .pad {
     padding: 0.8rem;
+  }
+
+  .sc-lead {
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    font-weight: 700;
+    background: rgba(148, 163, 184, 0.16);
+    color: #cbd5e1;
+  }
+
+  .sc-lead[data-lead="red"] {
+    background: rgba(224, 90, 90, 0.22);
+    color: #fca5a5;
+  }
+
+  .sc-lead[data-lead="blue"] {
+    background: rgba(79, 127, 209, 0.22);
+    color: #93c5fd;
   }
 </style>

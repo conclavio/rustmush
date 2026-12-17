@@ -10281,6 +10281,7 @@ namespace TacSim.Tests
 
                 // 2. Clickable timeline event feed lists recent wreck + shots newest-first and seeks cursor directly on click
                 Assert.AreEqual(4, hud.ReplayHud.VisibleClickableEventRowCount, "Expected 1 wreck + 3 shots as clickable rows");
+                Assert.AreEqual("EV: ALL (4)", hud.ReplayHud.EventFilterButtonSnapshot, "Wave CL: event filter button must surface matching event count");
                 StringAssert.Contains("B2", hud.ReplayHud.GetClickableEventRowLabelForTests(0));
                 StringAssert.Contains("WRECKED", hud.ReplayHud.GetClickableEventRowLabelForTests(0));
                 StringAssert.Contains("R1", hud.ReplayHud.GetClickableEventRowLabelForTests(3));
@@ -29225,6 +29226,21 @@ namespace TacSim.Tests
                 StringAssert.Contains("Match #77 Debrief (SKIRMISH)", hud.Overlays.LastCopiedDebriefSummary);
                 StringAssert.Contains("Kills 1", hud.Overlays.LastCopiedDebriefSummary);
                 StringAssert.Contains("Heat 82/100", hud.Overlays.LastCopiedDebriefSummary);
+
+                // Wave CL: Orbital Radar ±6° Spinal Boresight Aim Cone & On-Bore Glow
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_cl"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_cl"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                    ]
+                }"));
+                hud.Minimap.BindWorldSources(null, null, space, null, arena);
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 2f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasSpinalCone, "Orbital radar must draw spinal boresight cone");
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapSpinalOnBore, "Locked target at bearing 0° with yaw 2° must light spinal cone on-bore");
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsFalse(hud.Minimap.LastSpaceMinimapSpinalOnBore, "Locked target at bearing 0° with yaw 90° must not be on-bore");
             }
             finally
             {

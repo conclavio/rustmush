@@ -319,6 +319,12 @@
               class="mm-own-vel-tip"
             />
           {/if}
+          <polygon
+            points={orbitalRadarPlot.spinalConePoints}
+            class="mm-spinal-cone"
+            class:on-bore={orbitalRadarPlot.spinalOnBore}
+            data-on-bore={orbitalRadarPlot.spinalOnBore ? "true" : "false"}
+          />
           <g transform={`translate(90, 90) rotate(${orbitalRadarPlot.shipYawDeg})`}>
             <polygon points="0,-7 4.5,5 0,2.5 -4.5,5" class="mm-self-chevron" />
           </g>
@@ -957,5 +963,19 @@
 
   .mm-blip-lbl.locked {
     fill: #fde047;
+  }
+
+  .mm-spinal-cone {
+    fill: rgb(56 189 248 / 12%);
+    stroke: rgb(56 189 248 / 38%);
+    stroke-width: 0.9;
+    stroke-dasharray: 2 2;
+    pointer-events: none;
+  }
+
+  .mm-spinal-cone.on-bore {
+    fill: rgb(52 211 153 / 22%);
+    stroke: rgb(52 211 153 / 78%);
+    stroke-dasharray: none;
   }
 </style>

@@ -120,6 +120,7 @@ namespace TacSim.UI
         public bool IsVisible => _root != null && _root.activeSelf;
         public ReplayRosterTeamFilter ActiveRosterTeamFilter => _teamFilter;
         public ReplayEventFilter ActiveEventFilter => _eventFilter;
+        public string EventFilterButtonSnapshot => _eventFilterBtnLabel != null ? _eventFilterBtnLabel.text : string.Empty;
         public void CycleEventFilter()
         {
             _eventFilter = (ReplayEventFilter)(((int)_eventFilter + 1) % 3);
@@ -960,6 +961,13 @@ namespace TacSim.UI
                 _eventFeedText.gameObject.SetActive(shown == 0);
             if (shown == 0)
                 _eventFeedText.text = "No shots or wrecks up to current timestamp. Click events here to seek directly.";
+            if (_eventFilterBtnLabel != null)
+            {
+                string modeLabel = _eventFilter == ReplayEventFilter.HitsOnly
+                    ? "EV: HITS"
+                    : (_eventFilter == ReplayEventFilter.FocusUnit ? "EV: FOCUS" : "EV: ALL");
+                _eventFilterBtnLabel.text = $"{modeLabel} ({_feedScratch.Count})";
+            }
         }
 
         private static GameObject CreatePanel(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg)

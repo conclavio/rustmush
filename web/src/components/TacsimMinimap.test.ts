@@ -118,6 +118,10 @@ describe("TacsimMinimap Orbital Radar", () => {
     expect(document.querySelector(".mm-torp-vec")).not.toBeNull();
     expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("true");
     expect(document.querySelector(".mm-blip-vel")).not.toBeNull();
+    // Wave CL: Spinal boresight ±6° aim cone renders (off-bore at yaw 45° vs bearing ~63°)
+    const spinalCone = document.querySelector(".mm-spinal-cone");
+    expect(spinalCone).not.toBeNull();
+    expect(spinalCone?.getAttribute("data-on-bore")).toBe("false");
 
     // Zoom in (+ -> 50 km) and back out (− -> 100 km)
     await fireEvent.click(screen.getByRole("button", { name: "Zoom radar in" }));
