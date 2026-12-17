@@ -29688,6 +29688,19 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("RDY · CANNON (2/20!)", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
+
+                // Wave DG: Space Orbital Radar live hostile tally (`· 1 FOE`) & Ground Optics stale-plot warning (`STALE 14s!`)
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, false, forceRedraw: true);
+                Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapHostileCount);
+                StringAssert.Contains("· 1 FOE", hud.Minimap.HeaderText);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 240, ""lock_percent"": 60,
+                    ""contacts"": [ { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 240, ""bearing_deg"": 0, ""age_s"": 14, ""aspect"": ""front"" } ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("STALE 14s!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {

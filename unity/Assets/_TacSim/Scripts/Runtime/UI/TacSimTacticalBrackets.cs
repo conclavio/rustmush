@@ -1877,9 +1877,11 @@ namespace TacSim.UI
                     string losTag = obstructed && !string.IsNullOrEmpty(ti.LineOfSightStatus)
                         ? $" · {ti.LineOfSightStatus} LOS"
                         : " · CLEAR LOS";
+                    bool stalePlot = locked != null && locked.AgeMs >= 10000;
+                    string staleTag = stalePlot ? $" · STALE {locked.AgeMs / 1000}s!" : string.Empty;
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{elevTag}{losTag}{objOpticsTag}";
-                    _opticsRangefinderLabel.color = obstructed
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{elevTag}{losTag}{staleTag}{objOpticsTag}";
+                    _opticsRangefinderLabel.color = obstructed || stalePlot
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
                 }
