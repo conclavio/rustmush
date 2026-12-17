@@ -67,6 +67,7 @@
   import { detachmentLines } from "$lib/detachment";
   import {
     buildGroundStancePresetCommands,
+    classifyContactRowMeta,
     computeSpeedPresets,
     evaluateClosestThreatAdvisory,
     evaluateCrippledFinishOpportunity,
@@ -1014,10 +1015,12 @@
             </div>
           {/if}
           {#each visibleContactRows as row (row.designator)}
+            {@const ctMeta = classifyContactRowMeta(frame.contacts.find((c) => c.designator === row.designator))}
             <div
               class="contact"
               class:locked={row.designator === frame.lock_designator}
               data-locked={row.designator === frame.lock_designator ? "true" : undefined}
+              data-relation={ctMeta.relationTone}
             >
               <button
                 type="button"
@@ -1026,6 +1029,15 @@
                 onclick={() => app.helm(`LOCK ${row.designator}`)}>{row.designator}</button
               >
               <span class="detail">{row.detail}</span>
+              {#if ctMeta.isRearExposed}
+                <span class="ct-tag rear">Rear</span>
+              {/if}
+              {#if ctMeta.isCrippled}
+                <span class="ct-tag crit">Crit</span>
+              {/if}
+              {#if ctMeta.isMoving}
+                <span class="ct-tag move" title="Moving">•</span>
+              {/if}
               <button
                 type="button"
                 class="scanbtn"
@@ -2242,6 +2254,49 @@
     gap: 0.4rem;
     padding: 0.05rem 0.2rem;
     border-radius: 3px;
+    border-left: 2px solid transparent;
+  }
+
+  .contact[data-relation="hostile"] {
+    border-left-color: rgba(248, 113, 113, 0.72);
+  }
+
+  .contact[data-relation="friendly"] {
+    border-left-color: rgba(96, 165, 250, 0.72);
+  }
+
+  .contact[data-relation="unknown"] {
+    border-left-color: rgba(251, 191, 36, 0.62);
+  }
+
+  .contact[data-relation="wreck"] {
+    opacity: 0.65;
+    border-left-color: rgba(148, 163, 184, 0.45);
+  }
+
+  .ct-tag {
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 0.01rem 0.24rem;
+    border-radius: 3px;
+    line-height: 1.2;
+  }
+
+  .ct-tag.rear {
+    border: 1px solid rgba(52, 211, 153, 0.6);
+    background: rgba(6, 95, 70, 0.32);
+    color: #6ee7b7;
+  }
+
+  .ct-tag.crit {
+    border: 1px solid rgba(251, 146, 60, 0.68);
+    background: rgba(154, 52, 18, 0.34);
+    color: #fed7aa;
+  }
+
+  .ct-tag.move {
+    color: #7dd3fc;
+    padding: 0;
   }
 
   .contact-controls {

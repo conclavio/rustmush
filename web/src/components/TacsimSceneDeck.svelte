@@ -1381,6 +1381,8 @@
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
   let lastLiveTorpedoCount = 0;
+  let lastInPdcTorpCount = 0;
+  let wasSpaceVitalsCritical = false;
 
   $effect(() => {
     const pulse = app.tacsim.lastSpaceCombatPulse;
@@ -1391,10 +1393,22 @@
 
   $effect(() => {
     const torps = combinedTorpedoThreat.count;
-    if (torps > lastLiveTorpedoCount && torps > 0) {
+    const inPdc = combinedTorpedoThreat.inPdcCount;
+    if ((torps > lastLiveTorpedoCount && torps > 0) || (inPdc > lastInPdcTorpCount && inPdc > 0)) {
       tacsimAudio.playRedAlertKlaxon();
     }
     lastLiveTorpedoCount = torps;
+    lastInPdcTorpCount = inPdc;
+  });
+
+  $effect(() => {
+    const hull = app.tacsim.spaceFire.hullPct;
+    const heat = app.tacsim.spaceFire.heatPermille;
+    const crit = (hull !== null && hull < 30) || (heat !== null && heat >= 950);
+    if (crit && !wasSpaceVitalsCritical) {
+      tacsimAudio.playRedAlertKlaxon();
+    }
+    wasSpaceVitalsCritical = crit;
   });
 
   $effect(() => {

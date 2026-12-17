@@ -4,6 +4,7 @@ import {
   buildSimAiClassCommand,
   buildSimMindProfileCommand,
   buildSimQuickPresetCommands,
+  classifyContactRowMeta,
   computeSpeedPresets,
   evaluateClosestThreatAdvisory,
   evaluateCrippledFinishOpportunity,
@@ -712,5 +713,45 @@ describe("groundCombatTactics", () => {
     expect(formatMatchModeBadge("skirmish")).toBe("Mode: Skirmish");
     expect(formatMatchModeBadge("range")).toBe("Mode: Range");
     expect(formatMatchModeBadge("")).toBeNull();
+
+    // Wave BS: Ground contact row relation tone & tactical micro-badges
+    expect(
+      classifyContactRowMeta({
+        ...base,
+        relation: "hostile",
+        aspect: "rear",
+        moving: true,
+        condition: { table: 0, bands: "gyr", age_ms: 400 },
+      }),
+    ).toEqual({
+      relationTone: "hostile",
+      isRearExposed: true,
+      isCrippled: true,
+      isMoving: true,
+    });
+    expect(
+      classifyContactRowMeta({
+        ...base,
+        relation: "unknown",
+        aspect: "rear",
+        moving: false,
+      }),
+    ).toEqual({
+      relationTone: "unknown",
+      isRearExposed: false,
+      isCrippled: false,
+      isMoving: false,
+    });
+    expect(
+      classifyContactRowMeta({
+        ...base,
+        reads_dead: true,
+      }),
+    ).toEqual({
+      relationTone: "wreck",
+      isRearExposed: false,
+      isCrippled: false,
+      isMoving: false,
+    });
   });
 });
