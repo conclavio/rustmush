@@ -33106,5 +33106,38 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGL_NavalCombatMacroPresetAndUpdatedKeybindCards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGLTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var hud = coord.Hud;
+                Assert.IsNotNull(hud.KeybindHelp);
+
+                // Space keybind card includes T/F2 Torp, F/F3 Railgun, and Docking Damp/Abort shortcuts
+                StringAssert.Contains("[T/F2]</b> Torp", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                StringAssert.Contains("[F/F3]</b> Railgun", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+                StringAssert.Contains("[Bksp] Abort", hud.KeybindHelp.SpaceKeybindCardSnapshot);
+
+                // Arena keybind card documents Replay [W/Shift+W] Wreck jump alongside [R] 0:00 and [1–6/Tab]
+                StringAssert.Contains("[W/Shift+W] Wreck", hud.KeybindHelp.ArenaKeybindCardSnapshot);
+
+                // Naval Combat macro preset binds F5–F8 to registered naval combat verbs
+                hud.KeybindHelp.ApplyNavalCombatMacroPreset(persist: false);
+                Assert.AreEqual("Tac Scan", hud.KeybindHelp.GetMacroLabel(0));
+                Assert.AreEqual("+tac/scan", hud.KeybindHelp.GetMacroCommand(0));
+                Assert.AreEqual("+tac/pdc auto", hud.KeybindHelp.GetMacroCommand(1));
+                Assert.AreEqual("+helm/emcon combat", hud.KeybindHelp.GetMacroCommand(2));
+                Assert.AreEqual("+helm/thrust 0", hud.KeybindHelp.GetMacroCommand(3));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

@@ -618,6 +618,8 @@ export function spacePictureKey(key: string, mode: SpaceCameraMode): SpacePictur
       case "x":
       case "X":
         return { kind: "dockOrder", cmd: "+helm/dock DOCK DAMPENERS TOGGLE" };
+      case "Backspace":
+        return { kind: "dockOrder", cmd: "+helm/dock abort" };
       default:
         return null;
     }

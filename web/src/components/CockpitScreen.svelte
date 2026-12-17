@@ -1930,8 +1930,18 @@
       <div class="combat-keys-card" aria-label="ground combat keyboard controls">
         <span><strong>W / S</strong> Throttle</span>
         <span><strong>A / D</strong> Steer</span>
-        <span><strong>Space</strong> Fire Main</span>
+        <span><strong>X</strong> All Stop</span>
+        <span><strong>Space</strong> Steady Helm</span>
+        <span><strong>Q / E / C</strong> Look / Center</span>
+        <span><strong>G</strong> Fire Volley</span>
+        <span><strong>F / Shift+F</strong> Fire Gate / Auto-Fire</span>
+        <span><strong>Shift+1–4</strong> Weapon Slot</span>
         <span><strong>Tab / Shift+Tab</strong> Cycle Hostile Lock</span>
+        <span><strong>N / M / L</strong> Scan / EMCON / Auto-Lock</span>
+        <span><strong>V / + / −</strong> View / Zoom</span>
+        <span><strong>Z</strong> Startup</span>
+        <span><strong>Y / Shift+N</strong> Wilco / Negative</span>
+        <span><strong>F1–F6</strong> Detachment Orders</span>
         <span><strong>1–6</strong> Action Bar</span>
         <span><strong>Click Map Contact</strong> Lock</span>
         <span><strong>Double-Click Map</strong> Drive Waypoint</span>

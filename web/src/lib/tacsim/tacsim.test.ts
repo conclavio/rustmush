@@ -11191,4 +11191,71 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     deck.unmount();
   });
+
+  it("Wave GL: Space Keys ? legend lists Backspace Abort & Ctrl+K Palette, and Backspace aborts active 6-DOF docking", async () => {
+    const app = new GameApp({
+      url: "ws://test/ws",
+      webSocketFactory: (u) => new FakeSocket(u),
+      random: () => 0.5,
+    });
+    app.tacsim.view3dOpen = true;
+    app.tacsim.observeRoom({
+      id: 777,
+      name: "Drift Kestrel — Bridge",
+      desc: "Bridge deck.",
+      exits: [],
+      contents: [],
+      ambient: {
+        kind: "tacsim.room.v1",
+        scope: "ship",
+        hull_id: "#77",
+        hull_name: "Drift Kestrel",
+        compartment: "bridge",
+        docked: false,
+      },
+    } as unknown as RoomView);
+    app.tacsim.sitAtBridgeHelm();
+    app.tacsim.orbitalCruiseView = false;
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      hull_pct: 95,
+      heat_permille: 150,
+      delta_v_mps: 240,
+      emcon: "standard",
+      fire: {
+        mounts: [
+          { id: "laser_gl", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
+        ],
+      },
+    });
+    const onCmd = vi.fn();
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    const keysStrip = screen.getByLabelText("space combat keyboard shortcuts").textContent ?? "";
+    expect(keysStrip).toContain("Ctrl+K");
+    expect(keysStrip).toContain("Backspace");
+    expect(keysStrip).toContain("Abort");
+
+    // Active 6-DOF docking: pressing Backspace dispatches +helm/dock abort
+    const helmSpy = vi.spyOn(app, "helm");
+    app.picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.gl.deck",
+      target_label: "Ceres Berth 3",
+      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 2000, vz_mmps: 200 },
+    });
+    await tick();
+    helmSpy.mockClear();
+    onCmd.mockClear();
+    await fireEvent.keyDown(window, { key: "Backspace" });
+    expect(
+      helmSpy.mock.calls.some((c) => c[0] === "+helm/dock abort") ||
+        onCmd.mock.calls.some((c) => c[0] === "+helm/dock abort"),
+    ).toBe(true);
+
+    deck.unmount();
+  });
 });

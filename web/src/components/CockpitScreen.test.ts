@@ -3068,5 +3068,18 @@ describe("interactive cockpit controls", () => {
     const sqEng = screen.queryByRole("button", { name: "Squad Engage" }) as HTMLButtonElement | null;
     if (sqEng) expect(sqEng.disabled).toBe(true);
   });
+
+  it("Wave GL: Keys ? legend documents full Ground Combat helm, fire, sensor, and detachment shortcuts", async () => {
+    await seated();
+    await fireEvent.click(screen.getByRole("button", { name: "Keys ?" }));
+    await tick();
+    const card = screen.getByLabelText("ground combat keyboard controls").textContent ?? "";
+    expect(card).toContain("All Stop");
+    expect(card).toContain("Fire Volley");
+    expect(card).toContain("Fire Gate / Auto-Fire");
+    expect(card).toContain("Scan / EMCON / Auto-Lock");
+    expect(card).toContain("Detachment Orders");
+    expect(card).toContain("Wilco / Negative");
+  });
 });
 
