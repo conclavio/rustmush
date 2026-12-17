@@ -1369,12 +1369,13 @@
     const cc = (app.tacsim.spaceFire.cockpitContacts ?? []).find((c) => c.id.toLowerCase() === lid);
     return cc?.burning ? "Burning" : null;
   });
-  const lockedOrbitalAltBadge = $derived.by(() => {
+  const lockedOrbitalDeltaZKm = $derived.by((): number | null => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
     const match = orbitalHolotankSummary.contacts.find((c) => c.id.toLowerCase() === lid);
-    return formatAltitudeDeltaBadge(match?.deltaZKm);
+    return typeof match?.deltaZKm === "number" ? match.deltaZKm : null;
   });
+  const lockedOrbitalAltBadge = $derived(formatAltitudeDeltaBadge(lockedOrbitalDeltaZKm));
   const lockedOrbitalAim = $derived.by((): { bearingDeg: number; pitchDeg: number } | null => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -1408,6 +1409,7 @@
       combinedTorpedoThreat,
       spaceBurnEndurance?.gLoad ?? null,
       lockedOrbitalClosingMps,
+      lockedOrbitalDeltaZKm,
     ),
   );
   const lockedClosureEta = $derived.by(() => {

@@ -1804,6 +1804,13 @@
           {#if visorVitals.orderLabel}
             <span class="vv-item vv-order" aria-label="visor standing order">{visorVitals.orderLabel}</span>
           {/if}
+          {#if visorVitals.pendingDetOrder}
+            <span
+              class="vv-item vv-det-ack"
+              data-tone="warn"
+              aria-label="visor pending detachment order">Ack Order [y/N]</span
+            >
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}

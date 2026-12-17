@@ -1880,5 +1880,26 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(nextBtn);
     expect(app.helm).toHaveBeenLastCalledWith("LOCK B2");
   });
+
+  it("Wave EA: Gunner Visor displays Ack Order [y/N] warning pill when a detachment order awaits response", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["detachment"] = {
+      id: "7",
+      revision: "1",
+      term: "2",
+      leader_slot: 1,
+      slots: [
+        { slot: 1, callsign: "R1", pilot: "Lead", controller: "player", order_prefill: "ORDER DT:7:1:2 1 " },
+      ],
+      all_order_prefill: "ORDER DT:7:1:2 ALL ",
+      my_order: { sequence: "4", from: "R1", objective: "HOLD RIDGE B", response: null },
+      wilco_command: "WILCO DT:7:1 4",
+      negative_command: "NEGATIVE DT:7:1 4",
+    };
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor pending detachment order").textContent).toBe("Ack Order [y/N]");
+  });
 });
 
