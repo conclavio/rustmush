@@ -10489,6 +10489,35 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const lockHostileBtn = screen.getByRole("button", { name: /^Lock Hostile \(/i });
     expect(lockHostileBtn.classList.contains("active")).toBe(true);
     expect(lockHostileBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Wave FK: Offensive mount rows disable when cycling/too_hot/past_reach and laser mode toggle disables when down
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      fire: {
+        lock_id: "raider_1",
+        lock: { id: "raider_1", label: "Raider", range_m: 12_000, facet: "rear" },
+        mounts: [
+          { id: "laser_hot", family: "laser", state: "too_hot", ready_in_ms: 0, mode: "offense" },
+          { id: "laser_def", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
+          { id: "laser_down", family: "laser", state: "down", ready_in_ms: 0, mode: "offense" },
+          { id: "rail_cyc", family: "spinal", state: "cycling", ready_in_ms: 2400, rounds: 8, rounds_max: 12 },
+        ],
+      },
+    });
+    await tick();
+    const mountFireBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
+    expect(mountFireBtns).toHaveLength(4);
+    expect(mountFireBtns[0]?.disabled).toBe(true); // too_hot offensive laser
+    expect(mountFireBtns[1]?.disabled).toBe(false); // defense laser switches to offense
+    expect(mountFireBtns[2]?.disabled).toBe(true); // down laser
+    expect(mountFireBtns[3]?.disabled).toBe(true); // cycling railgun
+    const defModeBtn = screen.getByLabelText("Switch laser_def laser mode") as HTMLButtonElement;
+    expect(defModeBtn.disabled).toBe(false);
+    expect(defModeBtn.getAttribute("aria-pressed")).toBe("true");
+    const downModeBtn = screen.getByLabelText("Switch laser_down laser mode") as HTMLButtonElement;
+    expect(downModeBtn.disabled).toBe(true);
     deck.unmount();
   });
 

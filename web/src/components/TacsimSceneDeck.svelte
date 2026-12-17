@@ -3158,6 +3158,12 @@
                   {@const toggleCmd = buildLaserModeToggleCommand(m)}
                   {@const magPct = computeMountMagazinePct(m)}
                   {@const cdPct = computeMountCooldownPct(m)}
+                  {@const isOffensiveFire = m.family !== "point_defence" && m.mode !== "defense"}
+                  {@const mountFireBlocked =
+                    m.state === "down" ||
+                    m.state === "empty" ||
+                    (isOffensiveFire &&
+                      (m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"))}
                   <div
                     class="mount-chip"
                     class:ready={m.state === "ready" && m.mode !== "defense"}
@@ -3174,7 +3180,7 @@
                       type="button"
                       class="mount-fire-btn"
                       title={primaryCmd}
-                      disabled={m.state === "down" || m.state === "empty"}
+                      disabled={mountFireBlocked}
                       onclick={() => sendTacCmd(primaryCmd)}
                     >
                       {#if bestReadyMountId !== null && m.id === bestReadyMountId}
@@ -3191,8 +3197,11 @@
                       <button
                         type="button"
                         class="mount-mode-btn"
+                        class:active={m.mode === "defense"}
+                        aria-pressed={m.mode === "defense"}
                         aria-label={`Switch ${m.id} laser mode`}
                         title={toggleCmd}
+                        disabled={m.state === "down"}
                         onclick={() => sendTacCmd(toggleCmd)}
                         >{m.mode === "defense" ? "To Offense" : "To Defense"}</button
                       >

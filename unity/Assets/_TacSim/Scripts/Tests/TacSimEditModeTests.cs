@@ -31491,6 +31491,44 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.SimulatorArena, hideForOverlay: false, forceImmediate: true);
                 Assert.IsFalse(hud.TacticalOverview.IsLockBestInteractable, "Arena BEST button must disable when wrecked");
                 arena.ResetSessionState();
+
+                // Wave FK: Space mount fire/mode guards (cycling/too_hot/past_reach/down) + ground advisory/contact-row wreck guards
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""pdc_mode"": ""AUTO"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_fk"",
+                        ""lock"": { ""id"": ""raider_fk"", ""label"": ""Corsair"", ""range_m"": 18000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_hot"", ""family"": ""laser"", ""state"": ""too_hot"", ""mode"": ""offense"" },
+                            { ""id"": ""laser_def"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" },
+                            { ""id"": ""laser_down"", ""family"": ""laser"", ""state"": ""down"", ""mode"": ""offense"" },
+                            { ""id"": ""rail_cyc"", ""family"": ""spinal"", ""state"": ""cycling"", ""ready_in_ms"": 2400, ""rounds"": 8, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceMountPrimaryInteractableForTests(0), "Overheated offensive laser must disable primary fire");
+                Assert.IsTrue(hud.Overlays.IsSpaceMountModeToggleInteractableForTests(0), "Overheated laser can still switch mode");
+                Assert.IsTrue(hud.Overlays.IsSpaceMountPrimaryInteractableForTests(1), "Defense laser primary action switches back to offense");
+                Assert.IsFalse(hud.Overlays.IsSpaceMountPrimaryInteractableForTests(2), "Destroyed mount must disable fire");
+                Assert.IsFalse(hud.Overlays.IsSpaceMountModeToggleInteractableForTests(2), "Destroyed laser must disable mode toggle");
+                Assert.IsFalse(hud.Overlays.IsSpaceMountPrimaryInteractableForTests(3), "Cycling railgun must disable fire");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 81, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""heading_deg"": 0,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45, ""aspect"": ""rear"", ""condition"": ""crippled"" },
+                        { ""designator"": ""U1"", ""cell"": [26, 26], ""relation"": ""unknown"", ""range_m"": 210, ""bearing_deg"": 60 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaContactRowLockableForTests(0), "Contact row lock must disable when wrecked");
+                Assert.IsFalse(hud.Overlays.ClickLockClosestThreatForTests(), "Threat lock must block when wrecked");
+                Assert.IsFalse(hud.Overlays.ClickLockExposedRearTargetForTests(), "Exposed rear lock must block when wrecked");
+                Assert.IsFalse(hud.Overlays.ClickLockCrippledTargetForTests(), "Crippled finish lock must block when wrecked");
+                Assert.IsFalse(hud.Overlays.ClickScanUnscannedContactForTests(), "Unscanned contact scan must block when wrecked");
+                arena.ResetSessionState();
             }
             finally
             {

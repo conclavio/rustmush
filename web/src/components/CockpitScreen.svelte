@@ -1799,6 +1799,7 @@
           type="button"
           class="inline-btn threat-advisory-btn"
           class:danger={closestThreat.rearOrFlank || closestThreat.dangerClose}
+          disabled={frame.wreck}
           title={`LOCK ${closestThreat.designator}`}
           aria-label="closest hostile threat advisory"
           onclick={() => app.helm(`LOCK ${closestThreat.designator}`)}
@@ -1819,6 +1820,7 @@
         <button
           type="button"
           class="inline-btn rear-opp-btn"
+          disabled={frame.wreck}
           title={`LOCK ${exposedRearOpp.designator}`}
           aria-label="exposed rear armor target opportunity"
           onclick={() => app.helm(`LOCK ${exposedRearOpp.designator}`)}
@@ -1829,6 +1831,7 @@
         <button
           type="button"
           class="inline-btn crippled-opp-btn"
+          disabled={frame.wreck}
           title={`LOCK ${crippledFinishOpp.designator}`}
           aria-label="crippled target finish opportunity"
           onclick={() => app.helm(`LOCK ${crippledFinishOpp.designator}`)}
@@ -1839,6 +1842,7 @@
         <button
           type="button"
           class="inline-btn unscanned-btn"
+          disabled={frame.wreck}
           title={`SCAN ${unscannedContact.designator}`}
           aria-label="unscanned contact advisory"
           onclick={() => app.helm(`SCAN ${unscannedContact.designator}`)}
