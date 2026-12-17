@@ -51,6 +51,8 @@ namespace TacSim.UI
             public string BoundId;
             public bool BoundIsShip;
             public bool BoundIsArenaSpot;
+            public bool BoundIsSpaceContact;
+            public bool BoundIsSpaceRock;
         }
 
         private sealed class PooledPresenceRow
@@ -127,6 +129,7 @@ namespace TacSim.UI
         public string FirstPresenceRowLabel => _presPool.Count > 0 && _presPool[0].Root.activeSelf && _presPool[0].Label != null ? _presPool[0].Label.text : string.Empty;
         public string FirstPresenceRowButtonLabel => _presPool.Count > 0 && _presPool[0].Root.activeSelf && _presPool[0].TalkButtonLabel != null ? _presPool[0].TalkButtonLabel.text : string.Empty;
         public string OpsSummarySnapshot => _opsSummaryText != null ? _opsSummaryText.text : string.Empty;
+        public bool IsArenaScanOpsInteractable => _arenaScanOpsBtn != null && _arenaScanOpsBtn.gameObject.activeSelf && _arenaScanOpsBtn.interactable;
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
@@ -254,7 +257,12 @@ namespace TacSim.UI
                 {
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     SetOpen(false);
-                    if (row.BoundIsArenaSpot)
+                    if (row.BoundIsSpaceContact)
+                    {
+                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
+                            OnCommandRequested?.Invoke($"+helm/match {safeId}");
+                    }
+                    else if (row.BoundIsArenaSpot)
                     {
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeSpot, maxLen: 16))
                             OnArenaActionRequested?.Invoke($"{ResolveArenaAllOrderPrefix()}advance {safeSpot}");
@@ -269,7 +277,12 @@ namespace TacSim.UI
                 {
                     if (string.IsNullOrEmpty(row.BoundId)) return;
                     SetOpen(false);
-                    if (row.BoundIsArenaSpot)
+                    if (row.BoundIsSpaceContact)
+                    {
+                        if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeId, maxLen: 48))
+                            OnCommandRequested?.Invoke(row.BoundIsSpaceRock ? $"+helm/approach {safeId}" : $"+tac/lock {safeId}");
+                    }
+                    else if (row.BoundIsArenaSpot)
                     {
                         if (MushProtocol.TryValidateSafeCommandToken(row.BoundId, out string safeSpot, maxLen: 16))
                             OnArenaActionRequested?.Invoke($"drive {safeSpot}");
@@ -590,6 +603,10 @@ namespace TacSim.UI
         private void RefreshDirectoryTab()
         {
             bool inArena = _activeStage == TacSimActiveStage.SimulatorArena && _arena != null && _arena.TerrainGrid != null;
+            bool inSpaceContacts = _activeStage == TacSimActiveStage.ShipHelmSeated &&
+                                   _space != null &&
+                                   _space.RadarBlips != null &&
+                                   _space.RadarBlips.Count > 0;
             bool aboardShip = _activeStage == TacSimActiveStage.ShipInteriorWalk || _activeStage == TacSimActiveStage.ShipHelmSeated;
             int used = 0;
 
@@ -623,6 +640,8 @@ namespace TacSim.UI
                         row.BoundId = sp.Letter.Trim();
                         row.BoundIsShip = false;
                         row.BoundIsArenaSpot = true;
+                        row.BoundIsSpaceContact = false;
+                        row.BoundIsSpaceRock = false;
                         string objTag = isObj ? " <color=#FFDD55>[OBJECTIVE]</color>" : string.Empty;
                         string spotTitle = string.IsNullOrWhiteSpace(sp.Name) ? $"Sector {row.BoundId}" : sp.Name;
                         row.Label.text = $"<color=#66EEFF>[{MushProtocol.EscapeUnityRichText(row.BoundId)}]</color> <b>{MushProtocol.EscapeUnityRichText(spotTitle)}</b>{objTag}   <color=#99CCEE>({sp.CellX},{sp.CellY}) · {distM:0}m</color>";
@@ -635,6 +654,50 @@ namespace TacSim.UI
                         row.WalkButton.interactable = !arenaWrecked && !arenaImmobile;
                         row.Root.SetActive(true);
                     }
+                }
+            }
+            else if (inSpaceContacts)
+            {
+                if (_modalMetaText != null) _modalMetaText.text = "ORBITAL SECTOR CONTACTS";
+                bool dryDv = _space.HasDeltaV && _space.DeltaVMps <= 0;
+                double pdcRangeKm = _space.PdcRangeKm;
+                var blips = _space.RadarBlips;
+                for (int i = 0; i < blips.Count && used < MaxDirectoryRows; i++)
+                {
+                    var b = blips[i];
+                    if (b.IsTorpedo || !MushProtocol.TryValidateSafeCommandToken(b.Id, out string safeId, maxLen: 48))
+                        continue;
+                    var row = _dirPool[used++];
+                    row.BoundId = safeId;
+                    row.BoundIsShip = false;
+                    row.BoundIsArenaSpot = false;
+                    row.BoundIsSpaceContact = true;
+                    row.BoundIsSpaceRock = b.IsRock;
+
+                    string roleTag = b.IsRock
+                        ? "<color=#FFCC55>[ROCK]</color>"
+                        : (b.IsHostile
+                            ? "<color=#FF6655>[HOSTILE]</color>"
+                            : (b.IsDerelict
+                                ? "<color=#55EEAA>[DERELICT]</color>"
+                                : (b.IsFriendly ? "<color=#66CCFF>[ALLY]</color>" : "<color=#AACCEE>[SHIP]</color>")));
+                    string lbl = MushProtocol.EscapeUnityRichText(string.IsNullOrEmpty(b.Label) ? safeId : b.Label);
+                    bool inPdc = !b.IsRock && !b.IsFriendly && pdcRangeKm > 0.0 && b.RangeKm <= pdcRangeKm;
+                    string pdcTag = inPdc ? " <color=#FF7755>[IN PDC]</color>" : string.Empty;
+                    string closeTag = b.HasClosingSpeed && b.ClosingMps != 0
+                        ? (b.ClosingMps > 0 ? $" · +{b.ClosingMps}m/s" : $" · {b.ClosingMps}m/s")
+                        : string.Empty;
+                    string lockTag = b.IsLocked ? " <color=#FFDD55>[LOCK]</color>" : string.Empty;
+
+                    row.Label.text = $"{roleTag} <b>{lbl}</b>{lockTag}{pdcTag}   <color=#99CCEE>{b.RangeKm:0.0} km{closeTag}</color>";
+                    row.Background.color = b.IsLocked
+                        ? new Color(0.28f, 0.14f, 0.14f, 0.96f)
+                        : (b.IsHostile ? new Color(0.18f, 0.09f, 0.12f, 0.92f) : new Color(0.07f, 0.12f, 0.19f, 0.92f));
+                    if (row.TrailButtonLabel != null) row.TrailButtonLabel.text = "MATCH";
+                    if (row.WalkButtonLabel != null) row.WalkButtonLabel.text = b.IsRock ? "APPROACH" : "LOCK";
+                    row.TrailButton.interactable = !dryDv;
+                    row.WalkButton.interactable = !b.IsRock || !dryDv;
+                    row.Root.SetActive(true);
                 }
             }
             else if (aboardShip && _ship?.Template != null)
@@ -682,6 +745,8 @@ namespace TacSim.UI
                     row.BoundId = c.Id;
                     row.BoundIsShip = true;
                     row.BoundIsArenaSpot = false;
+                    row.BoundIsSpaceContact = false;
+                    row.BoundIsSpaceRock = false;
                     if (isQuestComp)
                     {
                         HighlightedQuestDirectoryRowIndex = rowIdx;
@@ -747,6 +812,8 @@ namespace TacSim.UI
                     row.BoundId = r.EntryId;
                     row.BoundIsShip = false;
                     row.BoundIsArenaSpot = false;
+                    row.BoundIsSpaceContact = false;
+                    row.BoundIsSpaceRock = false;
                     if (isQuestRoom)
                     {
                         HighlightedQuestDirectoryRowIndex = rowIdx;
@@ -930,7 +997,11 @@ namespace TacSim.UI
 
             if (_standardOpsActionsRow != null) _standardOpsActionsRow.SetActive(!inArena && !inSimLobby);
             if (_arenaOpsActionsRow != null) _arenaOpsActionsRow.SetActive(inArena || inSimLobby);
-            if (_arenaScanOpsBtn != null) _arenaScanOpsBtn.gameObject.SetActive(inArena);
+            if (_arenaScanOpsBtn != null)
+            {
+                _arenaScanOpsBtn.gameObject.SetActive(inArena);
+                _arenaScanOpsBtn.interactable = inArena && !_arena.State.IsWreck;
+            }
 
             if (inArena)
             {

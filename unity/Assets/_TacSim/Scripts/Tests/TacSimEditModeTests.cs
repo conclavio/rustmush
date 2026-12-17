@@ -32578,5 +32578,79 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGE_OpsDirectoryOrbitalContactsDryGuardsAndArenaScanWreckGuard()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGEOpsDirectoryTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var cmds = new List<string>();
+                coord.Hud.OpsDirectory.OnCommandRequested += cmds.Add;
+
+                // 1. Orbital Sector Contacts Directory in ShipHelmSeated: 0 dV disables rock APPROACH & all MATCH while keeping ship LOCK active
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_ge"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ge"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 10, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [ { ""id"": ""R4"", ""label"": ""Silicate"", ""x_km"": -12, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
+                }"));
+                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.OpsDirectory.SetOpen(true);
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.DeckDirectory);
+                Assert.AreEqual(2, coord.Hud.OpsDirectory.VisibleDirectoryRowCount);
+                StringAssert.Contains("[ROCK]", coord.Hud.OpsDirectory.GetDirectoryRowLabel(0));
+                StringAssert.Contains("[HOSTILE]", coord.Hud.OpsDirectory.GetDirectoryRowLabel(1));
+                StringAssert.Contains("[IN PDC]", coord.Hud.OpsDirectory.GetDirectoryRowLabel(1));
+                Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false), "Rock APPROACH must disable on 0 dV");
+                Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: true), "Rock MATCH must disable on 0 dV");
+                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: false), "Ship LOCK must stay active on 0 dV");
+                Assert.IsFalse(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: true), "Ship MATCH must disable on 0 dV");
+
+                cmds.Clear();
+                Assert.IsTrue(coord.Hud.OpsDirectory.TriggerDirectoryRowAction(1, secondary: false));
+                CollectionAssert.AreEqual(new[] { "+tac/lock raider_ge" }, cmds);
+
+                // Positive dV re-enables MATCH and rock APPROACH cleanly
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 180, ""emcon"": ""combat""
+                }"));
+                coord.Hud.OpsDirectory.SetOpen(true);
+                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(0, secondary: false));
+                Assert.IsTrue(coord.Hud.OpsDirectory.GetDirectoryRowInteractableForTests(1, secondary: true));
+                cmds.Clear();
+                Assert.IsTrue(coord.Hud.OpsDirectory.TriggerDirectoryRowAction(1, secondary: true));
+                CollectionAssert.AreEqual(new[] { "+helm/match raider_ge" }, cmds);
+
+                // 2. Arena Active Ops SCAN SECTOR button disables when own chassis is wrecked
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 97, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false
+                }"));
+                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.SimulatorArena);
+                coord.Hud.OpsDirectory.SetOpen(true);
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                Assert.IsTrue(coord.Hud.OpsDirectory.IsArenaScanOpsInteractable);
+
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 97, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true
+                }"));
+                coord.Hud.OpsDirectory.SetOpen(true);
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                Assert.IsFalse(coord.Hud.OpsDirectory.IsArenaScanOpsInteractable, "Arena Ops SCAN SECTOR must disable when wrecked");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

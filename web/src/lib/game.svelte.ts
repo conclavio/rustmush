@@ -2937,6 +2937,84 @@ export class GameApp {
             keywords: "arena helm halt brake stop",
           });
         }
+        const arenaSpots = this.cockpit.map?.spots ?? [];
+        const squadOrderPrefix =
+          groundFrame.detachment?.all_order_prefill && groundFrame.detachment.all_order_prefill.trim().length > 0
+            ? groundFrame.detachment.all_order_prefill
+            : "order all ";
+        for (const sp of arenaSpots) {
+          if (!sp.letter) continue;
+          if (!immobile) {
+            combatItems.push({
+              command: `drive ${sp.letter}`,
+              label: `Drive to [${sp.letter}] ${sp.name}`,
+              detail: `drive ${sp.letter}`,
+              keywords: `arena drive waypoint autopilot spot ${sp.letter} ${sp.name}`,
+            });
+          }
+          combatItems.push({
+            command: `${squadOrderPrefix}advance ${sp.letter}`,
+            label: `Squad Advance [${sp.letter}] ${sp.name}`,
+            detail: `${squadOrderPrefix}advance ${sp.letter}`,
+            keywords: `arena squad order advance keyspot ${sp.letter} ${sp.name}`,
+          });
+        }
+        if (groundFrame.mind?.profiles) {
+          for (let pi = 0; pi < groundFrame.mind.profiles.length; pi++) {
+            if (pi === groundFrame.mind.active) continue;
+            const prof = groundFrame.mind.profiles[pi];
+            if (!prof) continue;
+            combatItems.push({
+              command: `MIND PROFILE ${prof}`,
+              label: `Switch Mind Profile: ${prof}`,
+              detail: `MIND PROFILE ${prof}`,
+              keywords: `arena mind profile doctrine preset ${prof}`,
+            });
+          }
+        }
+        const currentPosture = (groundFrame.posture ?? "").toLowerCase();
+        for (const pw of ["return", "guard", "hold"] as const) {
+          if (currentPosture === pw) continue;
+          const cap = pw.charAt(0).toUpperCase() + pw.slice(1);
+          combatItems.push({
+            command: `MIND POSTURE ${pw}`,
+            label: `Set Hull Posture: ${cap}`,
+            detail: `MIND POSTURE ${pw}`,
+            keywords: `arena mind posture roe ${pw}`,
+          });
+        }
+        combatItems.push(
+          {
+            command: `${squadOrderPrefix}engage`,
+            label: "Squad Engage All",
+            detail: `${squadOrderPrefix}engage`,
+            keywords: "arena squad attack engage all",
+          },
+          {
+            command: `${squadOrderPrefix}hold`,
+            label: "Squad Hold Position",
+            detail: `${squadOrderPrefix}hold`,
+            keywords: "arena squad defend hold position",
+          },
+        );
+        const hasAutoLock = Array.isArray(groundFrame.rules) && groundFrame.rules.some((r) => r.action === "lock");
+        if (!hasAutoLock) {
+          combatItems.push({
+            command: "LOCK nearest WHEN nolock",
+            label: "Arm Auto-Lock Nearest",
+            detail: "LOCK nearest WHEN nolock",
+            keywords: "arena auto lock standing rule nearest",
+          });
+        }
+        if (groundFrame.ecm === "on" || groundFrame.ecm === "off") {
+          const nextEcm = groundFrame.ecm === "on" ? "off" : "on";
+          combatItems.push({
+            command: `EMCON ${nextEcm}`,
+            label: groundFrame.ecm === "on" ? "Silence EMCON Jammer" : "Activate EMCON Jammer",
+            detail: `EMCON ${nextEcm}`,
+            keywords: "arena emcon ecm radar jammer stealth",
+          });
+        }
       }
       combatItems.push({
         command: "exit",
