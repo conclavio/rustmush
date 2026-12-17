@@ -2723,6 +2723,8 @@ export interface OrbitalRadarPlot {
   minIncomingTorpedoTtiS: number | null;
   shipYawDeg: number;
   ownVelTip: { x: number; y: number } | null;
+  ownAccelTip: { x: number; y: number } | null;
+  ownBurnG: number | null;
   lockedBlip: { x: number; y: number } | null;
   spinalConePoints: string;
   spinalOnBore: boolean;
@@ -2768,6 +2770,9 @@ export function computeOrbitalRadarPlot(
   let obsZ = 0;
   let obsVx = 0;
   let obsVy = 0;
+  let obsAx = 0;
+  let obsAy = 0;
+  let obsAz = 0;
   for (const raw of contactsArr) {
     const rec = asObj(raw);
     if (rec?.["you"] === true) {
@@ -2776,6 +2781,9 @@ export function computeOrbitalRadarPlot(
       obsZ = typeof rec["z_km"] === "number" && Number.isFinite(rec["z_km"]) ? rec["z_km"] : 0;
       obsVx = typeof rec["vx_kms"] === "number" && Number.isFinite(rec["vx_kms"]) ? rec["vx_kms"] : 0;
       obsVy = typeof rec["vy_kms"] === "number" && Number.isFinite(rec["vy_kms"]) ? rec["vy_kms"] : 0;
+      obsAx = typeof rec["ax_mps2"] === "number" && Number.isFinite(rec["ax_mps2"]) ? rec["ax_mps2"] : 0;
+      obsAy = typeof rec["ay_mps2"] === "number" && Number.isFinite(rec["ay_mps2"]) ? rec["ay_mps2"] : 0;
+      obsAz = typeof rec["az_mps2"] === "number" && Number.isFinite(rec["az_mps2"]) ? rec["az_mps2"] : 0;
       break;
     }
   }
@@ -2993,6 +3001,20 @@ export function computeOrbitalRadarPlot(
         })()
       : null;
 
+  const ownAMag3d = Math.hypot(obsAx, obsAy, obsAz);
+  const ownBurnG = ownAMag3d >= 0.5 ? Number((ownAMag3d / 9.80665).toFixed(1)) : null;
+  const ownAPlanar = Math.hypot(obsAx, obsAy);
+  const ownAccelTip =
+    ownAPlanar >= 0.5
+      ? (() => {
+          const lenPx = Math.min(28, Math.max(12, Math.log10(1 + ownAPlanar) * 16));
+          return {
+            x: Number((90 + (obsAy / ownAPlanar) * lenPx).toFixed(1)),
+            y: Number((90 - (obsAx / ownAPlanar) * lenPx).toFixed(1)),
+          };
+        })()
+      : null;
+
   const normYawDeg =
     typeof shipYawDeg === "number" && Number.isFinite(shipYawDeg)
       ? ((Math.round(shipYawDeg) % 360) + 360) % 360
@@ -3024,6 +3046,8 @@ export function computeOrbitalRadarPlot(
     minIncomingTorpedoTtiS,
     shipYawDeg: normYawDeg,
     ownVelTip,
+    ownAccelTip,
+    ownBurnG,
     lockedBlip,
     spinalConePoints,
     spinalOnBore,

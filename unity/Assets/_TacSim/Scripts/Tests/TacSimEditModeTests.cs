@@ -10285,6 +10285,13 @@ namespace TacSim.Tests
                 // 2. Clickable timeline event feed lists recent wreck + shots newest-first and seeks cursor directly on click
                 Assert.AreEqual(4, hud.ReplayHud.VisibleClickableEventRowCount, "Expected 1 wreck + 3 shots as clickable rows");
                 Assert.AreEqual("EV: ALL (4)", hud.ReplayHud.EventFilterButtonSnapshot, "Wave CL: event filter button must surface matching event count");
+                // Wave CS: 1-click Follow Top Gun button shows MVP callsign and snaps focus to Top Gun unit
+                Assert.AreEqual("MVP: R2", hud.ReplayHud.TopGunButtonSnapshot);
+                arena.SelectReplayFocusUnit(2);
+                Assert.IsTrue(hud.ReplayHud.ClickFocusTopGunForTests());
+                Assert.AreEqual(1, arena.ReplayFocusUnitIndex, "Clicking TOP GUN must focus MVP unit R2 (index 1)");
+                arena.SelectReplayFocusUnit(0);
+                hud.ReplayHud.RefreshView();
                 StringAssert.Contains("B2", hud.ReplayHud.GetClickableEventRowLabelForTests(0));
                 StringAssert.Contains("WRECKED", hud.ReplayHud.GetClickableEventRowLabelForTests(0));
                 StringAssert.Contains("R1", hud.ReplayHud.GetClickableEventRowLabelForTests(3));
@@ -29411,6 +29418,19 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
                 StringAssert.Contains("▲8.0k", hud.TacticalBrackets.GetActiveBracketSubSnapshot(0));
+
+                // Wave CS: Own-ship live thrust/burn vector & G-load telemetry on Orbital Radar
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""ax_mps2"": 14.7, ""ay_mps2"": 4.9, ""az_mps2"": 0 },
+                        { ""id"": ""raider_cs"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                Assert.Greater(space.OwnBurnGLoad, 1.5f);
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasOwnBurnVector, "Orbital radar must draw own-ship amber thrust vector when burning");
+                StringAssert.Contains("1.6G", hud.Minimap.HeaderText);
             }
             finally
             {

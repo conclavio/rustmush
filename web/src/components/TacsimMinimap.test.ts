@@ -74,7 +74,19 @@ describe("TacsimMinimap Orbital Radar", () => {
           range_km: 100,
           pdc_range_km: 15,
           contacts: [
-            { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.3, vz_kms: 0 },
+            {
+              id: "self",
+              you: true,
+              x_km: 0,
+              y_km: 0,
+              z_km: 0,
+              vx_kms: 0,
+              vy_kms: 0.3,
+              vz_kms: 0,
+              ax_mps2: 14.7,
+              ay_mps2: 4.9,
+              az_mps2: 0,
+            },
             {
               id: "raider_1",
               label: "Corsair",
@@ -109,12 +121,14 @@ describe("TacsimMinimap Orbital Radar", () => {
     const header = document.querySelector(".mm-title");
     expect(header?.textContent).toContain("Orbital Radar (100 km)");
     expect(header?.textContent).toContain("1 In T-5s");
+    expect(header?.textContent).toContain("1.6G");
     expect(header?.textContent).toContain("[PDC Alert]");
 
-    // SVG renders N/E/S/W compass bezel, own prograde vector, torpedo trajectory vector, and PDC alert ring
+    // SVG renders N/E/S/W compass bezel, own prograde vector, own burn vector, torpedo trajectory vector, and PDC alert ring
     const cardinals = [...document.querySelectorAll(".mm-cardinal")].map((el) => el.textContent);
     expect(cardinals).toEqual(["N", "E", "S", "W"]);
     expect(document.querySelector(".mm-own-vel")).not.toBeNull();
+    expect(document.querySelector(".mm-own-accel")).not.toBeNull();
     expect(document.querySelector(".mm-torp-vec")).not.toBeNull();
     expect(document.querySelector(".mm-pdc-ring")?.getAttribute("data-pdc-alert")).toBe("true");
     expect(document.querySelector(".mm-blip-vel")).not.toBeNull();

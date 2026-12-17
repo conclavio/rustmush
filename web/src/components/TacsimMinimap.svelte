@@ -198,6 +198,8 @@
             >· {orbitalRadarPlot.incomingTorpedoCount} In{#if orbitalRadarPlot.minIncomingTorpedoTtiS !== null}
               {" "}T-{orbitalRadarPlot.minIncomingTorpedoTtiS}s{/if}</span
           >
+        {/if}{#if orbitalRadarPlot.ownBurnG !== null}
+          <span class="mm-burn-hdr"> · {orbitalRadarPlot.ownBurnG.toFixed(1)}G</span>
         {/if}{#if orbitalRadarPlot.pdcAlert}
           <span class="mm-pdc-alert">[PDC Alert]</span>
         {/if}
@@ -317,6 +319,21 @@
               cy={orbitalRadarPlot.ownVelTip.y}
               r="2.2"
               class="mm-own-vel-tip"
+            />
+          {/if}
+          {#if orbitalRadarPlot.ownAccelTip}
+            <line
+              x1="90"
+              y1="90"
+              x2={orbitalRadarPlot.ownAccelTip.x}
+              y2={orbitalRadarPlot.ownAccelTip.y}
+              class="mm-own-accel"
+            />
+            <circle
+              cx={orbitalRadarPlot.ownAccelTip.x}
+              cy={orbitalRadarPlot.ownAccelTip.y}
+              r="2.2"
+              class="mm-own-accel-tip"
             />
           {/if}
           <polygon
@@ -935,6 +952,22 @@
   .mm-own-vel-tip {
     fill: #7dd3fc;
     pointer-events: none;
+  }
+
+  .mm-own-accel {
+    stroke: #fb923c;
+    stroke-width: 1.7;
+    pointer-events: none;
+  }
+
+  .mm-own-accel-tip {
+    fill: #fdba74;
+    pointer-events: none;
+  }
+
+  .mm-burn-hdr {
+    color: #fb923c;
+    font-weight: 700;
   }
 
   .mm-cardinal {
