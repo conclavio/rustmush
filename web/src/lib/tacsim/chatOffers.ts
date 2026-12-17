@@ -340,6 +340,8 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+scene",
   "+relaypair",
   "+relayfleet",
+  "+field",
+  "+tv",
 ]);
 
 /**

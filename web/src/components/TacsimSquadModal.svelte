@@ -51,6 +51,19 @@
     buildRelayPairDiscoverCommand,
     buildRelayPairStockCommand,
   } from "$lib/tacsim/relayFoundryAndMuster";
+  import {
+    buildFieldFireContactCommand,
+    buildFieldMarkContactCommand,
+    buildFieldMarkPartyCommand,
+    buildFieldVoidCommand,
+    buildTvBayCommand,
+    buildTvBoardCommand,
+    buildTvLeaseCommand,
+    buildTvPlanClearCommand,
+    buildTvPostureCommand,
+    buildTvQuietCommand,
+    buildTvReturnCommand,
+  } from "$lib/tacsim/fieldAndRigs";
 
   let {
     app,
@@ -69,10 +82,19 @@
     | "relay"
     | "travel"
     | "command"
+    | "field"
     | "blackbox"
     | "law"
     | "notes";
   let activeTab = $state<SquadTab>("party");
+
+  const FIELD_BEARINGS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"] as const;
+  const FIELD_BANDS = ["", "close", "near", "far", "distant"] as const;
+  const FIELD_PARTY_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
+
+  let fieldBearing = $state<string>("n");
+  let fieldBand = $state<string>("");
+  let fieldPartyLetter = $state<string>("B");
 
   let newPartyName = $state("");
   let inviteDraft = $state("");
@@ -95,6 +117,7 @@
   const qr = $derived(app.tacsim.quartersAndRelay);
   const tso = $derived(app.tacsim.travelSeatsOrders);
   const rfm = $derived(app.tacsim.relayFoundryAndMuster);
+  const fr = $derived(app.tacsim.fieldAndRigs);
   const pendingAckCount = $derived(
     tso.envelopes.filter((e) => canAcknowledgeEnvelope(e)).length,
   );
@@ -106,6 +129,8 @@
       app.tacsim.refreshQuartersAndRelay(tab);
     } else if (tab === "travel" || tab === "command") {
       app.tacsim.refreshTravelSeatsOrders(tab);
+    } else if (tab === "field") {
+      app.tacsim.refreshFieldAndRigs();
     } else {
       app.tacsim.refreshSquadAndLog(tab);
     }
@@ -334,6 +359,21 @@
         <span class="sq-pill warn">Seat</span>
       {:else if tso.seats.length > 0 || tso.standingOrders.length > 0}
         <span class="sq-pill">{tso.seats.length + tso.standingOrders.length}</span>
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="sq-tab"
+      class:active={activeTab === "field"}
+      onclick={() => selectTab("field")}
+    >
+      Field &amp; Rigs
+      {#if fr.friendlyFireVoidPending}
+        <span class="sq-pill alert">Void FF</span>
+      {:else if fr.inField}
+        <span class="sq-pill warn">Field</span>
+      {:else if fr.rigs.some((r) => !r.isEmpty)}
+        <span class="sq-pill">{fr.rigs.filter((r) => !r.isEmpty).length}</span>
       {/if}
     </button>
     <button
@@ -1388,6 +1428,334 @@
                 {/each}
               </div>
             {/if}
+          </div>
+        {/if}
+      </section>
+    {:else if activeTab === "field"}
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Tactical Ground Field &amp; ROE</div>
+            <div class="sq-sub">
+              {#if fr.inField}
+                Field #{fr.fieldOrdinal} open on <strong>{fr.fieldSite}</strong>
+                {fr.myPartyLetter ? ` · Party ${fr.myPartyLetter}` : ""}
+                {fr.partiesCount > 0 ? ` · ${fr.partiesCount} parties on ground` : ""}
+              {:else}
+                {fr.fieldNotice || "No active ground field holds a party of yours."}
+              {/if}
+            </div>
+          </div>
+          {#if fr.friendlyFireVoidPending}
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() => runAndRefresh(buildFieldVoidCommand(), "field", "")}
+            >
+              Void Friendly Fire
+            </button>
+          {/if}
+        </div>
+
+        {#if fr.friendlyFireVoidPending}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">{fr.friendlyFireAlert}</div>
+          </div>
+        {/if}
+
+        <div class="sq-card">
+          <div class="sq-card-name">Surface Contact Engagement (Bearing &amp; Range Band)</div>
+          <div class="sq-actions">
+            {#each FIELD_BEARINGS as b (b)}
+              <button
+                type="button"
+                class="sq-btn"
+                class:accent={fieldBearing === b}
+                onclick={() => (fieldBearing = b)}
+              >
+                {b.toUpperCase()}
+              </button>
+            {/each}
+          </div>
+          <div class="sq-actions">
+            {#each FIELD_BANDS as bd (bd || "any")}
+              <button
+                type="button"
+                class="sq-btn"
+                class:warn={fieldBand === bd}
+                onclick={() => (fieldBand = bd)}
+              >
+                {bd ? bd[0]?.toUpperCase() + bd.slice(1) : "Any Band"}
+              </button>
+            {/each}
+            <button
+              type="button"
+              class="sq-btn warn"
+              onclick={() =>
+                runAndRefresh(
+                  buildFieldMarkContactCommand(fieldBearing, fieldBand || null),
+                  "field",
+                  "Pick a bearing.",
+                )}
+            >
+              Mark Hostile
+            </button>
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() =>
+                runAndRefresh(
+                  buildFieldFireContactCommand(fieldBearing, fieldBand || null),
+                  "field",
+                  "Pick a bearing.",
+                )}
+            >
+              Open Fire
+            </button>
+          </div>
+        </div>
+
+        <div class="sq-card">
+          <div class="sq-card-name">In-Field Party ROE Marks</div>
+          <div class="sq-actions">
+            {#each FIELD_PARTY_LETTERS as letter (letter)}
+              <button
+                type="button"
+                class="sq-btn"
+                class:accent={fieldPartyLetter === letter}
+                onclick={() => (fieldPartyLetter = letter)}
+              >
+                Party {letter}
+              </button>
+            {/each}
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() =>
+                runAndRefresh(
+                  buildFieldMarkPartyCommand(fieldPartyLetter, "hostile"),
+                  "field",
+                  "Invalid party.",
+                )}
+            >
+              Hostile
+            </button>
+            <button
+              type="button"
+              class="sq-btn accent"
+              onclick={() =>
+                runAndRefresh(
+                  buildFieldMarkPartyCommand(fieldPartyLetter, "friendly"),
+                  "field",
+                  "Invalid party.",
+                )}
+            >
+              Friendly
+            </button>
+            <button
+              type="button"
+              class="sq-btn"
+              onclick={() =>
+                runAndRefresh(
+                  buildFieldMarkPartyCommand(fieldPartyLetter, "clear"),
+                  "field",
+                  "Invalid party.",
+                )}
+            >
+              Clear Mark
+            </button>
+          </div>
+          {#if fr.partyMarks.length > 0}
+            <div class="sq-actions">
+              {#each fr.partyMarks as pm (pm.partyLetter)}
+                <span
+                  class="sq-badge"
+                  class:danger={pm.mark.toLowerCase() === "hostile"}
+                  class:accent={pm.mark.toLowerCase() === "friendly"}
+                >
+                  Party {pm.partyLetter}: {pm.mark}
+                </span>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Dray-P Terrain Vehicle Rig Bay</div>
+            <div class="sq-sub">
+              Lease prospecting rigs or armed escort tanks at Occator, board cabs, and set autonomous posture.
+            </div>
+          </div>
+          <div class="sq-actions">
+            <button
+              type="button"
+              class="sq-btn"
+              onclick={() => runAndRefresh(buildTvBayCommand(true), "field", "")}
+            >
+              Enter Bay
+            </button>
+            <button
+              type="button"
+              class="sq-btn"
+              onclick={() => runAndRefresh(buildTvBayCommand(false), "field", "")}
+            >
+              Exit Bay
+            </button>
+            <button
+              type="button"
+              class="sq-btn"
+              class:warn={fr.quietSoundings}
+              onclick={() => runAndRefresh(buildTvQuietCommand(!fr.quietSoundings), "field", "")}
+            >
+              {fr.quietSoundings ? "Soundings Muted" : "Mute Soundings"}
+            </button>
+          </div>
+        </div>
+
+        <div class="sq-actions">
+          <button
+            type="button"
+            class="sq-btn accent"
+            onclick={() => runAndRefresh(buildTvLeaseCommand(false, false), "field", "")}
+          >
+            Preview Prospector Lease
+          </button>
+          <button
+            type="button"
+            class="sq-btn warn"
+            onclick={() => runAndRefresh(buildTvLeaseCommand(true, false), "field", "")}
+          >
+            Preview Escort Tank Lease
+          </button>
+        </div>
+
+        {#if fr.pendingLeasePreviewCmd}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">{fr.pendingLeasePreviewText}</div>
+            <button
+              type="button"
+              class="sq-btn accent"
+              onclick={() => runAndRefresh(fr.pendingLeasePreviewCmd, "field", "")}
+            >
+              Sign Lease
+            </button>
+          </div>
+        {/if}
+
+        {#if fr.pendingReturnSlot > 0}
+          <div class="sq-preview-banner">
+            <div class="sq-preview-text">{fr.pendingReturnPreviewText}</div>
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() =>
+                runAndRefresh(
+                  buildTvReturnCommand(fr.pendingReturnSlot, true),
+                  "field",
+                  "Invalid slot.",
+                )}
+            >
+              Confirm Return Rig {fr.pendingReturnSlot}
+            </button>
+          </div>
+        {/if}
+
+        {#if fr.rigs.length === 0}
+          <div class="sq-empty">
+            {fr.rigsNotice || "No Dray-P terrain rigs detected. Dock a Dray-P or click Refresh."}
+          </div>
+        {:else}
+          <div class="sq-list">
+            {#each fr.rigs as rig (rig.slot)}
+              <div class="sq-card">
+                <div class="sq-card-row">
+                  <div>
+                    <div class="sq-card-name">
+                      Rig {rig.slot}: {rig.isEmpty ? "Empty Slot" : rig.mark}
+                      {#if !rig.isEmpty}
+                        <span class="sq-badge accent">{rig.chargePct}% Charge</span>
+                        <span
+                          class="sq-badge"
+                          class:accent={rig.leaseStatus === "active"}
+                          class:warn={rig.leaseStatus === "past_term"}
+                          class:danger={rig.leaseStatus === "forfeit" || rig.leaseStatus === "ended"}
+                        >
+                          {rig.leaseStatus.replace("_", " ")}
+                        </span>
+                      {/if}
+                    </div>
+                    <div class="sq-sub">
+                      {#if rig.isEmpty}
+                        {rig.leaseDetail || "Free bay slot ready for Occator lease."}
+                      {:else}
+                        {rig.where} · {rig.leaseDetail} · Hopper: {rig.hopper}
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+
+                {#if !rig.isEmpty}
+                  <div class="sq-actions">
+                    <button
+                      type="button"
+                      class="sq-btn accent"
+                      onclick={() => runAndRefresh(buildTvBoardCommand(rig.slot, true), "field", "")}
+                    >
+                      Board Cab
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn"
+                      onclick={() => runAndRefresh(buildTvBoardCommand(rig.slot, false), "field", "")}
+                    >
+                      Leave Cab
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn"
+                      onclick={() =>
+                        runAndRefresh(buildTvPostureCommand(rig.slot, "return"), "field", "")}
+                    >
+                      Posture: Return
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn warn"
+                      onclick={() =>
+                        runAndRefresh(buildTvPostureCommand(rig.slot, "guard"), "field", "")}
+                    >
+                      Posture: Guard
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn"
+                      onclick={() =>
+                        runAndRefresh(buildTvPostureCommand(rig.slot, "hold"), "field", "")}
+                    >
+                      Posture: Hold
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn"
+                      onclick={() => runAndRefresh(buildTvPlanClearCommand(rig.slot), "field", "")}
+                    >
+                      Clear Plan
+                    </button>
+                    <button
+                      type="button"
+                      class="sq-btn danger"
+                      onclick={() =>
+                        runAndRefresh(buildTvReturnCommand(rig.slot, false), "field", "")}
+                    >
+                      Return Rig
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            {/each}
           </div>
         {/if}
       </section>

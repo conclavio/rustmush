@@ -142,6 +142,11 @@ import {
   foldRelayFoundryAndMusterOutput,
   type RelayFoundryAndMusterState,
 } from "../tacsim/relayFoundryAndMuster";
+import {
+  emptyFieldAndRigsState,
+  foldFieldAndRigsOutput,
+  type FieldAndRigsState,
+} from "../tacsim/fieldAndRigs";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -263,6 +268,8 @@ export class TacsimPortStore {
   sceneAndNpcIntel = $state<SceneAndNpcIntelState>(emptySceneAndNpcIntelState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
+  /** Wave V: Structured Tactical Ground Field ROE (+field) and Dray-P Terrain Vehicle Rig Bay (+tv). */
+  fieldAndRigs = $state<FieldAndRigsState>(emptyFieldAndRigsState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -482,6 +489,7 @@ export class TacsimPortStore {
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.sceneAndNpcIntel = emptySceneAndNpcIntelState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
+    this.fieldAndRigs = emptyFieldAndRigsState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -719,6 +727,8 @@ export class TacsimPortStore {
     if (nextSceneIntel.changed) this.sceneAndNpcIntel = nextSceneIntel.next;
     const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
     if (nextRfm.changed) this.relayFoundryAndMuster = nextRfm.next;
+    const nextFieldRigs = foldFieldAndRigsOutput(this.fieldAndRigs, line);
+    if (nextFieldRigs.changed) this.fieldAndRigs = nextFieldRigs.next;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1106,7 +1116,14 @@ export class TacsimPortStore {
       this.refreshSquadAndLog("all");
       this.refreshQuartersAndRelay("all");
       this.refreshTravelSeatsOrders("all");
+      this.refreshFieldAndRigs();
     }
+  }
+
+  refreshFieldAndRigs(): void {
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query("+field");
+    query("+tv");
   }
 
   refreshTravelSeatsOrders(scope: "all" | "travel" | "command"): void {

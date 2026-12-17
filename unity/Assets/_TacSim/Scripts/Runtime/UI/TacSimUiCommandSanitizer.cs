@@ -112,6 +112,8 @@ namespace TacSim.UI
                 case "+scene":
                 case "+relaypair":
                 case "+relayfleet":
+                case "+field":
+                case "+tv":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;
