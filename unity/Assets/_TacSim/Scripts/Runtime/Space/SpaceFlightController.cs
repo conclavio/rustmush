@@ -265,6 +265,37 @@ namespace TacSim.Space
             return false;
         }
 
+        public bool TryGetLockedBallisticLeadDeg(out int leadBrgDeg, out int leadPitchDeg, out float flightSec)
+        {
+            leadBrgDeg = 0;
+            leadPitchDeg = 0;
+            flightSec = 0f;
+            int flightMs = BestBallisticFlightMs;
+            if (flightMs <= 0) return false;
+            string lid = !string.IsNullOrEmpty(LockedContactId)
+                ? LockedContactId
+                : (ActiveLock != null ? ActiveLock.ShipId : string.Empty);
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (b.IsRock || b.IsTorpedo) continue;
+                bool isTarget = b.IsLocked || (!string.IsNullOrEmpty(lid) && string.Equals(b.Id, lid, StringComparison.OrdinalIgnoreCase));
+                if (!isTarget) continue;
+                if (TacSimSpaceCombatTactics.ComputeBallisticLeadOffsetKm(
+                    b.OffsetXKm, b.OffsetYKm, b.OffsetZKm,
+                    b.RelVelXKmS, b.RelVelYKmS, 0.0,
+                    flightMs,
+                    out _, out _, out _,
+                    out leadBrgDeg, out leadPitchDeg))
+                {
+                    flightSec = flightMs / 1000f;
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+
         public bool TryGetNearestHostileContactId(out string contactId)
         {
             contactId = string.Empty;

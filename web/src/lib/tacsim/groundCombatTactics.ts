@@ -2383,3 +2383,48 @@ export function formatClockPosition(bearingDeg: number, headingDeg: number): str
   const hour = Math.round(delta / 30) % 12;
   return `${hour === 0 ? 12 : hour} o'clock`;
 }
+
+export interface GroundVisorOwnVitals {
+  hullPct: number | null;
+  hullTone: "ok" | "warn" | "danger";
+  heatLabel: string | null;
+  heatTone: "ok" | "warn" | "danger";
+  throttleLabel: string;
+}
+
+/**
+ * Evaluates compact own-hull vitals (integrity %, thermal load, throttle gear) for the
+ * Web first-person Gunner Visor corner strip so pilots stay heads-up during target tracking.
+ */
+export function evaluateGroundVisorOwnVitals(
+  frame: CockpitFrame | null,
+): GroundVisorOwnVitals | null {
+  if (!frame) return null;
+  const hullPct = computeOwnHullIntegrityPct(frame.sections);
+  const hullTone: GroundVisorOwnVitals["hullTone"] =
+    frame.wreck || (hullPct !== null && hullPct <= 35)
+      ? "danger"
+      : hullPct !== null && hullPct <= 65
+        ? "warn"
+        : "ok";
+  let heatLabel: string | null = null;
+  let heatTone: GroundVisorOwnVitals["heatTone"] = "ok";
+  if (frame.heat && frame.heat.max > 0) {
+    heatLabel = `Heat ${frame.heat.heat}/${frame.heat.max}`;
+    const frac = frame.heat.heat / frame.heat.max;
+    heatTone = frame.heat.overheated || frac >= 0.85 ? "danger" : frac >= 0.6 ? "warn" : "ok";
+  }
+  const throttle = evaluateGroundThrottleGauge(
+    frame.speed_kph,
+    frame.max_speed_kph ?? 60,
+    frame.reverse_kph ?? 20,
+    frame.immobile,
+  );
+  return {
+    hullPct,
+    hullTone,
+    heatLabel,
+    heatTone,
+    throttleLabel: throttle.label,
+  };
+}

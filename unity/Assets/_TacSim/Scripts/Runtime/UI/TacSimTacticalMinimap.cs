@@ -1464,8 +1464,27 @@ namespace TacSim.UI
                     _headerText.text = _arena.IsLiveObserverActive
                         ? $"OBSERVER — MATCH #{_arena.ActiveSpectatorMatchId}"
                         : $"REPLAY — MATCH #{_arena.ActiveSpectatorMatchId}";
+                else if (st != null)
+                {
+                    int liveFoes = 0;
+                    if (st.Contacts != null)
+                    {
+                        for (int ci = 0; ci < st.Contacts.Count; ci++)
+                        {
+                            var ct = st.Contacts[ci];
+                            if (ct == null || ct.IsWreck || ct.Friendly) continue;
+                            string rel = (ct.Relation ?? string.Empty).Trim().ToLowerInvariant();
+                            if (rel == "friend" || rel == "friendly" || rel == "own") continue;
+                            liveFoes++;
+                        }
+                    }
+                    string foeTag = liveFoes > 0
+                        ? $" · {liveFoes} {(liveFoes == 1 ? "FOE" : "FOES")}"
+                        : " · CLEAR";
+                    _headerText.text = $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()}){foeTag}";
+                }
                 else
-                    _headerText.text = st != null ? $"ARENA — {st.Callsign} ({st.Mode.ToUpperInvariant()})" : "ARENA RADAR";
+                    _headerText.text = "ARENA RADAR";
             }
 
             var grid = _arena?.TerrainGrid;

@@ -29483,6 +29483,27 @@ namespace TacSim.Tests
                 emittedArenaVerbs.Clear();
                 Assert.IsTrue(hud.Overlays.ClickFaceClosestThreatForTests());
                 CollectionAssert.AreEqual(new[] { "HEADING 180 QUIET" }, emittedArenaVerbs);
+
+                // Wave CV: Arena Minimap live hostile tally & Unity Space 1-Click LEAD NOSE ballistic slew
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.SimulatorArena, UnityEngine.Vector3.zero, 90f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("1 FOE", hud.Minimap.HeaderText);
+
+                arena.ExitArena();
+                hud.Overlays.SetHelmSeatedVisible(true);
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual("LEAD 006°", hud.Overlays.SpaceLeadNoseButtonLabelSnapshot);
+                string cvLeadCmd = null;
+                System.Action<string> cvSpaceHandler = c => cvLeadCmd = c;
+                hud.Overlays.OnCommandRequested += cvSpaceHandler;
+                try
+                {
+                    Assert.IsTrue(hud.Overlays.ClickSpaceLeadNoseForTests());
+                    Assert.AreEqual("+helm/heading 6,0", cvLeadCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= cvSpaceHandler;
+                }
             }
             finally
             {
