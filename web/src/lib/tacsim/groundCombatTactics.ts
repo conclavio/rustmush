@@ -2237,9 +2237,16 @@ export function evaluateGroundVisorRangefinder(
   let weaponLabel: string;
   let tone: GroundVisorRangefinder["tone"] = "standby";
 
+  const pwrLow = (frame.power ?? "").trim().toLowerCase();
   if (frame.wreck) {
     weaponLabel = "Hull Wrecked";
     tone = "danger";
+  } else if (pwrLow === "off" || pwrLow === "offline") {
+    weaponLabel = "Reactor Cold";
+    tone = "warn";
+  } else if (pwrLow === "starting") {
+    weaponLabel = "Reactor Starting";
+    tone = "warn";
   } else if (frame.heat?.overheated) {
     weaponLabel = `Overheat ${frame.heat.heat}/${frame.heat.max}`;
     tone = "danger";
@@ -2312,6 +2319,9 @@ export function evaluateGroundVisorRangefinder(
       } else if (bands.includes("y")) {
         parts.push("Scarred");
       }
+    }
+    if (locked?.moving) {
+      parts.push("Moving");
     }
     if (locked && Number.isFinite(locked.age_s) && locked.age_s >= 10) {
       parts.push(`Stale ${Math.round(locked.age_s)}s`);

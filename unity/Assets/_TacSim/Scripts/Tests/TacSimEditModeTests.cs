@@ -29857,6 +29857,36 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("[1/2]", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
+
+                // Wave DO: Space reticle EMCON SILENT + outbound salvo TTI & Ground Optics REACTOR COLD + locked target MOV cue
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_do"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""locked"": true }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""salvo_do"", ""x_km"": 5, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 20, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 11 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 120, ""emcon"": ""silent"", ""heat_permille"": 200,
+                    ""fire"": { ""lock_id"": ""raider_do"", ""lock"": { ""id"": ""raider_do"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" } }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null);
+                StringAssert.Contains("1 SALVO T-11s", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+                StringAssert.Contains("SILENT", hud.TacticalBrackets.SpaceReticleStatusSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""off"", ""weapons_free"": true,
+                    ""lock_designator"": ""B1"", ""lock_range_m"": 180, ""lock_hit_percent"": 62,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [20, 20], ""relation"": ""hostile"", ""range_m"": 180, ""bearing_deg"": 0, ""moving"": true }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("REACTOR COLD", hud.TacticalBrackets.GunnerOpticsWeaponStatusSnapshot);
+                StringAssert.Contains("· MOV", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
             }
             finally
             {

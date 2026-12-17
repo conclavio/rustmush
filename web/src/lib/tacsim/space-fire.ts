@@ -3246,7 +3246,13 @@ export interface SpaceCenterReticleState {
 export function evaluateSpaceCenterReticle(
   snap: SpaceFireSnapshot,
   lockedAim: { bearingDeg: number; pitchDeg: number } | null,
-  torpThreat: { inPdcCount: number; minTtiS: number | null; nearestInboundKm?: number | null },
+  torpThreat: {
+    inPdcCount: number;
+    minTtiS: number | null;
+    nearestInboundKm?: number | null;
+    outboundCount?: number;
+    minOutboundTtiS?: number | null;
+  },
   ownBurnG?: number | null,
   lockedClosingMps?: number | null,
 ): SpaceCenterReticleState | null {
@@ -3276,6 +3282,12 @@ export function evaluateSpaceCenterReticle(
       ? Math.max(0, Math.min(100, Math.round(snap.heatPermille / 10)))
       : 0;
   const heatStr = heatPct >= 85 ? ` · Heat ${heatPct}%!` : "";
+  const emconLow = (snap.emcon ?? "").trim().toLowerCase();
+  const emconStr = emconLow === "silent" || emconLow === "quiet" ? " · Silent" : "";
+  const salvoStr =
+    typeof torpThreat.outboundCount === "number" && torpThreat.outboundCount > 0
+      ? ` · ${torpThreat.outboundCount} ${torpThreat.outboundCount === 1 ? "Salvo" : "Salvos"}${typeof torpThreat.minOutboundTtiS === "number" && Number.isFinite(torpThreat.minOutboundTtiS) ? ` T-${torpThreat.minOutboundTtiS}s` : ""}`
+      : "";
   if ((snap.lock !== null || snap.lockId !== null) && lockedAim !== null && snap.yawDeg !== null && snap.pitchDeg !== null) {
     const offDeg = computeProgradeAngleDeg(
       snap.yawDeg,
@@ -3323,12 +3335,12 @@ export function evaluateSpaceCenterReticle(
     const tone: SpaceCenterReticleState["tone"] =
       heatPct >= 95 ? "danger" : heatPct >= 85 && baseTone === "nominal" ? "caution" : baseTone;
     if (offDeg <= 5) {
-      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}${cycleStr}${heatStr}` };
+      return { tone, label: `Spinal On Bore${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${emconStr}` };
     }
     if (offDeg <= 20) {
-      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}${cycleStr}${heatStr}` };
+      return { tone, label: `Slew ${offDeg}°${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${emconStr}` };
     }
-    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}${cycleStr}${heatStr}` };
+    return { tone, label: `Off-Bore ${offDeg}°${rngStr}${closeStr}${exposedStr}${salvoStr}${cycleStr}${heatStr}${emconStr}` };
   }
   if (snap.yawDeg !== null || snap.speedMps !== null) {
     const hdg = snap.yawDeg !== null ? String(snap.yawDeg).padStart(3, "0") : "---";
@@ -3339,7 +3351,7 @@ export function evaluateSpaceCenterReticle(
         : "";
     const tone: SpaceCenterReticleState["tone"] =
       heatPct >= 95 ? "danger" : heatPct >= 85 ? "caution" : "nominal";
-    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${heatStr}` };
+    return { tone, label: `Hdg ${hdg}° · ${spd}${burnStr}${heatStr}${emconStr}` };
   }
   return null;
 }

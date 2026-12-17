@@ -760,19 +760,24 @@ namespace TacSim.UI
                     if (hasOffensive && !anyReady && minCycleMs < int.MaxValue)
                         cycleTag = $" · CYCLE {minCycleMs / 1000f:0.0}s";
                 }
+                string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
+                string emconTag = (emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty;
+                string salvoTag = _space.OutboundTorpedoCount > 0
+                    ? $" · {_space.OutboundTorpedoCount} {(_space.OutboundTorpedoCount == 1 ? "SALVO" : "SALVOS")}{(_space.MinOutboundTorpedoTtiSeconds >= 0 ? $" T-{_space.MinOutboundTorpedoTtiSeconds}s" : string.Empty)}"
+                    : string.Empty;
                 int heatPct = _space.HeatPermille >= 850 ? Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100) : 0;
                 string heatTag = heatPct >= 85 ? $" · HEAT {heatPct}%!" : string.Empty;
                 if (offDeg <= 5)
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(0.24f, 0.98f, 0.56f, 0.88f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(0.45f, 1.0f, 0.68f, 0.98f);
-                    status = $"SPINAL ON BORE{rngStr}{closeStr}{exposedTag}{cycleTag}{heatTag}";
+                    status = $"SPINAL ON BORE{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{emconTag}";
                 }
                 else if (offDeg <= 20)
                 {
                     pipCol = heatPct >= 95 ? new Color(1.0f, 0.34f, 0.24f, 0.92f) : new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = heatPct >= 95 ? new Color(1.0f, 0.52f, 0.36f, 0.98f) : new Color(1.0f, 0.84f, 0.42f, 0.96f);
-                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{exposedTag}{cycleTag}{heatTag}";
+                    status = $"SLEW {offDeg}°{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{emconTag}";
                 }
                 else
                 {
@@ -786,7 +791,7 @@ namespace TacSim.UI
                         pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                         txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                     }
-                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{exposedTag}{cycleTag}{heatTag}";
+                    status = $"OFF-BORE {offDeg}°{rngStr}{closeStr}{exposedTag}{salvoTag}{cycleTag}{heatTag}{emconTag}";
                 }
             }
             else
@@ -795,6 +800,8 @@ namespace TacSim.UI
                 string burnTag = _space.OwnBurnGLoad >= 0.05f ? $" · {_space.OwnBurnGLoad:0.0}G" : string.Empty;
                 int heatPct = _space.HeatPermille >= 850 ? Mathf.Clamp(Mathf.RoundToInt(_space.HeatPermille / 10f), 0, 100) : 0;
                 string heatTag = heatPct >= 85 ? $" · HEAT {heatPct}%!" : string.Empty;
+                string emconUp = (_space.EmconPosture ?? string.Empty).Trim().ToUpperInvariant();
+                string emconTag = (emconUp == "SILENT" || emconUp == "QUIET") ? " · SILENT" : string.Empty;
                 if (heatPct >= 95)
                 {
                     pipCol = new Color(1.0f, 0.34f, 0.24f, 0.92f);
@@ -805,7 +812,7 @@ namespace TacSim.UI
                     pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
                     txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
                 }
-                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{heatTag}";
+                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s{burnTag}{heatTag}{emconTag}";
             }
 
             _spaceReticleStatusText.text = status;
@@ -1872,6 +1879,17 @@ namespace TacSim.UI
                     _opticsWeaponStatusLabel.text = "HULL WRECKED";
                     _opticsWeaponStatusLabel.color = new Color(1.0f, 0.30f, 0.24f);
                 }
+                else if (string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase))
+                {
+                    _opticsWeaponStatusLabel.text = "REACTOR COLD";
+                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
+                }
+                else if (string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase))
+                {
+                    _opticsWeaponStatusLabel.text = "REACTOR STARTING";
+                    _opticsWeaponStatusLabel.color = new Color(1.0f, 0.76f, 0.26f);
+                }
                 else if (st.Overheated)
                 {
                     _opticsWeaponStatusLabel.text = $"OVERHEAT {st.Heat}/{st.HeatMax}";
@@ -1967,6 +1985,7 @@ namespace TacSim.UI
                         else if (string.Equals(locked.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase))
                             dmgTag = " · SCAR";
                     }
+                    string movTag = locked != null && locked.Moving ? " · MOV" : string.Empty;
                     string elevTag = string.Empty;
                     if (ti.HasTargetSample && Mathf.Abs(ti.ElevationDeltaM) >= 3.0f)
                         elevTag = ti.ElevationDeltaM > 0f ? $" · +{Mathf.RoundToInt(ti.ElevationDeltaM)}m" : $" · {Mathf.RoundToInt(ti.ElevationDeltaM)}m";
@@ -1976,7 +1995,7 @@ namespace TacSim.UI
                     bool stalePlot = locked != null && locked.AgeMs >= 10000;
                     string staleTag = stalePlot ? $" · STALE {locked.AgeMs / 1000}s!" : string.Empty;
 
-                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{elevTag}{losTag}{staleTag}{objOpticsTag}";
+                    _opticsRangefinderLabel.text = $"LOCK {st.LockedDesignator}{clockTag} · {rangeM:0}m · HIT {st.LockHitPercent}%{aspectTag}{dmgTag}{movTag}{elevTag}{losTag}{staleTag}{objOpticsTag}";
                     _opticsRangefinderLabel.color = obstructed || stalePlot
                         ? new Color(1.0f, 0.74f, 0.24f)
                         : (st.LockHitPercent >= 65 ? new Color(0.45f, 1.0f, 0.68f) : new Color(0.84f, 0.96f, 1.0f));
