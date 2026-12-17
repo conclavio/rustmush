@@ -6,6 +6,7 @@ import {
   buildSimQuickPresetCommands,
   computeSpeedPresets,
   evaluateGroundCombatAlerts,
+  evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
   evaluateRangeAdvice,
@@ -456,5 +457,28 @@ describe("groundCombatTactics", () => {
       }),
     );
     expect(freshDossier?.stalePlot).toBe(false);
+
+    // Wave BF: Thermally-safe coordinated ground weapon volley
+    const volleySafe = evaluateGroundVolleyPlan(
+      makeFrame({
+        lock_designator: "B1",
+        lock_range_m: 200,
+        heat: { heat: 70, max: 100, overheated: false },
+        weapons: [
+          makeWeapon({ id: "cannon", ready: true, percent: 82, heat_per_shot: 20, bands_cm: [15_000, 35_000, 60_000] }),
+          makeWeapon({ id: "laser", ready: true, percent: 76, heat_per_shot: 25, bands_cm: [15_000, 35_000, 60_000] }),
+          makeWeapon({ id: "coax", ready: true, percent: 60, heat_per_shot: 0, bands_cm: [15_000, 30_000] }),
+        ],
+        contacts: [{ ...base, designator: "B1", range_m: 200 }],
+      }),
+    );
+    expect(volleySafe).toEqual({
+      safeCommands: ["FIRE cannon", "FIRE coax"],
+      allCommands: ["FIRE cannon", "FIRE laser", "FIRE coax"],
+      safeCount: 2,
+      totalCount: 3,
+      wouldOverheat: true,
+      label: "Safe Volley (2/3)",
+    });
   });
 });

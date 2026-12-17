@@ -40,6 +40,7 @@
     buildLaserModeToggleCommand,
     buildMineContestCommand,
     buildMountPrimaryCommand,
+    buildProgradeSlewCommand,
     buildRollManeuverCommand,
     buildSalvageTowCommand,
     buildSpaceDoctrinePresetCommands,
@@ -1274,6 +1275,7 @@
   const spaceCombatAlerts = $derived(evaluateSpaceCombatAlerts(app.tacsim.spaceFire));
   const spaceAttitudeBadge = $derived(formatSpaceAttitudeBadge(app.tacsim.spaceFire));
   const spaceProgradeAlignment = $derived(classifyProgradeAlignment(app.tacsim.spaceFire));
+  const spaceRetrogradeSlewCmd = $derived(buildProgradeSlewCommand(app.tacsim.spaceFire, true));
   const lockedOrbitalClosingBadge = $derived.by(() => {
     const lid = (app.tacsim.spaceFire.lock?.id ?? app.tacsim.spaceFire.lockId ?? "").trim().toLowerCase();
     if (!lid) return null;
@@ -1961,11 +1963,24 @@
                 {#if spaceAttitudeBadge}
                   <span class="sv-pill" aria-label="ship flight attitude and speed">{spaceAttitudeBadge}</span>
                 {/if}
+                {#if orbitalHolotankSummary.bubbleTitle}
+                  <span class="sv-pill" aria-label="space bubble sector title"
+                    >{orbitalHolotankSummary.bubbleTitle}</span
+                  >
+                {/if}
                 {#if spaceProgradeAlignment}
                   <span
                     class="sv-pill sv-align-pill"
                     data-align={spaceProgradeAlignment.kind}
                     aria-label="ship prograde alignment">{spaceProgradeAlignment.label}</span
+                  >
+                {/if}
+                {#if spaceRetrogradeSlewCmd}
+                  <button
+                    type="button"
+                    class="qbtn"
+                    title={spaceRetrogradeSlewCmd}
+                    onclick={() => onCmd(spaceRetrogradeSlewCmd)}>Flip Retro</button
                   >
                 {/if}
               </div>

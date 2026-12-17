@@ -141,6 +141,8 @@ namespace TacSim.Space
         public string PdcModeLabel { get; private set; } = string.Empty;
         public string EmconPosture { get; private set; } = "standard";
         public string ActiveSiteId { get; private set; } = string.Empty;
+        public string BubbleTitle { get; private set; } = string.Empty;
+        public string ShipCallsign { get; private set; } = string.Empty;
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
@@ -1399,6 +1401,8 @@ namespace TacSim.Space
             MinOutboundTorpedoTtiSeconds = -1;
             EmconPosture = "standard";
             ActiveSiteId = string.Empty;
+            BubbleTitle = string.Empty;
+            ShipCallsign = string.Empty;
             SelectedRockId = string.Empty;
             LockedContactId = string.Empty;
             OwnShipHolotankId = string.Empty;
@@ -1498,6 +1502,9 @@ namespace TacSim.Space
             OwnShipHolotankId = string.Empty;
             _radarBlips.Clear();
             RadarRangeKm = Math.Max(1.0, holotank.Double("range_km", 1000.0));
+            string holoTitle = holotank.Str("title", string.Empty).Trim();
+            if (!string.IsNullOrEmpty(holoTitle))
+                BubbleTitle = holoTitle;
             PdcRangeKm = Math.Max(0.0, holotank.Double("pdc_range_km", 0.0));
             MinTorpedoTtiSeconds = -1;
             IncomingTorpedoCount = 0;
@@ -2501,6 +2508,9 @@ namespace TacSim.Space
             string siteId = cockpit.Str("site_id", string.Empty).Trim();
             if (!string.IsNullOrEmpty(siteId))
                 ActiveSiteId = siteId;
+            string callsign = cockpit.Str("callsign", string.Empty).Trim();
+            if (!string.IsNullOrEmpty(callsign))
+                ShipCallsign = callsign;
 
             // Fallback contact/torpedo projection from `space.cockpit.contacts[]` when `space.holotank` has not populated contacts/torpedoes yet
             var cockpitContacts = cockpit["contacts"].AsArray();

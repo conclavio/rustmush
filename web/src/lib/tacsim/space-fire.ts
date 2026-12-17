@@ -69,6 +69,7 @@ export interface SpaceFireSnapshot {
   speedMps: number | null;
   progradeBearingDeg: number | null;
   progradePitchDeg: number | null;
+  callsign?: string | null;
   cockpitContacts?: SpaceCockpitContactRow[];
 }
 
@@ -178,6 +179,7 @@ export function emptySpaceFireSnapshot(): SpaceFireSnapshot {
     speedMps: null,
     progradeBearingDeg: null,
     progradePitchDeg: null,
+    callsign: null,
     cockpitContacts: [],
   };
 }
@@ -276,6 +278,10 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     Number.isFinite(root["prograde_pitch_deg"])
       ? Math.max(-90, Math.min(90, Math.round(root["prograde_pitch_deg"])))
       : null;
+  const callsign =
+    typeof root["callsign"] === "string" && root["callsign"].trim().length > 0
+      ? root["callsign"].trim()
+      : null;
 
   let mining: SpaceMiningState | null = null;
   const miningObj = asObj(root["mining"]);
@@ -364,6 +370,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
       speedMps,
       progradeBearingDeg,
       progradePitchDeg,
+      callsign,
       cockpitContacts,
     };
   }
@@ -439,6 +446,7 @@ export function decodeSpaceFireFeed(cockpitData: unknown): SpaceFireSnapshot {
     speedMps,
     progradeBearingDeg,
     progradePitchDeg,
+    callsign,
     cockpitContacts,
   };
 }
@@ -880,6 +888,7 @@ export interface OrbitalHolotankTacticalSummary {
   outboundTorpedoCount?: number;
   minOutboundTorpedoTtiS?: number | null;
   pdcRangeKm: number | null;
+  bubbleTitle?: string | null;
   derelictCount: number;
   hostileCount: number;
 }
@@ -1035,6 +1044,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
       outboundTorpedoCount: 0,
       minOutboundTorpedoTtiS: null,
       pdcRangeKm: null,
+      bubbleTitle: null,
       derelictCount: 0,
       hostileCount: 0,
     };
@@ -1054,6 +1064,10 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     Number.isFinite(root["pdc_range_km"]) &&
     root["pdc_range_km"] > 0
       ? Number(root["pdc_range_km"].toFixed(1))
+      : null;
+  const bubbleTitle =
+    typeof root["title"] === "string" && root["title"].trim().length > 0
+      ? root["title"].trim()
       : null;
 
   const recordIncomingTti = (raw: unknown): void => {
@@ -1306,6 +1320,7 @@ export function extractOrbitalHolotankSummary(holotankData: unknown): OrbitalHol
     outboundTorpedoCount: Math.max(outboundTorpedoCount, outboundContacts),
     minOutboundTorpedoTtiS,
     pdcRangeKm,
+    bubbleTitle,
     derelictCount,
     hostileCount,
   };
@@ -1963,4 +1978,27 @@ export function evaluateSpaceAlphaStrike(
     commands,
     label,
   };
+}
+
+/**
+ * Builds a 1-click `+helm/heading <brg>,<pit>` slew command to align the ship's nose
+ * directly onto its current prograde or retrograde velocity vector (returns `null` when
+ * velocity telemetry is absent or speed is below 5 m/s).
+ */
+export function buildProgradeSlewCommand(
+  snap: SpaceFireSnapshot,
+  retrograde: boolean,
+): string | null {
+  if (
+    snap.progradeBearingDeg === null ||
+    snap.progradePitchDeg === null ||
+    (snap.speedMps !== null && snap.speedMps < 5)
+  ) {
+    return null;
+  }
+  const bearing = retrograde
+    ? (snap.progradeBearingDeg + 180) % 360
+    : snap.progradeBearingDeg;
+  const pitch = retrograde ? -snap.progradePitchDeg : snap.progradePitchDeg;
+  return buildAttitudeSlewCommand(bearing, pitch);
 }

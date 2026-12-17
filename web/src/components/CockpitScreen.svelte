@@ -69,6 +69,7 @@
     buildGroundStancePresetCommands,
     computeSpeedPresets,
     evaluateGroundCombatAlerts,
+    evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
     evaluateObjectiveTelemetry,
     evaluateTerrainTactics,
@@ -127,6 +128,7 @@
    * frame's own `unit_type`, never a lookup into another store. */
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
   const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
+  const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
   const thermalTelemetry = $derived(
     frame === null ? null : evaluateThermalTelemetry(frame.heat, frame.weapons),
   );
@@ -1009,6 +1011,19 @@
                   disabled={frame.wreck || lockedDossier.readsDead}
                   onclick={() => app.helm(`FIRE ${lockedDossier.bestWeaponId}`)}
                   >Fire {lockedDossier.bestWeaponId}</button
+                >
+              {/if}
+              {#if groundVolleyPlan && groundVolleyPlan.safeCount >= 2}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  title={groundVolleyPlan.safeCommands.join(" ; ")}
+                  disabled={frame.wreck || lockedDossier.readsDead}
+                  onclick={() => {
+                    for (const cmd of groundVolleyPlan.safeCommands) {
+                      app.helm(cmd);
+                    }
+                  }}>{groundVolleyPlan.label}</button
                 >
               {/if}
               <button

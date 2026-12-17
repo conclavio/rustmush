@@ -974,6 +974,19 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect(screen.getByLabelText("stale sensor plot warning").textContent).toContain("Stale plot (14s)");
+
+    // Wave BF: 1-click thermally-safe coordinated Volley button in target dossier
+    const volleyFrame = json("cockpit_frame.json") as { weapons: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...volleyFrame,
+      lock_range_m: 240,
+      heat: { heat: 10, max: 100, overheated: false },
+      weapons: volleyFrame.weapons.map((w) => ({ ...w, ready: true, ready_in_ms: 0 })),
+    });
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: /^Volley \(/i }));
+    expect(app.helm).toHaveBeenCalledWith("FIRE cannon");
+    expect(app.helm).toHaveBeenCalledWith("FIRE machine_gun");
   });
 });
 

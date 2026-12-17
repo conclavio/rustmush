@@ -611,5 +611,65 @@ namespace TacSim.Arena
             }
             return new[] { "emcon on", "fire free" };
         }
+
+        public struct GroundVolleyPlanResult
+        {
+            public string[] SafeCommands;
+            public int SafeCount;
+            public int TotalCount;
+            public bool WouldOverheat;
+            public string ButtonLabel;
+        }
+
+        public static GroundVolleyPlanResult EvaluateGroundVolleyPlan(
+            ArenaCockpitState s,
+            float? lockRangeM)
+        {
+            var empty = new GroundVolleyPlanResult { SafeCommands = Array.Empty<string>(), ButtonLabel = "VOLLEY" };
+            if (s == null || s.IsWreck || s.Weapons == null || s.Weapons.Count == 0)
+                return empty;
+
+            var eligible = new List<(string id, int hitPct, int heat)>(s.Weapons.Count);
+            for (int i = 0; i < s.Weapons.Count; i++)
+            {
+                var w = s.Weapons[i];
+                if (w == null || !w.Ready || string.IsNullOrEmpty(w.Id)) continue;
+                bool outOfAmmo = w.RoundsMax > 0 && w.Rounds <= 0;
+                if (outOfAmmo) continue;
+                var fit = EvaluateWeaponFit(w, lockRangeM, s.Heat, s.HeatMax, s.Overheated);
+                if (fit.Fit == WeaponRangeFitKind.OutOfRange) continue;
+                if (!TacSim.Net.MushProtocol.TryValidateSafeCommandToken(w.Id, out string safeId)) continue;
+                eligible.Add((safeId, w.HitPercent, Math.Max(0, w.HeatPerShot)));
+            }
+            if (eligible.Count == 0) return empty;
+
+            eligible.Sort((a, b) => b.hitPct.CompareTo(a.hitPct));
+            var safeCmds = new List<string>(eligible.Count);
+            int runningHeat = s.Heat;
+            for (int i = 0; i < eligible.Count; i++)
+            {
+                var e = eligible[i];
+                if (e.heat <= 0 || s.HeatMax <= 0)
+                {
+                    safeCmds.Add($"fire {e.id}");
+                }
+                else if (!s.Overheated && runningHeat + e.heat < s.HeatMax)
+                {
+                    runningHeat += e.heat;
+                    safeCmds.Add($"fire {e.id}");
+                }
+            }
+            if (safeCmds.Count == 0) return empty;
+
+            bool wouldOverheat = safeCmds.Count < eligible.Count;
+            return new GroundVolleyPlanResult
+            {
+                SafeCommands = safeCmds.ToArray(),
+                SafeCount = safeCmds.Count,
+                TotalCount = eligible.Count,
+                WouldOverheat = wouldOverheat,
+                ButtonLabel = wouldOverheat ? $"SAFE x{safeCmds.Count}" : $"VOLLEY x{safeCmds.Count}"
+            };
+        }
     }
 }
