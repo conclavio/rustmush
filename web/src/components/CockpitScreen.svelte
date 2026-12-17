@@ -69,6 +69,7 @@
     buildGroundEvadeBreakCommands,
     buildGroundStancePresetCommands,
     classifyContactRowMeta,
+    computeGroundCompassTape,
     computeSpeedPresets,
     evaluateClosestThreatAdvisory,
     evaluateCrippledFinishOpportunity,
@@ -233,6 +234,15 @@
   const oddsFloorBadge = $derived(formatOddsFloorBadge(frame?.odds_floor_permille));
   const objectiveTelemetry = $derived(
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
+  );
+  const groundCompass = $derived(
+    frame === null
+      ? null
+      : computeGroundCompassTape(
+          frame.heading_deg,
+          lockedDossier?.bearingDeg ?? null,
+          objectiveTelemetry?.bearingDeg ?? null,
+        ),
   );
   const sensorForceTally = $derived(frame ? summarizeSensorForces(frame.contacts) : null);
   const groundForceBalance = $derived(
@@ -955,6 +965,41 @@
             <span>{ssim.hull_name} UNDER WAY{ssim.relay_delay_s > 0 ? ` · +${ssim.relay_delay_s}s lag` : ""}</span>
           {:else}
             <span class="ship-sim-docked">{ssim.hull_name} DOCKED · PORT RELAY LIVE</span>
+          {/if}
+        </div>
+      </div>
+    {/if}
+    {#if groundCompass}
+      <div class="ground-compass-tape" aria-label="ground heading compass tape">
+        <span class="compass-hdg-pill">
+          {String(groundCompass.headingDeg).padStart(3, "0")}° {groundCompass.headingWord}
+        </span>
+        <div class="compass-track" aria-hidden="true">
+          <span class="compass-center-notch"></span>
+          {#each groundCompass.ticks as tk (tk.label)}
+            <span
+              class="compass-tick"
+              class:cardinal={tk.cardinal}
+              style="left: {tk.leftPct}%">{tk.label}</span
+            >
+          {/each}
+          {#if groundCompass.objectiveMarker}
+            <span
+              class="compass-pip objective"
+              class:clamped={groundCompass.objectiveMarker.clamped}
+              style="left: {groundCompass.objectiveMarker.leftPct}%"
+              aria-label="compass objective marker"
+              title={`Objective ${groundCompass.objectiveMarker.bearingDeg}°`}
+            >◆</span>
+          {/if}
+          {#if groundCompass.lockedMarker}
+            <span
+              class="compass-pip locked"
+              class:clamped={groundCompass.lockedMarker.clamped}
+              style="left: {groundCompass.lockedMarker.leftPct}%"
+              aria-label="compass locked target marker"
+              title={`Locked target ${groundCompass.lockedMarker.bearingDeg}°`}
+            >▼</span>
           {/if}
         </div>
       </div>
@@ -2881,6 +2926,77 @@
     color: #bfdbfe;
     font-size: 0.71rem;
     font-weight: 600;
+  }
+
+  .ground-compass-tape {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.16rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: rgba(8, 16, 28, 0.88);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+  }
+
+  .compass-hdg-pill {
+    color: #7dd3fc;
+    font-weight: 700;
+    white-space: nowrap;
+    min-width: 4.1rem;
+  }
+
+  .compass-track {
+    position: relative;
+    flex: 1;
+    height: 1.15rem;
+    overflow: hidden;
+    border-top: 1px solid rgba(56, 189, 248, 0.25);
+    border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+  }
+
+  .compass-center-notch {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: rgba(125, 211, 252, 0.7);
+    transform: translateX(-50%);
+  }
+
+  .compass-tick {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    color: #64748b;
+    font-size: 0.65rem;
+  }
+
+  .compass-tick.cardinal {
+    color: #cbd5e1;
+    font-weight: 700;
+  }
+
+  .compass-pip {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 0.72rem;
+    line-height: 1;
+  }
+
+  .compass-pip.locked {
+    color: #f87171;
+  }
+
+  .compass-pip.objective {
+    color: #facc15;
+  }
+
+  .compass-pip.clamped {
+    opacity: 0.85;
   }
 
   .damage-summary {

@@ -129,6 +129,8 @@ namespace TacSim.UI
 
         // Space Center Flight Reticle (subtle center pip when seated at helm)
         private GameObject _spaceReticleWidget;
+        private readonly Image[] _spaceReticlePips = new Image[4];
+        private Text _spaceReticleStatusText;
         private GameObject _spaceQuestBannerWidget;
         private Text _spaceQuestBannerText;
         private string _spaceQuestPortId = string.Empty;
@@ -171,6 +173,7 @@ namespace TacSim.UI
             _arenaArmorWidget.GetComponent<Image>()?.sprite != null &&
             _arenaCompassWidget.GetComponent<Image>()?.sprite != null;
         public string SpaceQuestBannerSnapshot => _spaceQuestBannerText != null ? _spaceQuestBannerText.text : string.Empty;
+        public string SpaceReticleStatusSnapshot => _spaceReticleStatusText != null ? _spaceReticleStatusText.text : string.Empty;
         public bool IsDockingReticleVisible => _dockingReticleWidget != null && _dockingReticleWidget.activeSelf;
 
         public void SetSpaceQuestDestination(string portId, string portLabel)
@@ -408,6 +411,7 @@ namespace TacSim.UI
         {
             HideAllBrackets();
             if (_spaceReticleWidget != null) _spaceReticleWidget.SetActive(false);
+            if (_spaceReticleStatusText != null) _spaceReticleStatusText.text = string.Empty;
             if (_spaceQuestBannerWidget != null) _spaceQuestBannerWidget.SetActive(false);
             _spaceQuestPortId = string.Empty;
             _spaceQuestPortLabel = string.Empty;
@@ -530,6 +534,7 @@ namespace TacSim.UI
             {
                 HideAllBrackets();
                 if (_spaceReticleWidget != null) _spaceReticleWidget.SetActive(false);
+            if (_spaceReticleStatusText != null) _spaceReticleStatusText.text = string.Empty;
                 if (_spaceQuestBannerWidget != null) _spaceQuestBannerWidget.SetActive(false);
                 if (_dockingReticleWidget != null) _dockingReticleWidget.SetActive(false);
                 if (_surfaceCompassWidget != null) _surfaceCompassWidget.SetActive(false);
@@ -596,6 +601,7 @@ namespace TacSim.UI
 
         private void SyncSpaceBrackets(Camera cam, float sw, float sh, Vector2 canvasSize)
         {
+            SyncSpaceCenterReticle();
             if (_space == null || (cam == null && ScreenProjectionOverrideForTests == null) || _space.IsDockingActive)
             {
                 HideAllBrackets();
@@ -664,6 +670,60 @@ namespace TacSim.UI
             }
 
             HideUnusedBracketsFrom(used);
+        }
+
+        private void SyncSpaceCenterReticle()
+        {
+            if (_space == null || _spaceReticleStatusText == null) return;
+            Color pipCol = new Color(0.42f, 0.88f, 1.0f, 0.50f);
+            Color txtCol = new Color(0.70f, 0.92f, 1.0f, 0.92f);
+            string status;
+            if (_space.IncomingTorpedoesInPdcRange > 0)
+            {
+                pipCol = new Color(1.0f, 0.28f, 0.22f, 0.92f);
+                txtCol = new Color(1.0f, 0.45f, 0.36f, 1.0f);
+                status = _space.MinTorpedoTtiSeconds >= 0
+                    ? $"INCOMING TORP (T-{_space.MinTorpedoTtiSeconds}s)!"
+                    : "INCOMING TORPEDO ALERT!";
+            }
+            else if ((_space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId)) &&
+                     _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit))
+            {
+                int offDeg = TacSim.Space.TacSimSpaceCombatTactics.ComputeProgradeAngleDeg(
+                    _space.ShipYawDeg, _space.ShipPitchDeg, lkBrg, lkPit);
+                string rngStr = _space.ActiveLock != null && _space.ActiveLock.RangeM > 0
+                    ? (_space.ActiveLock.RangeM >= 1000 ? $" · {_space.ActiveLock.RangeM / 1000f:0.1} KM" : $" · {_space.ActiveLock.RangeM} M")
+                    : string.Empty;
+                if (offDeg <= 5)
+                {
+                    pipCol = new Color(0.24f, 0.98f, 0.56f, 0.88f);
+                    txtCol = new Color(0.45f, 1.0f, 0.68f, 0.98f);
+                    status = $"SPINAL ON BORE{rngStr}";
+                }
+                else if (offDeg <= 20)
+                {
+                    pipCol = new Color(1.0f, 0.78f, 0.24f, 0.82f);
+                    txtCol = new Color(1.0f, 0.84f, 0.42f, 0.96f);
+                    status = $"SLEW {offDeg}°{rngStr}";
+                }
+                else
+                {
+                    status = $"OFF-BORE {offDeg}°{rngStr}";
+                }
+            }
+            else
+            {
+                int hdg = (((Mathf.RoundToInt(_space.ShipYawDeg) % 360) + 360) % 360);
+                status = $"HDG {hdg:000}° · {_space.ShipSpeedMps:0} m/s";
+            }
+
+            _spaceReticleStatusText.text = status;
+            _spaceReticleStatusText.color = txtCol;
+            for (int i = 0; i < _spaceReticlePips.Length; i++)
+            {
+                if (_spaceReticlePips[i] != null)
+                    _spaceReticlePips[i].color = pipCol;
+            }
         }
 
         private void SyncSurfaceBracketsAndCompass(Camera cam, float sw, float sh, Vector2 canvasSize)
@@ -812,7 +872,7 @@ namespace TacSim.UI
             ArenaObjectiveBracketActive = false;
             ArenaDriveWaypointBracketActive = false;
             OffscreenThreatBracketCount = 0;
-            if (cam == null)
+            if (cam == null && ScreenProjectionOverrideForTests == null)
             {
                 HideAllBrackets();
                 return;
@@ -897,11 +957,12 @@ namespace TacSim.UI
                     continue;
                 }
 
+                bool isUnknown = !ct.Friendly && string.Equals(ct.Relation, "unknown", StringComparison.OrdinalIgnoreCase);
                 Color col = isLocked
                     ? new Color(1.0f, 0.30f, 0.22f, 0.98f)
                     : (ct.Friendly
                         ? new Color(0.28f, 0.88f, 0.66f, 0.90f)
-                        : new Color(1.0f, 0.56f, 0.24f, 0.92f));
+                        : (isUnknown ? new Color(0.98f, 0.78f, 0.28f, 0.92f) : new Color(1.0f, 0.56f, 0.24f, 0.92f)));
 
                 string prefix = clamped ? "» " : string.Empty;
                 string aspectSuffix = !string.IsNullOrEmpty(ct.Aspect) && !string.Equals(ct.Aspect, "front", StringComparison.OrdinalIgnoreCase)
@@ -909,12 +970,23 @@ namespace TacSim.UI
                     : string.Empty;
                 string tag = isLocked
                     ? $"{prefix}[{ct.Designator}] HIT {st.LockHitPercent}%{aspectSuffix}"
-                    : (!ct.Friendly && ct.HitOddsPct > 0
-                        ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
-                        : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}");
+                    : (isUnknown
+                        ? $"{prefix}[{ct.Designator}] UNID"
+                        : (!ct.Friendly && ct.HitOddsPct > 0
+                            ? $"{prefix}[{ct.Designator}] {ct.HitOddsPct}%{aspectSuffix}"
+                            : $"{prefix}[{ct.Designator}] {(string.IsNullOrEmpty(ct.ClassLabel) ? ct.Party : ct.ClassLabel)}"));
                 string bandPart = !string.IsNullOrEmpty(ct.Band) ? $" {ct.Band.ToUpperInvariant()}" : string.Empty;
+                string dmgPart = string.Equals(ct.HealthWord, "crippled", StringComparison.OrdinalIgnoreCase)
+                    ? " · CRIT"
+                    : (string.Equals(ct.HealthWord, "scarred", StringComparison.OrdinalIgnoreCase) ? " · SCAR" : string.Empty);
+                IReadOnlyList<string> scanTable = ct.ConditionTable >= 0 && ct.ConditionTable < st.ScanTables.Count
+                    ? st.ScanTables[ct.ConditionTable]
+                    : null;
+                string vitalPart = !string.IsNullOrEmpty(TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanTable))
+                    ? " · VITAL!"
+                    : string.Empty;
                 string movePart = ct.Moving ? " · MOV" : string.Empty;
-                string sub = $"{ct.RangeM:0}m{bandPart}{movePart}";
+                string sub = $"{ct.RangeM:0}m{bandPart}{dmgPart}{vitalPart}{movePart}";
 
                 ConfigureBracket(_pool[used], pos, isLocked ? 74f : 54f, col, tag, sub, ct.Designator, isRock: false, isArena: true, interactive: !ct.Friendly);
                 used++;
@@ -1117,10 +1189,12 @@ namespace TacSim.UI
             SetRect(rt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-24f, -24f), new Vector2(24f, 24f));
 
             Color pip = new Color(0.42f, 0.88f, 1.0f, 0.45f);
-            CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-20f, -1f), new Vector2(-7f, 1f), pip);
-            CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(7f, -1f), new Vector2(20f, 1f), pip);
-            CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-1f, 7f), new Vector2(1f, 20f), pip);
-            CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-1f, -20f), new Vector2(1f, -7f), pip);
+            _spaceReticlePips[0] = CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-20f, -1f), new Vector2(-7f, 1f), pip);
+            _spaceReticlePips[1] = CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(7f, -1f), new Vector2(20f, 1f), pip);
+            _spaceReticlePips[2] = CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-1f, 7f), new Vector2(1f, 20f), pip);
+            _spaceReticlePips[3] = CreateStroke(_spaceReticleWidget.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-1f, -20f), new Vector2(1f, -7f), pip);
+            _spaceReticleStatusText = CreateText(_spaceReticleWidget.transform, string.Empty, 10, FontStyle.Bold, TextAnchor.UpperCenter, new Color(0.70f, 0.92f, 1.0f, 0.92f));
+            SetRect(_spaceReticleStatusText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-120f, -42f), new Vector2(120f, -24f));
             _spaceReticleWidget.SetActive(false);
 
             // Top-center golden in-flight Quest Destination HUD strip (active during ShipHelmSeated when a destination quest is tracked)

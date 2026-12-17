@@ -1405,6 +1405,11 @@ describe("interactive cockpit controls", () => {
     });
     await tick();
     expect(screen.getByLabelText("critical fatal section").textContent).toContain("Kill Shot: turret critical!");
+
+    // Wave CI: Ground Combat live heading compass tape with locked target marker
+    const compassEl = screen.getByLabelText("ground heading compass tape");
+    expect(compassEl.textContent).toMatch(/\d{3}°\s+[NESW]{1,2}/);
+    expect(document.querySelector(".compass-pip.locked")).not.toBeNull();
   });
 });
 
