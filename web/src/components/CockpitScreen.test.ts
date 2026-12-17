@@ -1696,5 +1696,11 @@ describe("interactive cockpit controls", () => {
     const cover = screen.getByLabelText("visor terrain cover");
     expect(cover.textContent?.trim().length).toBeGreaterThan(0);
   });
+
+  it("Wave DN: Gunner Visor shows multi-weapon battery readiness counter when >1 weapons mounted", async () => {
+    await seated();
+    const rfBar = screen.getByLabelText("gunner visor rangefinder");
+    expect(rfBar.textContent).toMatch(/\[\d+\/\d+\]/);
+  });
 });
 

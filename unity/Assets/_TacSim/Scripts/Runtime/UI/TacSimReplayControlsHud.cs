@@ -986,14 +986,24 @@ namespace TacSim.UI
                 focusIdx < unitShots.Length && focusIdx < unitHits.Length && focusIdx < unitKills.Length)
             {
                 string fCs = MushProtocol.EscapeUnityRichText(doc.Roster[focusIdx].Callsign);
+                bool focusWrecked = false;
+                for (int wi = 0; wi < doc.Destroyed.Count; wi++)
+                {
+                    if (doc.Destroyed[wi].RosterIndex == focusIdx && doc.Destroyed[wi].TimeMs <= curMs)
+                    {
+                        focusWrecked = true;
+                        break;
+                    }
+                }
+                string wreckedTag = focusWrecked ? " [WRECKED]" : string.Empty;
                 if (unitShots[focusIdx] > 0)
                 {
                     int fAcc = Mathf.RoundToInt((unitHits[focusIdx] * 100f) / unitShots[focusIdx]);
-                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} ({unitHits[focusIdx]}/{unitShots[focusIdx]} {fAcc}% · {unitKills[focusIdx]}K)";
+                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} ({unitHits[focusIdx]}/{unitShots[focusIdx]} {fAcc}% · {unitKills[focusIdx]}K){wreckedTag}";
                 }
                 else
                 {
-                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} (0 SHOTS)";
+                    FocusUnitSummarySnapshot = $"FOCUS: {fCs} (0 SHOTS){wreckedTag}";
                 }
             }
             if (_feedTitleText != null)

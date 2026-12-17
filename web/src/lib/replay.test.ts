@@ -455,5 +455,8 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
       "Focus: RA · 0 shots",
     );
     expect(formatReplayFocusUnitBadge(doc, sc, 99)).toBeNull();
+    // Wave DN: Focus badge appends `· Wrecked` when cursorMs is at/after focused unit's wreck timestamp
+    expect(formatReplayFocusUnitBadge(doc, sc, 1, 30_000)).toBe("Focus: BA · 1/1 (100%) · 0K · Wrecked");
+    expect(formatReplayFocusUnitBadge(doc, sc, 0, 30_000)).toBe("Focus: RA · 1/2 (50%) · 1K");
   });
 });

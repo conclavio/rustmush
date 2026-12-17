@@ -1082,15 +1082,20 @@ export function formatReplayFocusUnitBadge(
   replay: Replay,
   scorecard: ReplayScorecard,
   focusIndex: number,
+  cursorMs?: number,
 ): string | null {
   const entry = replay.roster[focusIndex];
   const stat = scorecard.unitStats[focusIndex];
   if (!entry || !stat) return null;
+  const wrecked =
+    typeof cursorMs === "number" &&
+    replay.destroyed.some(([t, idx]) => idx === focusIndex && t <= cursorMs);
+  const statusSuffix = wrecked ? " · Wrecked" : "";
   if (stat.shots <= 0) {
-    return `Focus: ${entry.callsign} · 0 shots`;
+    return `Focus: ${entry.callsign} · 0 shots${statusSuffix}`;
   }
   const acc = Math.round((stat.hits / stat.shots) * 100);
-  return `Focus: ${entry.callsign} · ${stat.hits}/${stat.shots} (${acc}%) · ${stat.kills}K`;
+  return `Focus: ${entry.callsign} · ${stat.hits}/${stat.shots} (${acc}%) · ${stat.kills}K${statusSuffix}`;
 }
 
 /**

@@ -710,9 +710,12 @@ namespace TacSim.UI
                     bool pdcGap = pdcUp == "OFF" || pdcUp == "MAN" || pdcUp == "MANUAL" || pdcUp == "OFFENSE";
                     pdcTag = pdcGap ? $" · PDC {pdcUp}!" : $" · PDC {pdcUp}";
                 }
+                string torpDistTag = _space.NearestIncomingTorpedoKm > 0.05
+                    ? $" · {_space.NearestIncomingTorpedoKm:0.0} KM"
+                    : string.Empty;
                 status = _space.MinTorpedoTtiSeconds >= 0
-                    ? $"INCOMING TORP (T-{_space.MinTorpedoTtiSeconds}s)!{pdcTag}"
-                    : $"INCOMING TORPEDO ALERT!{pdcTag}";
+                    ? $"INCOMING TORP (T-{_space.MinTorpedoTtiSeconds}s)!{pdcTag}{torpDistTag}"
+                    : $"INCOMING TORPEDO ALERT!{pdcTag}{torpDistTag}";
             }
             else if ((_space.ActiveLock != null || !string.IsNullOrEmpty(_space.LockedContactId)) &&
                      _space.TryGetLockedContactBearingPitchDeg(out int lkBrg, out int lkPit))
@@ -1888,19 +1891,31 @@ namespace TacSim.UI
                     string ammoPart = hasAmmoCap
                         ? $" ({primary.Rounds}/{primary.RoundsMax}{(isLow ? "!" : string.Empty)})"
                         : string.Empty;
+                    string batteryPart = string.Empty;
+                    if (st.Weapons != null && st.Weapons.Count > 1)
+                    {
+                        int rdyCount = 0;
+                        for (int wi = 0; wi < st.Weapons.Count; wi++)
+                        {
+                            var wm = st.Weapons[wi];
+                            if (wm != null && wm.Ready && (wm.RoundsMax <= 0 || wm.Rounds > 0))
+                                rdyCount++;
+                        }
+                        batteryPart = $" [{rdyCount}/{st.Weapons.Count}]";
+                    }
                     if (isEmpty)
                     {
-                        _opticsWeaponStatusLabel.text = $"EMPTY · {wpn}{ammoPart}";
+                        _opticsWeaponStatusLabel.text = $"EMPTY · {wpn}{ammoPart}{batteryPart}";
                         _opticsWeaponStatusLabel.color = new Color(1.0f, 0.36f, 0.26f);
                     }
                     else if (primary.Ready)
                     {
-                        _opticsWeaponStatusLabel.text = $"RDY · {wpn}{ammoPart}";
+                        _opticsWeaponStatusLabel.text = $"RDY · {wpn}{ammoPart}{batteryPart}";
                         _opticsWeaponStatusLabel.color = isLow ? new Color(1.0f, 0.78f, 0.26f) : new Color(0.38f, 0.98f, 0.64f);
                     }
                     else
                     {
-                        _opticsWeaponStatusLabel.text = $"CYCLE {primary.ReadyInMs / 1000f:0.0}s · {wpn}{ammoPart}";
+                        _opticsWeaponStatusLabel.text = $"CYCLE {primary.ReadyInMs / 1000f:0.0}s · {wpn}{ammoPart}{batteryPart}";
                         _opticsWeaponStatusLabel.color = new Color(1.0f, 0.74f, 0.24f);
                     }
                 }
