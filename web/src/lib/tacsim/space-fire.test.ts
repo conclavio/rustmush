@@ -1380,5 +1380,25 @@ describe("space-fire combat tactics", () => {
         { inPdcCount: 1, minTtiS: 4, nearestInboundKm: 6.0 },
       ),
     ).toEqual({ tone: "danger", label: "Incoming Torp (T-4s)! · PDC Manual! · 6.0 km" });
+
+    // Wave DO: Space reticle surfaces outbound salvo sync TTI & EMCON Silent indicator
+    const doSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 120,
+      emcon: "silent",
+      fire: {
+        lock_id: "raider_do",
+        lock: { id: "raider_do", label: "Corsair", range_m: 12000, facet: "front" },
+      },
+    });
+    expect(
+      evaluateSpaceCenterReticle(
+        doSnap,
+        { bearingDeg: 2, pitchDeg: 0 },
+        { inPdcCount: 0, minTtiS: null, outboundCount: 1, minOutboundTtiS: 11 },
+      ),
+    ).toEqual({ tone: "aligned", label: "Spinal On Bore · 12.0 km · 1 Salvo T-11s · Silent" });
   });
 });

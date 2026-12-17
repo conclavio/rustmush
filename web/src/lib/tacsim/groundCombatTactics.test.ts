@@ -1349,5 +1349,22 @@ describe("groundCombatTactics", () => {
         }),
       )?.weaponLabel,
     ).toBe("Ready · cannon (14/20) [1/2]");
+
+    // Wave DO: Gunner Visor prioritizes Reactor Cold when power is off & shows Moving cue on locked moving contact
+    expect(
+      evaluateGroundVisorRangefinder(
+        makeFrame({
+          power: "off",
+          weapons_free: true,
+          lock_designator: "B1",
+          lock_range_m: 180,
+          contacts: [{ ...mkContact("B1", false, "hostile"), moving: true, range_m: 180 }],
+        }),
+      ),
+    ).toMatchObject({
+      tone: "warn",
+      weaponLabel: "Reactor Cold",
+      rangefinderLabel: expect.stringContaining("Moving"),
+    });
   });
 });
