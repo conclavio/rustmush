@@ -18,7 +18,9 @@ import {
   evaluateThermalTelemetry,
   evaluateWeaponFit,
   filterAndSortContactRows,
+  formatOddsFloorBadge,
   formatSquadOrderCommand,
+  formatWeaponCycleCountdown,
   pickBestHostileContact,
   resolveSimChassisDossier,
   sampleArenaTerrainAt,
@@ -630,5 +632,12 @@ describe("groundCombatTactics", () => {
         negative_command: "NEGATIVE DT:7:1 4",
       }),
     ).toBeNull();
+
+    // Wave BN: Weapon cycle countdown & Compact odds floor badge
+    expect(formatWeaponCycleCountdown({ ready: false, ready_in_ms: 2400 })).toBe("Cycling 2.4s");
+    expect(formatWeaponCycleCountdown({ ready: true, ready_in_ms: 0 })).toBeNull();
+    expect(formatOddsFloorBadge(350)).toBe("Floor 35%");
+    expect(formatOddsFloorBadge(0)).toBeNull();
+    expect(formatOddsFloorBadge(null)).toBeNull();
   });
 });

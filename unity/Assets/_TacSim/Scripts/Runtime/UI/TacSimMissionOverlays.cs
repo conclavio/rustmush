@@ -4585,9 +4585,10 @@ namespace TacSim.UI
             string wpnPart = !string.IsNullOrEmpty(wpnReadinessRich) ? $"   {wpnReadinessRich}" : string.Empty;
             var armorAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
             string advPart = armorAdv.Valid && !string.IsNullOrEmpty(armorAdv.SummaryRich) ? $"   {armorAdv.SummaryRich}" : string.Empty;
+            string floorTag = s.OddsFloorPercent > 0 ? $"   <color=#FFCC55><b>FLOOR {s.OddsFloorPercent}%</b></color>" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
-                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}\n" +
+                $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{wpnPart}{sectionsLine}";

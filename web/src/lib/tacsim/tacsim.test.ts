@@ -9741,6 +9741,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Tow Salvage" }));
     expect(sent).toContain("+helm/tow hulk_7");
 
+    // Wave BN: Orbital contact Range vs Threat sort toggle
+    const sortToggle = screen.getByLabelText("toggle orbital contact sort");
+    expect(sortToggle.textContent).toBe("Sort: Range");
+    await fireEvent.click(sortToggle);
+    await tick();
+    expect(sortToggle.textContent).toBe("Sort: Threat");
+
     expect(screen.getByLabelText("ship prograde alignment").textContent).toBe("Prograde");
     const tacStrip = screen.getByLabelText("space fire control and mounts");
     expect(tacStrip.textContent).toContain("+150 m/s");

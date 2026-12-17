@@ -72,10 +72,12 @@
     pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
     resolveSpaceBridgeHotkey,
+    sortOrbitalContacts,
     summarizeCombinedTorpedoThreat,
     summarizeSpaceCombatReadiness,
     summarizeSpaceForces,
     type OrbitalContactFilter,
+    type OrbitalContactSort,
   } from "$lib/tacsim/space-fire";
   import {
     classifyFlipBurnPhase,
@@ -1250,6 +1252,7 @@
   let spaceSlewYawDeg = $state(0);
   let spaceSlewPitchDeg = $state(0);
   let orbitalContactFilter = $state<OrbitalContactFilter>("all");
+  let orbitalContactSort = $state<OrbitalContactSort>("range");
 
   const orbitalHolotankSummary = $derived(
     extractOrbitalHolotankSummary(app.picture?.spaceHolotankData),
@@ -1262,7 +1265,10 @@
     ),
   );
   const filteredOrbitalContacts = $derived(
-    filterOrbitalContacts(orbitalHolotankSummary.contacts, orbitalContactFilter),
+    sortOrbitalContacts(
+      filterOrbitalContacts(orbitalHolotankSummary.contacts, orbitalContactFilter),
+      orbitalContactSort,
+    ),
   );
   const nearestHostileOrbital = $derived(
     pickNearestHostileOrbitalContact(orbitalHolotankSummary.contacts),
@@ -2377,6 +2383,15 @@
                     >Derelicts ({orbitalHolotankSummary.derelictCount})</button
                   >
                 {/if}
+                <button
+                  type="button"
+                  class="qbtn"
+                  aria-label="toggle orbital contact sort"
+                  class:active={orbitalContactSort === "threat"}
+                  onclick={() =>
+                    (orbitalContactSort = orbitalContactSort === "range" ? "threat" : "range")}
+                  >{orbitalContactSort === "threat" ? "Sort: Threat" : "Sort: Range"}</button
+                >
                 {#if nearestHostileOrbital}
                   <button
                     type="button"

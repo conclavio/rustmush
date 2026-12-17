@@ -873,6 +873,11 @@ namespace TacSim.Core
                     else
                         ExecutePlayerCommand("+tac/beam");
                 };
+                Hud.TacticalOverview.OnSpaceDerelictTowClicked += id =>
+                {
+                    if (!MushProtocol.TryValidateSafeCommandToken(id, out string safeId)) return;
+                    ExecutePlayerCommand(TacSimSpaceCombatTactics.BuildSalvageTowCommand(safeId, release: false));
+                };
                 Hud.TacticalOverview.OnSurfaceBeaconDriveClicked += (sx, sy) =>
                 {
                     if (SurfaceStage != null && _ws != null && _ws.IsConnected)

@@ -1111,6 +1111,21 @@ describe("interactive cockpit controls", () => {
     expect(app.helm).toHaveBeenLastCalledWith("WILCO DT:7:1 4");
     await fireEvent.click(screen.getByRole("button", { name: "Decline Order" }));
     expect(app.helm).toHaveBeenLastCalledWith("NEGATIVE DT:7:1 4");
+
+    // Wave BN: Match Compact odds floor badge + per-weapon cycling countdown & Dry/Low ammo pills
+    const baseBnFrame = json("cockpit_frame.json") as { weapons: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...baseBnFrame,
+      odds_floor_permille: 350,
+      weapons: baseBnFrame.weapons.map((w, idx) =>
+        idx === 0 ? { ...w, ready: false, ready_in_ms: 2400, rounds: 0, rounds_max: 20 } : w,
+      ),
+    });
+    await tick();
+    expect(screen.getByLabelText("match odds floor").textContent).toBe("Floor 35%");
+    const wpnTelemetry = document.querySelector(".weapon-telemetry");
+    expect(wpnTelemetry?.textContent).toContain("Cycling 2.4s");
+    expect(wpnTelemetry?.textContent).toContain("Dry");
   });
 });
 

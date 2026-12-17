@@ -28544,6 +28544,44 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.ClickDetachmentAckWilcoForTests());
                 CollectionAssert.AreEqual(new[] { "WILCO DT:7:1 4" }, emittedArenaVerbs);
 
+                // Wave BN: Space overview threat sort + HULK badge/TOW secondary action + Space filter counts & Ground Odds Floor
+                arena.ExitArena();
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""title"": ""Ceres Outer"", ""range_km"": 100,
+                    ""rocks"": [{ ""id"": ""A"", ""label"": ""Rock A"", ""x_km"": 3, ""y_km"": 0, ""z_km"": 0 }],
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""kind"": ""ship"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""hulk_7"", ""label"": ""Freighter Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 6, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_slow"", ""label"": ""Raider Slow"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.04, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_fast"", ""label"": ""Raider Fast"", ""kind"": ""ship"", ""relation"": ""hostile"", ""x_km"": 28, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.26, ""vy_kms"": 0, ""vz_kms"": 0 }
+                    ]
+                }"));
+                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.All);
+                hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
+                StringAssert.Contains("ALL (4)", hud.TacticalOverview.GetFilterTabLabelForTests(0));
+                StringAssert.Contains("SHIPS (3)", hud.TacticalOverview.GetFilterTabLabelForTests(1));
+                StringAssert.Contains("ROCKS (1)", hud.TacticalOverview.GetFilterTabLabelForTests(2));
+
+                hud.TacticalOverview.SetFilter(TacSim.UI.TacticalOverviewFilter.Primary);
+                Assert.AreEqual("hulk_7", hud.TacticalOverview.FirstRowId);
+                Assert.AreEqual("HULK", hud.TacticalOverview.FirstRowBadge);
+                Assert.AreEqual("TOW", hud.TacticalOverview.FirstRowActionLabelForTests);
+                string towedId = string.Empty;
+                hud.TacticalOverview.OnSpaceDerelictTowClicked += id => towedId = id;
+                Assert.IsTrue(hud.TacticalOverview.ClickRowSecondaryByIndex(0));
+                Assert.AreEqual("hulk_7", towedId);
+
+                hud.TacticalOverview.ToggleSortMode();
+                Assert.AreEqual("THRT", hud.TacticalOverview.SortButtonLabelForTests);
+                Assert.AreEqual("raider_fast", hud.TacticalOverview.FirstRowId);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""odds_floor_permille"": 350
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("FLOOR 35%", hud.Overlays.ArenaOwnArmorSnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

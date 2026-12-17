@@ -80,7 +80,9 @@
     evaluateThermalTelemetry,
     evaluateWeaponFit,
     filterAndSortContactRows,
+    formatOddsFloorBadge,
     formatSquadOrderCommand,
+    formatWeaponCycleCountdown,
     pickBestHostileContact,
     summarizeCombatEvents,
     summarizeCatchupReport,
@@ -206,6 +208,7 @@
   const weaponsReadiness = $derived(
     frame ? summarizeGroundWeaponsReadiness(frame.weapons) : null,
   );
+  const oddsFloorBadge = $derived(formatOddsFloorBadge(frame?.odds_floor_permille));
   const objectiveTelemetry = $derived(
     evaluateObjectiveTelemetry(frame, ground?.cell_cm ?? 1000),
   );
@@ -1640,6 +1643,9 @@
                 aria-label="weapon readiness summary">{weaponsReadiness.summary}</span
               >
             {/if}
+            {#if oddsFloorBadge}
+              <span class="odds-floor-pill" aria-label="match odds floor">{oddsFloorBadge}</span>
+            {/if}
           </div>
         {/if}
         {#if frame.seated && frame.rules.length > 0}
@@ -1664,6 +1670,7 @@
           {@const weapon = weaponForLine(line)}
           {#if weapon !== null}
             {@const fit = evaluateWeaponFit(weapon, frame.lock_range_m, frame.heat)}
+            {@const cycleLbl = formatWeaponCycleCountdown(weapon)}
             <p class="line"><button
                 type="button"
                 class="weapon-btn"
@@ -1685,6 +1692,14 @@
                     style="width: {fit.ammoPct}%"
                   ></span>
                 </span>
+                {#if fit.outOfAmmo}
+                  <span class="ammo-state-pill dry">Dry</span>
+                {:else if fit.lowAmmo}
+                  <span class="ammo-state-pill low">Low {weapon.rounds}/{weapon.rounds_max}</span>
+                {/if}
+              {/if}
+              {#if cycleLbl}
+                <span class="cycle-pill">{cycleLbl}</span>
               {/if}
               <span class="fit-pill" data-fit={fit.rangeFit}>{fit.rangeLabel}</span>
               {#if fit.isColdGun}
@@ -1978,6 +1993,46 @@
   .wpn-summary-pill.warn {
     border-color: #d97706;
     background: #241908;
+    color: #fde68a;
+  }
+
+  .odds-floor-pill {
+    padding: 0.05rem 0.35rem;
+    border-radius: 4px;
+    border: 1px solid rgba(251, 191, 36, 0.55);
+    background: rgba(120, 53, 15, 0.28);
+    color: #fde68a;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  .cycle-pill {
+    border-radius: 3px;
+    padding: 0.04rem 0.32rem;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(12, 74, 110, 0.28);
+    color: #bae6fd;
+    font-size: 0.69rem;
+    line-height: 1.25;
+  }
+
+  .ammo-state-pill {
+    border-radius: 3px;
+    padding: 0.04rem 0.32rem;
+    font-size: 0.69rem;
+    line-height: 1.25;
+    font-weight: 600;
+  }
+
+  .ammo-state-pill.dry {
+    border: 1px solid rgba(248, 113, 113, 0.7);
+    background: rgba(127, 29, 29, 0.34);
+    color: #fecaca;
+  }
+
+  .ammo-state-pill.low {
+    border: 1px solid rgba(251, 191, 36, 0.65);
+    background: rgba(120, 53, 15, 0.32);
     color: #fde68a;
   }
 

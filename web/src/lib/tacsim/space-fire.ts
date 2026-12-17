@@ -1819,6 +1819,7 @@ export function buildMineContestCommand(rockId: string | null | undefined): stri
 }
 
 export type OrbitalContactFilter = "all" | "hostile" | "ships" | "rocks" | "derelicts";
+export type OrbitalContactSort = "range" | "threat";
 
 /** Filters orbital holotank contacts by category for the bridge quick-lock strip. */
 export function filterOrbitalContacts(
@@ -1837,6 +1838,39 @@ export function filterOrbitalContacts(
     default:
       return [...contacts];
   }
+}
+
+/**
+ * Sorts orbital holotank contacts either by ascending range (`"range"`) or tactical threat
+ * priority (`"threat"` — hostiles first, then fastest positive closing speed, then nearest range).
+ */
+export function sortOrbitalContacts(
+  contacts: readonly OrbitalContactDetail[],
+  mode: OrbitalContactSort,
+): OrbitalContactDetail[] {
+  const list = [...contacts];
+  if (mode === "threat") {
+    list.sort((a, b) => {
+      const ha = !a.isRock && a.isHostile ? 1 : 0;
+      const hb = !b.isRock && b.isHostile ? 1 : 0;
+      if (ha !== hb) return hb - ha;
+      const ca = typeof a.closingMps === "number" ? a.closingMps : Number.NEGATIVE_INFINITY;
+      const cb = typeof b.closingMps === "number" ? b.closingMps : Number.NEGATIVE_INFINITY;
+      if (ca !== cb) return cb - ca;
+      const ra = a.rangeKm ?? Number.POSITIVE_INFINITY;
+      const rb = b.rangeKm ?? Number.POSITIVE_INFINITY;
+      if (ra !== rb) return ra - rb;
+      return a.id.localeCompare(b.id);
+    });
+    return list;
+  }
+  list.sort((a, b) => {
+    const ra = a.rangeKm ?? Number.POSITIVE_INFINITY;
+    const rb = b.rangeKm ?? Number.POSITIVE_INFINITY;
+    if (ra !== rb) return ra - rb;
+    return a.id.localeCompare(b.id);
+  });
+  return list;
 }
 
 /** Picks the nearest hostile ship contact (falling back to nearest ship if none flagged hostile). */
