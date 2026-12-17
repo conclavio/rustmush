@@ -927,6 +927,7 @@ namespace TacSim.Space
             public int Allies;
             public int Hostiles;
             public int Neutral;
+            public int Derelicts;
             public int Rocks;
             public string RichSummary;
         }
@@ -941,15 +942,17 @@ namespace TacSim.Space
                 var b = blips[i];
                 if (b.IsTorpedo) continue;
                 if (b.IsRock) res.Rocks++;
+                else if (b.IsDerelict) res.Derelicts++;
                 else if (b.IsHostile) res.Hostiles++;
                 else if (b.IsFriendly) res.Allies++;
                 else res.Neutral++;
             }
 
-            var parts = new List<string>(4);
+            var parts = new List<string>(5);
             if (res.Allies > 0) parts.Add($"<color=#77EEAA>{res.Allies} ALLY</color>");
             if (res.Hostiles > 0) parts.Add($"<color=#FF7766>{res.Hostiles} FOE</color>");
             if (res.Neutral > 0) parts.Add($"<color=#99CCEE>{res.Neutral} NEUT</color>");
+            if (res.Derelicts > 0) parts.Add($"<color=#55EEBB>{res.Derelicts} HULK</color>");
             if (res.Rocks > 0) parts.Add($"<color=#FFCC55>{res.Rocks} ROCK</color>");
             res.RichSummary = parts.Count > 0 ? string.Join(" · ", parts) : string.Empty;
             return res;

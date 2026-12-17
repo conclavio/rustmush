@@ -64,6 +64,7 @@ namespace TacSim.Space
         public readonly bool HasBearingPitch;
         public readonly int BearingDeg;
         public readonly int PitchDeg;
+        public readonly bool IsDerelict;
 
         public OrbitalRadarBlip(
             string id,
@@ -81,7 +82,8 @@ namespace TacSim.Space
             float accelMps2 = 0f,
             bool hasBearingPitch = false,
             int bearingDeg = 0,
-            int pitchDeg = 0)
+            int pitchDeg = 0,
+            bool isDerelict = false)
         {
             Id = id;
             Label = label;
@@ -99,6 +101,7 @@ namespace TacSim.Space
             HasBearingPitch = hasBearingPitch;
             BearingDeg = bearingDeg;
             PitchDeg = pitchDeg;
+            IsDerelict = isDerelict;
         }
     }
 
@@ -232,6 +235,28 @@ namespace TacSim.Space
                 {
                     bestDist = b.RangeKm;
                     contactId = b.Id;
+                }
+            }
+            return !string.IsNullOrEmpty(contactId);
+        }
+
+        public bool TryGetNearestDerelictContact(out string contactId, out string label, out double rangeKm)
+        {
+            contactId = string.Empty;
+            label = string.Empty;
+            rangeKm = 0.0;
+            double bestDist = double.PositiveInfinity;
+            for (int i = 0; i < _radarBlips.Count; i++)
+            {
+                var b = _radarBlips[i];
+                if (b.IsRock || b.IsTorpedo || !b.IsDerelict || string.IsNullOrEmpty(b.Id))
+                    continue;
+                if (b.RangeKm < bestDist)
+                {
+                    bestDist = b.RangeKm;
+                    contactId = b.Id;
+                    label = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
+                    rangeKm = b.RangeKm;
                 }
             }
             return !string.IsNullOrEmpty(contactId);
@@ -1675,7 +1700,7 @@ namespace TacSim.Space
                     if (float.IsNaN(accelMag) || float.IsInfinity(accelMag) || accelMag < 0.05f) accelMag = 0f;
                     bool hasBp = TacSimSpaceCombatTactics.TryComputeBearingPitchDeg(ndx, ndy, ndz, out int ctBrg, out int ctPit);
                     bool ctLocked = c.Bool("locked", false);
-                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit));
+                    _radarBlips.Add(new OrbitalRadarBlip(id, name, ndx, ndy, Math.Sqrt(ndx * ndx + ndy * ndy + ndz * ndz), isRock: false, isHostile: hostile, isFriendly: friendly, isTorpedo: false, isLocked: ctLocked, hasClosingSpeed: hasVel, closingMps: closingMps, accelMps2: accelMag, hasBearingPitch: hasBp, bearingDeg: ctBrg, pitchDeg: ctPit, isDerelict: derelict));
                     seenTargets.Add(id);
                     contactsSpawned++;
                     if (ctLocked)
