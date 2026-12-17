@@ -25,6 +25,8 @@ import {
   formatReplayFocusUnitBadge,
   frameAt,
   isObserverCleared,
+  listReplayShotRows,
+  listReplayWreckRows,
   LIVE_LABEL,
   liveAsReplay,
   liveView,
@@ -458,5 +460,16 @@ describe("Wave 216: replay combat-highlight key-moment jump", () => {
     // Wave DN: Focus badge appends `· Wrecked` when cursorMs is at/after focused unit's wreck timestamp
     expect(formatReplayFocusUnitBadge(doc, sc, 1, 30_000)).toBe("Focus: BA · 1/1 (100%) · 0K · Wrecked");
     expect(formatReplayFocusUnitBadge(doc, sc, 0, 30_000)).toBe("Focus: RA · 1/2 (50%) · 1K");
+  });
+
+  it("Wave GU: listReplayShotRows and listReplayWreckRows expose shooter/target/roster indices for click-to-focus", () => {
+    const r = theReplay();
+    const shots = listReplayShotRows(r, r.end_ms, "all", 0);
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots[0]!.shooterIndex).toBeGreaterThanOrEqual(0);
+    expect(shots[0]!.targetIndex).toBeGreaterThanOrEqual(0);
+    const wrecks = listReplayWreckRows(r, r.end_ms, 0);
+    expect(wrecks.length).toBeGreaterThan(0);
+    expect(wrecks[0]!.rosterIndex).toBeGreaterThanOrEqual(0);
   });
 });

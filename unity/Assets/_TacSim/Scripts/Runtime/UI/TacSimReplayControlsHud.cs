@@ -57,6 +57,7 @@ namespace TacSim.UI
             public Button Button;
             public Text Label;
             public long EventTimeMs;
+            public int FocusUnitIndex = -1;
         }
 
         private readonly struct ReplayFeedEntry
@@ -64,13 +65,15 @@ namespace TacSim.UI
             public readonly long TimeMs;
             public readonly bool IsWreck;
             public readonly bool IsHit;
+            public readonly int FocusUnitIndex;
             public readonly string RichLabel;
 
-            public ReplayFeedEntry(long timeMs, bool isWreck, bool isHit, string richLabel)
+            public ReplayFeedEntry(long timeMs, bool isWreck, bool isHit, int focusUnitIndex, string richLabel)
             {
                 TimeMs = timeMs;
                 IsWreck = isWreck;
                 IsHit = isHit;
+                FocusUnitIndex = focusUnitIndex;
                 RichLabel = richLabel;
             }
         }
@@ -568,8 +571,8 @@ namespace TacSim.UI
             if (_keysLegendText != null)
             {
                 _keysLegendText.text = isLive
-                    ? "TAB Next Unit  ·  V Camera  ·  Q Optics  ·  ESC Stop Live Watch"
-                    : "SPC Play/Pause  ·  [ / ] Prev/Next Hit  ·  W/Shift+W Wreck  ·  ←/→ Keyframe  ·  R Restart  ·  V Cam  ·  Q Optics  ·  TAB Unit  ·  ESC Close";
+                    ? "TAB/Shift+TAB Unit  ·  1–6 Unit  ·  V Camera  ·  Q Optics  ·  ESC Stop Live Watch"
+                    : "SPC Play/Pause  ·  [ / ] Hit  ·  W/Shift+W Wreck  ·  ←/→ KF (Shift ±1s)  ·  - / + Speed  ·  R Restart  ·  1–6/TAB Unit  ·  V Cam  ·  ESC Close";
             }
         }
 
@@ -604,8 +607,17 @@ namespace TacSim.UI
             var ev = _eventRowPool[index];
             if (ev?.Root == null || !ev.Root.activeSelf)
                 return false;
+            // Capture before SeekReplayMs triggers OnReplayStateChanged -> RefreshView(), which repools event rows
+            long targetTimeMs = ev.EventTimeMs;
+            int targetFocusIdx = ev.FocusUnitIndex;
             _arena.ReplayPlaying = false;
-            _arena.SeekReplayMs(ev.EventTimeMs);
+            _arena.SeekReplayMs(targetTimeMs);
+            var doc = _arena.ActiveReplayDoc;
+            if (doc != null && targetFocusIdx >= 0 && targetFocusIdx < doc.Roster.Count)
+            {
+                _arena.SelectReplayFocusUnit(targetFocusIdx);
+                OnFocusUnitChanged?.Invoke();
+            }
             RefreshView();
             return true;
         }
@@ -1096,7 +1108,7 @@ namespace TacSim.UI
                 if (_eventFilter == ReplayEventFilter.FocusUnit && w.RosterIndex != focusIdx) continue;
                 string cs = w.RosterIndex >= 0 && w.RosterIndex < doc.Roster.Count ? doc.Roster[w.RosterIndex].Callsign : "?";
                 string lbl = $"<color=#FF7766>{TacSimArenaReplayModel.FormatClockText(w.TimeMs)}  <b>{MushProtocol.EscapeUnityRichText(cs)}</b> WRECKED</color>";
-                _feedScratch.Add(new ReplayFeedEntry(w.TimeMs, isWreck: true, isHit: false, lbl));
+                _feedScratch.Add(new ReplayFeedEntry(w.TimeMs, isWreck: true, isHit: false, w.RosterIndex, lbl));
             }
             for (int i = 0; i < doc.Shots.Count; i++)
             {
@@ -1109,7 +1121,7 @@ namespace TacSim.UI
                 string tg = s.TargetIndex >= 0 && s.TargetIndex < doc.Roster.Count ? doc.Roster[s.TargetIndex].Callsign : "?";
                 string col = isHit ? "#FFCC55" : (s.Outcome == "flying" ? "#88DDFF" : "#99AABB");
                 string lbl = $"<color={col}>{TacSimArenaReplayModel.FormatClockText(s.TimeMs)}  {MushProtocol.EscapeUnityRichText(sh)} -> {MushProtocol.EscapeUnityRichText(tg)}: {s.Outcome}</color>";
-                _feedScratch.Add(new ReplayFeedEntry(s.TimeMs, isWreck: false, isHit: isHit, lbl));
+                _feedScratch.Add(new ReplayFeedEntry(s.TimeMs, isWreck: false, isHit: isHit, s.ShooterIndex, lbl));
             }
 
             _feedScratch.Sort((a, b) =>
@@ -1126,6 +1138,7 @@ namespace TacSim.UI
                 var ev = _feedScratch[i];
                 var slot = _eventRowPool[i];
                 slot.EventTimeMs = ev.TimeMs;
+                slot.FocusUnitIndex = ev.FocusUnitIndex;
                 if (slot.Label != null) slot.Label.text = ev.RichLabel;
                 if (slot.Background != null)
                 {

@@ -378,9 +378,53 @@
     !live && doc !== null ? listReplayWreckRows(doc, app.replay.cursorMs, app.replay.focus) : [],
   );
 
-  function seekToReplayEvent(tMs: number): void {
+  function seekToReplayEvent(tMs: number, focusUnitIdx?: number): void {
     app.replay.playing = false;
     app.replay.seek(tMs);
+    if (
+      focusUnitIdx !== undefined &&
+      doc !== null &&
+      focusUnitIdx >= 0 &&
+      focusUnitIdx < doc.roster.length
+    ) {
+      app.replay.focus = focusUnitIdx;
+      localReplay?.forget();
+    }
+  }
+
+  /** Clicking a unit dot on the 2D overview replay canvas focuses that unit directly. */
+  function onCanvasClick(ev: MouseEvent): void {
+    if (camera !== "overview") return;
+    const w = win;
+    const c = canvas;
+    const d = doc;
+    const px = cellPx;
+    if (!w || !c || !d || px <= 0) return;
+    const rect = c.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? c.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? c.height / rect.height : 1;
+    const mx = (ev.clientX - rect.left) * scaleX;
+    const my = (ev.clientY - rect.top) * scaleY;
+    const maxDist = Math.max(8, px * 1.8);
+    let best: Marker | null = null;
+    let bestDistSq = maxDist * maxDist;
+    for (const marker of w.markers) {
+      if (marker.kind === "spot" || marker.kind === "campaign") continue;
+      const cx = marker.x * px + px / 2;
+      const cy = (w.h - 1 - marker.y) * px + px / 2;
+      const d2 = (mx - cx) * (mx - cx) + (my - cy) * (my - cy);
+      if (d2 <= bestDistSq) {
+        bestDistSq = d2;
+        best = marker;
+      }
+    }
+    if (best !== null) {
+      const idx = d.roster.findIndex((r) => r.callsign === best!.designator);
+      if (idx >= 0) {
+        app.replay.focus = idx;
+        localReplay?.forget();
+      }
+    }
   }
 
   const CANVAS_MAX = 560;
@@ -638,6 +682,7 @@
           <canvas
             bind:this={canvas}
             aria-label="replay window"
+            onclick={onCanvasClick}
             onwheel={onCanvasWheel}
             style="width: {camera === 'overview' ? win.w * cellPx : activeW}px; height: {camera === 'overview' ? win.h * cellPx : activeH}px"
           ></canvas>
@@ -923,8 +968,8 @@
               type="button"
               class="line event-seek-btn"
               class:hit={row.outcome === "hit"}
-              title="Jump replay cursor to this shot"
-              onclick={() => seekToReplayEvent(row.tMs)}>{row.text}</button
+              title="Jump replay cursor to this shot and focus shooter"
+              onclick={() => seekToReplayEvent(row.tMs, row.shooterIndex)}>{row.text}</button
             >
           {/each}
           {#if shotRows.length === 0}
@@ -938,8 +983,8 @@
             <button
               type="button"
               class="line event-seek-btn wreck"
-              title="Jump replay cursor to this wreck"
-              onclick={() => seekToReplayEvent(row.tMs)}>{row.text}</button
+              title="Jump replay cursor to this wreck and focus unit"
+              onclick={() => seekToReplayEvent(row.tMs, row.rosterIndex)}>{row.text}</button
             >
           {/each}
           {#if wreckRows.length === 0}
