@@ -148,6 +148,10 @@ namespace TacSim.UI
         private GameObject _spacePicketAlertBar;
         private Text _spacePicketAlertText;
         private bool _spacePicketAlertActive;
+        private GameObject _spaceCriticalAlertBar;
+        private RectTransform _spaceCriticalAlertRect;
+        private Text _spaceCriticalAlertText;
+        private Button _spaceCutThrustBtn;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -181,6 +185,8 @@ namespace TacSim.UI
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
+        public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
+        public string SpaceCriticalAlertSnapshot => _spaceCriticalAlertText != null ? _spaceCriticalAlertText.text : string.Empty;
         public bool IsSpaceVitalsVisible => _spaceVitalsBar != null && _spaceVitalsBar.activeSelf;
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
@@ -512,6 +518,9 @@ namespace TacSim.UI
         // OOC Arena Locked Target Inspection Paper-Doll Card (`contacts[i].condition` + `scan_tables`)
         private GameObject _targetInspectCard;
         private Text _targetInspectText;
+        private Button _targetFireBestBtn;
+        private Text _targetFireBestLabel;
+        private string _boundTargetBestWeaponId = string.Empty;
         private Button _targetScanBtn;
         private Button _targetFaceBtn;
         private Button _targetInterceptBtn;
@@ -523,6 +532,12 @@ namespace TacSim.UI
 
         public string ArenaHeatBarSnapshot => _arenaHeatBarLabel != null ? _arenaHeatBarLabel.text : string.Empty;
         public string ArenaTargetInspectSnapshot => _targetInspectText != null ? _targetInspectText.text : string.Empty;
+        public bool ClickFireBestLockedTargetForTests()
+        {
+            if (_targetFireBestBtn == null || !_targetFireBestBtn.interactable) return false;
+            HandleFireBestLockedTargetClick();
+            return true;
+        }
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -816,6 +831,10 @@ namespace TacSim.UI
             if (_orbitalOpsBar != null) _orbitalOpsBar.SetActive(false);
             if (_orbitalQuestStrip != null) _orbitalQuestStrip.SetActive(false);
             if (_surfReturnPortBtn != null) _surfReturnPortBtn.gameObject.SetActive(false);
+            _boundTargetBestWeaponId = string.Empty;
+            _spacePicketAlertActive = false;
+            if (_spacePicketAlertBar != null) _spacePicketAlertBar.SetActive(false);
+            if (_spaceCriticalAlertBar != null) _spaceCriticalAlertBar.SetActive(false);
             if (_spaceFireCard != null) _spaceFireCard.SetActive(false);
             if (_surfaceHudRoot != null) _surfaceHudRoot.SetActive(false);
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
@@ -1799,6 +1818,18 @@ namespace TacSim.UI
             if (pktRunBtn.GetComponentInChildren<Text>() != null) pktRunBtn.GetComponentInChildren<Text>().fontSize = 8;
             _spacePicketAlertBar.SetActive(false);
 
+            // Wave AW: Critical Ship Combat Vitals & Mount Alert Strip (docks below SpaceFireControlCard, avoiding Picket strip)
+            _spaceCriticalAlertBar = CreatePanel(_spaceFireCard.transform, "SpaceCriticalAlertBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, -32f), new Vector2(0f, -4f), new Color(0.46f, 0.10f, 0.11f, 0.96f));
+            _spaceCriticalAlertRect = _spaceCriticalAlertBar.GetComponent<RectTransform>();
+            _spaceCriticalAlertText = CreateTxt(_spaceCriticalAlertBar.transform, string.Empty, 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.84f));
+            _spaceCriticalAlertText.supportRichText = true;
+            SetRect(_spaceCriticalAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.74f, 1f), new Vector2(8f, 0f), new Vector2(-2f, 0f));
+            _spaceCutThrustBtn = CreateBtn(_spaceCriticalAlertBar.transform, "CUT THRUST 0%", new Color(0.16f, 0.44f, 0.56f), () => OnCommandRequested?.Invoke("+helm/thrust 0"));
+            SetRect(_spaceCutThrustBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
+            if (_spaceCutThrustBtn.GetComponentInChildren<Text>() != null) _spaceCutThrustBtn.GetComponentInChildren<Text>().fontSize = 8;
+            _spaceCutThrustBtn.gameObject.SetActive(false);
+            _spaceCriticalAlertBar.SetActive(false);
+
             _spaceFireCard.SetActive(false);
         }
 
@@ -1933,6 +1964,43 @@ namespace TacSim.UI
                 _spaceTorpedoAlertBar.SetActive(threat.ShouldAlertTorpedoes);
                 if (threat.ShouldAlertTorpedoes && _spaceTorpedoAlertText != null)
                     _spaceTorpedoAlertText.text = TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(threat.LiveTorpedoCount, _space.MinTorpedoTtiSeconds);
+            }
+            if (_spaceCriticalAlertBar != null)
+            {
+                var shipAlerts = TacSimSpaceCombatTactics.EvaluateSpaceCombatAlerts(
+                    _space.HasHullVitals, _space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, mounts);
+                bool showCrit = shipAlerts.Count > 0;
+                _spaceCriticalAlertBar.SetActive(showCrit);
+                if (showCrit)
+                {
+                    bool hasDanger = false;
+                    bool offerCut = false;
+                    var asb = new StringBuilder(140);
+                    int cap = Mathf.Min(shipAlerts.Count, 3);
+                    for (int ai = 0; ai < cap; ai++)
+                    {
+                        var al = shipAlerts[ai];
+                        if (al.IsDanger) hasDanger = true;
+                        if (al.OfferCutThrust) offerCut = true;
+                        if (ai > 0) asb.Append("  |  ");
+                        string c = al.IsDanger ? "#FF8888" : "#FFDD77";
+                        asb.Append($"<color={c}><b>{MushProtocol.EscapeUnityRichText(al.Label)}</b></color> {MushProtocol.EscapeUnityRichText(al.Detail)}");
+                    }
+                    if (_spaceCriticalAlertText != null)
+                        _spaceCriticalAlertText.text = asb.ToString();
+                    var critBg = _spaceCriticalAlertBar.GetComponent<Image>();
+                    if (critBg != null)
+                        critBg.color = hasDanger ? new Color(0.46f, 0.10f, 0.11f, 0.96f) : new Color(0.38f, 0.24f, 0.07f, 0.96f);
+                    if (_spaceCutThrustBtn != null)
+                        _spaceCutThrustBtn.gameObject.SetActive(offerCut);
+                    if (_spaceCriticalAlertRect != null)
+                    {
+                        bool picketShowing = _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
+                        SetRect(_spaceCriticalAlertRect, new Vector2(0f, 0f), new Vector2(1f, 0f),
+                            new Vector2(0f, picketShowing ? -64f : -32f),
+                            new Vector2(0f, picketShowing ? -36f : -4f));
+                    }
+                }
             }
 
             string activeLockId = _space.ActiveLock != null && !string.IsNullOrEmpty(_space.ActiveLock.ShipId)
@@ -3805,6 +3873,10 @@ namespace TacSim.UI
             var taHlg = tgtActionsRow.AddComponent<HorizontalLayoutGroup>();
             taHlg.spacing = 4f; taHlg.childControlWidth = true; taHlg.childControlHeight = true; taHlg.childForceExpandWidth = true;
 
+            _targetFireBestBtn = CreateBtn(tgtActionsRow.transform, "FIRE", new Color(0.62f, 0.18f, 0.14f), HandleFireBestLockedTargetClick);
+            _targetFireBestLabel = _targetFireBestBtn.GetComponentInChildren<Text>();
+            if (_targetFireBestLabel != null) _targetFireBestLabel.fontSize = 9;
+
             _targetScanBtn = CreateBtn(tgtActionsRow.transform, "SCAN", new Color(0.14f, 0.42f, 0.56f), HandleScanLockedTargetClick);
             var scanBtnLbl = _targetScanBtn.GetComponentInChildren<Text>();
             if (scanBtnLbl != null) scanBtnLbl.fontSize = 10;
@@ -4820,6 +4892,20 @@ namespace TacSim.UI
             }
         }
 
+        private void HandleFireBestLockedTargetClick()
+        {
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return;
+            if (!string.IsNullOrEmpty(_boundTargetBestWeaponId) &&
+                MushProtocol.TryValidateSafeCommandToken(_boundTargetBestWeaponId, out string safeWpn))
+            {
+                OnArenaCockpitVerbRequested?.Invoke($"fire {safeWpn}");
+            }
+            else
+            {
+                OnArenaCockpitVerbRequested?.Invoke("fire");
+            }
+        }
+
         private void HandleScanLockedTargetClick()
         {
             if (_arena == null || _arena.State == null) return;
@@ -4912,6 +4998,7 @@ namespace TacSim.UI
 
             float targetRange = s.LockRangeM > 0.5f ? s.LockRangeM : ct.RangeM;
             var bestMatch = TacSimGroundCombatTactics.EvaluateBestWeaponForLock(s.Weapons, targetRange, s.Heat, s.HeatMax, s.Overheated);
+            _boundTargetBestWeaponId = bestMatch.Found ? bestMatch.WeaponId : string.Empty;
             if (bestMatch.Found)
             {
                 string safeBest = MushProtocol.EscapeUnityRichText(bestMatch.WeaponId.ToUpperInvariant());
@@ -4921,6 +5008,10 @@ namespace TacSim.UI
             if (_targetInspectText != null)
                 _targetInspectText.text = sb.ToString();
 
+            if (_targetFireBestBtn != null)
+                _targetFireBestBtn.interactable = !s.IsWreck && !ct.IsWreck;
+            if (_targetFireBestLabel != null)
+                _targetFireBestLabel.text = bestMatch.Found ? "FIRE BEST" : "FIRE";
             if (_targetScanBtn != null)
                 _targetScanBtn.interactable = !ct.IsWreck;
             if (_targetFaceBtn != null)
