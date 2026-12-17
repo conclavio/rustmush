@@ -1264,9 +1264,19 @@
               ></canvas>
             </div>
             {#if view.legend.length > 0}
-              <p class="legendline">{#each legendParts(view.legend, win) as item, idx (idx)}{#if idx > 0}{"  "}{/if}{#if item.cmd}<button
+              <p class="legendline">{#each legendParts(view.legend, win) as item, idx (idx)}{@const isLegendActive =
+                  item.cmd !== null &&
+                  ((item.kind === "spot" &&
+                    isMotorDriveLive &&
+                    frame.motor?.goal?.trim().toUpperCase() === item.cmd.slice(6).toUpperCase()) ||
+                    (item.kind === "contact" &&
+                      !frame.wreck &&
+                      Boolean(frame.lock_designator) &&
+                      frame.lock_designator!.toUpperCase() === item.cmd.slice(5).toUpperCase()))}{#if idx > 0}{"  "}{/if}{#if item.cmd}<button
                       type="button"
                       class="legend-btn"
+                      class:active={isLegendActive}
+                      aria-pressed={isLegendActive}
                       data-kind={item.kind}
                       disabled={frame.wreck || (frame.immobile && item.cmd.toUpperCase().startsWith("DRIVE"))}
                       title={item.cmd}
@@ -1823,7 +1833,7 @@
           <button
             type="button"
             class="inline-btn"
-            disabled={frame.wreck}
+            disabled={frame.wreck || frame.immobile}
             title="Stop and hold position"
             onclick={() => app.helm("drive hold")}>Hold Here</button
           >
@@ -2113,7 +2123,7 @@
                 class:active={isDriveHoldLive}
                 aria-pressed={isDriveHoldLive}
                 title="DRIVE HOLD"
-                disabled={frame.wreck}
+                disabled={frame.wreck || frame.immobile}
                 onclick={() => app.helm("DRIVE HOLD")}>Drive Hold</button
               >
               <button
@@ -2635,6 +2645,12 @@
 
   .legend-btn:hover {
     color: var(--accent, #6aa0ff);
+  }
+
+  .legend-btn.active {
+    color: #5eead4;
+    border-bottom-color: #2dd4bf;
+    font-weight: 600;
   }
 
   .panes {

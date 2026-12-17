@@ -1152,6 +1152,28 @@ namespace TacSim.UI
         private Transform _arenaContactsListRoot;
         private Transform _arenaKeySpotsRowRoot;
         private string _lastKeySpotsSignature = string.Empty;
+        private readonly List<(Button Btn, Image Bg, string Letter)> _keySpotDriveButtons =
+            new List<(Button, Image, string)>(4);
+
+        public int KeySpotDriveButtonCount => _keySpotDriveButtons.Count;
+        public bool GetKeySpotDriveInteractableForTests(int index) =>
+            index >= 0 && index < _keySpotDriveButtons.Count && _keySpotDriveButtons[index].Btn != null && _keySpotDriveButtons[index].Btn.interactable;
+        public bool GetKeySpotDriveActiveForTests(int index)
+        {
+            if (index < 0 || index >= _keySpotDriveButtons.Count || _arena?.State == null) return false;
+            var s = _arena.State;
+            return !s.IsWreck && !s.Immobile &&
+                   !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome) &&
+                   string.Equals(s.MotorGoal.Trim(), _keySpotDriveButtons[index].Letter, StringComparison.OrdinalIgnoreCase);
+        }
+        public bool ClickKeySpotDriveForTests(int index)
+        {
+            if (index < 0 || index >= _keySpotDriveButtons.Count || _keySpotDriveButtons[index].Btn == null) return false;
+            if (!_keySpotDriveButtons[index].Btn.interactable) return false;
+            _keySpotDriveButtons[index].Btn.onClick.Invoke();
+            return true;
+        }
+        public bool IsArenaDriveHoldInteractable => _mobDriveHoldBtn != null && _mobDriveHoldBtn.interactable;
 
         // OOC Arena Detachment Squad Command & Incoming Order Banner (`arena.cockpit.detachment`)
         private GameObject _detachmentBar;
@@ -1720,6 +1742,7 @@ namespace TacSim.UI
             _seatedAtHelm = false;
             _selectedAdvanceSpot = null;
             _lastKeySpotsSignature = string.Empty;
+            _keySpotDriveButtons.Clear();
             _lastArmorDollSignature = string.Empty;
             _lastTargetDollSignature = string.Empty;
             ActiveArmorDollUnitType = string.Empty;
@@ -6230,7 +6253,7 @@ namespace TacSim.UI
             if (_mobFlkRBtn != null) _mobFlkRBtn.interactable = canSteerChassis && hasTacticalLock;
             if (_mobBreakBtn != null) _mobBreakBtn.interactable = canSteerChassis && hasTacticalLock;
             if (_mobAngleBtn != null) _mobAngleBtn.interactable = canSteerChassis && hasTacticalLock;
-            if (_mobDriveHoldBtn != null) _mobDriveHoldBtn.interactable = canSteerChassis;
+            if (_mobDriveHoldBtn != null) _mobDriveHoldBtn.interactable = canMoveChassis;
             if (_mobDriveOffBtn != null) _mobDriveOffBtn.interactable = canSteerChassis;
 
             TacSimGroundCombatTactics.ComputeSpeedPresets(s.MaxSpeedKph, s.ReverseSpeedKph, out int revP, out int halfP, out int maxP);
@@ -6329,6 +6352,7 @@ namespace TacSim.UI
                 heatFrac > 0.75f ? new Color(1f, 0.38f, 0.32f, 0.96f) : new Color(0.48f, 0.98f, 0.70f, 0.95f));
 
             RebuildKeySpotButtonsIfChanged();
+            SyncKeySpotButtonsState(s);
             UpdateAdvanceButtonVisual();
             UpdateDetachmentCommandDeck(s);
             UpdateMindStrip(s);
@@ -7506,23 +7530,47 @@ namespace TacSim.UI
                 if (Application.isPlaying) Destroy(ch);
                 else DestroyImmediate(ch);
             }
+            _keySpotDriveButtons.Clear();
 
             for (int i = 0; i < Mathf.Min(4, spots.Count); i++)
             {
                 string letter = spots[i].Letter;
                 if (!MushProtocol.TryValidateSafeCommandToken(letter, out string safeLetter, maxLen: 16))
                     continue;
-                CreateBtn(_arenaKeySpotsRowRoot, $"DRIVE [{safeLetter}]", new Color(0.14f, 0.34f, 0.44f), () =>
+                var btn = CreateBtn(_arenaKeySpotsRowRoot, $"DRIVE [{safeLetter}]", new Color(0.14f, 0.34f, 0.44f), () =>
                 {
+                    if (_arena?.State == null || _arena.State.IsWreck || _arena.State.Immobile) return;
                     SelectAdvanceSpot(safeLetter);
                     OnArenaCockpitVerbRequested?.Invoke($"drive {safeLetter}");
                 });
+                _keySpotDriveButtons.Add((btn, btn.GetComponent<Image>(), safeLetter));
             }
             UpdateAdvanceButtonVisual();
         }
 
+        private void SyncKeySpotButtonsState(ArenaCockpitState s)
+        {
+            if (s == null || _keySpotDriveButtons.Count == 0) return;
+            bool canDrive = !s.IsWreck && !s.Immobile;
+            bool motorLive = canDrive && !string.IsNullOrEmpty(s.MotorGoal) && string.IsNullOrEmpty(s.MotorOutcome);
+            string activeGoal = motorLive ? s.MotorGoal.Trim() : string.Empty;
+            for (int i = 0; i < _keySpotDriveButtons.Count; i++)
+            {
+                var entry = _keySpotDriveButtons[i];
+                if (entry.Btn != null) entry.Btn.interactable = canDrive;
+                bool isActive = motorLive && string.Equals(activeGoal, entry.Letter, StringComparison.OrdinalIgnoreCase);
+                if (entry.Bg != null)
+                {
+                    entry.Bg.color = !canDrive
+                        ? new Color(0.16f, 0.20f, 0.24f)
+                        : (isActive ? new Color(0.14f, 0.58f, 0.44f) : new Color(0.14f, 0.34f, 0.44f));
+                }
+            }
+        }
+
         private bool HandleLockBestHostileClick()
         {
+            if (_arena?.State?.IsWreck == true) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(_bestHostileDesignator, out string safeDesig))
                 return false;
             OnArenaCockpitVerbRequested?.Invoke($"lock {safeDesig}");

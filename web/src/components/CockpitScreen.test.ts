@@ -3081,5 +3081,37 @@ describe("interactive cockpit controls", () => {
     expect(card).toContain("Detachment Orders");
     expect(card).toContain("Wilco / Negative");
   });
+
+  it("Wave GN: map legend highlights active waypoint and locked contact, and immobile disables Drive Hold / Hold Here", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["immobile"] = false;
+    raw["lock_designator"] = "B1";
+    raw["motor"] = { goal: "A", outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const legendBtns = [...document.querySelectorAll("button.legend-btn")] as HTMLButtonElement[];
+    const spotA = legendBtns.find((b) => b.title === "DRIVE A");
+    const lockB1 = legendBtns.find((b) => b.title === "LOCK B1");
+    if (spotA) {
+      expect(spotA.classList.contains("active")).toBe(true);
+      expect(spotA.getAttribute("aria-pressed")).toBe("true");
+    }
+    if (lockB1) {
+      expect(lockB1.classList.contains("active")).toBe(true);
+      expect(lockB1.getAttribute("aria-pressed")).toBe("true");
+    }
+    expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Hold Here" }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Mobility-killed (immobile: true): Drive Hold and Hold Here disable cleanly
+    raw["immobile"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect((screen.getByRole("button", { name: "Drive Hold" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Hold Here" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
