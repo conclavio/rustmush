@@ -62,6 +62,7 @@
     filterOrbitalContacts,
     formatClosingSpeedBadge,
     formatClosureEtaBadge,
+    formatSpaceEngagementReport,
     formatContactBurnBadge,
     formatHeldLockSummary,
     formatMountAtLockEffect,
@@ -1386,6 +1387,22 @@
   }
   const recentSpaceCombatEvents = $derived(app.tacsim.spaceCombatEvents.slice(-4).reverse());
   const spaceCombatTally = $derived(summarizeSpaceCombatEvents(app.tacsim.spaceCombatEvents));
+  let copiedSpaceLog = $state(false);
+
+  function copySpaceEngagementLog(): void {
+    const report = formatSpaceEngagementReport(
+      orbitalHolotankSummary.bubbleTitle,
+      spaceCombatTally,
+      recentSpaceCombatEvents,
+    );
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(report).catch(() => {});
+    }
+    copiedSpaceLog = true;
+    setTimeout(() => {
+      copiedSpaceLog = false;
+    }, 1800);
+  }
   const activePicketAlert = $derived(getActivePicketAlert(app.tacsim.spaceCombatEvents));
   let lastTriggeredSpacePulseSeq = 0;
   let lastSpaceCombatAudioSeq = 0;
@@ -2638,6 +2655,12 @@
                     ><strong>{ev.tag}</strong> {ev.summary}</span
                   >
                 {/each}
+                <button
+                  type="button"
+                  class="qbtn"
+                  aria-label="copy naval combat engagement log"
+                  onclick={copySpaceEngagementLog}>{copiedSpaceLog ? "Copied Log" : "Copy Log"}</button
+                >
               </div>
             {/if}
           </div>

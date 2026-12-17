@@ -96,7 +96,10 @@
   import { detachmentKeyPrefill } from "$lib/detachment";
   import { tacsimAudio } from "$lib/tacsim/audio";
   import { evaluateDockingTelemetry } from "$lib/tacsim/space-fire";
-  import { evaluateGroundVisorRangefinder } from "$lib/tacsim/groundCombatTactics";
+  import {
+    evaluateGroundVisorRangefinder,
+    extractGroundVisorCombatFeedback,
+  } from "$lib/tacsim/groundCombatTactics";
   import { untrack } from "svelte";
 
   let {
@@ -271,6 +274,9 @@
   const spaceMode = $derived(app.picture.spaceMode);
   const visorRangefinder = $derived(
     spaceMode === null ? evaluateGroundVisorRangefinder(frame) : null,
+  );
+  const visorCombatFeedback = $derived(
+    spaceMode === null && frame !== null ? extractGroundVisorCombatFeedback(frame.notices) : null,
   );
   const dockingHud = $derived(
     spaceMode === "docking"
@@ -1678,6 +1684,26 @@
           </svg>
         </div>
       {/if}
+      {#if visorCombatFeedback && visorCombatFeedback.incomingFlash !== "none"}
+        <div
+          class="visor-damage-flash"
+          data-kind={visorCombatFeedback.incomingFlash}
+          aria-label="visor incoming damage flash"
+        ></div>
+      {/if}
+      {#if visorCombatFeedback && visorCombatFeedback.hitmarker !== "none"}
+        <svg
+          class="visor-hitmarker"
+          data-kind={visorCombatFeedback.hitmarker}
+          viewBox="0 0 64 64"
+          aria-label="visor combat hitmarker"
+        >
+          <line x1="12" y1="12" x2="24" y2="24" />
+          <line x1="52" y1="12" x2="40" y2="24" />
+          <line x1="12" y1="52" x2="24" y2="40" />
+          <line x1="52" y1="52" x2="40" y2="40" />
+        </svg>
+      {/if}
       {#if visorRangefinder}
         <div
           class="visor-rangefinder-bar"
@@ -2062,5 +2088,51 @@
 
   .visor-rf-sep {
     opacity: 0.45;
+  }
+
+  .visor-damage-flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 3;
+    box-shadow: inset 0 0 36px 8px rgba(239, 68, 68, 0.48);
+    border: 2px solid rgba(248, 113, 113, 0.58);
+  }
+
+  .visor-damage-flash[data-kind="breach"] {
+    box-shadow: inset 0 0 54px 14px rgba(220, 38, 38, 0.72);
+    border: 3px solid rgba(254, 202, 202, 0.75);
+  }
+
+  .visor-hitmarker {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 3;
+    stroke: #f8fafc;
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+
+  .visor-hitmarker[data-kind="crit"] {
+    stroke: #facc15;
+    width: 50px;
+    height: 50px;
+  }
+
+  .visor-hitmarker[data-kind="kill"] {
+    stroke: #f87171;
+    stroke-width: 3.8;
+    width: 56px;
+    height: 56px;
+  }
+
+  .visor-hitmarker[data-kind="miss"] {
+    stroke: rgba(148, 163, 184, 0.7);
+    stroke-width: 2;
   }
 </style>
