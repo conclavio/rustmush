@@ -30671,6 +30671,56 @@ namespace TacSim.Tests
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("SCAN 18s!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
                 arena.ResetSessionState();
+
+                // Wave EP: Space Aim/Lead bore-alignment highlight & Ground Target Dossier Face Target aligned highlight
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 12,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                        { ""id"": ""raider_ep"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0.4, ""vz_kms"": 0 }
+                    ]
+                }"));
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 0, ""pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_ep"",
+                        ""lock"": { ""id"": ""raider_ep"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""rail_ep"", ""family"": ""spinal"", ""state"": ""ready"", ""flight_ms"": 5000 } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceAimNoseAligned, "Nose pointed at target bearing (0°,0°) must flag Aim aligned");
+                Assert.IsFalse(hud.Overlays.IsSpaceLeadNoseAligned, "Moving target lead vector is offset from raw bearing");
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""yaw_deg"": 6, ""pitch_deg"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_ep"",
+                        ""lock"": { ""id"": ""raider_ep"", ""label"": ""Corsair"", ""range_m"": 20000, ""facet"": ""front"" },
+                        ""mounts"": [ { ""id"": ""rail_ep"", ""family"": ""spinal"", ""state"": ""ready"", ""flight_ms"": 5000 } ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceLeadNoseAligned, "Nose slewed to ballistic lead vector (6°,0°) must flag Lead aligned");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 84, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsArenaFacingLockedTarget);
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""heading_deg"": 20, ""lock_designator"": ""B1"", ""lock_range_m"": 160, ""lock_hit_percent"": 68,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [10, 5], ""bearing_deg"": 90, ""range_m"": 160, ""friendly"": false }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaFacingLockedTarget);
+                arena.ResetSessionState();
             }
             finally
             {

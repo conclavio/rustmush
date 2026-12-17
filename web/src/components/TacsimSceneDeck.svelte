@@ -47,6 +47,7 @@
     buildTorpedoSalvoCommand,
     classifyProgradeAlignment,
     classifySpinalAlignment,
+    computeProgradeAngleDeg,
     computeMountCooldownPct,
     computeMountMagazinePct,
     computeOrbitalMiningCollarState,
@@ -1371,6 +1372,22 @@
     const yDelta = ((((yaw % 360) + 540) % 360) - 180);
     return Math.abs(yDelta) <= 5 && Math.abs(pitch) <= 5;
   });
+  const isSpaceAimBoreAligned = $derived.by(() => {
+    const yaw = app.tacsim.spaceFire.yawDeg;
+    const pitch = app.tacsim.spaceFire.pitchDeg;
+    if (!lockedOrbitalAim || yaw === null || pitch === null) return false;
+    return (
+      computeProgradeAngleDeg(yaw, pitch, lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg) <= 5
+    );
+  });
+  const isSpaceLeadBoreAligned = $derived.by(() => {
+    const yaw = app.tacsim.spaceFire.yawDeg;
+    const pitch = app.tacsim.spaceFire.pitchDeg;
+    if (!orbitalLeadPip || yaw === null || pitch === null) return false;
+    return (
+      computeProgradeAngleDeg(yaw, pitch, orbitalLeadPip.bearingDeg, orbitalLeadPip.pitchDeg) <= 5
+    );
+  });
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2534,6 +2551,8 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={isSpaceAimBoreAligned}
+                    data-aligned={isSpaceAimBoreAligned ? "true" : "false"}
                     title={buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg)}
                     onclick={() =>
                       onCmd(buildAttitudeSlewCommand(lockedOrbitalAim.bearingDeg, lockedOrbitalAim.pitchDeg))}
@@ -2544,6 +2563,8 @@
                   <button
                     type="button"
                     class="qbtn"
+                    class:active={isSpaceLeadBoreAligned}
+                    data-aligned={isSpaceLeadBoreAligned ? "true" : "false"}
                     aria-label="slew nose to ballistic lead solution"
                     title={`Ballistic lead (${orbitalLeadPip.flightSec}s): ${orbitalLeadPip.command}`}
                     onclick={() => onCmd(orbitalLeadPip.command)}

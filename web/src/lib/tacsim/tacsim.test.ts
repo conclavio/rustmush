@@ -10161,6 +10161,27 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(retroBtn.classList.contains("active")).toBe(true);
     expect(retroBtn.getAttribute("aria-pressed")).toBe("true");
     expect(proBtn.classList.contains("active")).toBe(false);
+
+    // Wave EP: Space Aim Nose button highlights when nose is on bore with locked contact
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 },
+      ],
+    });
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      yaw_deg: 2,
+      pitch_deg: 0,
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const aimBtn = screen.getByRole("button", { name: /Aim Nose \(000° \+0°\)/ });
+    expect(aimBtn.classList.contains("active")).toBe(true);
+    expect(aimBtn.getAttribute("data-aligned")).toBe("true");
     deck.unmount();
   });
 
