@@ -514,6 +514,7 @@ namespace TacSim.UI
         private Text _targetInspectText;
         private Button _targetScanBtn;
         private Button _targetFaceBtn;
+        private Button _targetInterceptBtn;
         private Button _targetEngageBtn;
         private RawImage _targetArmorDollImg;
         private Texture2D _targetArmorDollTex;
@@ -526,6 +527,12 @@ namespace TacSim.UI
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
             HandleFaceLockedTargetClick();
+            return true;
+        }
+        public bool ClickInterceptLockedTargetForTests()
+        {
+            if (_targetInterceptBtn == null || !_targetInterceptBtn.interactable) return false;
+            HandleInterceptLockedTargetClick();
             return true;
         }
         public bool ClickSquadEngageLockedForTests()
@@ -3798,6 +3805,10 @@ namespace TacSim.UI
             var faceBtnLbl = _targetFaceBtn.GetComponentInChildren<Text>();
             if (faceBtnLbl != null) faceBtnLbl.fontSize = 10;
 
+            _targetInterceptBtn = CreateBtn(tgtActionsRow.transform, "DRIVE", new Color(0.16f, 0.44f, 0.36f), HandleInterceptLockedTargetClick);
+            var interceptBtnLbl = _targetInterceptBtn.GetComponentInChildren<Text>();
+            if (interceptBtnLbl != null) interceptBtnLbl.fontSize = 10;
+
             _targetEngageBtn = CreateBtn(tgtActionsRow.transform, "ENGAGE", new Color(0.54f, 0.24f, 0.16f), HandleSquadEngageLockedTargetClick);
             var engageBtnLbl = _targetEngageBtn.GetComponentInChildren<Text>();
             if (engageBtnLbl != null) engageBtnLbl.fontSize = 10;
@@ -4813,6 +4824,11 @@ namespace TacSim.UI
             _arena?.FaceLockedTarget();
         }
 
+        private void HandleInterceptLockedTargetClick()
+        {
+            _arena?.InterceptLockedTarget();
+        }
+
         private void HandleSquadEngageLockedTargetClick()
         {
             _arena?.EngageLockedTargetWithSquad();
@@ -4899,6 +4915,8 @@ namespace TacSim.UI
                 _targetScanBtn.interactable = !ct.IsWreck;
             if (_targetFaceBtn != null)
                 _targetFaceBtn.interactable = !s.IsWreck;
+            if (_targetInterceptBtn != null)
+                _targetInterceptBtn.interactable = !s.IsWreck && !s.Immobile && !ct.IsWreck;
             if (_targetEngageBtn != null)
                 _targetEngageBtn.interactable = !ct.IsWreck;
 

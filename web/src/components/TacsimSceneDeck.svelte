@@ -89,6 +89,7 @@
   let stage = $state.raw<TacsimStage3D | null>(null);
   let resizing = $state(false);
   let tacticalExpanded = $state(false);
+  let showSpaceKeys = $state(false);
   let arrivalWelcomeDismissed = $state(false);
   let bridgeHoloZoom = $state<0 | 1 | 2>(0);
   let lastCycledOrbitalId = $state<string | null>(null);
@@ -1949,8 +1950,23 @@
                 {/if}
                 <button type="button" class="qbtn" onclick={() => onCmd("+helm/submit")}>Customs Submit</button>
                 <button type="button" class="qbtn danger" onclick={() => onCmd("+helm/run")}>Run Picket</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  class:active={showSpaceKeys}
+                  aria-expanded={showSpaceKeys}
+                  onclick={() => (showSpaceKeys = !showSpaceKeys)}>Keys ?</button
+                >
               </div>
             </div>
+
+            {#if showSpaceKeys}
+              <div class="space-keys-strip" aria-label="space combat keyboard shortcuts">
+                <span class="sk-group"><strong>View:</strong> <kbd>v</kbd> Cycle · <kbd>+</kbd>/<kbd>-</kbd> Zoom · <kbd>,</kbd>/<kbd>.</kbd> Orbit/Look</span>
+                <span class="sk-group"><strong>Fire:</strong> <kbd>z</kbd>/<kbd>F1</kbd> Beam · <kbd>x</kbd>/<kbd>F2</kbd> Torp · <kbd>c</kbd>/<kbd>F3</kbd> Rail · <kbd>r</kbd> Scan · <kbd>p</kbd> Defense · <kbd>P</kbd> Auto</span>
+                <span class="sk-group"><strong>Dock:</strong> <kbd>W/A/S/D</kbd> Trans · <kbd>Arrows</kbd> Pitch/Yaw · <kbd>Q</kbd>/<kbd>E</kbd> Roll · <kbd>R</kbd>/<kbd>F</kbd> Closure · <kbd>X</kbd> Dampeners</span>
+              </div>
+            {/if}
 
             <div class="visor-bridge-row" aria-label="bridge emcon and guidance controls">
               <div class="bridge-group">
@@ -3042,6 +3058,35 @@
     background: #0a2018;
     color: #86efac;
     font-weight: 600;
+  }
+
+  .space-keys-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+    padding: 0.32rem 0.55rem;
+    border-radius: 6px;
+    border: 1px solid #1e3d5a;
+    background: #0b1828;
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    color: #b8d8f0;
+  }
+
+  .sk-group strong {
+    color: #7dd3fc;
+    font-weight: 600;
+  }
+
+  .space-keys-strip kbd {
+    display: inline-block;
+    padding: 0.02rem 0.28rem;
+    border-radius: 3px;
+    border: 1px solid #2c5274;
+    background: #10243a;
+    color: #e6f4ff;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
   }
 
   .visor-mounts-row {
