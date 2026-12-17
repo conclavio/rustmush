@@ -114,6 +114,7 @@
     prefill,
     autoShow = false,
     waitingNote = "",
+    combatTally = null,
   }: {
     app: GameApp;
     headingDeg: number;
@@ -128,6 +129,8 @@
     autoShow?: boolean;
     /** Optional caller-supplied status text shown while awaiting the first rendered frame. */
     waitingNote?: string;
+    /** Optional live match combat tally (`1K · 1/2H`) passed from CockpitScreen. */
+    combatTally?: string | null;
   } = $props();
 
   let userWanted = $state<boolean | null>(null);
@@ -286,6 +289,7 @@
   const visorArmorQuads = $derived(
     spaceMode === null && frame !== null ? evaluateGroundVisorArmorQuads(frame.sections) : [],
   );
+  const visorCombatTally = $derived(spaceMode === null && frame !== null ? combatTally : null);
   const visorObjective = $derived(
     spaceMode === null ? evaluateGroundVisorObjective(frame) : null,
   );
@@ -1773,6 +1777,9 @@
               >{visorVitals.rulesLabel}</span
             >
           {/if}
+          {#if visorCombatTally}
+            <span class="vv-item vv-tally" aria-label="visor combat tally">{visorCombatTally}</span>
+          {/if}
           <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
         </div>
       {/if}
@@ -2222,6 +2229,11 @@
 
   .vv-spd {
     color: #93c5fd;
+  }
+
+  .vv-tally {
+    color: #fde047;
+    font-weight: 700;
   }
 
   .vv-quads {

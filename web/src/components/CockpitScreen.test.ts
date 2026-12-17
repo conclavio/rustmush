@@ -1662,5 +1662,18 @@ describe("interactive cockpit controls", () => {
     await tick();
     expect(screen.getByLabelText(`stale plot for ${desig}`).textContent).toBe("Stale 14s");
   });
+
+  it("Wave DJ: Gunner Visor renders live match combat tally (kills and hits/shots)", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["notices"] = [
+      { kind: "hit", designator: "BA" },
+      { kind: "miss", designator: "BA" },
+      { kind: "kill", designator: "BA" },
+    ];
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText("visor combat tally").textContent).toBe("1K · 1/2H");
+  });
 });
 
