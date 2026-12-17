@@ -980,9 +980,33 @@ describe("PictureView mounted, drawn here: a fresh canvas is painted", () => {
     // Wave ER: 6-DOF Docking toolbar highlights active Dampeners and over-speed Closure Brake
     const dampToolbarBtn = screen.getByRole("button", { name: "Dampeners (X)" });
     const brakeToolbarBtn = screen.getByRole("button", { name: "Closure − (F)" });
+    const fwdClosureBtn = screen.getByRole("button", { name: "Closure + (R)" }) as HTMLButtonElement;
     expect(dampToolbarBtn.classList.contains("active")).toBe(true);
     expect(dampToolbarBtn.getAttribute("aria-pressed")).toBe("true");
     expect(brakeToolbarBtn.classList.contains("danger")).toBe(true);
+    // Wave FI: over-speed disables Closure + (R), and 5/5 all-green surfaces Capture Ready
+    expect(fwdClosureBtn.disabled).toBe(true);
+
+    picture.observeSpaceDocking({
+      active: true,
+      session_id: "dock.7.1",
+      target_label: "Ceres Cradle 02",
+      dx_mm: 20,
+      dy_mm: -10,
+      dz_mm: 300,
+      vx_mmps: 0,
+      vy_mmps: 0,
+      vz_mmps: 240,
+      pitch_mdeg: 200,
+      yaw_mdeg: -150,
+      roll_mdeg: 300,
+      dampeners: true,
+    });
+    await tick();
+    expect(fwdClosureBtn.disabled).toBe(false);
+    const capturePill = screen.getByLabelText("docking capture ready");
+    expect(capturePill.getAttribute("data-capture-ready")).toBe("true");
+    expect(capturePill.textContent).toContain("5/5 Capture Ready");
     unmount();
   });
 });

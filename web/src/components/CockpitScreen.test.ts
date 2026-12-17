@@ -2647,5 +2647,32 @@ describe("interactive cockpit controls", () => {
     expect(deadScan).toBeDefined();
     expect(deadScan?.disabled).toBe(true);
   });
+
+  it("Wave FI: disables Target Dossier Scan Lock when locked target is destroyed or own hull is wrecked", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    raw["wreck"] = false;
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const scanLockBtn = screen.getByRole("button", { name: "Scan Lock" }) as HTMLButtonElement;
+    expect(scanLockBtn.disabled).toBe(false);
+
+    // Locked target destroyed disables Scan Lock
+    raw["contacts"] = contacts.map((c) =>
+      c["designator"] === raw["lock_designator"] ? { ...c, reads_dead: true } : c,
+    );
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(scanLockBtn.disabled).toBe(true);
+
+    // Live target while own hull is wrecked also disables Scan Lock
+    raw["contacts"] = contacts;
+    raw["wreck"] = true;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(scanLockBtn.disabled).toBe(true);
+  });
 });
 

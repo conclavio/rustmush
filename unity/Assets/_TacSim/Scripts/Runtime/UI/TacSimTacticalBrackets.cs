@@ -1008,10 +1008,35 @@ namespace TacSim.UI
                 int hullPct = intMax > 0
                     ? Mathf.Clamp(Mathf.RoundToInt(intCur * 100f / intMax), 0, 100)
                     : Mathf.Clamp(st.InternalsPct, 0, 100);
-                _arenaArmorHeaderTxt.text = $"HULL {hullPct}%  |  ARMOR & HEAT";
-                _arenaArmorHeaderTxt.color = hullPct < 35
-                    ? new Color(1.0f, 0.36f, 0.30f)
-                    : (hullPct < 70 ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.62f, 0.88f, 1f));
+                if (st.IsWreck)
+                {
+                    _arenaArmorHeaderTxt.text = "WRECKED  |  HULL 0%";
+                    _arenaArmorHeaderTxt.color = new Color(1.0f, 0.30f, 0.26f);
+                }
+                else
+                {
+                    bool receiverJammed = st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100;
+                    if (st.Overheated || !st.WeaponsFree || receiverJammed)
+                    {
+                        var hdrSb = new System.Text.StringBuilder(64);
+                        hdrSb.Append($"HULL {hullPct}%");
+                        if (st.Overheated) hdrSb.Append("  |  OVERHEAT");
+                        if (!st.WeaponsFree) hdrSb.Append("  |  HOLD FIRE");
+                        if (receiverJammed) hdrSb.Append($"  |  JAMMED {st.ReceiverReachPercent}%");
+                        _arenaArmorHeaderTxt.text = hdrSb.ToString();
+                        bool crit = hullPct < 35 || st.Overheated || (receiverJammed && st.ReceiverReachPercent <= 50);
+                        _arenaArmorHeaderTxt.color = crit
+                            ? new Color(1.0f, 0.36f, 0.30f)
+                            : new Color(1.0f, 0.80f, 0.32f);
+                    }
+                    else
+                    {
+                        _arenaArmorHeaderTxt.text = $"HULL {hullPct}%  |  ARMOR & HEAT";
+                        _arenaArmorHeaderTxt.color = hullPct < 35
+                            ? new Color(1.0f, 0.36f, 0.30f)
+                            : (hullPct < 70 ? new Color(1.0f, 0.80f, 0.32f) : new Color(0.62f, 0.88f, 1f));
+                    }
+                }
             }
 
             float heatFrac = st.HeatMax > 0 ? Mathf.Clamp01(st.Heat / (float)st.HeatMax) : 0f;
@@ -1579,8 +1604,9 @@ namespace TacSim.UI
                     ? $"  |  ETA {session.DzMm / (float)session.VzMmps:0.0}s"
                     : string.Empty;
                 string dampPart = session.DampenersOn ? "DAMP: COUPLED" : "DAMP: FREE";
+                string readyPrefix = gates.AllGreen ? "CAPTURE READY  |  " : string.Empty;
                 _dockStatusText.text =
-                    $"GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s{etaPart}  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
+                    $"{readyPrefix}GATES {gates.GreenCount}/5  |  Z {session.DzMm / 1000f:0.00} m  |  LAT {session.DxMm},{session.DyMm}mm  |  Vz {session.VzMmps} mm/s{etaPart}  |  ATT {session.PitchMdeg / 1000f:0.0}/{session.YawMdeg / 1000f:0.0}/{session.RollMdeg / 1000f:0.0}°  |  {dampPart}\n{guidance}";
                 _dockStatusText.color = closureDanger
                     ? new Color(1.0f, 0.44f, 0.36f, 0.98f)
                     : (gates.AllGreen ? green : new Color(0.84f, 0.95f, 1f));

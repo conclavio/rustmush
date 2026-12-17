@@ -1463,6 +1463,7 @@
                 class="inline-btn"
                 class:stale-rescan={lockedDossier.stalePlot}
                 title={`SCAN ${lockedDossier.designator}`}
+                disabled={frame.wreck || lockedDossier.readsDead}
                 onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
               >
               <button
