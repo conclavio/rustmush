@@ -31009,6 +31009,42 @@ namespace TacSim.Tests
                 Assert.AreEqual("VOLLEY 0/2 [G]", hud.Overlays.ArenaVolleyButtonLabelSnapshot);
                 Assert.IsFalse(hud.Overlays.IsArenaVolleyInteractable);
                 arena.ResetSessionState();
+
+                // Wave EY: Space weapon slot disable guards (DEF ONLY / DRY) & Ground FIRE MAIN WEAPON dry/wreck disable guard
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"",
+                    ""fire"": {
+                        ""lock_id"": ""raider_ey"",
+                        ""lock"": { ""id"": ""raider_ey"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""front"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_p"", ""family"": ""laser"", ""state"": ""ready"", ""mode"": ""defense"" },
+                            { ""id"": ""rail_spine"", ""family"": ""spinal"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 8 },
+                            { ""id"": ""tube_port"", ""family"": ""tubes"", ""state"": ""empty"", ""rounds"": 0, ""rounds_max"": 12 }
+                        ]
+                    }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceBeamSlotInteractable, "Defense-only lasers must disable [3] BEAM");
+                Assert.IsFalse(hud.Overlays.IsSpaceRailgunSlotInteractable, "Dry railgun must disable [4] RAILGUN");
+                Assert.IsFalse(hud.Overlays.IsSpaceTorpedoSlotInteractable, "Dry tubes must disable [5] TORPEDO");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": false, ""ready_in_ms"": 0, ""rounds"": 0, ""rounds_max"": 12 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaFireMainInteractable, "All-dry loadout must disable FIRE MAIN WEAPON");
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""weapons"": [
+                        { ""id"": ""cannon"", ""ready"": true, ""ready_in_ms"": 0, ""rounds"": 6, ""rounds_max"": 12 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsTrue(hud.Overlays.IsArenaFireMainInteractable);
+                arena.ResetSessionState();
             }
             finally
             {

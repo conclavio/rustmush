@@ -493,6 +493,22 @@ describe("PictureView mounted: the cockpit's keys (doc 21 §7.3, cut G.12c)", ()
     expect(helm.mock.calls.at(-1)).toEqual(["FIRE cannon"]);
   });
 
+  it("Wave EY: weapon quick-fire slots surface cycling countdowns and disable dry weapons", async () => {
+    const f = fixtureFrame();
+    f.weapons = [
+      { ...f.weapons[0]!, id: "cannon", ready: false, ready_in_ms: 3400, rounds: 6, rounds_max: 12 },
+      { ...f.weapons[1]!, id: "machine_gun", ready: false, ready_in_ms: 0, rounds: 0, rounds_max: 60 },
+    ];
+    mount(f);
+    await tick();
+    const cyclingBtn = screen.getByRole("button", { name: "1:cannon 4s" }) as HTMLButtonElement;
+    const dryBtn = screen.getByRole("button", { name: "2:machine_gun Dry" }) as HTMLButtonElement;
+    expect(cyclingBtn.getAttribute("data-cycling")).toBe("true");
+    expect(cyclingBtn.disabled).toBe(false);
+    expect(dryBtn.getAttribute("data-dry")).toBe("true");
+    expect(dryBtn.disabled).toBe(true);
+  });
+
   it("supports zoom in all three cameras and click-to-lock in first-person", async () => {
     const { helm, picture, frame } = mount(fixtureFrame());
     await tick();

@@ -2520,7 +2520,18 @@
                     }}>{spaceAlphaStrike.label}</button
                   >
                 {/if}
-                <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
+                <button
+                  type="button"
+                  class="qbtn danger"
+                  disabled={spaceBeamReadiness.isBlocked}
+                  data-blocked={spaceBeamReadiness.isBlocked ? "true" : "false"}
+                  title={spaceBeamReadiness.isBlocked
+                    ? spaceBeamReadiness.offenseLasers === 0
+                      ? "All lasers on Defense mode (+tac/pdc offense)"
+                      : "Offensive beam lasers currently blocked"
+                    : "Fire beam laser"}
+                  onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button
+                >
                 {#if spaceBeamReadiness.badgeLabel}
                   <span
                     class="beam-state-badge"
