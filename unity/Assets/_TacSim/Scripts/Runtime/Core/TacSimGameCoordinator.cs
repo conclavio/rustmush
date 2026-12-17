@@ -5626,8 +5626,27 @@ namespace TacSim.Core
                         else if (spaceEv.Kind == "pdc")
                         {
                             SpaceStage.TriggerNavalWeaponVfx("pdc");
-                            if (Audio != null) Audio.PlayLaserPulse();
+                            if (Audio != null) Audio.PlayHitConfirmTick(isCrit: false);
                             Hud?.FloatingCallouts?.ShowCallout("POINT DEFENSE ACTIVE", new Color(0.35f, 0.92f, 1f, 1f));
+                        }
+                        else if (spaceEv.Kind == "lock")
+                        {
+                            if (Audio != null) Audio.PlayTargetLockTone();
+                        }
+                        else if (spaceEv.Kind == "impact")
+                        {
+                            bool isKill = (spaceEv.Summary ?? string.Empty).IndexOf("disabled", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                          (spaceEv.Summary ?? string.Empty).IndexOf("derelict", StringComparison.OrdinalIgnoreCase) >= 0;
+                            if (Audio != null)
+                            {
+                                if (isKill) Audio.PlayKillConfirmChord();
+                                else Audio.PlayHitConfirmTick(isCrit: true);
+                            }
+                            Hud?.FloatingCallouts?.ShowCallout(isKill ? "HULL DISABLED — TARGET DERELICT" : "DIRECT NAVAL IMPACT", isKill ? new Color(0.42f, 1f, 0.62f, 1f) : new Color(1f, 0.62f, 0.28f, 1f));
+                        }
+                        else if (spaceEv.Kind == "warning")
+                        {
+                            if (Audio != null) Audio.PlayRedAlertKlaxon();
                         }
                     }
                 }
@@ -5879,10 +5898,21 @@ namespace TacSim.Core
                     Hud?.GroundChart?.ApplyGroundFrame(data);
                     break;
                 case "space.holotank":
+                {
+                    int prevTorps = SpaceStage.LiveTorpedoCount;
                     ShipInterior.PopulateHoloBlips(data);
                     SpaceStage.ApplyHolotankFeed(data);
+                    if (SpaceStage.LiveTorpedoCount > prevTorps)
+                    {
+                        Audio?.PlayRedAlertKlaxon();
+                        Hud?.FloatingCallouts?.ShowCallout(
+                            $"INCOMING TORPEDO ({SpaceStage.LiveTorpedoCount})",
+                            new Color(1f, 0.30f, 0.22f, 1f),
+                            2.2f);
+                    }
                     RefreshOrbitalReadout();
                     break;
+                }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture);

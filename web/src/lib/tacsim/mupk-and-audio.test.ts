@@ -113,6 +113,11 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
       "laser_pulse",
       "railgun_crack",
       "torpedo_launch",
+      "red_alert_klaxon",
+      "target_lock_tone",
+      "kill_confirm_chord",
+      "hit_confirm_tick",
+      "armor_impact_thud",
     ];
 
     for (const kind of kinds) {
@@ -133,6 +138,14 @@ describe("Track 8: .mupk v5 3D visual-hull carver & procedural WebAudio", () => 
     const initial = audio.muted;
     expect(audio.toggleMuted()).toBe(!initial);
     expect(audio.toggleMuted()).toBe(initial);
+
+    expect(audio.playForGroundCombatNotice("kill")).toBe("kill_confirm_chord");
+    expect(audio.playForGroundCombatNotice("hit")).toBe("hit_confirm_tick");
+    expect(audio.playForGroundCombatNotice("struck")).toBe("armor_impact_thud");
+    expect(audio.playForGroundCombatNotice("destroyed")).toBe("red_alert_klaxon");
+    expect(audio.playForSpaceCombatEvent("lock")).toBe("target_lock_tone");
+    expect(audio.playForSpaceCombatEvent("impact")).toBe("kill_confirm_chord");
+    expect(audio.playForSpaceCombatEvent("warning")).toBe("red_alert_klaxon");
   });
 
   it("preserves right-handed L/R chirality (W3D-M1), linearizes sRGB vertex colors (W3D-M2), and disposes fallback GPU objects", () => {
