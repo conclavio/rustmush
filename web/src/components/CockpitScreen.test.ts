@@ -1007,6 +1007,34 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("active standing order").textContent).toBe(
       "Order: Hold (14,18) · Hold Fire · 30s",
     );
+
+    // Wave BH: Dismissible hull reclaim catch-up summary banner
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      catchup: {
+        away_s: 42,
+        cell_then: [10, 10],
+        cell_now: [12, 11],
+        power_then: "online",
+        power_now: "online",
+        wreck: false,
+        contacts_new: ["B1", "B2"],
+        contacts_lost: ["B3"],
+        contacts_more: 0,
+        sections: [],
+        sections_more: 0,
+        rounds_spent: [{ weapon: "cannon", rounds: 3 }],
+        rounds_more: 0,
+        machine: null,
+      },
+    });
+    await tick();
+    const catchupEl = screen.getByLabelText("hull reclaim catch-up summary");
+    expect(catchupEl.textContent).toContain("Reclaimed after 42s away");
+    expect(catchupEl.textContent).toContain("3 rds spent");
+    await fireEvent.click(catchupEl.querySelector("button")!);
+    await tick();
+    expect(screen.queryByLabelText("hull reclaim catch-up summary")).toBeNull();
   });
 });
 

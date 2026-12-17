@@ -8,6 +8,7 @@
 import {
   scanChips,
   type ArenaMap,
+  type CockpitCatchup,
   type CockpitContact,
   type CockpitFrame,
   type CockpitHeat,
@@ -1176,5 +1177,45 @@ export function summarizeStandingOrder(
     label: parts.join(" · "),
     holdFire: order.hold_fire,
     expiresSec,
+  };
+}
+
+export interface GroundCatchupSummary {
+  awaySec: number;
+  summary: string;
+  wreck: boolean;
+}
+
+/**
+ * Formats an authoritative `arena.cockpit.catchup` hull-reclaim digest into a concise
+ * single-line banner summary (away duration, contact churn, changed hull sections,
+ * and ordnance rounds expended while disconnected).
+ */
+export function summarizeCatchupReport(
+  catchup: CockpitCatchup | null | undefined,
+): GroundCatchupSummary | null {
+  if (!catchup) return null;
+  const awaySec = Math.max(0, Math.trunc(catchup.away_s));
+  const parts: string[] = [`Reclaimed after ${awaySec}s away`];
+  const newCount = catchup.contacts_new.length + Math.max(0, catchup.contacts_more);
+  const lostCount = catchup.contacts_lost.length;
+  if (newCount > 0 || lostCount > 0) {
+    parts.push(`+${newCount}/-${lostCount} contacts`);
+  }
+  const secCount = catchup.sections.length + Math.max(0, catchup.sections_more);
+  if (secCount > 0) {
+    parts.push(`${secCount} section${secCount === 1 ? "" : "s"} changed`);
+  }
+  const roundsTotal = catchup.rounds_spent.reduce((acc, r) => acc + Math.max(0, r.rounds), 0);
+  if (roundsTotal > 0) {
+    parts.push(`${roundsTotal} rds spent`);
+  }
+  if (catchup.wreck) {
+    parts.push("Hull wrecked");
+  }
+  return {
+    awaySec,
+    summary: parts.join(" · "),
+    wreck: catchup.wreck,
   };
 }

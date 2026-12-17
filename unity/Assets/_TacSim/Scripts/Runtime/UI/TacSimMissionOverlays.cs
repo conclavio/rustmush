@@ -215,6 +215,20 @@ namespace TacSim.UI
                 _space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             return true;
         }
+        public bool ClickAlignProgradeForTests()
+        {
+            if (_space == null || !_space.HasProgradeVector || _space.ShipSpeedMps < 5f) return false;
+            OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(
+                _space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
+            return true;
+        }
+        public bool ClickLockNearestHostileForTests()
+        {
+            if (_space == null || !_space.TryGetNearestHostileContactId(out string cid)) return false;
+            if (!MushProtocol.TryValidateSafeCommandToken(cid, out string safeId)) return false;
+            OnCommandRequested?.Invoke($"+tac/lock {safeId}");
+            return true;
+        }
         public bool TriggerSpaceDoctrinePreset(string preset)
         {
             var cmds = TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands(preset);
@@ -1774,11 +1788,17 @@ namespace TacSim.UI
             });
             AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10)));
             AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10)));
+            AddSpaceManeuverBtn("ALIGN PRO", new Color(0.16f, 0.38f, 0.44f), () =>
+            {
+                if (_space != null && _space.HasProgradeVector)
+                    OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: false));
+            });
             AddSpaceManeuverBtn("FLIP RETRO", new Color(0.24f, 0.34f, 0.48f), () =>
             {
                 if (_space != null && _space.HasProgradeVector)
                     OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildProgradeSlewCommand(_space.ProgradeBearingDeg, _space.ProgradePitchDeg, retrograde: true));
             });
+            AddSpaceManeuverBtn("LOCK FOE", new Color(0.54f, 0.18f, 0.20f), () => ClickLockNearestHostileForTests());
             AddSpaceManeuverBtn("TOW", new Color(0.14f, 0.42f, 0.34f), () =>
             {
                 string lockId = _space?.ActiveLock?.ShipId ?? _space?.LockedContactId;
@@ -4392,7 +4412,9 @@ namespace TacSim.UI
 
             _arenaScoreboardText.text =
                 $"<color=#FF5544>RED ON SENSORS: {s.RedAliveCount}</color>    vs    <color=#55AAFF>BLUE ON SENSORS: {s.BlueAliveCount}</color>{holdStr}{objTag}{tallyTag}";
-            _arenaBannerText.text = s.MatchBanner ?? string.Empty;
+            _arenaBannerText.text = !string.IsNullOrEmpty(s.MatchBanner)
+                ? s.MatchBanner
+                : (!string.IsNullOrEmpty(s.LastCatchupSummary) ? $"<color=#77DDFF>{MushProtocol.EscapeUnityRichText(s.LastCatchupSummary)}</color>" : string.Empty);
 
             if (_arenaShipSimBannerPanel != null && _arenaShipSimBannerText != null)
             {

@@ -18,6 +18,7 @@ import {
   pickBestHostileContact,
   resolveSimChassisDossier,
   sampleArenaTerrainAt,
+  summarizeCatchupReport,
   summarizeCombatEvents,
   summarizeGroundWeaponsReadiness,
   summarizeSensorForces,
@@ -501,5 +502,36 @@ describe("groundCombatTactics", () => {
       expiresSec: 45,
     });
     expect(summarizeStandingOrder(null)).toBeNull();
+
+    // Wave BH: Hull reclaim catch-up digest banner
+    expect(
+      summarizeCatchupReport({
+        away_s: 42,
+        cell_then: [10, 10],
+        cell_now: [12, 11],
+        power_then: "online",
+        power_now: "online",
+        wreck: false,
+        contacts_new: ["B1", "B2"],
+        contacts_lost: ["B3"],
+        contacts_more: 0,
+        sections: [
+          {
+            id: "hull",
+            then: { condition: "intact", armour: 400, internals: 60 },
+            now: { condition: "scarred", armour: 320, internals: 60 },
+          },
+        ],
+        sections_more: 0,
+        rounds_spent: [{ weapon: "cannon", rounds: 4 }],
+        rounds_more: 0,
+        machine: null,
+      }),
+    ).toEqual({
+      awaySec: 42,
+      summary: "Reclaimed after 42s away · +2/-1 contacts · 1 section changed · 4 rds spent",
+      wreck: false,
+    });
+    expect(summarizeCatchupReport(null)).toBeNull();
   });
 });
