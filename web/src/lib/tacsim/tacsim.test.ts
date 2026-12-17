@@ -10469,6 +10469,26 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(screen.getByLabelText("space flight center reticle").textContent).toContain("[In PDC]");
+
+    // Wave FJ: Orbital contact roster flags hostiles inside PDC range & highlights Lock Hostile when already locked
+    app.tacsim.orbitalCruiseView = false;
+    app.picture.observeSpaceHolotank({
+      range_km: 100,
+      pdc_range_km: 18,
+      contacts: [
+        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
+        { id: "raider_2", label: "Viper", kind: "ship", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
+      ],
+    });
+    await tick();
+    const pdcBadge = screen.getByLabelText("contact raider_1 inside pdc range");
+    expect(pdcBadge.textContent).toBe("In PDC");
+    expect(pdcBadge.closest("button")?.getAttribute("data-in-pdc")).toBe("true");
+    expect(screen.queryByLabelText("contact raider_2 inside pdc range")).toBeNull();
+    const lockHostileBtn = screen.getByRole("button", { name: /^Lock Hostile \(/i });
+    expect(lockHostileBtn.classList.contains("active")).toBe(true);
+    expect(lockHostileBtn.getAttribute("aria-pressed")).toBe("true");
     deck.unmount();
   });
 

@@ -2203,6 +2203,7 @@
               class:active={fireRuleArmed}
               aria-pressed={fireRuleArmed}
               aria-label="weapons free toggle"
+              disabled={frame.wreck}
               title={fireRuleArmed
                 ? `FIRE ${fireRuleWeapon} OFF`
                 : `FIRE ${fireRuleWeapon} WHEN odds >= ${fireRuleOdds}`}
@@ -2211,6 +2212,7 @@
             <select
               class="wf-select"
               aria-label="weapons free weapon"
+              disabled={frame.wreck}
               value={fireRuleWeapon}
               onchange={onFireWeaponChange}
             >
@@ -2223,6 +2225,7 @@
               type="range"
               class="wf-slider"
               aria-label="weapons free odds"
+              disabled={frame.wreck}
               min="10"
               max="100"
               step="5"
@@ -2238,6 +2241,7 @@
                   class="inline-btn"
                   class:active={fireRuleOdds === pct}
                   aria-pressed={fireRuleOdds === pct}
+                  disabled={frame.wreck}
                   title={`FIRE ${fireRuleWeapon} WHEN odds >= ${pct}`}
                   onclick={() => applyFireOddsPreset(pct)}>{pct}%</button
                 >
@@ -2279,6 +2283,7 @@
               <button
                 type="button"
                 class="inline-btn rule-pill"
+                disabled={frame.wreck}
                 title={`MIND RULE ${rule.slot} OFF`}
                 onclick={() => app.helm(`MIND RULE ${rule.slot} OFF`)}
               >S{rule.slot} {rule.action} ×</button>
@@ -2286,6 +2291,7 @@
             <button
               type="button"
               class="inline-btn rule-clear-all"
+              disabled={frame.wreck}
               title="Clear all active standing rules"
               onclick={clearAllStandingRules}>Clear All Rules</button
             >

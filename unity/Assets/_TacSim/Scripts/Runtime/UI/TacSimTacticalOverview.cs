@@ -100,6 +100,7 @@ namespace TacSim.UI
         private Text _collapseBtnLabel;
         private Text _sortBtnLabel;
         private Button _lockBestBtn;
+        private Image _lockBestBtnImg;
         private readonly Button[] _filterButtons = new Button[4];
         private readonly Image[] _filterImages = new Image[4];
         private readonly Text[] _filterLabels = new Text[4];
@@ -132,6 +133,8 @@ namespace TacSim.UI
         public string FirstRowDistanceText => _entries.Count > 0 ? _entries[0].DistanceText : string.Empty;
         public string FirstRowActionLabelForTests => VisibleRowCount > 0 && _rowPool.Count > 0 && _rowPool[0].ActLabel != null ? (_rowPool[0].ActLabel.text ?? string.Empty) : string.Empty;
         public string SortButtonLabelForTests => _sortBtnLabel != null ? (_sortBtnLabel.text ?? string.Empty) : string.Empty;
+        public bool IsLockBestInteractable => _lockBestBtn != null && _lockBestBtn.interactable;
+        public bool IsLockBestAlreadyLockedSnapshot { get; private set; }
 
         public void BuildDrawer(Transform hudRoot, Font sharedFont)
         {
@@ -154,6 +157,7 @@ namespace TacSim.UI
             SetRect(_headerText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 0f), new Vector2(-120f, 0f));
 
             _lockBestBtn = CreateSmallButton(hdr.transform, "BEST", new Color(0.56f, 0.20f, 0.16f), () => LockBestTargetForStage(), out _);
+            _lockBestBtnImg = _lockBestBtn.GetComponent<Image>();
             SetRect(_lockBestBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-116f, 2f), new Vector2(-76f, -2f));
             _lockBestBtn.gameObject.SetActive(false);
 
@@ -360,10 +364,10 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool LockBestArenaTarget()
+        private string PickBestArenaDesignator()
         {
             var st = _arena?.State;
-            if (st == null || st.Contacts == null || st.Contacts.Count == 0) return false;
+            if (st == null || st.IsWreck || st.Contacts == null || st.Contacts.Count == 0) return string.Empty;
             ArenaContactState best = null;
             for (int i = 0; i < st.Contacts.Count; i++)
             {
@@ -376,8 +380,14 @@ namespace TacSim.UI
                     best = ct;
                 }
             }
-            if (best == null) return false;
-            OnArenaContactLockClicked?.Invoke(best.Designator);
+            return best != null ? best.Designator : string.Empty;
+        }
+
+        public bool LockBestArenaTarget()
+        {
+            string bestDesig = PickBestArenaDesignator();
+            if (string.IsNullOrEmpty(bestDesig)) return false;
+            OnArenaContactLockClicked?.Invoke(bestDesig);
             return true;
         }
 
@@ -422,6 +432,8 @@ namespace TacSim.UI
                             if (!string.IsNullOrEmpty(altTag))
                                 distStr = $"{distStr} {altTag}";
                         }
+                        if (!b.IsRock && !b.IsDerelict && b.IsHostile && _space.PdcRangeKm > 0.05 && b.RangeKm <= _space.PdcRangeKm)
+                            distStr = $"{distStr} [PDC]";
                         Color col = b.IsLocked
                             ? new Color(1.0f, 0.34f, 0.24f)
                             : (b.IsRock
@@ -557,6 +569,31 @@ namespace TacSim.UI
             bool showBest = isArena || isSpace;
             if (_lockBestBtn != null && _lockBestBtn.gameObject.activeSelf != showBest)
                 _lockBestBtn.gameObject.SetActive(showBest);
+            bool bestAvailable = false;
+            bool bestAlreadyLocked = false;
+            if (isSpace && _space != null)
+            {
+                string bestSpaceId = TacSimSpaceCombatTactics.PickBestSpaceTarget(_space.RadarBlips);
+                bestAvailable = !string.IsNullOrEmpty(bestSpaceId);
+                bestAlreadyLocked = bestAvailable &&
+                    !string.IsNullOrEmpty(_space.LockedContactId) &&
+                    string.Equals(bestSpaceId, _space.LockedContactId, StringComparison.OrdinalIgnoreCase);
+            }
+            else if (isArena && _arena?.State != null)
+            {
+                string bestArenaDesig = PickBestArenaDesignator();
+                bestAvailable = !string.IsNullOrEmpty(bestArenaDesig);
+                bestAlreadyLocked = bestAvailable &&
+                    !string.IsNullOrEmpty(_arena.State.LockedDesignator) &&
+                    string.Equals(bestArenaDesig, _arena.State.LockedDesignator, StringComparison.OrdinalIgnoreCase);
+            }
+            IsLockBestAlreadyLockedSnapshot = bestAlreadyLocked;
+            if (_lockBestBtn != null)
+                _lockBestBtn.interactable = showBest && bestAvailable;
+            if (_lockBestBtnImg != null)
+                _lockBestBtnImg.color = bestAlreadyLocked
+                    ? new Color(0.14f, 0.56f, 0.42f)
+                    : (bestAvailable ? new Color(0.56f, 0.20f, 0.16f) : new Color(0.20f, 0.24f, 0.30f));
 
             if (_headerText != null)
             {
