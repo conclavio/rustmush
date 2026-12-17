@@ -8843,8 +8843,9 @@ namespace TacSim.UI
 
             var sb = new StringBuilder(380);
             float remainSec = Mathf.Max(0f, (session.EffectiveMaxFrames - session.FramesStepped) / 60f);
-            sb.AppendFormat("Target: <b>{0}</b>   [{1}/5 GATES GREEN]  ({2:0.0}s left)\n",
-                MushProtocol.EscapeUnityRichText(session.TargetLabel), gates.GreenCount, remainSec);
+            string captureReadyBadge = gates.AllGreen ? " <color=#66FFAA><b>· CAPTURE READY</b></color>" : string.Empty;
+            sb.AppendFormat("Target: <b>{0}</b>   [{1}/5 GATES GREEN{2}]  ({3:0.0}s left)\n",
+                MushProtocol.EscapeUnityRichText(session.TargetLabel), gates.GreenCount, captureReadyBadge, remainSec);
             string closureAlert = TacSimSpaceCombatTactics.FormatDockingClosureAlert(session.VzMmps, session.DzMm);
             if (!string.IsNullOrEmpty(closureAlert))
             {

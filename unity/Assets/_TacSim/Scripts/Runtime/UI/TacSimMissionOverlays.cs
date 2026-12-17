@@ -1282,6 +1282,7 @@ namespace TacSim.UI
             HandleNextHostileFromTargetCardClick();
             return true;
         }
+        public bool IsTargetScanInteractable => _targetScanBtn != null && _targetScanBtn.interactable;
         public bool ClickSquadEngageLockedForTests()
         {
             if (_targetEngageBtn == null || !_targetEngageBtn.interactable) return false;
@@ -6791,7 +6792,7 @@ namespace TacSim.UI
             if (_targetVolleyLabel != null)
                 _targetVolleyLabel.text = volleyPlan.SafeCount > 0 ? volleyPlan.ButtonLabel : "VOLLEY";
             if (_targetScanBtn != null)
-                _targetScanBtn.interactable = !ct.IsWreck;
+                _targetScanBtn.interactable = !s.IsWreck && !ct.IsWreck;
             if (_targetFaceBtn != null)
                 _targetFaceBtn.interactable = !s.IsWreck;
             bool facingLocked = !s.IsWreck && Mathf.Abs(Mathf.DeltaAngle(s.HeadingDeg, ct.BearingDeg)) <= 15f;

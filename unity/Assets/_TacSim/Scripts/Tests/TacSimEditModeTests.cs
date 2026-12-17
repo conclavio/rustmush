@@ -31407,6 +31407,49 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.ReplayHud.IsReplayFwd10Interactable, "At end +10s must disable");
                 Assert.IsFalse(hud.ReplayHud.IsReplayJumpEndInteractable, "At end Jump End must disable");
                 arena.ResetSessionState();
+
+                // Wave FI: 6-DOF docking CAPTURE READY banner + ground Target Scan wreck guard + armor schematic fault flags
+                space.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""session_id"": ""dock.fi"",
+                    ""target_label"": ""Ceres Cradle 01"",
+                    ""start_pose"": { ""dx_mm"": 10, ""dy_mm"": -10, ""dz_mm"": 300, ""vz_mmps"": 220, ""pitch_mdeg"": 100, ""yaw_mdeg"": -100, ""roll_mdeg"": 200 }
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.ShipHelmSeated, null, hideForOverlay: false);
+                hud.UpdateDockingHud(space.ActiveDockingSession, assistOn: true);
+                Assert.IsTrue(hud.TacticalBrackets.DockingReticleAllGreen, "All 5 gates green must set DockingReticleAllGreen");
+                StringAssert.Contains("CAPTURE READY", hud.TacticalBrackets.DockingReticleStatusSnapshot);
+                StringAssert.Contains("CAPTURE READY", hud.DockingTelemetrySnapshot);
+                space.StopDockingSession();
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 79, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""heat"": { ""value"": 95, ""max"": 100, ""overheated"": true }, ""weapons_free"": false,
+                    ""receiver"": { ""budget"": 45, ""budget_max"": 100, ""reach_percent"": 45 },
+                    ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 }
+                    ],
+                    ""sections"": [ { ""id"": ""hull"", ""condition"": ""scarred"", ""internals"": 35, ""internals_max"": 50, ""facets"": [] } ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("OVERHEAT", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
+                StringAssert.Contains("HOLD FIRE", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
+                StringAssert.Contains("JAMMED 45%", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
+                Assert.IsTrue(hud.Overlays.IsTargetScanInteractable, "Scan Lock should be enabled when alive and target is live");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 79, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [24, 24], ""relation"": ""hostile"", ""range_m"": 160, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("WRECKED", hud.TacticalBrackets.ArenaArmorHeaderSnapshot);
+                Assert.IsFalse(hud.Overlays.IsTargetScanInteractable, "Scan Lock must disable when own vehicle is wrecked");
+                arena.ResetSessionState();
             }
             finally
             {

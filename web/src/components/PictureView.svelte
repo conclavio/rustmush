@@ -1374,7 +1374,15 @@
   {#if wanted && spaceMode === "docking"}
     {#if dockingHud}
       <div class="dock-hud-bar" role="status" aria-label="6-DOF docking alignment telemetry">
-        <span class="dock-gate-count" class:ready={dockingHud.allGreen}>{dockingHud.greenCount}/5</span>
+        <span
+          class="dock-gate-count"
+          class:ready={dockingHud.allGreen}
+          data-capture-ready={dockingHud.allGreen ? "true" : undefined}
+          aria-label={dockingHud.allGreen ? "docking capture ready" : "docking green gates"}
+          >{dockingHud.allGreen
+            ? `${dockingHud.greenCount}/5 Capture Ready`
+            : `${dockingHud.greenCount}/5`}</span
+        >
         <span class="dock-gate-pill" class:ok={dockingHud.lateralOk}>LAT</span>
         <span class="dock-gate-pill" class:ok={dockingHud.attitudeOk}>ATT</span>
         <span class="dock-gate-pill" class:ok={dockingHud.rollOk}>ROLL</span>
@@ -1437,8 +1445,14 @@
       <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK ROLL CW")}
         >Roll CW (E)</button
       >
-      <button type="button" class="toggle zoom-btn" onclick={() => runDockOrder("+helm/dock DOCK CLOSURE FORWARD")}
-        >Closure + (R)</button
+      <button
+        type="button"
+        class="toggle zoom-btn"
+        disabled={dockingHud?.closureDanger === true}
+        title={dockingHud?.closureDanger === true
+          ? "Over-speed: brake with Closure − (F)"
+          : "Increase forward closure"}
+        onclick={() => runDockOrder("+helm/dock DOCK CLOSURE FORWARD")}>Closure + (R)</button
       >
       <button
         type="button"
