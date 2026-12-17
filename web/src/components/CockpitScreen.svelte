@@ -74,6 +74,7 @@
     evaluateExposedRearOpportunity,
     evaluateGroundCombatAlerts,
     evaluateGroundMindStatus,
+    evaluateGroundMotorStatus,
     evaluateGroundScopeStatus,
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
@@ -233,6 +234,9 @@
   );
   const matchModeBadge = $derived(formatMatchModeBadge(frame?.mode));
   const groundMindStatus = $derived(evaluateGroundMindStatus(frame?.mind));
+  const groundMotorStatus = $derived(
+    frame ? evaluateGroundMotorStatus(frame.motor, frame.posture) : null,
+  );
   const shipSimLeaderBadge = $derived(formatShipSimLeaderBadge(frame?.ship_sim));
   const sectionHealthSummary = $derived(summarizeSectionHealthCounts(frame?.sections));
   let dismissedDebriefMatch = $state<number | null>(null);
@@ -1271,18 +1275,24 @@
           <button
             type="button"
             class="inline-btn"
+            class:active={groundMotorStatus?.posture === "return"}
+            aria-pressed={groundMotorStatus?.posture === "return"}
             title="MIND POSTURE return"
             onclick={() => setHullPosture("return")}>Return</button
           >
           <button
             type="button"
             class="inline-btn"
+            class:active={groundMotorStatus?.posture === "guard"}
+            aria-pressed={groundMotorStatus?.posture === "guard"}
             title="MIND POSTURE guard"
             onclick={() => setHullPosture("guard")}>Guard</button
           >
           <button
             type="button"
             class="inline-btn"
+            class:active={groundMotorStatus?.posture === "hold"}
+            aria-pressed={groundMotorStatus?.posture === "hold"}
             title="MIND POSTURE hold"
             onclick={() => setHullPosture("hold")}>Hold Position</button
           >
@@ -1347,6 +1357,36 @@
           class="mind-status-pill"
           class:rom={groundMindStatus.romFallback}
           aria-label="sealed mind status">{groundMindStatus.label}</span
+        >
+      {/if}
+      {#if groundMotorStatus?.motorLabel}
+        <span
+          class="motor-status-pill"
+          data-state={groundMotorStatus.motorState}
+          aria-label="ground autopilot motor status">{groundMotorStatus.motorLabel}</span
+        >
+        {#if groundMotorStatus.canHold}
+          <button
+            type="button"
+            class="inline-btn"
+            disabled={frame.wreck}
+            title="Stop and hold position"
+            onclick={() => app.helm("drive hold")}>Hold Here</button
+          >
+        {/if}
+        {#if groundMotorStatus.canRelease}
+          <button
+            type="button"
+            class="inline-btn"
+            disabled={frame.wreck}
+            title="Release autopilot drive"
+            onclick={() => app.helm("drive off")}>Release Drive</button
+          >
+        {/if}
+      {/if}
+      {#if groundMotorStatus?.postureLabel}
+        <span class="posture-status-pill" aria-label="ground hull posture"
+          >{groundMotorStatus.postureLabel}</span
         >
       {/if}
       {#if ownArmorAdvisory}
@@ -2709,6 +2749,38 @@
     background: rgba(154, 52, 18, 0.36);
     color: #fed7aa;
     font-weight: 700;
+  }
+
+  .motor-status-pill {
+    padding: 0.06rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    background: rgba(12, 74, 110, 0.38);
+    color: #7dd3fc;
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  .motor-status-pill[data-state="arrived"] {
+    border-color: rgba(52, 211, 153, 0.65);
+    background: rgba(6, 78, 59, 0.38);
+    color: #6ee7b7;
+  }
+
+  .motor-status-pill[data-state="no_route"] {
+    border-color: rgba(251, 191, 36, 0.72);
+    background: rgba(120, 53, 15, 0.4);
+    color: #fde68a;
+  }
+
+  .posture-status-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(125, 211, 252, 0.45);
+    background: rgba(15, 23, 42, 0.5);
+    color: #bae6fd;
+    font-size: 0.7rem;
+    font-weight: 600;
   }
 
   .damage-summary {

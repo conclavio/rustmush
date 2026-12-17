@@ -2032,7 +2032,7 @@ namespace TacSim.UI
             _spaceFireCard.SetActive(false);
         }
 
-        public static string FormatSpaceMountRowSummary(SpaceMountTelemetry m)
+        public static string FormatSpaceMountRowSummary(SpaceMountTelemetry m, bool isBestMount = false)
         {
             if (m == null) return string.Empty;
             string famLabel = m.Family switch
@@ -2071,13 +2071,16 @@ namespace TacSim.UI
             };
 
             string atLock = string.Empty;
-            if (m.DamageAtLock >= 0)
+            if (m.DamageAtLock >= 0 && m.FlightMsAtLock >= 0)
+                atLock = $" · <b>{m.DamageAtLock} DMG</b> · <b>{m.FlightMsAtLock / 1000f:F1}s FLIGHT</b>";
+            else if (m.DamageAtLock >= 0)
                 atLock = $" · <b>{m.DamageAtLock} DMG</b>";
             else if (m.FlightMsAtLock >= 0)
                 atLock = $" · <b>{m.FlightMsAtLock / 1000f:F1}s FLIGHT</b>";
 
+            string bestTag = isBestMount ? "<color=#FFD166><b>[BEST]</b></color> " : string.Empty;
             string safeId = MushProtocol.EscapeUnityRichText((m.Id ?? string.Empty).ToUpperInvariant());
-            return $"<b>{safeId}</b> [{famLabel}{magOrMode}]  {stateWord}{atLock}";
+            return $"{bestTag}<b>{safeId}</b> [{famLabel}{magOrMode}]  {stateWord}{atLock}";
         }
 
         public void RefreshSpaceFireCard()
@@ -2273,12 +2276,15 @@ namespace TacSim.UI
             if (_spaceClearLockBtn != null)
                 _spaceClearLockBtn.interactable = hasLock;
 
+            string bestMountId = TacSimSpaceCombatTactics.PickBestReadySpaceMountId(mounts, hasLock);
             int shown = Mathf.Min(mounts.Count, _spaceMountRowPool.Count);
             for (int i = 0; i < shown; i++)
             {
                 var m = mounts[i];
                 var slot = _spaceMountRowPool[i];
-                slot.Label.text = FormatSpaceMountRowSummary(m);
+                bool isBest = !string.IsNullOrEmpty(bestMountId) &&
+                              string.Equals(m.Id, bestMountId, StringComparison.OrdinalIgnoreCase);
+                slot.Label.text = FormatSpaceMountRowSummary(m, isBest);
                 slot.BoundPrimaryCmd = TacSimSpaceCombatTactics.BuildMountPrimaryCommand(m, activeLockId, _spaceTorpedoSalvoCount);
                 slot.BoundModeCmd = TacSimSpaceCombatTactics.BuildLaserModeToggleCommand(m);
                 if (slot.PrimaryButton != null)
@@ -2292,9 +2298,11 @@ namespace TacSim.UI
                 }
                 slot.Background.color = m.State == "down" || m.State == "empty"
                     ? new Color(0.26f, 0.12f, 0.14f, 0.90f)
-                    : (m.State == "ready" && m.Mode != "defense"
-                        ? new Color(0.08f, 0.22f, 0.18f, 0.90f)
-                        : new Color(0.09f, 0.16f, 0.24f, 0.90f));
+                    : (isBest
+                        ? new Color(0.14f, 0.28f, 0.16f, 0.94f)
+                        : (m.State == "ready" && m.Mode != "defense"
+                            ? new Color(0.08f, 0.22f, 0.18f, 0.90f)
+                            : new Color(0.09f, 0.16f, 0.24f, 0.90f)));
                 if (slot.MagBarTrack != null)
                 {
                     float magFrac = TacSimSpaceCombatTactics.ComputeMountMagazineFraction(m);
@@ -4323,6 +4331,7 @@ namespace TacSim.UI
             AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW"));
             AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT"));
             AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
+            AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
             AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
 
             // Detachment Command Deck (stacked cleanly above ArenaMobilityBar, visible only when server projects `detachment`)
@@ -4658,10 +4667,12 @@ namespace TacSim.UI
             string modeTag = !string.IsNullOrEmpty(s.Mode) ? $"   <color=#AABBCC>[{MushProtocol.EscapeUnityRichText(s.Mode.ToUpperInvariant())}]</color>" : string.Empty;
             string mindBadge = TacSimGroundCombatTactics.FormatMindStatusBadgeRich(s.Mind);
             string mindTag = !string.IsNullOrEmpty(mindBadge) ? $"   {mindBadge}" : string.Empty;
+            string motorBadge = TacSimGroundCombatTactics.FormatGroundMotorStatusRich(s.MotorGoal, s.MotorOutcome, s.Posture);
+            string motorTag = !string.IsNullOrEmpty(motorBadge) ? $"   {motorBadge}" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
                 $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}{floorTag}{scopeEcmTag}{modeTag}{mindTag}\n" +
-                $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>\n" +
+                $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>{motorTag}\n" +
                 $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{wpnPart}{sectionsLine}";
 

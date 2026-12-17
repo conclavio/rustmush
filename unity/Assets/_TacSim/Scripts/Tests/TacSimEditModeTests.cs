@@ -28789,6 +28789,32 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 StringAssert.Contains("Leader: Kestrel (940 · 1:12)", hud.Overlays.ShipSimDrillBannerSnapshot);
 
+                // Wave BV: Ground active autopilot motor + posture HUD & Space best-mount highlight + dual dmg/flight readout
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""motor"": { ""goal"": ""B"", ""outcome"": null },
+                    ""posture"": ""guard""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("AUTO-DRIVE: B", hud.Overlays.ArenaOwnArmorSnapshot);
+                StringAssert.Contains("POSTURE: GUARD", hud.Overlays.ArenaOwnArmorSnapshot);
+                string noRouteMotor = TacSim.Arena.TacSimGroundCombatTactics.FormatGroundMotorStatusRich("C", "no_route", "hold");
+                StringAssert.Contains("NO ROUTE: C", noRouteMotor);
+                StringAssert.Contains("POSTURE: HOLD", noRouteMotor);
+
+                var bvMounts = new[]
+                {
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_def", Family = "laser", State = "ready", Mode = "defense", DamageAtLock = 30 },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "laser_port", Family = "laser", State = "ready", Mode = "offense", DamageAtLock = 18 },
+                    new TacSim.Space.SpaceMountTelemetry { Id = "spinal_1", Family = "spinal", State = "ready", Rounds = 8, RoundsMax = 20, DamageAtLock = 24, FlightMsAtLock = 1400 }
+                };
+                Assert.AreEqual("spinal_1", TacSim.Space.TacSimSpaceCombatTactics.PickBestReadySpaceMountId(bvMounts, hasLock: true));
+                Assert.AreEqual(string.Empty, TacSim.Space.TacSimSpaceCombatTactics.PickBestReadySpaceMountId(bvMounts, hasLock: false));
+                string bestSummary = TacSim.UI.TacSimMissionOverlays.FormatSpaceMountRowSummary(bvMounts[2], isBestMount: true);
+                StringAssert.Contains("[BEST]", bestSummary);
+                StringAssert.Contains("24 DMG", bestSummary);
+                StringAssert.Contains("1.4s FLIGHT", bestSummary);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

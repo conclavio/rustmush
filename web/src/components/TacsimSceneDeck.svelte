@@ -70,6 +70,7 @@
     formatSpaceAttitudeBadge,
     getActivePicketAlert,
     orbitalTargetCommand,
+    pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
     pickNearestHostileOrbitalContact,
     pickNextOrbitalTarget,
@@ -1433,6 +1434,12 @@
   const orbitalCollar = $derived(
     computeOrbitalMiningCollarState(app.tacsim.spaceFire, app.picture?.spaceHolotankData),
   );
+  const bestReadyMountId = $derived(
+    pickBestReadySpaceMountId(
+      app.tacsim.spaceFire.mounts,
+      app.tacsim.spaceFire.lock !== null || app.tacsim.spaceFire.lockId !== null,
+    ),
+  );
   const activeTradeDeltas = $derived(app.tacsim.tradeDeltas ?? []);
 
   function planQuestDestination(): void {
@@ -2503,6 +2510,7 @@
                   <div
                     class="mount-chip"
                     class:ready={m.state === "ready" && m.mode !== "defense"}
+                    class:best={bestReadyMountId !== null && m.id === bestReadyMountId}
                     class:warn={m.state === "cycling" || m.state === "too_hot" || m.state === "past_reach"}
                     class:down={m.state === "empty" || m.state === "down"}
                   >
@@ -2518,6 +2526,9 @@
                       disabled={m.state === "down" || m.state === "empty"}
                       onclick={() => sendTacCmd(primaryCmd)}
                     >
+                      {#if bestReadyMountId !== null && m.id === bestReadyMountId}
+                        <span class="m-best" aria-label="recommended best mount">Best</span>
+                      {/if}
                       <span class="m-id">{m.id}</span>
                       <span class="m-meta">{formatMountMeta(m)}</span>
                       <span class="m-state">{formatMountStateLabel(m)}</span>
@@ -3507,6 +3518,21 @@
   .mount-chip.ready {
     border-color: #2f8f66;
     background: #0b241c;
+  }
+
+  .mount-chip.best {
+    border-color: #eab308;
+    box-shadow: 0 0 0 1px rgba(234, 179, 8, 0.35);
+  }
+
+  .m-best {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #fde047;
+    background: rgba(161, 98, 7, 0.35);
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    border-radius: 3px;
+    padding: 0 0.25rem;
   }
 
   .mount-chip.warn {

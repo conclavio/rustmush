@@ -1059,5 +1059,32 @@ namespace TacSim.Arena
             if (destroyed > 0) parts.Add($"{destroyed} LOST");
             return string.Join(" · ", parts);
         }
+
+        public static string FormatGroundMotorStatusRich(string motorGoal, string motorOutcome, string posture)
+        {
+            var parts = new List<string>(2);
+            string goal = (motorGoal ?? string.Empty).Trim();
+            string outcome = (motorOutcome ?? string.Empty).Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(goal))
+            {
+                string safeGoal = TacSim.Net.MushProtocol.EscapeUnityRichText(goal.ToUpperInvariant());
+                if (string.IsNullOrEmpty(outcome))
+                    parts.Add($"<color=#66EEFF><b>AUTO-DRIVE: {safeGoal}</b></color>");
+                else if (outcome == "arrived")
+                    parts.Add($"<color=#77FF99><b>ARRIVED: {safeGoal}</b></color>");
+                else if (outcome == "no_route")
+                    parts.Add($"<color=#FFAA44><b>NO ROUTE: {safeGoal}</b></color>");
+                else
+                    parts.Add($"<color=#AABBCC>DRIVE {safeGoal}: {TacSim.Net.MushProtocol.EscapeUnityRichText(outcome.Replace("_", " ").ToUpperInvariant())}</color>");
+            }
+
+            string rawPosture = (posture ?? string.Empty).Trim().ToLowerInvariant();
+            if (rawPosture == "return" || rawPosture == "guard" || rawPosture == "hold")
+            {
+                parts.Add($"<color=#AADDFF>POSTURE: {rawPosture.ToUpperInvariant()}</color>");
+            }
+
+            return parts.Count > 0 ? string.Join("  ·  ", parts) : string.Empty;
+        }
     }
 }

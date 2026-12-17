@@ -1109,6 +1109,39 @@ namespace TacSim.Space
             }
             return res;
         }
+
+        public static string PickBestReadySpaceMountId(IReadOnlyList<SpaceMountTelemetry> mounts, bool hasLock)
+        {
+            if (!hasLock || mounts == null || mounts.Count == 0) return string.Empty;
+            string bestId = string.Empty;
+            int bestScore = -1;
+
+            for (int i = 0; i < mounts.Count; i++)
+            {
+                var m = mounts[i];
+                if (m == null || string.IsNullOrEmpty(m.Id)) continue;
+                if (!string.Equals(m.State, "ready", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(m.Family, "point_defence", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(m.Mode, "defense", StringComparison.OrdinalIgnoreCase)) continue;
+
+                int dmg = m.DamageAtLock > 0 ? m.DamageAtLock : 0;
+                int speedBonus = m.FlightMsAtLock <= 0
+                    ? 500
+                    : Math.Max(0, 400 - Math.Min(400, (int)Math.Round(m.FlightMsAtLock / 50.0)));
+                int famRank = string.Equals(m.Family, "laser", StringComparison.OrdinalIgnoreCase)
+                    ? 3
+                    : (string.Equals(m.Family, "spinal", StringComparison.OrdinalIgnoreCase)
+                        ? 2
+                        : (string.Equals(m.Family, "tubes", StringComparison.OrdinalIgnoreCase) ? 1 : 0));
+                int score = dmg * 10000 + speedBonus * 10 + famRank;
+                if (string.IsNullOrEmpty(bestId) || score > bestScore)
+                {
+                    bestId = m.Id;
+                    bestScore = score;
+                }
+            }
+            return bestId;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

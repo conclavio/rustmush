@@ -1263,6 +1263,22 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("drill leaderboard leader").textContent).toBe(
       "Leader: Kestrel (940 · 01:12)",
     );
+
+    // Wave BV: Live autopilot motor status, hull posture pill, and 1-click Hold Here / Release Drive
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      motor: { goal: "B", outcome: null },
+      posture: "guard",
+    });
+    await tick();
+    expect(screen.getByLabelText("ground autopilot motor status").textContent).toBe(
+      "Auto-Drive: B",
+    );
+    expect(screen.getByLabelText("ground hull posture").textContent).toBe("Posture: Guard");
+    await fireEvent.click(screen.getByRole("button", { name: "Hold Here" }));
+    expect(app.helm).toHaveBeenLastCalledWith("drive hold");
+    await fireEvent.click(screen.getByRole("button", { name: "Release Drive" }));
+    expect(app.helm).toHaveBeenLastCalledWith("drive off");
   });
 });
 
