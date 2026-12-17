@@ -2917,5 +2917,30 @@ describe("interactive cockpit controls", () => {
     expect(wreckedDesigs.every((b) => b.disabled)).toBe(true);
     expect(wreckedProfs.every((b) => b.disabled)).toBe(true);
   });
+
+  it("Wave FU: exposes aria-pressed on ground contact filter tabs, sort toggle, and Drive Off button", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    raw["wreck"] = false;
+    raw["motor"] = { goal: "A", outcome: null };
+    cockpit.applyFrame(raw);
+    await tick();
+
+    const allTab = screen.getByRole("button", { name: "All" }) as HTMLButtonElement;
+    const hostileTab = screen.getByRole("button", { name: "Hostiles" }) as HTMLButtonElement;
+    const sortBtn = screen.getByRole("button", { name: /^Sort:/i }) as HTMLButtonElement;
+    const driveOffBtn = screen.getByRole("button", { name: "Drive Off" }) as HTMLButtonElement;
+    expect(allTab.getAttribute("aria-pressed")).toBe("true");
+    expect(hostileTab.getAttribute("aria-pressed")).toBe("false");
+    expect(sortBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(driveOffBtn.getAttribute("aria-pressed")).toBe("true");
+
+    await fireEvent.click(hostileTab);
+    await fireEvent.click(sortBtn);
+    await tick();
+    expect(hostileTab.getAttribute("aria-pressed")).toBe("true");
+    expect(allTab.getAttribute("aria-pressed")).toBe("false");
+    expect(sortBtn.getAttribute("aria-pressed")).toBe("true");
+  });
 });
 

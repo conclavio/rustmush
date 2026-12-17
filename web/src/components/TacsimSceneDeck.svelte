@@ -2267,21 +2267,33 @@
                   <button
                     type="button"
                     class="qbtn"
-                    title={`+helm/approach ${nearestDerelictOrbital.id}`}
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : `+helm/approach ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/approach ${nearestDerelictOrbital.id}`)}
                     >Approach Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    title={`+helm/match ${nearestDerelictOrbital.id}`}
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : `+helm/match ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/match ${nearestDerelictOrbital.id}`)}
                     >Match Derelict</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    title={`+helm/dock ${nearestDerelictOrbital.id}`}
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry
+                      ? "Out of propellant (0 m/s dV)"
+                      : `+helm/dock ${nearestDerelictOrbital.id}`}
                     onclick={() => onCmd(`+helm/dock ${nearestDerelictOrbital.id}`)}
                     >Dock Derelict</button
                   >
@@ -3041,19 +3053,26 @@
                   <button
                     type="button"
                     class="qbtn"
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : `+helm/approach ${lockTarget}`}
                     onclick={() => onCmd(`+helm/approach ${lockTarget}`)}>Approach Lock</button
                   >
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="match velocity with locked target"
-                    title={`+helm/match ${lockTarget}`}
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : `+helm/match ${lockTarget}`}
                     onclick={() => onCmd(`+helm/match ${lockTarget}`)}>Match Lock</button
                   >
                   <button
                     type="button"
                     class="qbtn"
-                    title={`+helm/dock ${lockTarget}`}
+                    disabled={spaceBurnDry}
+                    data-dry-dv={spaceBurnDry ? "true" : undefined}
+                    title={spaceBurnDry ? "Out of propellant (0 m/s dV)" : `+helm/dock ${lockTarget}`}
                     onclick={() => onCmd(`+helm/dock ${lockTarget}`)}>Dock Lock</button
                   >
                   <button
@@ -3086,6 +3105,7 @@
                     type="button"
                     class="qbtn"
                     class:active={orbitalContactFilter === cf}
+                    aria-pressed={orbitalContactFilter === cf}
                     aria-label={cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)}
                     onclick={() => (orbitalContactFilter = cf)}
                     >{cf === "hostile" ? "Hostiles" : cf.charAt(0).toUpperCase() + cf.slice(1)} ({orbitalContactCounts[cf]})</button
@@ -3096,6 +3116,7 @@
                     type="button"
                     class="qbtn"
                     class:active={orbitalContactFilter === "derelicts"}
+                    aria-pressed={orbitalContactFilter === "derelicts"}
                     onclick={() => (orbitalContactFilter = "derelicts")}
                     >Derelicts ({orbitalHolotankSummary.derelictCount})</button
                   >
@@ -3105,6 +3126,7 @@
                   class="qbtn"
                   aria-label="toggle orbital contact sort"
                   class:active={orbitalContactSort === "threat"}
+                  aria-pressed={orbitalContactSort === "threat"}
                   onclick={() =>
                     (orbitalContactSort = orbitalContactSort === "range" ? "threat" : "range")}
                   >{orbitalContactSort === "threat" ? "Sort: Threat" : "Sort: Range"}</button
@@ -3143,6 +3165,7 @@
                     type="button"
                     class="contact-pill"
                     class:locked={isLocked}
+                    aria-pressed={isLocked}
                     class:hostile={ct.isHostile}
                     class:friendly={ct.isFriendly}
                     class:derelict={ct.isDerelict === true}
