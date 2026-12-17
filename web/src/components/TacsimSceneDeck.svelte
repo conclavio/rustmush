@@ -2261,11 +2261,24 @@
                 {/if}
                 {#if spaceVitals && spaceVitals.heatPct !== null}
                   <div class="sv-gauge" data-tone={spaceVitals.heatTone}>
-                    <span class="sv-lbl">Heat {spaceVitals.heatPct}%</span>
+                    <span class="sv-lbl"
+                      >Heat {spaceVitals.heatPct}%{spaceVitals.heatPct >= 75
+                        ? ` (${Math.max(0, 100 - spaceVitals.heatPct)}% left)`
+                        : ""}</span
+                    >
                     <div class="sv-track">
                       <div class="sv-fill heat" style="width: {spaceVitals.heatPct}%"></div>
                     </div>
                   </div>
+                  {#if spaceVitals.heatPct >= 75 && app.tacsim.spaceFire.thrustPermille > 0}
+                    <button
+                      type="button"
+                      class="qbtn danger"
+                      aria-label="cut thrust to cool ship"
+                      title="+helm/thrust 0"
+                      onclick={() => onCmd("+helm/thrust 0")}>Cool (0%)</button
+                    >
+                  {/if}
                 {/if}
                 {#if spaceVitals && spaceVitals.deltaVMps !== null}
                   <span class="sv-pill" class:warn={spaceVitals.lowDeltaV}

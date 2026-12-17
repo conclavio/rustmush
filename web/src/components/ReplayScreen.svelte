@@ -615,8 +615,9 @@
       {#if live}
         <p class="clock">
           {view.clock}{#if liveTeamTally && observer}
+            {@const liveDiff = liveTeamTally.redAlive - liveTeamTally.blueAlive}
             <span class="sc-live-tally" aria-label="live observer team tally"
-              > · Red {liveTeamTally.redAlive} vs Blue {liveTeamTally.blueAlive} · In flight: {observer.in_flight}</span
+              > · Red {liveTeamTally.redAlive} vs Blue {liveTeamTally.blueAlive} · In flight: {observer.in_flight} · {liveDiff > 0 ? `Red +${liveDiff}` : liveDiff < 0 ? `Blue +${Math.abs(liveDiff)}` : "Tied"}</span
             >
           {/if}
         </p>
@@ -627,6 +628,7 @@
             class="ctrl-btn"
             aria-label="restart replay"
             title="Jump to start"
+            disabled={app.replay.cursorMs <= 0}
             onclick={() => app.replay.seek(0)}>0:00</button
           >
           <button
@@ -641,6 +643,8 @@
           <button
             type="button"
             class="ctrl-btn"
+            class:active={playbackSpeed !== 1}
+            aria-pressed={playbackSpeed !== 1}
             aria-label="playback speed"
             title="Cycle playback speed (0.5x, 1x, 2x, 4x)"
             onclick={cyclePlaybackSpeed}>{playbackSpeed}x</button
@@ -656,6 +660,7 @@
             class="ctrl-btn"
             aria-label="jump to end of replay"
             title="Jump to end"
+            disabled={app.replay.cursorMs >= doc.end_ms}
             onclick={() => {
               app.replay.playing = false;
               app.replay.seek(doc.end_ms);

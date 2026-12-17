@@ -356,6 +356,14 @@ describe("ReplayScreen mounted", () => {
       await fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
       await tick();
       expect(replay.focus).toBe(0);
+
+      // Wave ET: playback speed active highlight & 0:00 / End scrub boundary disabled states
+      expect(speedBtn.classList.contains("active")).toBe(true);
+      expect(speedBtn.getAttribute("aria-pressed")).toBe("true");
+      replay.seek(0);
+      await tick();
+      expect((screen.getByRole("button", { name: "restart replay" }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole("button", { name: "jump to end of replay" }) as HTMLButtonElement).disabled).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -394,7 +402,7 @@ describe("ReplayScreen mounted live", () => {
     expect(body).toContain("Watching 7 — 1:30 (live)");
     expect(body).toContain("Live: the arena's own positions, at most once an arena second.");
     expect(screen.getByLabelText("live observer team tally").textContent).toContain(
-      "Red 1 vs Blue 1 · In flight: 2",
+      "Red 1 vs Blue 1 · In flight: 2 · Tied",
     );
     expect(document.querySelector('input[type="range"]')).toBeNull();
     expect(screen.queryByRole("button", { name: "play" })).toBeNull();

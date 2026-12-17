@@ -626,9 +626,14 @@ namespace TacSim.UI
                 string floorTxt = obs.FloorMs.HasValue ? $" · FLOOR {obs.FloorMs.Value}ms" : string.Empty;
                 int redAlive = frame != null ? frame.RedAliveCount : 0;
                 int blueAlive = frame != null ? frame.BlueAliveCount : 0;
+                string liveLead = redAlive > blueAlive
+                    ? $"  ·  <color=#FF8877>RED +{redAlive - blueAlive}</color>"
+                    : (blueAlive > redAlive
+                        ? $"  ·  <color=#77BBFF>BLUE +{blueAlive - redAlive}</color>"
+                        : "  ·  <color=#CCDDEE>TIED</color>");
                 _headerBannerText.text =
                     $"<color=#66FFAA>[LIVE OBSERVER]</color> MATCH #{obs.MatchId} [{MushProtocol.EscapeUnityRichText(obs.Tempo.ToUpperInvariant())}{floorTxt}]   |   " +
-                    $"<color=#FF6655>RED {redAlive}</color> vs <color=#55AAFF>BLUE {blueAlive}</color>   |   IN FLIGHT: {obs.InFlight}";
+                    $"<color=#FF6655>RED {redAlive}</color> vs <color=#55AAFF>BLUE {blueAlive}</color>{liveLead}   |   IN FLIGHT: {obs.InFlight}";
                 _provenanceLabelText.text = "Live: the arena's own positions, at most once an arena second.";
                 _clockReadoutText.text = $"{TacSimArenaReplayModel.FormatClockText(obs.NowMs)} (LIVE)";
                 if (_scrubberFill != null)
@@ -642,21 +647,29 @@ namespace TacSim.UI
                     : string.Empty;
                 int redAlive = frame != null ? frame.RedAliveCount : 0;
                 int blueAlive = frame != null ? frame.BlueAliveCount : 0;
+                string leadTag = redAlive > blueAlive
+                    ? $"  ·  <color=#FF8877>RED +{redAlive - blueAlive}</color>"
+                    : (blueAlive > redAlive
+                        ? $"  ·  <color=#77BBFF>BLUE +{blueAlive - redAlive}</color>"
+                        : "  ·  <color=#CCDDEE>TIED</color>");
                 var teamStats = TacSimArenaReplayModel.ComputeTeamReplaySummary(doc, _arena.ReplayCursorMs);
                 string redAcc = teamStats.RedShots > 0 ? $" ({teamStats.RedAccuracyPct}%)" : string.Empty;
                 string blueAcc = teamStats.BlueShots > 0 ? $" ({teamStats.BlueAccuracyPct}%)" : string.Empty;
                 _headerBannerText.text =
                     $"<color=#FFCC55>[REPLAY]</color> MATCH #{doc.MatchId}{modeTag} — {outcomeTxt}   |   " +
-                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>";
+                    $"<color=#FF6655>RED {redAlive}/{teamStats.RedTotal}{redAcc}</color> vs <color=#55AAFF>BLUE {blueAlive}/{teamStats.BlueTotal}{blueAcc}</color>{leadTag}";
                 _provenanceLabelText.text = TacSimArenaReplayModel.FormatFrameSourceLabel(doc, frame);
                 long curMs = (long)Mathf.Round(_arena.ReplayCursorMs);
                 float frac = doc.EndMs > 0 ? Mathf.Clamp01(_arena.ReplayCursorMs / doc.EndMs) : 0f;
                 int pct = Mathf.RoundToInt(frac * 100f);
+                long remSecTotal = doc.EndMs > 0 ? Math.Max(0L, (long)Mathf.Ceil((doc.EndMs - curMs) / 1000f)) : 0L;
+                long remMin = remSecTotal / 60L;
+                long remSec = remSecTotal % 60L;
                 string kfPart = doc.Keyframes.Count > 0
                     ? $" · KF {(frame != null ? Mathf.Clamp(frame.BeforeKeyframeIndex + 1, 1, doc.Keyframes.Count) : 1)}/{doc.Keyframes.Count}"
                     : string.Empty;
                 _clockReadoutText.text = doc.EndMs > 0
-                    ? $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)} ({pct}%){kfPart}"
+                    ? $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)} ({pct}%) · -{remMin}:{remSec:00}{kfPart}"
                     : $"{TacSimArenaReplayModel.FormatClockText(curMs)} / {TacSimArenaReplayModel.FormatClockText(doc.EndMs)}{kfPart}";
                 if (_scrubberFill != null)
                     _scrubberFill.rectTransform.anchorMax = new Vector2(frac, 1f);

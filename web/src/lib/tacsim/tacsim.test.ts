@@ -10244,6 +10244,25 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
     expect(interceptBtn.classList.contains("active")).toBe(false);
+
+    // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      hull_pct: 90,
+      heat_permille: 840,
+      thrust_permille: 500,
+      delta_v_mps: 1100,
+      pdc_mode: "AUTO",
+      fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+    });
+    await tick();
+    const vitalsBar = screen.getByLabelText("ship combat vitals");
+    expect(vitalsBar.textContent).toContain("Heat 84% (16% left)");
+    const coolBtn = screen.getByRole("button", { name: "cut thrust to cool ship" });
+    sent.length = 0;
+    await fireEvent.click(coolBtn);
+    expect(sent).toContain("+helm/thrust 0");
     deck.unmount();
   });
 
