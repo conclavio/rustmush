@@ -24,6 +24,7 @@ import {
   evaluateThermalTelemetry,
   evaluateUnscannedContactAdvisory,
   evaluateWeaponFit,
+  extractIncomingHullImpact,
   filterAndSortContactRows,
   formatMatchModeBadge,
   formatOddsFloorBadge,
@@ -905,5 +906,38 @@ describe("groundCombatTactics", () => {
       nextReadyMs: 1800,
       summary: "0/2 ready · 2 cycling · next 1.8s · 18 rds",
     });
+
+    // Wave CA: Incoming hull impact & breach classifier (breach > disabled > hit)
+    const mkNotice = (kind: string, section: string | null = null): CockpitNotice => ({
+      kind,
+      designator: null,
+      was: null,
+      section,
+      refusal: null,
+      cause: null,
+      order: null,
+      weapon: null,
+      detail: null,
+      friendly: false,
+      spent: false,
+    });
+    expect(extractIncomingHullImpact([mkNotice("struck", "turret")])).toEqual({
+      kind: "hit",
+      section: "Turret",
+      label: "Impact: Turret Struck",
+    });
+    expect(
+      extractIncomingHullImpact([mkNotice("struck", "front_hull"), mkNotice("section_lost", "drive_bay")]),
+    ).toEqual({
+      kind: "breach",
+      section: "Drive Bay",
+      label: "Breach: Drive Bay Lost!",
+    });
+    expect(extractIncomingHullImpact([mkNotice("disabled")])).toEqual({
+      kind: "disabled",
+      section: null,
+      label: "Drive Disabled!",
+    });
+    expect(extractIncomingHullImpact([mkNotice("hit")])).toBeNull();
   });
 });

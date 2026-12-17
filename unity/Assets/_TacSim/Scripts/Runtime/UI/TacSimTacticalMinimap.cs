@@ -48,6 +48,10 @@ namespace TacSim.UI
         public bool LastArenaMinimapHasObjective { get; private set; }
         public bool LastArenaMinimapHasWaypoint { get; private set; }
         public bool LastArenaMinimapHasLockLine { get; private set; }
+        public bool LastSpaceMinimapHasPdcRing { get; private set; }
+        public bool LastSpaceMinimapPdcAlert { get; private set; }
+        public bool LastSpaceMinimapHasLockLine { get; private set; }
+        public int LastSpaceMinimapDerelictCount { get; private set; }
         public string LastArenaMinimapHoldOwner { get; private set; } = "NEUTRAL";
         public int LastReplayMinimapShotLineCount { get; private set; }
         public bool LastStationMinimapHasQuestBeacon { get; private set; }
@@ -1120,12 +1124,19 @@ namespace TacSim.UI
         {
             ClearPixels(new Color32(6, 11, 19, 255));
             _orbitalBlipHits.Clear();
+            LastSpaceMinimapHasPdcRing = false;
+            LastSpaceMinimapPdcAlert = false;
+            LastSpaceMinimapHasLockLine = false;
+            LastSpaceMinimapDerelictCount = 0;
 
             double rangeKm = _space != null ? Math.Max(1.0, _space.RadarRangeKm / _zoom) : 1000.0;
+            bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
             if (_headerText != null)
             {
-                _headerText.color = DefaultHeaderColor;
-                _headerText.text = $"ORBITAL RADAR ({rangeKm:0} KM)";
+                _headerText.color = pdcAlert ? RecoverHeaderColor : DefaultHeaderColor;
+                _headerText.text = pdcAlert
+                    ? $"ORBITAL RADAR ({rangeKm:0} KM) [PDC ALERT]"
+                    : $"ORBITAL RADAR ({rangeKm:0} KM)";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
@@ -1135,6 +1146,15 @@ namespace TacSim.UI
             DrawCircleOutline(center, MapTexSize * 0.46f, ringCol);
             DrawLine(new Vector2(center.x, 6), new Vector2(center.x, MapTexSize - 6), ringCol);
             DrawLine(new Vector2(6, center.y), new Vector2(MapTexSize - 6, center.y), ringCol);
+
+            if (_space != null && _space.PdcRangeKm > 0.05)
+            {
+                float pdcRadiusPx = Mathf.Clamp((float)(_space.PdcRangeKm / rangeKm) * MapTexSize * 0.46f, 8f, MapTexSize * 0.46f);
+                Color32 pdcCol = pdcAlert ? new Color32(255, 68, 68, 255) : new Color32(56, 189, 248, 255);
+                DrawCircleOutline(center, pdcRadiusPx, pdcCol);
+                LastSpaceMinimapHasPdcRing = true;
+                LastSpaceMinimapPdcAlert = pdcAlert;
+            }
 
             // Own-ship chevron at center
             DrawHeadingArrowUv(new Vector2(0.5f, 0.5f), shipYawDeg, new Color32(82, 255, 178, 255));
@@ -1149,14 +1169,24 @@ namespace TacSim.UI
                 Vector2 uv = new Vector2(0.5f + nx * 0.46f, 0.5f + ny * 0.46f);
                 Vector2 px = UvToPx(uv);
 
+                if (b.IsDerelict)
+                    LastSpaceMinimapDerelictCount++;
+
                 Color32 col = b.IsTorpedo
                     ? new Color32(255, 140, 42, 255)
-                    : (b.IsRock
-                        ? new Color32(236, 194, 78, 255)
-                        : (b.IsHostile
-                            ? new Color32(255, 82, 76, 255)
-                            : (b.IsFriendly ? new Color32(86, 232, 148, 255) : new Color32(102, 198, 248, 255))));
+                    : (b.IsDerelict
+                        ? new Color32(52, 211, 153, 255)
+                        : (b.IsRock
+                            ? new Color32(236, 194, 78, 255)
+                            : (b.IsHostile
+                                ? new Color32(255, 82, 76, 255)
+                                : (b.IsFriendly ? new Color32(86, 232, 148, 255) : new Color32(102, 198, 248, 255)))));
 
+                if (b.IsLocked)
+                {
+                    DrawLine(center, px, new Color32(255, 224, 96, 255));
+                    LastSpaceMinimapHasLockLine = true;
+                }
                 DrawFilledCircle(px, b.IsTorpedo ? 2.5f : 3.5f, col);
                 if (b.IsLocked)
                     DrawCircleOutline(px, 6.5f, new Color32(255, 224, 96, 255));

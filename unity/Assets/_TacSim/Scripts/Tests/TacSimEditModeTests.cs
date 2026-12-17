@@ -28921,6 +28921,33 @@ namespace TacSim.Tests
                 StringAssert.Contains("NEXT 1.8s", hud.Overlays.ArenaOwnArmorSnapshot);
                 StringAssert.Contains("RELOADING 1.8s", hud.Overlays.ArenaFireButtonLabelSnapshot);
 
+                // Wave CA: Space Radar Minimap PDC ring/intrusion alert, derelict blips & lock line + Ground incoming impact helper
+                hud.Minimap.BindWorldSources(null, null, space, null, arena);
+                space.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_ca"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_ca"", ""label"": ""Raider"", ""relation"": ""hostile"", ""x_km"": 25, ""y_km"": 0, ""z_km"": 0, ""locked"": true },
+                        { ""id"": ""hulk_ca"", ""label"": ""Hulk"", ""kind"": ""derelict"", ""relation"": ""neutral"", ""x_km"": 12, ""y_km"": 5, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""t_ca"", ""x_km"": 8, ""y_km"": 0, ""z_km"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 5 }
+                    ]
+                }"));
+                hud.Minimap.SyncMinimap(TacSim.Core.TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: true, forceRedraw: true);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasPdcRing);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapPdcAlert);
+                Assert.IsTrue(hud.Minimap.LastSpaceMinimapHasLockLine);
+                Assert.AreEqual(1, hud.Minimap.LastSpaceMinimapDerelictCount);
+                StringAssert.Contains("[PDC ALERT]", hud.Minimap.HeaderText);
+
+                string caImpact = TacSim.Arena.TacSimGroundCombatTactics.FormatIncomingHullImpactRich(new[]
+                {
+                    new TacSim.Arena.ArenaCombatNotice { Kind = "struck", Section = "front" },
+                    new TacSim.Arena.ArenaCombatNotice { Kind = "section_lost", Section = "turret" }
+                });
+                StringAssert.Contains("BREACH: TURRET LOST!", caImpact);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }

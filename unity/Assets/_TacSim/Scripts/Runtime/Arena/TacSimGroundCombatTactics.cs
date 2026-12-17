@@ -1125,5 +1125,38 @@ namespace TacSim.Arena
             headingCmd = $"HEADING {opp} QUIET";
             speedCmd = $"SPEED {spd} QUIET";
         }
+
+        public static string FormatIncomingHullImpactRich(IReadOnlyList<ArenaCombatNotice> notices)
+        {
+            if (notices == null || notices.Count == 0) return string.Empty;
+            string best = string.Empty;
+            int bestRank = 0;
+            for (int i = 0; i < notices.Count; i++)
+            {
+                var n = notices[i];
+                if (n == null || string.IsNullOrEmpty(n.Kind)) continue;
+                string sec = TacSim.Net.MushProtocol.EscapeUnityRichText((n.Section ?? string.Empty).Replace("_", " ").Trim().ToUpperInvariant());
+                if (n.Kind == "section_lost")
+                {
+                    best = !string.IsNullOrEmpty(sec)
+                        ? $"<color=#FF4444><b>BREACH: {sec} LOST!</b></color>"
+                        : "<color=#FF4444><b>SECTION BREACHED!</b></color>";
+                    bestRank = 3;
+                }
+                else if (n.Kind == "disabled" && bestRank < 2)
+                {
+                    best = "<color=#FF6633><b>DRIVE DISABLED!</b></color>";
+                    bestRank = 2;
+                }
+                else if ((n.Kind == "struck" || n.Kind == "struck_spent") && bestRank < 1)
+                {
+                    best = !string.IsNullOrEmpty(sec)
+                        ? $"<color=#FFAA44><b>IMPACT: {sec} STRUCK</b></color>"
+                        : "<color=#FFAA44><b>HULL IMPACT!</b></color>";
+                    bestRank = 1;
+                }
+            }
+            return best;
+        }
     }
 }
