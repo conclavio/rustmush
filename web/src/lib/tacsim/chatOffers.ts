@@ -320,6 +320,7 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+intel",
   "+npc/relationship",
   "+npc/lore",
+  "+muster",
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
@@ -337,6 +338,8 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+stakeout",
   "+orders",
   "+scene",
+  "+relaypair",
+  "+relayfleet",
 ]);
 
 /**

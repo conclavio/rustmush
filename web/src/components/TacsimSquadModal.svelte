@@ -40,6 +40,17 @@
     buildTravelDepartCommand,
     canAcknowledgeEnvelope,
   } from "$lib/tacsim/travelSeatsOrders";
+  import {
+    buildMusterCommand,
+    buildRelayFleetConsentCommand,
+    buildRelayFleetFundCommand,
+    buildRelayFleetRefitCommand,
+    buildRelayFleetRemoveCommand,
+    buildRelayPairCargoCommand,
+    buildRelayPairCollectCommand,
+    buildRelayPairDiscoverCommand,
+    buildRelayPairStockCommand,
+  } from "$lib/tacsim/relayFoundryAndMuster";
 
   let {
     app,
@@ -73,12 +84,17 @@
   let interceptDraft = $state("");
   let orderRecipientDraft = $state("");
   let orderBodyDraft = $state("");
+  let relayCargoDraft = $state("");
+  let relayRefitWoDraft = $state("");
+  let musterOpDraft = $state("");
+  let armedLockMusterOp = $state("");
   let armedLeaveTenancyId = $state("");
   let actionHint = $state("");
 
   const squad = $derived(app.tacsim.squadAndLog);
   const qr = $derived(app.tacsim.quartersAndRelay);
   const tso = $derived(app.tacsim.travelSeatsOrders);
+  const rfm = $derived(app.tacsim.relayFoundryAndMuster);
   const pendingAckCount = $derived(
     tso.envelopes.filter((e) => canAcknowledgeEnvelope(e)).length,
   );
@@ -115,6 +131,28 @@
     }
     orderBodyDraft = "";
     runAndRefresh(cmd, "command", "");
+  }
+
+  function handleInspectMuster(ev: SubmitEvent): void {
+    ev.preventDefault();
+    const cmd = buildMusterCommand(musterOpDraft, false);
+    if (!cmd) {
+      actionHint = "Enter a valid operation id (e.g. op12).";
+      return;
+    }
+    armedLockMusterOp = "";
+    actionHint = "";
+    app.tacsim.inspectOperationMuster(musterOpDraft);
+  }
+
+  function handleLockMuster(opId: string): void {
+    if (armedLockMusterOp !== opId) {
+      armedLockMusterOp = opId;
+      actionHint = `Locking roster for ${opId} is permanent. Click Confirm Lock Roster to proceed.`;
+      return;
+    }
+    armedLockMusterOp = "";
+    runAndRefresh(buildMusterCommand(opId, true), "command", "Invalid operation id.");
   }
 
   function selectTab(tab: SquadTab): void {
@@ -737,6 +775,184 @@
           </div>
         {/if}
       </section>
+
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Lunar Relay Foundry &amp; Mobile Relay Fleet</div>
+            <div class="sq-sub">
+              Manufacture commercial relay pairs at Luna and track the Concord relief hull commissioning.
+            </div>
+          </div>
+          <div class="sq-actions">
+            <button
+              type="button"
+              class="sq-btn"
+              onclick={() => runAndRefresh(buildRelayPairStockCommand(), "relay", "")}
+            >
+              Issue Stock
+            </button>
+            <button
+              type="button"
+              class="sq-btn accent"
+              onclick={() => runAndRefresh(buildRelayFleetFundCommand(), "relay", "")}
+            >
+              Fund Fleet
+            </button>
+            <button
+              type="button"
+              class="sq-btn warn"
+              onclick={() => runAndRefresh(buildRelayFleetConsentCommand(), "relay", "")}
+            >
+              Postmaster Consent
+            </button>
+          </div>
+        </div>
+
+        {#if rfm.hasFleetData}
+          <div class="sq-card invite">
+            <div class="sq-card-row">
+              <div class="sq-card-name">
+                A Half Afloat · Hull #{rfm.fleetHullId}
+                <span class="sq-badge accent">{rfm.fleetProgress} / {rfm.fleetProgressMax}</span>
+                <span class="sq-badge">Treasury {rfm.treasuryPayments}/{rfm.treasuryPaymentsMax}</span>
+              </div>
+              <div class="sq-actions">
+                <span class="sq-badge" class:accent={rfm.postmasterConsent}>
+                  {rfm.postmasterConsent ? "Consent Recorded" : "Needs Consent"}
+                </span>
+                <span class="sq-badge" class:accent={rfm.refitDone}>
+                  {rfm.refitDone ? "Refitted" : "Awaiting Refit"}
+                </span>
+                <span class="sq-badge" class:accent={rfm.mounted}>
+                  {rfm.mounted ? "Mounted" : "Unmounted"}
+                </span>
+              </div>
+            </div>
+            <div class="sq-create-bar">
+              <input
+                type="text"
+                class="sq-input"
+                aria-label="Mobile fleet refit work order hex"
+                placeholder="Work order hex (16 chars) for fleet refit..."
+                bind:value={relayRefitWoDraft}
+                maxlength="24"
+              />
+              <button
+                type="button"
+                class="sq-btn accent"
+                disabled={!relayRefitWoDraft.trim()}
+                onclick={() => {
+                  const wo = relayRefitWoDraft;
+                  relayRefitWoDraft = "";
+                  runAndRefresh(buildRelayFleetRefitCommand(wo), "relay", "Enter a 16-char hex work order.");
+                }}
+              >
+                Refit Fleet
+              </button>
+              <button
+                type="button"
+                class="sq-btn danger"
+                onclick={() => runAndRefresh(buildRelayFleetRemoveCommand(), "relay", "")}
+              >
+                Remove Pair
+              </button>
+            </div>
+          </div>
+        {:else if rfm.fleetNotice}
+          <div class="sq-sub">{rfm.fleetNotice}</div>
+        {/if}
+
+        {#if rfm.hasFoundryData}
+          <div class="sq-card">
+            <div class="sq-card-row">
+              <div class="sq-card-name">
+                Lunar Relay Foundry #{rfm.facilityId} (Org {rfm.ownerOrg})
+              </div>
+              <div class="sq-actions">
+                <span class="sq-badge">Blanks {rfm.blanksIssued}/{rfm.installableLimit}</span>
+                <span class="sq-badge accent">Receipts {rfm.receiptsCount}/{rfm.installableLimit}</span>
+              </div>
+            </div>
+            <div class="sq-sub">
+              Vault {rfm.vaultId} · Blanks received: {rfm.blanksReceived} · Original stock: {rfm.originalStockIssued ? "Issued" : "Pending"}
+            </div>
+            {#if rfm.receipts.length > 0}
+              <div class="sq-list">
+                {#each rfm.receipts as rec (rec.workOrderHex)}
+                  <div class="sq-card-row">
+                    <div class="sq-sub">
+                      WO <code>{rec.workOrderHex}</code> · Lot {rec.consumedLot} · {rec.collected ? "Collected" : "Ready"}
+                    </div>
+                    {#if !rec.collected}
+                      <button
+                        type="button"
+                        class="sq-btn accent"
+                        onclick={() =>
+                          runAndRefresh(
+                            buildRelayPairCollectCommand(rec.workOrderHex),
+                            "relay",
+                            "Invalid work order.",
+                          )}
+                      >
+                        Collect Pair
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <div class="sq-create-bar">
+              <input
+                type="text"
+                class="sq-input"
+                aria-label="Relay cargo half dbref"
+                placeholder="Relay cargo half #id (load, unload, or discover)..."
+                bind:value={relayCargoDraft}
+                maxlength="20"
+              />
+              <button
+                type="button"
+                class="sq-btn accent"
+                disabled={!relayCargoDraft.trim()}
+                onclick={() => {
+                  const id = relayCargoDraft;
+                  relayCargoDraft = "";
+                  runAndRefresh(buildRelayPairCargoCommand(true, id), "relay", "Enter a relay half id.");
+                }}
+              >
+                Load
+              </button>
+              <button
+                type="button"
+                class="sq-btn warn"
+                disabled={!relayCargoDraft.trim()}
+                onclick={() => {
+                  const id = relayCargoDraft;
+                  relayCargoDraft = "";
+                  runAndRefresh(buildRelayPairCargoCommand(false, id), "relay", "Enter a relay half id.");
+                }}
+              >
+                Unload
+              </button>
+              <button
+                type="button"
+                class="sq-btn"
+                disabled={!relayCargoDraft.trim()}
+                onclick={() => {
+                  const id = relayCargoDraft;
+                  relayCargoDraft = "";
+                  runAndRefresh(buildRelayPairDiscoverCommand(id), "relay", "Enter a relay half id.");
+                }}
+              >
+                Discover
+              </button>
+            </div>
+          </div>
+        {:else if rfm.foundryNotice}
+          <div class="sq-sub">{rfm.foundryNotice}</div>
+        {/if}
+      </section>
     {:else if activeTab === "travel"}
       <section class="sq-section">
         <div class="sq-card-row">
@@ -1106,6 +1322,72 @@
                 </div>
               </div>
             {/each}
+          </div>
+        {/if}
+      </section>
+
+      <section class="sq-section">
+        <div class="sq-card-row">
+          <div>
+            <div class="sq-section-title">Operation Muster &amp; Roster Lock</div>
+            <div class="sq-sub">
+              Inspect human, NPC, and vacant station assignments for an operation, or lock its roster before launch.
+            </div>
+          </div>
+          {#if rfm.hasMusterData && rfm.musterOperationId && !rfm.rosterLocked}
+            <button
+              type="button"
+              class="sq-btn danger"
+              onclick={() => handleLockMuster(rfm.musterOperationId)}
+            >
+              {armedLockMusterOp === rfm.musterOperationId
+                ? `Confirm Lock (${rfm.musterOperationId})`
+                : `Lock Roster (${rfm.musterOperationId})`}
+            </button>
+          {/if}
+        </div>
+
+        <form class="sq-create-bar" onsubmit={handleInspectMuster}>
+          <input
+            type="text"
+            class="sq-input"
+            aria-label="Operation id for muster inspection"
+            placeholder="Operation id (e.g. op12)..."
+            bind:value={musterOpDraft}
+            maxlength="24"
+          />
+          <button type="submit" class="sq-btn accent">Check Muster</button>
+        </form>
+
+        {#if rfm.hasMusterData}
+          <div class="sq-card">
+            <div class="sq-card-row">
+              <div class="sq-card-name">
+                Operation {rfm.musterOperationId}
+                <span class="sq-badge" class:warn={rfm.rosterLocked} class:accent={!rfm.rosterLocked}>
+                  {rfm.rosterLocked ? "Roster Locked" : "Roster Open"}
+                </span>
+              </div>
+              <span class="sq-badge" class:danger={rfm.vacancies > 0}>
+                {rfm.vacancies} {rfm.vacancies === 1 ? "Vacancy" : "Vacancies"}
+              </span>
+            </div>
+            {#if rfm.musterSlots.length === 0}
+              <div class="sq-sub">{rfm.musterNotice || "No committed units on this operation."}</div>
+            {:else}
+              <div class="sq-list">
+                {#each rfm.musterSlots as slot, idx (`${slot.unitName}-${slot.station}-${idx}`)}
+                  <div class="sq-card-row">
+                    <div class="sq-sub">
+                      <strong>{slot.unitName}</strong> · <code>{slot.station}</code>
+                    </div>
+                    <span class="sq-badge" class:danger={slot.isVacant} class:accent={!slot.isVacant}>
+                      {slot.fillLabel}
+                    </span>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </div>
         {/if}
       </section>

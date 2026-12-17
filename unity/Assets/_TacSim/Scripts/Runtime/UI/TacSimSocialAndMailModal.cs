@@ -289,6 +289,14 @@ namespace TacSim.UI
         private Text _envelopesEmptyText;
         private readonly List<PooledEnvelopeRow> _envelopePool = new List<PooledEnvelopeRow>(MaxEnvelopeRows);
 
+        // Wave U: Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet) & Operation Muster (+muster)
+        private readonly TacSimRelayFoundryAndMusterState _relayFoundryMuster = new TacSimRelayFoundryAndMusterState();
+        private InputField _musterOpInput;
+        private Text _musterSummaryText;
+        private Button _musterLockBtn;
+        private Text _musterLockBtnLabel;
+        private bool _armedMusterLock;
+
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
         public int UnreadMailCount { get; private set; }
@@ -300,6 +308,15 @@ namespace TacSim.UI
         public SquadAndLogSnapshot SquadState => _squadState.Snapshot;
         public QuartersAndRelaySnapshot QuartersRelayState => _quartersRelay.Snapshot;
         public TravelSeatsOrdersSnapshot TravelSeatsOrdersState => _travelSeatsOrders.Snapshot;
+        public RelayFoundryAndMusterSnapshot RelayFoundryMusterState => _relayFoundryMuster.Snapshot;
+        public string MusterSnapshot => _musterSummaryText != null ? _musterSummaryText.text : string.Empty;
+        public bool CheckMusterForTests(string opId)
+        {
+            string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(opId, lockRoster: false);
+            if (string.IsNullOrEmpty(cmd)) return false;
+            OnCommandRequested?.Invoke(cmd);
+            return true;
+        }
         public int VisibleRouteRowCount
         {
             get
@@ -531,7 +548,8 @@ namespace TacSim.UI
                        (_homeGuestInput != null && _homeGuestInput.isFocused) ||
                        (_interceptTargetInput != null && _interceptTargetInput.isFocused) ||
                        (_orderRecipientInput != null && _orderRecipientInput.isFocused) ||
-                       (_orderBodyInput != null && _orderBodyInput.isFocused);
+                       (_orderBodyInput != null && _orderBodyInput.isFocused) ||
+                       (_musterOpInput != null && _musterOpInput.isFocused);
             }
         }
 
@@ -1157,10 +1175,16 @@ namespace TacSim.UI
 
             // Bottom: Corridor Relay Network & Arrived Traffic Receipts (+relay, +relay/receipts)
             var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
-            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD & ARRIVED RECEIPTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
-            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD, FOUNDRY & MOBILE FLEET", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var stockBtn = CreateButton(relayPane.transform, "STOCK", new Color(0.20f, 0.34f, 0.46f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand()); RequestRelayRefresh(); });
+            SetRect(stockBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
+            var fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand()); RequestRelayRefresh(); });
+            SetRect(fundBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(0.76f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
+            var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); RequestRelayRefresh(); });
+            SetRect(consentBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(0.88f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
             var relayRefBtn = CreateButton(relayPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestRelayRefresh);
-            SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+            SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.89f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
             _relayBoardText = CreateText(relayPane.transform, "Click REFRESH to pull live Corridor Relay tariffs, link status, and arrived receipts.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
             _relayBoardText.supportRichText = true;
@@ -1300,7 +1324,7 @@ namespace TacSim.UI
             });
             SetRect(_leaveSeatBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 1f), new Vector2(1f, 1f), new Vector2(2f, -54f), new Vector2(-6f, -28f));
 
-            var seatList = CreatePanel(seatPane.transform, "SeatsList", Vector2.zero, Vector2.one, new Vector2(6f, 8f), new Vector2(-6f, -60f), Color.clear);
+            var seatList = CreatePanel(seatPane.transform, "SeatsList", Vector2.zero, Vector2.one, new Vector2(6f, 114f), new Vector2(-6f, -60f), Color.clear);
             var svlg = seatList.AddComponent<VerticalLayoutGroup>();
             svlg.spacing = 4f; svlg.childControlWidth = true; svlg.childControlHeight = false; svlg.childForceExpandWidth = true; svlg.childForceExpandHeight = false;
 
@@ -1342,6 +1366,19 @@ namespace TacSim.UI
             }
             _seatsEmptyText = CreateText(seatList.transform, "No proxy seats offered to you.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
             _seatsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+
+            // Bottom of Left Pane: Operation Muster & Roster Lock (+muster, +muster/lock)
+            _musterSummaryText = CreateText(seatPane.transform, "Enter an operation id (e.g. op12) to inspect muster & vacancies.", 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
+            _musterSummaryText.supportRichText = true;
+            _musterSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_musterSummaryText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 40f), new Vector2(-8f, 110f));
+
+            _musterOpInput = CreateInputField(seatPane.transform, "Op id (op12)...", new Vector2(0f, 0f), new Vector2(0.46f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
+            var musterBtn = CreateButton(seatPane.transform, "MUSTER", new Color(0.14f, 0.44f, 0.50f), SubmitMusterCheck);
+            SetRect(musterBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0f), new Vector2(0.73f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
+            _musterLockBtn = CreateButton(seatPane.transform, "LOCK", new Color(0.50f, 0.18f, 0.20f), HandleMusterLockClicked);
+            _musterLockBtnLabel = _musterLockBtn.GetComponentInChildren<Text>();
+            SetRect(_musterLockBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
 
             // Right: Standing Orders & Command Envelopes (+orders, +orders/ack, +order)
             var ordPane = CreatePanel(body.transform, "OrdersPane", new Vector2(0.47f, 0f), new Vector2(1f, 1f), new Vector2(4f, 8f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1434,6 +1471,34 @@ namespace TacSim.UI
             RequestSeatsAndOrdersRefresh();
         }
 
+        private void SubmitMusterCheck()
+        {
+            if (_musterOpInput == null) return;
+            _armedMusterLock = false;
+            if (_musterLockBtnLabel != null) _musterLockBtnLabel.text = "LOCK";
+            string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(_musterOpInput.text, lockRoster: false);
+            if (!string.IsNullOrEmpty(cmd))
+                OnCommandRequested?.Invoke(cmd);
+        }
+
+        private void HandleMusterLockClicked()
+        {
+            string op = !string.IsNullOrEmpty(_relayFoundryMuster.Snapshot.MusterOperationId)
+                ? _relayFoundryMuster.Snapshot.MusterOperationId
+                : (_musterOpInput != null ? _musterOpInput.text : string.Empty);
+            string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(op, lockRoster: true);
+            if (string.IsNullOrEmpty(cmd)) return;
+            if (!_armedMusterLock)
+            {
+                _armedMusterLock = true;
+                if (_musterLockBtnLabel != null) _musterLockBtnLabel.text = "CONFIRM";
+                return;
+            }
+            _armedMusterLock = false;
+            if (_musterLockBtnLabel != null) _musterLockBtnLabel.text = "LOCK";
+            OnCommandRequested?.Invoke(cmd);
+        }
+
         private void RequestHomeRefresh()
         {
             _armedHomeLeave = false;
@@ -1446,6 +1511,8 @@ namespace TacSim.UI
             _quartersRelay.PrepareFreshRelayReceiptsQuery();
             OnCommandRequested?.Invoke("+relay");
             OnCommandRequested?.Invoke("+relay/receipts");
+            OnCommandRequested?.Invoke("+relaypair");
+            OnCommandRequested?.Invoke("+relayfleet");
         }
 
         private string PrimaryOwnedTenancyId()
@@ -1607,6 +1674,8 @@ namespace TacSim.UI
             _squadState.Reset();
             _quartersRelay.Reset();
             _travelSeatsOrders.Reset();
+            _relayFoundryMuster.Reset();
+            _armedMusterLock = false;
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -1746,6 +1815,11 @@ namespace TacSim.UI
                 RefreshQuartersAndRelayUi();
             if (_travelSeatsOrders.IngestOutput(plain))
                 RefreshTravelSeatsOrdersUi();
+            if (_relayFoundryMuster.IngestOutput(plain))
+            {
+                RefreshQuartersAndRelayUi();
+                RefreshTravelSeatsOrdersUi();
+            }
             if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
             if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
 
@@ -2129,6 +2203,34 @@ namespace TacSim.UI
                 if (_envelopePool[i].Root.activeSelf) _envelopePool[i].Root.SetActive(false);
             if (_envelopesEmptyText != null)
                 _envelopesEmptyText.gameObject.SetActive(shownEnv == 0);
+
+            if (_musterSummaryText != null)
+            {
+                var rfm = _relayFoundryMuster.Snapshot;
+                if (!rfm.HasMusterData)
+                {
+                    _musterSummaryText.text = "Enter an operation id (e.g. op12) to inspect muster & vacancies.";
+                }
+                else
+                {
+                    var sb = new StringBuilder(200);
+                    string lockTag = rfm.RosterLocked ? "<color=#FFCC66>[LOCKED]</color>" : "<color=#66EEAA>[OPEN]</color>";
+                    sb.AppendLine($"<b>Muster {MushProtocol.EscapeUnityRichText(rfm.MusterOperationId)}</b> {lockTag} · Vacancies: <b>{rfm.Vacancies}</b>");
+                    int lim = Math.Min(rfm.MusterSlots.Count, 3);
+                    for (int i = 0; i < lim; i++)
+                    {
+                        var sl = rfm.MusterSlots[i];
+                        string fc = sl.IsVacant ? "#FF6E7A" : "#88DDFF";
+                        sb.AppendLine($"• {MushProtocol.EscapeUnityRichText(sl.UnitName)} ({MushProtocol.EscapeUnityRichText(sl.Station)}): <color={fc}>{MushProtocol.EscapeUnityRichText(sl.FillLabel)}</color>");
+                    }
+                    _musterSummaryText.text = sb.ToString().TrimEnd();
+                }
+            }
+            if (_musterLockBtn != null)
+            {
+                var rfm = _relayFoundryMuster.Snapshot;
+                _musterLockBtn.interactable = !rfm.RosterLocked;
+            }
         }
 
         private void RefreshQuartersAndRelayUi()
@@ -2200,15 +2302,24 @@ namespace TacSim.UI
 
             if (_relayBoardText != null)
             {
-                if (string.IsNullOrEmpty(snap.RelayBoardHeader) && snap.RelayLinks.Count == 0 && snap.RelayReceipts.Count == 0)
+                var rfm = _relayFoundryMuster.Snapshot;
+                if (string.IsNullOrEmpty(snap.RelayBoardHeader) && snap.RelayLinks.Count == 0 && snap.RelayReceipts.Count == 0 && !rfm.HasFoundryData && !rfm.HasFleetData)
                 {
                     _relayBoardText.text = !string.IsNullOrEmpty(snap.RelayNotice)
                         ? MushProtocol.EscapeUnityRichText(snap.RelayNotice)
-                        : "Click REFRESH to pull live Corridor Relay tariffs, link status, and arrived receipts.";
+                        : "Click REFRESH to pull live Corridor Relay tariffs, link status, foundry, and mobile fleet.";
                 }
                 else
                 {
-                    var sb = new StringBuilder(384);
+                    var sb = new StringBuilder(512);
+                    if (rfm.HasFleetData)
+                    {
+                        sb.AppendLine($"<color=#66EECC><b>A Half Afloat ({rfm.FleetProgress}/{rfm.FleetProgressMax})</b></color> · Hull #{MushProtocol.EscapeUnityRichText(rfm.FleetHullId)} · Treasury {rfm.TreasuryPayments}/{rfm.TreasuryPaymentsMax} · Consent {(rfm.PostmasterConsent ? "Yes" : "No")} · Refit {(rfm.RefitDone ? "Done" : "Pending")} · Mounted {(rfm.Mounted ? "Yes" : "No")}");
+                    }
+                    if (rfm.HasFoundryData)
+                    {
+                        sb.AppendLine($"<color=#FFE28A><b>Lunar Foundry #{MushProtocol.EscapeUnityRichText(rfm.FacilityId)}</b></color> · Blanks {rfm.BlanksIssued}/{rfm.InstallableLimit} · Receipts {rfm.ReceiptsCount}/{rfm.InstallableLimit}");
+                    }
                     if (!string.IsNullOrEmpty(snap.RelayTariffLine))
                         sb.AppendLine($"<color=#FFEE88>{MushProtocol.EscapeUnityRichText(snap.RelayTariffLine)}</color>");
                     else if (!string.IsNullOrEmpty(snap.RelayBoardHeader))

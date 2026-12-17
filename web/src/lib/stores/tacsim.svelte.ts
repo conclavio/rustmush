@@ -136,6 +136,12 @@ import {
   prepareRelationshipQuery,
   type SceneAndNpcIntelState,
 } from "../tacsim/sceneAndNpcIntel";
+import {
+  buildMusterCommand,
+  emptyRelayFoundryAndMusterState,
+  foldRelayFoundryAndMusterOutput,
+  type RelayFoundryAndMusterState,
+} from "../tacsim/relayFoundryAndMuster";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -255,6 +261,8 @@ export class TacsimPortStore {
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
   /** Wave T: Structured RP Scenes (+scene/+timestop/+recap), Informant Intel Log (+intel), and Private NPC Relationship/Lore (+npc/*). */
   sceneAndNpcIntel = $state<SceneAndNpcIntelState>(emptySceneAndNpcIntelState());
+  /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
+  relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** 1-click actionable offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -473,6 +481,7 @@ export class TacsimPortStore {
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.sceneAndNpcIntel = emptySceneAndNpcIntelState();
+    this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -708,6 +717,8 @@ export class TacsimPortStore {
     if (nextTso.changed) this.travelSeatsOrders = nextTso.next;
     const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
     if (nextSceneIntel.changed) this.sceneAndNpcIntel = nextSceneIntel.next;
+    const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
+    if (nextRfm.changed) this.relayFoundryAndMuster = nextRfm.next;
     const nextOffers = foldChatOffersFromLine(
       this.chatOffers,
       this.#knownOfferActorNames,
@@ -1125,7 +1136,16 @@ export class TacsimPortStore {
       this.quartersAndRelay = prepareFreshRelayReceipts(this.quartersAndRelay);
       query("+relay");
       query("+relay/receipts");
+      query("+relaypair");
+      query("+relayfleet");
     }
+  }
+
+  inspectOperationMuster(opId: string): void {
+    const cmd = buildMusterCommand(opId, false);
+    if (!cmd) return;
+    const query = this.#hooks.sendSilentQuery ?? this.#hooks.sendCommand;
+    query(cmd);
   }
 
   refreshSquadAndLog(scope: "all" | "party" | "blackbox" | "law" | "notes"): void {
