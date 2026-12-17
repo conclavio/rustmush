@@ -1980,6 +1980,16 @@
                     {" "}· PDC Manual!{/if}{#if combinedTorpedoThreat.offenseLasersIdleCount > 0}
                     {" "}· 0 Def Lasers ({combinedTorpedoThreat.offenseLasersIdleCount} Off){/if}</span
                 >
+                {#if (orbitalHolotankSummary.inboundTorpedoes?.length ?? 0) > 0}
+                  <div class="torp-chip-list" aria-label="tracked incoming warheads">
+                    {#each orbitalHolotankSummary.inboundTorpedoes ?? [] as tp (tp.id)}
+                      <span class="torp-chip" class:in-pdc={tp.inPdc}
+                        >Torp {tp.id}{#if tp.rangeKm !== null} · {tp.rangeKm} km{/if}{#if tp.ttiS !== null}
+                          {" "}· T-{tp.ttiS}s{/if}</span
+                      >
+                    {/each}
+                  </div>
+                {/if}
                 <div class="visor-btns">
                   <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/pdc point")}
                     >All Lasers Defense</button
@@ -3980,6 +3990,29 @@
     background: #0b2236;
     color: #bae6fd;
     font-weight: 700;
+  }
+
+  .torp-chip-list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .torp-chip {
+    font-family: var(--font-mono);
+    font-size: 0.67rem;
+    padding: 0.06rem 0.36rem;
+    border-radius: 4px;
+    border: 1px solid rgba(251, 146, 60, 0.72);
+    background: rgba(124, 45, 18, 0.42);
+    color: #fed7aa;
+    font-weight: 700;
+  }
+
+  .torp-chip.in-pdc {
+    border-color: #ef4444;
+    background: rgba(153, 27, 27, 0.56);
+    color: #fecaca;
   }
 
   .mount-fire-btn {

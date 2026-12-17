@@ -1229,5 +1229,31 @@ namespace TacSim.Arena
             string ldrPart = !string.IsNullOrEmpty(leaderCs) ? $" · LDR {leaderCs.ToUpperInvariant()}" : string.Empty;
             return $"SQUAD {det.Slots.Count}{mixPart}{ldrPart}";
         }
+
+        public static string FormatCriticalFatalVitalsRich(ArenaContactState ct, IReadOnlyList<string> scanSections)
+        {
+            if (ct == null || ct.FatalSections == null || ct.FatalSections.Count == 0 ||
+                scanSections == null || scanSections.Count == 0 || string.IsNullOrEmpty(ct.ConditionBands))
+                return string.Empty;
+            var crits = new List<string>(2);
+            int lim = Math.Min(scanSections.Count, ct.ConditionBands.Length);
+            for (int i = 0; i < lim; i++)
+            {
+                char band = char.ToLowerInvariant(ct.ConditionBands[i]);
+                if (band != 'r' && band != 'd') continue;
+                string secName = (scanSections[i] ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(secName)) continue;
+                for (int fi = 0; fi < ct.FatalSections.Count; fi++)
+                {
+                    if (string.Equals(ct.FatalSections[fi]?.Trim(), secName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        crits.Add(TacSim.Net.MushProtocol.EscapeUnityRichText(secName.Replace("_", " ").ToUpperInvariant()));
+                        break;
+                    }
+                }
+            }
+            if (crits.Count == 0) return string.Empty;
+            return $"<color=#FF5544><b>KILL SHOT: {string.Join(", ", crits)} CRITICAL!</b></color>";
+        }
     }
 }

@@ -1097,5 +1097,20 @@ describe("space-fire combat tactics", () => {
     expect(inTorp?.targetY).toBe(90);
     expect(outTorp?.targetX).toBe(90);
     expect(outTorp?.targetY).toBeLessThan(90);
+
+    // Wave CH: Per-warhead inbound torpedo tracking list sorted by soonest TTI & PDC envelope flag
+    const chHolo = extractOrbitalHolotankSummary({
+      pdc_range_km: 12,
+      contacts: [{ id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 }],
+      torpedoes: [
+        { id: "far", x_km: 20, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 15 },
+        { id: "near", x_km: 8, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 4 },
+        { id: "out", x_km: 10, y_km: 0, z_km: 0, target_x_km: 50, target_y_km: 0, target_z_km: 0, tti_s: 9 },
+      ],
+    });
+    expect(chHolo.inboundTorpedoes).toEqual([
+      { id: "near", rangeKm: 8, ttiS: 4, inPdc: true },
+      { id: "far", rangeKm: 20, ttiS: 15, inPdc: false },
+    ]);
   });
 });

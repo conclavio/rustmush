@@ -5438,6 +5438,9 @@ namespace TacSim.UI
                     if (i > 0) sb.Append(", ");
                     sb.Append(MushProtocol.EscapeUnityRichText(ct.FatalSections[i].ToUpperInvariant()));
                 }
+                string vitalCrit = TacSimGroundCombatTactics.FormatCriticalFatalVitalsRich(ct, scanSections);
+                if (!string.IsNullOrEmpty(vitalCrit))
+                    sb.Append($"  |  {vitalCrit}");
             }
             else
             {

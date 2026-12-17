@@ -206,6 +206,10 @@ namespace TacSim.UI
             (index >= 0 && index < ActiveBracketCount && index < _pool.Count && _pool[index].TagLabel != null)
                 ? (_pool[index].TagLabel.text ?? string.Empty)
                 : string.Empty;
+        public string GetActiveBracketSubSnapshot(int index) =>
+            (index >= 0 && index < ActiveBracketCount && index < _pool.Count && _pool[index].SubLabel != null)
+                ? (_pool[index].SubLabel.text ?? string.Empty)
+                : string.Empty;
         public bool ClickBracketForTests(int index)
         {
             if (index < 0 || index >= ActiveBracketCount || index >= _pool.Count) return false;
@@ -592,7 +596,7 @@ namespace TacSim.UI
 
         private void SyncSpaceBrackets(Camera cam, float sw, float sh, Vector2 canvasSize)
         {
-            if (_space == null || cam == null || _space.IsDockingActive)
+            if (_space == null || (cam == null && ScreenProjectionOverrideForTests == null) || _space.IsDockingActive)
             {
                 HideAllBrackets();
                 return;
@@ -603,27 +607,59 @@ namespace TacSim.UI
             for (int i = 0; i < blips.Count && used < MaxBrackets; i++)
             {
                 var b = blips[i];
-                if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
-                if (!_space.TryGetTargetPosition(b.Id, out Vector3 worldPos)) continue;
+                if (string.IsNullOrEmpty(b.Id)) continue;
+                if (b.IsTorpedo && b.IsFriendly) continue;
 
-                Vector3 sp = cam.WorldToScreenPoint(worldPos);
+                Vector3 worldPos;
+                if (b.IsTorpedo)
+                {
+                    if (!_space.TryGetTorpedoPosition(b.Id, out worldPos)) continue;
+                }
+                else
+                {
+                    if (!_space.TryGetTargetPosition(b.Id, out worldPos)) continue;
+                }
+
+                Vector3 sp = ProjectToScreen(cam, worldPos);
                 ComputeCanvasPositionFromScreenPoint(sp, sw, sh, canvasSize, 52f, out Vector2 pos, out _, out bool clamped);
 
-                Color col = b.IsLocked
-                    ? new Color(1.0f, 0.34f, 0.24f, 0.96f)
-                    : (b.IsRock
-                        ? new Color(0.95f, 0.78f, 0.28f, 0.92f)
-                        : (b.IsHostile
-                            ? new Color(1.0f, 0.42f, 0.36f, 0.92f)
-                            : new Color(0.32f, 0.90f, 1.0f, 0.90f)));
+                Color col = b.IsTorpedo
+                    ? new Color(1.0f, 0.44f, 0.16f, 0.98f)
+                    : (b.IsLocked
+                        ? new Color(1.0f, 0.34f, 0.24f, 0.96f)
+                        : (b.IsDerelict
+                            ? new Color(0.28f, 0.92f, 0.70f, 0.94f)
+                            : (b.IsRock
+                                ? new Color(0.95f, 0.78f, 0.28f, 0.92f)
+                                : (b.IsHostile
+                                    ? new Color(1.0f, 0.42f, 0.36f, 0.92f)
+                                    : new Color(0.32f, 0.90f, 1.0f, 0.90f)))));
 
                 string prefix = clamped ? "» " : string.Empty;
-                string tag = b.IsLocked
-                    ? $"{prefix}[LOCK] {(string.IsNullOrEmpty(b.Label) ? b.Id : b.Label)}"
-                    : (b.IsRock ? $"{prefix}ROCK {b.Id}" : $"{prefix}{(string.IsNullOrEmpty(b.Label) ? b.Id : b.Label)}");
+                string display = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
+                string tag = b.IsTorpedo
+                    ? $"{prefix}[TORP] {display}"
+                    : (b.IsLocked
+                        ? $"{prefix}[LOCK] {display}"
+                        : (b.IsDerelict
+                            ? $"{prefix}[HULK] {display}"
+                            : (b.IsRock ? $"{prefix}ROCK {b.Id}" : $"{prefix}{display}")));
                 string sub = b.RangeKm >= 1.0 ? $"{b.RangeKm:0.1} km" : $"{b.RangeKm * 1000.0:0} m";
+                if (!b.IsTorpedo && !b.IsRock)
+                {
+                    if (b.HasClosingSpeed && b.ClosingMps != 0)
+                    {
+                        string closePart = b.ClosingMps > 0 ? $"+{b.ClosingMps}m/s" : $"{b.ClosingMps}m/s";
+                        string eta = b.ClosingMps > 5
+                            ? TacSim.Space.TacSimSpaceCombatTactics.FormatClosureEtaCompact(b.RangeKm * 1000.0, b.ClosingMps)
+                            : string.Empty;
+                        sub = !string.IsNullOrEmpty(eta) ? $"{sub} · {closePart} {eta}" : $"{sub} · {closePart}";
+                    }
+                    if (b.AccelMps2 >= 0.5f)
+                        sub = $"{sub} · {TacSim.Space.TacSimSpaceCombatTactics.FormatContactBurnCompact(b.AccelMps2)}";
+                }
 
-                ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : 56f, col, tag, sub, b.Id, b.IsRock, isArena: false, interactive: true);
+                ConfigureBracket(_pool[used], pos, b.IsLocked ? 72f : (b.IsTorpedo ? 48f : 56f), col, tag, sub, b.IsTorpedo ? string.Empty : b.Id, b.IsRock, isArena: false, interactive: !b.IsTorpedo);
                 used++;
             }
 

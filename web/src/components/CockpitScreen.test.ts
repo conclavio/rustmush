@@ -1384,6 +1384,27 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText("detachment roster summary").textContent).toBe(
       "Squad 2 (1P/1AI) · Leader R1",
     );
+
+    // Wave CH: Kill-shot critical fatal-section highlight on locked scanned target
+    const chBase = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...chBase,
+      lock_designator: "BA",
+      scan_tables: [["hull", "turret", "drive"]],
+      contacts: [
+        {
+          ...chBase.contacts[0],
+          designator: "BA",
+          friendly: false,
+          relation: "hostile",
+          reads_dead: false,
+          fatal: ["turret"],
+          condition: { table: 0, bands: "grg", age_ms: 1000 },
+        },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("critical fatal section").textContent).toContain("Kill Shot: turret critical!");
   });
 });
 

@@ -85,6 +85,7 @@ export interface LockedTargetDossier {
   rangeAdvice?: string | null;
   rangeAdviceTone?: "optimal" | "close" | null;
   fatalSections: string[];
+  criticalVitals?: string[];
   scanChips: ScanChip[];
   cell: [number, number] | null;
 }
@@ -657,6 +658,14 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
 
   const chips = scanChips(contact, frame.scan_tables);
   const advice = evaluateRangeAdvice(frame.weapons, rangeM);
+  const fatalSet = new Set((contact.fatal ?? []).map((f) => f.trim().toLowerCase()));
+  const criticalVitals = chips
+    .filter(
+      (c) =>
+        (c.band === "red" || c.band === "destroyed") &&
+        fatalSet.has((c.word ?? "").trim().toLowerCase()),
+    )
+    .map((c) => c.word);
 
   return {
     designator: contact.designator,
@@ -681,6 +690,7 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     rangeAdvice: advice?.label ?? null,
     rangeAdviceTone: advice?.tone ?? null,
     fatalSections: contact.fatal ?? [],
+    criticalVitals,
     scanChips: chips,
     cell: contact.cell,
   };

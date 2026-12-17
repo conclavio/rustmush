@@ -1134,6 +1134,11 @@
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
             {/if}
+            {#if (lockedDossier.criticalVitals?.length ?? 0) > 0}
+              <div class="dossier-vital-crit" aria-label="critical fatal section">
+                Kill Shot: {lockedDossier.criticalVitals!.join(", ")} critical!
+              </div>
+            {/if}
             <div class="dossier-actions">
               {#if lockedDossier.bestWeaponId}
                 <button
@@ -2987,6 +2992,17 @@
   .dossier-fatal {
     color: #fca5a5;
     font-size: 0.72rem;
+  }
+
+  .dossier-vital-crit {
+    color: #fecaca;
+    background: rgba(185, 28, 28, 0.38);
+    border: 1px solid rgba(248, 113, 113, 0.75);
+    border-radius: 4px;
+    padding: 0.08rem 0.38rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    align-self: flex-start;
   }
 
   .thermal-meter {
