@@ -1769,5 +1769,19 @@ describe("interactive cockpit controls", () => {
     expect(scanAge.textContent).toBe("Scan 18s");
     expect(scanAge.getAttribute("data-stale")).toBe("true");
   });
+
+  it("Wave DT: Contact rows render relative clock-face bearing badge alongside arc", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    raw["heading_deg"] = 0;
+    contacts[0]!["bearing_deg"] = 270;
+    contacts[0]!["reads_dead"] = false;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText(`clock bearing for ${desig}`).textContent).toBe("9 o'clock");
+  });
 });
 
