@@ -97,7 +97,10 @@ namespace TacSim.UI
         private Text _opsSummaryText;
         private GameObject _standardOpsActionsRow;
         private GameObject _arenaOpsActionsRow;
+        private GameObject _spaceOpsActionsRow;
         private Button _arenaScanOpsBtn;
+        private Button _spaceCutThrustOpsBtn;
+        private readonly List<Button> _spaceOpsButtons = new List<Button>(5);
 
         // Bound live data sources
         private StationWorldController _station;
@@ -130,6 +133,18 @@ namespace TacSim.UI
         public string FirstPresenceRowButtonLabel => _presPool.Count > 0 && _presPool[0].Root.activeSelf && _presPool[0].TalkButtonLabel != null ? _presPool[0].TalkButtonLabel.text : string.Empty;
         public string OpsSummarySnapshot => _opsSummaryText != null ? _opsSummaryText.text : string.Empty;
         public bool IsArenaScanOpsInteractable => _arenaScanOpsBtn != null && _arenaScanOpsBtn.gameObject.activeSelf && _arenaScanOpsBtn.interactable;
+        public bool IsSpaceOpsActionsVisible => _spaceOpsActionsRow != null && _spaceOpsActionsRow.activeSelf;
+        public bool IsSpaceCutThrustOpsInteractable => _spaceCutThrustOpsBtn != null && _spaceCutThrustOpsBtn.gameObject.activeSelf && _spaceCutThrustOpsBtn.interactable;
+        public bool ClickSpaceOpsActionForTests(int index)
+        {
+            if (_spaceOpsActionsRow == null || !_spaceOpsActionsRow.activeSelf || index < 0 || index >= _spaceOpsButtons.Count)
+                return false;
+            var btn = _spaceOpsButtons[index];
+            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable)
+                return false;
+            btn.onClick.Invoke();
+            return true;
+        }
 
         public void BindTradeState(TacSimTradeAndShipState trade)
         {
@@ -404,6 +419,22 @@ namespace TacSim.UI
             CreateButton(_arenaOpsActionsRow.transform, "MATCH HISTORY", new Color(0.26f, 0.34f, 0.50f), () => OnCommandRequested?.Invoke("sim history"));
             CreateButton(_arenaOpsActionsRow.transform, "WHO ONLINE", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("WHO"));
             _arenaOpsActionsRow.SetActive(false);
+
+            _spaceOpsButtons.Clear();
+            _spaceOpsActionsRow = CreatePanel(body.transform, "SpaceOpsActionsRow", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 12f), new Vector2(-14f, 54f), Color.clear);
+            var shlg = _spaceOpsActionsRow.AddComponent<HorizontalLayoutGroup>();
+            shlg.spacing = 8f;
+            shlg.childControlWidth = true;
+            shlg.childControlHeight = true;
+            shlg.childForceExpandWidth = true;
+            shlg.childForceExpandHeight = true;
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "TACTICAL SCAN", new Color(0.14f, 0.44f, 0.52f), () => OnCommandRequested?.Invoke("+tac/scan")));
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC AUTO", new Color(0.18f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+tac/pdc auto")));
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "PDC POINT", new Color(0.46f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc point")));
+            _spaceCutThrustOpsBtn = CreateButton(_spaceOpsActionsRow.transform, "CUT THRUST (0%)", new Color(0.44f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke("+helm/thrust 0"));
+            _spaceOpsButtons.Add(_spaceCutThrustOpsBtn);
+            _spaceOpsButtons.Add(CreateButton(_spaceOpsActionsRow.transform, "HELM STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+helm/status")));
+            _spaceOpsActionsRow.SetActive(false);
         }
 
         public void BindSources(
@@ -995,8 +1026,12 @@ namespace TacSim.UI
                               _lastRoomView.Atlas != null &&
                               string.Equals(_lastRoomView.Atlas.Entry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase);
 
-            if (_standardOpsActionsRow != null) _standardOpsActionsRow.SetActive(!inArena && !inSimLobby);
+            bool inSpaceHelm = !inArena && _activeStage == TacSimActiveStage.ShipHelmSeated && _space != null;
+            if (_standardOpsActionsRow != null) _standardOpsActionsRow.SetActive(!inArena && !inSimLobby && !inSpaceHelm);
             if (_arenaOpsActionsRow != null) _arenaOpsActionsRow.SetActive(inArena || inSimLobby);
+            if (_spaceOpsActionsRow != null) _spaceOpsActionsRow.SetActive(inSpaceHelm);
+            if (_spaceCutThrustOpsBtn != null)
+                _spaceCutThrustOpsBtn.interactable = inSpaceHelm && _space.ThrottlePermille > 0;
             if (_arenaScanOpsBtn != null)
             {
                 _arenaScanOpsBtn.gameObject.SetActive(inArena);

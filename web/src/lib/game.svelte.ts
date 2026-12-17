@@ -67,6 +67,8 @@ import {
   type PaletteReplayAction,
 } from "./palette";
 import {
+  buildProgradeSlewCommand,
+  buildSalvageTowCommand,
   extractOrbitalHolotankSummary,
   nextSpaceEmconPosture,
   summarizeBeamReadiness,
@@ -3022,6 +3024,27 @@ export class GameApp {
         detail: "exit",
         keywords: "arena leave exit pod",
       });
+    } else if (this.picture.spaceMode === "docking") {
+      combatItems.push(
+        {
+          command: "+helm/dock DOCK DAMPENERS TOGGLE",
+          label: "Toggle Docking Dampeners (X)",
+          detail: "+helm/dock DOCK DAMPENERS TOGGLE",
+          keywords: "dock docking dampeners rcs stabilize",
+        },
+        {
+          command: "+helm/dock DOCK CLOSURE REVERSE",
+          label: "Docking Closure Brake (F)",
+          detail: "+helm/dock DOCK CLOSURE REVERSE",
+          keywords: "dock docking brake closure reverse slow",
+        },
+        {
+          command: "+helm/dock abort",
+          label: "Abort 6-DOF Docking",
+          detail: "+helm/dock abort",
+          keywords: "dock docking abort cancel exit",
+        },
+      );
     } else if (
       this.tacsim.seatedAtBridgeHelm &&
       !this.tacsim.ambient.docked &&
@@ -3098,8 +3121,56 @@ export class GameApp {
             detail: `+helm/approach ${lockId}`,
             keywords: `space helm approach ${lockLabel}`,
           });
+          combatItems.push({
+            command: `+helm/dock ${lockId}`,
+            label: `Dock with ${lockLabel}`,
+            detail: `+helm/dock ${lockId}`,
+            keywords: `space helm dock capture ${lockLabel}`,
+          });
+        }
+        if (!this.tacsim.spaceTowTarget) {
+          const towCmd = buildSalvageTowCommand(lockId, false);
+          combatItems.push({
+            command: towCmd,
+            label: `Attach Salvage Tow (${lockLabel})`,
+            detail: towCmd,
+            keywords: `space salvage tow grapple derelict ${lockLabel}`,
+          });
         }
       }
+      if (this.tacsim.spaceTowTarget) {
+        const relCmd = buildSalvageTowCommand(null, true);
+        combatItems.push({
+          command: relCmd,
+          label: `Release Salvage Tow (${this.tacsim.spaceTowTarget})`,
+          detail: relCmd,
+          keywords: "space salvage tow release off",
+        });
+      }
+      const proCmd = buildProgradeSlewCommand(sf, false);
+      if (proCmd) {
+        combatItems.push({
+          command: proCmd,
+          label: "Align Prograde (O)",
+          detail: proCmd,
+          keywords: "space helm prograde align attitude slew",
+        });
+      }
+      const retroCmd = buildProgradeSlewCommand(sf, true);
+      if (retroCmd) {
+        combatItems.push({
+          command: retroCmd,
+          label: "Flip Retrograde (B)",
+          detail: retroCmd,
+          keywords: "space helm retrograde flip brake attitude slew",
+        });
+      }
+      combatItems.push({
+        command: "+helm/decouple",
+        label: "Decouple Inertial Flight (U)",
+        detail: "+helm/decouple",
+        keywords: "space helm decouple newtonian drift",
+      });
       combatItems.push({
         command: "+tac/scan",
         label: "Tactical Sensor Scan",
@@ -3136,7 +3207,24 @@ export class GameApp {
     }
 
     const replayItems: PaletteReplayAction[] = [];
-    if (groundFrame === null && this.replay.doc !== null && !this.replay.live) {
+    if (groundFrame === null && this.replay.live && this.replay.observer !== null) {
+      for (let i = 0; i < this.replay.observer.units.length; i++) {
+        const unit = this.replay.observer.units[i]!;
+        replayItems.push({
+          kind: "follow",
+          rosterIndex: i,
+          label: `Follow Unit ${unit.callsign}`,
+          detail: `Focus live observer on ${unit.callsign} (${unit.team})`,
+          keywords: `observer watch replay camera follow ${unit.callsign} follow unit ${unit.callsign} ${unit.team}`,
+        });
+      }
+      combatItems.push({
+        command: "@arena/watch off",
+        label: "Stop Live Match Watch",
+        detail: "@arena/watch off",
+        keywords: "observer watch stop leave exit",
+      });
+    } else if (groundFrame === null && this.replay.doc !== null && !this.replay.live) {
       for (let i = 0; i < this.replay.doc.roster.length; i++) {
         const unit = this.replay.doc.roster[i]!;
         replayItems.push({

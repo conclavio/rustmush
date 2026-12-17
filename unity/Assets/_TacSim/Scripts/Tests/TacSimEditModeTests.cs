@@ -32652,5 +32652,72 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGF_SpaceOpsActionBarDockingPaletteAndLiveObserverPalette()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGFSpaceOpsDockingObserverTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var opsCmds = new List<string>();
+                var palCmds = new List<string>();
+                coord.Hud.OpsDirectory.OnCommandRequested += opsCmds.Add;
+                coord.Hud.CommandPalette.OnCommandRequested += palCmds.Add;
+
+                // 1. Space Ops Active Ops action row shows dedicated naval controls and gates CUT THRUST on throttle > 0
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""thrust_permille"": 0, ""emcon"": ""combat""
+                }"));
+                coord.Hud.OpsDirectory.UpdateLiveRoom(null, TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.OpsDirectory.SetOpen(true);
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                Assert.IsTrue(coord.Hud.OpsDirectory.IsSpaceOpsActionsVisible);
+                Assert.IsFalse(coord.Hud.OpsDirectory.IsSpaceCutThrustOpsInteractable, "CUT THRUST must disable when thrust is 0%");
+
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 200, ""thrust_permille"": 600, ""emcon"": ""combat""
+                }"));
+                coord.Hud.OpsDirectory.SelectTab(TacSim.UI.OpsDirectoryTab.ActiveOps);
+                Assert.IsTrue(coord.Hud.OpsDirectory.IsSpaceCutThrustOpsInteractable, "CUT THRUST must enable when thrust > 0%");
+                opsCmds.Clear();
+                Assert.IsTrue(coord.Hud.OpsDirectory.ClickSpaceOpsActionForTests(0));
+                Assert.IsTrue(coord.Hud.OpsDirectory.ClickSpaceOpsActionForTests(3));
+                CollectionAssert.AreEqual(new[] { "+tac/scan", "+helm/thrust 0" }, opsCmds);
+
+                // 2. Active 6-DOF Docking Command Palette exposes dampeners, guidance, brake, and abort actions
+                coord.SpaceStage.StartDockingFromFeed(JsonNode.Parse(@"{
+                    ""active"": true, ""session_id"": ""dock.gf.1"", ""target_label"": ""Ceres Bay 2"",
+                    ""dx_mm"": 0, ""dy_mm"": 0, ""dz_mm"": 1200, ""vz_mmps"": 600
+                }"));
+                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery("");
+                var dockTitles = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(dockTitles.Contains("Toggle Docking Dampeners [X]"));
+                Assert.IsTrue(dockTitles.Contains("Closure Brake Pulse [F]"));
+                Assert.IsTrue(dockTitles.Contains("Abort 6-DOF Docking [Backspace]"));
+                coord.Hud.CommandPalette.SetQuery("abort 6-dof docking");
+                Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected());
+                Assert.IsTrue(coord.SpaceStage.HasPendingDockingAbort);
+
+                // 3. Live Observer Command Palette surfaces Stop Live Match Watch (@arena/watch off)
+                coord.ArenaStage.HandleObserverPanelFrame(JsonNode.Parse(@"{
+                    ""watching"": true, ""match"": 77, ""arena"": ""proving_ground"", ""now_ms"": 12000, ""tempo"": ""live"", ""in_flight"": 1,
+                    ""units"": [ [""R1"", ""R"", 12, 12, 90, 301, ""p""], [""B1"", ""B"", 24, 12, 270, 302, ""p""] ]
+                }"));
+                coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.SimulatorArena);
+                coord.Hud.CommandPalette.SetOpen(true);
+                coord.Hud.CommandPalette.SetQuery("stop live match watch");
+                palCmds.Clear();
+                Assert.IsTrue(coord.Hud.CommandPalette.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "@arena/watch off" }, palCmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
