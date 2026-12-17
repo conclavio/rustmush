@@ -9,6 +9,7 @@ import {
   evaluateGroundVolleyPlan,
   evaluateLockedTargetDossier,
   evaluateObjectiveTelemetry,
+  evaluateOwnArmorAdvisory,
   evaluateRangeAdvice,
   evaluateTerrainTactics,
   evaluateThermalTelemetry,
@@ -533,5 +534,30 @@ describe("groundCombatTactics", () => {
       wreck: false,
     });
     expect(summarizeCatchupReport(null)).toBeNull();
+
+    // Wave BI: Own-hull armor integrity & ±60° armor-angling recommendation
+    const adv = evaluateOwnArmorAdvisory([
+      {
+        id: "hull",
+        condition: "scarred",
+        internals: 60,
+        internals_max: 60,
+        facets: [
+          { id: "front", armor: 80, armor_max: 400 },
+          { id: "left", armor: 240, armor_max: 300 },
+          { id: "right", armor: 180, armor_max: 300 },
+          { id: "rear", armor: 200, armor_max: 200 },
+        ],
+      },
+    ]);
+    expect(adv).toEqual({
+      overallPct: 58,
+      weakestFacet: "front",
+      weakestPct: 20,
+      critical: true,
+      angleOffsetDeg: 60,
+      angleLabel: "Angle Left",
+      summary: "Armor 58% · Weak Front 20%",
+    });
   });
 });

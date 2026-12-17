@@ -72,6 +72,7 @@
     evaluateGroundVolleyPlan,
     evaluateLockedTargetDossier,
     evaluateObjectiveTelemetry,
+    evaluateOwnArmorAdvisory,
     evaluateTerrainTactics,
     evaluateThermalTelemetry,
     evaluateWeaponFit,
@@ -132,6 +133,7 @@
   const look = $derived(frame === null ? null : lookFor(frame.unit_type));
   const lockedDossier = $derived(evaluateLockedTargetDossier(frame));
   const groundVolleyPlan = $derived(evaluateGroundVolleyPlan(frame));
+  const ownArmorAdvisory = $derived(evaluateOwnArmorAdvisory(frame?.sections));
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
   let activeCatchup = $state<{ match: number | null; report: GroundCatchupSummary } | null>(null);
   $effect(() => {
@@ -1101,6 +1103,18 @@
                 onclick={() => app.helm(`HEADING ${(lockedDossier.bearingDeg + 180) % 360} QUIET`)}
                 >Break</button
               >
+              {#if ownArmorAdvisory?.angleOffsetDeg != null && ownArmorAdvisory.angleLabel}
+                <button
+                  type="button"
+                  class="inline-btn"
+                  title={`HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg + 360) % 360} QUIET`}
+                  disabled={frame.wreck}
+                  onclick={() =>
+                    app.helm(
+                      `HEADING ${(lockedDossier.bearingDeg + ownArmorAdvisory.angleOffsetDeg! + 360) % 360} QUIET`,
+                    )}>{ownArmorAdvisory.angleLabel}</button
+                >
+              {/if}
               {#if lockedDossier.cell !== null}
                 <button
                   type="button"
@@ -1236,6 +1250,13 @@
       {/if}
       {#if sensorForceTally}
         <span class="sensor-tally-pill" aria-label="sensor force tally">{sensorForceTally.summary}</span>
+      {/if}
+      {#if ownArmorAdvisory}
+        <span
+          class="armor-advisory-pill"
+          class:critical={ownArmorAdvisory.critical}
+          aria-label="own hull armor advisory">{ownArmorAdvisory.summary}</span
+        >
       {/if}
       {#if standingOrderBadge}
         <span
@@ -2345,6 +2366,23 @@
   .standing-order-pill.hold-fire {
     border-color: rgba(251, 146, 60, 0.7);
     color: #fed7aa;
+  }
+
+  .armor-advisory-pill {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.1rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid rgba(110, 231, 183, 0.45);
+    background: rgba(6, 78, 59, 0.25);
+    color: #a7f3d0;
+  }
+
+  .armor-advisory-pill.critical {
+    border-color: rgba(248, 113, 113, 0.7);
+    background: rgba(153, 27, 27, 0.32);
+    color: #fecaca;
   }
 
   .catchup-banner {

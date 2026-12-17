@@ -29,6 +29,7 @@ import {
   formatClosingSpeedBadge,
   formatClosureEtaBadge,
   formatContactBurnBadge,
+  formatNearestCanopyBodyBadge,
   formatSpaceAttitudeBadge,
   getActivePicketAlert,
   parseSpaceCombatEvent,
@@ -688,5 +689,17 @@ describe("space-fire combat tactics", () => {
       isTactical: false,
     });
     expect(resolveSpaceBridgeHotkey("q", hkSnap, 1)).toBeNull();
+
+    // Wave BI: Bridge canopy celestial bodies decoding & nearest landmark reference pill
+    const bodySnap = decodeSpaceFireFeed({
+      emcon: "standard",
+      bodies: [
+        { id: "sun", label: "SOL", bearing_deg: 180, pitch_deg: 2, distance_km: 150000000, radius_km: 696340 },
+        { id: "ceres", label: "CERES", bearing_deg: 45, pitch_deg: -4, distance_km: 18400, radius_km: 470 },
+      ],
+    });
+    expect(bodySnap.canopyBodies).toHaveLength(2);
+    expect(formatNearestCanopyBodyBadge(bodySnap.canopyBodies)).toBe("Ref: CERES 045° -4° · 18k km");
+    expect(formatNearestCanopyBodyBadge([])).toBeNull();
   });
 });

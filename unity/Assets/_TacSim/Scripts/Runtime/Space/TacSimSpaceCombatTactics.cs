@@ -816,5 +816,54 @@ namespace TacSim.Space
             }
             return BuildAttitudeSlewCommand(bearing, pitch);
         }
+
+        public static string FormatNearestCanopyBodyBadge(IReadOnlyList<SpaceCanopyBodyInfo> bodies)
+        {
+            if (bodies == null || bodies.Count == 0) return string.Empty;
+            int bestIdx = -1;
+            bool foundNonSun = false;
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                var b = bodies[i];
+                bool isSun = string.Equals(b.Id, "sun", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(b.Label, "sol", StringComparison.OrdinalIgnoreCase);
+                if (!isSun) foundNonSun = true;
+            }
+            for (int i = 0; i < bodies.Count; i++)
+            {
+                var b = bodies[i];
+                bool isSun = string.Equals(b.Id, "sun", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(b.Label, "sol", StringComparison.OrdinalIgnoreCase);
+                if (foundNonSun && isSun) continue;
+                if (bestIdx < 0 || (b.DistanceKm > 0 && (bodies[bestIdx].DistanceKm <= 0 || b.DistanceKm < bodies[bestIdx].DistanceKm)))
+                    bestIdx = i;
+            }
+            if (bestIdx < 0) return string.Empty;
+            var best = bodies[bestIdx];
+            string pit = best.PitchDeg >= 0 ? $"+{best.PitchDeg}" : best.PitchDeg.ToString();
+            string distPart = best.DistanceKm >= 1_000_000
+                ? $" · {best.DistanceKm / 1_000_000.0:0.0}M km"
+                : (best.DistanceKm >= 1_000 ? $" · {(int)Math.Round(best.DistanceKm / 1000.0)}k km"
+                    : (best.DistanceKm > 0 ? $" · {best.DistanceKm} km" : string.Empty));
+            return $"REF {MushProtocol.EscapeUnityRichText(best.Label)} {best.BearingDeg:000}° {pit}°{distPart}";
+        }
+    }
+
+    public readonly struct SpaceCanopyBodyInfo
+    {
+        public readonly string Id;
+        public readonly string Label;
+        public readonly int BearingDeg;
+        public readonly int PitchDeg;
+        public readonly long DistanceKm;
+
+        public SpaceCanopyBodyInfo(string id, string label, int bearingDeg, int pitchDeg, long distanceKm)
+        {
+            Id = id;
+            Label = label;
+            BearingDeg = bearingDeg;
+            PitchDeg = pitchDeg;
+            DistanceKm = distanceKm;
+        }
     }
 }

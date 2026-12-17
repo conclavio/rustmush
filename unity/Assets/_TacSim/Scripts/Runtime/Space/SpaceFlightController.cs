@@ -143,6 +143,8 @@ namespace TacSim.Space
         public string ActiveSiteId { get; private set; } = string.Empty;
         public string BubbleTitle { get; private set; } = string.Empty;
         public string ShipCallsign { get; private set; } = string.Empty;
+        private readonly List<SpaceCanopyBodyInfo> _canopyBodies = new List<SpaceCanopyBodyInfo>(6);
+        public IReadOnlyList<SpaceCanopyBodyInfo> CanopyBodies => _canopyBodies;
         public string SelectedRockId { get; private set; } = string.Empty;
         public string LockedContactId { get; private set; } = string.Empty;
         public IReadOnlyList<SpaceMountTelemetry> FireMounts => _fireMounts;
@@ -1421,6 +1423,7 @@ namespace TacSim.Space
             ActiveSiteId = string.Empty;
             BubbleTitle = string.Empty;
             ShipCallsign = string.Empty;
+            _canopyBodies.Clear();
             SelectedRockId = string.Empty;
             LockedContactId = string.Empty;
             OwnShipHolotankId = string.Empty;
@@ -2529,6 +2532,26 @@ namespace TacSim.Space
             string callsign = cockpit.Str("callsign", string.Empty).Trim();
             if (!string.IsNullOrEmpty(callsign))
                 ShipCallsign = callsign;
+
+            var bodiesArr = cockpit["bodies"].AsArray();
+            if (bodiesArr != null)
+            {
+                _canopyBodies.Clear();
+                int bCap = Math.Min(bodiesArr.Count, 12);
+                for (int bi = 0; bi < bCap; bi++)
+                {
+                    var b = bodiesArr[bi];
+                    if (b == null || !b.IsObject) continue;
+                    string bid = b.Str("id", string.Empty).Trim();
+                    string blbl = b.Str("label", string.Empty).Trim();
+                    if (string.IsNullOrEmpty(blbl)) blbl = b.Str("name", bid).Trim();
+                    if (string.IsNullOrEmpty(blbl)) continue;
+                    int bBrg = (((b.Int("bearing_deg", 0) % 360) + 360) % 360);
+                    int bPit = Math.Max(-90, Math.Min(90, b.Int("pitch_deg", 0)));
+                    long bDist = Math.Max(0L, b.Long("distance_km", 0L));
+                    _canopyBodies.Add(new SpaceCanopyBodyInfo(string.IsNullOrEmpty(bid) ? blbl.ToLowerInvariant() : bid, blbl, bBrg, bPit, bDist));
+                }
+            }
 
             // Fallback contact/torpedo projection from `space.cockpit.contacts[]` when `space.holotank` has not populated contacts/torpedoes yet
             var cockpitContacts = cockpit["contacts"].AsArray();

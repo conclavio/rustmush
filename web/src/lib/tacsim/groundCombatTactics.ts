@@ -1219,3 +1219,89 @@ export function summarizeCatchupReport(
     wreck: catchup.wreck,
   };
 }
+
+export interface OwnArmorAdvisory {
+  overallPct: number;
+  weakestFacet: string;
+  weakestPct: number;
+  critical: boolean;
+  angleOffsetDeg: number | null;
+  angleLabel: string | null;
+  summary: string;
+}
+
+/**
+ * Evaluates aggregate armor across hull/turret facets (`front`, `left`, `right`, `rear`, `top`),
+ * identifies the weakest exposed facet, and recommends a ±60° armor-angling turn toward
+ * the stronger flank when frontal armor is stripped (`<= 30%`) while a flank remains intact (`>= 50%`).
+ */
+export function evaluateOwnArmorAdvisory(
+  sections: readonly CockpitFrame["sections"][number][] | null | undefined,
+): OwnArmorAdvisory | null {
+  if (!sections || sections.length === 0) return null;
+  const totals = new Map<string, { cur: number; max: number }>();
+  let allCur = 0;
+  let allMax = 0;
+  let internalDmg = false;
+
+  for (const sec of sections) {
+    if (sec.internals_max > 0 && sec.internals < sec.internals_max) {
+      internalDmg = true;
+    }
+    for (const fac of sec.facets) {
+      if (fac.armor_max <= 0) continue;
+      const key = fac.id.trim().toLowerCase();
+      const prev = totals.get(key) ?? { cur: 0, max: 0 };
+      prev.cur += Math.max(0, fac.armor);
+      prev.max += fac.armor_max;
+      totals.set(key, prev);
+      allCur += Math.max(0, fac.armor);
+      allMax += fac.armor_max;
+    }
+  }
+  if (allMax <= 0) return null;
+
+  const overallPct = Math.max(0, Math.min(100, Math.round((allCur * 100) / allMax)));
+  let weakestFacet = "front";
+  let weakestPct = 101;
+  const pctByFacet = new Map<string, number>();
+
+  for (const [key, val] of totals.entries()) {
+    const pct = Math.max(0, Math.min(100, Math.round((val.cur * 100) / val.max)));
+    pctByFacet.set(key, pct);
+    if (pct < weakestPct) {
+      weakestPct = pct;
+      weakestFacet = key;
+    }
+  }
+
+  const frontPct = pctByFacet.get("front") ?? 100;
+  const leftPct = pctByFacet.get("left") ?? 0;
+  const rightPct = pctByFacet.get("right") ?? 0;
+  let angleOffsetDeg: number | null = null;
+  let angleLabel: string | null = null;
+  if (frontPct <= 30 && (leftPct >= 50 || rightPct >= 50)) {
+    if (leftPct >= rightPct) {
+      angleOffsetDeg = 60;
+      angleLabel = "Angle Left";
+    } else {
+      angleOffsetDeg = -60;
+      angleLabel = "Angle Right";
+    }
+  }
+
+  const critical = weakestPct <= 30 || internalDmg;
+  const weakTitle = weakestFacet.charAt(0).toUpperCase() + weakestFacet.slice(1);
+  const summary =
+    weakestPct < 80 ? `Armor ${overallPct}% · Weak ${weakTitle} ${weakestPct}%` : `Armor ${overallPct}%`;
+
+  return {
+    overallPct,
+    weakestFacet,
+    weakestPct,
+    critical,
+    angleOffsetDeg,
+    angleLabel,
+    summary,
+  };
+}

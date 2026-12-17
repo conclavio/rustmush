@@ -1035,6 +1035,28 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(catchupEl.querySelector("button")!);
     await tick();
     expect(screen.queryByLabelText("hull reclaim catch-up summary")).toBeNull();
+
+    // Wave BI: Own-hull armor advisory pill + 1-click Angle Left/Right when front armor stripped
+    cockpit.applyFrame({
+      ...json("cockpit_frame.json"),
+      sections: [
+        {
+          id: "hull",
+          condition: "scarred",
+          internals: 60,
+          internals_max: 60,
+          facets: [
+            { id: "front", armor: 40, armor_max: 400 },
+            { id: "left", armor: 260, armor_max: 300 },
+            { id: "right", armor: 150, armor_max: 300 },
+          ],
+        },
+      ],
+    });
+    await tick();
+    expect(screen.getByLabelText("own hull armor advisory").textContent).toContain("Weak Front 10%");
+    await fireEvent.click(screen.getByRole("button", { name: "Angle Left" }));
+    expect(app.helm).toHaveBeenLastCalledWith(expect.stringMatching(/^HEADING \d+ QUIET$/));
   });
 });
 

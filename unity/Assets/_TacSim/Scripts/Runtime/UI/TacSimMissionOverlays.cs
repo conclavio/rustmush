@@ -605,6 +605,13 @@ namespace TacSim.UI
             HandleVolleyLockedTargetClick();
             return true;
         }
+        public bool ClickAngleArmorForTests()
+        {
+            if (_arena == null || _arena.State == null || _arena.State.IsWreck) return false;
+            var adv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(_arena.State.Sections);
+            int offset = adv.AngleOffsetDeg != 0 ? adv.AngleOffsetDeg : 60;
+            return _arena.FlankLockedTarget(offset);
+        }
         public bool ClickFaceLockedTargetForTests()
         {
             if (_targetFaceBtn == null || !_targetFaceBtn.interactable) return false;
@@ -2055,7 +2062,13 @@ namespace TacSim.UI
                 if (showVitals)
                 {
                     if (_spaceVitalsText != null)
-                        _spaceVitalsText.text = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
+                    {
+                        string vitalsBase = TacSimSpaceCombatTactics.FormatSpaceVitalsRich(_space.HullIntegrityPct, _space.HeatPermille, _space.DeltaVMps, _space.PdcModeLabel, _space.PdcRangeKm);
+                        string bodyRef = TacSimSpaceCombatTactics.FormatNearestCanopyBodyBadge(_space.CanopyBodies);
+                        _spaceVitalsText.text = !string.IsNullOrEmpty(bodyRef)
+                            ? $"{vitalsBase}  ·  <color=#A5D8FF>{bodyRef}</color>"
+                            : vitalsBase;
+                    }
                     float hullF = Mathf.Clamp01(_space.HullIntegrityPct / 100f);
                     if (_spaceHullBarFillRect != null)
                         _spaceHullBarFillRect.anchorMax = new Vector2(hullF, 1f);
@@ -4187,6 +4200,7 @@ namespace TacSim.UI
             AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
             AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
             AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
+            AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests());
             AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush"));
             AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault"));
             AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
@@ -4505,11 +4519,13 @@ namespace TacSim.UI
             }
             string wpnReadinessRich = TacSimGroundCombatTactics.FormatWeaponsReadinessRich(s.Weapons);
             string wpnPart = !string.IsNullOrEmpty(wpnReadinessRich) ? $"   {wpnReadinessRich}" : string.Empty;
+            var armorAdv = TacSimGroundCombatTactics.EvaluateOwnArmorAdvisory(s.Sections);
+            string advPart = armorAdv.Valid && !string.IsNullOrEmpty(armorAdv.SummaryRich) ? $"   {armorAdv.SummaryRich}" : string.Empty;
             _arenaOwnArmorText.fontSize = s.Sections.Count > 0 ? 10 : 11;
             _arenaOwnArmorText.text =
                 $"<color={pCol}><b>{safeCallsign}</b></color> [{safeUnit}]   PWR: <color={pwrCol}><b>{safePower}</b></color>  {gateTag}\n" +
                 $"SPD: <b>{s.SpeedKph:0} kph</b> <color=#99CCEE>(SET {setKph:0})</color>   HDG: <b>{s.HeadingDeg:000}°</b>   HEAT: <b>{s.Heat}/{s.HeatMax}</b>\n" +
-                $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>\n" +
+                $"ARMOR — F: <b>{s.ArmorFrontPct}%</b> | L: <b>{s.ArmorLeftPct}%</b> | R: <b>{s.ArmorRightPct}%</b> | AFT: <b>{s.ArmorRearPct}%</b>{advPart}\n" +
                 $"INTERNAL STRUCTURE: <b>{s.InternalsPct}%</b>{(s.IsWreck ? "  <color=#FF4444>[WRECKED]</color>" : "")}{wpnPart}{sectionsLine}";
 
             float? lockRangeForFit = null;
