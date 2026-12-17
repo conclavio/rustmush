@@ -3621,3 +3621,74 @@ export function summarizeLaserPosture(
     badgeLabel,
   };
 }
+
+export interface SpaceSpinalInventorySummary {
+  hasSpinal: boolean;
+  mountCount: number;
+  totalRounds: number | null;
+  totalRoundsMax: number | null;
+  isDry: boolean;
+  isLow: boolean;
+  badgeLabel: string | null;
+}
+
+/** Summarizes spinal railgun slug magazine inventory across all `spinal` mounts. */
+export function summarizeSpinalInventory(
+  mounts: readonly SpaceMountRow[],
+): SpaceSpinalInventorySummary {
+  let mountCount = 0;
+  let emptyCount = 0;
+  let hasRounds = false;
+  let totalRounds = 0;
+  let totalRoundsMax = 0;
+
+  for (const m of mounts) {
+    if (m.family !== "spinal") continue;
+    mountCount += 1;
+    if (m.state === "empty") emptyCount += 1;
+    if (m.rounds !== null && Number.isFinite(m.rounds)) {
+      hasRounds = true;
+      totalRounds += Math.max(0, Math.round(m.rounds));
+    }
+    if (m.roundsMax !== null && Number.isFinite(m.roundsMax) && m.roundsMax > 0) {
+      totalRoundsMax += Math.round(m.roundsMax);
+    }
+  }
+
+  if (mountCount === 0) {
+    return {
+      hasSpinal: false,
+      mountCount: 0,
+      totalRounds: null,
+      totalRoundsMax: null,
+      isDry: false,
+      isLow: false,
+      badgeLabel: null,
+    };
+  }
+
+  const roundsOut = hasRounds ? totalRounds : null;
+  const maxOut = totalRoundsMax > 0 ? totalRoundsMax : null;
+  const isDry =
+    (roundsOut !== null && roundsOut === 0) ||
+    (roundsOut === null && emptyCount === mountCount);
+  const isLow =
+    !isDry && roundsOut !== null && maxOut !== null && roundsOut * 4 <= maxOut;
+  const badgeLabel = isDry
+    ? "Dry"
+    : roundsOut !== null
+      ? maxOut !== null
+        ? `${roundsOut}/${maxOut}`
+        : `${roundsOut}`
+      : null;
+
+  return {
+    hasSpinal: true,
+    mountCount,
+    totalRounds: roundsOut,
+    totalRoundsMax: maxOut,
+    isDry,
+    isLow,
+    badgeLabel,
+  };
+}

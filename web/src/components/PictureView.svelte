@@ -1834,7 +1834,13 @@
           {#if visorVitals.postureLabel}
             <span class="vv-item vv-posture" aria-label="visor hull posture">{visorVitals.postureLabel}</span>
           {/if}
-          <span class="vv-item vv-spd">{visorVitals.throttleLabel}</span>
+          {#if visorVitals.unidLabel}
+            <span class="vv-item vv-unid" aria-label="visor unidentified contact">{visorVitals.unidLabel}</span>
+          {/if}
+          <span
+            class="vv-item vv-spd"
+            data-immobile={visorVitals.immobile ? "true" : undefined}>{visorVitals.throttleLabel}</span
+          >
         </div>
       {/if}
       {#if visorObjective}
@@ -2420,6 +2426,16 @@
 
   .visor-rf-cover {
     color: #fbbf24;
+    font-weight: 700;
+  }
+
+  .vv-spd[data-immobile="true"] {
+    color: #f87171;
+    font-weight: 800;
+  }
+
+  .vv-unid {
+    color: #38bdf8;
     font-weight: 700;
   }
 </style>

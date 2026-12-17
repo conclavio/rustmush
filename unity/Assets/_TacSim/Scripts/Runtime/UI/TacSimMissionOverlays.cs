@@ -162,6 +162,8 @@ namespace TacSim.UI
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
         private Text _spaceSalvoToggleLabel;
+        private Text _spaceRailgunSlotLabel;
+        private Text _spaceTorpedoSlotLabel;
         private Text _spaceLaserOffSlotLabel;
         private Text _spaceLaserDefSlotLabel;
         private Text _spacePdcAutoSlotLabel;
@@ -211,6 +213,8 @@ namespace TacSim.UI
 
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public string SpaceSalvoToggleLabelSnapshot => _spaceSalvoToggleLabel != null ? _spaceSalvoToggleLabel.text : string.Empty;
+        public string SpaceRailgunSlotLabelSnapshot => _spaceRailgunSlotLabel != null ? _spaceRailgunSlotLabel.text : string.Empty;
+        public string SpaceTorpedoSlotLabelSnapshot => _spaceTorpedoSlotLabel != null ? _spaceTorpedoSlotLabel.text : string.Empty;
         public string SpaceLaserOffenseSlotLabelSnapshot => _spaceLaserOffSlotLabel != null ? _spaceLaserOffSlotLabel.text : string.Empty;
         public string SpaceLaserDefenseSlotLabelSnapshot => _spaceLaserDefSlotLabel != null ? _spaceLaserDefSlotLabel.text : string.Empty;
         public string SpacePdcAutoSlotLabelSnapshot => _spacePdcAutoSlotLabel != null ? _spacePdcAutoSlotLabel.text : string.Empty;
@@ -1609,8 +1613,8 @@ namespace TacSim.UI
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 1, "SCAN", new Color(0.16f, 0.32f, 0.48f), () => OnCommandRequested?.Invoke("+tac/scan"));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 2, "TAC STATUS", new Color(0.22f, 0.30f, 0.44f), () => OnCommandRequested?.Invoke("+tac/status"));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 3, "FIRE BEAM", new Color(0.55f, 0.18f, 0.24f), () => OnCommandRequested?.Invoke("space:tac_beam"));
-            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 4, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun"));
-            RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp"));
+            _spaceRailgunSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 4, "RAILGUN", new Color(0.20f, 0.40f, 0.62f), () => OnCommandRequested?.Invoke("space:tac_railgun")).GetComponentInChildren<Text>();
+            _spaceTorpedoSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 5, "TORPEDO", new Color(0.58f, 0.30f, 0.12f), () => OnCommandRequested?.Invoke("space:tac_torp")).GetComponentInChildren<Text>();
             _spaceLaserOffSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 6, "LASER OFFENSE", new Color(0.52f, 0.24f, 0.18f), () => OnCommandRequested?.Invoke("+tac/pdc offense")).GetComponentInChildren<Text>();
             _spaceLaserDefSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 7, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point")).GetComponentInChildren<Text>();
             _spacePdcAutoSlotLabel = RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto")).GetComponentInChildren<Text>();
@@ -2665,6 +2669,24 @@ namespace TacSim.UI
                 _spacePdcAutoSlotLabel.text = string.Equals(_space.PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase) ? "[8] PDC AUTO [ON]" : "[8] PDC AUTO";
 
             var torpInv = TacSimSpaceCombatTactics.SummarizeTorpedoInventory(mounts);
+            var spinalInv = TacSimSpaceCombatTactics.SummarizeSpinalInventory(mounts);
+            if (_spaceRailgunSlotLabel != null)
+            {
+                _spaceRailgunSlotLabel.text = spinalInv.HasSpinal && !string.IsNullOrEmpty(spinalInv.BadgeLabel)
+                    ? $"[4] RAILGUN ({spinalInv.BadgeLabel})"
+                    : "[4] RAILGUN";
+            }
+            if (_spaceTorpedoSlotLabel != null)
+            {
+                string torpBadge = torpInv.IsDry
+                    ? "DRY"
+                    : (torpInv.HasMagazineCount
+                        ? (torpInv.TotalRoundsMax > 0 ? $"{torpInv.TotalRounds}/{torpInv.TotalRoundsMax}" : $"{torpInv.TotalRounds}")
+                        : string.Empty);
+                _spaceTorpedoSlotLabel.text = torpInv.HasTubes && !string.IsNullOrEmpty(torpBadge)
+                    ? $"[5] TORPEDO ({torpBadge})"
+                    : "[5] TORPEDO";
+            }
             if (_spaceSalvoToggleLabel != null)
                 _spaceSalvoToggleLabel.text = TacSimSpaceCombatTactics.FormatSalvoToggleLabel(_spaceTorpedoSalvoCount, torpInv);
             if (_spaceSalvoToggleBtn != null)

@@ -55,6 +55,7 @@ import {
   summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
+  summarizeSpinalInventory,
   summarizeTorpedoInventory,
   type SpaceMountRow,
 } from "./space-fire";
@@ -1508,5 +1509,23 @@ describe("space-fire combat tactics", () => {
         { id: "laser_p", family: "laser", state: "ready", readyInMs: 0, mode: "defense", rounds: null, roundsMax: null, damage: null, flightMs: null },
       ]),
     ).toMatchObject({ allOffense: false, allDefense: true, badgeLabel: "1 Def" });
+
+    // Wave EG: Spinal railgun slug magazine inventory & dry lockout
+    expect(summarizeSpinalInventory([])).toMatchObject({ hasSpinal: false, isDry: false, badgeLabel: null });
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_spine", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 4, roundsMax: 8, damage: 120, flightMs: 2200 },
+      ]),
+    ).toMatchObject({ hasSpinal: true, totalRounds: 4, totalRoundsMax: 8, isDry: false, isLow: false, badgeLabel: "4/8" });
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_spine", family: "spinal", state: "ready", readyInMs: 0, mode: null, rounds: 1, roundsMax: 8, damage: 120, flightMs: 2200 },
+      ]),
+    ).toMatchObject({ isDry: false, isLow: true, badgeLabel: "1/8" });
+    expect(
+      summarizeSpinalInventory([
+        { id: "rail_spine", family: "spinal", state: "empty", readyInMs: 0, mode: null, rounds: 0, roundsMax: 8, damage: null, flightMs: null },
+      ]),
+    ).toMatchObject({ isDry: true, isLow: false, badgeLabel: "Dry" });
   });
 });

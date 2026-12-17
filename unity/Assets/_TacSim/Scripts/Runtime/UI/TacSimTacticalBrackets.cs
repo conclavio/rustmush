@@ -2002,9 +2002,18 @@ namespace TacSim.UI
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FFE066><b>{st.MatchKills}K {st.MatchHits}/{opticsShots}H</b></color>";
                 }
+                if (st.Immobile && !st.IsWreck)
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF6655><b>IMMOBILE</b></color>";
+                }
                 if (st.MovementBlocked && !st.IsWreck)
                 {
                     _opticsModeLabel.text = $"{_opticsModeLabel.text} · <color=#FF9944><b>BLOCKED</b></color>";
+                }
+                var unidAdv = TacSimGroundCombatTactics.EvaluateUnscannedContactAdvisory(st.Contacts);
+                if (unidAdv.Found && unidAdv.Unclassified && !string.IsNullOrEmpty(unidAdv.RichTag))
+                {
+                    _opticsModeLabel.text = $"{_opticsModeLabel.text} · {unidAdv.RichTag}";
                 }
                 if (st.StandingOrder != null && !string.IsNullOrEmpty(st.StandingOrder.Objective))
                 {

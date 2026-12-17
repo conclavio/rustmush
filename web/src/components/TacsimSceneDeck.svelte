@@ -88,6 +88,7 @@
     summarizeLaserPosture,
     summarizeSpaceCombatReadiness,
     summarizeSpaceForces,
+    summarizeSpinalInventory,
     summarizeTorpedoInventory,
     type OrbitalContactFilter,
     type OrbitalContactSort,
@@ -1330,6 +1331,9 @@
   const spaceLaserPosture = $derived(
     summarizeLaserPosture(app.tacsim.spaceFire.mounts),
   );
+  const spaceSpinalInventory = $derived(
+    summarizeSpinalInventory(app.tacsim.spaceFire.mounts),
+  );
   const spaceFireSolution = $derived(evaluateSpaceEngagementSolution(app.tacsim.spaceFire));
   const spaceAlphaStrike = $derived(
     evaluateSpaceAlphaStrike(
@@ -2386,7 +2390,24 @@
                   >
                 {/if}
                 <button type="button" class="qbtn danger" onclick={() => sendTacCmd("+tac/beam")}>Fire Beam</button>
-                <button type="button" class="qbtn" onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button>
+                <button
+                  type="button"
+                  class="qbtn"
+                  disabled={spaceSpinalInventory.isDry}
+                  data-dry={spaceSpinalInventory.isDry ? "true" : "false"}
+                  title={spaceSpinalInventory.isDry
+                    ? "Spinal railgun magazine is dry"
+                    : "Fire spinal railgun"}
+                  onclick={() => sendTacCmd("+tac/railgun")}>Fire Railgun</button
+                >
+                {#if spaceSpinalInventory.badgeLabel}
+                  <span
+                    class="rail-mag-badge"
+                    class:dry={spaceSpinalInventory.isDry}
+                    class:low={spaceSpinalInventory.isLow}
+                    aria-label="spinal railgun slugs">{spaceSpinalInventory.badgeLabel}</span
+                  >
+                {/if}
                 <div class="salvo-group" role="group" aria-label="torpedo salvo size">
                   {#each [1, 2, 4] as cnt (cnt)}
                     <button
@@ -4131,7 +4152,8 @@
     gap: 0.16rem;
   }
 
-  .torp-mag-badge {
+  .torp-mag-badge,
+  .rail-mag-badge {
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 700;
@@ -4142,13 +4164,15 @@
     color: #bae6fd;
   }
 
-  .torp-mag-badge.low {
+  .torp-mag-badge.low,
+  .rail-mag-badge.low {
     background: rgba(146, 64, 14, 0.35);
     border-color: rgba(251, 191, 36, 0.55);
     color: #fde68a;
   }
 
-  .torp-mag-badge.dry {
+  .torp-mag-badge.dry,
+  .rail-mag-badge.dry {
     background: rgba(127, 29, 29, 0.45);
     border-color: rgba(248, 113, 113, 0.65);
     color: #fecaca;
