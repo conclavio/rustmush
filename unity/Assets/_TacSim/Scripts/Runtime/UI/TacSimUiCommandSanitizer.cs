@@ -94,6 +94,7 @@ namespace TacSim.UI
                 case "+intel":
                 case "+npc/relationship":
                 case "+npc/lore":
+                case "+muster":
                     return true;
                 case "+haul":
                 case "+escort":
@@ -109,6 +110,8 @@ namespace TacSim.UI
                 case "+stakeout":
                 case "+orders":
                 case "+scene":
+                case "+relaypair":
+                case "+relayfleet":
                     return string.IsNullOrEmpty(rest);
                 default:
                     return false;
