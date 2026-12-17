@@ -146,6 +146,12 @@ namespace TacSim.Tests
 
             Assert.AreEqual("INCOMING TORPEDOES (2) · TTI 7s", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(2, 7));
             Assert.AreEqual("INCOMING TORPEDOES (1)", TacSimSpaceCombatTactics.FormatTorpedoAlertHeadline(1, -1));
+
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Customs picket corvette hails: heave to for inspection.", out var pktHail));
+            Assert.AreEqual("picket", pktHail.Kind);
+            Assert.IsTrue(pktHail.PicketActive);
+            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Customs picket inspection complete — cleared to proceed.", out var pktClr));
+            Assert.IsFalse(pktClr.PicketActive);
         }
     }
 }

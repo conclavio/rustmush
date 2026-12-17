@@ -23,11 +23,12 @@ namespace TacSim.Space
 
     public struct SpaceCombatEventItem
     {
-        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "lock" | "warning" | "helm"
+        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "lock" | "picket" | "warning" | "helm"
         public string ToneHex;  // Unity rich text hex color
         public string Tag;      // Short badge text
         public string Summary;  // Concise engagement line
         public string TargetId; // Optional target id extracted from backticks
+        public bool PicketActive;
     }
 
     /// <summary>
@@ -343,6 +344,22 @@ namespace TacSim.Space
                     Tag = "HIT",
                     Summary = Truncate(line.Replace("`", string.Empty), 56),
                     TargetId = target
+                };
+                return true;
+            }
+            if (low.Contains("customs") || low.Contains("heave to") || low.Contains("picket") || low.Contains("interdict"))
+            {
+                bool resolved = low.Contains("cleared") || low.Contains("free to go") ||
+                                low.Contains("inspection complete") || low.Contains("stood down") ||
+                                low.Contains("ran the picket") || low.Contains("refuse inspection");
+                ev = new SpaceCombatEventItem
+                {
+                    Kind = "picket",
+                    ToneHex = resolved ? "#88CCEE" : "#FFCC55",
+                    Tag = "PICKET",
+                    Summary = Truncate(line.Replace("`", string.Empty), 56),
+                    TargetId = target,
+                    PicketActive = !resolved
                 };
                 return true;
             }

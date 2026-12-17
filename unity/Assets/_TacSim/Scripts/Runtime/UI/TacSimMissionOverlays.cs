@@ -145,6 +145,9 @@ namespace TacSim.UI
         private Image _spaceHeatBarFill;
         private GameObject _spaceTorpedoAlertBar;
         private Text _spaceTorpedoAlertText;
+        private GameObject _spacePicketAlertBar;
+        private Text _spacePicketAlertText;
+        private bool _spacePicketAlertActive;
         private Text _spaceLockSummaryText;
         private Text _spaceBandDiagramText;
         private Button _spaceSalvoToggleBtn;
@@ -177,6 +180,7 @@ namespace TacSim.UI
 
         public int SpaceTorpedoSalvoCount => _spaceTorpedoSalvoCount;
         public bool IsSpaceTorpedoAlertVisible => _spaceTorpedoAlertBar != null && _spaceTorpedoAlertBar.activeSelf;
+        public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceVitalsVisible => _spaceVitalsBar != null && _spaceVitalsBar.activeSelf;
         public string SpaceVitalsSnapshot => _spaceVitalsText != null ? _spaceVitalsText.text : string.Empty;
         public string SpaceBandDiagramSnapshot => _spaceBandDiagramText != null ? _spaceBandDiagramText.text : string.Empty;
@@ -188,6 +192,14 @@ namespace TacSim.UI
             _spaceCombatLog.Add(ev);
             while (_spaceCombatLog.Count > 3)
                 _spaceCombatLog.RemoveAt(0);
+            if (string.Equals(ev.Kind, "picket", StringComparison.OrdinalIgnoreCase))
+            {
+                _spacePicketAlertActive = ev.PicketActive;
+                if (_spacePicketAlertText != null)
+                    _spacePicketAlertText.text = $"PICKET: {MushProtocol.EscapeUnityRichText(ev.Summary)}";
+                if (_spacePicketAlertBar != null)
+                    _spacePicketAlertBar.SetActive(_spacePicketAlertActive);
+            }
             RefreshSpaceCombatLogDisplay();
         }
 
@@ -445,7 +457,19 @@ namespace TacSim.UI
         private readonly List<ArenaContactState> _sortedContactsScratch = new List<ArenaContactState>(24);
         private Button _lockBestHostileBtn;
         private Text _lockBestHostileBtnLabel;
+        private Button _arenaContactFilterBtn;
+        private Text _arenaContactFilterLabel;
+        private int _arenaContactFilterMode; // 0 = All, 1 = Hostiles, 2 = Allies
         private string _bestHostileDesignator = string.Empty;
+        public int ActiveArenaContactFilter => _arenaContactFilterMode;
+        public void CycleArenaContactFilter()
+        {
+            _arenaContactFilterMode = (_arenaContactFilterMode + 1) % 3;
+            if (_arenaContactFilterLabel != null)
+                _arenaContactFilterLabel.text = _arenaContactFilterMode == 1 ? "FOE" : (_arenaContactFilterMode == 2 ? "ALLY" : "ALL");
+            if (_arena?.State != null)
+                UpdatePooledContactRows(_arena.State);
+        }
 
         public string ArenaOwnArmorSnapshot => _arenaOwnArmorText != null ? _arenaOwnArmorText.text : string.Empty;
         public string LockBestHostileButtonSnapshot => _lockBestHostileBtnLabel != null ? _lockBestHostileBtnLabel.text : string.Empty;
@@ -1170,6 +1194,7 @@ namespace TacSim.UI
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 7, "LASER DEFENSE", new Color(0.18f, 0.38f, 0.50f), () => OnCommandRequested?.Invoke("+tac/pdc point"));
             RegisterOverlayActionSlot(rowTac.transform, _spaceHelmSlotActions, _spaceHelmSlotLabels, 8, "PDC AUTO", new Color(0.22f, 0.34f, 0.42f), () => OnCommandRequested?.Invoke("+tac/pdc auto"));
             CreateBtn(rowTac.transform, "CUSTOMS SUBMIT", new Color(0.20f, 0.42f, 0.36f), () => OnCommandRequested?.Invoke("+helm/submit"));
+            CreateBtn(rowTac.transform, "RUN PICKET", new Color(0.56f, 0.24f, 0.16f), () => OnCommandRequested?.Invoke("+helm/run"));
 
             // Compact quest navigation & Step 6 surface-mining strip docked right above Orbital Ops Bar
             _orbitalQuestStrip = CreatePanel(
@@ -1741,6 +1766,31 @@ namespace TacSim.UI
             _spaceCombatLogText = CreateTxt(logPanel.transform, "<color=#667E94>ENGAGEMENT LOG: STANDBY</color>", 9, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.84f, 0.92f, 0.98f));
             _spaceCombatLogText.supportRichText = true;
             SetRect(_spaceCombatLogText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+
+            // Wave AO: Customs Picket / Interdiction Response Strip (docks cleanly below SpaceFireControlCard)
+            _spacePicketAlertBar = CreatePanel(_spaceFireCard.transform, "SpacePicketAlertBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, -32f), new Vector2(0f, -4f), new Color(0.42f, 0.22f, 0.06f, 0.96f));
+            _spacePicketAlertText = CreateTxt(_spacePicketAlertBar.transform, "CUSTOMS PICKET HAIL", 9, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.72f));
+            SetRect(_spacePicketAlertText.rectTransform, new Vector2(0f, 0f), new Vector2(0.50f, 1f), new Vector2(8f, 0f), new Vector2(-2f, 0f));
+            var pktStopBtn = CreateBtn(_spacePicketAlertBar.transform, "0% STOP", new Color(0.18f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+helm/thrust 0"));
+            SetRect(pktStopBtn.GetComponent<RectTransform>(), new Vector2(0.50f, 0f), new Vector2(0.66f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
+            if (pktStopBtn.GetComponentInChildren<Text>() != null) pktStopBtn.GetComponentInChildren<Text>().fontSize = 8;
+            var pktSubBtn = CreateBtn(_spacePicketAlertBar.transform, "SUBMIT", new Color(0.16f, 0.46f, 0.36f), () =>
+            {
+                _spacePicketAlertActive = false;
+                _spacePicketAlertBar.SetActive(false);
+                OnCommandRequested?.Invoke("+helm/submit");
+            });
+            SetRect(pktSubBtn.GetComponent<RectTransform>(), new Vector2(0.66f, 0f), new Vector2(0.83f, 1f), new Vector2(2f, 2f), new Vector2(-2f, -2f));
+            if (pktSubBtn.GetComponentInChildren<Text>() != null) pktSubBtn.GetComponentInChildren<Text>().fontSize = 8;
+            var pktRunBtn = CreateBtn(_spacePicketAlertBar.transform, "RUN", new Color(0.58f, 0.20f, 0.16f), () =>
+            {
+                _spacePicketAlertActive = false;
+                _spacePicketAlertBar.SetActive(false);
+                OnCommandRequested?.Invoke("+helm/run");
+            });
+            SetRect(pktRunBtn.GetComponent<RectTransform>(), new Vector2(0.83f, 0f), new Vector2(1f, 1f), new Vector2(2f, 2f), new Vector2(-4f, -2f));
+            if (pktRunBtn.GetComponentInChildren<Text>() != null) pktRunBtn.GetComponentInChildren<Text>().fontSize = 8;
+            _spacePicketAlertBar.SetActive(false);
 
             _spaceFireCard.SetActive(false);
         }
@@ -3673,11 +3723,16 @@ namespace TacSim.UI
             SetRect(_arenaBannerText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-420f, -206f), new Vector2(420f, -166f));
 
             var tacCard = CreatePanel(_arenaBattleHudRoot.transform, "ArenaContactsPanel", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-390f, -422f), new Vector2(-16f, -74f), new Color(0.03f, 0.07f, 0.12f, 0.90f));
-            var cHdr = CreateTxt(tacCard.transform, "SENSORS & CONTACTS", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
-            SetRect(cHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.56f, 1f), new Vector2(10f, -28f), new Vector2(-4f, -4f));
+            var cHdr = CreateTxt(tacCard.transform, "CONTACTS", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.90f, 1f));
+            SetRect(cHdr.rectTransform, new Vector2(0f, 1f), new Vector2(0.32f, 1f), new Vector2(10f, -28f), new Vector2(-2f, -4f));
+
+            _arenaContactFilterBtn = CreateBtn(tacCard.transform, "ALL", new Color(0.14f, 0.28f, 0.40f), CycleArenaContactFilter);
+            SetRect(_arenaContactFilterBtn.GetComponent<RectTransform>(), new Vector2(0.32f, 1f), new Vector2(0.50f, 1f), new Vector2(2f, -28f), new Vector2(-2f, -4f));
+            _arenaContactFilterLabel = _arenaContactFilterBtn.GetComponentInChildren<Text>();
+            if (_arenaContactFilterLabel != null) _arenaContactFilterLabel.fontSize = 10;
 
             _lockBestHostileBtn = CreateBtn(tacCard.transform, "NO HOSTILES", new Color(0.58f, 0.22f, 0.16f), () => HandleLockBestHostileClick());
-            SetRect(_lockBestHostileBtn.GetComponent<RectTransform>(), new Vector2(0.57f, 1f), new Vector2(1f, 1f), new Vector2(2f, -28f), new Vector2(-8f, -4f));
+            SetRect(_lockBestHostileBtn.GetComponent<RectTransform>(), new Vector2(0.51f, 1f), new Vector2(1f, 1f), new Vector2(2f, -28f), new Vector2(-8f, -4f));
             _lockBestHostileBtnLabel = _lockBestHostileBtn.GetComponentInChildren<Text>();
             if (_lockBestHostileBtnLabel != null) _lockBestHostileBtnLabel.fontSize = 10;
             _lockBestHostileBtn.interactable = false;
@@ -5254,10 +5309,14 @@ namespace TacSim.UI
                     : "NO HOSTILES";
             }
 
-            int shown = Mathf.Min(_sortedContactsScratch.Count, _contactRowPool.Count);
-            for (int i = 0; i < shown; i++)
+            int shown = 0;
+            for (int idx = 0; idx < _sortedContactsScratch.Count && shown < _contactRowPool.Count; idx++)
             {
-                var c = _sortedContactsScratch[i];
+                var c = _sortedContactsScratch[idx];
+                if (_arenaContactFilterMode == 1 && c.Friendly) continue;
+                if (_arenaContactFilterMode == 2 && !c.Friendly) continue;
+                int i = shown;
+                shown++;
                 bool isLocked = string.Equals(s.LockedDesignator, c.Designator, StringComparison.OrdinalIgnoreCase);
                 Color rowBg = c.IsWreck ? new Color(0.18f, 0.16f, 0.16f, 0.85f)
                             : isLocked ? new Color(0.62f, 0.38f, 0.10f, 0.96f)

@@ -952,6 +952,7 @@ export type SpaceCombatEventKind =
   | "pdc"
   | "impact"
   | "lock"
+  | "picket"
   | "warning"
   | "helm";
 
@@ -964,6 +965,7 @@ export interface SpaceCombatEvent {
   tag: string;
   summary: string;
   targetId: string | null;
+  picketActive?: boolean;
 }
 
 function extractBacktickToken(text: string): string | null {
@@ -1066,6 +1068,29 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
+  if (
+    low.includes("customs") ||
+    low.includes("heave to") ||
+    low.includes("picket") ||
+    low.includes("interdict")
+  ) {
+    const resolved =
+      low.includes("cleared") ||
+      low.includes("free to go") ||
+      low.includes("inspection complete") ||
+      low.includes("stood down") ||
+      low.includes("ran the picket") ||
+      low.includes("refuse inspection");
+    return {
+      seq,
+      kind: "picket",
+      tone: resolved ? "info" : "warn",
+      tag: "Picket",
+      summary: truncateEventText(line),
+      targetId,
+      picketActive: !resolved,
+    };
+  }
   if (low.startsWith("emcon posture set:") || low.startsWith("helm guidance mode set:")) {
     return {
       seq,
@@ -1075,6 +1100,19 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       summary: truncateEventText(line),
       targetId: null,
     };
+  }
+  return null;
+}
+
+/** Returns the latest active customs/interdiction picket alert unless cleared/resolved. */
+export function getActivePicketAlert(
+  events: readonly SpaceCombatEvent[],
+): SpaceCombatEvent | null {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (ev && ev.kind === "picket") {
+      return ev.picketActive ? ev : null;
+    }
   }
   return null;
 }

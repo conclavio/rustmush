@@ -936,6 +936,13 @@
               <button
                 type="button"
                 class="inline-btn"
+                title="FIRE"
+                disabled={frame.wreck || lockedDossier.readsDead}
+                onclick={() => app.helm("FIRE")}>Fire Locked</button
+              >
+              <button
+                type="button"
+                class="inline-btn"
                 title={`SCAN ${lockedDossier.designator}`}
                 onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
               >
