@@ -33243,5 +33243,66 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGO_DryDvSkipsRocksInTabCycleAndSpaceMinimapAndShowsZeroDvBadge()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGOTestRoot");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var clicked = new List<string>();
+                coord.Hud.Minimap.OnOrbitalBlipClicked += (id, isRock) => clicked.Add($"{(isRock ? "rock" : "ship")}:{id}");
+
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_go"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 50, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [
+                        { ""id"": ""R9"", ""label"": ""Silicate"", ""x_km"": 0, ""y_km"": 50, ""z_km"": 0 }
+                    ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 0, ""emcon"": ""combat""
+                }"));
+
+                // 1. Tab target cycling skips asteroid rocks when dV == 0 and cycles strictly on ships
+                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string firstId, out bool firstRock));
+                Assert.AreEqual("raider_go", firstId);
+                Assert.IsFalse(firstRock);
+                Assert.IsTrue(coord.SpaceStage.TryCycleNextRadarContact(out string secondId, out bool secondRock));
+                Assert.AreEqual("raider_go", secondId, "Second Tab press at 0 dV must skip rock R9");
+                Assert.IsFalse(secondRock);
+
+                // 2. Space Minimap surfaces [0 dV] header badge and suppresses dry rock clicks while preserving ship lock clicks
+                coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.Contains("[0 dV]", coord.Hud.Minimap.HeaderText);
+
+                // Rock R9 is at (x_km=0, y_km=50) -> nx=0.5, ny=0 -> uv=(0.5 + 0.5*0.46, 0.5) = (0.73, 0.50)
+                Assert.IsFalse(coord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.73f, 0.50f)), "Clicking rock at 0 dV must return false");
+                Assert.AreEqual(0, clicked.Count);
+
+                // Ship raider_go is at (x_km=50, y_km=0) -> nx=0, ny=0.5 -> uv=(0.50, 0.73)
+                Assert.IsTrue(coord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.50f, 0.73f)), "Clicking ship at 0 dV must remain clickable");
+                CollectionAssert.AreEqual(new[] { "ship:raider_go" }, clicked);
+
+                // 3. Restoring propellant removes [0 dV] badge and re-enables rock clicks & Tab rock cycling
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 150, ""emcon"": ""combat""
+                }"));
+                coord.Hud.Minimap.SyncMinimap(TacSimActiveStage.ShipHelmSeated, UnityEngine.Vector3.zero, 0f, rightCornerOccupied: false, forceRedraw: true);
+                StringAssert.DoesNotContain("[0 dV]", coord.Hud.Minimap.HeaderText);
+                clicked.Clear();
+                Assert.IsTrue(coord.Hud.Minimap.HandleClickAtUv(new UnityEngine.Vector2(0.73f, 0.50f)), "Rock click must re-enable when dV > 0");
+                CollectionAssert.AreEqual(new[] { "rock:R9" }, clicked);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

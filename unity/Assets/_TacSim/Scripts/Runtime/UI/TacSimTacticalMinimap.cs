@@ -435,11 +435,13 @@ namespace TacSim.UI
             }
             else if (ActiveStage == TacSimActiveStage.ShipHelmSeated)
             {
+                bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
                 string bestId = null;
                 bool bestRock = false;
                 float bestSq = 0.085f * 0.085f;
                 for (int i = 0; i < _orbitalBlipHits.Count; i++)
                 {
+                    if (spaceDryDv && _orbitalBlipHits[i].isRock) continue;
                     float dx = _orbitalBlipHits[i].uv.x - uv.x;
                     float dy = _orbitalBlipHits[i].uv.y - uv.y;
                     float sq = dx * dx + dy * dy;
@@ -1190,6 +1192,7 @@ namespace TacSim.UI
                     _spaceRangeRingsText.gameObject.SetActive(true);
             }
             bool pdcAlert = _space != null && _space.IncomingTorpedoesInPdcRange > 0;
+            bool spaceDryDv = _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             int hostileCount = 0;
             int derelictHeaderCount = 0;
             string lockedHeaderLabel = _space != null && _space.ActiveLock != null
@@ -1224,7 +1227,7 @@ namespace TacSim.UI
             LastSpaceMinimapHostileCount = hostileCount;
             if (_headerText != null)
             {
-                _headerText.color = pdcAlert ? RecoverHeaderColor : DefaultHeaderColor;
+                _headerText.color = (pdcAlert || spaceDryDv) ? RecoverHeaderColor : DefaultHeaderColor;
                 string foePart = hostileCount > 0
                     ? $" · {hostileCount} {(hostileCount == 1 ? "FOE" : "FOES")}"
                     : string.Empty;
@@ -1243,9 +1246,10 @@ namespace TacSim.UI
                 string burnPart = _space != null && _space.OwnBurnGLoad >= 0.05f
                     ? $" · {_space.OwnBurnGLoad:0.0}G"
                     : string.Empty;
-                _headerText.text = pdcAlert
-                    ? $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart} [PDC ALERT]"
-                    : $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}";
+                string dvPart = spaceDryDv ? " [0 dV]" : string.Empty;
+                string pdcPart = pdcAlert ? " [PDC ALERT]" : string.Empty;
+                _headerText.text =
+                    $"ORBITAL RADAR ({rangeKm:0} KM){foePart}{hulkPart}{lockPart}{outTorpPart}{inTorpPart}{burnPart}{dvPart}{pdcPart}";
             }
 
             Vector2 center = new Vector2(MapTexSize * 0.5f, MapTexSize * 0.5f);
@@ -1356,7 +1360,7 @@ namespace TacSim.UI
                     : (b.IsDerelict
                         ? new Color32(52, 211, 153, 255)
                         : (b.IsRock
-                            ? new Color32(236, 194, 78, 255)
+                            ? (spaceDryDv ? new Color32(138, 118, 80, 255) : new Color32(236, 194, 78, 255))
                             : (b.IsHostile
                                 ? new Color32(255, 82, 76, 255)
                                 : (b.IsFriendly ? new Color32(86, 232, 148, 255) : new Color32(102, 198, 248, 255)))));

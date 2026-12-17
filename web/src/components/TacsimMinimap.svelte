@@ -227,6 +227,8 @@
           >
         {/if}{#if orbitalRadarPlot.ownBurnG !== null}
           <span class="mm-burn-hdr"> · {orbitalRadarPlot.ownBurnG.toFixed(1)}G</span>
+        {/if}{#if orbitalDryDv}
+          <span class="mm-dv-alert">[0 dV]</span>
         {/if}{#if orbitalRadarPlot.pdcAlert}
           <span class="mm-pdc-alert">[PDC Alert]</span>
         {/if}
@@ -916,6 +918,17 @@
     color: #f87171;
     margin-left: 0.25rem;
     font-weight: 800;
+  }
+
+  .mm-dv-alert {
+    color: #fb923c;
+    margin-left: 0.25rem;
+    font-weight: 800;
+  }
+
+  .mm-radar-blip[data-dry-dv="true"] {
+    opacity: 0.42;
+    cursor: not-allowed;
   }
 
   .mm-mode-btn {

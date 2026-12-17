@@ -49,6 +49,7 @@ import {
   pickBestReadySpaceMountId,
   pickNearestDerelictOrbitalContact,
   pickNearestHostileOrbitalContact,
+  pickNextOrbitalTarget,
   resolveSpaceBridgeHotkey,
   sortOrbitalContacts,
   summarizeCombinedTorpedoThreat,
@@ -1695,5 +1696,26 @@ describe("space-fire combat tactics", () => {
       commands: ["+helm/approach raider_fy"],
       isTactical: false,
     });
+  });
+
+  it("Wave GO: pickNextOrbitalTarget skips asteroid rocks when excludeRocks is true (0 dV)", () => {
+    const holo = {
+      range_km: 100,
+      contacts: [
+        { id: "self", you: true, x_km: 0, y_km: 0, z_km: 0 },
+        { id: "raider_1", label: "Corsair", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
+      ],
+      rocks: [{ id: "R1", label: "Silicate", x_km: 5, y_km: 0, z_km: 0 }],
+    };
+    const withRocks = pickNextOrbitalTarget(holo, null, 1, false);
+    expect(withRocks?.total).toBe(2);
+
+    const shipsOnly1 = pickNextOrbitalTarget(holo, null, 1, true);
+    expect(shipsOnly1?.target.id).toBe("raider_1");
+    expect(shipsOnly1?.target.isRock).toBe(false);
+    expect(shipsOnly1?.total).toBe(1);
+
+    const shipsOnly2 = pickNextOrbitalTarget(holo, "raider_1", 1, true);
+    expect(shipsOnly2?.target.id).toBe("raider_1");
   });
 });
