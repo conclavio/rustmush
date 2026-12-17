@@ -2050,10 +2050,12 @@ namespace TacSim.Core
             }
         }
 
-        private void SyncMmorpgHudFramesAndMinimap()
+        public void SyncMmorpgHudFramesForTests(TacSimActiveStage? overrideStage = null) => SyncMmorpgHudFramesAndMinimap(overrideStage);
+
+        private void SyncMmorpgHudFramesAndMinimap(TacSimActiveStage? overrideStage = null)
         {
             if (Hud == null) return;
-            TacSimActiveStage stage = ActiveStage;
+            TacSimActiveStage stage = overrideStage ?? ActiveStage;
 
             // Update corner tactical minimap (self-throttled inside SyncMinimap)
             if (Hud.Minimap != null)
@@ -2191,9 +2193,12 @@ namespace TacSim.Core
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string emcon = SpaceStage != null ? SpaceStage.EmconPosture.ToUpperInvariant() : "STD";
                     bool hasVoyage = TradeState != null && TradeState.HasActiveVoyage;
+                    string vitalsTag = (!hasVoyage && SpaceStage != null && SpaceStage.HasHullVitals)
+                        ? $" | HULL {SpaceStage.HullIntegrityPct}%{(SpaceStage.HasDeltaV ? $" · dV {SpaceStage.DeltaVMps}" : string.Empty)}"
+                        : string.Empty;
                     string orbSub = hasVoyage
                         ? TradeState.FormatCompactVoyageSubtitle()
-                        : $"EMCON {emcon} | TAB: Cycle Contact";
+                        : $"EMCON {emcon}{vitalsTag}";
                     int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
                     string liveEta = hasVoyage ? TradeState.FormatCompactVoyageEta(Time.unscaledTime) : string.Empty;
                     string orbFooter = hasVoyage
@@ -2229,18 +2234,26 @@ namespace TacSim.Core
                     {
                         var lk = SpaceStage.ActiveLock;
                         double rangeKm = lk.RangeM / 1000.0;
+                        bool inPdc = SpaceStage.PdcRangeKm > 0.0 && lk.RangeM <= SpaceStage.PdcRangeKm * 1000.0;
+                        string pdcPart = inPdc ? " · [IN PDC]" : string.Empty;
+                        string closePart = SpaceStage.TryGetLockedContactClosingSpeedMps(out int closeMps) && closeMps != 0
+                            ? (closeMps > 0 ? $" · +{closeMps}m/s" : $" · {closeMps}m/s")
+                            : string.Empty;
+                        bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
                         Hud.UnitFrames.SetTarget(
                             "LOCK",
                             new Color(0.72f, 0.22f, 0.18f, 0.96f),
                             string.IsNullOrEmpty(lk.Label) ? lk.ShipId : lk.Label,
-                            $"{rangeKm:0.0} km | Aspect: {lk.Facet.ToUpperInvariant()}",
+                            $"{rangeKm:0.0} km | {lk.Facet.ToUpperInvariant()}{pdcPart}{closePart}",
                             1.0f,
                             $"LOCKED ({lk.Facet.ToUpperInvariant()})",
                             new Color(0.88f, 0.32f, 0.24f, 0.95f),
                             "BEAM",
                             () => ExecutePlayerCommand("+tac/beam"),
                             "SCAN",
-                            () => ExecutePlayerCommand("+tac/scan"));
+                            () => ExecutePlayerCommand("+tac/scan"),
+                            "MATCH",
+                            () => ExecutePlayerCommand(safeMatchToken ? $"+helm/match {safeMatchId}" : "+helm/match"));
                     }
                     else if (!string.IsNullOrEmpty(SpaceStage?.SelectedRockId))
                     {
@@ -2323,12 +2336,14 @@ namespace TacSim.Core
                             : string.Empty;
                         string clockTag = st.ArenaClockMs > 0 ? $"{TacSimArenaReplayModel.FormatClockText(st.ArenaClockMs)} | " : string.Empty;
                         string ecmTag = st.HasEcm ? (st.EmconSilent ? " | SIL" : " | ECM") : string.Empty;
+                        string jamTag = (st.ReceiverReachPercent > 0 && st.ReceiverReachPercent < 100) ? $" | JAM {st.ReceiverReachPercent}%" : string.Empty;
                         string holdTag = !st.WeaponsFree ? " | HOLD" : string.Empty;
                         string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
+                        string wreckTitleTag = st.IsWreck ? " [WRECK]" : string.Empty;
                         Hud.UnitFrames.UpdatePlayerFrame(
                             isRed ? "RED" : "BLUE",
                             isRed ? new Color(0.68f, 0.20f, 0.20f, 0.96f) : new Color(0.18f, 0.38f, 0.72f, 0.96f),
-                            $"{st.Callsign} [{st.Mode.ToUpperInvariant()}]",
+                            $"{st.Callsign} [{st.Mode.ToUpperInvariant()}]{wreckTitleTag}",
                             $"{st.SpeedKph:0} kph | HDG {st.HeadingDeg:000}°{coverTag}",
                             avgArmor / 100f,
                             $"ARMOR {Mathf.RoundToInt(avgArmor)}% (F{st.ArmorFrontPct})",
@@ -2336,7 +2351,7 @@ namespace TacSim.Core
                             heatFrac,
                             st.Overheated ? "OVERHEATED!" : $"HEAT {Mathf.RoundToInt(heatFrac * 100f)}%",
                             st.Overheated ? new Color(0.96f, 0.22f, 0.18f, 0.95f) : new Color(0.92f, 0.56f, 0.16f, 0.95f),
-                            $"{clockTag}R{st.RedAliveCount}vB{st.BlueAliveCount}{ecmTag}{holdTag}{killsTag}");
+                            $"{clockTag}R{st.RedAliveCount}vB{st.BlueAliveCount}{ecmTag}{jamTag}{holdTag}{killsTag}");
 
                         if (!string.IsNullOrEmpty(st.LockedDesignator))
                         {
@@ -2345,8 +2360,11 @@ namespace TacSim.Core
                             string aspectInfo = string.Empty;
                             string healthBadge = string.Empty;
                             string bandMoveInfo = string.Empty;
+                            string staleInfo = string.Empty;
+                            bool targetWrecked = false;
                             if (ArenaStage.TryGetLockedContact(out var lockedCt) && lockedCt != null)
                             {
+                                targetWrecked = lockedCt.IsWreck;
                                 string asp = !string.IsNullOrEmpty(lockedCt.Aspect) ? lockedCt.Aspect.ToUpperInvariant() : "FRONT";
                                 aspectInfo = $" · {asp}";
                                 string hw = (lockedCt.HealthWord ?? string.Empty).Trim().ToLowerInvariant();
@@ -2357,21 +2375,24 @@ namespace TacSim.Core
                                     bandMoveInfo += $" · {lockedCt.Band.ToUpperInvariant()}";
                                 if (lockedCt.Moving)
                                     bandMoveInfo += " · MOV";
+                                if (!lockedCt.IsWreck && lockedCt.AgeMs >= 10000)
+                                    staleInfo = $" · STALE {lockedCt.AgeMs / 1000}s";
                             }
+                            bool canActOnTarget = !st.IsWreck && !targetWrecked;
                             Hud.UnitFrames.SetTarget(
                                 "LOCK",
                                 new Color(0.76f, 0.20f, 0.18f, 0.96f),
                                 $"CONTACT {des}{healthBadge}",
-                                $"{st.LockRangeM:0}m{aspectInfo}{bandMoveInfo}",
+                                $"{st.LockRangeM:0}m{aspectInfo}{bandMoveInfo}{staleInfo}",
                                 st.LockHitPercent / 100f,
                                 $"SOLUTION {st.LockHitPercent}%",
                                 new Color(0.92f, 0.42f, 0.24f, 0.95f),
-                                "FIRE",
-                                () => HandleArenaCockpitVerb("fire"),
-                                "SCAN",
-                                () => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan"),
-                                "VOLLEY",
-                                () => HandleArenaCockpitVerb("fire all"));
+                                canActOnTarget ? "FIRE" : null,
+                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire")) : null,
+                                canActOnTarget ? "SCAN" : null,
+                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb(validScanDes ? $"scan {safeDes}" : "scan")) : null,
+                                canActOnTarget ? "VOLLEY" : null,
+                                canActOnTarget ? (Action)(() => HandleArenaCockpitVerb("fire all")) : null);
                         }
                         else
                         {
