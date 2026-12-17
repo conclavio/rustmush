@@ -1016,6 +1016,46 @@ namespace TacSim.Space
             }
             return res;
         }
+
+        public struct SpaceEmconAdvisoryResult
+        {
+            public bool Valid;
+            public string Kind;
+            public string RichBadge;
+            public string ActionCommand;
+        }
+
+        public static SpaceEmconAdvisoryResult EvaluateSpaceEmconAdvisory(
+            string emconPosture,
+            int hostileCount,
+            int incomingTorpedoCount,
+            bool hasLock)
+        {
+            var res = new SpaceEmconAdvisoryResult { Kind = string.Empty, RichBadge = string.Empty, ActionCommand = string.Empty };
+            string mode = (emconPosture ?? "standard").Trim().ToLowerInvariant();
+            bool inCombat = hostileCount > 0 || incomingTorpedoCount > 0;
+            if ((mode == "ghost" || mode == "passive") && inCombat)
+            {
+                return new SpaceEmconAdvisoryResult
+                {
+                    Valid = true,
+                    Kind = "sensors_cold",
+                    RichBadge = "<color=#FFCC55><b>EMCON COLD</b></color>",
+                    ActionCommand = "+helm/emcon combat"
+                };
+            }
+            if (mode == "combat" && !inCombat && !hasLock)
+            {
+                return new SpaceEmconAdvisoryResult
+                {
+                    Valid = true,
+                    Kind = "hot_signature",
+                    RichBadge = "<color=#99DDFF>HIGH SIG</color>",
+                    ActionCommand = "+helm/emcon standard"
+                };
+            }
+            return res;
+        }
     }
 
     public readonly struct SpaceCanopyBodyInfo

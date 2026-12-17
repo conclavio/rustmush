@@ -23,6 +23,7 @@ import {
   evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
   evaluateSpaceCombatAlerts,
+  evaluateSpaceEmconAdvisory,
   evaluateSpaceEngagementSolution,
   evaluateSpaceInterceptAdvisory,
   evaluateSpaceShipVitals,
@@ -839,5 +840,26 @@ describe("space-fire combat tactics", () => {
       kind: "weak_band",
       label: "Weak Band: Rear",
     });
+
+    // Wave BR: Space EMCON posture mismatch advisories
+    expect(
+      evaluateSpaceEmconAdvisory(decodeSpaceFireFeed({ emcon: "ghost" }), 2, 0),
+    ).toEqual({
+      kind: "sensors_cold",
+      label: "Stealth Emcon in Combat",
+      actionLabel: "Combat Sensors",
+      actionCommand: "+helm/emcon combat",
+    });
+    expect(
+      evaluateSpaceEmconAdvisory(decodeSpaceFireFeed({ emcon: "combat" }), 0, 0),
+    ).toEqual({
+      kind: "hot_signature",
+      label: "High Radar Signature",
+      actionLabel: "Standard Emcon",
+      actionCommand: "+helm/emcon standard",
+    });
+    expect(
+      evaluateSpaceEmconAdvisory(decodeSpaceFireFeed({ emcon: "combat" }), 1, 0),
+    ).toBeNull();
   });
 });

@@ -1011,5 +1011,15 @@ namespace TacSim.Arena
                 : " · <color=#55EEFF><b>ECM JAM</b></color>";
             return scopePart + ecmPart;
         }
+
+        public static string FormatRelativeArcBadge(float targetBearingDeg, float ownHeadingDeg)
+        {
+            float signed = (((targetBearingDeg - ownHeadingDeg + 540f) % 360f) + 360f) % 360f - 180f;
+            int rel = (int)Math.Round(signed);
+            int abs = Math.Abs(rel);
+            if (abs <= 15) return "AHEAD";
+            if (abs >= 165) return "ASTERN";
+            return rel > 0 ? $"STBD {abs}°" : $"PORT {abs}°";
+        }
     }
 }

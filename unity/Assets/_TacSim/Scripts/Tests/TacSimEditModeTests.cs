@@ -28673,6 +28673,29 @@ namespace TacSim.Tests
                 StringAssert.Contains("SCOPE HOSTILE", hud.Overlays.ArenaOwnArmorSnapshot);
                 StringAssert.Contains("ECM JAM", hud.Overlays.ArenaOwnArmorSnapshot);
 
+                // Wave BR: Space EMCON posture advisory & Ground locked target relative arc + match mode badge
+                arena.ExitArena();
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""emcon"": ""ghost"", ""hull_pct"": 90, ""heat_permille"": 100, ""delta_v_mps"": 500, ""pdc_mode"": ""AUTO"",
+                    ""fire"": { ""lock_id"": ""raider_run"", ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                StringAssert.Contains("EMCON COLD", hud.Overlays.SpaceVitalsSnapshot);
+                emittedSpaceCmds.Clear();
+                Assert.IsTrue(hud.Overlays.ClickSpaceEmconAdvisoryForTests());
+                CollectionAssert.AreEqual(new[] { "+helm/emcon combat" }, emittedSpaceCmds);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""mode"": ""hold"", ""heading_deg"": 90, ""lock_designator"": ""B1"",
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""class"": ""line_tank"", ""party"": ""B"", ""relation"": ""hostile"", ""cell"": [22, 24], ""range_m"": 200, ""bearing_deg"": 30 }
+                    ]
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                StringAssert.Contains("[HOLD]", hud.Overlays.ArenaOwnArmorSnapshot);
+                StringAssert.Contains("PORT 60°", hud.Overlays.TargetInspectSummarySnapshot);
+
                 hud.Overlays.ResetSessionState();
                 Assert.IsFalse(hud.Overlays.IsSpaceCriticalAlertVisible);
             }
