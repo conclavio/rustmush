@@ -1250,7 +1250,7 @@ export function buildMineContestCommand(rockId: string | null | undefined): stri
   return clean ? `+mine/contest ${clean}` : "+mine/status";
 }
 
-export type OrbitalContactFilter = "all" | "hostile" | "ships" | "rocks";
+export type OrbitalContactFilter = "all" | "hostile" | "ships" | "rocks" | "derelicts";
 
 /** Filters orbital holotank contacts by category for the bridge quick-lock strip. */
 export function filterOrbitalContacts(
@@ -1264,6 +1264,8 @@ export function filterOrbitalContacts(
       return contacts.filter((c) => !c.isRock);
     case "rocks":
       return contacts.filter((c) => c.isRock);
+    case "derelicts":
+      return contacts.filter((c) => c.isDerelict === true);
     default:
       return [...contacts];
   }

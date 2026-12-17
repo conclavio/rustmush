@@ -2622,13 +2622,18 @@ namespace TacSim.Space
             if (_pdcDefenseRing != null)
             {
                 bool flash = Time.time <= _pdcFlashExpireTime;
-                bool showPdc = flash || HasDefenseLaserActive || LiveTorpedoCount > 0;
+                bool pdcEnvelopeActive = PdcRangeKm > 0.05 && string.Equals(PdcModeLabel, "AUTO", StringComparison.OrdinalIgnoreCase);
+                bool showPdc = flash || HasDefenseLaserActive || LiveTorpedoCount > 0 || pdcEnvelopeActive;
                 if (_pdcDefenseRing.enabled != showPdc)
                     _pdcDefenseRing.enabled = showPdc;
                 if (showPdc)
                 {
                     if (PlayerShipTransform != null)
                         _pdcDefenseRing.transform.position = PlayerShipTransform.position;
+                    float targetScale = PdcRangeKm > 0.05
+                        ? Mathf.Clamp((float)(PdcRangeKm / Math.Max(1.0, RadarRangeKm)) * 8.5f, 0.75f, 2.4f)
+                        : 1f;
+                    _pdcDefenseRing.transform.localScale = new Vector3(targetScale, 1f, targetScale);
                     _pdcDefenseRing.transform.Rotate(0f, (flash ? 95f : 26f) * Time.deltaTime, 0f, UnityEngine.Space.Self);
                     float w = flash ? 0.44f : (0.18f + 0.08f * Mathf.Sin(Time.time * 5f));
                     _pdcDefenseRing.startWidth = w;

@@ -157,6 +157,17 @@
   });
   const terrainTactics = $derived(evaluateTerrainTactics(ground, frame));
   const groundAlerts = $derived(evaluateGroundCombatAlerts(frame));
+  let dismissedDebriefMatch = $state<number | null>(null);
+  const matchKills = $derived(app.cockpit.matchKills ?? 0);
+  const matchHits = $derived(app.cockpit.matchHits ?? 0);
+  const matchMisses = $derived(app.cockpit.matchMisses ?? 0);
+  const matchShots = $derived(matchHits + matchMisses);
+  const matchAccuracyPct = $derived(
+    matchShots > 0 ? Math.round((matchHits * 100) / matchShots) : 0,
+  );
+  const showWreckDebrief = $derived(
+    frame !== null && frame.wreck && (frame.match === null || frame.match !== dismissedDebriefMatch),
+  );
 
   function runAlertCommands(commands?: string[]): void {
     if (!commands) return;
@@ -745,6 +756,41 @@
   {#if frame === null || view === null}
     <p class="muted pad">{NOT_IN_A_COCKPIT}</p>
   {:else}
+    {#if showWreckDebrief}
+      <div class="ground-debrief-card" role="status" aria-label="post-combat wreck debrief">
+        <div class="debrief-copy">
+          <strong class="debrief-title"
+            >Vehicle Destroyed{#if frame.match !== null} — Match {frame.match} Debrief{/if}</strong
+          >
+          <span class="debrief-stats">
+            Kills {matchKills} · Hits {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}{#if frame.t_ms !== null}
+              {" "}· {formatSimClock(frame.t_ms / 1000)}{/if}{#if frame.heat}
+              {" "}· Heat {frame.heat.heat}/{frame.heat.max}{/if}
+          </span>
+        </div>
+        <div class="debrief-actions">
+          {#if frame.match !== null && frame.match > 0}
+            <button
+              type="button"
+              class="inline-btn"
+              title={`sim replay ${frame.match}`}
+              onclick={() => app.helm(`sim replay ${frame.match}`)}>Watch Replay</button
+            >
+          {/if}
+          <button
+            type="button"
+            class="inline-btn"
+            title="EXIT"
+            onclick={() => app.helm("EXIT")}>Exit Pod</button
+          >
+          <button
+            type="button"
+            class="inline-btn"
+            onclick={() => (dismissedDebriefMatch = frame.match)}>Dismiss</button
+          >
+        </div>
+      </div>
+    {/if}
     {#if frame.ship_sim}
       {@const ssim = frame.ship_sim}
       <div class="ship-sim-banner" aria-label="onboard ship simulator telemetry">
@@ -1034,6 +1080,11 @@
             onclick={() => setHullPosture("hold")}>Hold Position</button
           >
         </div>
+      {/if}
+      {#if matchKills > 0 || matchShots > 0}
+        <span class="combat-score-pill" aria-label="match combat tally">
+          {matchKills}K · {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}
+        </span>
       {/if}
     </div>
 
@@ -2326,5 +2377,49 @@
 
   .alert-detail {
     color: var(--fg-muted);
+  }
+
+  .ground-debrief-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem 0.75rem;
+    padding: 0.42rem 0.65rem;
+    border-radius: 6px;
+    border: 1px solid rgba(239, 68, 68, 0.75);
+    background: rgba(127, 29, 29, 0.28);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+  }
+
+  .debrief-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.7rem;
+  }
+
+  .debrief-title {
+    color: #fca5a5;
+  }
+
+  .debrief-stats {
+    color: var(--fg);
+  }
+
+  .debrief-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .combat-score-pill {
+    margin-left: auto;
+    padding: 0.06rem 0.42rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: #fde68a;
+    font-weight: 600;
   }
 </style>

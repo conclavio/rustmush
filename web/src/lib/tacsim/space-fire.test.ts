@@ -345,6 +345,7 @@ describe("space-fire combat tactics", () => {
     expect(holoSummary.pdcRangeKm).toBe(18.5);
     expect(holoSummary.derelictCount).toBe(1);
     expect(holoSummary.contacts[0]?.isDerelict).toBe(true);
+    expect(filterOrbitalContacts(holoSummary.contacts, "derelicts").map((c) => c.id)).toEqual(["hulk_1"]);
 
     const hailEv = parseSpaceCombatEvent("Customs picket corvette hails: heave to for inspection.", 1);
     expect(hailEv?.kind).toBe("picket");
