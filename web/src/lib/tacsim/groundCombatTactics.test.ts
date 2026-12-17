@@ -440,5 +440,21 @@ describe("groundCombatTactics", () => {
         actionCommands: ["SPEED 0 QUIET"],
       },
     ]);
+
+    // Wave BE: Stale target sensor plot warning (>= 8s old)
+    const staleDossier = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "B1",
+        contacts: [{ ...base, designator: "B1", age_s: 12 }],
+      }),
+    );
+    expect(staleDossier?.stalePlot).toBe(true);
+    const freshDossier = evaluateLockedTargetDossier(
+      makeFrame({
+        lock_designator: "B1",
+        contacts: [{ ...base, designator: "B1", age_s: 2 }],
+      }),
+    );
+    expect(freshDossier?.stalePlot).toBe(false);
   });
 });

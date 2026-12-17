@@ -965,6 +965,15 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Assault" }));
     expect(app.helm).toHaveBeenCalledWith("EMCON on");
     expect(app.helm).toHaveBeenCalledWith("FIRE FREE");
+
+    // Wave BE: Stale sensor plot warning badge on locked target dossier
+    const baseFrame = json("cockpit_frame.json") as { contacts: Array<Record<string, unknown>> };
+    cockpit.applyFrame({
+      ...baseFrame,
+      contacts: baseFrame.contacts.map((c) => ({ ...c, age_ms: 14000 })),
+    });
+    await tick();
+    expect(screen.getByLabelText("stale sensor plot warning").textContent).toContain("Stale plot (14s)");
   });
 });
 

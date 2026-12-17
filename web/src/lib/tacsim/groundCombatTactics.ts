@@ -68,6 +68,7 @@ export interface LockedTargetDossier {
   moving: boolean;
   readsDead: boolean;
   ageS: number;
+  stalePlot?: boolean;
   hitPercent: number | null;
   bestWeaponId: string | null;
   bestWeaponPercent: number | null;
@@ -661,7 +662,8 @@ export function evaluateLockedTargetDossier(frame: CockpitFrame | null): LockedT
     aspectTone,
     moving: contact.moving,
     readsDead: contact.reads_dead === true,
-    ageS: contact.age_s,
+    ageS: Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)),
+    stalePlot: Math.max(contact.age_s, Math.floor(contact.age_ms / 1000)) >= 8,
     hitPercent: frame.lock_percent ?? bestWeaponPercent,
     bestWeaponId,
     bestWeaponPercent,

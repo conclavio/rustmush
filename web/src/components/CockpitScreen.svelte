@@ -991,6 +991,11 @@
                   >{lockedDossier.rangeAdvice}</span
                 >
               {/if}
+              {#if lockedDossier.stalePlot}
+                <span class="dossier-stale" aria-label="stale sensor plot warning"
+                  >Stale plot ({lockedDossier.ageS}s)</span
+                >
+              {/if}
             </div>
             {#if lockedDossier.fatalSections.length > 0}
               <div class="dossier-fatal">Fatal sections: {lockedDossier.fatalSections.join(", ")}</div>
@@ -1016,6 +1021,7 @@
               <button
                 type="button"
                 class="inline-btn"
+                class:stale-rescan={lockedDossier.stalePlot}
                 title={`SCAN ${lockedDossier.designator}`}
                 onclick={() => app.helm(`SCAN ${lockedDossier.designator}`)}>Scan Lock</button
               >
@@ -2261,6 +2267,21 @@
     border-color: rgba(251, 191, 36, 0.55);
     color: #fde68a;
     background: rgba(245, 158, 11, 0.16);
+  }
+
+  .dossier-stale {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.05rem 0.35rem;
+    border-radius: 3px;
+    border: 1px solid rgba(251, 146, 60, 0.65);
+    color: #fed7aa;
+    background: rgba(194, 65, 12, 0.28);
+  }
+
+  .inline-btn.stale-rescan {
+    border-color: rgba(251, 146, 60, 0.75);
+    color: #fed7aa;
   }
 
   .dossier-fatal {

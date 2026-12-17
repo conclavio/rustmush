@@ -19,6 +19,7 @@ import {
   computeProgradeAngleDeg,
   decodeSpaceFireFeed,
   evaluateDockingTelemetry,
+  evaluateSpaceAlphaStrike,
   evaluateSpaceBandDiagram,
   evaluateSpaceCombatAlerts,
   evaluateSpaceShipVitals,
@@ -596,6 +597,31 @@ describe("space-fire combat tactics", () => {
     expect(splitHolo.minTorpedoTtiS).toBe(8);
     expect(splitHolo.outboundTorpedoCount).toBe(1);
     expect(splitHolo.minOutboundTorpedoTtiS).toBe(19);
+
+    // Wave BE: Coordinated Space Alpha Strike volley evaluation
+    const alphaSnap = decodeSpaceFireFeed({
+      emcon: "combat",
+      fire: {
+        lock_id: "raider_1",
+        mounts: [
+          { id: "laser_port", family: "laser", mode: "offence", state: "ready", ready_in_ms: 0, damage: 18 },
+          { id: "laser_stbd", family: "laser", mode: "defence", state: "ready", ready_in_ms: 0, damage: 18 },
+          { id: "railgun", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 10, rounds_max: 20, damage: 24, flight_ms: 1400 },
+          { id: "tubes_fwd", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 8, flight_ms: 6200 },
+          { id: "pdc_1", family: "point_defence", state: "ready", ready_in_ms: 0 },
+        ],
+      },
+    });
+    const alpha = evaluateSpaceAlphaStrike(alphaSnap.mounts, "raider_1", 2);
+    expect(alpha.readyOffensiveCount).toBe(3);
+    expect(alpha.totalDamage).toBe(42);
+    expect(alpha.minFlightMs).toBe(1400);
+    expect(alpha.label).toBe("Alpha (3 · 42 dmg)");
+    expect(alpha.commands).toEqual([
+      "+tac/beam raider_1",
+      "+tac/railgun raider_1",
+      "+tac/torp raider_1=2",
+    ]);
 
     expect(buildSpaceDoctrinePresetCommands("combat_ready")).toEqual([
       "+helm/emcon combat",
