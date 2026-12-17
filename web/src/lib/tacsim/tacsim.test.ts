@@ -10400,6 +10400,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const sprintBtn = screen.getByRole("button", { name: "Sprint +5" }) as HTMLButtonElement;
     expect(sprintBtn.disabled).toBe(true);
     expect(sprintBtn.getAttribute("data-dry-dv")).toBe("true");
+    // Wave FE: Non-zero thrust presets also disable at 0 m/s dV while 0% remains available
+    expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "0%" }) as HTMLButtonElement).disabled).toBe(false);
     app.tacsim.observeSpaceCockpit({
       seated: true,
       emcon: "combat",
@@ -10410,6 +10413,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(sprintBtn.disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(false);
     deck.unmount();
   });
 

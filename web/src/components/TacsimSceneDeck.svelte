@@ -2519,11 +2519,15 @@
               {/if}
               <div class="visor-btns">
                 {#each [0, 250, 500, 750, 1000] as tp (tp)}
+                  {@const thrustDry = tp > 0 && spaceBurnDry}
                   <button
                     type="button"
                     class="qbtn"
                     class:active={activeSpaceThrustPreset === tp}
                     aria-pressed={activeSpaceThrustPreset === tp}
+                    disabled={thrustDry}
+                    data-dry-dv={thrustDry ? "true" : undefined}
+                    title={thrustDry ? "Out of propellant (0 m/s dV)" : `+helm/thrust ${tp}`}
                     onclick={() => onCmd(`+helm/thrust ${tp}`)}>{tp / 10}%</button
                   >
                 {/each}

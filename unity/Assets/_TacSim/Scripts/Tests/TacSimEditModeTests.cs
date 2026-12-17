@@ -31250,6 +31250,40 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshArenaHud();
                 Assert.AreEqual("ON OBJ A", hud.Overlays.ArenaObjectiveStatusSnapshot);
                 arena.ResetSessionState();
+
+                // Wave FE: Space CUT 0% zero-throttle disable guard & Ground mobility/heading/tactical wreck/immobile/nolock guards
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""throttle_permille"": 0,
+                    ""fire"": { ""lock_id"": ""raider_fe"", ""lock"": { ""id"": ""raider_fe"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsFalse(hud.Overlays.IsSpaceCutThrustInteractable, "Zero throttle must disable CUT 0%");
+
+                space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""emcon"": ""combat"", ""throttle_permille"": 750,
+                    ""fire"": { ""lock_id"": ""raider_fe"", ""lock"": { ""id"": ""raider_fe"", ""label"": ""Corsair"", ""range_m"": 15000, ""facet"": ""front"" }, ""mounts"": [] }
+                }"));
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.IsTrue(hud.Overlays.IsSpaceCutThrustInteractable, "Active 75% throttle must enable CUT 75%");
+                Assert.AreEqual("CUT 75%", hud.Overlays.SpaceCutThrustButtonLabelSnapshot);
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""immobile"": true, ""lock_designator"": """"
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaSpeedPresetsInteractable, "Immobile chassis must disable speed presets");
+                Assert.IsTrue(hud.Overlays.IsArenaHeadingPresetsInteractable, "Non-wrecked chassis may still pivot heading");
+                Assert.IsFalse(hud.Overlays.IsArenaTacticalManeuversInteractable, "No target lock must disable flank/break maneuvers");
+
+                arena.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 12, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": true, ""immobile"": true, ""lock_designator"": ""B1""
+                }"));
+                hud.Overlays.RefreshArenaHud();
+                Assert.IsFalse(hud.Overlays.IsArenaHeadingPresetsInteractable, "Wrecked chassis must disable heading presets");
+                Assert.IsFalse(hud.Overlays.IsArenaTacticalManeuversInteractable, "Wrecked chassis must disable tactical maneuvers");
+                arena.ResetSessionState();
             }
             finally
             {

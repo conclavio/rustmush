@@ -158,6 +158,8 @@ namespace TacSim.UI
         private RectTransform _spaceCriticalAlertRect;
         private Text _spaceCriticalAlertText;
         private Button _spaceCutThrustBtn;
+        private Button _spaceManeuverCutThrustBtn;
+        private Image _spaceManeuverCutThrustBg;
         private Text _spaceManeuverCutThrustLabel;
         private Image _spaceRollNeg90Bg;
         private Image _spaceRoll0Bg;
@@ -370,6 +372,7 @@ namespace TacSim.UI
             return true;
         }
         public string SpaceCutThrustButtonLabelSnapshot => _spaceManeuverCutThrustLabel != null ? _spaceManeuverCutThrustLabel.text : string.Empty;
+        public bool IsSpaceCutThrustInteractable => _spaceManeuverCutThrustBtn != null && _spaceManeuverCutThrustBtn.interactable;
         public string ActiveSpaceRollPresetSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceVectorAlignmentSnapshot { get; private set; } = string.Empty;
         public string ActiveSpaceDoctrinePresetSnapshot { get; private set; } = string.Empty;
@@ -511,6 +514,9 @@ namespace TacSim.UI
         public bool IsArenaStartupInteractable => _arenaStartupBtn != null && _arenaStartupBtn.interactable;
         public bool IsArenaAllStopActiveSnapshot { get; private set; }
         public bool IsArenaAllStopInteractable => _arenaAllStopBtn != null && _arenaAllStopBtn.interactable;
+        public bool IsArenaSpeedPresetsInteractable => _mobMaxBtn != null && _mobMaxBtn.interactable;
+        public bool IsArenaHeadingPresetsInteractable => _mobHdgNBtn != null && _mobHdgNBtn.interactable;
+        public bool IsArenaTacticalManeuversInteractable => _mobFlkLBtn != null && _mobFlkLBtn.interactable;
         public string ArenaWeaponsFreeLabelSnapshot => _arenaWeaponsFreeLabel != null ? _arenaWeaponsFreeLabel.text : string.Empty;
         public bool IsArenaFacingLockedTarget { get; private set; }
         public bool IsArenaArmorAngledSnapshot { get; private set; }
@@ -1022,6 +1028,20 @@ namespace TacSim.UI
         private Button _hullVolleyBtn;
         private Image _hullVolleyBg;
         private Text _hullVolleyLabel;
+        private Button _mobRevBtn;
+        private Button _mobHalfBtn;
+        private Button _mobMaxBtn;
+        private Button _mobHdgNBtn;
+        private Button _mobHdgEBtn;
+        private Button _mobHdgSBtn;
+        private Button _mobHdgWBtn;
+        private Button _mobFlkLBtn;
+        private Button _mobFlkRBtn;
+        private Button _mobBreakBtn;
+        private Button _mobEvadeBtn;
+        private Button _mobAngleBtn;
+        private Button _mobDriveHoldBtn;
+        private Button _mobDriveOffBtn;
         private Button _arenaStartupBtn;
         private Image _arenaStartupBg;
         private Text _arenaStartupLabel;
@@ -2557,7 +2577,9 @@ namespace TacSim.UI
             AddSpaceManeuverBtn("PIT +10", new Color(0.16f, 0.30f, 0.44f), () => ClickSpacePitchUpForTests());
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BURN +5", new Color(0.42f, 0.28f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(5, 0, 0, 10))));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("BRK -5", new Color(0.42f, 0.24f, 0.16f), () => ClickSpaceBrakeBurnForTests()));
-            _spaceManeuverCutThrustLabel = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests()).GetComponentInChildren<Text>();
+            _spaceManeuverCutThrustBtn = AddSpaceManeuverBtn("CUT 0%", new Color(0.46f, 0.20f, 0.18f), () => ClickSpaceCutThrustForTests());
+            _spaceManeuverCutThrustBg = _spaceManeuverCutThrustBtn.GetComponent<Image>();
+            _spaceManeuverCutThrustLabel = _spaceManeuverCutThrustBtn.GetComponentInChildren<Text>();
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE", new Color(0.36f, 0.30f, 0.14f), () => OnCommandRequested?.Invoke(TacSimSpaceCombatTactics.BuildCombatBurnCommand(0, 5, 0, 10))));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVD STB", new Color(0.36f, 0.28f, 0.14f), () => ClickSpaceEvadeStbdForTests()));
             _spaceCombatBurnBtns.Add(AddSpaceManeuverBtn("EVADE UP", new Color(0.34f, 0.28f, 0.18f), () => ClickSpaceEvadeUpForTests()));
@@ -3129,10 +3151,15 @@ namespace TacSim.UI
                     _spaceBandDiagramText.text = "<color=#667B90>F L R A T</color>  NO LOCK";
                 }
             }
-            if (_spaceManeuverCutThrustLabel != null)
+            if (_spaceManeuverCutThrustLabel != null || _spaceManeuverCutThrustBtn != null)
             {
                 int pct = Mathf.RoundToInt(Mathf.Clamp(_space.ThrottlePermille, 0f, 1000f) / 10f);
-                _spaceManeuverCutThrustLabel.text = pct >= 5 ? $"CUT {pct}%" : "CUT 0%";
+                if (_spaceManeuverCutThrustLabel != null)
+                    _spaceManeuverCutThrustLabel.text = pct >= 5 ? $"CUT {pct}%" : "CUT 0%";
+                if (_spaceManeuverCutThrustBtn != null)
+                    _spaceManeuverCutThrustBtn.interactable = _space.ThrottlePermille > 0;
+                if (_spaceManeuverCutThrustBg != null)
+                    _spaceManeuverCutThrustBg.color = pct >= 5 ? new Color(0.68f, 0.20f, 0.18f) : new Color(0.28f, 0.20f, 0.22f);
             }
             bool rollNeg90 = Mathf.Abs(Mathf.DeltaAngle(_space.ShipRollDeg, -90f)) <= 15f;
             bool roll0 = !rollNeg90 && Mathf.Abs(Mathf.DeltaAngle(_space.ShipRollDeg, 0f)) <= 15f;
@@ -5354,33 +5381,44 @@ namespace TacSim.UI
                 return b;
             }
 
-            _mobRevBg = AddMobBtn("REV", new Color(0.32f, 0.22f, 0.18f), () =>
+            _mobRevBtn = AddMobBtn("REV", new Color(0.32f, 0.22f, 0.18f), () =>
             {
                 if (_arena?.State == null) return;
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out int revKph, out _, out _);
                 _arena.SetPresetSpeedKph(revKph);
-            }).GetComponent<Image>();
-            _mobHalfBg = AddMobBtn("50% SPD", new Color(0.16f, 0.30f, 0.42f), () =>
+            });
+            _mobRevBg = _mobRevBtn.GetComponent<Image>();
+            _mobHalfBtn = AddMobBtn("50% SPD", new Color(0.16f, 0.30f, 0.42f), () =>
             {
                 if (_arena?.State == null) return;
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out int halfKph, out _);
                 _arena.SetPresetSpeedKph(halfKph);
-            }).GetComponent<Image>();
-            _mobMaxBg = AddMobBtn("MAX SPD", new Color(0.16f, 0.42f, 0.36f), () =>
+            });
+            _mobHalfBg = _mobHalfBtn.GetComponent<Image>();
+            _mobMaxBtn = AddMobBtn("MAX SPD", new Color(0.16f, 0.42f, 0.36f), () =>
             {
                 if (_arena?.State == null) return;
                 TacSimGroundCombatTactics.ComputeSpeedPresets(_arena.State.MaxSpeedKph, _arena.State.ReverseSpeedKph, out _, out _, out int maxKph);
                 _arena.SetPresetSpeedKph(maxKph);
-            }).GetComponent<Image>();
-            _mobHdgNBg = AddMobBtn("HDG N", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(0)).GetComponent<Image>();
-            _mobHdgEBg = AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90)).GetComponent<Image>();
-            _mobHdgSBg = AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180)).GetComponent<Image>();
-            _mobHdgWBg = AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270)).GetComponent<Image>();
-            _mobFlkLBg = AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45)).GetComponent<Image>();
-            _mobFlkRBg = AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45)).GetComponent<Image>();
-            _mobBreakBg = AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180)).GetComponent<Image>();
-            AddMobBtn("EVADE", new Color(0.50f, 0.26f, 0.16f), () => _arena?.EvadeBreakLockedTarget());
-            _mobAngleBg = AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests()).GetComponent<Image>();
+            });
+            _mobMaxBg = _mobMaxBtn.GetComponent<Image>();
+            _mobHdgNBtn = AddMobBtn("HDG N", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(0));
+            _mobHdgNBg = _mobHdgNBtn.GetComponent<Image>();
+            _mobHdgEBtn = AddMobBtn("E", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(90));
+            _mobHdgEBg = _mobHdgEBtn.GetComponent<Image>();
+            _mobHdgSBtn = AddMobBtn("S", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(180));
+            _mobHdgSBg = _mobHdgSBtn.GetComponent<Image>();
+            _mobHdgWBtn = AddMobBtn("W", new Color(0.14f, 0.24f, 0.36f), () => _arena?.SteerCardinalHeading(270));
+            _mobHdgWBg = _mobHdgWBtn.GetComponent<Image>();
+            _mobFlkLBtn = AddMobBtn("FLK L", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(-45));
+            _mobFlkLBg = _mobFlkLBtn.GetComponent<Image>();
+            _mobFlkRBtn = AddMobBtn("FLK R", new Color(0.18f, 0.34f, 0.48f), () => _arena?.FlankLockedTarget(45));
+            _mobFlkRBg = _mobFlkRBtn.GetComponent<Image>();
+            _mobBreakBtn = AddMobBtn("BREAK", new Color(0.42f, 0.24f, 0.24f), () => _arena?.FlankLockedTarget(180));
+            _mobBreakBg = _mobBreakBtn.GetComponent<Image>();
+            _mobEvadeBtn = AddMobBtn("EVADE", new Color(0.50f, 0.26f, 0.16f), () => _arena?.EvadeBreakLockedTarget());
+            _mobAngleBtn = AddMobBtn("ANGLE", new Color(0.28f, 0.34f, 0.44f), () => ClickAngleArmorForTests());
+            _mobAngleBg = _mobAngleBtn.GetComponent<Image>();
             _mobAmbushBg = AddMobBtn("AMBUSH", new Color(0.16f, 0.26f, 0.42f), () => TriggerGroundStancePreset("ambush")).GetComponent<Image>();
             _mobAssaultBg = AddMobBtn("ASSAULT", new Color(0.50f, 0.22f, 0.18f), () => TriggerGroundStancePreset("assault")).GetComponent<Image>();
             _squadScreenBg = AddMobBtn("SQD: SCREEN", new Color(0.24f, 0.34f, 0.46f), () =>
@@ -5391,12 +5429,12 @@ namespace TacSim.UI
             _squadWithdrawBg = AddMobBtn("SQD: WITHDRAW", new Color(0.46f, 0.28f, 0.16f), () => _arena?.IssueSquadTacticalOrder("WITHDRAW")).GetComponent<Image>();
             _squadSupportBg = AddMobBtn("SQD: SUPPORT", new Color(0.20f, 0.40f, 0.36f), () => _arena?.IssueSquadTacticalOrder("SUPPORT")).GetComponent<Image>();
             AddMobBtn("SQD: RELEASE", new Color(0.24f, 0.28f, 0.34f), () => _arena?.IssueSquadTacticalOrder("RELEASE"));
-            var driveHoldBtn = AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
-            _mobDriveHoldBg = driveHoldBtn.GetComponent<Image>();
-            _mobDriveHoldLabel = driveHoldBtn.GetComponentInChildren<Text>();
-            var driveOffBtn = AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
-            _mobDriveOffBg = driveOffBtn.GetComponent<Image>();
-            _mobDriveOffLabel = driveOffBtn.GetComponentInChildren<Text>();
+            _mobDriveHoldBtn = AddMobBtn("DRIVE HOLD", new Color(0.18f, 0.34f, 0.42f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE HOLD"));
+            _mobDriveHoldBg = _mobDriveHoldBtn.GetComponent<Image>();
+            _mobDriveHoldLabel = _mobDriveHoldBtn.GetComponentInChildren<Text>();
+            _mobDriveOffBtn = AddMobBtn("DRIVE OFF", new Color(0.34f, 0.24f, 0.22f), () => OnArenaCockpitVerbRequested?.Invoke("DRIVE OFF"));
+            _mobDriveOffBg = _mobDriveOffBtn.GetComponent<Image>();
+            _mobDriveOffLabel = _mobDriveOffBtn.GetComponentInChildren<Text>();
 
             // Detachment Command Deck (stacked cleanly above ArenaMobilityBar, visible only when server projects `detachment`)
             _detachmentBar = CreatePanel(_arenaBattleHudRoot.transform, "ArenaDetachmentBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(452f, 146f), new Vector2(-446f, 216f), new Color(0.03f, 0.07f, 0.13f, 0.94f));
@@ -5937,6 +5975,24 @@ namespace TacSim.UI
                 _arenaWeaponsFreeLabel.text = s.WeaponsFree ? "FIRE FREE" : "HOLD FIRE";
             if (_arenaWeaponsFreeBg != null)
                 _arenaWeaponsFreeBg.color = s.WeaponsFree ? new Color(0.64f, 0.20f, 0.18f) : new Color(0.24f, 0.30f, 0.44f);
+
+            bool canMoveChassis = !s.IsWreck && !s.Immobile;
+            bool canSteerChassis = !s.IsWreck;
+            bool hasTacticalLock = !string.IsNullOrEmpty(s.LockedDesignator);
+            if (_mobRevBtn != null) _mobRevBtn.interactable = canMoveChassis;
+            if (_mobHalfBtn != null) _mobHalfBtn.interactable = canMoveChassis;
+            if (_mobMaxBtn != null) _mobMaxBtn.interactable = canMoveChassis;
+            if (_mobEvadeBtn != null) _mobEvadeBtn.interactable = canMoveChassis && hasTacticalLock;
+            if (_mobHdgNBtn != null) _mobHdgNBtn.interactable = canSteerChassis;
+            if (_mobHdgEBtn != null) _mobHdgEBtn.interactable = canSteerChassis;
+            if (_mobHdgSBtn != null) _mobHdgSBtn.interactable = canSteerChassis;
+            if (_mobHdgWBtn != null) _mobHdgWBtn.interactable = canSteerChassis;
+            if (_mobFlkLBtn != null) _mobFlkLBtn.interactable = canSteerChassis && hasTacticalLock;
+            if (_mobFlkRBtn != null) _mobFlkRBtn.interactable = canSteerChassis && hasTacticalLock;
+            if (_mobBreakBtn != null) _mobBreakBtn.interactable = canSteerChassis && hasTacticalLock;
+            if (_mobAngleBtn != null) _mobAngleBtn.interactable = canSteerChassis && hasTacticalLock;
+            if (_mobDriveHoldBtn != null) _mobDriveHoldBtn.interactable = canSteerChassis;
+            if (_mobDriveOffBtn != null) _mobDriveOffBtn.interactable = canSteerChassis;
 
             TacSimGroundCombatTactics.ComputeSpeedPresets(s.MaxSpeedKph, s.ReverseSpeedKph, out int revP, out int halfP, out int maxP);
             bool revActive = !s.Immobile && !s.IsWreck && Mathf.Abs(s.SpeedKph - revP) <= 2f;
