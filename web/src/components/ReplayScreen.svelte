@@ -283,6 +283,9 @@
   const nextHighlightMs = $derived(
     !live && doc !== null ? findAdjacentReplayHighlightMs(doc, app.replay.cursorMs, 1) : null,
   );
+  const prevWreckMs = $derived(
+    !live && doc !== null ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, -1) : null,
+  );
   const nextWreckMs = $derived(
     !live && doc !== null ? findAdjacentReplayWreckMs(doc, app.replay.cursorMs, 1) : null,
   );
@@ -602,6 +605,14 @@
               app.replay.playing = false;
               app.replay.seek(doc.end_ms);
             }}>End</button
+          >
+          <button
+            type="button"
+            class="ctrl-btn"
+            aria-label="previous wreck"
+            title="Jump to previous wreck (W)"
+            disabled={prevWreckMs === null}
+            onclick={() => app.replay.stepWreck(-1)}>prev wreck</button
           >
           <button
             type="button"

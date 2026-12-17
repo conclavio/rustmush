@@ -10324,6 +10324,9 @@ namespace TacSim.Tests
                 Assert.IsFalse(arena.ReplayPlaying);
                 Assert.AreEqual(12000f, arena.ReplayCursorMs, 1f);
                 StringAssert.Contains("(100%)", hud.ReplayHud.ClockText);
+                // Wave DI: 1-click << WRECK jumps backwards from match end directly to previous wreck (9500ms)
+                Assert.IsTrue(hud.ReplayHud.ClickPrevWreckForTests());
+                Assert.AreEqual(9500f, arena.ReplayCursorMs, 1f);
             }
             finally
             {
@@ -29719,6 +29722,13 @@ namespace TacSim.Tests
                     Assert.AreEqual("+helm/heading 225,-10", dhCmd);
                     Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.H));
                     Assert.AreEqual("+helm/match raider_cx", dhCmd);
+                    // Wave DI: J (Aim/Lead slew), O (Align Prograde), Y (Approach Lock) hotkeys
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.O));
+                    Assert.AreEqual("+helm/heading 45,10", dhCmd);
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.Y));
+                    Assert.AreEqual("+helm/approach raider_cx", dhCmd);
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.J));
+                    StringAssert.StartsWith("+helm/heading ", dhCmd);
                 }
                 finally
                 {

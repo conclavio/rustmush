@@ -334,6 +334,10 @@ describe("ReplayScreen mounted", () => {
       await fireEvent.click(screen.getByRole("button", { name: "jump to end of replay" }));
       await tick();
       expect(screen.getByLabelText("replay playback progress").textContent).toBe("100% · -0:00");
+      // Wave DI: 1-click prev wreck button steps backward from match end directly to wreck (7000ms)
+      await fireEvent.click(screen.getByRole("button", { name: "previous wreck" }));
+      await tick();
+      expect(replay.cursorMs).toBe(7000);
     } finally {
       vi.useRealTimers();
     }
