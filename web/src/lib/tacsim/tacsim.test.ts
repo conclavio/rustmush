@@ -1575,6 +1575,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         children: Array<{
           position: { x: number; y: number; z: number };
           userData: Record<string, unknown>;
+          children?: Array<{ userData: Record<string, unknown> }>;
         }>;
       } | null;
       holotankStatusBanner: { lastText: string } | null;
@@ -1631,6 +1632,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(raiderBlip.position.x).toBeCloseTo((25 / 250) * 0.65, 5);
     expect(raiderBlip.position.z).toBeCloseTo((50 / 250) * 0.65, 5);
     expect(raiderBlip.position.y).toBeCloseTo((25 / 250) * 0.45, 5);
+    // Wave CG: Elevated 3D holotank contact attaches a vertical ecliptic drop-stem down to the grid plane
+    expect((raiderBlip.children ?? []).some((c) => c.userData["holoKind"] === "ecliptic_drop_stem")).toBe(true);
 
     // Wave BO: Burning contact renders 3D drive-burn vector (`burn_vector`) on bridge holotank
     syncBridge({
@@ -4728,6 +4731,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         children: Array<{
           position: { x: number; y: number; z: number };
           userData: Record<string, unknown>;
+          children?: Array<{ userData: Record<string, unknown> }>;
         }>;
       } | null;
       holotankStatusBanner: { lastText: string } | null;

@@ -99,6 +99,7 @@
     pickBestHostileContact,
     summarizeCombatEvents,
     summarizeCatchupReport,
+    summarizeDetachmentRoster,
     summarizeGroundWeaponsReadiness,
     summarizeSectionHealthCounts,
     summarizeSensorForces,
@@ -166,6 +167,7 @@
     frame === null ? null : evaluateUnscannedContactAdvisory(frame.contacts),
   );
   const pendingDetachmentOrder = $derived(evaluatePendingDetachmentOrder(frame?.detachment));
+  const detachmentRosterSummary = $derived(summarizeDetachmentRoster(frame?.detachment));
   const standingOrderBadge = $derived(summarizeStandingOrder(frame?.order));
   let activeCatchup = $state<{ match: number | null; report: GroundCatchupSummary } | null>(null);
   $effect(() => {
@@ -1374,6 +1376,11 @@
           class="force-balance-pill"
           data-tone={groundForceBalance.tone}
           aria-label="ground force balance">{groundForceBalance.label}</span
+        >
+      {/if}
+      {#if detachmentRosterSummary}
+        <span class="det-roster-pill" aria-label="detachment roster summary"
+          >{detachmentRosterSummary}</span
         >
       {/if}
       {#if groundScopeStatus}
@@ -2859,6 +2866,16 @@
     border-color: rgba(248, 113, 113, 0.75);
     background: rgba(153, 27, 27, 0.44);
     color: #fecaca;
+  }
+
+  .det-roster-pill {
+    padding: 0.06rem 0.38rem;
+    border-radius: 4px;
+    border: 1px solid rgba(96, 165, 250, 0.55);
+    background: rgba(30, 58, 138, 0.34);
+    color: #bfdbfe;
+    font-size: 0.71rem;
+    font-weight: 600;
   }
 
   .damage-summary {

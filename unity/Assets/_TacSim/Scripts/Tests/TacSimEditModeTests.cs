@@ -5325,9 +5325,11 @@ namespace TacSim.Tests
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""own"": { ""id"": ""own1"", ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
                     ""contacts"": [{ ""id"": ""C1"", ""label"": ""Corsair"", ""x_km"": 18, ""y_km"": -6, ""z_km"": 4, ""iff"": ""hostile"", ""locked"": true }],
-                    ""rocks"": [{ ""id"": ""A"", ""x_km"": 5, ""y_km"": 7, ""z_km"": -2 }]
+                    ""rocks"": [{ ""id"": ""A"", ""x_km"": 5, ""y_km"": 7, ""z_km"": -2 }],
+                    ""torpedoes"": [{ ""id"": ""T1"", ""x_km"": 6, ""y_km"": 3, ""z_km"": 5, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 8 }]
                 }"));
-                Assert.GreaterOrEqual(space.ActiveDropLineCount, 2, "Perceived orbital contacts & rocks must draw vertical drop-lines to tactical plane");
+                Assert.GreaterOrEqual(space.ActiveDropLineCount, 3, "Perceived orbital contacts, rocks & torpedoes must draw vertical drop-lines to tactical plane");
+                Assert.AreEqual(1, space.ActiveTorpedoDropLineCount, "Live torpedoes must also project ecliptic altitude drop-stems");
                 Assert.IsTrue(space.HasActiveLockTether, "Locked contact must render 3D trajectory lock tether");
 
                 space.SetTacticalGridVisible(false);
@@ -6806,6 +6808,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.IsDetachmentOrderBannerVisible);
                 Assert.AreEqual(3, hud.Overlays.VisibleDetachmentSlotButtonCount, "ALL + 2 detachment slots must be visible");
                 StringAssert.Contains("Flank North Ridge", hud.Overlays.DetachmentOrderText);
+                // Wave CG: Detachment squad roster composition pill
+                StringAssert.Contains("SQUAD 2", hud.Overlays.DetachmentRosterSnapshot);
+                StringAssert.Contains("LDR R1", hud.Overlays.DetachmentRosterSnapshot);
 
                 // Prefill ALL and Slot 2 commands into chat
                 hud.Overlays.PrefillDetachmentSlot(0);
@@ -6835,6 +6840,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.Overlays.IsDetachmentBarVisible);
                 Assert.IsFalse(hud.Overlays.IsDetachmentOrderBannerVisible);
                 Assert.AreEqual(0, hud.Overlays.VisibleDetachmentSlotButtonCount);
+                Assert.AreEqual(string.Empty, hud.Overlays.DetachmentRosterSnapshot);
                 StringAssert.StartsWith("order all advance ", hud.Overlays.ResolveSquadAdvanceCommand());
 
                 arena.ResetSessionState();
