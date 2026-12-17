@@ -32435,5 +32435,83 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveGC_CommandPaletteLiveSpaceCombatEntriesAndDryBlockedGuards()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveGCSpacePaletteTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var pal = coord.Hud.CommandPalette;
+                var cmds = new List<string>();
+                pal.OnCommandRequested += cmds.Add;
+
+                // 1. Blocked lasers + dry railgun + dry torpedoes + 0 dV: suppresses blocked weapons & propellant maneuvers, keeps ship lock/scan/pdc/emcon
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""raider_gc"",
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_gc"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 14, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""rocks"": [ { ""id"": ""ore_gc"", ""label"": ""Silicate"", ""x_km"": -10, ""y_km"": 0, ""z_km"": 0 } ]
+                }"));
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""delta_v_mps"": 0, ""emcon"": ""combat"", ""thrust_permille"": 500,
+                    ""fire"": {
+                        ""lock_id"": ""raider_gc"",
+                        ""lock"": { ""id"": ""raider_gc"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""too_hot"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 0, ""rounds_max"": 8, ""state"": ""empty"" },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""rounds"": 0, ""rounds_max"": 4, ""state"": ""empty"" }
+                        ]
+                    }
+                }"));
+                pal.SetActiveStage(TacSimActiveStage.ShipHelmSeated);
+                pal.SetOpen(true);
+                pal.SetQuery("");
+                var dryTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(dryTitles.Exists(t => t.StartsWith("Lock Corsair")), "Live space contact lock must appear in Space Command Palette");
+                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Approach ROCK")), "0 dV must omit rock approach from Space Command Palette");
+                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Fire Lasers")), "Blocked lasers must omit Fire Lasers from Space Command Palette");
+                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Fire Spinal Railgun")), "Dry railgun must omit Fire Spinal Railgun");
+                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo")), "Dry tubes must omit Launch Torpedo Salvo");
+                Assert.IsFalse(dryTitles.Exists(t => t.StartsWith("Match Velocity:")), "0 dV must omit Match Velocity");
+                Assert.IsTrue(dryTitles.Contains("Cut Torch Thrust (0%)"), "Active thrust must surface Cut Torch Thrust");
+
+                // 2. Ready mounts + positive dV: restores Fire Lasers, Railgun, Torpedo Salvo, Match Velocity, and Rock Approach
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 200, ""delta_v_mps"": 320, ""emcon"": ""combat"", ""thrust_permille"": 0,
+                    ""fire"": {
+                        ""lock_id"": ""raider_gc"",
+                        ""lock"": { ""id"": ""raider_gc"", ""label"": ""Corsair"", ""range_m"": 14000, ""facet"": ""rear"" },
+                        ""mounts"": [
+                            { ""id"": ""laser_1"", ""family"": ""laser"", ""mode"": ""offense"", ""state"": ""ready"" },
+                            { ""id"": ""rail_1"", ""family"": ""spinal"", ""rounds"": 8, ""rounds_max"": 8, ""state"": ""ready"" },
+                            { ""id"": ""tube_1"", ""family"": ""tubes"", ""rounds"": 4, ""rounds_max"": 4, ""state"": ""ready"" }
+                        ]
+                    }
+                }"));
+                pal.SetOpen(true);
+                pal.SetQuery("");
+                var readyTitles = pal.GetFilteredTitlesSnapshot();
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Fire Lasers at Corsair")));
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Fire Spinal Railgun at Corsair")));
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Launch Torpedo Salvo at Corsair")));
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Match Velocity: Corsair")));
+                Assert.IsTrue(readyTitles.Exists(t => t.StartsWith("Approach ROCK")));
+
+                cmds.Clear();
+                pal.SetQuery("launch torpedo salvo");
+                Assert.IsTrue(pal.ExecuteSelected());
+                CollectionAssert.AreEqual(new[] { "+tac/torp raider_gc" }, cmds);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

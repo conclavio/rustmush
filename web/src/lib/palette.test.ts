@@ -194,4 +194,26 @@ describe("paletteEntries", () => {
     const warn = entries.find((e) => e.insert === "goto Exchange");
     expect(warn?.questTone).toBe("warn");
   });
+
+  it("Wave GC: surfaces live combat shortcuts and matches by command or keywords", () => {
+    const entries = paletteEntries("torp", {
+      ...sources,
+      combat: [
+        {
+          command: "+tac/torp raider_1",
+          label: "Launch Torpedo Salvo (Corsair)",
+          detail: "+tac/torp raider_1",
+          keywords: "space weapons torpedo salvo launch Corsair",
+        },
+        {
+          command: "+tac/scan",
+          label: "Tactical Sensor Scan",
+          detail: "+tac/scan",
+        },
+      ],
+    });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.insert).toBe("+tac/torp raider_1");
+    expect(entries[0]?.local).toBe(false);
+  });
 });
