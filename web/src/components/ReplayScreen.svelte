@@ -577,14 +577,26 @@
             >
           {/if}
           {#if camera === "iso25d"}
-            <button type="button" class="ctrl-btn" aria-label="zoom out" onclick={zoomOut}>−</button>
+            <button
+              type="button"
+              class="ctrl-btn"
+              aria-label="zoom out"
+              disabled={zoomPermille <= 500}
+              onclick={zoomOut}>−</button
+            >
             <button
               type="button"
               class="ctrl-btn"
               aria-label="reset zoom"
               onclick={zoomReset}>{Math.round(zoomPermille / 10)}%</button
             >
-            <button type="button" class="ctrl-btn" aria-label="zoom in" onclick={zoomIn}>+</button>
+            <button
+              type="button"
+              class="ctrl-btn"
+              aria-label="zoom in"
+              disabled={zoomPermille >= 2000}
+              onclick={zoomIn}>+</button
+            >
           {/if}
           {#if camera === "first_person" && lookMdeg !== 0}
             <button
@@ -773,6 +785,7 @@
                 type="button"
                 class="sc-topgun"
                 class:following={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus}
+                aria-pressed={topGunFocusIdx !== null && topGunFocusIdx === app.replay.focus}
                 aria-label="focus top gun unit"
                 title="Follow Top Gun unit"
                 onclick={() => {
@@ -786,6 +799,8 @@
             <button
               type="button"
               class="ctrl-btn sc-copy-aar"
+              class:active={copiedAar}
+              aria-pressed={copiedAar}
               aria-label="copy replay after action report"
               title="Copy match after-action report to clipboard"
               onclick={copyReplayAar}>{copiedAar ? "Copied AAR" : "Copy AAR"}</button

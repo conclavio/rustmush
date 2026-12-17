@@ -10601,6 +10601,25 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(lockDerelictBtn.getAttribute("aria-pressed")).toBe("true");
     expect(towSalvageBtn.classList.contains("active")).toBe(true);
     expect(towSalvageBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Wave FP: Space vitals PDC toggle & EMCON posture row expose aria-pressed
+    app.tacsim.observeSpaceCockpit({
+      seated: true,
+      emcon: "combat",
+      pdc_mode: "AUTO",
+      hull_pct: 90,
+      heat_permille: 200,
+      fire: {
+        mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
+      },
+    });
+    await tick();
+    const svPdcBtn = screen.getByRole("button", { name: "PDC Auto" });
+    expect(svPdcBtn.getAttribute("aria-pressed")).toBe("true");
+    const emconCombatBtn = screen.getByRole("button", { name: "Combat" });
+    const emconGhostBtn = screen.getByRole("button", { name: "Ghost" });
+    expect(emconCombatBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(emconGhostBtn.getAttribute("aria-pressed")).toBe("false");
     deck.unmount();
   });
 

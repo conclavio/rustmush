@@ -98,6 +98,7 @@ namespace TacSim.UI
         private Button _back10Btn;
         private Button _fwd10Btn;
         private Button _speedBtn;
+        private Image _speedBtnBg;
         private Button _unitFocusBtn;
         private Image _opticsBtnBg;
         private Text _opticsBtnLabel;
@@ -156,6 +157,8 @@ namespace TacSim.UI
         public bool IsReplayPrevWreckInteractable => _prevWreckBtn != null && _prevWreckBtn.interactable;
         public bool IsReplayNextWreckInteractable => _nextWreckBtn != null && _nextWreckBtn.interactable;
         public bool IsReplayUnitFocusInteractable => _unitFocusBtn != null && _unitFocusBtn.interactable;
+        public bool IsReplayNonUnitSpeedSnapshot { get; private set; }
+        public bool IsReplayFollowingTopGunSnapshot { get; private set; }
         public string ReplayOpticsButtonSnapshot => _opticsBtnLabel != null ? _opticsBtnLabel.text : string.Empty;
         public int VisibleClickableEventRowCount
         {
@@ -476,6 +479,7 @@ namespace TacSim.UI
             });
             _jumpEndBtn = CreateBtn(ctrlRow.transform, "END", new Color(0.16f, 0.30f, 0.42f), () => JumpToReplayEnd());
             _speedBtn = CreateBtn(ctrlRow.transform, "1x", new Color(0.32f, 0.28f, 0.16f), CyclePlaybackSpeed);
+            _speedBtnBg = _speedBtn.GetComponent<Image>();
             _speedBtnLabel = _speedBtn.GetComponentInChildren<Text>();
 
             _unitFocusBtn = CreateBtn(ctrlRow.transform, "UNIT [TAB]", new Color(0.18f, 0.34f, 0.48f), () =>
@@ -716,6 +720,10 @@ namespace TacSim.UI
                 _playPauseLabel.text = isLive ? "LIVE 1Hz" : (_arena.ReplayPlaying ? "PAUSE [SPC]" : "PLAY [SPC]");
             if (_speedBtnLabel != null)
                 _speedBtnLabel.text = isLive ? "LIVE" : $"{_arena.ReplayPlaybackSpeed:0.#}x";
+            bool nonUnitSpeed = !isLive && doc != null && Mathf.Abs(_arena.ReplayPlaybackSpeed - 1f) > 0.05f;
+            IsReplayNonUnitSpeedSnapshot = nonUnitSpeed;
+            if (_speedBtnBg != null)
+                _speedBtnBg.color = nonUnitSpeed ? new Color(0.56f, 0.36f, 0.12f) : new Color(0.32f, 0.28f, 0.16f);
             if (_closeBtnLabel != null)
                 _closeBtnLabel.text = isLive ? "STOP WATCH [ESC]" : "CLOSE [ESC]";
 
@@ -728,9 +736,10 @@ namespace TacSim.UI
                 _topGunBtn.interactable = hasTopGun;
                 if (_topGunLabel != null)
                     _topGunLabel.text = hasTopGun ? $"MVP: {doc.Roster[topGunIdx].Callsign}" : "TOP GUN";
+                bool following = hasTopGun && _arena != null && _arena.ReplayFocusUnitIndex == topGunIdx;
+                IsReplayFollowingTopGunSnapshot = following;
                 if (_topGunBg != null)
                 {
-                    bool following = hasTopGun && _arena != null && _arena.ReplayFocusUnitIndex == topGunIdx;
                     _topGunBg.color = following
                         ? new Color(0.68f, 0.52f, 0.14f, 1f)
                         : new Color(0.38f, 0.30f, 0.12f, 0.94f);

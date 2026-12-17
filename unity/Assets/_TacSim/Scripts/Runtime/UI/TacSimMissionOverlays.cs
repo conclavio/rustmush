@@ -306,6 +306,7 @@ namespace TacSim.UI
         public bool IsSpaceTorpEvadeInteractable => _spaceTorpEvadeBtn != null && _spaceTorpEvadeBtn.interactable;
         public bool IsSpacePicketAlertVisible => _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
         public bool IsSpaceCriticalAlertVisible => _spaceCriticalAlertBar != null && _spaceCriticalAlertBar.activeSelf;
+        public bool IsSpaceAlertCutThrustInteractable => _spaceCutThrustBtn != null && _spaceCutThrustBtn.gameObject.activeSelf && _spaceCutThrustBtn.interactable;
         public string SpaceCriticalAlertSnapshot => _spaceCriticalAlertText != null ? _spaceCriticalAlertText.text : string.Empty;
         public string SpaceAdvisoryButtonLabelSnapshot => _spaceFireCard != null && _spaceFireCard.activeSelf && _spaceAdvisoryBtn != null && _spaceAdvisoryBtn.gameObject.activeSelf && _spaceAdvisoryLabel != null ? _spaceAdvisoryLabel.text : string.Empty;
         public bool ClickSpaceAdvisoryActionForTests()
@@ -3232,7 +3233,10 @@ namespace TacSim.UI
                     if (critBg != null)
                         critBg.color = hasDanger ? new Color(0.46f, 0.10f, 0.11f, 0.96f) : new Color(0.38f, 0.24f, 0.07f, 0.96f);
                     if (_spaceCutThrustBtn != null)
+                    {
                         _spaceCutThrustBtn.gameObject.SetActive(offerCut);
+                        _spaceCutThrustBtn.interactable = _space.ThrottlePermille > 0;
+                    }
                     if (_spaceCriticalAlertRect != null)
                     {
                         bool picketShowing = _spacePicketAlertBar != null && _spacePicketAlertBar.activeSelf;
