@@ -1304,5 +1304,18 @@ describe("space-fire combat tactics", () => {
         480,
       )?.low,
     ).toBe(true);
+    // Wave DH: Space bridge maneuver hotkeys (`U` decouple, `B` flip retrograde, `H` match locked velocity)
+    const dhSnap = decodeSpaceFireFeed({
+      seated: true,
+      yaw_deg: 0,
+      pitch_deg: 0,
+      speed_mps: 200,
+      prograde_bearing_deg: 45,
+      prograde_pitch_deg: 10,
+      fire: { lock_id: "raider_dh", lock: { id: "raider_dh", label: "Corsair", range_m: 15000 } },
+    });
+    expect(resolveSpaceBridgeHotkey("u", dhSnap)).toEqual({ commands: ["+helm/decouple"], isTactical: false });
+    expect(resolveSpaceBridgeHotkey("b", dhSnap)).toEqual({ commands: ["+helm/heading 225,-10"], isTactical: false });
+    expect(resolveSpaceBridgeHotkey("h", dhSnap)).toEqual({ commands: ["+helm/match raider_dh"], isTactical: false });
   });
 });

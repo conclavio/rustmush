@@ -29701,6 +29701,38 @@ namespace TacSim.Tests
                 }"));
                 hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
                 StringAssert.Contains("STALE 14s!", hud.TacticalBrackets.GunnerOpticsRangefinderSnapshot);
+
+                // Wave DH: Unity Space tactical maneuver hotkeys (U decouple, B flip retro, H match lock) & 3D Arena stale bracket
+                string dhCmd = null;
+                System.Action<string> dhHandler = c => dhCmd = c;
+                hud.Overlays.OnCommandRequested += dhHandler;
+                try
+                {
+                    space.ApplyCockpitFeed(JsonNode.Parse(@"{
+                        ""callsign"": ""Phoenix"", ""yaw_deg"": 0, ""pitch_deg"": 0, ""speed_mps"": 200,
+                        ""prograde_bearing_deg"": 45, ""prograde_pitch_deg"": 10,
+                        ""fire"": { ""lock_id"": ""raider_cx"", ""lock"": { ""id"": ""raider_cx"", ""label"": ""Corsair"", ""range_m"": 20000 }, ""mounts"": [] }
+                    }"));
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.U));
+                    Assert.AreEqual("+helm/decouple", dhCmd);
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.B));
+                    Assert.AreEqual("+helm/heading 225,-10", dhCmd);
+                    Assert.IsTrue(hud.TryDispatchSpaceManeuverHotkey(UnityEngine.KeyCode.H));
+                    Assert.AreEqual("+helm/match raider_cx", dhCmd);
+                }
+                finally
+                {
+                    hud.Overlays.OnCommandRequested -= dhHandler;
+                }
+                hud.TacticalBrackets.ScreenProjectionOverrideForTests = p => new UnityEngine.Vector3(960f, 540f, 20f);
+                hud.TacticalBrackets.SyncBrackets(TacSim.Core.TacSimActiveStage.SimulatorArena, null);
+                bool sawStaleBracket = false;
+                for (int bi = 0; bi < hud.TacticalBrackets.ActiveBracketCount; bi++)
+                {
+                    if (hud.TacticalBrackets.GetActiveBracketSubSnapshot(bi).Contains("STALE 14s"))
+                        sawStaleBracket = true;
+                }
+                Assert.IsTrue(sawStaleBracket, "On-screen 3D arena bracket for stale contact must show STALE 14s");
             }
             finally
             {

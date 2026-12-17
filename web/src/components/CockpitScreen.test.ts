@@ -1650,5 +1650,17 @@ describe("interactive cockpit controls", () => {
     expect(quads.textContent).toContain("A20");
     expect(quads.querySelector('.vv-quad[data-tone="danger"]')?.textContent).toBe("A20");
   });
+
+  it("Wave DH: Contact rows render Stale plot micro-badge when contact age_s >= 10", async () => {
+    const { cockpit } = await seated();
+    const raw = json("cockpit_frame.json");
+    const contacts = raw["contacts"] as Array<Record<string, unknown>>;
+    expect(contacts.length).toBeGreaterThan(0);
+    const desig = String(contacts[0]!["designator"]);
+    contacts[0]!["age_s"] = 14;
+    cockpit.applyFrame(raw);
+    await tick();
+    expect(screen.getByLabelText(`stale plot for ${desig}`).textContent).toBe("Stale 14s");
+  });
 });
 

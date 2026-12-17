@@ -1165,6 +1165,11 @@
               {#if ctMeta.isCrippled}
                 <span class="ct-tag crit">Crit</span>
               {/if}
+              {#if ctObj && ctObj.reads_dead !== true && ctObj.age_s >= 10}
+                <span class="ct-tag stale" aria-label={`stale plot for ${row.designator}`}
+                  >Stale {Math.round(ctObj.age_s)}s</span
+                >
+              {/if}
               {#if ctMeta.isMoving}
                 <span class="ct-tag move" title="Moving">•</span>
               {/if}
@@ -2647,6 +2652,12 @@
     border: 1px solid rgba(251, 146, 60, 0.68);
     background: rgba(154, 52, 18, 0.34);
     color: #fed7aa;
+  }
+
+  .ct-tag.stale {
+    border: 1px solid rgba(250, 204, 21, 0.62);
+    background: rgba(113, 63, 18, 0.34);
+    color: #fde68a;
   }
 
   .ct-tag.move {
