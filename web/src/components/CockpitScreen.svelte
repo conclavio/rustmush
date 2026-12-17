@@ -470,6 +470,7 @@
 
   const combatActionBarFocus = $derived.by((): { text: string; tone: "default" | "ready" | "warn" | "quest" | "danger" } => {
     if (!frame) return { text: "No Cockpit Signal", tone: "default" };
+    if (frame.wreck) return { text: "Hull Wrecked · [8] Exit Pod", tone: "danger" };
     const hostiles = listLiveHostileContacts(frame.contacts);
     if (frame.lock_designator) {
       const idx = getLockedHostileIndex(frame.contacts, frame.lock_designator);
@@ -519,13 +520,17 @@
       : hostiles.length > 0
         ? `${hostiles.length} Hostiles`
         : undefined;
+    const allWeaponsDry =
+      frame.weapons.length > 0 && frame.weapons.every((w) => w.rounds_max > 0 && w.rounds <= 0);
+    const primaryDry = primaryWpn !== null && primaryWpn.rounds_max > 0 && primaryWpn.rounds <= 0;
     return [
       {
         id: "combat.fire",
         label: "Fire Main",
         title: "fire",
         tone: "danger",
-        badge: primaryBadge,
+        disabled: frame.wreck || primaryDry,
+        badge: primaryDry ? "Dry" : primaryBadge,
         cooldownFrac: primaryCooldown,
         onTrigger: () => app.focusComposer("fire"),
       },
@@ -534,7 +539,12 @@
         label: "Fire All",
         title: "fire all",
         tone: "danger",
-        badge: frame.weapons.length > 0 ? `${readyCount}/${frame.weapons.length}` : undefined,
+        disabled: frame.wreck || allWeaponsDry,
+        badge: allWeaponsDry
+          ? "Dry"
+          : frame.weapons.length > 0
+            ? `${readyCount}/${frame.weapons.length}`
+            : undefined,
         onTrigger: () => app.focusComposer("fire all"),
       },
       {
@@ -542,6 +552,7 @@
         label: nextHostile ? "Cycle Lock" : "Lock Nearest",
         title: nextHostile ? `lock ${nextHostile.designator}` : "lock nearest",
         tone: "quest",
+        disabled: frame.wreck,
         badge: lockBadge,
         onTrigger: () =>
           app.focusComposer(nextHostile ? `lock ${nextHostile.designator}` : "lock nearest"),
@@ -550,12 +561,14 @@
         id: "combat.scan",
         label: "Sensor Sweep",
         title: "scan",
+        disabled: frame.wreck,
         onTrigger: () => app.focusComposer("scan"),
       },
       {
         id: "combat.emcon",
         label: "ECM / EMCON",
         title: "emcon",
+        disabled: frame.wreck,
         onTrigger: () => app.focusComposer("emcon"),
       },
       {
@@ -563,6 +576,7 @@
         label: weaponsFree ? "Weapons Hold" : "Weapons Free",
         title: weaponsFree ? "fire hold" : "fire free",
         tone: frame.heat?.overheated ? "danger" : "warn",
+        disabled: frame.wreck,
         badge: frame.heat?.overheated ? "Hot" : weaponsFree ? "Free" : "Hold",
         cooldownFrac: heatFrac,
         onTrigger: () => app.focusComposer(weaponsFree ? "fire hold" : "fire free"),
@@ -571,6 +585,7 @@
         id: "combat.stop",
         label: "All Stop",
         title: "speed 0",
+        disabled: frame.wreck || frame.immobile,
         onTrigger: () => app.focusComposer("speed 0"),
       },
       {

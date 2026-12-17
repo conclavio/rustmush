@@ -32013,5 +32013,62 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void WaveFW_SpaceUnlockedReticleThreatCuesAndArenaOpticsDeadLockWreck()
+        {
+            var rootGo = new UnityEngine.GameObject("WaveFWReticleOpticsTest");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSim.Core.TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                var brk = coord.Hud.TacticalBrackets;
+                brk.ScreenProjectionOverrideForTests = _ => new UnityEngine.Vector3(960f, 540f, 10f);
+
+                // 1. Space unlocked reticle surfaces nearest hostile cue [TAB]
+                coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
+                    ""seated"": true, ""hull_pct"": 95, ""heat_permille"": 100, ""yaw_deg"": 45, ""speed_mps"": 120, ""emcon"": ""standard""
+                }"));
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fw"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 22.5, ""y_km"": 0, ""z_km"": 0 }
+                    ]
+                }"));
+                brk.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null);
+                StringAssert.Contains("FOE CORSAIR 22.5KM [TAB]", brk.SpaceReticleStatusSnapshot);
+
+                // 2. Space unlocked reticle surfaces long-range inbound torpedo TTI even outside PDC range
+                coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
+                    ""range_km"": 100, ""pdc_range_km"": 15,
+                    ""contacts"": [
+                        { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
+                        { ""id"": ""raider_fw"", ""label"": ""Corsair"", ""relation"": ""hostile"", ""x_km"": 40, ""y_km"": 0, ""z_km"": 0 }
+                    ],
+                    ""torpedoes"": [
+                        { ""id"": ""torp_fw"", ""x_km"": 30, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -2, ""vy_kms"": 0, ""vz_kms"": 0, ""target_x_km"": 0, ""target_y_km"": 0, ""target_z_km"": 0, ""tti_s"": 14 }
+                    ]
+                }"));
+                brk.SyncBrackets(TacSimActiveStage.ShipHelmSeated, cam: null);
+                StringAssert.Contains("1 IN T-14s", brk.SpaceReticleStatusSnapshot);
+
+                // 3. Ground Gunner Optics rangefinder flags [WRECK] when locked contact is destroyed
+                coord.ArenaStage.ApplyLiveCockpitFrame(JsonNode.Parse(@"{
+                    ""seated"": true, ""match"": 91, ""mode"": ""skirmish"", ""callsign"": ""R1"", ""party"": ""R"", ""power"": ""online"",
+                    ""wreck"": false, ""lock_designator"": ""B1"", ""lock_range_m"": 180,
+                    ""contacts"": [
+                        { ""designator"": ""B1"", ""cell"": [30, 30], ""relation"": ""hostile"", ""reads_dead"": true, ""range_m"": 180, ""bearing_deg"": 45 }
+                    ]
+                }"));
+                brk.SyncBrackets(TacSimActiveStage.SimulatorArena, cam: null, hideForOverlay: false, arenaOpticsZoomLevel: 1, arenaCupolaView: false);
+                StringAssert.Contains("LOCK B1", brk.GunnerOpticsRangefinderSnapshot);
+                StringAssert.Contains("[WRECK] · TAB NEXT", brk.GunnerOpticsRangefinderSnapshot);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }
